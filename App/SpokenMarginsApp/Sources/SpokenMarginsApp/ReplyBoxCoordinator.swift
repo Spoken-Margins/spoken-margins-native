@@ -30,14 +30,20 @@ final class ReplyBoxCoordinator: ObservableObject {
     /// The running check, with a number so a cancelled one that finishes late can't clear its successor.
     private var check: (id: Int, task: Task<Void, Never>)?
     private var checkCount = 0
-    /// Banner C, held while a Margin is being recorded or written, shown when it ends.
+    /// Banner C, held while a Margin is being recorded or written or a sheet is up, shown when that ends.
     private var heldBanner: ReplyArrivalBanner?
+    private var presentationsClosed: AnyCancellable?
     private var recordsRequested = false
     /// The club transport. Tests set a stand-in before the first check or tap.
     var send: ClubClient.Send = ClubTransport.send
 
     init(model: Gate1AppModel) {
         self.model = model
+        // A banner held under a sheet shows once the last sheet or cover goes (#5402). The short wait lets a cover that
+        // was under another come back first, and the sheet finish sliding away.
+        presentationsClosed = NotificationCenter.default.publisher(for: PresentationTracker.allClosed)
+            .debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in self?.showHeldBannerIfReady() }
     }
 
     // MARK: Pickup
@@ -135,10 +141,12 @@ final class ReplyBoxCoordinator: ObservableObject {
 
     // MARK: Banner C
 
-    private func show(_ banner: ReplyArrivalBanner) {
+    /// A pickup found new answers. Internal so a test can hand it a banner.
+    func show(_ banner: ReplyArrivalBanner) {
         guard let model else { return }
-        // The banner waits while a Margin is recorded or written (screen C, "Timing").
-        guard !model.recordingNavigationIsLocked else {
+        // The banner waits while a Margin is recorded or written (screen C, "Timing"), and while a sheet or cover is up:
+        // the root's banner is drawn under it and would time out unseen (#5402). That covers the Terms sheet too.
+        guard !model.recordingNavigationIsLocked, !PresentationTracker.shared.isShowingAny else {
             heldBanner = banner
             return
         }
@@ -152,7 +160,7 @@ final class ReplyBoxCoordinator: ObservableObject {
         ))
     }
 
-    /// The root view calls this when the recording lock changes.
+    /// The root view calls this when the recording lock changes; the last sheet going calls it too.
     func showHeldBannerIfReady() {
         guard let held = heldBanner, model?.recordingNavigationIsLocked == false else { return }
         show(held)

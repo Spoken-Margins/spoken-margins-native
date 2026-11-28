@@ -144,8 +144,21 @@ final class PresentationTracker: Sendable {
     }
 
     func disappeared(instance: UUID) {
-        ledger.withLock { $0.disappeared(instance: instance, at: ProcessInfo.processInfo.systemUptime) }
+        let lastWent = ledger.withLock { ledger in
+            let wasShowing = ledger.isShowingAny
+            ledger.disappeared(instance: instance, at: ProcessInfo.processInfo.systemUptime)
+            return wasShowing && !ledger.isShowingAny
+        }
+        if lastWent { NotificationCenter.default.post(name: Self.allClosed, object: nil) }
     }
+
+    /// Whether a sheet or cover is on screen in any window (#5402).
+    var isShowingAny: Bool { ledger.withLock { $0.isShowingAny } }
+
+    /// Posted, on the main thread, when the last sheet or cover on screen goes (#5402). A cover under another goes when
+    /// the top one opens and comes back when it closes, so for a moment nothing shows: read `isShowingAny` again a
+    /// little later rather than trust the notification alone.
+    static let allClosed = Notification.Name("PresentationTracker.allClosed")
 
     /// The Diagnostics `screenRebuilds` line.
     var summary: String { ledger.withLock { $0.summaryText } }

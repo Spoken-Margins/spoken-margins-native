@@ -98,6 +98,10 @@ public struct PresentationLedger: Equatable, Sendable {
         return rebuild
     }
 
+    /// Whether any presentation's content is on screen. The root's top banner is drawn under it, so a banner that
+    /// would time out unseen waits until this is false (#5402).
+    public var isShowingAny: Bool { !showing.isEmpty }
+
     /// A presentation's content went away.
     public mutating func disappeared(instance: UUID, at time: TimeInterval) {
         guard let key = showing.removeValue(forKey: instance) else { return }
