@@ -100,7 +100,7 @@ struct Gate1RootView: View {
 }
 
 @MainActor
-private struct Build23SenderSharingHost: View {
+struct Build23SenderSharingHost: View {
     @EnvironmentObject private var model: Gate1AppModel
     @ObservedObject var coordinator: Build23SharingCoordinator
     #if DEBUG
