@@ -189,6 +189,10 @@ struct Build23SenderSharingExperience: View {
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity, alignment: .top)
         }
+        // Each stage opens on a fresh scroll view, at its top (#5313). One scroll view kept across stages carried the
+        // last stage's offset and insets: back from the system share sheet, which drops the pinned bar while it is up,
+        // the list drew a blank band above its heading and no cards until the next drag.
+        .id(snapshot.stage)
         // Review and Share stay pinned at the bottom, within thumb reach, rather than scrolling away (#147).
         .safeAreaInset(edge: .bottom) {
             if snapshot.stage != .share {
