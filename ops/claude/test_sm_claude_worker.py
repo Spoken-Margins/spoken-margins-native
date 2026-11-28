@@ -1120,6 +1120,62 @@ class StoreCheckTests(unittest.TestCase):
                 self.assertIsNone(w.store_hold(ops))
                 self.assertFalse((ops.home / w.STORE_MARKER).exists())
 
+    def test_a_corrupt_blob_on_a_pr_branch_stops_before_the_claim_and_holds_until_that_branch_is_clean(self):
+        # The #5180 shape: the PR branch's blob is unreadable, main is fine, and `fsck --connectivity-only` passes.
+        self.h.git('checkout', '-q', '-b', 'ws/50-x', cwd=self.h.repo)
+        (self.h.repo / 'x.txt').write_text('only on the PR')
+        self.h.git('add', '-A', cwd=self.h.repo)
+        self.h.git('commit', '-q', '-m', 'pr work', cwd=self.h.repo)
+        self.h.git('push', '-q', '-u', 'origin', 'ws/50-x', cwd=self.h.repo)
+        self.h.git('checkout', '-q', 'main', cwd=self.h.repo)
+        head = subprocess.run(['git', 'rev-parse', 'ws/50-x'], cwd=self.h.repo, capture_output=True, text=True).stdout.strip()
+        blob = subprocess.run(['git', 'rev-parse', 'ws/50-x:x.txt'], cwd=self.h.repo, capture_output=True,
+                              text=True).stdout.strip()
+        loose = self.h.repo / '.git' / 'objects' / blob[:2] / blob[2:]
+        good = loose.read_bytes()
+        loose.chmod(0o644)
+        loose.write_bytes(b'not a zlib stream')
+        self.h.gh.add_pr('ws/50-x', labels=('needs-mac', 'automerge', 'lane:queued'), number=50, head=head,
+                         body='Closes #7', comments=[c('Handing to the Mac finisher: lane FAIL', ago(hours=3))])
+        ops = self.h.ops()
+        self.assertEqual(w.run_pr(ops, 1, 50), 'error')
+        self.assertEqual(self.h.calls(), [])
+        notes = self.h.gh.comments(50)[1:]
+        self.assertEqual(len(notes), 1)
+        self.assertTrue(notes[0].startswith('Thread "Claude Mac worker 1" stopping: PR not taken · git object store '
+                                            'broken on the Mac, worker holding until it is repaired (#5279): '
+                                            '`git archive` exit 128: '), notes[0])
+        self.assertFalse(any(w.FINISH_MARK_RE.search(n) for n in notes))   # no finishing round used
+        self.assertEqual(self.h.gh.names(50), {'needs-mac', 'automerge', 'lane:queued'})
+        self.assertIsNone(w.store_problem(ops, 'origin/main'))
+        self.assertIn('`git archive` exit 128', w.store_hold(ops))   # main is clean, the failed branch is not
+        loose.write_bytes(good)
+        self.assertIsNone(w.store_hold(ops))
+        self.assertFalse((ops.home / w.STORE_MARKER).exists())
+
+    def test_a_rev_that_is_not_there_is_no_verdict(self):
+        self.assertIsNone(w.store_problem(self.h.ops(), 'origin/ws/gone'))
+
+    def test_only_output_that_names_a_store_fault_is_a_broken_store(self):
+        rows = ((2, 'broken link from tree 1234\n to blob 5678\nmissing blob 5678', 'missing blob 5678'),
+                (128, 'error: inflate: data stream error (incorrect header check)', 'inflate: data stream error'),
+                (128, 'fatal: loose object 5678 (stored in .git/objects/56/78) is corrupt', 'is corrupt'),
+                (8, 'error: refs/heads/.DS_Store: badRefName: invalid refname format', None),
+                (2, 'error: refs/heads/x: invalid sha1 pointer 0000000000000000000000000000000000000000', None),
+                (128, 'fatal: not a valid object name: origin/ws/gone', None),
+                (124, 'error: inflate: data stream error\ntimed out after 180s', None))
+        for code, out, fault in rows:
+            with self.subTest(out=out), tempfile.TemporaryDirectory() as d:
+                ops = w.Ops(home=Path(d), repo_root=Path(d), now=lambda: NOW, echo=False, ledger_dir=Path(d) / 'ledger',
+                            run=lambda cmd, cwd=None, timeout=300: w.Result(code, '', out) if 'fsck' in cmd
+                            else w.Result(0, '', ''))
+                problem = w.store_problem(ops, 'origin/main')
+                if fault is None:
+                    self.assertIsNone(problem)
+                else:
+                    self.assertIn(f'`git fsck` exit {code}: ', problem)
+                    self.assertIn(fault, problem)
+
     def test_a_worktree_add_that_fails_on_a_store_read_is_a_broken_store_and_any_other_failure_is_not(self):
         rows = (('error: unable to read sha1 file of App/X.swift (53ec5efc7965862075b30493495b0b1b2c38dde4)', True),
                 ("fatal: 'ws/7-x' is already used by worktree at '/tmp/wt-1'", False),
@@ -1137,12 +1193,6 @@ class StoreCheckTests(unittest.TestCase):
                 if store:
                     self.assertIn('`git worktree add` failed: error: unable to read sha1 file of App/X.swift',
                                   str(caught.exception))
-
-    def test_a_timed_out_check_is_no_verdict(self):
-        with tempfile.TemporaryDirectory() as d:
-            ops = w.Ops(home=Path(d), repo_root=Path(d), run=lambda cmd, cwd=None, timeout=300: w.Result(124, '', ''),
-                        now=lambda: NOW, echo=False, ledger_dir=Path(d) / 'ledger')
-            self.assertIsNone(w.store_problem(ops, 'origin/main'))
 
 
 class DesignRunTests(unittest.TestCase):
