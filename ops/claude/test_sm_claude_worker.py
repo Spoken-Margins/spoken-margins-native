@@ -548,6 +548,27 @@ class TickTests(unittest.TestCase):
         decision, started, _ = self.tick(issues=[issue(7)], prs=[dict(pr, **detail)])
         self.assertEqual(started, [(1, 50, 'pr')])
 
+    def test_a_broken_store_holds_until_its_check_is_clean_then_lifts(self):
+        # #5279: a child that found the store broken left the marker; the tick re-checks it and starts nothing.
+        for problem, expect_start in (('`git fsck` exit 2: missing blob abc', False), (None, True)):
+            with self.subTest(problem=problem), tempfile.TemporaryDirectory() as d:
+                ops = TickOps(d, issues=[issue(7)])
+                ops.home.mkdir(parents=True)
+                (ops.home / w.STORE_MARKER).write_text(json.dumps({'since': '2026-10-14 18:00 UTC', 'problem': 'x'}))
+                started = []
+                with unittest.mock.patch.object(w, 'store_problem', lambda o, rev: problem):
+                    decision = w.tick(ops, spawn=lambda o, slot, n, kind: started.append(n) or 4242)
+                self.assertEqual(bool(started), expect_start)
+                self.assertEqual((ops.home / w.STORE_MARKER).exists(), not expect_start)
+                if not expect_start:
+                    self.assertIn('git object store is broken (since 2026-10-14 18:00 UTC): `git fsck` exit 2',
+                                  decision['why'])
+
+    def test_no_marker_means_no_store_check_on_a_tick(self):
+        with unittest.mock.patch.object(w, 'store_problem', side_effect=AssertionError('checked')):
+            _, started, _ = self.tick(issues=[issue(7)])
+        self.assertEqual(started, [(1, 7, 'issue')])
+
 
 class DesignTickTests(unittest.TestCase):
     """#3866: the design pass takes what the build jobs leave. On 2026-11-12, 56 issues waited on `needs-design` and
@@ -1060,6 +1081,131 @@ class IssueRunTests(unittest.TestCase):
         self.assertEqual(self.run_issue(), 'skipped')
         self.assertEqual(self.h.calls(), [])
         self.assertEqual(self.labels(), {'where:mac', 'ready'})
+
+
+class StoreCheckTests(unittest.TestCase):
+    """#5279: a broken object store stops a run by name before `git worktree add`, and holds the tick."""
+
+    def setUp(self):
+        self.h = Harness(self)
+        self.h.gh.add_issue(number=7, title='Fix the click', body='Done when: it does not click.')
+        self.h.git('fetch', '-q', 'origin', cwd=self.h.repo)
+        blob = subprocess.run(['git', 'rev-parse', 'origin/main:README.md'], cwd=self.h.repo, capture_output=True,
+                              text=True, check=True).stdout.strip()
+        self.loose = self.h.repo / '.git' / 'objects' / blob[:2] / blob[2:]
+        self.good = self.loose.read_bytes()
+
+    def break_store(self, how):
+        self.loose.chmod(0o644)
+        if how == 'missing':
+            self.loose.unlink()
+        else:
+            self.loose.write_bytes(b'not a zlib stream')
+
+    def test_a_missing_or_corrupt_blob_stops_the_run_by_name_and_holds_until_repaired(self):
+        # A corrupt blob passes `fsck --connectivity-only`; only reading it (as checkout does) finds it.
+        for how in ('missing', 'corrupt'):
+            with self.subTest(how=how):
+                self.break_store(how)
+                ops = self.h.ops()
+                self.assertEqual(w.run_issue(ops, 1, 7), 'error')
+                self.assertEqual(self.h.calls(), [])   # Claude never started
+                stop = self.h.gh.comments(7)[-1]
+                self.assertIn('stopping: none · wrapper error: git object store broken on the Mac, worker holding '
+                              'until it is repaired (#5279): `git ', stop)
+                self.assertIn(w.FAULT_MARK, stop)
+                self.assertEqual(self.h.gh.names(7), {'where:mac', 'ready'})
+                self.assertIsNotNone(w.store_hold(ops))
+                self.loose.write_bytes(self.good)
+                self.assertIsNone(w.store_hold(ops))
+                self.assertFalse((ops.home / w.STORE_MARKER).exists())
+
+    def test_a_corrupt_blob_on_a_pr_branch_stops_before_the_claim_and_holds_until_that_branch_is_clean(self):
+        # The #5180 shape: the PR branch's blob is unreadable, main is fine, and `fsck --connectivity-only` passes.
+        self.h.git('checkout', '-q', '-b', 'ws/50-x', cwd=self.h.repo)
+        (self.h.repo / 'x.txt').write_text('only on the PR')
+        self.h.git('add', '-A', cwd=self.h.repo)
+        self.h.git('commit', '-q', '-m', 'pr work', cwd=self.h.repo)
+        self.h.git('push', '-q', '-u', 'origin', 'ws/50-x', cwd=self.h.repo)
+        self.h.git('checkout', '-q', 'main', cwd=self.h.repo)
+        head = subprocess.run(['git', 'rev-parse', 'ws/50-x'], cwd=self.h.repo, capture_output=True, text=True).stdout.strip()
+        blob = subprocess.run(['git', 'rev-parse', 'ws/50-x:x.txt'], cwd=self.h.repo, capture_output=True,
+                              text=True).stdout.strip()
+        loose = self.h.repo / '.git' / 'objects' / blob[:2] / blob[2:]
+        good = loose.read_bytes()
+        loose.chmod(0o644)
+        loose.write_bytes(b'not a zlib stream')
+        self.h.gh.add_pr('ws/50-x', labels=('needs-mac', 'automerge', 'lane:queued'), number=50, head=head,
+                         body='Closes #7', comments=[c('Handing to the Mac finisher: lane FAIL', ago(hours=3))])
+        ops = self.h.ops()
+        self.assertEqual(w.run_pr(ops, 1, 50), 'error')
+        self.assertEqual(self.h.calls(), [])
+        notes = self.h.gh.comments(50)[1:]
+        self.assertEqual(len(notes), 1)
+        self.assertTrue(notes[0].startswith('Thread "Claude Mac worker 1" stopping: PR not taken · git object store '
+                                            'broken on the Mac, worker holding until it is repaired (#5279): '
+                                            '`git archive` exit 128: '), notes[0])
+        self.assertFalse(any(w.FINISH_MARK_RE.search(n) for n in notes))   # no finishing round used
+        self.assertEqual(self.h.gh.names(50), {'needs-mac', 'automerge', 'lane:queued'})
+        self.assertIsNone(w.store_problem(ops, 'origin/main'))
+        self.assertIn('`git archive` exit 128', w.store_hold(ops))   # main is clean, the failed branch is not
+        loose.write_bytes(good)
+        self.assertIsNone(w.store_hold(ops))
+        self.assertFalse((ops.home / w.STORE_MARKER).exists())
+
+    def test_an_ordinary_fetch_failure_is_still_claimed_and_stopped_so_it_uses_a_round(self):
+        self.h.gh.add_pr('ws/50-gone', labels=('needs-mac',), number=50, body='Closes #7',
+                         comments=[c('Handing to the Mac finisher: lane FAIL', ago(hours=3))])
+        ops = self.h.ops()
+        self.assertEqual(w.run_pr(ops, 1, 50), 'error')
+        notes = self.h.gh.comments(50)[1:]
+        self.assertTrue(w.FINISH_MARK_RE.search(notes[0]))
+        self.assertIn('stopping: PR not armed · wrapper error: git fetch failed', notes[-1])
+        self.assertFalse((ops.home / w.STORE_MARKER).exists())
+
+    def test_a_rev_that_is_not_there_is_no_verdict(self):
+        self.assertIsNone(w.store_problem(self.h.ops(), 'origin/ws/gone'))
+
+    def test_only_output_that_names_a_store_fault_is_a_broken_store(self):
+        rows = ((2, 'broken link from tree 1234\n to blob 5678\nmissing blob 5678', 'missing blob 5678'),
+                (128, 'error: inflate: data stream error (incorrect header check)', 'inflate: data stream error'),
+                (128, 'fatal: loose object 5678 (stored in .git/objects/56/78) is corrupt', 'is corrupt'),
+                (8, 'error: refs/heads/.DS_Store: badRefName: invalid refname format', None),
+                (2, 'error: refs/heads/x: invalid sha1 pointer 0000000000000000000000000000000000000000', None),
+                (2, 'error: refs/heads/x: invalid sha1 pointer 53ec5efc7965862075b30493495b0b1b2c38dde4',
+                 'invalid sha1 pointer 53ec5ef'),
+                (128, 'fatal: not a tree object: 53ec5efc7965862075b30493495b0b1b2c38dde4', 'not a tree object'),
+                (128, 'fatal: not a valid object name: origin/ws/gone', None),
+                (124, 'error: inflate: data stream error\ntimed out after 180s', None))
+        for code, out, fault in rows:
+            with self.subTest(out=out), tempfile.TemporaryDirectory() as d:
+                ops = w.Ops(home=Path(d), repo_root=Path(d), now=lambda: NOW, echo=False, ledger_dir=Path(d) / 'ledger',
+                            run=lambda cmd, cwd=None, timeout=300: w.Result(code, '', out) if 'fsck' in cmd
+                            else w.Result(0, '', ''))
+                problem = w.store_problem(ops, 'origin/main')
+                if fault is None:
+                    self.assertIsNone(problem)
+                else:
+                    self.assertIn(f'`git fsck` exit {code}: ', problem)
+                    self.assertIn(fault, problem)
+
+    def test_a_worktree_add_that_fails_on_a_store_read_is_a_broken_store_and_any_other_failure_is_not(self):
+        rows = (('error: unable to read sha1 file of App/X.swift (53ec5efc7965862075b30493495b0b1b2c38dde4)', True),
+                ("fatal: 'ws/7-x' is already used by worktree at '/tmp/wt-1'", False),
+                ('fatal: invalid reference: origin/ws/7-x', False))
+        for stderr, store in rows:
+            with self.subTest(stderr=stderr), tempfile.TemporaryDirectory() as d:
+                def run(cmd, cwd=None, timeout=300):
+                    return w.Result(128, '', stderr) if cmd[1:3] == ['worktree', 'add'] else w.Result(0, '', '')
+                ops = w.Ops(home=Path(d), repo_root=Path(d), run=run, now=lambda: NOW, echo=False,
+                            ledger_dir=Path(d) / 'ledger')
+                with self.assertRaises(RuntimeError) as caught:
+                    w.add_worktree(ops, ['--quiet', '--detach', str(Path(d) / 'wt')], 'origin/main')
+                self.assertEqual(isinstance(caught.exception, w.StoreBroken), store)
+                self.assertEqual((Path(d) / w.STORE_MARKER).exists(), store)
+                if store:
+                    self.assertIn('`git worktree add` failed: error: unable to read sha1 file of App/X.swift',
+                                  str(caught.exception))
 
 
 class DesignRunTests(unittest.TestCase):
