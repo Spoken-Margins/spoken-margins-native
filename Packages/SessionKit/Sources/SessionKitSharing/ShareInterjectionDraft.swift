@@ -52,6 +52,9 @@ public struct ShareInterjectionDraft: Identifiable {
     public var isAnalyzingPauses = false
     public var isPreparingCleanup = false
     public var preparationMessage: String?
+    /// Its last pause analysis failed (#5312), so the card says no long pauses were shortened. Cleared when its voice is
+    /// prepared again or its edits are undone.
+    public var pauseAnalysisFailed = false
     public var renderGeneration = 0
     /// The stand-in words this Margin starts with when it has none of its own (#3027), or `nil`. The listener can
     /// replace them; clearing their words brings these back, so the Margin never goes word-less.
@@ -339,6 +342,7 @@ extension ShareInterjectionDraft {
         isAnalyzingPauses = false
         isPreparingCleanup = false
         preparationMessage = nil
+        pauseAnalysisFailed = false
         let words = interjection.transcript ?? interjection.displayText ?? ""
         approvedTranscript = SharedMarginTextRequirement.hasReviewedText(words) ? words : (placeholderText ?? words)
         representationChoice = fallbackVersion(hasOriginalAudio: hasOriginalAudio)

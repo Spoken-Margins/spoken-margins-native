@@ -229,7 +229,9 @@ struct Build23MarginListCard: View {
     private var editor: some View {
         VStack(alignment: .leading, spacing: 14) {
             if !margin.reviewTokens.isEmpty {
-                Build23InlineTranscriptEditor(tokens: margin.reviewTokens, showsAllTokens: true) { token in
+                Build23InlineTranscriptEditor(
+                    tokens: margin.reviewTokens, showsAllTokens: true, pausesShortened: margin.pausesShortened
+                ) { token in
                     if let action = Build23TokenToggle.action(for: token, marginID: margin.id) { send(action) }
                 }
             } else if let placeholder = margin.placeholderText {

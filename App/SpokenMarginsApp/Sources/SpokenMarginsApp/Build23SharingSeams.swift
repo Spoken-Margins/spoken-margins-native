@@ -94,6 +94,8 @@ struct Build23SharingMarginSnapshot: Identifiable, Equatable {
     /// Any cleanup or hand edit is accepted: "Your words, with changes".
     var hasChanges = false
     var wordsRemoved = 0
+    /// The pauses its card may say were shortened (`ShareCardCleanupSummary`, #5312): none unless it goes Without ums
+    /// and its pause step didn't fail.
     var pausesShortened = 0
     /// "Before your Margin" (#4171): nil for anything but a placed Margin on an episode or audio file.
     var leadIn: Build23LeadInSnapshot? = nil
@@ -534,7 +536,10 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
             voiceMargins[draft.id] = voice
             let tokens = reviewTokens(for: draft)
             let wordsRemoved = tokens.filter { $0.kind == .word && $0.isRemoved }.count
-            let pausesShortened = tokens.filter { $0.kind == .pause && $0.isRemoved }.count
+            let pausesMarked = tokens.filter { $0.kind == .pause && $0.isRemoved }.count
+            let pausesShortened = ShareCardCleanupSummary.pausesShortened(
+                marked: pausesMarked, displayedVersion: voice.displayedVersion,
+                pauseAnalysisFailed: draft.pauseAnalysisFailed)
             let marginPositionMs = (stored[draft.id] ?? draft.interjection).anchor.mediaTimeMs
             let leadIn = SenderLeadInPreview.showsRow(
                 isNativeAudio: isNativeAudio, hasPlace: draft.interjection.hasPlace, marginPositionMs: marginPositionMs)
@@ -584,7 +589,7 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
                 position: shownPositions[draft.id] ?? 1,
                 shownCount: max(shownIDs.count, 1),
                 hasWordTiming: draft.interjection.alignedTranscript != nil,
-                hasChanges: wordsRemoved > 0 || pausesShortened > 0,
+                hasChanges: wordsRemoved > 0 || pausesMarked > 0,
                 wordsRemoved: wordsRemoved,
                 pausesShortened: pausesShortened,
                 leadIn: leadIn

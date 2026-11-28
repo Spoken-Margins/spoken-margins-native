@@ -120,6 +120,50 @@ final class BulkShareDraftPreparationTests: XCTestCase {
         }
     }
 
+    /// #5312: a pause analysis that fails leaves the word-timing pause struck in the edits, and the voice still goes
+    /// Without ums, but the card says no pause was shortened, right above "Couldn't find the long pauses". A later run
+    /// whose analysis works counts its pauses again.
+    func testAFailedPauseAnalysisLeavesTheCardNoPausesToClaim() async throws {
+        let analyses = Recorder()
+        let host = Host(folder: folder, drafts: [draft("a")])
+        host.preparation = BulkShareDraftPreparation(
+            analyze: { _, _ in
+                analyses.add("analysis")
+                if analyses.values.count == 1 { throw NSError(domain: "secret-reason", code: 7) }
+                return [pause]
+            },
+            render: { _, destination, _ in
+                try Data("cleaned".utf8).write(to: destination)
+                return 10
+            },
+            discardStaleCopy: { _ in }
+        )
+        host.startLikeTheSwitch()
+        try await waitUntil("the run completes") { host.log.contains(.completed) }
+
+        var result = try XCTUnwrap(host.bulkShareDrafts.first)
+        let struck = (result.cleanup?.decisions ?? []).filter { $0.kind == .longPause && $0.accepted }.count
+        XCTAssertEqual(struck, 1, "the word timing's long pause is still struck, so the card's tokens count one")
+        XCTAssertEqual(result.representationChoice, .cleaned)
+        XCTAssertEqual(result.preparationMessage, ShareCleanupWords.Failure.pauseAnalysisUnavailable.message)
+        XCTAssertTrue(result.pauseAnalysisFailed)
+        XCTAssertEqual(
+            ShareCardCleanupSummary.pausesShortened(
+                marked: struck, displayedVersion: result.representationChoice, pauseAnalysisFailed: result.pauseAnalysisFailed),
+            0, "a cleaned Margin whose pause analysis failed claims no shortened pause")
+
+        host.run.start(ids: [a], host: host)
+        try await waitUntil("the second run completes") { host.log.filter { $0 == .completed }.count == 2 }
+
+        result = try XCTUnwrap(host.bulkShareDrafts.first)
+        let found = (result.cleanup?.decisions ?? []).filter { $0.kind == .longPause && $0.accepted }.count
+        XCTAssertFalse(result.pauseAnalysisFailed, "a run whose analysis works clears the failure")
+        XCTAssertEqual(
+            ShareCardCleanupSummary.pausesShortened(
+                marked: found, displayedVersion: result.representationChoice, pauseAnalysisFailed: result.pauseAnalysisFailed),
+            1)
+    }
+
     /// A Margin that is no longer in the sheet when its turn comes is a fallback, and nothing else happens.
     func testAMarginThatLeftTheSheetIsAFallback() async throws {
         let host = Host(folder: folder, drafts: [draft("a")])

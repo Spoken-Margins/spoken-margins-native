@@ -142,6 +142,7 @@ public struct BulkShareDraftPreparation {
         }
         guard !Self.leftTheRun(host.bulkShareDrafts[initialIndex]) else { return .skipped }
         host.bulkShareDrafts[initialIndex].preparationMessage = nil
+        host.bulkShareDrafts[initialIndex].pauseAnalysisFailed = false
 
         let audioPath = host.bulkShareDrafts[initialIndex].interjection.audioPath
         let sourceURL = audioPath.flatMap(host.bulkShareAudioURL(forAudioPath:))
@@ -165,6 +166,7 @@ public struct BulkShareDraftPreparation {
             host.bulkShareDrafts[current].acousticPauseDecisions = analysis.0
             if let reason = analysis.1 {
                 analysisFailure = .pauseAnalysisUnavailable
+                host.bulkShareDrafts[current].pauseAnalysisFailed = true
                 host.recordBulkShareCleanupFailure("pause_analysis:\(reason)", for: host.bulkShareDrafts[current].interjection)
             }
             Self.applyEditState(at: current, host: host)
