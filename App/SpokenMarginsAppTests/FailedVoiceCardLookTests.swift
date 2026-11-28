@@ -13,6 +13,8 @@ final class FailedVoiceCardLookTests: XCTestCase {
     func testFailedVoiceCard() async throws {
         let was = AccessibilityAutomation.enable()
         defer { if let was { AccessibilityAutomation.set(was) } }
+        // The listener said "Remove them" to the first-time alert on an earlier share, so the switch opens stored on.
+        ShareAutoCleanPreference.record(enabled: true)
         let model = try makeModel()
         let coordinator = Build23SharingCoordinator(model: model)
         let view = SheetHost {
