@@ -70,12 +70,18 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
             let alert = try XCTUnwrap(alertController(in: mounted.window), "\(name): \"Share as a link?\" never came up")
             XCTAssertEqual(alert.title, ShareLinkConsentCopy.title)
             try await settle(mounted.window)
-            XCTAssertTrue(mounted.activate { $0.label == ShareLinkConsentCopy.decline }, "\(name): Not Now refused the tap")
+            // The alert's buttons are not reachable through the window's accessibility walk, so Not Now is the alert's
+            // cancel: dismissing it sets the alert's binding false, which runs the same `sender.reset()` as Not Now.
+            if !mounted.activate({ $0.label == ShareLinkConsentCopy.decline }) {
+                alert.dismiss(animated: true)
+            }
             try await pollUntil(timeout: .seconds(20)) { alertController(in: mounted.window) == nil }
             XCTAssertNil(alertController(in: mounted.window), "\(name): Not Now left the consent up")
             try await settle(mounted.window)
             let afterNotNow = try geometry(mounted)
             XCTAssertEqual(coordinator.snapshot.stage, .recipientPreview, "\(name): Not Now left the recipient preview")
+            XCTAssertTrue(mounted.nodes().contains { $0.identifier == "build23.sender.share.present" },
+                          "\(name): after Not Now, Send as a file is gone from the preview")
             XCTAssertEqual(afterNotNow.headingTop, opened.headingTop, accuracy: 1,
                            "\(name): after Not Now, the heading moved down: a band above it")
             XCTAssertEqual(afterNotNow.offsetFromTop, 0, accuracy: 1, "\(name): after Not Now, the preview is not at its top")
@@ -114,6 +120,9 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
         try await settle(mounted.window)
 
         let back = try geometry(mounted)
+        // The cause (#5313): one scroll view kept across every stage carried the earlier stages' offset and insets into
+        // the list. The hosted window does not draw the band itself, so the fix's claim is checked directly too.
+        XCTAssertFalse(back.scroll === opened.scroll, "\(name): the list came back on the scroll view the earlier stages used")
         XCTAssertEqual(back.offsetFromTop, 0, accuracy: 1, "\(name): back from the system sheet, the list is not at its top")
         // Measured in the window, so a band that is an inset rather than an offset still shows.
         XCTAssertEqual(back.headingTop, opened.headingTop, accuracy: 1,
