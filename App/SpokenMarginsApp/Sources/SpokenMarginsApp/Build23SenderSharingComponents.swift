@@ -846,6 +846,9 @@ struct Build23InlineTranscriptEditor: View {
     let tokens: [Build23SharingReviewTokenSnapshot]
     /// The list card's editor shows every token, with no collapse (#4647); the reply sheet's keeps the collapse.
     var showsAllTokens = false
+    /// The pauses its summary may say were shortened: the list card passes its own rule's count (#5312); `nil`, the
+    /// reply sheet, counts the struck pause tokens.
+    var pausesShortened: Int? = nil
     let onToggle: (Build23SharingReviewTokenSnapshot) -> Void
 
     @ScaledMetric(relativeTo: .body) private var tokenLineHeight: CGFloat = 36
@@ -866,7 +869,7 @@ struct Build23InlineTranscriptEditor: View {
     }
 
     private var shortenedPauseCount: Int {
-        tokens.filter { $0.kind == .pause && $0.isRemoved }.count
+        pausesShortened ?? tokens.filter { $0.kind == .pause && $0.isRemoved }.count
     }
 
     var body: some View {
