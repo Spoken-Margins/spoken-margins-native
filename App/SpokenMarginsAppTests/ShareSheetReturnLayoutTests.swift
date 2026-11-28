@@ -37,9 +37,10 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
         let was = AccessibilityAutomation.enable()
         defer { if let was { AccessibilityAutomation.set(was) } }
         // A first link asks for consent; the test's own answer is taken back after.
-        let consented = ServerSendConsent.hasConsented(to: .shareLinks, repliesOffered: LinkReplies.offered)
+        let consentKey = "serverSendConsent.\(ServerSendFeature.shareLinks.rawValue).version"
+        let consented = UserDefaults.standard.object(forKey: consentKey)
         ServerSendConsent.withdraw(.shareLinks)
-        defer { if consented { ServerSendConsent.record(.shareLinks, repliesOffered: LinkReplies.offered) } }
+        defer { UserDefaults.standard.set(consented, forKey: consentKey) }
         let name = path.rawValue
         let (model, library) = try makeModel()
         defer { try? FileManager.default.removeItem(at: library) }
@@ -62,22 +63,24 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
 
         switch path {
         case .consent:
-            try XCTSkipUnless(
-                mounted.nodes().contains { $0.identifier == "build23.sender.review.share" && $0.label == "Share link" },
-                "this build makes no links, so there is no consent to back out of")
+            // The screen asks the server once whether links are on, so the button turns into Share link after it opens.
+            let offersLink: () -> Bool = {
+                mounted.nodes().contains { $0.identifier == "build23.sender.review.share" && $0.label == "Share link" }
+            }
+            try? await pollUntil(timeout: .seconds(30)) { offersLink() }
+            try XCTSkipUnless(offersLink(), "no Share link (a build without links, or the server said no), so no consent to back out of")
             XCTAssertTrue(mounted.activate { $0.identifier == "build23.sender.review.share" }, "\(name): Share link refused the tap")
             try await pollUntil(timeout: .seconds(60)) { alertController(in: mounted.window) != nil }
             let alert = try XCTUnwrap(alertController(in: mounted.window), "\(name): \"Share as a link?\" never came up")
             XCTAssertEqual(alert.title, ShareLinkConsentCopy.title)
             try await settle(mounted.window)
-            // The alert's buttons are not reachable through the window's accessibility walk, so Not Now is the alert's
-            // cancel: dismissing it sets the alert's binding false, which runs the same `sender.reset()` as Not Now.
-            if !mounted.activate({ $0.label == ShareLinkConsentCopy.decline }) {
-                alert.dismiss(animated: true)
-            }
+            // The alert's buttons are not reachable through the window's accessibility walk, so Not Now's own action is
+            // run. Nothing else closes the alert: it goes only when `sender.reset()` takes the sender out of consent.
+            try tap(ShareLinkConsentCopy.decline, in: alert)
             try await pollUntil(timeout: .seconds(20)) { alertController(in: mounted.window) == nil }
             XCTAssertNil(alertController(in: mounted.window), "\(name): Not Now left the consent up")
             try await settle(mounted.window)
+            XCTAssertNil(alertController(in: mounted.window), "\(name): the consent came back after Not Now")
             let afterNotNow = try geometry(mounted)
             XCTAssertEqual(coordinator.snapshot.stage, .recipientPreview, "\(name): Not Now left the recipient preview")
             XCTAssertTrue(mounted.nodes().contains { $0.identifier == "build23.sender.share.present" },
@@ -279,6 +282,15 @@ private func top(_ window: UIWindow) -> UIViewController {
 @MainActor
 private func alertController(in window: UIWindow) -> UIAlertController? {
     presentationChain(window).lazy.compactMap { $0 as? UIAlertController }.first
+}
+
+/// Runs an alert button's own action, as its tap would.
+@MainActor
+private func tap(_ title: String, in alert: UIAlertController) throws {
+    typealias Handler = @convention(block) (UIAlertAction) -> Void
+    let action = try XCTUnwrap(alert.actions.first { $0.title == title }, "no \(title) in \(alert.actions.compactMap(\.title))")
+    let block = try XCTUnwrap(action.value(forKey: "handler") as AnyObject?, "\(title) has no handler")
+    unsafeBitCast(block, to: Handler.self)(action)
 }
 
 @MainActor
