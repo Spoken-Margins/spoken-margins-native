@@ -37,7 +37,8 @@ holds a tick or a run.
 
 Holds (every slip fails toward spending less): Dial Off or no Threads box; HALT (usage breaker:
 Claude) on #337; Paced usage at the hold line or ahead of trend, or no fresh report; less than
-MIN_FREE_GIB free; memory pressure not normal; every Dial Claude slot busy.
+MIN_FREE_GIB free; memory pressure not normal; every Dial Claude slot busy; a broken git object store that a
+child found before its `git worktree add` (#5279), until the tick's re-check is clean.
 
 Usage:
   /usr/bin/python3 ops/claude/sm_claude_worker.py [--dry-run]
@@ -1097,7 +1098,7 @@ def tick(ops: Ops, dry_run: bool = False, spawn: Optional[Callable] = None) -> d
             path.unlink(missing_ok=True)
 
     slot = free_slot(live, MAX_WORKERS)
-    hold = pacing_hold(gate, now, dial, usage_info, free, ops.memory_ok())
+    hold = pacing_hold(gate, now, dial, usage_info, free, ops.memory_ok()) or store_hold(ops)
     if hold:
         decision['why'] = f'holding: {hold}'
     elif busy >= dial['threads']:
@@ -1200,6 +1201,73 @@ def clear_worktree(ops: Ops, wt: Path) -> None:
         ops.run(['git', 'worktree', 'remove', '--force', str(wt)], cwd=ops.repo_root)
         shutil.rmtree(wt, ignore_errors=True)
         ops.run(['git', 'worktree', 'prune'], cwd=ops.repo_root)
+
+
+# A broken object store (#5279). On 2026-11-24 `git worktree add` for PR #5180 failed with "unable to read sha1
+# file" and the hand-off was lost. Every child now checks the store before it adds its worktree, names a broken
+# store in its stop note, and leaves a marker; while the marker stands the tick re-checks and starts nothing.
+STORE_MARKER = 'store-broken.json'
+STORE_FAULT_RE = re.compile(r'unable to read sha1 file|unable to read [0-9a-f]{40}|is corrupt|bad object|'
+                            r'missing (?:blob|tree|commit|tag)|packfile .* cannot be accessed|inflate: ', re.I)
+
+
+class StoreBroken(RuntimeError):
+    """The checkout's object store can't serve a worktree; a person on the Mac repairs it."""
+
+
+def store_problem(ops: Ops, rev: str) -> Optional[str]:
+    """Why the object store can't check out `rev`, or None. About 2 s on the Mac's checkout (2026-11-28).
+    `fsck --connectivity-only` finds a missing object reachable from any ref; `archive` reads every blob a checkout
+    of `rev` reads, which catches a corrupt one that connectivity skips (the #5180 failure was a blob read).
+    A timeout is no verdict: a busy Mac must not read as a broken store."""
+    for cmd in (['git', 'fsck', '--connectivity-only', '--no-dangling', '--no-progress'],
+                ['git', 'archive', '--format=tar', '--output=/dev/null', rev]):
+        res = ops.run(cmd, cwd=ops.repo_root, timeout=180)
+        if res.returncode == 124:
+            ops.log(f"store check: `{' '.join(cmd[:2])}` timed out; no verdict")
+            return None
+        if res.returncode != 0:
+            lines = [x.strip() for x in f'{res.stdout or ""}\n{res.stderr or ""}'.splitlines() if x.strip()]
+            detail = next((x for x in lines if STORE_FAULT_RE.search(x)), lines[0] if lines else 'no output')
+            return f"`{' '.join(cmd[:2])}` exit {res.returncode}: {detail}"
+    return None
+
+
+def add_worktree(ops: Ops, args: list, rev: str) -> None:
+    """`git worktree add <args> <rev>`, after the store check. A broken store raises StoreBroken, whose message
+    leads the stop note, and leaves the marker that holds the tick (store_hold)."""
+    problem = store_problem(ops, rev)
+    if problem is None:
+        res = ops.run(['git', 'worktree', 'add', *args, rev], cwd=ops.repo_root, timeout=600)
+        if res.returncode == 0:
+            return
+        text = (res.stderr or res.stdout or '').strip()
+        hit = STORE_FAULT_RE.search(text)
+        if not hit:
+            raise RuntimeError(f'git worktree add failed: {text[:300]}')
+        problem = f'`git worktree add` failed: {one_line(text[text.rfind(chr(10), 0, hit.start()) + 1:], 160)}'
+    marker = ops.home / STORE_MARKER
+    if not marker.exists():
+        marker.write_text(json.dumps({'since': utc_stamp(ops.now()), 'problem': problem}) + '\n')
+    ops.log(f'git object store broken: {problem}')
+    raise StoreBroken(f'git object store broken on the Mac, worker holding until it is repaired (#5279): {problem}')
+
+
+def store_hold(ops: Ops) -> Optional[str]:
+    """While a child's marker stands, re-check the store: the reason to hold, or None once it is clean."""
+    marker = ops.home / STORE_MARKER
+    if not marker.exists():
+        return None
+    try:
+        since = json.loads(marker.read_text()).get('since', '?')
+    except (OSError, ValueError):
+        since = '?'
+    problem = store_problem(ops, f'origin/{BASE_BRANCH}')
+    if problem:
+        return f'the git object store is broken (since {since}): {problem}'
+    marker.unlink(missing_ok=True)
+    ops.log('git object store is clean again; the store hold is lifted (#5279)')
+    return None
 
 
 def keep_worktree(ops: Ops, wt: Path, name: str) -> Path:
@@ -1320,7 +1388,7 @@ def run_issue(ops: Ops, slot: int, number: int) -> str:
                 previous = None
             branch = pick_branch(ops, number, issue.get('title') or '')
             start = f'origin/{BASE_BRANCH}'
-        ops.must(['git', 'worktree', 'add', '--quiet', '-b', branch, str(wt), start], cwd=ops.repo_root, timeout=600)
+        add_worktree(ops, ['--quiet', '-b', branch, str(wt)], start)
         wt_added = True
         ops.must(['scripts/setup-worktree.sh'], cwd=wt)
         before = git_out(ops, ['rev-parse', 'HEAD'], wt)
@@ -1515,8 +1583,7 @@ def run_pr(ops: Ops, slot: int, number: int) -> str:
         ops.must(['git', 'fetch', '--quiet', 'origin', f'refs/heads/{BASE_BRANCH}:refs/remotes/origin/{BASE_BRANCH}',
                   f'+refs/heads/{branch}:refs/remotes/origin/{branch}'], cwd=ops.repo_root, timeout=600)
         clear_worktree(ops, wt)
-        ops.must(['git', 'worktree', 'add', '--quiet', '--detach', str(wt), f'origin/{branch}'],
-                 cwd=ops.repo_root, timeout=600)
+        add_worktree(ops, ['--quiet', '--detach', str(wt)], f'origin/{branch}')
         wt_added = True
         if git_out(ops, ['rev-parse', 'HEAD'], wt) != head:
             raise RuntimeError('PR head changed before checkout; no work done')
@@ -1698,8 +1765,7 @@ def run_design(ops: Ops, slot: int, numbers: list) -> str:
         ops.must(['git', 'fetch', '--quiet', 'origin', f'refs/heads/{BASE_BRANCH}:refs/remotes/origin/{BASE_BRANCH}'],
                  cwd=ops.repo_root, timeout=600)
         clear_worktree(ops, wt)
-        ops.must(['git', 'worktree', 'add', '--quiet', '--detach', str(wt), f'origin/{BASE_BRANCH}'],
-                 cwd=ops.repo_root, timeout=600)
+        add_worktree(ops, ['--quiet', '--detach', str(wt)], f'origin/{BASE_BRANCH}')
         wt_added = True
         source = next(iter(ops.capture_dirs()), None)
         if source is not None:
