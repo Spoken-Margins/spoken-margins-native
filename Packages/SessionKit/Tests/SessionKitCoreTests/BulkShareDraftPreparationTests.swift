@@ -164,6 +164,20 @@ final class BulkShareDraftPreparationTests: XCTestCase {
             1)
     }
 
+    /// #5312: the words step that clears the failure line clears the pause failure with it, so a card never hides its
+    /// pauses with no line saying why.
+    func testTheWordsStepClearsThePauseFailureWithItsLine() throws {
+        var margin = draft("a")
+        margin.preparationMessage = ShareCleanupWords.Failure.pauseAnalysisUnavailable.message
+        margin.pauseAnalysisFailed = true
+        let host = Host(folder: folder, drafts: [margin])
+
+        XCTAssertTrue(BulkShareDraftPreparation.applyTextStep(for: a, host: host))
+        let result = try XCTUnwrap(host.bulkShareDrafts.first)
+        XCTAssertNil(result.preparationMessage)
+        XCTAssertFalse(result.pauseAnalysisFailed)
+    }
+
     /// A Margin that is no longer in the sheet when its turn comes is a fallback, and nothing else happens.
     func testAMarginThatLeftTheSheetIsAFallback() async throws {
         let host = Host(folder: folder, drafts: [draft("a")])
