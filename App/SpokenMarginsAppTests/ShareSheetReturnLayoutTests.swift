@@ -4,6 +4,7 @@ import UIKit
 import XCTest
 @testable import SpokenMarginsApp
 
+/// Throwaway look version, never merged: prints SMSHOT/SMNODE lines.
 /// #5313: after Not Now on "Share as a link?", then Send as a file and the system share sheet's X, Share Margins drew a
 /// blank band of about 100 pt above its heading and no Margin cards under "Show Margins" until the next drag. The app's
 /// own sheet host (with its debug bar, which appears once the packet is made) is presented over a plain screen in a
@@ -57,6 +58,7 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
         coordinator.send(.setPrivateSharingRightsConfirmed(true))
         try await settle(mounted.window)
         let opened = try geometry(mounted)
+        log("\(name)-1-open", mounted, opened)
         XCTAssertEqual(opened.offsetFromTop, 0, accuracy: 1, "\(name): the list did not open at its top")
         XCTAssertGreaterThan(opened.drawnCards, 0, "\(name): no card drawn as the list opened, so the drawn-card check is blind")
 
@@ -69,12 +71,14 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
             try await pollUntil(timeout: .seconds(60)) { alertController(in: mounted.window) != nil }
             let alert = try XCTUnwrap(alertController(in: mounted.window), "\(name): \"Share as a link?\" never came up")
             XCTAssertEqual(alert.title, ShareLinkConsentCopy.title)
+            try await settle(mounted.window); shot("\(name)-2-alert", mounted.window)
             try await settle(mounted.window)
             XCTAssertTrue(mounted.activate { $0.label == ShareLinkConsentCopy.decline }, "\(name): Not Now refused the tap")
             try await pollUntil(timeout: .seconds(20)) { alertController(in: mounted.window) == nil }
             XCTAssertNil(alertController(in: mounted.window), "\(name): Not Now left the consent up")
             try await settle(mounted.window)
             let afterNotNow = try geometry(mounted)
+            log("\(name)-3-notnow", mounted, afterNotNow)
             XCTAssertEqual(coordinator.snapshot.stage, .recipientPreview, "\(name): Not Now left the recipient preview")
             XCTAssertEqual(afterNotNow.headingTop, opened.headingTop, accuracy: 1,
                            "\(name): after Not Now, the heading moved down: a band above it")
@@ -98,12 +102,14 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
         }
         _ = try await mounted.waitForNode("the preview's file send", sendsFile)
         try await settle(mounted.window)
+        log("\(name)-4-preview", mounted, try? geometry(mounted))
 
         XCTAssertTrue(mounted.activate(sendsFile), "\(name): the preview's file send refused the tap")
         try await pollUntil(timeout: .seconds(20)) { activityController(in: mounted.window) != nil }
         try await settle(mounted.window)
         let activity = try XCTUnwrap(activityController(in: mounted.window), "\(name): the system share sheet never came up")
         XCTAssertEqual(coordinator.snapshot.stage, .share)
+        shot("\(name)-5-system-sheet", mounted.window)
 
         // The system sheet's X dismisses the activity controller itself.
         activity.dismiss(animated: true)
@@ -114,6 +120,7 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
         try await settle(mounted.window)
 
         let back = try geometry(mounted)
+        log("\(name)-6-back", mounted, back)
         XCTAssertEqual(back.offsetFromTop, 0, accuracy: 1, "\(name): back from the system sheet, the list is not at its top")
         // Measured in the window, so a band that is an inset rather than an offset still shows.
         XCTAssertEqual(back.headingTop, opened.headingTop, accuracy: 1,
@@ -185,6 +192,32 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
                 stride(from: Int(frame.minX), to: Int(frame.maxX), by: 2).contains { x in isDark(x, y) }
             }
         }.count
+    }
+
+    private func log(_ name: String, _ mounted: MountedTree, _ geometry: ListGeometry?) {
+        shot(name, mounted.window)
+        guard let geometry else { return print("SMNODE \(name) no list") }
+        let scroll = geometry.scroll
+        print("SMNODE \(name) scroll=\(ObjectIdentifier(scroll).hashValue) offset=\(scroll.contentOffset.y) "
+              + "inset=\(scroll.adjustedContentInset) size=\(scroll.contentSize) bounds=\(scroll.bounds) "
+              + "fromTop=\(geometry.offsetFromTop) heading=\(geometry.headingTop) cards=\(geometry.drawnCards)")
+    }
+
+    private func shot(_ name: String, _ window: UIWindow) {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        guard let data = image.jpegData(compressionQuality: 0.6)?.base64EncodedString() else { return }
+        let chunk = 8000
+        let count = (data.count + chunk - 1) / chunk
+        var start = data.startIndex
+        for index in 1...count {
+            let end = data.index(start, offsetBy: chunk, limitedBy: data.endIndex) ?? data.endIndex
+            print("SMSHOT \(name) \(index)/\(count) \(data[start..<end])")
+            start = end
+        }
     }
 
     // MARK: - Fixtures
