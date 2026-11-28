@@ -1210,9 +1210,11 @@ def clear_worktree(ops: Ops, wt: Path) -> None:
 STORE_MARKER = 'store-broken.json'
 # Only these count as a broken store. Anything else a check prints (a bad ref name, an empty ref file, a rev that
 # isn't there) is no verdict: `git worktree add` may still work, and a false hold would stop the whole worker.
-STORE_FAULT_RE = re.compile(r'unable to read sha1 file|unable to read [0-9a-f]{40}|is corrupt|corrupt or missing|'
-                            r'(?:hash|sha1) mismatch|bad object|missing (?:blob|tree|commit|tag)|'
-                            r'packfile .* cannot be accessed|inflate: ', re.I)
+# A ref holding all zeros (an empty ref file) is a ref fault, not a missing object.
+STORE_FAULT_RE = re.compile(r'unable to read sha1 file|unable to read [0-9a-f]{40}|cannot read .?[0-9a-f]{40}|'
+                            r'is corrupt|corrupt or missing|(?:hash|sha1) mismatch|bad object|'
+                            r'missing (?:blob|tree|commit|tag)|invalid sha1 pointer (?!0{40})[0-9a-f]{40}|'
+                            r'not a tree object|packfile .* cannot be accessed|inflate: ', re.I)
 STORE_CHECKS = (  # (name, argv); archive with LFS off, so a failed LFS download can't read as a broken store
     ('git fsck', ['git', 'fsck', '--connectivity-only', '--no-dangling', '--no-progress']),
     ('git archive', ['git', '-c', 'filter.lfs.process=', '-c', 'filter.lfs.smudge=', '-c', 'filter.lfs.required=false',
@@ -1594,9 +1596,14 @@ def run_pr(ops: Ops, slot: int, number: int) -> str:
             return 'skipped'
         original = label_names(pr)
         branch, head = pr['headRefName'], pr['headRefOid']
-        ops.must(['git', 'fetch', '--quiet', 'origin', f'refs/heads/{BASE_BRANCH}:refs/remotes/origin/{BASE_BRANCH}',
-                  f'+refs/heads/{branch}:refs/remotes/origin/{branch}'], cwd=ops.repo_root, timeout=600)
-        problem = store_problem(ops, f'origin/{branch}')
+        fetch = ops.run(['git', 'fetch', '--quiet', 'origin',
+                         f'refs/heads/{BASE_BRANCH}:refs/remotes/origin/{BASE_BRANCH}',
+                         f'+refs/heads/{branch}:refs/remotes/origin/{branch}'], cwd=ops.repo_root, timeout=600)
+        fetch_text = (fetch.stderr or fetch.stdout or '').strip()
+        if fetch.returncode == 0:
+            problem = store_problem(ops, f'origin/{branch}')
+        else:
+            problem = f'`git fetch` failed: {one_line(fetch_text, 160)}' if STORE_FAULT_RE.search(fetch_text) else None
         if problem:   # before the claim: a broken store must not cost the PR a finishing round (#5279)
             note = one_line(store_broken(ops, problem, f'origin/{branch}'), 400)
             ops.comment(number, stop_text(slot, 'PR not taken', note))
@@ -1606,6 +1613,8 @@ def run_pr(ops: Ops, slot: int, number: int) -> str:
         # The Dial gate counts a run from a claim note like this one (it reads PR comments too), and its
         # stop note below ends it; without it a PR run would be invisible to the Dial's Claude slots.
         ops.comment(number, claim_text(slot, now, 1).replace(' Run 1 of 3.', ''))
+        if fetch.returncode != 0:   # an ordinary fetch failure stops after the claim, as before, so it uses a round
+            raise RuntimeError(f'git fetch failed: {fetch_text[:300]}')
         ops.label(number, remove='automerge')
         if 'automerge' in label_names(ops.pull(number)):
             raise RuntimeError('automerge still present after disarming')

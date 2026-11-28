@@ -1153,6 +1153,16 @@ class StoreCheckTests(unittest.TestCase):
         self.assertIsNone(w.store_hold(ops))
         self.assertFalse((ops.home / w.STORE_MARKER).exists())
 
+    def test_an_ordinary_fetch_failure_is_still_claimed_and_stopped_so_it_uses_a_round(self):
+        self.h.gh.add_pr('ws/50-gone', labels=('needs-mac',), number=50, body='Closes #7',
+                         comments=[c('Handing to the Mac finisher: lane FAIL', ago(hours=3))])
+        ops = self.h.ops()
+        self.assertEqual(w.run_pr(ops, 1, 50), 'error')
+        notes = self.h.gh.comments(50)[1:]
+        self.assertTrue(w.FINISH_MARK_RE.search(notes[0]))
+        self.assertIn('stopping: PR not armed · wrapper error: git fetch failed', notes[-1])
+        self.assertFalse((ops.home / w.STORE_MARKER).exists())
+
     def test_a_rev_that_is_not_there_is_no_verdict(self):
         self.assertIsNone(w.store_problem(self.h.ops(), 'origin/ws/gone'))
 
@@ -1162,6 +1172,9 @@ class StoreCheckTests(unittest.TestCase):
                 (128, 'fatal: loose object 5678 (stored in .git/objects/56/78) is corrupt', 'is corrupt'),
                 (8, 'error: refs/heads/.DS_Store: badRefName: invalid refname format', None),
                 (2, 'error: refs/heads/x: invalid sha1 pointer 0000000000000000000000000000000000000000', None),
+                (2, 'error: refs/heads/x: invalid sha1 pointer 53ec5efc7965862075b30493495b0b1b2c38dde4',
+                 'invalid sha1 pointer 53ec5ef'),
+                (128, 'fatal: not a tree object: 53ec5efc7965862075b30493495b0b1b2c38dde4', 'not a tree object'),
                 (128, 'fatal: not a valid object name: origin/ws/gone', None),
                 (124, 'error: inflate: data stream error\ntimed out after 180s', None))
         for code, out, fault in rows:
