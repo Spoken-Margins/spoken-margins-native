@@ -4,7 +4,7 @@ import UIKit
 import XCTest
 @testable import SpokenMarginsApp
 
-/// #5313: back from the system share sheet, Share Margins drew a blank band of about 100 pt above its heading and no
+/// Throwaway look version, never merged: prints SMSHOT/SMNODE lines. #5313: back from the system share sheet, Share Margins drew a blank band of about 100 pt above its heading and no
 /// Margin cards under "Show Margins" until the next drag. The sheet is mounted in a window and presented over a plain
 /// screen, as the app presents it; the file is sent from the recipient preview through its real button, the system
 /// sheet is closed the way its X closes it, and the list is then measured.
@@ -40,6 +40,7 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
         coordinator.send(.setPrivateSharingRightsConfirmed(true))
         try await settle(mounted.window)
         let opened = try listGeometry(mounted)
+        log("\(name)-1-list", mounted, opened)
         XCTAssertEqual(opened.offsetFromTop, 0, accuracy: 1, "\(name): the list did not open at its top")
         XCTAssertGreaterThan(opened.drawnCards, 0, "\(name): no card drawn as the list opened, so the drawn-card check is blind")
 
@@ -49,6 +50,7 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
             XCTAssertGreaterThan(bottom, 200, "\(name): the list is too short to scroll, so the test proves nothing")
             scroll.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
             try await settle(mounted.window)
+            log("\(name)-2-scrolled", mounted, try listGeometry(mounted))
         }
 
         coordinator.send(.buildRecipientPreview)
@@ -61,6 +63,7 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
         }
         _ = try await mounted.waitForNode("the preview's file send", sendsFile)
         try await settle(mounted.window)
+        log("\(name)-3-preview", mounted, try? listGeometry(mounted))
 
         XCTAssertTrue(mounted.activate(sendsFile), "\(name): the preview's file send refused the tap")
         try await pollUntil(timeout: .seconds(20)) { activityController(in: mounted.window) != nil }
@@ -77,6 +80,7 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
         try await settle(mounted.window)
 
         let back = try listGeometry(mounted)
+        log("\(name)-4-back", mounted, back)
         XCTAssertEqual(back.offsetFromTop, 0, accuracy: 1, "\(name): back from the system sheet, the list is not at its top")
         XCTAssertEqual(back.headingBelowTop, opened.headingBelowTop, accuracy: 1,
                        "\(name): back from the system sheet, the heading moved: a band above it")
@@ -141,6 +145,32 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
                 stride(from: Int(frame.minX), to: Int(frame.maxX), by: 2).contains { x in isDark(x, y) }
             }
         }.count
+    }
+
+    private func log(_ name: String, _ mounted: MountedTree, _ geometry: ListGeometry?) {
+        shot(name, mounted.window)
+        guard let geometry else { return print("SMNODE \(name) no list") }
+        let scroll = geometry.scroll
+        print("SMNODE \(name) scroll=\(ObjectIdentifier(scroll).hashValue) offset=\(scroll.contentOffset.y) "
+              + "inset=\(scroll.adjustedContentInset) size=\(scroll.contentSize) bounds=\(scroll.bounds) "
+              + "fromTop=\(geometry.offsetFromTop) heading=\(geometry.headingBelowTop) cards=\(geometry.drawnCards)")
+    }
+
+    private func shot(_ name: String, _ window: UIWindow) {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        guard let data = image.jpegData(compressionQuality: 0.6)?.base64EncodedString() else { return }
+        let chunk = 8000
+        let count = (data.count + chunk - 1) / chunk
+        var start = data.startIndex
+        for index in 1...count {
+            let end = data.index(start, offsetBy: chunk, limitedBy: data.endIndex) ?? data.endIndex
+            print("SMSHOT \(name) \(index)/\(count) \(data[start..<end])")
+            start = end
+        }
     }
 
     // MARK: - Fixtures
