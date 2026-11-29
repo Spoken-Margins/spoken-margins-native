@@ -176,6 +176,129 @@ struct PlaybackScreen: View {
         }
     }
 
+    /// The Now pane: the page scroll view and the Back to playing band under it (#5457). A function of its own so the
+    /// body stays within what the compiler can type-check.
+    @ViewBuilder
+    private func nowPane(proxy: ScrollViewProxy) -> some View {
+        // While Back to playing shows, it has its own band under the scroll view, never over it, so
+        // no Recent Margins row, star or sentence can sit under it (#5457). Not a VStack: a stack
+        // asks the scroll view how tall it would be with unbounded room, which makes the scene's lazy
+        // list measure every row on each scroll (the Test Desk's hang).
+        NowScrollAndBandLayout(minimumScrollHeight: TapTarget.minimum) {
+            nowScrollView(proxy: proxy)
+            // Only for this item's own scene: not for a podcast, nor while another item plays.
+            NowBackToPlayingBand(
+                scene: nowScene, isText: nowLayout == .text, isNoteWords: nowLayout == .noteWords,
+                isThisItem: model.snapshot.itemId == model.selectedItem.id)
+        }
+        // The text area's height: the most a card may take and what a held card has room for (#4588).
+        // The scroll view and the band together, which is the scroll view's height with the band
+        // hidden: one number from one view, so the band coming or going never moves it. (Summing the
+        // two views' own reports published a wrong height between them, #5457.)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            nowScene.setVisibleHeight(Double(height))
+        }
+    }
+
+    private func nowScrollView(proxy: ScrollViewProxy) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if model.snapshot.phase == .finished {
+                    Text("Finished").font(.headline).foregroundStyle(AppColors.listeningAccent)
+                    ArrivalFollowCard()
+                }
+                if model.isFirstMarginPromptShowing { FirstMarginPromptCard() }
+                playbackHeader
+                capturePermissionRecovery
+                importedCommentaryControl
+                switch nowLayout {
+                case .audio:
+                    PlaybackNowView()
+                    guidedCoach
+                case .noteNoWords:
+                    noteNoWordsCard
+                    PlaybackNowView()
+                    guidedCoach
+                case .noteLoading:
+                    // The note is being read: neither the card nor the words yet (#4780).
+                    recentMarginPreview
+                    guidedCoach
+                case .noteWords:
+                    if noteIsLoaded, case .partial = noteTranscript.availability { notePartialWordsLine }
+                    recentMarginPreview
+                    guidedCoach
+                    PlaybackLivePassageView(
+                        scene: nowScene, proxy: proxy,
+                        openReader: { _ in }, // a note has no reader: its rows play
+                        noteWords: noteIsLoaded ? noteTranscript.words : nil,
+                        noteRevision: noteTranscript.revision,
+                        openMargin: { id in
+                            selectedInterjection = model.marginRows.first { $0.interjection.id == id }?.interjection
+                                ?? model.selectedItem.interjections.first { $0.id == id }
+                        }
+                    )
+                case .text:
+                    // Below a long scene these would be out of reach, so they sit above the text (#4453).
+                    recentMarginPreview
+                    guidedCoach
+                    PlaybackLivePassageView(scene: nowScene, proxy: proxy) { offset in
+                        sourceTextTarget = PlaybackTextReaderTarget.resolve(
+                            text: model.selectedItem.text,
+                            chapters: model.selectedItem.chapters,
+                            offset: offset,
+                            fallbackChapterId: model.currentChapter?.id
+                        )
+                    }
+                }
+            }
+            .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
+            .padding(.vertical, 18)
+            .frame(maxWidth: 620)
+            .frame(maxWidth: .infinity, alignment: .top)
+        }
+        .scrollBounceBehavior(.always)
+        // A spoken note's words: read when Now appears, and again whenever the note may have changed (#4780).
+        .onAppear { reloadNoteWords() }
+        .onChange(of: model.selectedItem.id) { _, _ in reloadNoteWords() }
+        .onChange(of: model.snapshot.itemId == model.selectedItem.id) { _, isThisItem in
+            if isThisItem { reloadNoteWords() }
+        }
+        .onChange(of: model.openSessionMediaURL) { _, _ in reloadNoteWords() }
+        .onReceive(NotificationCenter.default.publisher(for: .spokenNoteChanged)
+            .receive(on: DispatchQueue.main)) { _ in reloadNoteWords() }
+        .trackedFullScreenCover(item: $openedNote, onDismiss: { reloadNoteWords() }) { opening in
+            SpokenNoteRecordingView(opening: opening).environmentObject(model)
+        }
+        // The sentences on screen, and the listener's own scrolling (a drag or a fling; a scroll the
+        // view makes itself reports `.animating`), which stops the scene following playback (#4453).
+        .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.1) { nowScene.sentencesOnScreen($0) }
+        .onScrollPhaseChange { _, phase in
+            // Only a finger still on the screen can pull past the bottom into Timeline (#4816).
+            timelinePull.tracker.dragChanged(isDragging: phase == .interacting)
+            switch phase {
+            case .interacting, .decelerating: nowScene.listenerScrolled()
+            case .idle: nowScene.scrollCameToRest()
+            default: break
+            }
+        }
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            // ScrollGeometry's container is the inset content viewport.
+            // The offset calculation below expects the whole viewport.
+            TimelinePullPresentation.overscrollDistance(
+                contentOffsetY: geometry.contentOffset.y,
+                contentHeight: geometry.contentSize.height,
+                containerHeight: geometry.containerSize.height
+                    + geometry.contentInsets.top + geometry.contentInsets.bottom,
+                bottomInset: geometry.contentInsets.bottom,
+                topInset: geometry.contentInsets.top
+            )
+        } action: { _, distance in
+            // A bounce after a fling, a scene that gets shorter, or the view scrolling itself never
+            // counts: scrolling to the bottom of Now must not change the tab (#4816).
+            if timelinePull.tracker.overscrollChanged(distance) { openTimeline() }
+        }
+    }
+
     var body: some View {
         let _ = playbackTick
         NavigationStack {
@@ -185,119 +308,7 @@ struct PlaybackScreen: View {
                     Group {
                         switch selectedPane {
                         case .now:
-                            // While Back to playing shows, it has its own band under the scroll view, never over it, so
-                            // no Recent Margins row, star or sentence can sit under it (#5457). Not a VStack: a stack
-                            // asks the scroll view how tall it would be with unbounded room, which makes the scene's lazy
-                            // list measure every row on each scroll (the Test Desk's hang).
-                            NowScrollAndBandLayout(minimumScrollHeight: TapTarget.minimum) {
-                                ScrollView {
-                                    VStack(alignment: .leading, spacing: 20) {
-                                        if model.snapshot.phase == .finished {
-                                            Text("Finished").font(.headline).foregroundStyle(AppColors.listeningAccent)
-                                            ArrivalFollowCard()
-                                        }
-                                        if model.isFirstMarginPromptShowing { FirstMarginPromptCard() }
-                                        playbackHeader
-                                        capturePermissionRecovery
-                                        importedCommentaryControl
-                                        switch nowLayout {
-                                        case .audio:
-                                            PlaybackNowView()
-                                            guidedCoach
-                                        case .noteNoWords:
-                                            noteNoWordsCard
-                                            PlaybackNowView()
-                                            guidedCoach
-                                        case .noteLoading:
-                                            // The note is being read: neither the card nor the words yet (#4780).
-                                            recentMarginPreview
-                                            guidedCoach
-                                        case .noteWords:
-                                            if noteIsLoaded, case .partial = noteTranscript.availability { notePartialWordsLine }
-                                            recentMarginPreview
-                                            guidedCoach
-                                            PlaybackLivePassageView(
-                                                scene: nowScene, proxy: proxy,
-                                                openReader: { _ in }, // a note has no reader: its rows play
-                                                noteWords: noteIsLoaded ? noteTranscript.words : nil,
-                                                noteRevision: noteTranscript.revision,
-                                                openMargin: { id in
-                                                    selectedInterjection = model.marginRows.first { $0.interjection.id == id }?.interjection
-                                                        ?? model.selectedItem.interjections.first { $0.id == id }
-                                                }
-                                            )
-                                        case .text:
-                                            // Below a long scene these would be out of reach, so they sit above the text (#4453).
-                                            recentMarginPreview
-                                            guidedCoach
-                                            PlaybackLivePassageView(scene: nowScene, proxy: proxy) { offset in
-                                                sourceTextTarget = PlaybackTextReaderTarget.resolve(
-                                                    text: model.selectedItem.text,
-                                                    chapters: model.selectedItem.chapters,
-                                                    offset: offset,
-                                                    fallbackChapterId: model.currentChapter?.id
-                                                )
-                                            }
-                                        }
-                                    }
-                                    .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
-                                    .padding(.vertical, 18)
-                                    .frame(maxWidth: 620)
-                                    .frame(maxWidth: .infinity, alignment: .top)
-                                }
-                                .scrollBounceBehavior(.always)
-                                // A spoken note's words: read when Now appears, and again whenever the note may have changed (#4780).
-                                .onAppear { reloadNoteWords() }
-                                .onChange(of: model.selectedItem.id) { _, _ in reloadNoteWords() }
-                                .onChange(of: model.snapshot.itemId == model.selectedItem.id) { _, isThisItem in
-                                    if isThisItem { reloadNoteWords() }
-                                }
-                                .onChange(of: model.openSessionMediaURL) { _, _ in reloadNoteWords() }
-                                .onReceive(NotificationCenter.default.publisher(for: .spokenNoteChanged)
-                                    .receive(on: DispatchQueue.main)) { _ in reloadNoteWords() }
-                                .trackedFullScreenCover(item: $openedNote, onDismiss: { reloadNoteWords() }) { opening in
-                                    SpokenNoteRecordingView(opening: opening).environmentObject(model)
-                                }
-                                // The sentences on screen, and the listener's own scrolling (a drag or a fling; a scroll the
-                                // view makes itself reports `.animating`), which stops the scene following playback (#4453).
-                                .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.1) { nowScene.sentencesOnScreen($0) }
-                                .onScrollPhaseChange { _, phase in
-                                    // Only a finger still on the screen can pull past the bottom into Timeline (#4816).
-                                    timelinePull.tracker.dragChanged(isDragging: phase == .interacting)
-                                    switch phase {
-                                    case .interacting, .decelerating: nowScene.listenerScrolled()
-                                    case .idle: nowScene.scrollCameToRest()
-                                    default: break
-                                    }
-                                }
-                                .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                                    // ScrollGeometry's container is the inset content viewport.
-                                    // The offset calculation below expects the whole viewport.
-                                    TimelinePullPresentation.overscrollDistance(
-                                        contentOffsetY: geometry.contentOffset.y,
-                                        contentHeight: geometry.contentSize.height,
-                                        containerHeight: geometry.containerSize.height
-                                            + geometry.contentInsets.top + geometry.contentInsets.bottom,
-                                        bottomInset: geometry.contentInsets.bottom,
-                                        topInset: geometry.contentInsets.top
-                                    )
-                                } action: { _, distance in
-                                    // A bounce after a fling, a scene that gets shorter, or the view scrolling itself never
-                                    // counts: scrolling to the bottom of Now must not change the tab (#4816).
-                                    if timelinePull.tracker.overscrollChanged(distance) { openTimeline() }
-                                }
-                                // Only for this item's own scene: not for a podcast, nor while another item plays.
-                                NowBackToPlayingBand(
-                                    scene: nowScene, isText: nowLayout == .text, isNoteWords: nowLayout == .noteWords,
-                                    isThisItem: model.snapshot.itemId == model.selectedItem.id)
-                            }
-                            // The text area's height: the most a card may take and what a held card has room for (#4588).
-                            // The scroll view and the band together, which is the scroll view's height with the band
-                            // hidden: one number from one view, so the band coming or going never moves it. (Summing the
-                            // two views' own reports published a wrong height between them, #5457.)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                                nowScene.setVisibleHeight(Double(height))
-                            }
+                            nowPane(proxy: proxy)
 
                         case .timeline:
                             ExperienceTimelineRailScreen(
