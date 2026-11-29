@@ -31,12 +31,15 @@ final class LiveSessionLinkRouter: ObservableObject {
 
     /// Set when the root view should present the live session screen. Dismissing the screen drops any waiting link.
     @Published var cover: Cover? {
-        didSet { if cover == nil { pendingAction = nil } }
+        didSet { if cover == nil { pendingAction = nil; shownLinkCover = nil } }
     }
     /// What the link asked for, until the screen has a loaded session to act on.
     @Published private(set) var pendingAction: LiveSessionDeepLink.Action?
     private var pendingSince = Date.distantPast
     private var screensOpen = 0
+    /// The link cover whose screen has appeared (`linkScreenAppeared`). A link cover that never did is dropped after
+    /// `presentationGrace` (#5465).
+    private var shownLinkCover: UUID?
     /// The Record a Margin recording screen (`QuickMarginRecordingView`) is on screen (#4927).
     private var quickScreenShowing = false
 
@@ -56,10 +59,25 @@ final class LiveSessionLinkRouter: ObservableObject {
         cover = presented
         Task { [weak self] in
             try? await Task.sleep(for: Self.presentationGrace)
-            // Only the cover this link set: a screen the listener opened since is not the link's to close.
-            guard let self, screensOpen == 0, cover?.id == presented.id else { return }
-            cover = nil // nothing appeared: another cover blocked it, and the next link must try again
+            self?.presentationGraceEnded(for: presented.id)
         }
+    }
+
+    /// A link's cover whose screen hasn't appeared by now is dropped: another cover blocked it, and the next link must
+    /// try again. Only the cover this link set: a screen the listener opened since is not the link's to close.
+    ///
+    /// It used to stay whenever any running screen had registered meanwhile. On the Lock Screen path that screen was
+    /// the Add sheet's own live session screen, so the link's cover waited behind it and came up on the setup card over
+    /// the Library once Save as Notes closed it (#5465).
+    func presentationGraceEnded(for id: UUID) {
+        guard cover?.id == id, shownLinkCover != id else { return }
+        cover = nil
+    }
+
+    /// The screen of the link's cover appeared, so the grace leaves it up.
+    func linkScreenAppeared() {
+        guard let cover, cover.sessionId == nil, !cover.quickRecording else { return }
+        shownLinkCover = cover.id
     }
 
     /// Opens a session's screen from the Library's Live row, in the row's window. No link waits on it, so nothing closes
@@ -125,7 +143,7 @@ private struct LiveSessionLinkCover: ViewModifier {
                     QuickMarginRecordingView().environmentObject(model)
                 } else {
                     // `.equatable()` so the root's redraw on each model publish stops here (#4091).
-                    LiveSessionView(model: model, sessionId: cover.sessionId).equatable()
+                    LiveSessionView(model: model, sessionId: cover.sessionId, openedByLink: cover.sessionId == nil).equatable()
                 }
             }
     }
