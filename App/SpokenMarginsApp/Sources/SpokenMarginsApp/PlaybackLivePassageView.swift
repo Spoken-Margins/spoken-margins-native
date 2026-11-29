@@ -142,6 +142,20 @@ final class NowSceneController: ObservableObject {
         state = next
     }
 
+    /// The Now scroll view's phase. Only a finger on the screen stops following: a fling starts as `.interacting`, so
+    /// that already covers it. `.decelerating` on its own is also the bounce back after the scroll view grows past the
+    /// end of the scene, which happens when the Back to playing band leaves. Counting that bounce as the listener's
+    /// scroll could bring the band straight back: the scroll view shrinks, comes to rest, follows, grows and bounces
+    /// again. The Test Desk saw the main thread spin in layout near the scene's end with the band showing (#5457); this
+    /// loop is the likely cause (inferred from the sample, not seen step by step).
+    func scrollPhaseChanged(_ phase: ScrollPhase) {
+        switch phase {
+        case .interacting: listenerScrolled()
+        case .idle: scrollCameToRest()
+        default: break
+        }
+    }
+
     func listenerScrolled() {
         guard var next = state, next.follow.isFollowing else { return }
         next.listenerScrolled()

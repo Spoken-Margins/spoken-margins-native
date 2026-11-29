@@ -117,6 +117,33 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
                       "\(place): the text area was \(heightWithoutBand) pt and became \(moved) as the band came and went")
     }
 
+    /// The band leaving can grow the scroll view past the scene's end, and the scroll view bounces back on its own. That
+    /// bounce reports `.decelerating` with no finger on the screen; it must not stop following, or the band comes
+    /// straight back and the scroll view shrinks, rests, follows, grows and bounces again (#5457, the Test Desk's hang).
+    func testABounceWithNoFingerNeverBringsBackToPlayingBack() throws {
+        let scene = NowSceneController()
+        let text = (1...12).map { "Sentence number \($0) of a short article." }.joined(separator: " ")
+        scene.reset(text: text, chapters: [])
+        scene.move(offset: 0, margins: [])
+        let lit = try XCTUnwrap(scene.state?.playingSentenceID, "the scene lights its first sentence")
+        scene.sentencesOnScreen([lit])
+        XCTAssertEqual(scene.state?.offersBackToPlaying, false, "following: no Back to playing")
+
+        // The listener drags and lets go; the scene comes to rest with the lit sentence on screen and follows again.
+        scene.scrollPhaseChanged(.interacting)
+        XCTAssertEqual(scene.state?.offersBackToPlaying, true, "a finger on the screen stops following")
+        scene.scrollPhaseChanged(.decelerating)
+        scene.scrollPhaseChanged(.idle)
+        XCTAssertEqual(scene.state?.offersBackToPlaying, false, "at rest with the lit sentence on screen, following resumes")
+
+        // The band leaves, the scroll view grows past the end and bounces back with no finger on the screen.
+        scene.scrollPhaseChanged(.decelerating)
+        XCTAssertEqual(scene.state?.offersBackToPlaying, false, "a bounce with no finger must not bring the band back")
+        scene.scrollPhaseChanged(.animating)
+        scene.scrollPhaseChanged(.idle)
+        XCTAssertEqual(scene.state?.offersBackToPlaying, false, "still following after the bounce comes to rest")
+    }
+
     // MARK: - Helpers
 
     /// The Now pane's page scroll view: the tallest scroll view whose content holds the row, which may be scrolled off
