@@ -1,4 +1,5 @@
 @testable import SessionKit
+import Combine
 import SwiftUI
 import UIKit
 import XCTest
@@ -57,6 +58,15 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         let scrollView = try XCTUnwrap(Self.nowScrollView(in: mounted.window, holding: row.frame),
                                        "\(place): no scroll view holds the Recent Margins row")
         try await waitForScrollToSettle(scrollView)
+        try await pollUntil("\(place): the scene knows its text area's height, with Back to playing hidden") {
+            scene.visibleHeight > 0 && !mounted.nodes().contains { $0.identifier == "playback.now.passage.back" }
+        }
+        // A PDF card's height is capped by the text area's height, so the band coming or going must not move it, or
+        // every card resizes as a drag starts and again as following resumes (audit of #5479).
+        let heightWithoutBand = scene.visibleHeight
+        var heightsSeen: [Double] = []
+        let heightWatch = scene.$visibleHeight.sink { heightsSeen.append($0) }
+        defer { heightWatch.cancel() }
 
         // Then the listener scrolls away. A follow scroll that comes to rest with the lit sentence on screen turns
         // following back on, so scroll away again until Back to playing holds.
@@ -96,6 +106,15 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
             XCTAssertAtLeastPoints(finalScrollFrame.height, TapTarget.minimum,
                                    "\(place): the Now scroll view must keep room for a row's tap target")
         }
+
+        // Back to playing: following resumes and the band goes. Neither its coming nor its going changes the height.
+        scene.backToPlaying()
+        try await pollUntil("\(place): Back to playing goes once following resumes", steadyPolls: 5) {
+            !mounted.nodes().contains { $0.identifier == "playback.now.passage.back" }
+        }
+        let moved = heightsSeen.filter { abs($0 - heightWithoutBand) >= 1 }
+        XCTAssertTrue(moved.isEmpty,
+                      "\(place): the text area was \(heightWithoutBand) pt and became \(moved) as the band came and went")
     }
 
     // MARK: - Helpers
