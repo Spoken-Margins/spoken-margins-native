@@ -462,6 +462,8 @@ struct PlaybackScreen: View {
     private var playbackControls: some View {
         // The scrubber's 44 pt bar reaches into the gaps either side of it (`PlaybackPositionSlider.rowGapOverlap`).
         VStack(spacing: PlaybackPositionSlider.rowGapOverlap) {
+            PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)
+                .id("playback.timeline")
             PlaybackChapterRowView(
                 title: model.playbackChapterHeaderTitle,
                 sourceTitle: model.playbackItemHeaderTitle,
@@ -536,28 +538,17 @@ struct PlaybackScreen: View {
                 PlaybackMarkCompleteButton(presence: completion)
             }
         }
-        // The pane switch is the dock's first row. At accessibility sizes it is pinned outside the dock's scroll, so a
-        // listener with large text can always reach Timeline and Margins (#5458); at other sizes it is stacked as before.
-        .boundedScrollDock(
-            dynamicTypeSize.isAccessibilitySize, spacing: PlaybackPositionSlider.rowGapOverlap,
-            outsideHeight: Self.dockTopPadding + Self.dockBottomPadding
-        ) {
-            PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)
-                .id("playback.timeline")
-        }
         .padding(.horizontal, 22)
-        .padding(.top, Self.dockTopPadding)
-        .padding(.bottom, Self.dockBottomPadding)
+        .padding(.top, 6)
+        .padding(.bottom, 2)
         .frame(maxWidth: 620)
         .frame(maxWidth: .infinity)
         .background(AppColors.listeningBackground)
         .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.18)).frame(height: 1) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.controls")
+        .boundedScrollDock(dynamicTypeSize.isAccessibilitySize)
     }
-
-    private static let dockTopPadding: CGFloat = 6
-    private static let dockBottomPadding: CGFloat = 2
 
     /// Add a Margin (spoken) with the pencil (written) beside it.
     private var marginRow: some View {
