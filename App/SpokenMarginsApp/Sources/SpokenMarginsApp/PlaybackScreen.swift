@@ -186,8 +186,10 @@ struct PlaybackScreen: View {
                         switch selectedPane {
                         case .now:
                             // While Back to playing shows, it has its own band under the scroll view, never over it, so
-                            // no Recent Margins row, star or sentence can sit under it (#5457).
-                            VStack(spacing: 0) {
+                            // no Recent Margins row, star or sentence can sit under it (#5457). Not a VStack: a stack
+                            // asks the scroll view how tall it would be with unbounded room, which makes the scene's lazy
+                            // list measure every row on each scroll (the Test Desk's hang).
+                            NowScrollAndBandLayout(minimumScrollHeight: TapTarget.minimum) {
                                 ScrollView {
                                     VStack(alignment: .leading, spacing: 20) {
                                         if model.snapshot.phase == .finished {
@@ -289,8 +291,6 @@ struct PlaybackScreen: View {
                                     // counts: scrolling to the bottom of Now must not change the tab (#4816).
                                     if timelinePull.tracker.overscrollChanged(distance) { openTimeline() }
                                 }
-                                // However tall the text and narrow the screen, a row's tap target always fits.
-                                .frame(minHeight: TapTarget.minimum)
                                 // Only for this item's own scene: not for a podcast, nor while another item plays.
                                 NowBackToPlayingBand(
                                     scene: nowScene, isText: nowLayout == .text, isNoteWords: nowLayout == .noteWords,
