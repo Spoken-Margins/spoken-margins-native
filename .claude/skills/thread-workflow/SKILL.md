@@ -11,7 +11,7 @@ A project thread works one whole issue and ends. **One PR per issue (Cole, 2026-
 
 ## 1. Before you start
 
-1. Read the issue, its comments, and its area in [docs/areas.md](../../../docs/areas.md). An issue that changes what a listener sees or hears needs a **Design** comment before building (`needs-design` until then).
+1. Read the issue, its comments, and its area in [docs/areas.md](../../../docs/areas.md). An issue that changes what a listener sees or hears needs a **Design** comment before building (`needs-design` until then). A thread started on a design batch builds nothing: it follows [design-pass-brief.md](../../../ops/claude/design-pass-brief.md), section "A cloud thread's pass", instead of sections 2 to 4 here.
 2. If the Dial on #589 reads Off, or Paced and its status says Holding, start nothing (finish a PR already under way first). If it reads Paced and the latest Mac tick on #337 says `HALT (usage breaker: Claude)` with no later `RESUMED`, start nothing. In Cloud max, ignore any HALT on #337 and the usage numbers: a note on #337 saying the Dial is Cloud max is enough, so don't stop to verify it. Whether to work while a HALT shows is never a question for the owner: the Dial decides. Paced and halted means stop quietly (finish your commit, push, post the stop note); Cloud max means keep going.
 3. Claim it: add `in-progress`, remove `ready`, make sure it has exactly one area label, and comment exactly:
    `Claimed by project thread "<your thread title>"`

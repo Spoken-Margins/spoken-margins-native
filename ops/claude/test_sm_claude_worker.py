@@ -152,6 +152,10 @@ class FakeGh:
         def arg(flag):
             return cmd[cmd.index(flag) + 1] if flag in cmd else None
 
+        if group == 'api' and '--paginate' in cmd and '/events' in cmd[3]:
+            # design_queue.stamp_label_times (#4343): the issue's label events, newest `needs-design` first matters.
+            number = int(re.search(r'issues/(\d+)/events', cmd[3]).group(1))
+            return w.Result(0, '\n'.join(json.dumps(e) for e in self.items[number].get('events') or []))
         if group == 'api' and '--paginate' in cmd:
             # Ops.trusted_comments reads comments from the REST API: GitHub's own author and association (#1822).
             number = int(re.search(r'issues/(\d+)/comments', cmd[3]).group(1))
@@ -173,6 +177,12 @@ class FakeGh:
                     names.discard(arg('--remove-label'))
                 item['labels'] = [{'name': n} for n in sorted(names)]
             return w.Result(0, '')
+        if group == 'issue' and verb == 'list':
+            label = arg('--label')
+            return w.Result(0, json.dumps([dict(i, comments=[dict(x, authorAssociation=x.get('author_association', 'OWNER'))
+                                                             for x in i['comments']])
+                                           for i in self.items.values() if 'headRefName' not in i
+                                           and (not label or label in self.names(i['number']))]))
         if group == 'pr' and verb == 'list':
             head = arg('--head')
             return w.Result(0, json.dumps([p for p in self.items.values() if p.get('headRefName') == head
@@ -1278,6 +1288,20 @@ class DesignRunTests(unittest.TestCase):
         rows = self.ops().design_issues()
         self.assertEqual(w.choose_design(rows, NOW, queue=self.queue)['issues'], [43])
 
+    def test_a_design_older_than_its_label_counts_again(self):
+        # #4343: designed on 11-15, `needs-design` put back on 11-24 for a half the old Design never covered. The real
+        # Ops.design_issues reads the label events, so the old comment no longer hides the issue from the pass.
+        for n in (42, 43):
+            self.h.gh.items[n]['labels'] = [{'name': 'ready'}]
+        item = self.h.gh.items[41]
+        item['comments'].append(c('**Design**\n\n1. Flow', iso(NOW - dt.timedelta(days=9))))
+        item['events'] = [{'event': 'labeled', 'label': {'name': 'needs-design'},
+                           'created_at': iso(NOW - dt.timedelta(days=5))}]
+        rows = self.h.ops().design_issues()
+        self.assertEqual(w.choose_design(rows, NOW, queue=self.queue)['issues'], [41])
+        item['events'] = []   # no label event on record: every Design comment counts, as before
+        self.assertIsNone(w.choose_design(self.h.ops().design_issues(), NOW, queue=self.queue))
+
     def test_the_prompt_is_the_brief_filled_in(self):
         self.h.plan({'handoff': 'x'})
         w.run_design(self.ops(), 1, [41, 42, 43])
@@ -1290,6 +1314,8 @@ class DesignRunTests(unittest.TestCase):
             self.assertIn(text, prompt)
         self.assertNotIn('{{', prompt)
         self.assertNotIn('xcodebuild-lane', prompt)       # the build rules are not this job's
+        self.assertNotIn("A cloud thread's pass", prompt)   # the cloud tail of the brief is not the worker's
+        self.assertNotIn('REST only', prompt)
         self.assertEqual(call['argv'][call['argv'].index('--model') + 1], w.MODEL)
         self.assertEqual(call['argv'][call['argv'].index('--permission-mode') + 1], 'dontAsk')
 

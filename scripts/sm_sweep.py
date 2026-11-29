@@ -41,7 +41,8 @@ It looks for sixteen things:
      comments (#3872: on 2026-11-08 a stale record became a phone test the owner had already done)
   14. `needs-design` issues whose label is over 3 days old with no Design comment, while no design pass has posted
      its stop note in 24 hours (#3866: on 2026-11-12, 56 waited and none had ever been designed), and issues that
-     have a Design comment but still carry the label
+     have a Design comment but still carry the label. A Design comment older than the newest `needs-design` label
+     does not count (#4343), and a cloud thread's pass note counts as a pass (2026-11-29)
   15. a workflow the VPS dispatch backstop keeps alive (ops/dispatch-backstop) with no run for twice its interval
      (#4937): GitHub's schedule dropped it and the backstop did not start it either. The backstop only logs to the
      VPS's journald, which nobody reads; a missing token, a 403 or a stopped timer showed nowhere else
@@ -127,7 +128,8 @@ REVERT_WINDOW = dt.timedelta(days=14)
 DESIGN_WAIT = dt.timedelta(days=3)             # rule 14: a `needs-design` label this old counts as waiting on the pass
 DESIGN_QUIET = dt.timedelta(hours=24)          # rule 14: no design-pass stop note this long while issues wait = stopped
 DESIGN_HELD = {'blocked', 'deferred', 'in-progress', 'needs-owner', 'parked', 'tracker'}   # as design_queue.py
-DESIGN_STOP = re.compile(r'Thread "Claude Mac worker \d+" stopping: design pass, \d+ of \d+ designed')
+DESIGN_STOP = re.compile(r'Thread "Claude Mac worker \d+" stopping: design pass, \d+ of \d+ designed'
+                         r'|Design pass by a cloud thread \(#3866\)')   # the Mac worker's or a cloud thread's (2026-11-29)
 SCHEDULE_GAP = 2                               # rule 15: no run for this many intervals = schedule and backstop both missed
 DRAFT_QUIET = dt.timedelta(hours=24)           # rule 16: a draft with no commit this long has nobody finishing it
 KEEP_DRAFT = re.compile(r'\bdo[\s-]*not[\s-]*merge\b', re.I)   # rule 16: drafts meant to stay drafts (mutation proofs)
@@ -557,7 +559,8 @@ def design_backlog(issues, recent, now, wait=DESIGN_WAIT, quiet=DESIGN_QUIET):
     for row in issues:
         if NEEDS_DESIGN not in row['labels'] or row['number'] in by_hand:
             continue
-        if any(design_queue.is_design_comment(c) for c in row['comments']):
+        since = row.get('design_since')   # #4343: a Design older than the newest label is history
+        if any(design_queue.is_design_comment(c) and (not since or c['createdAt'] >= since) for c in row['comments']):
             designed.append(row)
             continue
         since = row.get('design_since') or row['created_at']
@@ -876,8 +879,9 @@ def decide(facts, window=STALE_AFTER):
                  else 'the comment read was incomplete, so whether a pass ran is unknown')
         act('design-idle', LOOK, f'{len(design["waiting"])} `needs-design` issue(s) have waited over '
             f'{DESIGN_WAIT.days} days for a Design comment (oldest #{first["number"]}, labelled '
-            f'{first["design_since"][:10]}) and {quiet}: the Claude Mac worker\'s design pass is not running. Read '
-            '`scripts/design_queue.py` and the worker log (ops/claude/README.md) (#3866).',
+            f'{first["design_since"][:10]}) and {quiet}: no design pass is running. Run '
+            '`scripts/design_queue.py --cloud` and start one cloud Opus thread on its batch (dispatch skill, step 4); '
+            'if none prints, read the Mac worker log (ops/claude/README.md) (#3866).',
             issues=[row['number'] for row in design['waiting'][:10]])
     if design.get('designed'):
         act('design-unlabelled', LOOK, f'{len(design["designed"])} issue(s) have a Design comment but still carry '
