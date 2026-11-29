@@ -60,7 +60,13 @@ struct PlaybackScreen: View {
     private enum OptionsDestination { case item, timeline, export, margins, paste, sourceText }
     @State private var timelinePull = TimelinePullHolder()
     @State private var playbackTick = 0 // bumped by each progress tick, so this screen follows the clock (#2074)
-    @StateObject private var nowScene = NowSceneController()
+    @StateObject private var nowScene: NowSceneController
+
+    /// `nowScene` lets a layout test mount the real screen with a scene it can scroll away (#5457). The app passes nothing.
+    init(nowScene: @autoclosure @escaping () -> NowSceneController = NowSceneController()) {
+        _nowScene = StateObject(wrappedValue: nowScene())
+    }
+
     /// A spoken note's own words for Now, read off the main actor (#4780).
     @StateObject private var noteTranscript = SpokenNoteNowTranscript()
     /// The note's own screen, opened from the no-words card or the part-missing line.
@@ -629,6 +635,7 @@ struct PlaybackScreen: View {
             .overlay(alignment: .leading) { Rectangle().fill(AppColors.captureBackground).frame(width: 2) }
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("playback.now.recent.\(note.id)")
         if let star {
             let starButton = MarginShareStarButton(
                 isStarred: star.isStarred,
