@@ -19,6 +19,9 @@ import SwiftUI
 struct LiveSessionView: View, Equatable {
     let model: Gate1AppModel
     private let sessionId: String?
+    /// Opened by a Live Activity link (the root's cover with no session id): it closes when it finds no running session
+    /// rather than offer a new one (#5465).
+    private let openedByLink: Bool
     @Environment(\.dismiss) private var dismiss
     @StateObject private var controller: LiveSessionController
     @StateObject private var feed: ScreenInputsFeed<ModelInputs>
@@ -26,9 +29,10 @@ struct LiveSessionView: View, Equatable {
     @ObservedObject private var capture = LiveSessionSpokenCapture.shared
 
     /// `sessionId` opens that session (from the Library's Live row); nil opens the running one, or the setup card.
-    init(model: Gate1AppModel, sessionId: String? = nil) {
+    init(model: Gate1AppModel, sessionId: String? = nil, openedByLink: Bool = false) {
         self.model = model
         self.sessionId = sessionId
+        self.openedByLink = openedByLink
         _controller = StateObject(wrappedValue: LiveSessionController(sessionId: sessionId))
         _feed = StateObject(wrappedValue: ScreenInputsFeed(model: model, read: ModelInputs.init))
     }
@@ -37,7 +41,7 @@ struct LiveSessionView: View, Equatable {
         #if DEBUG
         ScreenRedrawProbe.recordEqualityCheck("liveSession")
         #endif
-        return lhs.model === rhs.model && lhs.sessionId == rhs.sessionId
+        return lhs.model === rhs.model && lhs.sessionId == rhs.sessionId && lhs.openedByLink == rhs.openedByLink
     }
 
     /// Everything this screen's body shows from the model. Buttons still read the model when they run.
@@ -107,6 +111,10 @@ struct LiveSessionView: View, Equatable {
 
     private var isRunningScreen: Bool { controller.session != nil || !finish.showsSetup }
 
+    private var linkLanding: LiveSessionLinkLanding {
+        LiveSessionLinkLanding.landing(openedByLink: openedByLink, didLoad: controller.didLoad, hasSession: controller.session != nil)
+    }
+
     var body: some View {
         #if DEBUG
         let _ = ScreenRedrawProbe.record("liveSession")
@@ -116,7 +124,7 @@ struct LiveSessionView: View, Equatable {
             Group {
                 if let session = controller.session {
                     LiveSessionStage(pane: paneContent(session), pill: pill, dock: dock(session))
-                } else if finish.showsSetup {
+                } else if finish.showsSetup && linkLanding == .show {
                     setupScreen
                 } else {
                     Color.clear
@@ -155,6 +163,7 @@ struct LiveSessionView: View, Equatable {
         .environment(\.miniPlayerClearance, 0)
         .onAppear {
             finish.screenAppeared()
+            if openedByLink { links.linkScreenAppeared() }
             // Coming back from under a cover (the writing screen, the camera) must not re-read the store: with no
             // requested id that reads only the running session, which an ended one is not (#3847).
             if controller.didLoad {
@@ -172,8 +181,14 @@ struct LiveSessionView: View, Equatable {
             finish.screenGone(announce: announceSaved)
         }
         .onChange(of: links.pendingAction) { _, _ in applyLink() }
-        .onChange(of: controller.didLoad) { _, _ in applyLink() }
-        .onChange(of: controller.session?.id) { _, _ in showsEndCard = false }
+        .onChange(of: controller.didLoad) { _, _ in
+            applyLink()
+            closeIfTheLinkFoundNoSession()
+        }
+        .onChange(of: controller.session?.id) { _, _ in
+            showsEndCard = false
+            closeIfTheLinkFoundNoSession()
+        }
         // Any cover opening or closing clears a refusal, so the next writing screen starts clean.
         .onChange(of: cover) { _, _ in writingRefused = false }
         // An ended session shows what to do with it, which is on the Session pane.
@@ -564,6 +579,16 @@ struct LiveSessionView: View, Equatable {
     }
 
     private func showRecordingAfterPresenting() { present(.liveRecording) }
+
+    /// A link's screen that found no running session closes rather than show the setup card (#5465). After the same
+    /// wait as `present`, so a store read that answers at once doesn't dismiss the screen while it is still sliding up.
+    private func closeIfTheLinkFoundNoSession() {
+        guard linkLanding == .close, finish.showsSetup else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            if linkLanding == .close && finish.showsSetup { dismiss() }
+        }
+    }
 
     // MARK: Photo Margins (#2708)
 
