@@ -169,7 +169,7 @@ struct LiveSessionView: View, Equatable {
             // The disk observer is how a Watch End reaches this screen, so it stays while this screen is only under
             // one of its own covers. Every path that dismisses the whole screen runs with `cover == nil`.
             if cover == nil { controller.stopPolling() }
-            finish.screenGone(open: openSavedItem)
+            finish.screenGone(announce: announceSaved)
         }
         .onChange(of: links.pendingAction) { _, _ in applyLink() }
         .onChange(of: controller.didLoad) { _, _ in applyLink() }
@@ -241,7 +241,7 @@ struct LiveSessionView: View, Equatable {
             if let session = controller.session {
                 LiveSessionLineUpView(session: session) { saved in
                     showsLineUp = false
-                    finish.saved(saved, dismiss: { dismiss() }, open: openSavedItem)
+                    finish.saved(saved, dismiss: { dismiss() }, announce: announceSaved)
                 }
                 .environmentObject(model)
             }
@@ -290,10 +290,11 @@ struct LiveSessionView: View, Equatable {
         dismiss()
     }
 
-    /// The screen has gone: let go of the saved session and open the item it became (#4168).
-    private func openSavedItem(_ saved: Gate1AppModel.SavedLiveSession) {
+    /// The screen has gone: let go of the saved session and say it was saved, on the tab the listener came from, with
+    /// Open for the item it became (#5465). Nothing replaces the root's screen while its sheets and covers close.
+    private func announceSaved(_ saved: Gate1AppModel.SavedLiveSession) {
         controller.close()
-        model.openSavedLiveSession(saved)
+        model.announceSavedLiveSession(saved)
     }
 
     /// A tap on the Live Activity's Write a Margin, Speak a Margin or Photo (#2833, #2708): the writing sheet opens, the
@@ -854,7 +855,7 @@ struct LiveSessionView: View, Equatable {
                         // The session as it is when saved, not as this card was drawn: words typed a moment ago are in it.
                         let saved = try await model.saveLiveSession(controller.session ?? session, transcript: nil, placed: [], recordingURL: nil)
                         model.hangTelemetry.labels.scoped("liveSessionSavedAsNotes") {
-                            finish.saved(saved, dismiss: { dismiss() }, open: openSavedItem)
+                            finish.saved(saved, dismiss: { dismiss() }, announce: announceSaved)
                         }
                     } catch {
                         controller.errorMessage = ListenerErrorText.line(prefix: "Couldn't save:", error: error)

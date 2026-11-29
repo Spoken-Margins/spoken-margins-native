@@ -2,14 +2,15 @@ import XCTest
 @testable import SessionKit
 @testable import SpokenMarginsApp
 
-/// #4168: after ending a live session, Save as Notes left a screen to set up a new live session, and the listener had
-/// to close it to reach the item. The likely cause, read from the code and not reproduced on a device: the save opened
-/// the item itself, which swapped the root's screen (the Library, and the add sheet or Live row presenting the live
-/// session screen) for the item's detail while that screen's cover was still up, and the cover, already let go of
-/// its session, was left showing its setup card. The save now only writes; the screen closes first and opens the item
-/// once it has gone. The first test fails on the old save, which opened the item itself. The close-then-open rules
-/// are host-tested in SessionKit (`LiveSessionFinishFlowTests`, #318); the one test of `LiveSessionFinish` here checks
-/// the screen's wrapper passes them through.
+/// #4168, #5465: after ending a live session, Save as Notes left a screen to set up a new live session. #4168 closed the
+/// screen first and then opened the item, which still swapped the root's screen while the add sheet and covers were
+/// closing, and the owner still met the setup card (#5465). Now the save never swaps the root's screen: the listener
+/// stays on the tab they came from (the Library on the + path), with a "Saved <title>" banner whose Open opens the item.
+///
+/// These tests check the model's screen and banner, and the finish wrapper. They can't see a sheet or cover being
+/// presented again, which is how the setup card came back while #4168's tests passed: that part is checked on a
+/// simulator (the Test Desk run in #5465's Design, section 7). The close-then-announce rules are host-tested in SessionKit
+/// (`LiveSessionFinishFlowTests`, #318).
 @MainActor
 final class LiveSessionSaveNavigationTests: XCTestCase {
     func testSavingLeavesTheScreenUnderTheLiveSessionScreenInPlace() async throws {
@@ -22,6 +23,36 @@ final class LiveSessionSaveNavigationTests: XCTestCase {
         XCTAssertEqual(model.screen, .home, "saving swapped the screen the live session screen is a cover over")
     }
 
+    func testAnnouncingTheSaveStaysOnTheLibraryWithAnOpenAction() async throws {
+        let model = makeModel()
+        let saved = try await model.saveLiveSession(makeSession(title: "Shanti call"), transcript: nil, placed: [], recordingURL: nil)
+
+        model.announceSavedLiveSession(saved)
+
+        XCTAssertEqual(model.screen, .home, "the save left the Library for another screen")
+        XCTAssertEqual(model.statusMessage, "Saved Shanti call with 2 Margins.",
+                       "the confirmation counts the session's Margins, not the transcript placements Save as Notes passes")
+        XCTAssertEqual(model.feedbackEvent?.message, "Saved Shanti call with 2 Margins.")
+        XCTAssertEqual(model.feedbackEvent?.action?.title, "Open")
+        XCTAssertEqual(model.feedbackEvent?.action?.identifier, "liveSession.saved.open")
+        XCTAssertTrue(model.libraryItems.contains { $0.id == saved.itemId }, "the saved item is not in the Library")
+    }
+
+    func testTheBannersOpenLandsOnTheSavedItem() async throws {
+        let model = makeModel()
+        let saved = try await model.saveLiveSession(makeSession(title: "Shanti call"), transcript: nil, placed: [], recordingURL: nil)
+        model.announceSavedLiveSession(saved)
+        let open = try XCTUnwrap(model.feedbackEvent?.action)
+
+        open.perform()
+        try await pollUntil { model.screen == .item }
+
+        XCTAssertEqual(model.screen, .item)
+        XCTAssertEqual(model.selectedItem.id, saved.itemId)
+        XCTAssertEqual(model.selectedItem.title, "Shanti call")
+        XCTAssertEqual(model.activeItemId, saved.itemId)
+    }
+
     func testOpeningTheSavedSessionLandsOnItsItemDetail() async throws {
         let model = makeModel()
         let saved = try await model.saveLiveSession(makeSession(title: "Shanti call"), transcript: nil, placed: [], recordingURL: nil)
@@ -30,26 +61,23 @@ final class LiveSessionSaveNavigationTests: XCTestCase {
 
         XCTAssertEqual(model.screen, .item)
         XCTAssertEqual(model.selectedItem.id, saved.itemId)
-        XCTAssertEqual(model.selectedItem.title, "Shanti call")
         XCTAssertEqual(model.activeItemId, saved.itemId)
-        XCTAssertEqual(model.statusMessage, "Saved Shanti call with 2 Margins.",
-                       "the confirmation counts the session's Margins, not the transcript placements Save as Notes passes")
     }
 
-    func testASavedSessionClosesTheScreenThenOpensItsItemOnce() {
+    func testASavedSessionClosesTheScreenThenIsAnnouncedOnce() {
         let finish = LiveSessionFinish()
         var dismissals = 0
-        var opened: [Gate1AppModel.SavedLiveSession] = []
+        var announced: [Gate1AppModel.SavedLiveSession] = []
         XCTAssertTrue(finish.beginSaving())
 
-        finish.saved(Self.saved, dismiss: { dismissals += 1 }, open: { opened.append($0) })
+        finish.saved(Self.saved, dismiss: { dismissals += 1 }, announce: { announced.append($0) })
 
         XCTAssertEqual(dismissals, 1)
-        XCTAssertTrue(opened.isEmpty, "the item opened while the live session screen was still up")
+        XCTAssertTrue(announced.isEmpty, "the save was announced while the live session screen was still up")
         XCTAssertFalse(finish.showsSetup, "a closing screen showed the setup card for a new session")
-        finish.screenGone { opened.append($0) }
-        finish.screenGone { opened.append($0) }
-        XCTAssertEqual(opened, [Self.saved], "the item opens once, after the screen has gone")
+        finish.screenGone { announced.append($0) }
+        finish.screenGone { announced.append($0) }
+        XCTAssertEqual(announced, [Self.saved], "the save is announced once, after the screen has gone")
     }
 
     // MARK: - Fixtures
