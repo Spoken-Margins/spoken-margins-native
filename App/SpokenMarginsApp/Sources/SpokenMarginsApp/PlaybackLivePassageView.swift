@@ -300,8 +300,6 @@ struct PlaybackLivePassageView: View {
                     )
                     .equatable()
                     .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { scene.setListWidth($0) }
-                    // Room under the last row for the Back to playing button, so it never covers it.
-                    .padding(.bottom, state.offersBackToPlaying ? 96 : 0)
                 }
             }
             .onAppear {
@@ -750,10 +748,41 @@ private struct NowSceneMarginRow: View {
     }
 }
 
-/// The floating button that brings the playing sentence back after the listener has read elsewhere (#4453). A control,
-/// not content, so it takes the system's glass. It sits above the dock; the passage leaves room so it never covers a row.
+/// The band under the Now scroll view that holds Back to playing while the passage is scrolled away (#5457). It is not
+/// an overlay: the scroll view ends at its top edge, so no Recent Margins row, star or sentence is ever under the button.
+/// It shows only for this item's own scene: an article, or a spoken note with its words lit, while this item plays.
+struct NowBackToPlayingBand: View {
+    @ObservedObject var scene: NowSceneController
+    let isText: Bool
+    let isNoteWords: Bool
+    let isThisItem: Bool
+
+    private var shows: Bool {
+        guard isThisItem, isText || (isNoteWords && scene.showsLit), let state = scene.state else { return false }
+        return state.offersBackToPlaying && state.playingSentenceID != nil
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if shows {
+                NowBackToPlayingButton(scene: scene)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    // Opaque, in the screen's colour, so no text shows through behind the glass.
+                    .background(AppColors.listeningBackground)
+                    .motionTransition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .motionAnimation(.smooth(duration: 0.2), value: shows)
+    }
+}
+
+/// The button that brings the playing sentence back after the listener has read elsewhere (#4453). A control, not
+/// content, so it takes the system's glass. It sits in `NowBackToPlayingBand`, above the dock.
 struct NowBackToPlayingButton: View {
     @ObservedObject var scene: NowSceneController
+    /// Compact in landscape: the "Now in:" line is dropped so the scroll view keeps its room. VoiceOver still says it.
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
         if let state = scene.state, state.offersBackToPlaying, state.playingSentenceID != nil {
@@ -764,7 +793,7 @@ struct NowBackToPlayingButton: View {
                 VStack(spacing: 2) {
                     Label("Back to playing", systemImage: scene.playingIsAbove ? "arrow.up" : "arrow.down")
                         .font(.subheadline.weight(.semibold))
-                    if let title {
+                    if let title, verticalSizeClass != .compact {
                         Text("Now in: \(title)").font(.caption).lineLimit(2).multilineTextAlignment(.center)
                     }
                 }
@@ -772,7 +801,6 @@ struct NowBackToPlayingButton: View {
                 .frame(minHeight: 44)
             }
             .buttonStyle(.glass)
-            .padding(.bottom, 12)
             .accessibilityLabel(title.map { "Back to the playing sentence, now in \($0)" } ?? "Back to the playing sentence")
             .accessibilityHint("Scrolls to the sentence being read. Playback doesn't change.")
             .accessibilityIdentifier("playback.now.passage.back")
