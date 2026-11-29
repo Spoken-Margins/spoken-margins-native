@@ -60,22 +60,7 @@ final class NowSceneController: ObservableObject {
         clipsVersion &+= 1
     }
 
-    /// The Now scroll view's height, and the Back to playing band's under it while it shows. The text area is both
-    /// together, so the band coming as a drag starts, or going as following resumes, never resizes a card (#5457).
-    private var scrollViewHeight: Double = 0
-    private var backToPlayingBandHeight: Double = 0
-
-    func setScrollViewHeight(_ height: Double) {
-        scrollViewHeight = height
-        setVisibleHeight(scrollViewHeight + backToPlayingBandHeight)
-    }
-
-    func setBackToPlayingBandHeight(_ height: Double) {
-        backToPlayingBandHeight = height
-        setVisibleHeight(scrollViewHeight + backToPlayingBandHeight)
-    }
-
-    private func setVisibleHeight(_ height: Double) {
+    func setVisibleHeight(_ height: Double) {
         guard abs(height - visibleHeight) >= 1 else { return }
         visibleHeight = height
         cards.visibleHeight = height
@@ -789,8 +774,6 @@ struct NowBackToPlayingBand: View {
             }
         }
         .motionAnimation(.smooth(duration: 0.2), value: shows)
-        // Counted back into the text area, so the cards keep their size while the band shows.
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { scene.setBackToPlayingBandHeight(Double($0)) }
     }
 }
 

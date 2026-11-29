@@ -270,11 +270,6 @@ struct PlaybackScreen: View {
                                     default: break
                                     }
                                 }
-                                // The text area's height: the most a card may take and what a held card has room for (#4588).
-                                // The scene adds the Back to playing band's height back, so the band never resizes a card.
-                                .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, height in
-                                    nowScene.setScrollViewHeight(Double(height))
-                                }
                                 .onScrollGeometryChange(for: CGFloat.self) { geometry in
                                     // ScrollGeometry's container is the inset content viewport.
                                     // The offset calculation below expects the whole viewport.
@@ -295,6 +290,13 @@ struct PlaybackScreen: View {
                                 NowBackToPlayingBand(
                                     scene: nowScene, isText: nowLayout == .text, isNoteWords: nowLayout == .noteWords,
                                     isThisItem: model.snapshot.itemId == model.selectedItem.id)
+                            }
+                            // The text area's height: the most a card may take and what a held card has room for (#4588).
+                            // The scroll view and the band together, which is the scroll view's height with the band
+                            // hidden: one number from one view, so the band coming or going never moves it. (Summing the
+                            // two views' own reports published a wrong height between them, #5457.)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                                nowScene.setVisibleHeight(Double(height))
                             }
 
                         case .timeline:
