@@ -405,7 +405,9 @@ struct SettingsScreen: View, Equatable {
                 MarginOutputSettingsSection()
                 HiddenSendersSettingsSection(hidden: model.hiddenSenders, showAgain: { model.showSender($0) }, showMarginAgain: { model.showMargin($0) })
                 Section {
-                    // Which folder files come in from (#3770): first in the section, drawn from the folder's own state.
+                    // Where the listener's Margins go (#4672, Design 2c): first in the section, for everyone.
+                    MarginDestinationSettingsRow(model: model)
+                    // Which folder files come in from (#3770), drawn from the folder's own state.
                     // The Import Inbox row follows it (#4781).
                     QuickFolderSettingsRows(model: model)
                     // One row that says what is waiting; the list is its own page and never opens by itself (#4781).
