@@ -9,28 +9,12 @@ import Foundation
 /// in its old place. Finished means `ItemFinishedRule` (`LibraryItemRow.isCompleted`); part way means not finished with a
 /// continuation percent above 0.
 public struct LibraryCollectionProgress: Equatable, Sendable {
+    /// Where an item stands, for the play plan and the counts. The row shows it the Library's way: no ring, a ring, or
+    /// the check, each with spoken words (#5473).
     public enum ItemState: Equatable, Sendable {
         case notStarted
         case partWay(percent: Int)
         case finished
-
-        /// The word always shown beside the glyph, so meaning never rests on colour: "Not started", "40%", "Finished".
-        public var word: String {
-            switch self {
-            case .notStarted: return "Not started"
-            case .partWay(let percent): return "\(percent)%"
-            case .finished: return "Finished"
-            }
-        }
-
-        /// The SF Symbol drawn with the word. Shape differs per state (empty, half, ticked), never only colour.
-        public var symbol: String {
-            switch self {
-            case .notStarted: return "circle"
-            case .partWay: return "circle.lefthalf.filled"
-            case .finished: return "checkmark.circle.fill"
-            }
-        }
     }
 
     /// One live item of the collection, numbered in the collection's order.
@@ -42,9 +26,14 @@ public struct LibraryCollectionProgress: Equatable, Sendable {
         public var row: LibraryItemRow
         public var state: ItemState
 
-        /// What VoiceOver reads for the row on the collection's screen: "3 of 24, Finished, <title>".
-        public func accessibilityLabel(of total: Int) -> String {
-            "\(number) of \(total), \(state.word), \(row.title)"
+        /// The item's place, "3" on the row's detail line and "3 of 8" to VoiceOver (#5473).
+        public func place(of total: Int) -> LibraryRowPlace {
+            LibraryRowPlace(visible: "\(number)", spoken: "\(number) of \(total)")
+        }
+
+        /// What VoiceOver reads for the row's tick in Select: "3 of 8, <title>".
+        public func selectLabel(of total: Int) -> String {
+            "\(number) of \(total), \(row.title)"
         }
     }
 
@@ -151,7 +140,7 @@ public struct LibraryCollectionProgress: Equatable, Sendable {
 }
 
 /// Where a collection's Play all starts and what it lines up behind it (#3769). The row's ▶, the collection screen's
-/// button and a row's "Play from Here" all read this, so they cannot disagree.
+/// button and a row's ▶ on the collection screen (#5473) all read this, so they cannot disagree.
 ///
 /// The start item is the first that applies:
 ///
@@ -210,8 +199,8 @@ public struct LibraryCollectionPlayPlan: Equatable, Sendable {
             queuedItemIDs: queue(after: start, in: entries, everyItem: replaysAll))
     }
 
-    /// "Play from Here" on one item: it starts, and the unfinished items after it follow. When every item is finished they
-    /// all follow, as in a replay. Nil when `itemID` is not a live item of the collection.
+    /// A row's ▶ on the collection screen (#5473): that item starts, and the unfinished items after it follow. When every
+    /// item is finished they all follow, as in a replay. Nil when `itemID` is not a live item of the collection.
     public static func playFrom(itemID: String, _ progress: LibraryCollectionProgress) -> LibraryCollectionPlayPlan? {
         guard let start = progress.entries.first(where: { $0.itemID == itemID }) else { return nil }
         let replaysAll = progress.isAllFinished

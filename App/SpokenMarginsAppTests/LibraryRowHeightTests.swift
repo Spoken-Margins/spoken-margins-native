@@ -34,12 +34,13 @@ final class LibraryRowHeightTests: XCTestCase {
 
     /// The row as the Library draws it, at the width of a standard iPhone.
     private func height(
-        of row: LibraryItemRow, isCurrent: Bool = false, showsCheck: Bool = false, size: DynamicTypeSize = .large, width: CGFloat = 390
+        of row: LibraryItemRow, isCurrent: Bool = false, showsCheck: Bool = false, size: DynamicTypeSize = .large, width: CGFloat = 390,
+        place: LibraryRowPlace? = nil
     ) -> CGFloat {
         let view = ExperienceLibraryCompactRow(
             row: row, isLoadedItem: isCurrent, isPlayingNow: isCurrent, showsFinishedCheck: showsCheck, playbackSpeed: 1, spokenNoteFolders: SpokenNoteFolderLedger(),
             onOpen: {}, onPlay: {}, onComplete: {}, onMarkUnfinished: {}, onMarkMarginsHeard: {}, onPrepareOffline: {}, onPlayNext: {},
-            onAddToQueue: {}, onAddToCollection: {}, onDelete: {}
+            onAddToQueue: {}, onAddToCollection: {}, onDelete: {}, place: place
         )
         .environment(\.dynamicTypeSize, size)
         return UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: width, height: 4_000)).height
@@ -87,5 +88,29 @@ final class LibraryRowHeightTests: XCTestCase {
         XCTAssertGreaterThan(big, 0)
         let small = height(of: row(percent: 43, own: 12, shared: SharedMarginTally(total: 30, new: 12)), size: .large, width: 390)
         XCTAssertGreaterThan(big, small, "an accessibility size makes the row taller, never clips it")
+    }
+
+    /// #5473: a collection's rows are Library rows with their place leading the detail line. The place and the length
+    /// share the line that never truncates, so they must not break it onto a second line.
+    func testAPlaceNumberAddsNoHeight() {
+        let place = LibraryRowPlace(visible: "12", spoken: "12 of 24")
+        for width in [375, 393] as [CGFloat] {
+            for size in [DynamicTypeSize.large, .xxxLarge] {
+                for podcast in [false, true] {
+                    let plain = height(of: row(percent: 43, podcast: podcast), size: size, width: width)
+                    let placed = height(of: row(percent: 43, podcast: podcast), size: size, width: width, place: place)
+                    XCTAssertEqual(placed, plain, accuracy: 0.5,
+                                   "width \(width), \(size), podcast \(podcast): the place made the row \(placed - plain) pt taller")
+                }
+            }
+        }
+        let line = UIFont.preferredFont(
+            forTextStyle: .subheadline,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: .accessibilityExtraLarge)).lineHeight
+        for width in [375, 393] as [CGFloat] {
+            let plain = height(of: row(percent: 43), size: .accessibility3, width: width)
+            let placed = height(of: row(percent: 43), size: .accessibility3, width: width, place: place)
+            XCTAssertLessThanOrEqual(placed - plain, line + 0.5, "width \(width): the place added more than one line at accessibility 3")
+        }
     }
 }

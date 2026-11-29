@@ -209,7 +209,8 @@ final class LibraryCollectionPlayPlanTests: XCTestCase {
         let progress = LibraryCollectionProgress(collection: members, rows: try rows())
         XCTAssertEqual(progress.entries.map(\.itemID), ["i1", "i3"], "a deleted item is in no row and no count")
         XCTAssertEqual(progress.entries.map(\.number), [1, 2], "numbers count live items only")
-        XCTAssertEqual(progress.entries[1].accessibilityLabel(of: 2), "2 of 2, Not started, Item 3")
+        XCTAssertEqual(progress.entries[1].place(of: 2), LibraryRowPlace(visible: "2", spoken: "2 of 2"))
+        XCTAssertEqual(progress.entries[1].selectLabel(of: 2), "2 of 2, Item 3")
         try store.restoreItem(id: "i2")
         XCTAssertEqual(LibraryCollectionProgress(collection: members, rows: try rows()).entries.map(\.itemID), ["i1", "i2", "i3"])
     }
@@ -318,12 +319,11 @@ final class LibraryCollectionPlayPlanTests: XCTestCase {
         XCTAssertEqual(LibraryCollectionQueueing.itemsToQueue(done), ["i1", "i2"])
     }
 
-    func testTheItemStateWordsAreAlwaysShownWithTheGlyph() {
-        XCTAssertEqual(LibraryCollectionProgress.ItemState.notStarted.word, "Not started")
-        XCTAssertEqual(LibraryCollectionProgress.ItemState.partWay(percent: 40).word, "40%")
-        XCTAssertEqual(LibraryCollectionProgress.ItemState.finished.word, "Finished")
-        XCTAssertEqual(LibraryCollectionProgress.ItemState.notStarted.symbol, "circle")
-        XCTAssertEqual(LibraryCollectionProgress.ItemState.partWay(percent: 40).symbol, "circle.lefthalf.filled")
-        XCTAssertEqual(LibraryCollectionProgress.ItemState.finished.symbol, "checkmark.circle.fill")
+    /// #5473: a collection's rows are Library rows; their place leads the detail line and VoiceOver hears "3 of 8".
+    func testAnEntrysPlaceAndSelectWordsCountLiveItems() throws {
+        let progress = try self.progress([.none, .finished(at: 10), .none])
+        XCTAssertEqual(progress.entries.map { $0.place(of: progress.itemCount).visible }, ["1", "2", "3"])
+        XCTAssertEqual(progress.entries[2].place(of: progress.itemCount).spoken, "3 of 3")
+        XCTAssertEqual(progress.entries[0].selectLabel(of: progress.itemCount), "1 of 3, \(progress.entries[0].row.title)")
     }
 }

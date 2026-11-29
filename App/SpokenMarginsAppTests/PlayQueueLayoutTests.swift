@@ -334,7 +334,7 @@ final class PlayQueueLayoutTests: XCTestCase {
     }
 
     private func libraryScreen(_ model: Gate1AppModel) -> AnyView {
-        AnyView(ExperienceLibraryScreen(addSourceRoute: .constant(nil), scrollMemory: .constant(FollowingScrollMemory()))
+        AnyView(ExperienceLibraryScreen(addSourceRoute: .constant(nil), scrollMemory: .constant(FollowingScrollMemory()), openCollection: .constant(nil))
             .environmentObject(model))
     }
 

@@ -6,16 +6,18 @@ struct LibraryCollectionRoute: Hashable, Identifiable {
     let id: String
 }
 
-/// A collection's own screen (#3769, owner's decision 2026-11-19): its items in order, each with its state in words and
-/// a shape; Play All from the first unfinished item with the rest queued; a tap on an item plays from that item; Add to
-/// Queue; Export Margins; Rename; Delete Collection, which keeps every item; and Select with Remove from Collection.
+/// A collection's own screen (#3769, owner's decision 2026-11-19): its items in order, each drawn with the Library's own
+/// row and its place number (#5473); Play All from the first unfinished item with the rest queued; a row's ▶ plays from
+/// that item with the rest queued, and its title opens it; Add to Queue; Export Margins; Rename; Delete Collection,
+/// which keeps every item; and Select with Remove from Collection.
 struct LibraryCollectionScreen: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let collectionID: String
+    /// Opens a spoken note's own screen. The Library hosts that cover, so it passes this in (#5473).
+    let openNote: (SpokenNoteOpening) -> Void
 
     @State private var pendingNewMarginsOffer: NewMarginsOfferRequest?
     @State private var renaming: ItemCollection?
@@ -24,6 +26,10 @@ struct LibraryCollectionScreen: View {
     @State private var confirmsDelete = false
     @State private var isSelecting = false
     @State private var selection = LibrarySelection()
+    /// The rows' builder and what their actions open, the same as the Library's (#5473).
+    @StateObject private var rowFlows = LibraryItemRowFlows()
+    @ObservedObject private var playQueue = PlayQueueState.shared
+    @ObservedObject private var itemArtwork = ItemArtworkModel.shared
 
     /// The collection as the Library has it now; nil once it is deleted.
     private var row: LibraryCollectionRow? {
@@ -48,8 +54,8 @@ struct LibraryCollectionScreen: View {
                         .experienceListBlock(horizontalSizeClass: horizontalSizeClass)
                 }
                 ForEach(row.progress.entries) { entry in
-                    entryRow(entry, total: row.progress.itemCount, row: row)
-                        .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 0)
+                    entryRow(entry, progress: row.progress)
+                        .libraryRowLayout(horizontalSizeClass: horizontalSizeClass)
                 }
             }
         }
@@ -77,6 +83,7 @@ struct LibraryCollectionScreen: View {
             Text(ItemCollectionEditing.Wording.deleteKeepsEverything)
         }
         .newMarginsOffer($pendingNewMarginsOffer)
+        .libraryItemRowFlows(rowFlows, model: model)
         .onChange(of: entryIDs) { _, ids in selection.keepOnly(ids) }
         .accessibilityIdentifier("library.collection.screen")
     }
@@ -166,68 +173,40 @@ struct LibraryCollectionScreen: View {
         .accessibilityIdentifier("library.collection.addToQueue")
     }
 
+    /// The Library's row, with the item's place leading its detail line, ▶ playing from here, and Remove from
+    /// Collection as the trailing swipe (#5473).
     @ViewBuilder
-    private func entryRow(_ entry: LibraryCollectionProgress.Entry, total: Int, row: LibraryCollectionRow) -> some View {
+    private func entryRow(_ entry: LibraryCollectionProgress.Entry, progress: LibraryCollectionProgress) -> some View {
+        let row = rowFlows.row(
+            entry.row, in: .collection(progress, entry: entry), model: model,
+            artworkURL: itemArtwork.url(forItem: entry.itemID), queuedItemIds: playQueue.itemIds,
+            // A collection lists finished items on purpose, and has no Continue row.
+            mayShowLoaded: true, showsFinishedCheck: true,
+            offer: { pendingNewMarginsOffer = $0 },
+            onOpen: { open(entry.row) },
+            onRemoveFromCollection: { removeFromCollection(entry.itemID) })
         if isSelecting {
             LibrarySelectableRow(
                 isSelected: selection.contains(entry.itemID),
-                label: entry.accessibilityLabel(of: total),
+                label: entry.selectLabel(of: progress.itemCount),
                 toggle: { selection.toggle(entry.itemID) }
-            ) { entryContent(entry) }
+            ) { row }
         } else {
-            Button {
-                if let plan = LibraryCollectionPlayPlan.playFrom(itemID: entry.itemID, row.progress) {
-                    model.playCollection(plan, name: row.name) { pendingNewMarginsOffer = $0 }
-                }
-            } label: {
-                entryContent(entry)
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(entry.accessibilityLabel(of: total))
-            .accessibilityHint("Plays from here.")
-            .accessibilityIdentifier("library.collection.entry.\(entry.itemID)")
-            .contextMenu {
-                Button("Play from Here", systemImage: "play") {
-                    if let plan = LibraryCollectionPlayPlan.playFrom(itemID: entry.itemID, row.progress) {
-                        model.playCollection(plan, name: row.name) { pendingNewMarginsOffer = $0 }
-                    }
-                }
-                if entry.row.spokenNoteId == nil {
-                    Button("Open", systemImage: "arrow.right") { model.openItemFromTap(id: entry.itemID) }
-                }
-            }
-            .accessibilityActions {
-                if entry.row.spokenNoteId == nil {
-                    Button("Open") { model.openItemFromTap(id: entry.itemID) }
-                }
-            }
+            row
         }
     }
 
-    /// The item's place, its state in words beside a shape (never colour alone), and its title.
-    private func entryContent(_ entry: LibraryCollectionProgress.Entry) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: entry.state.symbol)
-                .font(.title3)
-                .foregroundStyle(AppColors.evergreen)
-                .frame(width: 28)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(entry.row.title)
-                    .font(.headline)
-                    .foregroundStyle(AppColors.text)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                Text("\(entry.number) · \(entry.state.word)")
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.secondaryText)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+    private func open(_ row: LibraryItemRow) {
+        if let noteId = row.spokenNoteId {
+            openNote(SpokenNoteOpening(noteId: noteId, title: row.title, createdAt: row.addedAt))
+        } else {
+            model.openItemFromTap(id: row.id)
         }
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-        .contentShape(Rectangle())
+    }
+
+    private func removeFromCollection(_ itemID: String) {
+        guard let collection else { return }
+        Task { await model.removeItems([itemID], fromCollection: collection) }
     }
 
     private func endSelecting() {
