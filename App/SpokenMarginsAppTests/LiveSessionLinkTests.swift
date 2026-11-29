@@ -71,6 +71,41 @@ final class LiveSessionLinkTests: XCTestCase {
         XCTAssertNotNil(router.cover)
     }
 
+    /// #5465: on the Lock Screen path the link's cover waited behind the Add sheet's live session screen, which had
+    /// registered as running, and came up on the setup card over the Library once Save as Notes closed that screen.
+    func testALinkCoverWhoseScreenNeverAppearedIsDroppedEvenWithAnotherScreenRunning() throws {
+        let router = LiveSessionLinkRouter()
+        router.open(.open)
+        let linkCover = try XCTUnwrap(router.cover)
+        router.runningScreenAppeared() // the Add sheet's screen, not the link's
+
+        router.presentationGraceEnded(for: linkCover.id)
+
+        XCTAssertNil(router.cover, "a link cover that never showed stayed queued behind another screen")
+    }
+
+    func testALinkCoverWhoseScreenAppearedStaysPastTheGrace() throws {
+        let router = LiveSessionLinkRouter()
+        router.open(.open)
+        let linkCover = try XCTUnwrap(router.cover)
+        router.linkScreenAppeared()
+
+        router.presentationGraceEnded(for: linkCover.id)
+
+        XCTAssertEqual(router.cover, linkCover)
+    }
+
+    func testTheGraceNeverClosesALiveRowScreenOpenedSince() throws {
+        let router = LiveSessionLinkRouter()
+        router.open(.open)
+        let linkCover = try XCTUnwrap(router.cover)
+        router.openScreen(sessionId: "live", window: nil)
+
+        router.presentationGraceEnded(for: linkCover.id)
+
+        XCTAssertEqual(router.cover?.sessionId, "live")
+    }
+
     func testALinkNobodyActsOnSoonIsDroppedAndDismissingTheScreenDropsIt() {
         let router = LiveSessionLinkRouter()
         let opened = Date(timeIntervalSince1970: 1_800_000_000)
