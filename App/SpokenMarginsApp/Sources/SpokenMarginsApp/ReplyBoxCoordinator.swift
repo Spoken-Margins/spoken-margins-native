@@ -155,7 +155,7 @@ final class ReplyBoxCoordinator: ObservableObject {
         // The banner waits while a Margin is recorded or written (screen C, "Timing"), and while a sheet or cover is up in
         // the window in front: the root's banner is drawn under it and would time out unseen (#5402). That covers the Terms
         // sheet too. The tracker says a sheet is up somewhere and sends the close; UIKit says whether it is this window's.
-        let covered = PresentationTracker.shared.isShowingAny && frontWindowIsCovered()
+        let covered = PresentationTracker.shared.isShowingAny // MUTATION: any window holds (pre-audit)
         guard !model.recordingNavigationIsLocked, !covered else {
             heldBanner = banner
             return
