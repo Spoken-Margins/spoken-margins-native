@@ -2,6 +2,7 @@ import Combine
 import Foundation
 import SessionKit
 import SessionKitPersistence
+import UIKit
 
 /// Whether this build's share links carry a reply box (#4675, `docs/design/reply-mailbox.md` change 3). `SM_LINK_REPLIES`
 /// follows `SM_SHARE_LINK_CREATION` in project.yml, set when the app is built and never at run time (2026-10-17); it
@@ -32,16 +33,23 @@ final class ReplyBoxCoordinator: ObservableObject {
     private var checkCount = 0
     /// Banner C, held while a Margin is being recorded or written or a sheet is up, shown when that ends.
     private var heldBanner: ReplyArrivalBanner?
-    private var presentationsClosed: AnyCancellable?
+    private var coverChanges: AnyCancellable?
     private var recordsRequested = false
     /// The club transport. Tests set a stand-in before the first check or tap.
     var send: ClubClient.Send = ClubTransport.send
+    /// Whether the window in front has a sheet or cover over its root. The tracker counts every window's sheets, and on an
+    /// iPad one in another window must not hold the banner here, where nothing covers it (#5402). Tests set a stand-in:
+    /// the host app's own window has nothing presented.
+    var frontWindowIsCovered: @MainActor () -> Bool = { ShareFilePresenter.rootHasPresentation() }
 
     init(model: Gate1AppModel) {
         self.model = model
-        // A banner held under a sheet shows once the last sheet or cover goes (#5402). The short wait lets a cover that
-        // was under another come back first, and the sheet finish sliding away.
-        presentationsClosed = NotificationCenter.default.publisher(for: PresentationTracker.allClosed)
+        // A banner held under a sheet shows once the last sheet or cover goes, or once the listener moves to a window with
+        // nothing over it (#5402). The short wait lets a cover that was under another come back first, and the sheet
+        // finish sliding away.
+        let center = NotificationCenter.default
+        coverChanges = center.publisher(for: PresentationTracker.allClosed)
+            .merge(with: center.publisher(for: UIWindow.didBecomeKeyNotification))
             .debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in self?.showHeldBannerIfReady() }
     }
@@ -144,9 +152,11 @@ final class ReplyBoxCoordinator: ObservableObject {
     /// A pickup found new answers. Internal so a test can hand it a banner.
     func show(_ banner: ReplyArrivalBanner) {
         guard let model else { return }
-        // The banner waits while a Margin is recorded or written (screen C, "Timing"), and while a sheet or cover is up:
-        // the root's banner is drawn under it and would time out unseen (#5402). That covers the Terms sheet too.
-        guard !model.recordingNavigationIsLocked, !PresentationTracker.shared.isShowingAny else {
+        // The banner waits while a Margin is recorded or written (screen C, "Timing"), and while a sheet or cover is up in
+        // the window in front: the root's banner is drawn under it and would time out unseen (#5402). That covers the Terms
+        // sheet too. The tracker says a sheet is up somewhere and sends the close; UIKit says whether it is this window's.
+        let covered = PresentationTracker.shared.isShowingAny && frontWindowIsCovered()
+        guard !model.recordingNavigationIsLocked, !covered else {
             heldBanner = banner
             return
         }
@@ -160,7 +170,7 @@ final class ReplyBoxCoordinator: ObservableObject {
         ))
     }
 
-    /// The root view calls this when the recording lock changes; the last sheet going calls it too.
+    /// The root view calls this when the recording lock changes; the last sheet going and a window change call it too.
     func showHeldBannerIfReady() {
         guard let held = heldBanner, model?.recordingNavigationIsLocked == false else { return }
         show(held)

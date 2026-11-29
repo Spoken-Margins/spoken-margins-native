@@ -2,6 +2,7 @@ import XCTest
 @testable import SessionKit
 import SessionKitPersistence
 @testable import SpokenMarginsApp
+import UIKit
 
 /// Card D and sheet E on a real model (#4675, `docs/design/reply-mailbox.md` piece 8): a report hides the answer through
 /// the Hide-this-Margin store and, with the toggle on, closes the box; a close that fails doesn't undo the report. The
@@ -98,6 +99,7 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
         XCTAssertFalse(PresentationTracker.shared.isShowingAny, "a screen left showing would hold the banner past the sheet")
         let sheet = UUID()
         PresentationTracker.shared.appeared(place: "ReplyBoxCoordinatorTests.sheet", item: nil, instance: sheet)
+        model.replyBoxes.frontWindowIsCovered = { true } // the sheet is in the window in front
 
         model.replyBoxes.show(banner)
         XCTAssertNotEqual(model.feedbackEvent?.message, banner.text, "nothing is drawn under the sheet")
@@ -106,6 +108,42 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
         try await pollUntil(timeout: .seconds(5)) { model.feedbackEvent?.message == banner.text }
         XCTAssertEqual(model.feedbackEvent?.message, banner.text, "the held banner shows once the sheet is gone")
         XCTAssertEqual(model.feedbackEvent?.action?.identifier, "replyBox.arrival.open")
+    }
+
+    /// #5402 audit: on an iPad a sheet left open in another window must not hold the banner in the window in front, where
+    /// nothing covers it. Before the front-window check it was held until the listener went back and closed that sheet.
+    func testASheetInAnotherWindowDoesNotHoldTheBanner() async throws {
+        let (model, _, _) = try makeModel(routes: Routes())
+        let banner = try XCTUnwrap(ReplyArrivalWords.banner(for: [ReplyArrival(
+            boxId: "box", seq: 1, layerId: Self.layerId, itemId: "item-shared", itemTitle: "Essay", senderLabel: "Ana",
+            newMarginCount: 1)]))
+        let otherWindowSheet = UUID()
+        PresentationTracker.shared.appeared(place: "ReplyBoxCoordinatorTests.otherWindow", item: nil, instance: otherWindowSheet)
+        defer { PresentationTracker.shared.disappeared(instance: otherWindowSheet) }
+        model.replyBoxes.frontWindowIsCovered = { false }
+
+        model.replyBoxes.show(banner)
+        XCTAssertEqual(model.feedbackEvent?.message, banner.text, "nothing covers the window in front, so the banner shows")
+    }
+
+    /// #5402 audit: a banner held under a sheet in one window shows when the listener moves to a window with nothing over
+    /// it, while that sheet stays open.
+    func testAHeldBannerShowsWhenTheListenerMovesToAnUncoveredWindow() async throws {
+        let (model, _, _) = try makeModel(routes: Routes())
+        let banner = try XCTUnwrap(ReplyArrivalWords.banner(for: [ReplyArrival(
+            boxId: "box", seq: 1, layerId: Self.layerId, itemId: "item-shared", itemTitle: "Essay", senderLabel: "Ana",
+            newMarginCount: 1)]))
+        let sheet = UUID()
+        PresentationTracker.shared.appeared(place: "ReplyBoxCoordinatorTests.firstWindow", item: nil, instance: sheet)
+        defer { PresentationTracker.shared.disappeared(instance: sheet) }
+        model.replyBoxes.frontWindowIsCovered = { true }
+        model.replyBoxes.show(banner)
+        XCTAssertNotEqual(model.feedbackEvent?.message, banner.text, "nothing is drawn under the sheet")
+
+        model.replyBoxes.frontWindowIsCovered = { false }
+        NotificationCenter.default.post(name: UIWindow.didBecomeKeyNotification, object: nil)
+        try await pollUntil(timeout: .seconds(5)) { model.feedbackEvent?.message == banner.text }
+        XCTAssertEqual(model.feedbackEvent?.message, banner.text, "the held banner shows in the uncovered window")
     }
 
     func testReportWithTheToggleHidesTheAnswerAndClosesTheBox() async throws {
