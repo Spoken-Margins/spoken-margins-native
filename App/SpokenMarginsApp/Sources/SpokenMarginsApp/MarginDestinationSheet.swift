@@ -1,0 +1,477 @@
+import SwiftUI
+import SessionKit
+import UniformTypeIdentifiers
+
+// "Where should this go?" (#4672, Design comment of 2026-11-22). Asked once, after a new listener's first Margin has
+// been heard on a cold install; each answer sets up only that. The rules are `MarginDestinationQuestion` in SessionKit,
+// host-tested there; this file is the sheet, its two steps and the two places that present it (the root, Settings).
+
+// MARK: - The root's presenter
+
+/// The root's half: owes the sheet after the first Margin is heard, and raises it once the screen has been calm for
+/// 2 seconds (Design section 3). Its own object, not state on `Gate1AppModel`.
+@MainActor
+final class MarginDestinationPresenter: ObservableObject {
+    @Published var isPresented = false
+    /// The question for the sheet that is up: a new one per sheet, so its burst guard is per sheet.
+    private(set) var question: MarginDestinationQuestion
+    private(set) var context = MarginDestinationQuestion.Context()
+    /// What the sheet asked the root to open once it has gone.
+    var pendingAction: MarginDestinationAction?
+    private var calmSince: Date?
+    private let defaults: UserDefaults
+    private let isSuppressed: () -> Bool
+
+    static let calmDelay: TimeInterval = 2
+
+    /// Tests pass their own defaults and switch the suppression off; the app uses the real ones, and unit-test and
+    /// scripted UI runs never see the sheet.
+    init(
+        defaults: UserDefaults = .standard,
+        isSuppressed: @escaping () -> Bool = { Gate1AppModel.isRunningUnitTests || UITestingHooks.suppressesFirstRun }
+    ) {
+        self.defaults = defaults
+        self.isSuppressed = isSuppressed
+        question = MarginDestinationQuestion(defaults: defaults)
+    }
+
+    /// Whether the sheet is still owed at all. Cheap: a few UserDefaults reads and the model's stored progress.
+    func isOwed(model: Gate1AppModel) -> Bool {
+        guard !isSuppressed() else { return false }
+        return model.marginDestinationOwedByFirstRun
+            && MarginDestinationQuestion(defaults: defaults).shouldPresent(
+                firstMarginHeardColdInstall: true, appActive: true, somethingPresented: false,
+                recording: false, speechAskOutstanding: false, friendShareCardShowing: false)
+    }
+
+    /// One check. Presents only after every condition has held for `calmDelay`; any break starts the wait again.
+    func check(model: Gate1AppModel, appActive: Bool, drawerShowing: Bool, liveCoverShowing: Bool, now: Date = Date()) {
+        guard !isPresented, isOwed(model: model) else { calmSince = nil; return }
+        let calm = MarginDestinationQuestion(defaults: defaults).shouldPresent(
+            firstMarginHeardColdInstall: true,
+            appActive: appActive,
+            somethingPresented: model.marginDestinationScreenIsBusy(drawerShowing: drawerShowing, liveCoverShowing: liveCoverShowing),
+            recording: model.marginDestinationRecording,
+            speechAskOutstanding: SpeechAskController.shared.isOutstanding,
+            friendShareCardShowing: model.friendAnswerSavedCard != nil
+        )
+        guard calm else { calmSince = nil; return }
+        guard let since = calmSince else { calmSince = now; return }
+        guard now.timeIntervalSince(since) >= Self.calmDelay else { return }
+        calmSince = nil
+        question = MarginDestinationQuestion(defaults: defaults)
+        context = model.marginDestinationContext(fromSettings: false)
+        pendingAction = nil
+        question.markPresented() // shown counts as asked (Default taken 4)
+        isPresented = true
+    }
+
+    /// Not now and swipe-down record "skipped"; after an answer `skip` changes nothing.
+    func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel) {
+        question.skip(context: context)
+        if let action = pendingAction { model.runMarginDestinationAction(action, drawer: drawer) }
+        pendingAction = nil
+    }
+}
+
+struct MarginDestinationQuestionPresentation: ViewModifier {
+    @ObservedObject var model: Gate1AppModel
+    @EnvironmentObject private var catalogDrawer: CatalogDrawerModel
+    @ObservedObject private var liveLinks = LiveSessionLinkRouter.shared
+    @StateObject private var presenter = MarginDestinationPresenter()
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// Read from published state, so the loop below starts when the first Margin is heard and stops once asked.
+    private var owed: Bool { presenter.isOwed(model: model) && !presenter.isPresented }
+
+    func body(content: Content) -> some View {
+        content
+            // A tab's own sheet closing, UIKit's presentations and the friend card's 45-second window aren't
+            // published to the root, so the loop asks again each second while the sheet is owed.
+            .task(id: owed) {
+                guard owed else { return }
+                while !Task.isCancelled {
+                    check()
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                }
+            }
+            .onChange(of: scenePhase) { check() }
+            .trackedSheet(isPresented: $presenter.isPresented, onDismiss: {
+                presenter.dismissed(model: model, drawer: catalogDrawer)
+            }) {
+                MarginDestinationSheet(
+                    question: presenter.question,
+                    context: presenter.context,
+                    model: model,
+                    marginOutput: model.marginOutput,
+                    open: { presenter.pendingAction = $0 }
+                )
+            }
+    }
+
+    private func check() {
+        presenter.check(model: model, appActive: scenePhase == .active,
+                        drawerShowing: catalogDrawer.isPresented, liveCoverShowing: liveLinks.cover != nil)
+    }
+}
+
+extension View {
+    /// "Where should this go?" after the first Margin (#4672).
+    func marginDestinationQuestion(_ model: Gate1AppModel) -> some View {
+        modifier(MarginDestinationQuestionPresentation(model: model))
+    }
+}
+
+// MARK: - Settings row (Design 2c)
+
+/// "Where your Margins go", first in Import & Export. It reopens the sheet in its Settings state for everyone.
+struct MarginDestinationSettingsRow: View {
+    let model: Gate1AppModel
+    @EnvironmentObject private var catalogDrawer: CatalogDrawerModel
+    @State private var isPresented = false
+    @State private var question = MarginDestinationQuestion()
+    @State private var context = MarginDestinationQuestion.Context(fromSettings: true)
+    @State private var pendingAction: MarginDestinationAction?
+    /// Bumped when the sheet closes, so the value reads the stored answer again.
+    @State private var readCount = 0
+
+    var body: some View {
+        Button {
+            question = MarginDestinationQuestion()
+            context = model.marginDestinationContext(fromSettings: true)
+            pendingAction = nil
+            isPresented = true
+        } label: {
+            LabeledContent("Where your Margins go") {
+                Text(MarginDestinationQuestion().settingsValue).id(readCount)
+            }
+            .contentShape(Rectangle())
+        }
+        .foregroundStyle(.primary)
+        .accessibilityIdentifier("settings.marginDestination.row")
+        .trackedSheet(isPresented: $isPresented, onDismiss: {
+            readCount += 1
+            if let action = pendingAction { model.runMarginDestinationAction(action, drawer: catalogDrawer) }
+            pendingAction = nil
+        }) {
+            MarginDestinationSheet(
+                question: question,
+                context: context,
+                model: model,
+                marginOutput: model.marginOutput,
+                open: { pendingAction = $0 }
+            )
+        }
+    }
+}
+
+// MARK: - The sheet (Design 2a)
+
+struct MarginDestinationSheet: View {
+    let question: MarginDestinationQuestion
+    let context: MarginDestinationQuestion.Context
+    let model: Gate1AppModel
+    @ObservedObject var marginOutput: MarginOutputCoordinator
+    /// Hands the root a screen to open after the sheet has gone.
+    let open: (MarginDestinationAction) -> Void
+
+    private enum Step: Hashable {
+        case notes
+        case person(sendThisMargin: Bool, findSomething: Bool, note: PersonNote?)
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var path: [Step] = []
+    @State private var answered = false
+
+    static let title = "Where should this go?"
+    static let firstBody = "Your Margin is saved. Pick one and the app sets up only that. You can change it later in Settings."
+    static let settingsBody = "Pick where your Margins go. Each choice sets up only that."
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                Section {
+                    Text(context.fromSettings ? Self.settingsBody : Self.firstBody)
+                        .font(.subheadline)
+                        .foregroundStyle(AppColors.secondaryText)
+                        .listRowBackground(Color.clear)
+                }
+                Section {
+                    ForEach(question.visibleAnswers(context: context), id: \.self) { answer in
+                        if let words = Self.words(for: answer) {
+                            row(symbol: words.symbol, title: words.title, detail: words.detail,
+                                isCurrent: context.fromSettings && question.current == answer,
+                                identifier: "marginDestination.answer.\(answer.rawValue)") { choose(answer) }
+                        }
+                    }
+                }
+                Section("More to try") {
+                    ForEach(question.moreToTry(quizAvailable: context.quizAvailable, meetingsAvailable: false), id: \.self) { more in
+                        switch more {
+                        case .bringMyShows:
+                            row(symbol: "antenna.radiowaves.left.and.right", title: "Bring my shows",
+                                detail: "Follow what you already listen to.", isCurrent: false,
+                                identifier: "marginDestination.more.bringMyShows") { hand(.bringMyShows) }
+                        case .findSomething, .meetings:
+                            EmptyView() // #4709 PR 1 and #4678 add these rows; hidden until built, never disabled
+                        }
+                    }
+                }
+            }
+            .navigationTitle(Self.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(context.fromSettings ? "Cancel" : "Not now") { dismiss() }
+                        .accessibilityIdentifier("marginDestination.notNow")
+                }
+            }
+            .navigationDestination(for: Step.self) { step in
+                switch step {
+                case .notes:
+                    MarginDestinationNotesStep(model: model, marginOutput: marginOutput, done: { dismiss() })
+                case .person(let send, let findSomething, let note):
+                    MarginDestinationPersonStep(
+                        sendThisMargin: send, findSomething: findSomething, note: note,
+                        send: { if let margin = model.marginDestinationMargin { hand(.sendMargin(margin)) } }
+                    )
+                }
+            }
+        }
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
+        .accessibilityIdentifier("marginDestination.sheet")
+    }
+
+    private func choose(_ answer: MarginDestination) {
+        // One answer per sheet: a double tap opens one setup (Design section 5, burst). The question refuses a
+        // second answer too; this keeps Keep it here, whose setup is `.none`, from closing twice.
+        guard !answered else { return }
+        let setup = question.answer(answer, context: context)
+        guard setup != .none || answer == .keepHere else { return }
+        answered = true
+        switch setup {
+        case .none:
+            hand(.keepHere)
+        case .notesStep:
+            path.append(.notes)
+        case .personStep(let send, let findSomething, let note):
+            path.append(.person(sendThisMargin: send, findSomething: findSomething, note: note))
+        case .aiExport:
+            hand(.aiExport)
+        }
+    }
+
+    private func hand(_ action: MarginDestinationAction) {
+        open(action)
+        dismiss()
+    }
+
+    private struct Words {
+        let symbol: String
+        let title: String
+        let detail: String
+    }
+
+    private static func words(for answer: MarginDestination) -> Words? {
+        switch answer {
+        case .keepHere: Words(symbol: "tray.full", title: "Keep it here", detail: "Your Margins stay in the app.")
+        case .notes: Words(symbol: "note.text", title: "My notes", detail: "Send them to the app you keep notes in.")
+        case .person: Words(symbol: "person.2", title: "A person", detail: "Send it to someone who'll answer.")
+        case .ai: Words(symbol: "text.bubble", title: "An AI", detail: "Hand it to your own assistant.")
+        case .club: nil // never shown until #1799 has an app screen
+        }
+    }
+
+    private func row(symbol: String, title: String, detail: String, isCurrent: Bool, identifier: String,
+                     action: @escaping () -> Void) -> some View {
+        MarginDestinationRow(symbol: symbol, title: title, detail: detail, isCurrent: isCurrent,
+                             identifier: identifier, action: action)
+    }
+}
+
+/// One row: one button whose label is the title, then the detail.
+struct MarginDestinationRow: View {
+    let symbol: String
+    let title: String
+    let detail: String
+    var isCurrent = false
+    let identifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Image(systemName: symbol)
+                    .foregroundStyle(AppColors.accent)
+                    .frame(minWidth: 28)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(.primary)
+                    Text(detail).font(.footnote).foregroundStyle(AppColors.secondaryText)
+                }
+                Spacer(minLength: 8)
+                if isCurrent {
+                    Image(systemName: "checkmark").foregroundStyle(AppColors.accent).accessibilityHidden(true)
+                }
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(AppColors.secondaryText)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), \(detail)")
+        .accessibilityValue(isCurrent ? "Current choice" : "")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+// MARK: - My notes (Design 2b)
+
+/// "Where are your notes?": a folder (an Obsidian vault or any folder) or Readwise. Readwise appears only here.
+struct MarginDestinationNotesStep: View {
+    let model: Gate1AppModel
+    @ObservedObject var marginOutput: MarginOutputCoordinator
+    let done: () -> Void
+
+    @State private var choosingFolder = false
+    @State private var pickedFolderName: String?
+    @State private var failure: String?
+
+    static let folderDetail = "Each Margin becomes a Markdown note, in an Obsidian vault or any folder."
+
+    var body: some View {
+        List {
+            Section {
+                MarginDestinationRow(symbol: "folder", title: "A folder", detail: Self.folderDetail,
+                                     identifier: "marginDestination.notes.folder") {
+                    failure = nil
+                    choosingFolder = true
+                }
+                if let pickedFolderName {
+                    Text("Margins will go to \(pickedFolderName).")
+                        .accessibilityIdentifier("marginDestination.notes.folderPicked")
+                    Button("Done", action: done).accessibilityIdentifier("marginDestination.notes.done")
+                }
+                if let failure { FailureMessageLabel(failure).font(.footnote) }
+            }
+            Section {
+                NavigationLink {
+                    ReadwiseConnectStep(sync: model.readwiseHighlightSync, done: done)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Readwise")
+                        Text("Send Margins to your Readwise Reader account.")
+                            .font(.footnote).foregroundStyle(AppColors.secondaryText)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                .accessibilityIdentifier("marginDestination.notes.readwise")
+            }
+        }
+        .navigationTitle("Where are your notes?")
+        .navigationBarTitleDisplayMode(.inline)
+        .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
+            switch result {
+            case .success(let url):
+                // The same add Settings' Notes Folder uses. The listener picked "My notes, a folder" to have their
+                // Margins written there, so it delivers at once instead of starting paused (Default taken on #4672).
+                if let destination = marginOutput.addDestination(folder: url) {
+                    marginOutput.setEnabled(destination.id, true)
+                    pickedFolderName = url.lastPathComponent
+                } else {
+                    failure = marginOutput.notice?.message ?? "Couldn't use that folder."
+                }
+            case .failure(let error):
+                marginOutput.reportFolderPickFailure(error)
+                failure = marginOutput.notice?.message
+            }
+        }
+    }
+}
+
+/// Readwise's token field and Connect only, never Read Later's article list. A connect turns on "Send Margins to
+/// Readwise".
+struct ReadwiseConnectStep: View {
+    @ObservedObject var sync: ReadwiseHighlightSync
+    let done: () -> Void
+    @StateObject private var connection = ReadLaterModel()
+    @State private var tappedConnect = false
+
+    private var connectedNow: Bool {
+        tappedConnect && connection.connected && !connection.isLoading && !connection.statusIsFailure
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                ReadLaterTokenRows(connection: connection) { tappedConnect = true }
+                if connectedNow {
+                    Text("Connected. Your Margins will go to Readwise.")
+                        .accessibilityIdentifier("marginDestination.readwise.connected")
+                    Button("Done", action: done)
+                } else if connection.statusIsFailure {
+                    FailureMessageLabel(connection.status).font(.footnote)
+                }
+                if !SpeechRecognitionAccess.isAuthorized {
+                    // Readwise takes a Margin only once it has words; a notes folder writes spoken ones without them.
+                    Text("Spoken Margins reach Readwise as text. Turn on Speech Recognition in Settings to send them too.")
+                        .font(.footnote).foregroundStyle(AppColors.secondaryText)
+                }
+            }
+        }
+        .navigationTitle("Readwise")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            if connection.service != .reader {
+                connection.service = .reader
+                connection.selectService()
+            }
+        }
+        .onChange(of: connectedNow) { _, now in
+            guard now, !sync.enabled else { return }
+            sync.enabled = true
+            sync.enabledChanged()
+        }
+    }
+}
+
+// MARK: - A person (Design 2b)
+
+struct MarginDestinationPersonStep: View {
+    let sendThisMargin: Bool
+    let findSomething: Bool
+    let note: PersonNote?
+    let send: () -> Void
+
+    var body: some View {
+        List {
+            Section {
+                if sendThisMargin {
+                    MarginDestinationRow(symbol: "square.and.arrow.up", title: "Send this Margin",
+                                         detail: "Choose who gets it next.",
+                                         identifier: "marginDestination.person.send", action: send)
+                }
+                // "Find something for a friend" arrives with the quiz (#4709 PR 1); `findSomething` is false until then.
+            } footer: {
+                if let note { Text(Self.words(for: note)) }
+            }
+        }
+        .navigationTitle("Send it to someone")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    static func words(for note: PersonNote) -> String {
+        switch note {
+        case .welcomeStaysHere:
+            "Margins on the welcome piece stay with you. Add a Margin to any show or article, then tap Share to send it."
+        case .shareFromMarginsTab:
+            "To share a Margin later, tap it on the Margins tab, then Share this Margin."
+        }
+    }
+}

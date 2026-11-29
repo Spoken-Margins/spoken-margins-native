@@ -99,6 +99,21 @@ public final class MarginDestinationQuestion {
             && storedAnswer == nil
     }
 
+    /// Condition 1 of `shouldPresent`: "first Margin heard" is marked and this install began as a cold install.
+    ///
+    /// The app stores `firstRunEntryV1` as `cold_install` for every fresh install, at the launch's first Library read,
+    /// before a friend's file or link can arrive, so the stored entry alone can't tell a friend's arrival apart. A
+    /// friend's arrival is the item `FirstLaunchArrival` remembers on the first launch; with one remembered, the
+    /// question is never asked (Design section 1: the friend gets "Follow <Show>?" instead). Nil entry is an upgrade or a
+    /// returning listener, who is never asked.
+    public static func firstMarginHeardOnColdInstall(
+        heardFirstMargin: Bool,
+        entry: FirstRunEntry?,
+        friendArrivalItemRemembered: Bool
+    ) -> Bool {
+        heardFirstMargin && entry == .coldInstall && !friendArrivalItemRemembered
+    }
+
     public func markPresented() {
         defaults.set(true, forKey: Self.presentedKey)
     }
