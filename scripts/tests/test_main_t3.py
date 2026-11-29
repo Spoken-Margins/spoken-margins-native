@@ -247,11 +247,23 @@ class TemplateRetryTests(unittest.TestCase):
     """#5469: a template or clone fault before any test gets one more template in the same job, never more."""
 
     def test_which_runs_get_one_more_template(self):
+        def unsafe(why):
+            return UNSAFE.replace('shut down;', f'shut down ({why});')
+
         cases = [
             (('INCONCLUSIVE', 'no simulator', [BUILT, NOT_READY]), True),
-            (('INCONCLUSIVE', 'no simulator', [BUILT, UNSAFE]), True),
-            (('INCONCLUSIVE', 'no simulator', [BUILT, UNSAFE.replace('made.', 'made (late crash report SpringBoard-1.ips).')]), True),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, unsafe('state Booted after release')]), True),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, unsafe("gone from simctl's device list after release")]), True),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, unsafe('no reason recorded')]), True),
+            # A crash report, a watcher stop or an already-retried stall was judged stop-worthy: no second template.
+            (('INCONCLUSIVE', 'no simulator', [BUILT, unsafe('late crash report SpringBoard-1.ips')]), False),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, unsafe('marked unsafe: SpringBoard restarted (pid 1 -> 2) after boot')]), False),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, unsafe('marked unsafe: late crash report for template boot: x.ips; state Booted after release')]), False),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, 'Template or clone failed: SpringBoard-2.ips while booting. The device is shut down and marked unsafe.']), False),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, 'Template or clone failed: Boot stall, then the one retry on a fresh device (B) failed too: the device shut itself down 30s into its boot. First boot (A): not ready after 900s']), False),
             (('INCONCLUSIVE', 'no simulator', [BUILT, NOT_READY + ' Look: a possible crash flood.']), False),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, UNSAFE]), False),  # the old message, which said no reason
+            (('INCONCLUSIVE', 'no simulator', [BUILT, "Template or clone failed: Command '['xcrun', 'simctl', 'shutdown', 'X']' timed out after 120 seconds"]), False),
             (('INCONCLUSIVE', 'no simulator', ['Build before simulator boot: timed out']), False),
             (('INCONCLUSIVE', 'no simulator', ["The Mac's simulator slots stayed busy"]), False),
             (('INCONCLUSIVE', 'cloned iPhone 17, iOS 26.5', [BUILT, 'XCTest never connected']), False),
@@ -289,6 +301,17 @@ class TemplateRetryTests(unittest.TestCase):
         self.assertEqual(len(lane.requests), 2)  # one retry, never a third template
         self.assertEqual(M.VERDICT_STATE[verdict], 'error')
         self.assertTrue(M.description('error', {}, details).startswith('runner fault: Template or clone failed: The T3'))
+
+    def test_a_fault_after_the_plans_started_is_never_retried(self):
+        # A release that hung after both plans ran lands on the same 'no simulator' path (lane_t3.py); the plans
+        # must not run twice.
+        self.assertFalse(M.template_fault_retry('INCONCLUSIVE', 'no simulator', [BUILT, NOT_READY], plans_started=True))
+        import tempfile
+        folder = Path(tempfile.mkdtemp())
+        (folder / 'verify-build').mkdir()
+        self.assertFalse(M.plans_started(folder))
+        (folder / 'verify-app').mkdir()
+        self.assertTrue(M.plans_started(folder))
 
     def test_a_real_failure_is_never_retried(self):
         lane = FakeLane(('FAIL', 'cloned iPhone 17, iOS 26.5', 'app: 1 failed', [BUILT, 'A/testB failed'], 'none', ''))

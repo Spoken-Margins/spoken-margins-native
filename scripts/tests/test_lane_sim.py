@@ -728,6 +728,13 @@ class LaneSimTests(unittest.TestCase):
         states = [(10, 20), (None, None), (None, None), (10, 20)]
         self.assertEqual(self.poll_loop(ready=[False] * 4 + [True], springboard=states)[0], 'ready')
 
+    def test_a_shutdown_after_a_tolerated_vanish_is_still_a_stall(self):
+        # accept() after a tolerated vanish clears the monitor's SpringBoard; a shutdown after it must still count.
+        states = [(10, 20), (10, None), (10, None), (10, None), (10, None)] + [(None, None)]
+        outcome, polls, _ = self.poll_loop(springboard=states, tolerate_until=30)
+        self.assertIn('shut itself down', outcome)
+        self.assertLess(polls, 30)
+
     def test_template_fault_names_why_the_template_was_refused(self):
         self.assertEqual(lane_sim.template_fault({'reason': 'SpringBoard restarted after boot'}, None, 'Shutdown'),
                          'marked unsafe: SpringBoard restarted after boot')

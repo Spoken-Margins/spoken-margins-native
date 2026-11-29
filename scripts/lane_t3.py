@@ -738,7 +738,9 @@ def _t3_on_claimed_device(grouped, request_id, evidence, runtime):
         boot_seconds = time.monotonic() - boot_started  # the boot alone, before any build or test
         if problem:
             details = [f'The cloned simulator did not boot: {problem} evidence: {evidence}/first-boot.log']
-            if boot_info.get('period') == 'two-simulator' and 'not ready after' in problem \
+            # A device that shuts itself down mid-boot ended in 'not ready after' before #5469; it still counts.
+            if boot_info.get('period') == 'two-simulator' \
+                    and ('not ready after' in problem or 'shut itself down' in problem) \
                     and lane_sim.back_to_one_simulator(f'a two-simulator T3 boot ({request_id}) timed out: {problem}'):
                 details.append('This boot ran while two simulators were up, so the lane is back to one simulator '
                                '(noted on #184).')

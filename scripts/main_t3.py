@@ -444,19 +444,34 @@ def read_manifests(evidence: Path) -> dict:
     return found
 
 
-def template_fault_retry(verdict: str, where: str, details: list) -> bool:
-    """True when a run ended before any simulator because the template or its clone failed, and nothing in it
-    points at a crash flood: such a run gets one more template in the same job (#5469).
+# #5469: the template or clone faults that may get one more template. A fault that names a crash report, a device
+# marked unsafe (the watcher's SpringBoard stop, a late report) or a boot stall that boot_with_retry already retried
+# on a fresh device is never retried here: a crash that reaches these messages was already judged stop-worthy (lone
+# system-process crashes are only warnings), and AGENTS.md says not to switch devices to get around a flood.
+RETRYABLE_TEMPLATE_FAULT = re.compile(r'not ready after \d+s|gone from simctl\'s device list after release|'
+                                      r'state \w+ after release|no reason recorded')
+UNRETRYABLE_TEMPLATE_FAULT = re.compile(r'crash|\.ips\b|marked unsafe:|Boot stall, then|SpringBoard', re.IGNORECASE)
 
-    On a fresh hosted Mac the template's first boot sometimes shut itself down or ended unsafe, twice in a row on the
-    same commit (runs 46202525033 and 46203035950, and on 9d1eafa on 2026-11-27), and the next tick's one `error`
-    retry was then spent too, so main went unchecked. No app was installed and no test ran, so a second template
-    hides nothing about main. A detail naming a possible crash flood is never retried (AGENTS.md: don't switch
-    devices to get around a flood); a lone crash report on the template is a lone crash, and the run goes on."""
-    if verdict != 'INCONCLUSIVE' or where != 'no simulator':
+
+def template_fault_retry(verdict: str, where: str, details: list, plans_started: bool = False) -> bool:
+    """True when a run ended before any test because the template or its clone failed in a way that names no crash:
+    such a run gets one more template in the same job (#5469).
+
+    On a fresh hosted Mac the template's first boot timed out or ended unusable twice in a row on the same commit
+    (runs 46202525033 and 46203035950, and on 9d1eafa on 2026-11-27), and the next tick's one `error` retry was then
+    spent too, so main went unchecked. No app was installed and no test ran, so a second template hides nothing about
+    main. `plans_started` (a verify-<plan> folder exists) rules out a fault raised after the tests, such as a
+    shutdown that hung at release: those plans must not run twice."""
+    if verdict != 'INCONCLUSIVE' or where != 'no simulator' or plans_started:
         return False
-    text = '\n'.join(details)
-    return 'Template or clone failed:' in text and 'crash flood' not in text
+    faults = [d for d in details if d.startswith('Template or clone failed:')]
+    return bool(faults) and all(RETRYABLE_TEMPLATE_FAULT.search(d) and not UNRETRYABLE_TEMPLATE_FAULT.search(d)
+                                for d in faults)
+
+
+def plans_started(evidence: Path) -> bool:
+    """A test plan's output folder exists: the run got past the template and clone."""
+    return any(p.is_dir() and p.name != 'verify-build' for p in evidence.glob('verify-*'))
 
 
 def run_suite(sha: str, run_id: str, evidence: Path, grouped: dict | None = None, label: str = 'main',
@@ -471,7 +486,7 @@ def run_suite(sha: str, run_id: str, evidence: Path, grouped: dict | None = None
         grouped = {plan: [] for plan in PLANS}  # an empty selector list runs the whole plan
     request = f'{label}-{sha[:7]}-{run_id}'
     verdict, where, ran, details, crashes, _ = lane._run_t3_grouped(grouped, request, evidence)
-    if template_fault_retry(verdict, where, details):
+    if template_fault_retry(verdict, where, details, plans_started(evidence)):
         first = [d for d in details if d.startswith('Template or clone failed:')][0]
         print(f'{CONTEXT}: {first}. No test ran, so one more template in this job (#5469).', flush=True)
         clone_log = evidence / 'simulator-clone.log'
