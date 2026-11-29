@@ -45,6 +45,7 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         let scene = NowSceneController()
         let mounted = try mount(model, scene: scene, size: layout.size, textSize: textSize, landscape: layout.landscape)
         defer { mounted.close() }
+        print("NowBackDiag \(place): mounted")
 
         let marginID = "now-back-margin-2"
         let rowID = "playback.now.recent.\(marginID)"
@@ -83,6 +84,7 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         let scrollFrame = scrollView.convert(scrollView.bounds, to: mounted.window)
         let anchorBottomInContent = anchorFrame.maxY - scrollFrame.minY + scrollView.contentOffset.y
         let target = CGPoint(x: scrollView.contentOffset.x, y: anchorBottomInContent + 4 - scrollView.bounds.height)
+        print("NowBackDiag \(place): setting offset \(target)")
         scrollView.setContentOffset(target, animated: false)
         try await pollUntil("\(place): the row reaches the scroll view's bottom edge") {
             let edge = scrollView.convert(scrollView.bounds, to: mounted.window).maxY - 4
@@ -153,7 +155,7 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         let pollDeadline = ContinuousClock.now + .seconds(30)
         while ContinuousClock.now < pollDeadline {
             steady = condition() ? steady + 1 : 0
-            if steady >= steadyPolls { return }
+            if steady >= steadyPolls { print("NowBackDiag ok: \(description)"); return }
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTFail("Timed out waiting for \(description)")

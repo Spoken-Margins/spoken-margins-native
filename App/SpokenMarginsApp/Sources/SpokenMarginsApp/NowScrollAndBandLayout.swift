@@ -18,11 +18,17 @@ struct NowScrollAndBandLayout: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         // Fills what it is offered, as the scroll view alone did; it never asks the scroll view what it would like.
-        proposal.replacingUnspecifiedDimensions()
+        #if DEBUG
+        NowLayoutDiagnostics.note("fit \(proposal)")
+        #endif
+        return proposal.replacingUnspecifiedDimensions()
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let scroll = subviews.first else { return }
+        #if DEBUG
+        NowLayoutDiagnostics.note("place \(bounds)")
+        #endif
         let bandHeight = subviews.count > 1
             ? subviews[1].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
             : 0
@@ -36,3 +42,14 @@ struct NowScrollAndBandLayout: Layout {
         }
     }
 }
+
+#if DEBUG
+/// Temporary, for #5457's hang: the first calls of the layout, printed to the test log. Removed before arming.
+enum NowLayoutDiagnostics {
+    nonisolated(unsafe) static var count = 0
+    static func note(_ line: String) {
+        count += 1
+        if count <= 60 || count % 5000 == 0 { print("NowLayoutDiag \(count): \(line)") }
+    }
+}
+#endif
