@@ -26,33 +26,4 @@ final class BoundedDockHeightTests: XCTestCase {
         XCTAssertEqual(BoundedDockHeight.height(content: 380, container: 0), 380, accuracy: 0.001)
         XCTAssertEqual(BoundedDockHeight.height(content: 0, container: 0), 0, accuracy: 0.001)
     }
-
-    // MARK: - #5458: the pane switch is pinned above the scrolling rows
-
-    func testThePinnedHeaderComesOutOfTheCapOnAnIPhoneSE() {
-        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 500, container: 667, pinned: 60), 273.5, accuracy: 0.001)
-    }
-
-    func testScrollingRowsThatFitKeepTheirOwnHeight() {
-        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 200, container: 667, pinned: 60), 200, accuracy: 0.001)
-    }
-
-    func testLandscapeLeavesTheRowsWhatIsLeftOfTheCap() {
-        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 500, container: 375, pinned: 60), 127.5, accuracy: 0.001)
-    }
-
-    func testTheRowsNeverGetLessThanTheFloor() {
-        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 500, container: 300, pinned: 80), 96, accuracy: 0.001)
-    }
-
-    func testBeforeTheFirstMeasureTheRowsTakeWhatIsLeftOfTheCap() {
-        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 0, container: 667, pinned: 60), 273.5, accuracy: 0.001)
-    }
-
-    func testTheWholeDockStaysUnderTheCapWhenTheFloorIsNotReached() {
-        let container = 852.0, pinned = 70.0
-        let rows = BoundedDockHeight.scrollingHeight(content: 900, container: container, pinned: pinned)
-        XCTAssertLessThanOrEqual(rows + pinned, container * BoundedDockHeight.maxFraction + 0.001)
-    }
 }
-

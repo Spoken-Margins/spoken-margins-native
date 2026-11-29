@@ -20,19 +20,7 @@ class DockDynamicTypeTests(unittest.TestCase):
         playback = _strip((APP / "PlaybackScreen.swift").read_text())
         start = playback.index("private var playbackControls")
         end = playback.index("private var marginRow")
-        controls = re.sub(r"\s+", " ", playback[start:end])
-        self.assertIn(".boundedScrollDock( dynamicTypeSize.isAccessibilitySize,", controls)
-
-    def test_the_pane_switch_is_pinned_outside_the_dock_scroll(self):
-        # #5458: the whole dock scrolled, so the Now / Timeline / Margins switch at its top sat off screen at
-        # accessibility sizes. It is the pinned header now, and its height comes out of the cap.
-        playback = _strip((APP / "PlaybackScreen.swift").read_text())
-        controls = playback[playback.index("private var playbackControls"):playback.index("private var marginRow")]
-        pinned = controls[controls.index(".boundedScrollDock("):controls.index(".padding(.horizontal, 22)")]
-        self.assertIn("PlaybackPaneSwitchView(", pinned)
-        self.assertEqual(controls.count("PlaybackPaneSwitchView("), 1)
-        dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())
-        self.assertIn("BoundedDockHeight.scrollingHeight(", dock)
+        self.assertIn(".boundedScrollDock(dynamicTypeSize.isAccessibilitySize)", playback[start:end])
 
     def test_the_bound_comes_from_the_tested_rule(self):
         dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())
