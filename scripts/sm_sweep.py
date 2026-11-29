@@ -128,7 +128,7 @@ REVERT_WINDOW = dt.timedelta(days=14)
 DESIGN_WAIT = dt.timedelta(days=3)             # rule 14: a `needs-design` label this old counts as waiting on the pass
 DESIGN_QUIET = dt.timedelta(hours=24)          # rule 14: no design-pass stop note this long while issues wait = stopped
 DESIGN_HELD = {'blocked', 'deferred', 'in-progress', 'needs-owner', 'parked', 'tracker'}   # as design_queue.py
-DESIGN_STOP = re.compile(r'Thread "Claude Mac worker \d+" stopping: design pass, \d+ of \d+ designed'
+DESIGN_STOP = re.compile(r'Thread "[^"\n]+" stopping: design pass, \d+ of \d+ designed'
                          r'|Design pass by a cloud thread \(#3866\)')   # the Mac worker's or a cloud thread's (2026-11-29)
 SCHEDULE_GAP = 2                               # rule 15: no run for this many intervals = schedule and backstop both missed
 DRAFT_QUIET = dt.timedelta(hours=24)           # rule 16: a draft with no commit this long has nobody finishing it

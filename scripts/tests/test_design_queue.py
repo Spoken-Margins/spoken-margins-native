@@ -212,6 +212,23 @@ class CloudBatch(unittest.TestCase):
         claimed = issue(4, labels=('needs-design', 'in-progress'), created=at(days=3))
         self.assertIsNone(dq.cloud_batch([claimed], EMPTY, NOW))
 
+    def test_one_design_thread_at_a_time(self):
+        claimed = issue(4, labels=('needs-design', 'in-progress'), created=at(days=3))
+        free = issue(5, created=at(days=3))
+        self.assertIsNone(dq.cloud_batch([claimed, free], EMPTY, NOW))   # a thread holds batch 1: no batch 2
+        self.assertEqual(dq.cloud_batch([free], EMPTY, NOW)['issues'], [5])
+
+    def test_a_cloud_threads_stop_note_paces_its_batch(self):
+        def note(designed, hours):
+            return comment(f'Thread "Design Sharing" stopping: design pass, {designed} of 2 designed · left. '
+                           'Batch: #6, #7.', at(hours=hours))
+        anchor = issue(6, created=at(days=3), comments=[note(0, 0.2)])
+        rider = issue(7, created=at(days=3))
+        self.assertIsNone(dq.cloud_batch([anchor, rider], EMPTY, NOW))                       # cooling, both
+        anchor['comments'] = [note(0, 30), note(0, 2)]
+        self.assertIsNone(dq.cloud_batch([anchor, rider], EMPTY, NOW))                       # two empty runs: stuck
+        self.assertEqual(dq.stop_notes([comment('Thread "X" stopping: design pass not run')]), [])
+
 
 class StartingQueue(unittest.TestCase):
     """The file the worker reads matches #4187's order on 2026-11-12, and holds the batch designed by hand."""

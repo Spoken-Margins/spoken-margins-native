@@ -70,7 +70,8 @@ CLOUD_AFTER = dt.timedelta(hours=4)             # a label this old that the Mac 
 # A Design comment's first line is its heading: "**Design**", "## Design", "**Design (batch 1, 2 of 8)**".
 # "Design pass: …", "Designed …" and "Design question" are not Design comments.
 DESIGN_HEAD = re.compile(r'^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*Design\s*(?:\*\*|__)?\s*(?:$|[(:—–-]|\*\*|__)')
-STOP_NOTE = re.compile(r'Thread "Claude Mac worker \d+" stopping: design pass, (\d+) of (\d+) designed')
+# The Mac worker's note or a cloud design thread's (2026-11-29), so both pace a batch the same way.
+STOP_NOTE = re.compile(r'Thread "[^"\n]+" stopping: design pass, (\d+) of (\d+) designed')
 FAULT_NOTE = re.compile(r'Thread "Claude Mac worker \d+" stopping: design pass not run\b')   # never reached the model
 FAULT_WINDOW = dt.timedelta(hours=24)
 MAX_FAULTS = 3                                  # as the worker's MAX_FAULTS: past this the anchor waits for a person
@@ -235,7 +236,12 @@ def next_batch(issues: list, queue: dict, now: dt.datetime):
 
 def cloud_batch(issues: list, queue: dict, now: dt.datetime, after: dt.timedelta = CLOUD_AFTER):
     """The batch a cloud thread takes (2026-11-29): next_batch over only the issues whose `needs-design` label is at
-    least `after` old, so the Mac worker keeps the first hours. None when nothing has waited that long."""
+    least `after` old, so the Mac worker keeps the first hours. None when nothing has waited that long, or while a
+    cloud design thread holds a claim."""
+    # One cloud design thread at a time: it claims its batch with `in-progress` (the Mac worker changes no label),
+    # so an open needs-design issue carrying it means a thread is still at work.
+    if any(LABEL in labels_of(i) and 'in-progress' in labels_of(i) for i in issues):
+        return None
     old = [i for i in issues if labelled_since(i) and now - when(labelled_since(i)) >= after]
     return next_batch(old, queue, now)
 
