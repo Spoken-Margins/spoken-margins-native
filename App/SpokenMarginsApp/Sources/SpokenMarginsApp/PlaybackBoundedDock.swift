@@ -47,28 +47,38 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
                             Color.clear.preference(key: PinnedDockHeaderHeightPreferenceKey.self, value: proxy.size.height)
                         }
                     )
-                ScrollView(.vertical, showsIndicators: false) {
-                    rows
-                        .background(
-                            GeometryReader { proxy in
-                                Color.clear.preference(key: PlaybackDockHeightPreferenceKey.self, value: proxy.size.height)
-                            }
-                        )
-                        .coordinateSpace(.named(DockKeepInView.space))
-                }
-                // When the rows are taller than what is left of the cap, the transport and Add a Margin rows (the
-                // last ones) stay in view and the chapter row and scrubber are a scroll up, as #1933 chose.
-                .defaultScrollAnchor(.bottom)
-                .onPreferenceChange(PlaybackDockHeightPreferenceKey.self) { rowsHeight = $0 }
-                .onPreferenceChange(DockKeepInViewTopPreferenceKey.self) { keepInViewTop = $0 }
-                .containerRelativeFrame(.vertical, alignment: .bottom) { container, _ in
-                    // The rows from the one marked `dockKeepsInView()` down always fit, so play/pause never sits above
-                    // the scroll's visible top in a short landscape window; the dock goes past the cap by what that takes.
-                    let floor = BoundedDockHeight.keepInViewFloor(
-                        content: Double(rowsHeight), keepFrom: keepInViewTop.map { Double($0) })
-                    return CGFloat(BoundedDockHeight.scrollingHeight(
-                        content: Double(rowsHeight), container: Double(container),
-                        pinned: Double(pinnedHeight + spacing + outsideHeight), floor: floor))
+                ScrollViewReader { scroller in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        rows
+                            .background(
+                                GeometryReader { proxy in
+                                    Color.clear.preference(key: PlaybackDockHeightPreferenceKey.self, value: proxy.size.height)
+                                }
+                            )
+                            .coordinateSpace(.named(DockKeepInView.space))
+                            .id(DockKeepInView.bottomID)
+                    }
+                    // When the rows are taller than what is left of the cap, the transport and Add a Margin rows (the
+                    // last ones) stay in view and the chapter row and scrubber are a scroll up, as #1933 chose.
+                    .defaultScrollAnchor(.bottom)
+                    .onPreferenceChange(PlaybackDockHeightPreferenceKey.self) { rowsHeight = $0 }
+                    .onPreferenceChange(DockKeepInViewTopPreferenceKey.self) { keepInViewTop = $0 }
+                    .containerRelativeFrame(.vertical, alignment: .bottom) { container, _ in
+                        // The rows from the one marked `dockKeepsInView()` down always fit, so play/pause never sits
+                        // above the scroll's visible top in a short landscape window; the dock goes past the cap by
+                        // what that takes.
+                        let floor = BoundedDockHeight.keepInViewFloor(
+                            content: Double(rowsHeight), keepFrom: keepInViewTop.map { Double($0) })
+                        return CGFloat(BoundedDockHeight.scrollingHeight(
+                            content: Double(rowsHeight), container: Double(container),
+                            pinned: Double(pinnedHeight + spacing + outsideHeight), floor: floor))
+                    }
+                    // `defaultScrollAnchor` only applies to the first layout. A player opened already in landscape
+                    // settles its heights after it, which left play/pause at the bottom edge (#5458). Re-anchor when the
+                    // scroll's own height changes, not on every rows change, so a listener who scrolled up isn't snapped back.
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+                        scroller.scrollTo(DockKeepInView.bottomID, anchor: .bottom)
+                    }
                 }
             }
             .onPreferenceChange(PinnedDockHeaderHeightPreferenceKey.self) { pinnedHeight = $0 }
@@ -96,6 +106,7 @@ extension View {
 
 private enum DockKeepInView {
     static let space = "boundedDock.rows"
+    static let bottomID = "boundedDock.bottom"
 }
 
 private struct DockKeepInViewTopPreferenceKey: PreferenceKey {

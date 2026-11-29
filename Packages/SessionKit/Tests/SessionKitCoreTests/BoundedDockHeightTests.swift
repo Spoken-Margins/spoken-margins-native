@@ -70,6 +70,9 @@ final class BoundedDockHeightTests: XCTestCase {
         XCTAssertEqual(BoundedDockHeight.keepInViewFloor(content: 420, keepFrom: nil), 96, accuracy: 0.001)
         XCTAssertEqual(BoundedDockHeight.keepInViewFloor(content: 0, keepFrom: 180), 96, accuracy: 0.001)
         XCTAssertEqual(BoundedDockHeight.keepInViewFloor(content: 420, keepFrom: 500), 96, accuracy: 0.001)
+        // First layout pass of a player opened in landscape read 0 (Test Desk, #5458): unmeasured, not "whole content".
+        XCTAssertEqual(BoundedDockHeight.keepInViewFloor(content: 420, keepFrom: 0), 96, accuracy: 0.001)
+        XCTAssertEqual(BoundedDockHeight.keepInViewFloor(content: 420, keepFrom: -3), 96, accuracy: 0.001)
     }
 
     func testLandscapeAtTheLargestSizeShowsEverythingFromTheTransportDown() {

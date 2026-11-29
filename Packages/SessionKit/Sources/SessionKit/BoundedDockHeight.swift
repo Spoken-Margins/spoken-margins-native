@@ -45,8 +45,11 @@ public enum BoundedDockHeight {
     /// transport (the Library and speed row, Add a Margin), and play/pause sat above the scroll's visible top. `content`
     /// is the rows' full height and `keepFrom` the marked row's top within them; the floor is the height from that top
     /// to the bottom, never less than `scrollingFloor`. With no mark, or before the first measure, it is `scrollingFloor`.
+    /// A `keepFrom` of 0 or less counts as not measured: the marked row sits under the chapter row and scrubber, so it is
+    /// never the first row, and a player opened already in landscape read 0 on its first layout pass, which made the floor
+    /// the whole content and left the dock taller than the screen with play/pause below its bottom edge.
     public static func keepInViewFloor(content: Double, keepFrom: Double?) -> Double {
-        guard let keepFrom, content > 0, keepFrom >= 0, keepFrom < content else { return scrollingFloor }
+        guard let keepFrom, content > 0, keepFrom > 0, keepFrom < content else { return scrollingFloor }
         return max(content - keepFrom, scrollingFloor)
     }
 }
