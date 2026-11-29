@@ -184,7 +184,9 @@ struct PlaybackScreen: View {
         // no Recent Margins row, star or sentence can sit under it (#5457). Not a VStack: a stack
         // asks the scroll view how tall it would be with unbounded room, which makes the scene's lazy
         // list measure every row on each scroll (the Test Desk's hang).
-        NowScrollAndBandLayout(minimumScrollHeight: TapTarget.minimum) {
+        // Named first: a trailing closure on the initializer would be taken as its proposal recorder.
+        let layout = NowScrollAndBandLayout(minimumScrollHeight: TapTarget.minimum)
+        layout {
             nowScrollView(proxy: proxy)
             // Only for this item's own scene: not for a podcast, nor while another item plays.
             NowBackToPlayingBand(
