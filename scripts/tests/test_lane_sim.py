@@ -701,6 +701,42 @@ class LaneSimTests(unittest.TestCase):
         self.assertIn('SpringBoard restarted (pid 20 -> 21) while booting', outcome)
         self.assertEqual((polls, stops), (3, ['SpringBoard restarted (pid 20 -> 21) during boot']))
 
+    # #5469: main-t3's template first boot shut itself down at +31 s (run 46202525033) and the loop sat out the
+    # other 869 s of the timeout, which then ended the run with no fresh device. A device that stays down is a stall.
+    def test_a_device_that_shuts_itself_down_mid_boot_is_a_stall_at_once(self):
+        states = [(10, None)] * 20 + [(10, 20)] * 9 + [(10, None), (None, None)]
+        outcome, polls, stops = self.poll_loop(springboard=states)
+        self.assertIn('shut itself down 30s into its boot', outcome)
+        self.assertLess(polls, 31 + lane_sim.SELF_SHUTDOWN_GRACE + 3)  # not the 900 s timeout
+        self.assertEqual(stops, ['shut itself down during boot'])
+
+    def test_a_self_shutdown_raises_a_stall_so_boot_with_retry_takes_a_fresh_device(self):
+        now = [0.0]
+        monitor = lane_sim.SpringBoardMonitor(UDID, sequence((10, 20), (None, None)), clock=lambda: now[0])
+
+        def sleep(seconds):
+            now[0] += seconds
+
+        with mock.patch.object(lane_sim, 'stop'):
+            with self.assertRaises(lane_sim.BootError) as raised:
+                lane_sim.wait_until_ready(UDID, lambda: False, monitor, lambda: None, 900, clock=lambda: now[0],
+                                          sleep=sleep, poll=1.0)
+        self.assertTrue(raised.exception.stall)
+
+    def test_a_device_down_for_less_than_the_grace_keeps_booting(self):
+        # Shorter than SELF_SHUTDOWN_GRACE, then the same SpringBoard again: not a stall on its own.
+        states = [(10, 20), (None, None), (None, None), (10, 20)]
+        self.assertEqual(self.poll_loop(ready=[False] * 4 + [True], springboard=states)[0], 'ready')
+
+    def test_template_fault_names_why_the_template_was_refused(self):
+        self.assertEqual(lane_sim.template_fault({'reason': 'SpringBoard restarted after boot'}, None, 'Shutdown'),
+                         'marked unsafe: SpringBoard restarted after boot')
+        self.assertEqual(lane_sim.template_fault(None, Path('SpringBoard-1.ips'), 'Shutdown'),
+                         'late crash report SpringBoard-1.ips')
+        self.assertEqual(lane_sim.template_fault(None, None, 'Booted'), 'state Booted after release')
+        self.assertEqual(lane_sim.template_fault(None, None, None), "gone from simctl's device list after release")
+        self.assertEqual(lane_sim.template_fault(None, None, 'Shutdown'), 'no reason recorded')
+
     def test_a_device_that_never_gets_ready_is_shut_down_but_not_marked(self):
         outcome, _, stops = self.poll_loop(timeout=5)
         self.assertIn('not ready after 5s', outcome)

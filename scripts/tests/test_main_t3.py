@@ -222,6 +222,80 @@ class LaneRunnerCouplingTests(unittest.TestCase):
         self.assertIn('1 passed', ran[0])
 
 
+# The two lines main-t3 ended on, on 2b42a32 on 2026-11-28 (runs 46202525033 and 46203035950).
+NOT_READY = ('Template or clone failed: not ready after 900s; shut down (not marked unsafe). '
+             'Memory pressure at boot: normal.')
+UNSAFE = 'Template or clone failed: The T3 template was unsafe or did not shut down; it was deleted and no clone was made.'
+BUILT = 'shared build before simulator boot took 3m1s (reused: True); evidence: x/manifest.json'
+
+
+class FakeLane:
+    """lane_t3.py with _run_t3_grouped replaced by scripted outcomes; records each request id."""
+
+    T3_TIMEOUT = 0
+
+    def __init__(self, *outcomes):
+        self.outcomes, self.requests = list(outcomes), []
+
+    def _run_t3_grouped(self, grouped, request_id, evidence):
+        self.requests.append(request_id)
+        (evidence / 'simulator-clone.log').write_text(f'clone log of {request_id}\n')
+        return self.outcomes.pop(0)
+
+
+class TemplateRetryTests(unittest.TestCase):
+    """#5469: a template or clone fault before any test gets one more template in the same job, never more."""
+
+    def test_which_runs_get_one_more_template(self):
+        cases = [
+            (('INCONCLUSIVE', 'no simulator', [BUILT, NOT_READY]), True),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, UNSAFE]), True),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, UNSAFE.replace('made.', 'made (late crash report SpringBoard-1.ips).')]), True),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, NOT_READY + ' Look: a possible crash flood.']), False),
+            (('INCONCLUSIVE', 'no simulator', ['Build before simulator boot: timed out']), False),
+            (('INCONCLUSIVE', 'no simulator', ["The Mac's simulator slots stayed busy"]), False),
+            (('INCONCLUSIVE', 'cloned iPhone 17, iOS 26.5', [BUILT, 'XCTest never connected']), False),
+            (('FAIL', 'no simulator', [BUILT, NOT_READY]), False),
+            (('PASS', 'cloned iPhone 17, iOS 26.5', [BUILT]), False),
+            (('INCONCLUSIVE', 'no simulator', []), False),
+        ]
+        for (verdict, where, details), expected in cases:
+            with self.subTest(verdict=verdict, where=where, details=details):
+                self.assertEqual(M.template_fault_retry(verdict, where, details), expected)
+
+    def run_suite(self, lane):
+        import tempfile
+        from unittest import mock
+        folder = Path(tempfile.mkdtemp())
+        with mock.patch.object(M, 'load_lane_t3', return_value=lane), \
+                mock.patch.object(M, 'collect_results', return_value={'passed': 5, 'failed': [], 'retried': []}):
+            return M.run_suite(SHA, '42', folder, log_retries=False), folder
+
+    def test_a_template_fault_then_a_good_template_passes(self):
+        lane = FakeLane(('INCONCLUSIVE', 'no simulator', 'nothing', [BUILT, NOT_READY], 'none', ''),
+                        ('PASS', 'cloned iPhone 17, iOS 26.5', 'app: 5 passed', [BUILT], 'none', 'cc'))
+        (verdict, ran, details, _, _), folder = self.run_suite(lane)
+        self.assertEqual(verdict, 'PASS')
+        self.assertEqual(lane.requests, [f'main-{SHA[:7]}-42', f'main-{SHA[:7]}-42-r'])
+        self.assertIn('Template retry (#5469): attempt 1 ended before any test: ' + NOT_READY, details)
+        self.assertEqual((folder / 'simulator-clone-attempt-1.log').read_text(), f'clone log of main-{SHA[:7]}-42\n')
+        self.assertEqual(M.description('success', {'passed': 5}, details), '5 passed')
+
+    def test_two_template_faults_end_as_a_runner_fault_naming_the_second(self):
+        lane = FakeLane(('INCONCLUSIVE', 'no simulator', 'nothing', [BUILT, NOT_READY], 'none', ''),
+                        ('INCONCLUSIVE', 'no simulator', 'nothing', [BUILT, UNSAFE], 'none', ''))
+        (verdict, _, details, _, _), _ = self.run_suite(lane)
+        self.assertEqual(verdict, 'INCONCLUSIVE')
+        self.assertEqual(len(lane.requests), 2)  # one retry, never a third template
+        self.assertEqual(M.VERDICT_STATE[verdict], 'error')
+        self.assertTrue(M.description('error', {}, details).startswith('runner fault: Template or clone failed: The T3'))
+
+    def test_a_real_failure_is_never_retried(self):
+        lane = FakeLane(('FAIL', 'cloned iPhone 17, iOS 26.5', 'app: 1 failed', [BUILT, 'A/testB failed'], 'none', ''))
+        (verdict, _, _, _, _), _ = self.run_suite(lane)
+        self.assertEqual((verdict, len(lane.requests)), ('FAIL', 1))
+
+
 def job(name, conclusion='success', hours_ago=1.0, status='completed'):
     started = NOW - datetime.timedelta(hours=hours_ago)
     return {'name': name, 'status': status, 'conclusion': conclusion, 'started_at': started.strftime('%Y-%m-%dT%H:%M:%SZ')}
