@@ -36,6 +36,7 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
 
     @State private var rowsHeight: CGFloat = 0
     @State private var pinnedHeight: CGFloat = 0
+    @State private var keepInViewTop: CGFloat?
 
     var body: some View {
         if isActive {
@@ -53,15 +54,21 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
                                 Color.clear.preference(key: PlaybackDockHeightPreferenceKey.self, value: proxy.size.height)
                             }
                         )
+                        .coordinateSpace(.named(DockKeepInView.space))
                 }
                 // When the rows are taller than what is left of the cap, the transport and Add a Margin rows (the
                 // last ones) stay in view and the chapter row and scrubber are a scroll up, as #1933 chose.
                 .defaultScrollAnchor(.bottom)
                 .onPreferenceChange(PlaybackDockHeightPreferenceKey.self) { rowsHeight = $0 }
+                .onPreferenceChange(DockKeepInViewTopPreferenceKey.self) { keepInViewTop = $0 }
                 .containerRelativeFrame(.vertical, alignment: .bottom) { container, _ in
-                    CGFloat(BoundedDockHeight.scrollingHeight(
+                    // The rows from the one marked `dockKeepsInView()` down always fit, so play/pause never sits above
+                    // the scroll's visible top in a short landscape window; the dock goes past the cap by what that takes.
+                    let floor = BoundedDockHeight.keepInViewFloor(
+                        content: Double(rowsHeight), keepFrom: keepInViewTop.map { Double($0) })
+                    return CGFloat(BoundedDockHeight.scrollingHeight(
                         content: Double(rowsHeight), container: Double(container),
-                        pinned: Double(pinnedHeight + spacing + outsideHeight)))
+                        pinned: Double(pinnedHeight + spacing + outsideHeight), floor: floor))
                 }
             }
             .onPreferenceChange(PinnedDockHeaderHeightPreferenceKey.self) { pinnedHeight = $0 }
@@ -71,6 +78,32 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
                 rows
             }
         }
+    }
+}
+
+extension View {
+    /// Marks the row of a pinned-header bounded dock that must stay in view, with every row under it, however short
+    /// the window (#5458 follow-up). Outside such a dock it does nothing.
+    func dockKeepsInView() -> some View {
+        background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: DockKeepInViewTopPreferenceKey.self,
+                                       value: proxy.frame(in: .named(DockKeepInView.space)).minY)
+            }
+        )
+    }
+}
+
+private enum DockKeepInView {
+    static let space = "boundedDock.rows"
+}
+
+private struct DockKeepInViewTopPreferenceKey: PreferenceKey {
+    static let defaultValue: CGFloat? = nil
+
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        guard let next = nextValue() else { return }
+        value = value.map { min($0, next) } ?? next
     }
 }
 

@@ -33,8 +33,20 @@ public enum BoundedDockHeight {
         floor: Double = BoundedDockHeight.scrollingFloor, maxFraction: Double = BoundedDockHeight.maxFraction
     ) -> Double {
         guard container > 0 else { return max(content, 0) }
-        let room = max(container * maxFraction - max(pinned, 0), floor)
+        // The floor may take the dock past the cap, but never past the container: the pinned header stays in view
+        // even when the rows it keeps in view are taller than what is left (landscape at the largest size).
+        let room = min(max(container * maxFraction - max(pinned, 0), floor), max(container - max(pinned, 0), 0))
         guard content > 0 else { return room }
         return min(content, room)
+    }
+
+    /// The floor for the scrolling rows when the caller marks a row that must stay in view, with every row under it
+    /// (#5458 follow-up). In landscape at accessibility sizes the fixed 96 pt floor showed only the rows under the
+    /// transport (the Library and speed row, Add a Margin), and play/pause sat above the scroll's visible top. `content`
+    /// is the rows' full height and `keepFrom` the marked row's top within them; the floor is the height from that top
+    /// to the bottom, never less than `scrollingFloor`. With no mark, or before the first measure, it is `scrollingFloor`.
+    public static func keepInViewFloor(content: Double, keepFrom: Double?) -> Double {
+        guard let keepFrom, content > 0, keepFrom >= 0, keepFrom < content else { return scrollingFloor }
+        return max(content - keepFrom, scrollingFloor)
     }
 }

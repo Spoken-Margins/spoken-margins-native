@@ -481,7 +481,8 @@ struct PlaybackScreen: View {
                 }
             )
             playbackPosition
-            playbackTransport
+            // At large text in a short landscape window, the transport and every row under it stay in view (#5458).
+            playbackTransport.dockKeepsInView()
             // These are plain buttons, which take taps only on what they draw, and the speed and More frames sat
             // outside their buttons: each was a target the size of its word (#430). The 44 pt target is the label's.
             PlaybackSecondaryControlsRow {

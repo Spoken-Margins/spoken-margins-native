@@ -10,9 +10,14 @@ import XCTest
 /// dock's scroll. This mounts the real playback screen at three text sizes, two item kinds and three window shapes, and
 /// reads each slot's frame from the accessibility tree.
 ///
-/// "On screen" is checked against the dock's height cap: the dock is held to the bottom `BoundedDockHeight.maxFraction`
-/// of the window at accessibility sizes (plus at most the scrolling rows' floor in a short landscape window), so a slot
-/// above that line is scrolled out of the dock's view, even though its frame is still inside the window.
+/// A frame scrolled out of the dock's view is still inside the window, so "on screen" at accessibility sizes means:
+/// 1. The switch is within the dock's cap (the bottom `BoundedDockHeight.maxFraction` of the window), or the dock is
+///    past the cap only because the rows from the transport down need the room, so nothing between the switch and
+///    play/pause is in view. Before #5480 the whole dock scrolled and the switch sat above the cap with the chapter
+///    row and scrubber between it and play/pause.
+/// 2. Play/pause starts below the pinned switch and its gap. In landscape at accessibility-large the first fix left
+///    only the rows under the transport in view and play/pause sat above the scroll's visible top, under the switch
+///    (Test Desk on #5480, da72529).
 @MainActor
 final class PlaybackPaneSwitchReachTests: XCTestCase {
     private static var automationWasEnabled: Int32?
@@ -61,56 +66,55 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
                 // The dock settles over a few layout passes as it measures its rows; wait for that state, with a
                 // ceiling, then assert on what was last seen.
-                var last: [String: CGRect] = [:]
-                var play = CGRect.null
+                var problems: [String] = []
                 let pollDeadline = ContinuousClock.now + .seconds(10)
                 repeat {
-                    let nodes = tree.nodes()
-                    last = Dictionary(nodes.compactMap { node in
-                        node.identifier.flatMap { Self.slots.contains($0) ? ($0, node.frame) : nil }
-                    }, uniquingKeysWith: { first, _ in first })
-                    play = nodes.first { $0.identifier == "playback.play.button" }?.frame ?? .null
-                    if last.count == Self.slots.count,
-                       last.values.allSatisfy({ Self.isReachable($0, play: play, window: window.size, size: size) }) { break }
+                    problems = Self.problems(in: tree.nodes(), window: window.size, size: size)
+                    if problems.isEmpty { break }
                     try await Task.sleep(for: .milliseconds(50))
                 } while ContinuousClock.now < pollDeadline
-
-                for slot in Self.slots {
-                    guard let frame = last[slot] else {
-                        XCTFail("\(place): \(slot) is not in the accessibility tree")
-                        continue
-                    }
-                    let bounds = CGRect(origin: .zero, size: window.size)
-                    XCTAssertTrue(bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame),
-                                  "\(place): \(slot) at \(frame) is outside the \(window.size) window")
-                    XCTAssertAtLeastPoints(frame.height, TapTarget.minimum, "\(place): \(slot) is \(frame.height) pt tall")
-                    if size.isAccessibilitySize {
-                        let top = Self.dockTop(window: window.size, slotHeight: frame.height)
-                        XCTAssertGreaterThanOrEqual(frame.minY, top - 0.5,
-                                                    "\(place): \(slot) starts at y \(frame.minY), above the dock's visible "
-                                                    + "top at \(top), so it is scrolled out of view")
-                    }
-                }
-                XCTAssertTrue(CGRect(origin: .zero, size: window.size).insetBy(dx: -0.5, dy: -0.5).contains(play),
-                              "\(place): the play button at \(play) is not fully in the window")
+                for problem in problems { XCTFail("\(place): \(problem)") }
             }
         }
     }
 
-    private static func isReachable(_ frame: CGRect, play: CGRect, window: CGSize, size: DynamicTypeSize) -> Bool {
-        let bounds = CGRect(origin: .zero, size: window).insetBy(dx: -0.5, dy: -0.5)
-        guard bounds.contains(frame), !play.isNull, bounds.contains(play),
-              PointSizeCheck.meets(frame.height, atLeast: TapTarget.minimum) else { return false }
-        return !size.isAccessibilitySize || frame.minY >= dockTop(window: window, slotHeight: frame.height) - 0.5
-    }
+    /// The most a dock past its cap may show between the pinned switch and play/pause: the gap under the switch and
+    /// the transport's own top inset. The chapter row and scrubber (about 90 pt at accessibility sizes) never fit in it.
+    private static let switchToPlayWhenPastCap: CGFloat = 40
 
-    /// The highest point the dock may reach at accessibility sizes: the cap, or, in a window too short for the pinned
-    /// switch and the scrolling rows' floor under it, the switch, its gap, the floor and the dock's padding, with a few
-    /// points of slack for the switch's own frame around its slots.
-    private static func dockTop(window: CGSize, slotHeight: CGFloat) -> CGFloat {
-        let cap = window.height * CGFloat(BoundedDockHeight.maxFraction)
-        let floorCase = slotHeight + 8 + PlaybackPositionSlider.rowGapOverlap + CGFloat(BoundedDockHeight.scrollingFloor) + 8
-        return window.height - max(cap, floorCase)
+    private static func problems(in nodes: [AccessibilityNode], window: CGSize, size: DynamicTypeSize) -> [String] {
+        let bounds = CGRect(origin: .zero, size: window).insetBy(dx: -0.5, dy: -0.5)
+        var problems: [String] = []
+        var slotFrames: [CGRect] = []
+        for slot in slots {
+            guard let frame = nodes.first(where: { $0.identifier == slot })?.frame else {
+                problems.append("\(slot) is not in the accessibility tree")
+                continue
+            }
+            slotFrames.append(frame)
+            if !bounds.contains(frame) { problems.append("\(slot) at \(frame) is outside the \(window) window") }
+            if !PointSizeCheck.meets(frame.height, atLeast: TapTarget.minimum) {
+                problems.append("\(slot) is \(frame.height) pt tall, under \(TapTarget.minimum)")
+            }
+        }
+        guard let play = nodes.first(where: { $0.identifier == "playback.play.button" })?.frame else {
+            return problems + ["the play button is not in the accessibility tree"]
+        }
+        if !bounds.contains(play) { problems.append("the play button at \(play) is not fully in the window") }
+        guard size.isAccessibilitySize, let switchTop = slotFrames.map(\.minY).min(),
+              let switchBottom = slotFrames.map(\.maxY).max() else { return problems }
+
+        let capTop = window.height - window.height * CGFloat(BoundedDockHeight.maxFraction)
+        let pastCapForTheTransport = play.minY - switchBottom <= switchToPlayWhenPastCap
+        if switchTop < capTop - 0.5, !pastCapForTheTransport {
+            problems.append("the switch starts at y \(switchTop), above the dock's cap at \(capTop), with \(play.minY - switchBottom) pt "
+                            + "of rows between it and play/pause: the switch is scrolled out of view")
+        }
+        if play.minY < switchBottom + PlaybackPositionSlider.rowGapOverlap - 0.5 {
+            problems.append("play/pause starts at y \(play.minY), above the scrolling rows' top at "
+                            + "\(switchBottom + PlaybackPositionSlider.rowGapOverlap): it is scrolled out of view under the switch")
+        }
+        return problems
     }
 
     // MARK: - Models
