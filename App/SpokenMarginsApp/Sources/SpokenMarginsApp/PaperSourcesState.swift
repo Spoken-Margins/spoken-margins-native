@@ -69,6 +69,15 @@ enum PaperSourceSession {
             totalResults: http.value(forHTTPHeaderField: "Total-Results").flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
         )
     }
+
+    /// #5415: one PubMed PDF check on the same cookie-less session. It reads the response's status and cancels the
+    /// download before any of the body is read, so a store that ignores Range never costs a whole PDF.
+    static let pdfProbe: PDFStatusProbe = { request in
+        let (bytes, response) = try await session.bytes(for: request)
+        bytes.task.cancel()
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return http.statusCode
+    }
 }
 
 /// Followed reading lists (#4341): what Following, Follow papers, the paper screen and Settings › Zotero read. The rules
@@ -94,9 +103,16 @@ final class PaperSourcesState: ObservableObject {
     @Published private(set) var isLoadingCollections = false
     /// Why a list's last read failed, by list id, until a read succeeds: its screen says so above the papers.
     @Published private(set) var refreshProblems: [String: PaperFetchProblem] = [:]
+    /// #5415: this app run's answers for PubMed papers' open-access PDFs, keyed by `PubMedPDFAvailability.checkKey`.
+    /// Kept in memory only; no task is held here (the checks run in the list screen's own task).
+    @Published private(set) var pdfAvailability: [String: PDFAvailability] = [:]
 
     private let credentials: ZoteroCredentialStore
     private let transport: PaperTransport
+    private let pdfProbe: PDFStatusProbe
+    /// Bumped by each opening's checks; only the newest run clears the marks it leaves, so a closed visit whose last
+    /// checks drain late never wipes a newer visit's.
+    private var pdfCheckRun = 0
     private var storeForRecords: SQLiteSessionStore?
     /// Bumped by each read of the stored lists; only the newest read publishes, so a slow older read never wins.
     private var readGeneration = 0
@@ -104,9 +120,10 @@ final class PaperSourcesState: ObservableObject {
     /// an Add never reads the Keychain on the main thread again.
     private var apiKey: String?
 
-    init(credentials: ZoteroCredentialStore = .keychain, transport: PaperTransport? = nil) {
+    init(credentials: ZoteroCredentialStore = .keychain, transport: PaperTransport? = nil, pdfProbe: PDFStatusProbe? = nil) {
         self.credentials = credentials
         self.transport = transport ?? PaperSourceSession.transport
+        self.pdfProbe = pdfProbe ?? PaperSourceSession.pdfProbe
         connection = credentials.connection()
         apiKey = connection == nil ? nil : credentials.apiKey()
     }
@@ -311,7 +328,35 @@ final class PaperSourcesState: ObservableObject {
 
     func rows(for record: PaperSourceRecord, index: PaperLibraryIndex?) -> [PaperSourceScreen.Row] {
         PaperSourceScreen.rows(record: record, index: index, added: added, adding: adding, pdfFailed: pdfFailed,
-                               connectedUserID: connection?.userID)
+                               connectedUserID: connection?.userID, pdfAvailability: pdfAvailability)
+    }
+
+    // MARK: PubMed PDF checks (#5415)
+
+    /// A drawn row joins this opening's check queue: its badge reads "Checking for PDF…" from now on. False when the
+    /// row doesn't need a check (not PubMed's open-data bucket, in the Library, or already answered this run).
+    func markChecking(_ row: PaperSourceScreen.Row) -> Bool {
+        guard PubMedPDFAvailability.needsCheck(row.entry, inLibrary: row.isInLibrary, answers: pdfAvailability),
+              let key = PubMedPDFAvailability.checkKey(for: row.entry) else { return false }
+        pdfAvailability[key] = .checking
+        return true
+    }
+
+    /// Runs one opening's checks until the screen's task ends: 4 at a time, 50 per opening, off the main actor. When
+    /// it ends, papers still marked checking go back to having no answer, so a later opening checks them again.
+    func runPDFChecks(drawn: AsyncStream<PaperEntry>) async {
+        pdfCheckRun += 1
+        let run = pdfCheckRun
+        let queue = PDFCheckQueue(probe: pdfProbe)
+        await queue.run(drawn: drawn) { [weak self] key, answer in
+            await self?.settle(key, answer)
+        }
+        guard run == pdfCheckRun else { return }
+        pdfAvailability = pdfAvailability.filter { $0.value != .checking }
+    }
+
+    private func settle(_ key: String, _ answer: PDFAvailability?) {
+        pdfAvailability[key] = answer
     }
 
     // MARK: Add
@@ -327,8 +372,12 @@ final class PaperSourcesState: ObservableObject {
         let citation: @Sendable (PDFBibliography?) -> PDFBibliography? = { [entry] extracted in
             PaperCitation.merged(extracted: extracted, entry: entry)
         }
-        var route = PaperEntryImportRoute.route(for: entry, existingItemId: nil)
+        let checkKey = PubMedPDFAvailability.checkKey(for: entry)
+        var route = PaperEntryImportRoute.route(for: entry, existingItemId: nil,
+                                                availability: checkKey.flatMap { pdfAvailability[$0] })
         var pdfFailedFirst = false
+        /// A PubMed PDF that failed is checked once, on this tap, so the message says why (#5415).
+        var probed: PDFAvailability?
         while true {
             switch route {
             case .inLibrary(let itemId):
@@ -341,6 +390,10 @@ final class PaperSourcesState: ObservableObject {
                     return
                 }
                 pdfFailedFirst = true
+                if let checkKey {
+                    probed = await PubMedPDFAvailability.checkAfterFailedAdd(entry, probe: pdfProbe)
+                    if let keep = PubMedPDFAvailability.answerToKeep(afterFailedAdd: probed) { pdfAvailability[checkKey] = keep }
+                }
                 route = PaperEntryImportRoute.afterPDFFailed(for: entry, failed: route)
             case .storedPDF(let attachmentKey):
                 if let itemId = await addStoredPDF(entry: entry, attachmentKey: attachmentKey, citation: citation, model: model) {
@@ -356,7 +409,9 @@ final class PaperSourcesState: ObservableObject {
                     return
                 }
                 added[entry.id] = itemId
-                model.reportConfirmation(pdfFailedFirst ? PaperAddMessage.pdfNeedsLoginAbstractAdded : PaperAddMessage.added(title: entry.title))
+                model.reportConfirmation(pdfFailedFirst
+                    ? PaperAddMessage.abstractAddedAfterPDFFailed(provider: entry.provider, probed: probed)
+                    : PaperAddMessage.added(title: entry.title))
                 return
             case .open:
                 if pdfFailedFirst {

@@ -18,9 +18,11 @@ public enum PaperEntryImportRoute: Equatable, Sendable {
     /// Nothing to add: the button is Open, which shows the paper's page. Nil only when the record names no address.
     case open(URL?)
 
-    public static func route(for entry: PaperEntry, existingItemId: String?) -> Self {
+    /// - Parameter availability: this app run's answer for the paper's open-access PDF (#5415). `.missing` (a 403 or
+    ///   404) skips the PDF: no request goes to a store that said it hasn't got it. Any other answer still tries it.
+    public static func route(for entry: PaperEntry, existingItemId: String?, availability: PDFAvailability? = nil) -> Self {
         if let existingItemId { return .inLibrary(itemId: existingItemId) }
-        if let pdfURL = entry.pdfURL { return .pdf(pdfURL) }
+        if let pdfURL = entry.pdfURL, availability != .missing { return .pdf(pdfURL) }
         if entry.storedPDFReachable, let key = entry.storedPDFAttachmentKey { return .storedPDF(attachmentKey: key) }
         if hasAbstract(entry) { return .abstract }
         return .open(entry.pageURL)
@@ -52,6 +54,19 @@ public enum PaperAddMessage {
     public static func added(title: String) -> String { "Added “\(title)”." }
     public static let pdfNeedsLoginAbstractAdded = "The PDF needs a login, so the abstract was added."
     public static let couldNotGetPDF = "Couldn't get the PDF."
+    /// #5415: a PubMed paper whose PDF failed and whose check then answered 403 or 404.
+    public static let noOpenAccessPDFAbstractAdded = "No open-access PDF of this paper was found, so the abstract was added."
+    /// #5415: a PubMed paper whose PDF failed and whose check answered anything else, or nothing.
+    public static let couldNotGetPDFAbstractAdded = "Couldn't get the PDF, so the abstract was added."
+
+    /// The message when a PDF failed and the abstract was added instead: Zotero keeps its login words; PubMed says
+    /// "no open-access PDF" only after the store answered 403 or 404 (`probed == .missing`).
+    public static func abstractAddedAfterPDFFailed(provider: PaperSource.Provider, probed: PDFAvailability?) -> String {
+        switch provider {
+        case .zotero: return pdfNeedsLoginAbstractAdded
+        case .pubmed: return probed == .missing ? noOpenAccessPDFAbstractAdded : couldNotGetPDFAbstractAdded
+        }
+    }
 }
 
 /// The citation a PDF added from a paper source keeps. The PDF's own (#206 extractor) wins when it found a DOI;
