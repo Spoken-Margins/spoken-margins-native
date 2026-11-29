@@ -262,7 +262,11 @@ struct PlaybackScreen: View {
                                 .onScrollPhaseChange { _, phase in
                                     // Only a finger still on the screen can pull past the bottom into Timeline (#4816).
                                     timelinePull.tracker.dragChanged(isDragging: phase == .interacting)
-                                    nowScene.scrollPhaseChanged(phase)
+                                    switch phase {
+                                    case .interacting, .decelerating: nowScene.listenerScrolled()
+                                    case .idle: nowScene.scrollCameToRest()
+                                    default: break
+                                    }
                                 }
                                 // The text area's height: the most a card may take and what a held card has room for (#4588).
                                 // The scene adds the Back to playing band's height back, so the band never resizes a card.
