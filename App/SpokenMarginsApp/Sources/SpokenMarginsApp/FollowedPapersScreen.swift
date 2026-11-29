@@ -4,7 +4,8 @@ import SwiftUI
 
 /// A followed reading list's own screen (#4341), in the show screen's look: the list's name, "Zotero collection",
 /// "Following since", Quiet, then its papers newest joined first, each with its citation, its status (PDF, Abstract
-/// only or Link only, always with an icon) and one button: Add, Adding…, In Library or Open. Opening it marks the list
+/// only or Link only, always with an icon; a PubMed paper reads "Checking for PDF…" or "PDF may be available" until its
+/// open-access PDF answers, #5415) and one button: Add, Adding…, In Library or Open. Opening it marks the list
 /// as looked at, which is what "N new papers" on Following counts from. Papers are always "Let me pick": nothing is
 /// added by itself.
 struct FollowedPapersScreen: View {
@@ -13,10 +14,13 @@ struct FollowedPapersScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
 
     let sourceID: String
     /// The Library's DOI and address index, built off the main thread when the screen opens and again after an Add.
     @State private var index: PaperLibraryIndex?
+    /// #5415: where drawn PubMed rows join this opening's PDF checks.
+    @State private var checks = PDFCheckFeed()
 
     var body: some View {
         Group {
@@ -36,6 +40,12 @@ struct FollowedPapersScreen: View {
             await papers.load(model: model)
             await papers.markOpened(id: sourceID, model: model)
             index = await papers.libraryIndex(model: model)
+        }
+        // #5415: the PDF checks run while the screen is open, the app is in front and the Library index is built (so
+        // an In Library paper is never checked). Leaving the screen or the app cancels this task, which stops them.
+        .task(id: scenePhase == .active && index != nil) {
+            guard scenePhase == .active, index != nil else { return }
+            await runPDFChecks()
         }
         // Add changes what the Library holds; the index follows so a paper added elsewhere reads In Library too.
         .task(id: model.libraryItems.count) { index = await papers.libraryIndex(model: model) }
@@ -77,6 +87,8 @@ struct FollowedPapersScreen: View {
                 }
                 ForEach(rows) { row in
                     PaperRowView(row: row, act: { act(on: row) })
+                        .onAppear { drawn(row) }
+                        .onDisappear { checks.visible.removeAll { $0 == row.id } }
                         .listRowInsets(EdgeInsets(
                             top: 0,
                             leading: horizontalSizeClass == .regular ? 28 : 16,
@@ -128,6 +140,39 @@ struct FollowedPapersScreen: View {
         .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 8)
     }
 
+    // MARK: PubMed PDF checks (#5415)
+
+    /// A row was drawn: it is on screen until it disappears. While the checks run it joins them at once when it needs
+    /// one; otherwise it waits for them to start (before the index is built, or while the app is in the background).
+    private func drawn(_ row: PaperSourceScreen.Row) {
+        if !checks.visible.contains(row.id) { checks.visible.append(row.id) }
+        guard let continuation = checks.continuation else { return }
+        if papers.markChecking(row) { continuation.yield(row.entry) }
+    }
+
+    /// One run of checks: the rows on screen join first, in the order they were drawn, then each row as it is drawn.
+    /// Ends when its task is cancelled (the screen closed or the app left the front).
+    private func runPDFChecks() async {
+        guard !Task.isCancelled else { return }
+        let (stream, continuation) = AsyncStream.makeStream(of: PaperEntry.self)
+        checks.run += 1
+        let run = checks.run
+        checks.continuation = continuation
+        if let record = papers.record(id: sourceID) {
+            let rows = papers.rows(for: record, index: index)
+            for id in checks.visible {
+                if let row = rows.first(where: { $0.id == id }), papers.markChecking(row) { continuation.yield(row.entry) }
+            }
+        }
+        await withTaskCancellationHandler {
+            await papers.runPDFChecks(drawn: stream)
+        } onCancel: {
+            continuation.finish()
+        }
+        // A newer run may have started while this one's last checks drained; it keeps its own input.
+        if checks.run == run { checks.continuation = nil }
+    }
+
     private func act(on row: PaperSourceScreen.Row) {
         switch row.button {
         case .add:
@@ -143,6 +188,16 @@ struct FollowedPapersScreen: View {
             if let url { openURL(url) }
         }
     }
+}
+
+/// Holds this opening's check queue input. A reference, so drawing a row never re-renders the screen.
+@MainActor
+private final class PDFCheckFeed {
+    var continuation: AsyncStream<PaperEntry>.Continuation?
+    /// The rows on screen, by id, in the order they were drawn.
+    var visible: [String] = []
+    /// Which run of checks owns `continuation`.
+    var run = 0
 }
 
 /// One paper: its title on two lines, "Smith, Jones et al. · Nature · 2021", its status with an icon, and its button.
