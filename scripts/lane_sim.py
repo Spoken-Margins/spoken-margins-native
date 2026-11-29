@@ -9,7 +9,8 @@ So each boot:
 - never boots a third simulator (the slots in lane_slots.py decide whether a second may run);
 - holds both build slots, so no build runs while a simulator boots;
 - never retries a failed `simctl boot`: it shuts the device down and marks it unsafe;
-- at a boot stall (SpringBoard restarted or vanished while booting), boot_with_retry deletes that device and
+- at a boot stall (SpringBoard restarted or vanished while booting, or the device shut itself down mid-boot
+  and stayed down for SELF_SHUTDOWN_GRACE, #5469), boot_with_retry deletes that device and
   boots one fresh device in its place, once, for callers that can make one, unless a crash report for the stalled
   device lands within LATE_REPORT_WAIT (a possible flood: no retry); each stall is logged on #1802;
 - treats an isolated crash of an Apple system process during boot as a warning, named in `info['crash_warnings']`
@@ -75,6 +76,7 @@ PRESSURE_WAIT = 600
 # watcher rechecks crash reports for a while after the boot (they land about 80 s late).
 FIRST_BOOT_TOLERANCE = 30
 LATE_REPORT_WAIT = 150
+SELF_SHUTDOWN_GRACE = 10  # seconds a device stays down mid-boot before that counts as a stall (#5469)
 CRASH_POLL_SECONDS = 1.0
 
 
@@ -278,6 +280,20 @@ def create_temporary(name: str) -> str:
     return simctl_output(['create', name, device_type(runtime), runtime], timeout=120).strip()
 
 
+def template_fault(unsafe: dict | None, report: Path | None, state: str | None) -> str:
+    """Why a first-booted template can't be cloned: its unsafe mark, a late crash report, or its state after release."""
+    reasons = []
+    if unsafe:
+        reasons.append(f'marked unsafe: {unsafe.get("reason", "no reason given")}')
+    if report:
+        reasons.append(f'late crash report {report.name}')
+    if state is None:
+        reasons.append('gone from simctl\'s device list after release')
+    elif state != 'Shutdown':
+        reasons.append(f'state {state} after release')
+    return '; '.join(reasons) or 'no reason recorded'
+
+
 def clone_temporary(name: str, runtime: str, out=sys.stderr) -> str:
     """Clone the lane's clean, first-booted template. The caller holds a simulator slot.
 
@@ -349,11 +365,15 @@ def clone_temporary(name: str, runtime: str, out=sys.stderr) -> str:
             report = late_report(crash_reports_dir(), udid, info['boot_window'], [])
             stopped = owned_devices().get(udid)
             if udid in unsafe_devices() or report or not stopped or stopped[1].get('state') != 'Shutdown':
+                # Say which, so the next fault is explained from its own log, not guessed (#5469: run 46203035950
+                # said only "unsafe or did not shut down").
+                why = template_fault(unsafe_devices().get(udid), report, stopped[1].get('state') if stopped else None)
                 if report:
                     mark_unsafe(udid, f'late crash report for template boot: {report.name}')
                 if completed:
                     release(udid)
-                raise BootError('The T3 template was unsafe or did not shut down; it was deleted and no clone was made.')
+                raise BootError(f'The T3 template was unsafe or did not shut down ({why}); it was deleted and no '
+                                'clone was made.')
             marker.write_text(json.dumps({'udid': udid, 'key': key, 'boot_window': info['boot_window']}) + '\n')
         print(f'[lane] cloning first-booted template {udid} for {name}', file=out, flush=True)
         return simctl_output(['clone', udid, name], timeout=120).strip()
@@ -497,6 +517,7 @@ class SpringBoardMonitor:
         self.udid, self.grace, self.clock = udid, grace, clock
         self.processes = processes if processes is not None else device_processes
         self.seen, self.vanished_at, self.latest, self.shutdown_noted = None, None, None, False
+        self.was_up = False  # a SpringBoard was seen once; accept() can clear `seen` but a shutdown still counts (#5469)
         self.on_event = on_event  # records each SpringBoard change, to find out why some first boots see one
 
     def accept(self) -> None:
@@ -511,11 +532,13 @@ class SpringBoardMonitor:
         launchd, springboard = self.processes(self.udid)
         self.latest = springboard
         if launchd is None:
-            if self.seen is not None and not self.shutdown_noted:
+            up = self.seen is not None or self.was_up
+            if up and not self.shutdown_noted:
                 self.note('device shut down')
                 self.shutdown_noted = True
-            return 'shut down' if self.seen is not None else None
+            return 'shut down' if up else None
         if springboard is not None:
+            self.was_up = True
             if self.seen is not None and springboard != self.seen:
                 self.note(f'SpringBoard pid {springboard} replaced pid {self.seen}')
                 return f'SpringBoard restarted (pid {self.seen} -> {springboard})'
@@ -702,8 +725,21 @@ def wait_until_ready(udid: str, is_ready, monitor, find_crash, timeout: float, c
 
     monitor.on_event = note
     tolerated = None
+    shut_since = None
     while not is_ready():
         seen = monitor.check()
+        # #5469: a device that shuts itself down mid-boot never becomes ready, and bootstatus keeps waiting. Main-t3's
+        # template first boot on a fresh hosted Mac did this at +31 s (run 46202525033) and the run sat out the whole
+        # timeout, 869 s, then ended on a timeout, which gets no fresh device. It is a stall: stop now, so
+        # boot_with_retry's crash-report check and one fresh device apply.
+        if seen == 'shut down':
+            shut_since = clock() if shut_since is None else shut_since
+            if clock() - shut_since >= SELF_SHUTDOWN_GRACE:
+                stop(udid, 'shut itself down during boot')
+                raise BootError(f'the device shut itself down {shut_since - started:.0f}s into its boot and stayed '
+                                'down. It is marked unsafe. Delete it and use a fresh device.', stall=True)
+        else:
+            shut_since = None
         if seen and seen != 'shut down' and tolerate_until is not None and tolerated is None \
                 and clock() - started <= tolerate_until:
             tolerated = seen

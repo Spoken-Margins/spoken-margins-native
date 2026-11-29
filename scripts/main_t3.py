@@ -208,7 +208,8 @@ def truncate(text: str, limit: int) -> str:
 NEUTRAL_DETAIL = re.compile(
     r'^(shared build before simulator boot took |boot of the cloned simulator took |'
     r'template preparation and simulator clone took |test-scope |\w+: passed on retry|'
-    r'boot stall on the first clone |tolerated one SpringBoard change |\w+: recovered after 1 startup stall)')
+    r'boot stall on the first clone |tolerated one SpringBoard change |\w+: recovered after 1 startup stall|'
+    r'Template retry \(#5469\): )')
 
 
 def first_problem(details: list, default: str) -> str:
@@ -443,16 +444,56 @@ def read_manifests(evidence: Path) -> dict:
     return found
 
 
+# #5469: the template or clone faults that may get one more template. A fault that names a crash report, a device
+# marked unsafe (the watcher's SpringBoard stop, a late report) or a boot stall that boot_with_retry already retried
+# on a fresh device is never retried here: a crash that reaches these messages was already judged stop-worthy (lone
+# system-process crashes are only warnings), and AGENTS.md says not to switch devices to get around a flood.
+RETRYABLE_TEMPLATE_FAULT = re.compile(r'not ready after \d+s|gone from simctl\'s device list after release|'
+                                      r'state \w+ after release|no reason recorded')
+UNRETRYABLE_TEMPLATE_FAULT = re.compile(r'crash|\.ips\b|marked unsafe:|Boot stall, then|SpringBoard', re.IGNORECASE)
+
+
+def template_fault_retry(verdict: str, where: str, details: list, plans_started: bool = False) -> bool:
+    """True when a run ended before any test because the template or its clone failed in a way that names no crash:
+    such a run gets one more template in the same job (#5469).
+
+    On a fresh hosted Mac the template's first boot timed out or ended unusable twice in a row on the same commit
+    (runs 46202525033 and 46203035950, and on 9d1eafa on 2026-11-27), and the next tick's one `error` retry was then
+    spent too, so main went unchecked. No app was installed and no test ran, so a second template hides nothing about
+    main. `plans_started` (a verify-<plan> folder exists) rules out a fault raised after the tests, such as a
+    shutdown that hung at release: those plans must not run twice."""
+    if verdict != 'INCONCLUSIVE' or where != 'no simulator' or plans_started:
+        return False
+    faults = [d for d in details if d.startswith('Template or clone failed:')]
+    return bool(faults) and all(RETRYABLE_TEMPLATE_FAULT.search(d) and not UNRETRYABLE_TEMPLATE_FAULT.search(d)
+                                for d in faults)
+
+
+def plans_started(evidence: Path) -> bool:
+    """A test plan's output folder exists: the run got past the template and clone."""
+    return any(p.is_dir() and p.name != 'verify-build' for p in evidence.glob('verify-*'))
+
+
 def run_suite(sha: str, run_id: str, evidence: Path, grouped: dict | None = None, label: str = 'main',
               log_retries: bool = True):
     """lane_t3.py's T3 on a fresh clone with every test of both plans (no --only-testing), or the `grouped`
     selectors (branch_t3.py, #4839). Returns (verdict, ran, details, crashes, results). `log_retries` False makes no
-    GitHub call, for a run that holds no token."""
+    GitHub call, for a run that holds no token. A run whose template or clone failed before any test gets one more
+    template (template_fault_retry); the build is reused, and the first attempt's clone log is kept beside it."""
     lane = load_lane_t3()
     lane.T3_TIMEOUT = RUN_TIMEOUT
     if grouped is None:
         grouped = {plan: [] for plan in PLANS}  # an empty selector list runs the whole plan
-    verdict, where, ran, details, crashes, _ = lane._run_t3_grouped(grouped, f'{label}-{sha[:7]}-{run_id}', evidence)
+    request = f'{label}-{sha[:7]}-{run_id}'
+    verdict, where, ran, details, crashes, _ = lane._run_t3_grouped(grouped, request, evidence)
+    if template_fault_retry(verdict, where, details, plans_started(evidence)):
+        first = [d for d in details if d.startswith('Template or clone failed:')][0]
+        print(f'{CONTEXT}: {first}. No test ran, so one more template in this job (#5469).', flush=True)
+        clone_log = evidence / 'simulator-clone.log'
+        if clone_log.exists():
+            clone_log.replace(evidence / 'simulator-clone-attempt-1.log')
+        verdict, where, ran, details, crashes, _ = lane._run_t3_grouped(grouped, f'{request}-r', evidence)
+        details = [*details, f'Template retry (#5469): attempt 1 ended before any test: {first}']
     results = collect_results(pick_manifests(read_manifests(evidence)))
     if log_retries:
         try:
