@@ -269,8 +269,9 @@ struct PlaybackScreen: View {
                                     }
                                 }
                                 // The text area's height: the most a card may take and what a held card has room for (#4588).
+                                // The scene adds the Back to playing band's height back, so the band never resizes a card.
                                 .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, height in
-                                    nowScene.setVisibleHeight(Double(height))
+                                    nowScene.setScrollViewHeight(Double(height))
                                 }
                                 .onScrollGeometryChange(for: CGFloat.self) { geometry in
                                     // ScrollGeometry's container is the inset content viewport.
