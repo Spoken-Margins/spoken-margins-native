@@ -6,25 +6,90 @@ import Foundation
 public actor AutomaticMarginWriter {
     /// `fileName` is the name the note was first written under, kept only for notes that ask for a name (#587), so a
     /// journal written by an earlier build decodes as it was and a Margin note's entry stays as it was.
+    /// `nameStyle` is how a linked note (#4727) was named: `linked` (readable, from its words or title) or
+    /// `linked-place` (a spoken Margin named by its place until its words arrive). Nil for every other note. An earlier
+    /// build decodes the entry and ignores it.
     struct Entry: Codable {
         var previous: String?
         var intended: String
         var fileName: String?
-        init(previous: String?, intended: String, fileName: String? = nil) {
-            self.previous = previous; self.intended = intended; self.fileName = fileName
+        var nameStyle: String?
+        /// The app's old copy of a renamed note, and the digest it must still have to be removed (#4727). Kept until
+        /// the old file is gone, so a pass stopped between writing the new file and removing the old one finishes later.
+        var pendingDelete: String?
+        var pendingDeleteDigest: String?
+        init(previous: String?, intended: String, fileName: String? = nil, nameStyle: String? = nil) {
+            self.previous = previous; self.intended = intended; self.fileName = fileName; self.nameStyle = nameStyle
         }
     }
     /// `fileName` is the name an item note asks for; nil gives `Margin-<digest of id>.md`.
     public struct Note: Sendable {
+        /// What a linked note (#4727) does when its name is taken by a file the app didn't write.
+        public enum Clash: Sendable {
+            /// Take the next free name: `Name 2.md`, `Name 3.md`. A Margin note: nothing links to it by name.
+            case suffix
+            /// Write nothing: a source, publisher or person note whose name is already the listener's note. Its links
+            /// point at that note, so another name would leave them pointing at the wrong file.
+            case skip
+        }
         public let id: String
         public let markdown: String
         public var fileName: String?
-        public init(id: String, markdown: String, fileName: String? = nil) {
-            self.id = id; self.markdown = markdown; self.fileName = fileName
+        /// Nil for every note but a linked one (#4727).
+        public var nameStyle: String?
+        public var clash: Clash
+        public init(id: String, markdown: String, fileName: String? = nil, nameStyle: String? = nil, clash: Clash = .suffix) {
+            self.id = id; self.markdown = markdown; self.fileName = fileName; self.nameStyle = nameStyle; self.clash = clash
         }
     }
+
+    /// What linked notes need from the journal and the folder before a pass is composed (#4727).
+    public struct LinkState: Sendable {
+        /// The name (with `.md`) a linked note already has, by the digest of its note id.
+        public var pinned: [String: String] = [:]
+        /// Every name the writer has used in this folder, linked or not.
+        public var reserved: Set<String> = []
+        /// The listener's own notes in the folder; nil when the caller didn't ask for a scan.
+        public var index: VaultNoteIndex?
+
+        public func pinnedName(noteID: String) -> String? { pinned[ListeningEdition.digest(noteID)] }
+    }
+
+    public static let linkedStyle = "linked"
+    public static let linkedPlaceStyle = "linked-place"
     let journalURL: URL
     public init(journalURL: URL) { self.journalURL = journalURL }
+
+    /// The journal's names for this destination, and with `scanFolder` the listener's own notes in the folder (the
+    /// app's files left out). Reading a big folder takes a while, so the caller scans on full passes only.
+    public func linkState(folder: URL, destinationID: String, scanFolder: Bool) throws -> LinkState {
+        let journal = try loadJournal()
+        var state = LinkState()
+        let prefix = destinationID + ":"
+        for (key, entry) in journal where key.hasPrefix(prefix) {
+            let name = entry.fileName ?? "Margin-\(key.dropFirst(prefix.count)).md"
+            state.reserved.insert(name)
+            if entry.nameStyle?.hasPrefix(Self.linkedStyle) == true, let fileName = entry.fileName {
+                state.pinned[String(key.dropFirst(prefix.count))] = fileName
+            }
+        }
+        if scanFolder {
+            let granted = Self.beginAccess(to: folder)
+            defer { if granted { Self.endAccess(to: folder) } }
+            state.index = VaultNoteIndex.scan(folder: folder, excluding: state.reserved)
+        }
+        return state
+    }
+
+    private func saveJournal(_ journal: [String: Entry]) throws {
+        try FileManager.default.createDirectory(at: journalURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(journal).write(to: journalURL, options: .atomic)
+    }
+
+    private func loadJournal() throws -> [String: Entry] {
+        guard FileManager.default.fileExists(atPath: journalURL.path) else { return [:] }
+        return try JSONDecoder().decode([String: Entry].self, from: Data(contentsOf: journalURL))
+    }
 
     public func deliver(_ notes: [Note], to folder: URL, destinationID: String) throws -> MarginNoteDelivery.Summary {
         try deliverReportingKeptEdits(notes, to: folder, destinationID: destinationID).summary
@@ -36,22 +101,54 @@ public actor AutomaticMarginWriter {
         _ notes: [Note], to folder: URL, destinationID: String
     ) throws -> (summary: MarginNoteDelivery.Summary, keptEditIDs: Set<String>) {
         var keptEditIDs: Set<String> = []
-        var journal: [String: Entry] = [:]
-        if FileManager.default.fileExists(atPath: journalURL.path) {
-            journal = try JSONDecoder().decode([String: Entry].self, from: Data(contentsOf: journalURL))
-        }
+        var journal = try loadJournal()
         var summary = MarginNoteDelivery.Summary()
         let granted = Self.beginAccess(to: folder)
         defer { if granted { Self.endAccess(to: folder) } }
         for note in notes {
             let id = ListeningEdition.digest(note.id)
             let key = destinationID + ":" + id
+            if let pending = journal[key]?.pendingDelete {
+                let pendingFile = folder.appendingPathComponent(pending)
+                let current = (try? String(contentsOf: pendingFile, encoding: .utf8)).map(ListeningEdition.digest)
+                // Removed only while it still holds what the app wrote; an edit since then keeps it.
+                if current != nil, current == journal[key]?.pendingDeleteDigest { Self.coordinateDeleting(at: pendingFile) }
+                journal[key]?.pendingDelete = nil
+                journal[key]?.pendingDeleteDigest = nil
+                try saveJournal(journal)
+            }
             let old = journal[key]
-            // An item's title can change after its note was written; the first name stays, so the note is rewritten
-            // in place and no second copy appears (#587).
-            let requestedName = old?.fileName ?? note.fileName
-            let file = folder.appendingPathComponent(requestedName ?? "Margin-\(id).md")
             let digest = ListeningEdition.digest(note.markdown)
+            // An item's title can change after its note was written; the first name stays, so the note is rewritten
+            // in place and no second copy appears (#587). A linked note (#4727) keeps its name the same way, and moves
+            // only when its naming style changes (a plain note becoming linked, or a spoken Margin's words arriving).
+            var requestedName = old?.fileName ?? note.fileName
+            var nameStyle = old?.nameStyle
+            var movingFrom: URL?
+            if let style = note.nameStyle, old?.nameStyle != style {
+                let oldName = old.map { $0.fileName ?? "Margin-\(id).md" }
+                let oldFile = oldName.map { folder.appendingPathComponent($0) }
+                if let old, let oldFile, FileManager.default.fileExists(atPath: oldFile.path) {
+                    let current = (try? String(contentsOf: oldFile, encoding: .utf8)).map(ListeningEdition.digest)
+                    // The listener edited it: it stays where it is, as it is.
+                    guard current == old.intended || current == digest else {
+                        summary.keptEdits += 1
+                        keptEditIDs.insert(note.id)
+                        continue
+                    }
+                    movingFrom = oldFile
+                }
+                let reservedNames = Set(journal.filter { $0.key.hasPrefix(destinationID + ":") && $0.key != key }
+                    .map { $0.value.fileName ?? "Margin-\($0.key.dropFirst(destinationID.count + 1)).md" })
+                guard let free = Self.freeName(
+                    wanted: note.fileName ?? "Margin-\(id).md", markdownDigest: digest, noteID: note.id, clash: note.clash,
+                    in: folder, reserved: reservedNames, keeping: oldName
+                ) else { continue }
+                if free.name == oldName { movingFrom = nil }
+                requestedName = free.name
+                nameStyle = style
+            }
+            let file = folder.appendingPathComponent(requestedName ?? "Margin-\(id).md")
             var writeError: Error?
             var keptEdit = false
             let coordinationError = Self.coordinateWriting(at: file) { coordinated in
@@ -59,10 +156,12 @@ public actor AutomaticMarginWriter {
                     let existing = FileManager.default.fileExists(atPath: coordinated.path)
                         ? try String(contentsOf: coordinated, encoding: .utf8) : nil
                     let actual = existing.map(ListeningEdition.digest)
-                    switch MarginNoteDelivery.action(existing: actual, intended: digest, journalPrevious: old?.previous, journalIntended: old?.intended) {
+                    switch MarginNoteDelivery.action(
+                        existing: actual, intended: digest, journalPrevious: old?.previous, journalIntended: old?.intended
+                    ) {
                     case .upToDate:
-                        if old == nil {
-                            journal[key] = Entry(previous: actual, intended: digest, fileName: requestedName)
+                        if old == nil || old?.nameStyle != nameStyle || old?.fileName != requestedName {
+                            journal[key] = Entry(previous: actual, intended: digest, fileName: requestedName, nameStyle: nameStyle)
                             try FileManager.default.createDirectory(at: journalURL.deletingLastPathComponent(), withIntermediateDirectories: true)
                             try JSONEncoder().encode(journal).write(to: journalURL, options: .atomic)
                         }
@@ -73,11 +172,28 @@ public actor AutomaticMarginWriter {
                     case .write:
                         break
                     }
-                    journal[key] = Entry(previous: actual, intended: digest, fileName: requestedName)
-                    try FileManager.default.createDirectory(at: journalURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try JSONEncoder().encode(journal).write(to: journalURL, options: .atomic)
+                    var entry = Entry(previous: actual, intended: digest, fileName: requestedName, nameStyle: nameStyle)
+                    if let movingFrom, let old {
+                        entry.pendingDelete = movingFrom.lastPathComponent
+                        entry.pendingDeleteDigest = old.intended
+                    }
+                    journal[key] = entry
+                    try saveJournal(journal)
                     try Data(note.markdown.utf8).write(to: coordinated, options: .atomic)
                 } catch { writeError = error }
+            }
+            // The new file and the journal are written; only now does the app's unedited old copy go (#4727). A crash
+            // before this leaves both, and the next pass finds the old copy unedited and removes it then.
+            if coordinationError == nil, writeError == nil, !keptEdit, let movingFrom {
+                let current = (try? String(contentsOf: movingFrom, encoding: .utf8)).map(ListeningEdition.digest)
+                if current == nil || current == old?.intended || current == digest {
+                    Self.coordinateDeleting(at: movingFrom)
+                    if journal[key]?.pendingDelete != nil {
+                        journal[key]?.pendingDelete = nil
+                        journal[key]?.pendingDeleteDigest = nil
+                        try? saveJournal(journal)
+                    }
+                }
             }
             if let error = coordinationError ?? writeError as NSError? {
                 summary.failures.append(error.localizedDescription)
@@ -90,6 +206,48 @@ public actor AutomaticMarginWriter {
             throw EditionError.invalid(message)
         }
         return (summary, keptEditIDs)
+    }
+
+    /// The first name a linked note can take (#4727): `wanted`, or `Name 2.md`, `Name 3.md` for a Margin note, skipping
+    /// files the app didn't write and names the journal holds for other notes. A file already holding exactly this
+    /// note is taken over (a pass that stopped after writing it). `keeping` is the note's own current name, which is
+    /// always free to it. A file that names this note in its `spoken_margins_note` property is the app's own from a lost
+    /// journal (a reinstall, another device): its name is taken, so no copy appears, and the writer then leaves it as it is,
+    /// since it can't tell an older copy from one the listener edited. Nil when
+    /// nothing may be written: a hub whose name is the listener's note.
+    static func freeName(
+        wanted: String, markdownDigest: String, noteID: String, clash: Note.Clash, in folder: URL, reserved: Set<String>, keeping: String?
+    ) -> (name: String, adoptedDigest: String?)? {
+        let marker = ownerMarker(noteID: noteID)
+        let reservedKeys = Set(reserved.map(VaultNoteNames.fileKey))
+        let stem = wanted.hasSuffix(".md") ? String(wanted.dropLast(3)) : wanted
+        let candidates = clash == .skip ? [wanted] : [wanted] + (2...500).map { "\(stem) \($0).md" }
+        for candidate in candidates {
+            if let keeping, VaultNoteNames.fileKey(candidate) == VaultNoteNames.fileKey(keeping) { return (keeping, nil) }
+            if reservedKeys.contains(VaultNoteNames.fileKey(candidate)) { continue }
+            let url = folder.appendingPathComponent(candidate)
+            guard FileManager.default.fileExists(atPath: url.path) else { return (candidate, nil) }
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
+            if ListeningEdition.digest(text) == markdownDigest { return (candidate, nil) }
+            if text.components(separatedBy: .newlines).prefix(40).contains(marker) { return (candidate, ListeningEdition.digest(text)) }
+        }
+        return nil
+    }
+
+    /// The property line every linked note carries, naming its writer id, so the app can recognise its own file.
+    public static func ownerMarker(noteID: String) -> String {
+        "spoken_margins_note: " + MarginNoteFrontmatter.quoted(noteID)
+    }
+
+    static func coordinateDeleting(at file: URL) {
+        #if canImport(Darwin)
+        var coordinationError: NSError?
+        NSFileCoordinator().coordinate(writingItemAt: file, options: .forDeleting, error: &coordinationError) { url in
+            try? FileManager.default.removeItem(at: url)
+        }
+        #else
+        try? FileManager.default.removeItem(at: file)
+        #endif
     }
 
     // The folder is usually in another app's container (a vault in Files), reached through a security-scoped URL and

@@ -142,6 +142,27 @@ struct MarginOutputDestinationScreen: View {
                         Text("One note per source, written when you mark it complete. It holds every Margin from your listening, with the source’s properties. Sources you finished before choosing this don’t get one. Finishing a source by listening is picked up within about half an hour.")
                             .font(.footnote).foregroundStyle(AppColors.secondaryText)
                     }
+                    // Linked notes (#4727): links to the source, its publisher and people, for Obsidian's graph.
+                    Toggle("Link notes for Obsidian", isOn: Binding(
+                        get: { row.destination.linksNotes },
+                        set: { coordinator.setLinks(of: id, linksNotes: $0) }
+                    ))
+                    .accessibilityIdentifier("settings.marginOutput.linkNotes")
+                    if row.destination.linksNotes {
+                        Text(MarginNoteCoverage.linkedNotesFooter)
+                            .font(.footnote).foregroundStyle(AppColors.secondaryText)
+                    }
+                }
+                if row.destination.linksNotes {
+                    Section("People") {
+                        Toggle("Create notes for people", isOn: Binding(
+                            get: { row.destination.createsPersonNotes },
+                            set: { coordinator.setLinks(of: id, createsPersonNotes: $0) }
+                        ))
+                        .accessibilityIdentifier("settings.marginOutput.personNotes")
+                        Text(MarginNoteCoverage.personNotesFooter)
+                            .font(.footnote).foregroundStyle(AppColors.secondaryText)
+                    }
                 }
                 Section("Contents") {
                     Picker("Margins", selection: Binding(

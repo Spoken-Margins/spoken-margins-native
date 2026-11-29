@@ -12,10 +12,22 @@ public enum MarginNoteComposer {
         /// The file name the note asks for, or nil for the writer's own `Margin-<digest>.md`. Only an item note (#587)
         /// has one.
         public let fileName: String?
-        public init(id: String, markdown: String, fileName: String? = nil) {
+        /// For a linked note (#4727): how it was named, and what the writer does when its name is taken.
+        public let nameStyle: String?
+        public let clash: AutomaticMarginWriter.Note.Clash
+        /// Whether the status line counts it: Margin notes, or source notes in "one note per source". Source notes
+        /// written next to Margin notes, and publisher and person notes, aren't counted (#4727).
+        public let counts: Bool
+        public init(
+            id: String, markdown: String, fileName: String? = nil, nameStyle: String? = nil,
+            clash: AutomaticMarginWriter.Note.Clash = .suffix, counts: Bool = true
+        ) {
             self.id = id
             self.markdown = markdown
             self.fileName = fileName
+            self.nameStyle = nameStyle
+            self.clash = clash
+            self.counts = counts
         }
     }
 
@@ -23,6 +35,8 @@ public enum MarginNoteComposer {
         public var notes: [Note]
         /// How many sessions were read.
         public var sessionCount: Int
+        /// The people found across the Library, when this pass looked (#4727): keep it for the next partial pass.
+        public var people: VaultPeople? = nil
     }
 
     /// `sessionIds` nil reads every session; a set reads only those (in a fixed order).
@@ -38,7 +52,8 @@ public enum MarginNoteComposer {
     public static func compose(
         store: SQLiteSessionStore, sessionIds: Set<String>? = nil,
         shape: MarginNotesShape? = nil, completedSince: Date? = nil,
-        content: MarginNoteContent = .standard
+        content: MarginNoteContent = .standard,
+        link: LinkInput? = nil
     ) throws -> Composed {
         let shape = shape ?? content.shape
         let completedSince = completedSince ?? content.itemNotesSince
@@ -51,6 +66,12 @@ public enum MarginNoteComposer {
             sessions = try sessionIds.sorted().compactMap { try store.loadSession(id: $0) }
         } else {
             sessions = try store.loadSessions()
+        }
+        if content.linksNotes, let link {
+            return try linkedNotes(
+                sessions: sessions, fullPass: sessionIds == nil, shape: shape, completedSince: completedSince,
+                content: content, link: link, store: store, engine: engine
+            )
         }
         switch shape {
         case .eachMargin:
@@ -120,7 +141,7 @@ public enum MarginNoteComposer {
     /// Applies a destination's choices to the export a Margin note is rendered from. The default changes nothing.
     /// A written Margin has only the words the listener typed, so "original" only differs for a spoken one, and it
     /// falls back to the cleaned text when the recognizer's own is missing.
-    private static func shape(_ export: inout SessionExport, for margin: Interjection, content: MarginNoteContent) {
+    static func shape(_ export: inout SessionExport, for margin: Interjection, content: MarginNoteContent) {
         guard export.interjections.count == 1 else { return }
         if !content.includesContext {
             export.interjections[0].anchorBefore = ""

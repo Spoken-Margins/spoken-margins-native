@@ -1,0 +1,115 @@
+import Foundation
+
+/// The notes a listener already has in the folder linked notes go to (#4727), so a source, publisher or person that
+/// already has a note is linked to instead of written twice ("link, don't duplicate").
+///
+/// Built from file names and each note's `aliases:` (or `alias:`) property. Files the app wrote are left out by name.
+/// Hidden folders (`.obsidian`, `.trash`) are skipped and symbolic links aren't followed. A big vault is bounded: at
+/// most `maxFiles` notes, in path order, and only the first `maxPropertyBytes` of each are read for aliases.
+public struct VaultNoteIndex: Equatable, Sendable {
+    public static let maxFiles = 20_000
+    public static let maxPropertyBytes = 4_096
+
+    /// Every note's name (no `.md`) the listener has, in path order.
+    public private(set) var stems: [String] = []
+    /// `VaultNoteNames.matchKey` of a name or an alias → the note's name.
+    private var byKey: [String: String] = [:]
+
+    public init() {}
+
+    /// An index of notes given directly: a name and its aliases. For tests and callers that already listed the folder.
+    public init(notes: [(stem: String, aliases: [String])]) {
+        for note in notes { add(stem: note.stem, aliases: note.aliases) }
+    }
+
+    public var isEmpty: Bool { stems.isEmpty }
+
+    /// The listener's note a name points at, by name first, then by alias.
+    public func stem(matching name: String) -> String? {
+        byKey[VaultNoteNames.matchKey(name)]
+    }
+
+    private mutating func add(stem: String, aliases: [String]) {
+        stems.append(stem)
+        let key = VaultNoteNames.matchKey(stem)
+        // A name beats an alias another note claims; the first note in path order wins a tie.
+        if byKey[key] == nil || aliasKeys.contains(key) { byKey[key] = stem; aliasKeys.remove(key) }
+        for alias in aliases {
+            let aliasKey = VaultNoteNames.matchKey(alias)
+            if !aliasKey.isEmpty, byKey[aliasKey] == nil { byKey[aliasKey] = stem; aliasKeys.insert(aliasKey) }
+        }
+    }
+    private var aliasKeys: Set<String> = []
+
+    /// Lists `folder` and its subfolders. `excluding` holds file names (with `.md`, at the folder's top level) the app
+    /// wrote. A folder that can't be read gives an empty index, so linking falls back to writing the app's own notes.
+    public static func scan(folder: URL, excluding: Set<String>) -> VaultNoteIndex {
+        let fileManager = FileManager.default
+        guard let enumerator = fileManager.enumerator(
+            at: folder, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else { return VaultNoteIndex() }
+        let excludedKeys = Set(excluding.map(VaultNoteNames.fileKey))
+        let rootDepth = folder.standardizedFileURL.pathComponents.count
+        var found: [(path: String, url: URL, topLevel: Bool)] = []
+        for case let url as URL in enumerator {
+            guard url.pathExtension.lowercased() == "md" else { continue }
+            let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard values?.isSymbolicLink != true, values?.isRegularFile != false else { continue }
+            let depth = url.standardizedFileURL.pathComponents.count
+            found.append((url.standardizedFileURL.path, url, depth == rootDepth + 1))
+        }
+        found.sort { $0.path < $1.path }
+        var index = VaultNoteIndex()
+        for entry in found.prefix(maxFiles) {
+            let name = entry.url.lastPathComponent
+            if entry.topLevel, excludedKeys.contains(VaultNoteNames.fileKey(name)) { continue }
+            index.add(stem: String(name.dropLast(3)), aliases: aliases(in: entry.url))
+        }
+        return index
+    }
+
+    static func aliases(in file: URL) -> [String] {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return [] }
+        defer { try? handle.close() }
+        let data = (try? handle.read(upToCount: maxPropertyBytes)) ?? Data()
+        return aliases(inNote: String(decoding: data, as: UTF8.self))
+    }
+
+    /// The `aliases:` / `alias:` values of a note's leading YAML block: inline (`[a, "b"]`), a block list (`- a`) or one value.
+    public static func aliases(inNote text: String) -> [String] {
+        var lines = text.components(separatedBy: .newlines)
+        if lines.first?.hasPrefix("\u{FEFF}") == true { lines[0].removeFirst() }
+        guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else { return [] }
+        var result: [String] = []
+        var inList = false
+        for line in lines.dropFirst() {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed == "---" || trimmed == "..." { break }
+            if inList {
+                if trimmed.hasPrefix("- ") { result.append(unquote(String(trimmed.dropFirst(2)))); continue }
+                if trimmed.isEmpty { continue }
+                inList = false
+            }
+            let lower = trimmed.lowercased()
+            guard !line.hasPrefix(" "), lower.hasPrefix("aliases:") || lower.hasPrefix("alias:") else { continue }
+            let value = trimmed[trimmed.index(after: trimmed.firstIndex(of: ":")!)...].trimmingCharacters(in: .whitespaces)
+            if value.isEmpty { inList = true; continue }
+            if value.hasPrefix("["), value.hasSuffix("]") {
+                result += value.dropFirst().dropLast().split(separator: ",").map { unquote(String($0)) }
+            } else {
+                result.append(unquote(value))
+            }
+        }
+        return result.filter { !$0.isEmpty }
+    }
+
+    private static func unquote(_ value: String) -> String {
+        var trimmed = value.trimmingCharacters(in: .whitespaces)
+        if trimmed.count >= 2, let first = trimmed.first, first == trimmed.last, first == "\"" || first == "'" {
+            trimmed = String(trimmed.dropFirst().dropLast())
+        }
+        if trimmed.hasPrefix("[["), trimmed.hasSuffix("]]") { trimmed = String(trimmed.dropFirst(2).dropLast(2)) }
+        return trimmed.trimmingCharacters(in: .whitespaces)
+    }
+}
