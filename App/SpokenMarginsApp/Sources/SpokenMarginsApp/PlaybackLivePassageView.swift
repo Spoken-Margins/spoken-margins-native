@@ -748,8 +748,9 @@ private struct NowSceneMarginRow: View {
     }
 }
 
-/// The band under the Now scroll view that holds Back to playing while the passage is scrolled away (#5457). It is not
-/// an overlay: the scroll view ends at its top edge, so no Recent Margins row, star or sentence is ever under the button.
+/// The band along the bottom of the Now pane that holds Back to playing while the passage is scrolled away (#5457). It
+/// is a bottom inset of the scroll view, not an overlay: the page's content ends at its top edge, so every Recent Margins
+/// row, star and sentence scrolls clear of the button.
 /// It shows only for this item's own scene: an article, or a spoken note with its words lit, while this item plays.
 struct NowBackToPlayingBand: View {
     @ObservedObject var scene: NowSceneController

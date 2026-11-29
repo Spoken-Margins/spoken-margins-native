@@ -10,7 +10,8 @@ import XCTest
 ///
 /// The button was an overlay on the scroll view's bottom edge, and the passage's 96-point bottom padding only protected
 /// its own last row. Recent Margins sit above the passage in the same scroll (#4453), so a row scrolled to the bottom edge
-/// sat under the button. The Test Desk saw it on PR #5456. The button now sits in its own band under the scroll view.
+/// sat under the button. The Test Desk saw it on PR #5456. The button now has its own band along the bottom, and the
+/// page's content ends above it.
 @MainActor
 final class NowBackToPlayingLayoutTests: XCTestCase {
     private var automationWasEnabled: Int32?
@@ -45,7 +46,6 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         let scene = NowSceneController()
         let mounted = try mount(model, scene: scene, size: layout.size, textSize: textSize, landscape: layout.landscape)
         defer { mounted.close() }
-        print("NowBackDiag \(place): mounted")
 
         let marginID = "now-back-margin-2"
         let rowID = "playback.now.recent.\(marginID)"
@@ -78,16 +78,18 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         }
         try await waitForScrollToSettle(scrollView)
 
-        // Put the lower edge of the row's star (or the row, if it has no star) 4 points above the scroll view's bottom.
+        // Put the lower edge of the row's star (or the row, if it has no star) 4 points above the bottom of what the
+        // scroll view shows: above its bottom insets, which are the dock and the band.
         let anchorID = mounted.nodes().contains { $0.identifier == starID } ? starID : rowID
         let anchorFrame = try XCTUnwrap(mounted.nodes().first { $0.identifier == anchorID }?.frame)
         let scrollFrame = scrollView.convert(scrollView.bounds, to: mounted.window)
         let anchorBottomInContent = anchorFrame.maxY - scrollFrame.minY + scrollView.contentOffset.y
-        let target = CGPoint(x: scrollView.contentOffset.x, y: anchorBottomInContent + 4 - scrollView.bounds.height)
-        print("NowBackDiag \(place): setting offset \(target)")
+        let target = CGPoint(x: scrollView.contentOffset.x,
+                             y: anchorBottomInContent + 4 - scrollView.bounds.height + scrollView.adjustedContentInset.bottom)
+        print("NowBackDiag \(place): frame \(scrollFrame) insets \(scrollView.adjustedContentInset) offset \(target)")
         scrollView.setContentOffset(target, animated: false)
-        try await pollUntil("\(place): the row reaches the scroll view's bottom edge") {
-            let edge = scrollView.convert(scrollView.bounds, to: mounted.window).maxY - 4
+        try await pollUntil("\(place): the row reaches the bottom edge of what the scroll view shows") {
+            let edge = Self.shownFrame(of: scrollView, in: mounted.window).maxY - 4
             return mounted.nodes().first { $0.identifier == anchorID }.map { abs($0.frame.maxY - edge) < 2 } ?? false
         }
         XCTAssertEqual(scene.state?.offersBackToPlaying, true, "\(place): Back to playing must still be offered")
@@ -96,7 +98,10 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         let back = try XCTUnwrap(nodes.first { $0.identifier == "playback.now.passage.back" },
                                  "\(place): Back to playing went away after the scroll")
         let rowNow = try XCTUnwrap(nodes.first { $0.identifier == rowID }, "\(place): the row went away after the scroll")
-        let finalScrollFrame = scrollView.convert(scrollView.bounds, to: mounted.window)
+        let shown = Self.shownFrame(of: scrollView, in: mounted.window)
+        print("NowBackDiag \(place): shown \(shown) back \(back.frame) row \(rowNow.frame)")
+        XCTAssertGreaterThanOrEqual(back.frame.minY, shown.maxY - 0.5,
+                                    "\(place): Back to playing \(back.frame) stands over what the page shows \(shown)")
         XCTAssertLessThanOrEqual(back.frame.maxY, layout.size.height + 0.5, "\(place): Back to playing must stay on screen")
         XCTAssertFalse(back.frame.intersects(rowNow.frame),
                        "\(place): Back to playing \(back.frame) covers the Recent Margins row \(rowNow.frame)")
@@ -105,8 +110,8 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
                            "\(place): Back to playing \(back.frame) covers the row's star \(star.frame)")
         }
         if layout.landscape, textSize == .accessibility5 {
-            XCTAssertAtLeastPoints(finalScrollFrame.height, TapTarget.minimum,
-                                   "\(place): the Now scroll view must keep room for a row's tap target")
+            XCTAssertAtLeastPoints(shown.height, TapTarget.minimum,
+                                   "\(place): the Now page must keep room for a row's tap target")
         }
 
         // Back to playing: following resumes and the band goes. Neither its coming nor its going changes the height.
@@ -120,6 +125,11 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// The part of the scroll view that shows content: its frame less the insets the bars, the dock and the band take.
+    private static func shownFrame(of scrollView: UIScrollView, in window: UIWindow) -> CGRect {
+        scrollView.convert(scrollView.bounds.inset(by: scrollView.adjustedContentInset), to: window)
+    }
 
     /// The Now pane's page scroll view: the tallest scroll view whose content holds the row, which may be scrolled off
     /// screen.

@@ -176,30 +176,27 @@ struct PlaybackScreen: View {
         }
     }
 
-    /// The Now pane: the page scroll view and the Back to playing band under it (#5457). A function of its own so the
-    /// body stays within what the compiler can type-check.
+    /// The Now pane: the page scroll view, with Back to playing in its own band along the bottom (#5457). A function of
+    /// its own so the body stays within what the compiler can type-check.
     @ViewBuilder
     private func nowPane(proxy: ScrollViewProxy) -> some View {
-        // While Back to playing shows, it has its own band under the scroll view, never over it, so
-        // no Recent Margins row, star or sentence can sit under it (#5457). Not a VStack: a stack
-        // asks the scroll view how tall it would be with unbounded room, which makes the scene's lazy
-        // list measure every row on each scroll (the Test Desk's hang).
-        // Named first: a trailing closure on the initializer would be taken as its proposal recorder.
-        let layout = NowScrollAndBandLayout(minimumScrollHeight: TapTarget.minimum)
-        layout {
-            nowScrollView(proxy: proxy)
-            // Only for this item's own scene: not for a podcast, nor while another item plays.
-            NowBackToPlayingBand(
-                scene: nowScene, isText: nowLayout == .text, isNoteWords: nowLayout == .noteWords,
-                isThisItem: model.snapshot.itemId == model.selectedItem.id)
-        }
-        // The text area's height: the most a card may take and what a held card has room for (#4588).
-        // The scroll view and the band together, which is the scroll view's height with the band
-        // hidden: one number from one view, so the band coming or going never moves it. (Summing the
-        // two views' own reports published a wrong height between them, #5457.)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-            nowScene.setVisibleHeight(Double(height))
-        }
+        // While Back to playing shows, it has its own opaque band at the bottom edge, and the page's content ends above
+        // it, so no Recent Margins row, star or sentence is ever left under the button (#5457). The band is an inset of
+        // the scroll view, as the dock is: its coming and going changes the content's insets and never the scroll
+        // view's frame. With the band standing under the scroll view instead, in a stack
+        // or in a layout of our own, the app or its layout test hung while the scene's lazy list placed rows.
+        nowScrollView(proxy: proxy)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                // Only for this item's own scene: not for a podcast, nor while another item plays.
+                NowBackToPlayingBand(
+                    scene: nowScene, isText: nowLayout == .text, isNoteWords: nowLayout == .noteWords,
+                    isThisItem: model.snapshot.itemId == model.selectedItem.id)
+            }
+            // The text area's height: the most a card may take and what a held card has room for (#4588). Read outside
+            // the inset, so the band coming or going never moves it.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                nowScene.setVisibleHeight(Double(height))
+            }
     }
 
     private func nowScrollView(proxy: ScrollViewProxy) -> some View {
