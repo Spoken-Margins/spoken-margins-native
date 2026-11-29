@@ -143,4 +143,22 @@ final class AppNavigationStateTests: XCTestCase {
         moved.addSourceRoute = .linkOrPodcast
         XCTAssertNotEqual(moved.place, start, "the add sheet")
     }
+
+    /// #5473: the open collection is navigation state, so it outlives the tabs an item open destroys, and Back from it
+    /// leaves the tab paths alone. Opening it is a change of place, which drops a tapped item still being read (#2505).
+    func testTheOpenCollectionSurvivesOpeningAnItemAndBackClearsOnlyIt() {
+        var navigation = AppNavigationState()
+        navigation.push(.item("library-item"), recordingIsLocked: false)
+        let before = navigation.place
+        navigation.libraryCollection = "daily-brief"
+        XCTAssertNotEqual(navigation.place, before, "opening a collection is a new place")
+
+        navigation.select(.sources, recordingIsLocked: false)
+        navigation.select(.library, recordingIsLocked: false)
+        XCTAssertEqual(navigation.libraryCollection, "daily-brief", "switching tabs keeps it, like a tab's path")
+
+        navigation.libraryCollection = nil
+        XCTAssertEqual(navigation.paths[.library], [.item("library-item")], "Back from the collection leaves the paths")
+        XCTAssertEqual(navigation.place, before)
+    }
 }

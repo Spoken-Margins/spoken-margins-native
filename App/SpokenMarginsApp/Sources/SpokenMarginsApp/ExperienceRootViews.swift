@@ -25,7 +25,7 @@ struct ExperienceRootTabs: View {
 
     var body: some View {
         TabView(selection: rootSelection) {
-            MiniPlayerDock(showsMiniPlayer: showsMiniPlayer) { ExperienceLibraryScreen(addSourceRoute: addSourceRoute, scrollMemory: $navigation.libraryScroll) }
+            MiniPlayerDock(showsMiniPlayer: showsMiniPlayer) { ExperienceLibraryScreen(addSourceRoute: addSourceRoute, scrollMemory: $navigation.libraryScroll, openCollection: $navigation.libraryCollection) }
                 .tabItem {
                     Label("Library", systemImage: AppRoot.library.systemImage)
                         .accessibilityIdentifier("navigation.tab.library")
