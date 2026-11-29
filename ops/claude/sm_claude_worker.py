@@ -141,6 +141,7 @@ HANDOFF_STOP_RE = re.compile(r'^[*_\s]*Thread "Claude Mac worker \d+" stopping:'
 DESIGN_STOP_RE = re.compile(r'^[*_\s]*Thread "Claude Mac worker \d+" stopping: design pass\b')   # another job's notes
 FAULT_MARK = '(fault)'
 DESIGN_BRIEF = Path(__file__).resolve().with_name('design-pass-brief.md')
+CLOUD_SECTION = '\n---\n\n## A cloud thread\'s pass'   # the brief's tail for cloud threads, never sent here
 DESIGN_DONE_HOLDS = {'blocked', 'deferred', 'needs-owner'}   # the brief leaves `ready` off these
 NEEDS_OWNER_RE = re.compile(r'^\s*NEEDS OWNER:\s*(.+)', re.I)
 
@@ -905,8 +906,13 @@ class Ops:
 
     def design_issues(self) -> list:
         """Open `needs-design` issues with their comments, in `gh --json` shape (scripts/design_queue.py reads it)."""
-        return self.gh_json(['issue', 'list', '-R', REPO, '--state', 'open', '--label', design_queue.LABEL,
-                             '--limit', '300', '--json', 'number,title,body,labels,createdAt,milestone,state,comments'])
+        issues = self.gh_json(['issue', 'list', '-R', REPO, '--state', 'open', '--label', design_queue.LABEL,
+                               '--limit', '300', '--json', 'number,title,body,labels,createdAt,milestone,state,comments'])
+        try:   # #4343: a Design comment older than the newest `needs-design` label no longer counts
+            return design_queue.stamp_label_times(
+                issues, REPO, events_of=lambda n: self.gh_lines([f'repos/{REPO}/issues/{n}/events?per_page=100']))
+        except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+            return issues   # events unreadable: every Design comment counts, as before
 
     def capture_dirs(self) -> list:
         """The screen tour's screenshot folders on this Mac (sm_integration_run.py), newest first."""
@@ -1736,6 +1742,7 @@ def previous_notes(rows: list) -> str:
 def build_design_prompt(name: str, rows: list, out_dir: Path, captures: str, previous: str) -> str:
     brief = DESIGN_BRIEF.read_text()
     brief = brief.split('\n---\n', 1)[1] if '\n---\n' in brief else brief   # drop the file's note to maintainers
+    brief = brief.split(CLOUD_SECTION, 1)[0].rstrip() + '\n'   # 2026-11-29: the cloud thread's changes are not ours
     listing = '\n'.join(f"- #{row['number']} {row.get('title') or ''}".rstrip() for row in rows)
     rules = ['Rules for this run (these add to AGENTS.md and the project instructions; where they differ, these win):',
              UNTRUSTED_RULE,

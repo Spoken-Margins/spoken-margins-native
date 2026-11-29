@@ -1128,6 +1128,18 @@ class DesignBacklog(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.found([node]), [])
 
+    def test_a_cloud_threads_pass_note_counts_as_a_pass(self):
+        cloud = 'Design pass by a cloud thread (#3866): designed, label swapped.'
+        self.assertEqual(self.found([design_issue(4, since=at(days=9))], comments=[note(5472, cloud, at(hours=3))]),
+                         [])
+
+    def test_a_design_older_than_the_newest_label_does_not_count(self):
+        # #4343: designed on 11-15, relabelled on 11-24 for the half the old Design never covered.
+        old = gql_comment('**Design**\n\n1. The flow', at(days=14))
+        node = design_issue(4343, since=at(days=5), comments=[old])
+        self.assertEqual(self.found([node])[0]['issues'], [4343])
+        self.assertEqual(self.found([node], rule='design-unlabelled'), [])
+
     def test_with_no_label_event_on_record_the_filing_date_counts(self):
         self.assertEqual(len(self.found([design_issue(4, created=at(days=5))])), 1)
         self.assertEqual(self.found([design_issue(4, created=at(days=1))]), [])

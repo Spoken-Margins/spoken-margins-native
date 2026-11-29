@@ -1,6 +1,6 @@
 # Design pass brief
 
-The Claude Mac worker (`ops/claude/sm_claude_worker.py`) sends this text to the headless Opus session of a design pass (#3866), with the `{{…}}` parts filled in. It follows the shape of the first batch designed by hand on 2026-11-12 (#4187): real captures only, one design for the whole batch, a fresh reviewer before anything is posted, and Defaults taken numbered so the owner can veto by number. Edit this file to change what every later pass does.
+The Claude Mac worker (`ops/claude/sm_claude_worker.py`) sends this text to the headless Opus session of a design pass (#3866), with the `{{…}}` parts filled in. A cloud Opus thread the hourly dispatch starts on `scripts/design_queue.py --cloud`'s batch follows it too, with the changes in "A cloud thread's pass" at the end (2026-11-29). It follows the shape of the first batch designed by hand on 2026-11-12 (#4187): real captures only, one design for the whole batch, a fresh reviewer before anything is posted, and Defaults taken numbered so the owner can veto by number. Edit this file to change what every later pass does.
 
 ---
 
@@ -68,3 +68,17 @@ Post only what passed review. When the run is running out, post the issues that 
 - Stop at about 250,000 tokens of context. Before you stop for any reason, write `{{OUT_DIR}}/handoff.md`: which issues you posted, which drafts are written but not reviewed or posted, and what the next pass should do first. The next pass sees only GitHub and the stop note the worker builds from that file.
 
 {{PREVIOUS}}
+
+---
+
+## A cloud thread's pass
+
+Not part of the worker's prompt: the worker cuts the brief at this section's heading. A project thread the hourly dispatch started on a design batch (2026-11-29) follows sections 1 to 6 with these changes.
+
+- **Placeholders.** The batch is the issues in your first message. `{{OUT_DIR}}` is your scratchpad. For captures: none is reachable from a cloud container; say "No capture of …" as section 2 says, and put the capture in the PR plan as a Test Desk step.
+- **Claim first.** Add `in-progress` to every issue in the batch before you read further (the Mac worker skips `in-progress`), and comment `Claimed by project thread "<your title>"` on the first.
+- **Background agents.** You may design independent flows in parallel with background Opus agents, one flow each, given this brief and their issues. A background agent has no Agent tool (seen 2026-11-29: four of five could not start a reviewer), so it writes drafts and does not post; the thread itself starts section 4's two reviewers on each folder, sends the findings back to the drafter to fix, and only then is anything posted.
+- **REST only.** GraphQL is refused in a cloud session, so `gh issue view`, `gh issue comment` and `gh issue edit` fail. Read with `gh api repos/Spoken-Margins/spoken-margins-native/issues/N` and `.../issues/N/comments`; post with `gh api .../issues/N/comments -F body=@FILE`; labels with `gh api -X DELETE .../issues/N/labels/<name>` and `gh api -X POST .../issues/N/labels -f 'labels[]=ready'`.
+- **Labels when posted.** Remove `needs-design` and `in-progress`, add `ready` (section 5 step 2's exceptions still apply). Then post one line on the issue: `Design pass by a cloud thread (#3866): designed, label swapped.` `scripts/sm_sweep.py` rule 14 reads it as a pass that ran. An issue you don't finish: remove `in-progress` only, so the next pass takes it.
+- **Decisions.** A call on the owner's stop list still goes on the issue as section 5 step 3 says, and also in your thread's last reply as a `**Decision for Cole**`, gathered into one. A taste call stays a numbered Default taken.
+- **Stop note.** Post it as a comment on the batch's first issue, whatever happened: `Thread "<title>" stopping: design pass, K of M designed · <issues left and why>. Batch: #a, #b, #c.` `scripts/design_queue.py` reads it to pace the batch, so a batch that designed nothing is not retried every hour. End your thread's last reply with the same line, then `Nothing needed from Cole.` unless a Decision for Cole is open.

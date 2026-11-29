@@ -159,6 +159,77 @@ class NextBatch(unittest.TestCase):
         self.assertIsNone(dq.next_batch([issue(1, labels=('ready',))], EMPTY, NOW))
 
 
+class LabelOutlivesOldDesign(unittest.TestCase):
+    """#4343: a Design comment older than the newest `needs-design` label is history, not a design of what is asked."""
+
+    def relabelled(self, design_age, label_age):
+        it = issue(4343, comments=[comment('**Design**\n\n1. Flow', at(days=design_age))])
+        it['labeledAt'] = at(days=label_age) if label_age is not None else None
+        return it
+
+    def state(self, it):
+        return next(k for k, v in dq.classify([it], EMPTY, NOW).items() if v)
+
+    def test_each_order(self):
+        self.assertEqual(self.state(self.relabelled(9, 5)), 'waiting')                # designed, then relabelled
+        self.assertEqual(self.state(self.relabelled(5, 9)), 'designed_unlabelled')    # labelled, then designed
+        self.assertEqual(self.state(self.relabelled(5, None)), 'designed_unlabelled')  # no event known: as before
+        same = self.relabelled(5, 5)                                                   # same second: designed
+        self.assertEqual(self.state(same), 'designed_unlabelled')
+        self.assertEqual(dq.next_batch([self.relabelled(9, 5)], EMPTY, NOW)['issues'], [4343])
+
+    def test_label_time_reads_only_needs_design_labelled_events(self):
+        events = [{'event': 'labeled', 'label': {'name': 'needs-design'}, 'created_at': '2026-11-15T01:53:31Z'},
+                  {'event': 'unlabeled', 'label': {'name': 'needs-design'}, 'created_at': '2026-11-15T02:30:38Z'},
+                  {'event': 'labeled', 'label': {'name': 'needs-design'}, 'created_at': '2026-11-24T06:15:37Z'},
+                  {'event': 'labeled', 'label': {'name': 'in-progress'}, 'created_at': '2026-11-29T17:39:15Z'},
+                  {'event': 'labeled', 'label': {'name': 'needs-designer'}, 'created_at': '2026-11-30T00:00:00Z'},
+                  {'event': 'commented', 'created_at': '2026-12-01T00:00:00Z'}]
+        self.assertEqual(dq.label_time(events), '2026-11-24T06:15:37Z')
+        self.assertEqual(dq.label_time([]), '')
+        rows = dq.stamp_label_times([issue(1), issue(2)], events_of=lambda n: events if n == 1 else [])
+        self.assertEqual([r['labeledAt'] for r in rows], ['2026-11-24T06:15:37Z', None])
+
+
+class CloudBatch(unittest.TestCase):
+    """2026-11-29: the Mac keeps the first CLOUD_AFTER of a label; after that a cloud thread takes it."""
+
+    def test_only_labels_older_than_the_cloud_wait(self):
+        fresh = issue(1, created=at(hours=1))
+        old = issue(2, created=at(hours=5))
+        self.assertEqual(dq.next_batch([fresh, old], EMPTY, NOW)['issues'], [2])   # oldest first either way
+        self.assertEqual(dq.cloud_batch([fresh], EMPTY, NOW), None)
+        self.assertEqual(dq.cloud_batch([fresh, old], EMPTY, NOW)['issues'], [2])
+
+    def test_the_label_time_beats_the_filing_date(self):
+        relabelled = issue(3, created=at(days=30))
+        relabelled['labeledAt'] = at(hours=2)   # filed long ago, labelled just now: still the Mac's
+        self.assertIsNone(dq.cloud_batch([relabelled], EMPTY, NOW))
+        relabelled['labeledAt'] = at(hours=4)
+        self.assertEqual(dq.cloud_batch([relabelled], EMPTY, NOW)['issues'], [3])
+
+    def test_a_claimed_issue_is_never_cloud_work(self):
+        claimed = issue(4, labels=('needs-design', 'in-progress'), created=at(days=3))
+        self.assertIsNone(dq.cloud_batch([claimed], EMPTY, NOW))
+
+    def test_one_design_thread_at_a_time(self):
+        claimed = issue(4, labels=('needs-design', 'in-progress'), created=at(days=3))
+        free = issue(5, created=at(days=3))
+        self.assertIsNone(dq.cloud_batch([claimed, free], EMPTY, NOW))   # a thread holds batch 1: no batch 2
+        self.assertEqual(dq.cloud_batch([free], EMPTY, NOW)['issues'], [5])
+
+    def test_a_cloud_threads_stop_note_paces_its_batch(self):
+        def note(designed, hours):
+            return comment(f'Thread "Design Sharing" stopping: design pass, {designed} of 2 designed · left. '
+                           'Batch: #6, #7.', at(hours=hours))
+        anchor = issue(6, created=at(days=3), comments=[note(0, 0.2)])
+        rider = issue(7, created=at(days=3))
+        self.assertIsNone(dq.cloud_batch([anchor, rider], EMPTY, NOW))                       # cooling, both
+        anchor['comments'] = [note(0, 30), note(0, 2)]
+        self.assertIsNone(dq.cloud_batch([anchor, rider], EMPTY, NOW))                       # two empty runs: stuck
+        self.assertEqual(dq.stop_notes([comment('Thread "X" stopping: design pass not run')]), [])
+
+
 class StartingQueue(unittest.TestCase):
     """The file the worker reads matches #4187's order on 2026-11-12, and holds the batch designed by hand."""
 
