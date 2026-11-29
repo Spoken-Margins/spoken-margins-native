@@ -19,4 +19,22 @@ public enum BoundedDockHeight {
         guard content > 0 else { return cap }
         return min(content, cap)
     }
+
+    /// The least height the scrolling rows get under a pinned header, so the transport's round buttons always fit fully
+    /// in view (#5458). In landscape at the largest size the dock goes past the cap by up to this much.
+    public static let scrollingFloor: Double = 96
+
+    /// The height to give the dock's scrolling rows when a header (the pane switch, #5458) is pinned above them, outside
+    /// the scroll. The pinned header's height comes out of the cap, so the Now view keeps the room #1933 gave it.
+    /// `content` is the scrolling rows' full height as last measured (0 before the first measure), `pinned` the height
+    /// the dock spends outside the scroll (the header, the gap under it and the dock's own padding).
+    public static func scrollingHeight(
+        content: Double, container: Double, pinned: Double,
+        floor: Double = BoundedDockHeight.scrollingFloor, maxFraction: Double = BoundedDockHeight.maxFraction
+    ) -> Double {
+        guard container > 0 else { return max(content, 0) }
+        let room = max(container * maxFraction - max(pinned, 0), floor)
+        guard content > 0 else { return room }
+        return min(content, room)
+    }
 }
