@@ -21,6 +21,7 @@ final class MarginDestinationPresenter: ObservableObject {
     private var calmSince: Date?
     private let defaults: UserDefaults
     private let isSuppressed: () -> Bool
+    private let uiKitPresentation: () -> Bool
 
     static let calmDelay: TimeInterval = 2
 
@@ -28,11 +29,19 @@ final class MarginDestinationPresenter: ObservableObject {
     /// scripted UI runs never see the sheet.
     init(
         defaults: UserDefaults = .standard,
-        isSuppressed: @escaping () -> Bool = { Gate1AppModel.isRunningUnitTests || UITestingHooks.suppressesFirstRun }
+        isSuppressed: @escaping () -> Bool = { Gate1AppModel.isRunningUnitTests || UITestingHooks.suppressesFirstRun },
+        uiKitPresentation: @escaping () -> Bool = { ShareFilePresenter.rootHasPresentation() }
     ) {
         self.defaults = defaults
         self.isSuppressed = isSuppressed
+        self.uiKitPresentation = uiKitPresentation
         question = MarginDestinationQuestion(defaults: defaults)
+    }
+
+    /// Once per install, at launch: an install that heard its first Margin under an earlier build is never asked.
+    func settleUpgrade(model: Gate1AppModel) {
+        MarginDestinationQuestion(defaults: defaults)
+            .settleUpgrade(heardFirstMarginAlready: model.isOnboardingStepComplete(.heardFirstMargin))
     }
 
     /// Whether the sheet is still owed at all. Cheap: a few UserDefaults reads and the model's stored progress.
@@ -45,12 +54,15 @@ final class MarginDestinationPresenter: ObservableObject {
     }
 
     /// One check. Presents only after every condition has held for `calmDelay`; any break starts the wait again.
-    func check(model: Gate1AppModel, appActive: Bool, drawerShowing: Bool, liveCoverShowing: Bool, now: Date = Date()) {
+    func check(model: Gate1AppModel, appActive: Bool, drawerShowing: Bool, liveCoverShowing: Bool, keyboardShowing: Bool,
+               now: Date = Date()) {
         guard !isPresented, isOwed(model: model) else { calmSince = nil; return }
         let calm = MarginDestinationQuestion(defaults: defaults).shouldPresent(
             firstMarginHeardColdInstall: true,
             appActive: appActive,
-            somethingPresented: model.marginDestinationScreenIsBusy(drawerShowing: drawerShowing, liveCoverShowing: liveCoverShowing),
+            somethingPresented: model.marginDestinationScreenIsBusy(
+                drawerShowing: drawerShowing, liveCoverShowing: liveCoverShowing, keyboardShowing: keyboardShowing,
+                uiKitPresentation: uiKitPresentation()),
             recording: model.marginDestinationRecording,
             speechAskOutstanding: SpeechAskController.shared.isOutstanding,
             friendShareCardShowing: model.friendAnswerSavedCard != nil
@@ -76,6 +88,7 @@ final class MarginDestinationPresenter: ObservableObject {
 
 struct MarginDestinationQuestionPresentation: ViewModifier {
     @ObservedObject var model: Gate1AppModel
+    let keyboardShowing: Bool
     @EnvironmentObject private var catalogDrawer: CatalogDrawerModel
     @ObservedObject private var liveLinks = LiveSessionLinkRouter.shared
     @StateObject private var presenter = MarginDestinationPresenter()
@@ -86,6 +99,8 @@ struct MarginDestinationQuestionPresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // Before the loop: the root's `onAppear` has read the Library, so the progress is loaded.
+            .task { presenter.settleUpgrade(model: model) }
             // A tab's own sheet closing, UIKit's presentations and the friend card's 45-second window aren't
             // published to the root, so the loop asks again each second while the sheet is owed.
             .task(id: owed) {
@@ -111,14 +126,15 @@ struct MarginDestinationQuestionPresentation: ViewModifier {
 
     private func check() {
         presenter.check(model: model, appActive: scenePhase == .active,
-                        drawerShowing: catalogDrawer.isPresented, liveCoverShowing: liveLinks.cover != nil)
+                        drawerShowing: catalogDrawer.isPresented, liveCoverShowing: liveLinks.cover != nil,
+                        keyboardShowing: keyboardShowing)
     }
 }
 
 extension View {
     /// "Where should this go?" after the first Margin (#4672).
-    func marginDestinationQuestion(_ model: Gate1AppModel) -> some View {
-        modifier(MarginDestinationQuestionPresentation(model: model))
+    func marginDestinationQuestion(_ model: Gate1AppModel, keyboardShowing: Bool) -> some View {
+        modifier(MarginDestinationQuestionPresentation(model: model, keyboardShowing: keyboardShowing))
     }
 }
 
@@ -223,7 +239,7 @@ struct MarginDestinationSheet: View {
             .navigationTitle(Self.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button(context.fromSettings ? "Cancel" : "Not now") { dismiss() }
                         .accessibilityIdentifier("marginDestination.notNow")
                 }
@@ -231,7 +247,8 @@ struct MarginDestinationSheet: View {
             .navigationDestination(for: Step.self) { step in
                 switch step {
                 case .notes:
-                    MarginDestinationNotesStep(model: model, marginOutput: marginOutput, done: { dismiss() })
+                    MarginDestinationNotesStep(model: model, marginOutput: marginOutput, fromSettings: context.fromSettings,
+                                               done: { dismiss() })
                 case .person(let send, let findSomething, let note):
                     MarginDestinationPersonStep(
                         sendThisMargin: send, findSomething: findSomething, note: note,
@@ -337,6 +354,7 @@ struct MarginDestinationRow: View {
 struct MarginDestinationNotesStep: View {
     let model: Gate1AppModel
     @ObservedObject var marginOutput: MarginOutputCoordinator
+    let fromSettings: Bool
     let done: () -> Void
 
     @State private var choosingFolder = false
@@ -354,7 +372,9 @@ struct MarginDestinationNotesStep: View {
                     choosingFolder = true
                 }
                 if let pickedFolderName {
-                    Text("Margins will go to \(pickedFolderName).")
+                    Text(fromSettings
+                         ? "\(pickedFolderName) is added. Send a test note from Notes Folder, then start delivery."
+                         : "Margins will go to \(pickedFolderName).")
                         .accessibilityIdentifier("marginDestination.notes.folderPicked")
                     Button("Done", action: done).accessibilityIdentifier("marginDestination.notes.done")
                 }
@@ -379,10 +399,11 @@ struct MarginDestinationNotesStep: View {
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
             switch result {
             case .success(let url):
-                // The same add Settings' Notes Folder uses. The listener picked "My notes, a folder" to have their
-                // Margins written there, so it delivers at once instead of starting paused (Default taken on #4672).
+                // The same add Settings' Notes Folder uses. On first run the listener picked "My notes, a folder" to
+                // have their one or two Margins written there, so it delivers at once (Default taken on #4672). From
+                // Settings it starts paused as Notes Folder does: "All Margins" would write a whole Library at one tap.
                 if let destination = marginOutput.addDestination(folder: url) {
-                    marginOutput.setEnabled(destination.id, true)
+                    if !fromSettings { marginOutput.setEnabled(destination.id, true) }
                     pickedFolderName = url.lastPathComponent
                 } else {
                     failure = marginOutput.notice?.message ?? "Couldn't use that folder."
@@ -410,7 +431,10 @@ struct ReadwiseConnectStep: View {
     var body: some View {
         Form {
             Section {
-                ReadLaterTokenRows(connection: connection) { tappedConnect = true }
+                // An empty field with a token already stored is not a connect: `connect()` only asks for a token.
+                ReadLaterTokenRows(connection: connection) {
+                    tappedConnect = !connection.token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }
                 if connectedNow {
                     Text("Connected. Your Margins will go to Readwise.")
                         .accessibilityIdentifier("marginDestination.readwise.connected")

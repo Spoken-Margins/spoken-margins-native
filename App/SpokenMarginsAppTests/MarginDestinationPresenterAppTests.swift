@@ -52,28 +52,28 @@ final class MarginDestinationPresenterAppTests: XCTestCase {
         model.resetAndSeed()
         model.resetOnboardingProgressForTesting()
         if heard { model.markOnboardingSteps([.heardFirstMargin]) }
-        model.screen = .home
+        model.screen = .playback
         return model
     }
 
     /// Two calm checks 2 seconds apart: the first starts the wait, the second presents.
     private func checkCalm(_ presenter: MarginDestinationPresenter, _ model: Gate1AppModel, from start: Date = Date()) {
-        presenter.check(model: model, appActive: true, drawerShowing: false, liveCoverShowing: false, now: start)
-        presenter.check(model: model, appActive: true, drawerShowing: false, liveCoverShowing: false,
+        presenter.check(model: model, appActive: true, drawerShowing: false, liveCoverShowing: false, keyboardShowing: false, now: start)
+        presenter.check(model: model, appActive: true, drawerShowing: false, liveCoverShowing: false, keyboardShowing: false,
                         now: start.addingTimeInterval(MarginDestinationPresenter.calmDelay + 0.1))
     }
 
     func testRisesOnceAfterTheFirstMarginIsHeardAndNotAgainAfterARebuild() {
         let defaults = makeDefaults()
         let model = freshModel(heard: true)
-        let presenter = MarginDestinationPresenter(defaults: defaults, isSuppressed: { false })
+        let presenter = MarginDestinationPresenter(defaults: defaults, isSuppressed: { false }, uiKitPresentation: { false })
         checkCalm(presenter, model)
         XCTAssertTrue(presenter.isPresented, "a cold install whose first Margin was heard is asked")
 
         // The listener swipes it away; a relaunch builds a new presenter over the same defaults.
         presenter.isPresented = false
         presenter.dismissed(model: model, drawer: CatalogDrawerModel(store: nil, subscriptions: { [] }, follow: { _ in "" }))
-        let relaunched = MarginDestinationPresenter(defaults: defaults, isSuppressed: { false })
+        let relaunched = MarginDestinationPresenter(defaults: defaults, isSuppressed: { false }, uiKitPresentation: { false })
         XCTAssertFalse(relaunched.isOwed(model: model), "shown counts as asked")
         checkCalm(relaunched, model)
         XCTAssertFalse(relaunched.isPresented, "never presented twice")
@@ -82,27 +82,36 @@ final class MarginDestinationPresenterAppTests: XCTestCase {
     func testWaitsForTheFirstMarginAndForTwoCalmSeconds() {
         let defaults = makeDefaults()
         let notHeard = freshModel(heard: false)
-        let presenter = MarginDestinationPresenter(defaults: defaults, isSuppressed: { false })
+        let presenter = MarginDestinationPresenter(defaults: defaults, isSuppressed: { false }, uiKitPresentation: { false })
         checkCalm(presenter, notHeard)
         XCTAssertFalse(presenter.isPresented, "nothing is asked before the first Margin")
 
         let model = freshModel(heard: true)
         let start = Date()
-        presenter.check(model: model, appActive: true, drawerShowing: false, liveCoverShowing: false, now: start)
-        presenter.check(model: model, appActive: true, drawerShowing: false, liveCoverShowing: false, now: start.addingTimeInterval(1))
+        presenter.check(model: model, appActive: true, drawerShowing: false, liveCoverShowing: false, keyboardShowing: false, now: start)
+        presenter.check(model: model, appActive: true, drawerShowing: false, liveCoverShowing: false, keyboardShowing: false, now: start.addingTimeInterval(1))
         XCTAssertFalse(presenter.isPresented, "not before 2 seconds of calm")
-        presenter.check(model: model, appActive: true, drawerShowing: true, liveCoverShowing: false, now: start.addingTimeInterval(2.5))
+        presenter.check(model: model, appActive: true, drawerShowing: true, liveCoverShowing: false, keyboardShowing: false, now: start.addingTimeInterval(2.5))
         XCTAssertFalse(presenter.isPresented, "the drawer is up")
-        presenter.check(model: model, appActive: true, drawerShowing: false, liveCoverShowing: false, now: start.addingTimeInterval(3))
+        presenter.check(model: model, appActive: true, drawerShowing: false, liveCoverShowing: false, keyboardShowing: false, now: start.addingTimeInterval(3))
         XCTAssertFalse(presenter.isPresented, "the drawer closing starts the wait again")
-        presenter.check(model: model, appActive: true, drawerShowing: false, liveCoverShowing: false, now: start.addingTimeInterval(5.1))
+        presenter.check(model: model, appActive: true, drawerShowing: false, liveCoverShowing: false, keyboardShowing: false, now: start.addingTimeInterval(5.1))
         XCTAssertTrue(presenter.isPresented)
+    }
+
+    func testAnUpgradeThatHeardItsFirstMarginUnderAnEarlierBuildIsNeverAsked() {
+        let defaults = makeDefaults()
+        let model = freshModel(heard: true)
+        let presenter = MarginDestinationPresenter(defaults: defaults, isSuppressed: { false }, uiKitPresentation: { false })
+        presenter.settleUpgrade(model: model)
+        checkCalm(presenter, model)
+        XCTAssertFalse(presenter.isPresented, "an existing Library is never asked")
     }
 
     func testAFriendsArrivalIsNeverAsked() {
         UserDefaults.standard.set("item-pill", forKey: FirstLaunchArrival.itemIdKey)
         let model = freshModel(heard: true)
-        let presenter = MarginDestinationPresenter(defaults: makeDefaults(), isSuppressed: { false })
+        let presenter = MarginDestinationPresenter(defaults: makeDefaults(), isSuppressed: { false }, uiKitPresentation: { false })
         checkCalm(presenter, model)
         XCTAssertFalse(presenter.isPresented, "a friend's arrival gets Follow this show, not the question")
     }

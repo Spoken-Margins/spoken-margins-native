@@ -13,14 +13,14 @@ extension Gate1AppModel {
         )
     }
 
-    /// Conditions 4 and 5: a sheet, a cover, a recording or a written draft holds the screen. The sheet rises only over
-    /// Now Playing or the tabs. `ShareFilePresenter` sees UIKit's presentations and any tab's own sheet, which the
-    /// root's flags don't report.
-    func marginDestinationScreenIsBusy(drawerShowing: Bool, liveCoverShowing: Bool) -> Bool {
-        drawerShowing || liveCoverShowing || isTermsOfUsePresented || isHelpPresented || isSharingInterjectionsPresented
+    /// Condition 4: a sheet, a cover or the keyboard holds the screen, or the listener isn't on Now Playing, where their
+    /// first Margin was just heard. `uiKitPresentation` is `ShareFilePresenter.rootHasPresentation()`, which sees UIKit's
+    /// presentations and any tab's own sheet that the root's flags don't report.
+    func marginDestinationScreenIsBusy(drawerShowing: Bool, liveCoverShowing: Bool, keyboardShowing: Bool, uiKitPresentation: Bool) -> Bool {
+        drawerShowing || liveCoverShowing || keyboardShowing || uiKitPresentation
+            || isTermsOfUsePresented || isHelpPresented || isSharingInterjectionsPresented
             || spokenMarginsPackageImportReview != nil
-            || !(screen == .playback || screen == .home)
-            || ShareFilePresenter.rootHasPresentation()
+            || screen != .playback
     }
 
     var marginDestinationRecording: Bool {

@@ -374,4 +374,21 @@ final class MarginDestinationQuestionTests: XCTestCase {
                 row.asked, row.name)
         }
     }
+
+    // MARK: Upgrade
+
+    func testAnUpgradeThatHeardItsFirstMarginBeforeIsNeverAsked() {
+        let defaults = makeDefaults()
+        MarginDestinationQuestion(defaults: defaults).settleUpgrade(heardFirstMarginAlready: true)
+        XCTAssertFalse(present(MarginDestinationQuestion(defaults: defaults)), "heard under an earlier build counts as asked")
+    }
+
+    func testAColdInstallIsStillAskedAfterItsFirstLaunchSettles() {
+        let defaults = makeDefaults()
+        let q = MarginDestinationQuestion(defaults: defaults)
+        q.settleUpgrade(heardFirstMarginAlready: false)
+        // Later in the same install the first Margin is heard; settling again does nothing.
+        q.settleUpgrade(heardFirstMarginAlready: true)
+        XCTAssertTrue(present(MarginDestinationQuestion(defaults: defaults)))
+    }
 }

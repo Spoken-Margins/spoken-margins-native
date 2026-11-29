@@ -41,6 +41,7 @@ public final class MarginDestinationQuestion {
     static let answerKey = "marginDestinationV1"
     static let presentedKey = "marginDestinationPresentedV1"
     static let skippedValue = "skipped"
+    static let upgradeCheckedKey = "marginDestinationUpgradeCheckedV1"
 
     /// What the screen knows about the Margin and where the sheet was opened from.
     public struct Context: Equatable, Sendable {
@@ -112,6 +113,15 @@ public final class MarginDestinationQuestion {
         friendArrivalItemRemembered: Bool
     ) -> Bool {
         heardFirstMargin && entry == .coldInstall && !friendArrivalItemRemembered
+    }
+
+    /// Run once per install at the first launch of a build that has the sheet. An install that heard its first Margin
+    /// under an earlier build (#4711 shipped before the sheet) counts as asked, so an upgrade never meets the question
+    /// over an old Library. A cold install of this build hasn't heard one yet at its first launch, so nothing changes.
+    public func settleUpgrade(heardFirstMarginAlready: Bool) {
+        guard !defaults.bool(forKey: Self.upgradeCheckedKey) else { return }
+        defaults.set(true, forKey: Self.upgradeCheckedKey)
+        if heardFirstMarginAlready { markPresented() }
     }
 
     public func markPresented() {
