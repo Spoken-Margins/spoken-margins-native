@@ -283,8 +283,8 @@ struct Build23BackToSelectionButton: View {
 }
 
 /// "Send as a file" in the pinned bar, under the filled "Share link" (#3896): a plain full-width text button, so the
-/// bar still holds one main action. In the compact bars (#5335) it is smaller, sized to its label, with the same name,
-/// icon and identifier.
+/// bar still holds one main action. In the compact bars (#5335) its text is smaller and capped with the bar, with the
+/// Large Content Viewer for a long press, and the same name, icon and identifier; sideways the bar sizes it to its label.
 struct Build23SendFileButton: View {
     let isEnabled: Bool
     let identifier: String
@@ -294,27 +294,26 @@ struct Build23SendFileButton: View {
     var body: some View {
         Button(action: action) {
             if compact {
-                Label("Send as a file", systemImage: "doc")
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(nil)
-                    .multilineTextAlignment(.center)
-                    .frame(minHeight: 44)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .contentShape(Rectangle())
+                label.font(.subheadline.weight(.semibold))
             } else {
-                Label("Send as a file", systemImage: "doc")
-                    .lineLimit(nil)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .contentShape(Rectangle())
+                label
             }
         }
         .buttonStyle(.borderless)
         .tint(AppColors.evergreen)
         .disabled(!isEnabled)
+        .modifier(CompactBarLargeContentViewer(isOn: compact))
         .accessibilityHint("Opens the share sheet with your Margins as a file")
         .accessibilityIdentifier(identifier)
+    }
+
+    private var label: some View {
+        Label("Send as a file", systemImage: "doc")
+            .lineLimit(nil)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .fixedSize(horizontal: false, vertical: true)
+            .contentShape(Rectangle())
     }
 }
 
@@ -326,8 +325,8 @@ struct Build23SendFileButton: View {
 /// - `.compactHeight`: the text capped at xxxLarge; the count, Send as a file and the main action on one row, or on two
 ///   when one doesn't fit.
 ///
-/// The buttons carry the Large Content Viewer for the capped modes; it only answers at the accessibility sizes. The reply
-/// sheet uses the same bar. While a tapped share waits for voices, the wait row replaces the buttons (#4647).
+/// In the capped modes the buttons carry the Large Content Viewer. Upright at standard sizes the slots are drawn exactly
+/// as before. The reply sheet uses the same bar. While a tapped share waits for voices, the wait row replaces the buttons (#4647).
 struct Build23SenderSendBar<Step: View, Status: View, Primary: View, Secondary: View, Caption: View>: View {
     let mode: ShareSheetBarLayout.Mode
     /// "5 of 5 selected" on the list, or nil where the bar shows no count.
@@ -379,9 +378,8 @@ struct Build23SenderSendBar<Step: View, Status: View, Primary: View, Secondary: 
                 primary()
                     .controlSize(.large)
                     .frame(maxWidth: .infinity)
-                    .accessibilityShowsLargeContentViewer()
+                    .modifier(CompactBarLargeContentViewer(isOn: mode != .standard))
                 secondary()
-                    .accessibilityShowsLargeContentViewer()
             }
             if mode.fileCaptionInBar {
                 caption()
@@ -409,20 +407,33 @@ struct Build23SenderSendBar<Step: View, Status: View, Primary: View, Secondary: 
             HStack(spacing: 12) {
                 count.fixedSize()
                 Spacer(minLength: 8)
-                secondary().fixedSize().accessibilityShowsLargeContentViewer()
+                secondary().fixedSize()
                 primary().controlSize(.large).fixedSize().accessibilityShowsLargeContentViewer()
             }
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
                     count
                     Spacer(minLength: 8)
-                    secondary().accessibilityShowsLargeContentViewer()
+                    secondary().fixedSize()
                 }
                 primary()
                     .controlSize(.large)
                     .frame(maxWidth: .infinity)
                     .accessibilityShowsLargeContentViewer()
             }
+        }
+    }
+}
+
+/// The Large Content Viewer on a button whose text the send bar caps (#5335). Off, the button is drawn as it was.
+struct CompactBarLargeContentViewer: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content.accessibilityShowsLargeContentViewer()
+        } else {
+            content
         }
     }
 }
