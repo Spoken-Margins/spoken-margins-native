@@ -41,7 +41,9 @@ extension MarginNoteComposer {
             var mentions: [[VaultName]] = []
             for session in try store.loadSessions() {
                 try Task.checkCancellation()
+                // Only Margins this destination writes count toward a person note.
                 for margin in try store.loadInterjections(sessionId: session.id) where margin.status == "active" {
+                    if content.scope == .starred, margin.isStarredForSharing != true { continue }
                     mentions.append(link.nameFinder.names(in: nameText(margin)))
                 }
             }
@@ -65,7 +67,7 @@ extension MarginNoteComposer {
         let hubs = VaultHubNames.allocate(
             items: items.map { VaultHubNames.Source(id: $0.id, title: $0.title, publisher: publisher($0), createdAt: $0.createdAt) },
             people: linked, existing: link.index, pinned: link.state.pinnedName(noteID:), reserved: link.state.reserved,
-            itemNotesHoldMargins: shape == .itemOnCompletion
+            itemNotesHoldMargins: shape == .itemOnCompletion, own: link.state.ownName(noteID:)
         )
         func personStem(for text: String) -> String? {
             for name in link.nameFinder.names(in: text) {
@@ -170,10 +172,10 @@ extension MarginNoteComposer {
                 ))
             }
         }
-        // Person notes: every one on a full pass, the ones this pass links to otherwise.
+        // Person notes: only the ones a Margin written in this pass links to, so none is written with no links to it.
         for entry in linked {
             guard let hub = hubs.people[VaultNoteNames.matchKey(VaultNoteNames.stem(entry.name))], hub.writes,
-                  hub.noteID.hasPrefix("link:person:"), fullPass || touchedPeople.contains(hub.stem)
+                  hub.noteID.hasPrefix("link:person:"), touchedPeople.contains(hub.stem)
             else { continue }
             hubNotes.append(Note(
                 id: hub.noteID,

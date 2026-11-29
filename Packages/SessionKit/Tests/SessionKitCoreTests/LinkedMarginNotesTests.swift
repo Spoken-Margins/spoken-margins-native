@@ -289,6 +289,34 @@ final class LinkedMarginNotesTests: XCTestCase {
         XCTAssertFalse(all.keys.contains { $0.hasPrefix("Margin-") })
     }
 
+    func testALostJournalMakesNoCopiesInEitherShape() async throws {
+        try addItem("b", title: "Essay", show: "Show", completedAt: Date(timeIntervalSince1970: 1_777_000_500))
+        try addMargin("m5", item: "b", text: "Held in the source note.")
+        try await deliver(content(shape: .itemOnCompletion))
+        let before = try files()
+        try FileManager.default.removeItem(at: journal)
+        try await deliver(content(shape: .itemOnCompletion))
+        XCTAssertEqual(Set(try files().keys), Set(before.keys), "no `Essay (Show).md` copy")
+    }
+
+    func testAnEditedPlainSourceNoteStaysAndTheLinksStillResolve() async throws {
+        try addItem("a", title: "Essay", show: "Show", completedAt: Date(timeIntervalSince1970: 1_777_000_500))
+        try addMargin("m1", item: "a", text: "Thought.")
+        try await deliver(MarginNoteContent(shape: .itemOnCompletion, itemNotesSince: .distantPast))
+        let plainName = try XCTUnwrap(try files().keys.first)
+        try "my edit".write(to: folder.appending(path: plainName), atomically: true, encoding: .utf8)
+        try await deliver(content())
+        XCTAssertEqual(try files()[plainName], "my edit")
+        try assertGraph()
+    }
+
+    func testStarredOnlyWritesNoPersonNoteNothingLinksTo() async throws {
+        try addItem("a", title: "Episode")
+        for n in 1...3 { try addMargin("m\(n)", item: "a", text: "Ezra Klein \(n).", percent: n * 10) }
+        try await deliver(MarginNoteContent(scope: .starred, linksNotes: true, createsPersonNotes: true))
+        XCTAssertNil(try files()["Ezra Klein.md"])
+    }
+
     func testALostJournalMakesNoCopies() async throws {
         try addItem("a", title: "Source", show: "Show")
         try addMargin("m1", item: "a", text: "Thought.")

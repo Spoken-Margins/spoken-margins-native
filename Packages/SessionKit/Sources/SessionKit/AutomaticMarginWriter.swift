@@ -49,10 +49,13 @@ public actor AutomaticMarginWriter {
         public var pinned: [String: String] = [:]
         /// Every name the writer has used in this folder, linked or not.
         public var reserved: Set<String> = []
+        /// The name each note has now, any style, by the digest of its note id: a note may take its own name again.
+        public var own: [String: String] = [:]
         /// The listener's own notes in the folder; nil when the caller didn't ask for a scan.
         public var index: VaultNoteIndex?
 
         public func pinnedName(noteID: String) -> String? { pinned[ListeningEdition.digest(noteID)] }
+        public func ownName(noteID: String) -> String? { own[ListeningEdition.digest(noteID)] }
     }
 
     public static let linkedStyle = "linked"
@@ -69,6 +72,7 @@ public actor AutomaticMarginWriter {
         for (key, entry) in journal where key.hasPrefix(prefix) {
             let name = entry.fileName ?? "Margin-\(key.dropFirst(prefix.count)).md"
             state.reserved.insert(name)
+            state.own[String(key.dropFirst(prefix.count))] = name
             if entry.nameStyle?.hasPrefix(Self.linkedStyle) == true, let fileName = entry.fileName {
                 state.pinned[String(key.dropFirst(prefix.count))] = fileName
             }
@@ -97,10 +101,12 @@ public actor AutomaticMarginWriter {
 
     /// `deliver`, plus which notes the listener had edited and were left as they are, so a pass that
     /// covers only some notes can still report the whole folder (#1192).
+    /// `skippedIDs` are linked hub notes (#4727) written nowhere because their name is the listener's own note.
     public func deliverReportingKeptEdits(
         _ notes: [Note], to folder: URL, destinationID: String
-    ) throws -> (summary: MarginNoteDelivery.Summary, keptEditIDs: Set<String>) {
+    ) throws -> (summary: MarginNoteDelivery.Summary, keptEditIDs: Set<String>, skippedIDs: Set<String>) {
         var keptEditIDs: Set<String> = []
+        var skippedIDs: Set<String> = []
         var journal = try loadJournal()
         var summary = MarginNoteDelivery.Summary()
         let granted = Self.beginAccess(to: folder)
@@ -128,22 +134,31 @@ public actor AutomaticMarginWriter {
             if let style = note.nameStyle, old?.nameStyle != style {
                 let oldName = old.map { $0.fileName ?? "Margin-\(id).md" }
                 let oldFile = oldName.map { folder.appendingPathComponent($0) }
+                var reservedNames = Set(journal.filter { $0.key.hasPrefix(destinationID + ":") && $0.key != key }
+                    .map { $0.value.fileName ?? "Margin-\($0.key.dropFirst(destinationID.count + 1)).md" })
+                var keeping = oldName
                 if let old, let oldFile, FileManager.default.fileExists(atPath: oldFile.path) {
                     let current = (try? String(contentsOf: oldFile, encoding: .utf8)).map(ListeningEdition.digest)
-                    // The listener edited it: it stays where it is, as it is.
-                    guard current == old.intended || current == digest else {
+                    // The app's own bytes: the last write, the one before it (a write stopped after its journal entry), or
+                    // exactly this note.
+                    if current == old.intended || current == old.previous || current == digest {
+                        movingFrom = oldFile
+                    } else if note.clash == .skip, let oldName {
+                        // The listener edited a source note: it stays as it is, now theirs, and the linked note is written
+                        // under its own name, because Margin notes link to that name.
+                        reservedNames.insert(oldName)
+                        keeping = nil
+                    } else {
+                        // The listener edited a Margin note: it stays where it is, as it is. Nothing links to it by name.
                         summary.keptEdits += 1
                         keptEditIDs.insert(note.id)
                         continue
                     }
-                    movingFrom = oldFile
                 }
-                let reservedNames = Set(journal.filter { $0.key.hasPrefix(destinationID + ":") && $0.key != key }
-                    .map { $0.value.fileName ?? "Margin-\($0.key.dropFirst(destinationID.count + 1)).md" })
                 guard let free = Self.freeName(
                     wanted: note.fileName ?? "Margin-\(id).md", markdownDigest: digest, noteID: note.id, clash: note.clash,
-                    in: folder, reserved: reservedNames, keeping: oldName
-                ) else { continue }
+                    in: folder, reserved: reservedNames, keeping: keeping
+                ) else { skippedIDs.insert(note.id); continue }
                 if free.name == oldName { movingFrom = nil }
                 requestedName = free.name
                 nameStyle = style
@@ -205,7 +220,7 @@ public actor AutomaticMarginWriter {
         if let message = MarginNoteDelivery.failureMessage(summary) {
             throw EditionError.invalid(message)
         }
-        return (summary, keptEditIDs)
+        return (summary, keptEditIDs, skippedIDs)
     }
 
     /// The first name a linked note can take (#4727): `wanted`, or `Name 2.md`, `Name 3.md` for a Margin note, skipping

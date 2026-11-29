@@ -145,9 +145,11 @@ public struct VaultHubNames: Equatable, Sendable {
     ///   - pinned: the name (with `.md`) the writer used for a note id, if any.
     ///   - reserved: every name the writer has used for any note, so a new hub never takes a Margin note's name.
     ///   - itemNotesHoldMargins: "one note per source": item names never point at an existing note.
+    ///   - own: the name the writer gave a note in any style; a note may keep it.
     public static func allocate(
         items: [Source], people: [VaultPeople.Entry], existing: VaultNoteIndex,
-        pinned: (String) -> String?, reserved: Set<String>, itemNotesHoldMargins: Bool
+        pinned: (String) -> String?, reserved: Set<String>, itemNotesHoldMargins: Bool,
+        own: (String) -> String? = { _ in nil }
     ) -> VaultHubNames {
         var names = VaultHubNames()
         var taken = Set(reserved.map { VaultNoteNames.fileKey(stripMD($0)) })
@@ -158,7 +160,10 @@ public struct VaultHubNames: Equatable, Sendable {
             if let found = linksExisting.lazy.compactMap({ existing.stem(matching: $0) }).first {
                 return Hub(noteID: noteID, stem: found, writes: false)
             }
-            for candidate in preferred where !candidate.isEmpty && !taken.contains(VaultNoteNames.fileKey(candidate)) {
+            // A note's own current name (a plain note's, about to become linked) is free to it.
+            let ownKey = own(noteID).map { VaultNoteNames.fileKey(stripMD($0)) }
+            for candidate in preferred where !candidate.isEmpty
+                && (!taken.contains(VaultNoteNames.fileKey(candidate)) || VaultNoteNames.fileKey(candidate) == ownKey) {
                 taken.insert(VaultNoteNames.fileKey(candidate))
                 return Hub(noteID: noteID, stem: candidate, writes: true)
             }

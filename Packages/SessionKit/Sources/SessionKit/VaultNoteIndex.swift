@@ -64,16 +64,19 @@ public struct VaultNoteIndex: Equatable, Sendable {
         for entry in found.prefix(maxFiles) {
             let name = entry.url.lastPathComponent
             if entry.topLevel, excludedKeys.contains(VaultNoteNames.fileKey(name)) { continue }
-            index.add(stem: String(name.dropLast(3)), aliases: aliases(in: entry.url))
+            let head = leadingText(of: entry.url)
+            // The app's own linked note from a lost journal (a reinstall, another device): not the listener's.
+            if head.components(separatedBy: .newlines).prefix(40).contains(where: { $0.hasPrefix("spoken_margins_note: ") }) { continue }
+            index.add(stem: String(name.dropLast(3)), aliases: aliases(inNote: head))
         }
         return index
     }
 
-    static func aliases(in file: URL) -> [String] {
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return [] }
+    static func leadingText(of file: URL) -> String {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return "" }
         defer { try? handle.close() }
         let data = (try? handle.read(upToCount: maxPropertyBytes)) ?? Data()
-        return aliases(inNote: String(decoding: data, as: UTF8.self))
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// The `aliases:` / `alias:` values of a note's leading YAML block: inline (`[a, "b"]`), a block list (`- a`) or one value.

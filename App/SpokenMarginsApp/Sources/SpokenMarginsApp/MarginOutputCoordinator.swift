@@ -278,8 +278,9 @@ final class MarginOutputCoordinator: ObservableObject {
                 guard isCurrent(destination) else { return }
                 let result = try await currentWriter().deliverReportingKeptEdits(gathered.notes, to: folder, destinationID: destination.id)
                 // Source, publisher and person notes written beside Margin notes aren't counted as Margins (#4727).
-                let counted = Set(gathered.countedIDs)
-                delivered = (gathered.countedIDs, result.keptEditIDs.intersection(counted))
+                // A source note skipped because the name is the listener's own note wasn't written, so it isn't counted.
+                let countedIDs = gathered.countedIDs.filter { !result.skippedIDs.contains($0) }
+                delivered = (countedIDs, result.keptEditIDs.intersection(Set(countedIDs)))
                 if let link {
                     linkCaches[destination.id] = (link.index, gathered.people ?? link.people)
                 }
