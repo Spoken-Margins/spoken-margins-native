@@ -107,8 +107,10 @@ final class KittenRendererTests: XCTestCase {
         let renderer = try KittenNarrationRenderer(assets: assets, outputDirectory: outputDirectory, governor: OnDeviceVoiceGovernor())
         do { _ = try await renderer.render(text: "  \n "); XCTFail("empty text must throw") } catch { XCTAssertEqual(error as? KittenNarrationError, .emptyText) }
 
-        // No sound to make: punctuation, a dash, an emoji, and a lone letter come back as too short to keep.
-        for text in ["...", "—", "🎧", "A"] {
+        // No sound to make: punctuation, a dash and an emoji come back as too short to keep. (A lone letter was here
+        // too, but only because the tail cut took its sound: a chunk ending on a bare word is closed with a comma now,
+        // #5538, and what the model makes of a lone "A" is no outcome worth pinning.)
+        for text in ["...", "—", "🎧"] {
             do {
                 let result = try await renderer.render(text: text)
                 XCTFail("\(text) should have no audio, got \(result.duration) s")
@@ -121,6 +123,36 @@ final class KittenRendererTests: XCTestCase {
         XCTAssertGreaterThan(digits.duration, 0.15, "forty-two")
         let abbreviations = try await renderer.render(text: "Mr. Dr. St. etc.")
         XCTAssertGreaterThan(abbreviations.duration, 1.0, "mister doctor saint et cetera")
+    }
+
+    /// A chunk the chunker cut at a comma or a space ends on a bare word. Kitten then spoke into the 0.21 s tail the
+    /// renderer cuts, so the file ended in the middle of the last syllable: "asked them," "rely on AI," and "mostly
+    /// technological" were heard clipped on the owner's phone (#5538). Measured with this model on the host, such a
+    /// file ended at -19 to -49 dBFS before the fix and ends at -56 to -77 dBFS after it, so the bar is -52 dBFS
+    /// (RMS 0.0025) over the file's last 20 ms. A sentence with its full stop is checked alongside.
+    func testAChunkEndingOnABareWordIsRenderedToItsEnd() async throws {
+        let renderer = try KittenNarrationRenderer(assets: assets, outputDirectory: outputDirectory, governor: OnDeviceVoiceGovernor())
+        let chunks = [
+            "The researchers handed the results back to the committee and asked them,",
+            "Most of the new tools on the market now rely on AI,",
+            "After years of careful study, the panel concluded that the problem was technological",
+            "The cat sat on the mat",
+            "She opened the window and listened.",
+        ]
+        for text in chunks {
+            let result = try await renderer.render(text: text)
+            let file = try AVAudioFile(forReading: result.audioURL)
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
+            try file.read(into: buffer)
+            let samples = try XCTUnwrap(buffer.floatChannelData?[0])
+            let count = Int(buffer.frameLength)
+            let window = Int(file.processingFormat.sampleRate * 0.020)
+            XCTAssertGreaterThan(count, window, text)
+            var energy = 0.0
+            for index in (count - window)..<count { energy += Double(samples[index]) * Double(samples[index]) }
+            let rms = (energy / Double(window)).squareRoot()
+            XCTAssertLessThan(rms, 0.0025, "the file ends inside a word: \(text)")
+        }
     }
 
     func testMissingAssetsAreNamed() throws {

@@ -87,4 +87,38 @@ final class KittenFrontEndTests: XCTestCase {
         XCTAssertEqual(Array(ids.suffix(2)), [10, 0])
         XCTAssertGreaterThan(ids.count, 4)
     }
+
+    /// A chunk the chunker cut at a comma or a space reaches Kitten with no closing mark, and the model then speaks
+    /// into the tail the renderer cuts, so the last syllable was lost on the owner's phone (#5538). Such a chunk is
+    /// closed with a comma; one that already ends on a pause keeps exactly the ids it had.
+    func testAChunkEndingOnABareWordIsClosedWithACommaAndOthersAreUnchanged() throws {
+        let frontEnd = try frontEnd()
+        let comma: [Int64] = [16, 3, 10, 0]
+        let closed = [
+            "The researchers handed the results back and asked them,",
+            "the panel concluded that the problem was technological",
+            "The cat sat on the mat",
+            "The cat sat on the mat   ",
+            "The cat sat on the mat,\n",
+            "she called it \"technological\"",
+            "Café au lait",
+        ]
+        for text in closed {
+            let ids = frontEnd.inputIDs(for: text)
+            let chunk = frontEnd.chunkInputIDs(for: text)
+            XCTAssertEqual(chunk, Array(ids.dropLast(2)) + comma, "closed: \(text)")
+        }
+        let unchanged = [
+            "The cat sat on the mat.", "Is it ready?", "Stop!", "First this; then that;", "Note:",
+            "He said \"let's just fix it.\"", "And then\u{2014}", "and so on\u{2026}", "PBS aired it at 9:05.", "",
+        ]
+        for text in unchanged {
+            XCTAssertEqual(frontEnd.chunkInputIDs(for: text), frontEnd.inputIDs(for: text), "unchanged: \(text)")
+        }
+        let vectors = try json("test_vectors.json")
+        for vector in try XCTUnwrap(vectors["sentences"] as? [[String: Any]]) {
+            let text = try XCTUnwrap(vector["text"] as? String)
+            XCTAssertEqual(frontEnd.chunkInputIDs(for: text).map(Int.init), vector["kitten_ids"] as? [Int], "vector: \(text)")
+        }
+    }
 }

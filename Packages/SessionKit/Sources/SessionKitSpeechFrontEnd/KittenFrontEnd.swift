@@ -23,6 +23,33 @@ public final class KittenFrontEnd: @unchecked Sendable {
         Self.inputIDs(forPhonemes: phonemize(text))
     }
 
+    /// Kitten's ids for one rendered chunk: `inputIDs(for:)`, closed with a comma when the text ends on a bare word
+    /// (#5538). The chunker cuts a long sentence at a comma, which the normalizer drops at the edge, or at a space, so
+    /// such a chunk reaches the model with no closing mark. Without one Kitten keeps speaking into the last 0.21 s of
+    /// its waveform, the stretch its own wrapper (and `KittenNarrationRenderer`) cuts as a silent tail, and the last
+    /// syllable is lost: "asked them," and "mostly technological" were heard clipped on the owner's phone. With a
+    /// closing mark the model finishes the word and that tail is silence (-72 to -92 dBFS on the host).
+    public func chunkInputIDs(for text: String) -> [Int64] {
+        Self.closedWithAPause(inputIDs(for: text))
+    }
+
+    /// The marks after which Kitten pauses: ; : , . ! ? — …
+    private static let pauseMarks: Set<Int64> = Set(";:,.!?—…".unicodeScalars.compactMap { symbolIDs[$0.value] })
+    /// Closing quotes and the space between tokens, looked past to the mark before them: `it."` ends on a pause.
+    private static let passThrough: Set<Int64> = Set("\"»”’ ".unicodeScalars.compactMap { symbolIDs[$0.value] })
+
+    /// `ids` (pad, phonemes, ellipsis, pad) with a space and a comma before the ellipsis when the last mark before it
+    /// is not a pause. Ids that already end on a pause, and ids with no phonemes, come back unchanged.
+    static func closedWithAPause(_ ids: [Int64]) -> [Int64] {
+        guard ids.count > 3, ids.suffix(2) == [10, 0], let comma = symbolIDs[0x2C], let space = symbolIDs[0x20] else {
+            return ids
+        }
+        var index = ids.count - 3
+        while index > 0, passThrough.contains(ids[index]) { index -= 1 }
+        guard index > 0, !pauseMarks.contains(ids[index]) else { return ids }
+        return Array(ids.dropLast(2)) + [space, comma, 10, 0]
+    }
+
     // MARK: Words
 
     static let vowelLetters = Rx("[aeiouyAEIOUY]")

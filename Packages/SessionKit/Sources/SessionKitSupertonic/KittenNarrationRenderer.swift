@@ -176,9 +176,10 @@ public final class KittenNarrationRenderer: @unchecked Sendable {
         }
     }
 
-    /// The waveform for `text`, 24 kHz mono, with the model's tail cut.
+    /// The waveform for `text`, 24 kHz mono, with the model's tail cut. A chunk that ends on a bare word is closed
+    /// with a comma first, so the model's speech has ended before that tail (#5538).
     private func synthesize(_ text: String, with runtime: Runtime) throws -> [Float] {
-        var ids = runtime.frontEnd.inputIDs(for: text)
+        var ids = runtime.frontEnd.chunkInputIDs(for: text)
         let row = Self.styleRowIndex(forText: text) * Self.styleWidth
         var style = Array(runtime.styleRows[row..<(row + Self.styleWidth)])
         var speed = Self.speed
