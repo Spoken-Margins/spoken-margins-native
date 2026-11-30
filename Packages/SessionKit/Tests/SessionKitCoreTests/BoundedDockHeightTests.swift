@@ -105,6 +105,12 @@ final class BoundedDockHeightTests: XCTestCase {
                                                      reserve: BoundedDockHeight.nowPaneReserve)
         XCTAssertEqual(rows, 311 - 62 - BoundedDockHeight.nowPaneReserve, accuracy: 0.001)
         XCTAssertGreaterThan(rows, BoundedDockHeight.scrollingFloor)
+        // At accessibility5 the switch is 68 pt (78 pt pinned): the reserve still holds above the play/pause floor.
+        let rows5 = BoundedDockHeight.scrollingHeight(content: 420, container: 311, pinned: 78,
+                                                      floor: BoundedDockHeight.keepInViewFloor(content: 420, keepFrom: 229),
+                                                      reserve: BoundedDockHeight.nowPaneReserve)
+        XCTAssertEqual(311 - 78 - rows5, BoundedDockHeight.nowPaneReserve, accuracy: 0.001)
+        XCTAssertGreaterThan(rows5, BoundedDockHeight.scrollingFloor)
     }
 
     // MARK: - #5514: the Now pane holds Back to playing and a row above it
