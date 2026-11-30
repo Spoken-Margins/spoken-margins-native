@@ -35,6 +35,11 @@ struct FollowListScreen: View {
 
     private var list: FollowList? { listsState.lists.first { $0.id == listID } }
 
+    /// The collection's Library part, when it holds Library items too (#4343).
+    private var libraryPart: ItemCollection? {
+        CollectionNames.collection(pairedWith: listID, collections: model.libraryCollections.collections, lists: listsState.lists)
+    }
+
     var body: some View {
         Group {
             if let list {
@@ -79,6 +84,12 @@ struct FollowListScreen: View {
                     Text(FollowListWords.showsHeader(count: shows.count))
                 }
             }
+            // "In your Library · 12 saved" when the collection holds Library items too (#4343).
+            if libraryPart != nil {
+                Section {
+                    CollectionLinkRow(model: model, side: .following(listID: list.id))
+                }
+            }
             updatesSection(list)
             Section {
                 Button { beginInclude() } label: {
@@ -99,7 +110,7 @@ struct FollowListScreen: View {
                     RulesScreen(model: model, subscriptions: subscriptions, onlyListID: list.id)
                         .miniPlayerKeepOut()
                 } label: {
-                    LabeledContent("Rules for this list", value: ListeningRuleScreens.rowValue(rules: rulesState.rules, onlyList: list.id))
+                    LabeledContent("Rules for this collection", value: ListeningRuleScreens.rowValue(rules: rulesState.rules, onlyList: list.id))
                         .frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("followList.rules")
@@ -116,27 +127,29 @@ struct FollowListScreen: View {
                         renameText = list.name
                         isRenaming = true
                     }
-                    Button("Delete list", systemImage: "trash", role: .destructive) { isDeleting = true }
+                    Button("Delete collection", systemImage: "trash", role: .destructive) { isDeleting = true }
                 } label: {
                     Image(systemName: "ellipsis.circle").minimumTapTarget()
                 }
-                .accessibilityLabel("List actions")
+                .accessibilityLabel("Collection actions")
                 .accessibilityIdentifier("followList.menu")
             }
         }
-        .alert("Rename list", isPresented: $isRenaming) {
+        .alert("Rename collection", isPresented: $isRenaming) {
             TextField("Name", text: $renameText)
             Button("Cancel", role: .cancel) {}
             Button("Rename") { rename(list) }
+        } message: {
+            if let message = CollectionNames.renameMessage(hasBothParts: libraryPart != nil) { Text(message) }
         }
         .confirmationDialog(
             FollowListWords.deleteQuestion(listName: list.name),
             isPresented: $isDeleting,
             titleVisibility: .visible
         ) {
-            Button("Delete list", role: .destructive) { Task { await model.deleteFollowList(id: list.id) } }
+            Button("Delete collection", role: .destructive) { Task { await model.deleteFollowingCollection(listID: list.id) } }
         } message: {
-            Text(FollowListWords.deleteMessage)
+            Text(CollectionNamesWords.followingDeleteBody(alsoInLibrary: libraryPart != nil))
         }
         .trackedSheet(item: $addingShows) { list in
             FollowListAddShowsSheet(model: model, subscriptions: subscriptions, listID: list.id)
@@ -281,7 +294,8 @@ struct FollowListScreen: View {
     private func rename(_ list: FollowList) {
         let name = renameText
         Task {
-            if let refused = await model.renameFollowList(id: list.id, to: name) { problem = refused.message }
+            // Both parts when the collection also holds Library items (#4343).
+            problem = await model.renameFollowingCollection(listID: list.id, to: name)
         }
     }
 }
@@ -319,14 +333,14 @@ struct FollowListAddShowsSheet: View {
                             .contentShape(Rectangle())
                         }
                         .accessibilityAddTraits(row.isMember ? .isSelected : [])
-                        .accessibilityValue(row.isMember ? "In this list" : "Not in this list")
+                        .accessibilityValue(row.isMember ? "In this collection" : "Not in this collection")
                         .accessibilityIdentifier("followList.pick.\(row.id)")
                     }
                 }
             }
             .scrollContentBackground(.hidden)
             .background(AppColors.bone)
-            .navigationTitle(FollowListWords.addShowsTitle(listName: list?.name ?? "list"))
+            .navigationTitle(FollowListWords.addShowsTitle(listName: list?.name ?? "collection"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

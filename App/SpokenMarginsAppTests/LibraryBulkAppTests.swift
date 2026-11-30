@@ -145,7 +145,7 @@ final class LibraryBulkAppTests: XCTestCase {
         let store = try XCTUnwrap(model.store)
         let before = model.libraryPresentationRevision
 
-        guard case .saved = await model.libraryCollections.create(name: "A", itemIDs: [], store: store) else { return XCTFail() }
+        guard case .saved = await model.libraryCollections.create(name: "A", itemIDs: [], otherNames: [], store: store) else { return XCTFail() }
         XCTAssertGreaterThan(model.libraryPresentationRevision, before, "a read begun before the save must be read again")
 
         let afterCreate = model.libraryPresentationRevision

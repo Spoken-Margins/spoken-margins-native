@@ -28,11 +28,12 @@ public actor FollowListsStore {
     public func create(
         name: String,
         adding member: ListMember? = nil,
+        otherNames: [String] = [],
         id: String = UUID().uuidString,
         now: Date = Date()
     ) throws -> Change {
         let existing = try store.loadFollowLists()
-        switch FollowListEditing.creating(name: name, adding: member, existing: existing, id: id, now: now) {
+        switch FollowListEditing.creating(name: name, adding: member, existing: existing, otherNames: otherNames, id: id, now: now) {
         case .invalid(let problem):
             return Change(lists: existing, problem: problem, changedListID: nil)
         case .created(let list):
@@ -41,9 +42,11 @@ public actor FollowListsStore {
         }
     }
 
-    public func rename(id: String, to name: String) throws -> Change {
+    /// `otherNames` are the Library's collection names less this list's pair (#4343), so a rename can't take a name the
+    /// other tab uses.
+    public func rename(id: String, to name: String, otherNames: [String] = []) throws -> Change {
         let existing = try store.loadFollowLists()
-        switch FollowListEditing.renaming(id: id, to: name, in: existing) {
+        switch FollowListEditing.renaming(id: id, to: name, in: existing, otherNames: otherNames) {
         case .missing:
             return Change(lists: existing, problem: nil, changedListID: nil)
         case .invalid(let problem):

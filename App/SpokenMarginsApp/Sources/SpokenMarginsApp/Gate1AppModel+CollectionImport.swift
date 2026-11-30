@@ -23,10 +23,12 @@ extension Gate1AppModel {
         let accessed = folder.startAccessingSecurityScopedResource()
         defer { if accessed { folder.stopAccessingSecurityScopedResource() } }
         let walk = await Task.detached(priority: .userInitiated) { LibraryFolderWalk.walk(folder) }.value
+        let followingNames = await followingCollectionNames()
         let start = LibraryCollectionImport.start(
             walk: walk, pickedPath: LibraryFolderRecord.standardizedPath(of: folder),
             bookmark: try? folder.bookmarkData(), name: folder.lastPathComponent,
-            folders: libraryCollections.folders, collections: libraryCollections.collections, now: Date(),
+            folders: libraryCollections.folders, collections: libraryCollections.collections,
+            otherNames: followingNames, now: Date(),
             collectionID: "collection-\(UUID().uuidString)", makeItemID: Self.collectionImportItemID)
         let result = await runCollectionImport(start, capture: capture, store: store)
         return result?.deleted == true ? nil : result?.summary
@@ -84,10 +86,12 @@ extension Gate1AppModel {
         let capture = CollectionImportCapture(membersOnly: true)
         libraryCollections.importCapture = capture
         defer { libraryCollections.importCapture = nil }
+        let followingNames = await followingCollectionNames()
         let start = LibraryCollectionImport.start(
             walk: LibraryFolderWalk.linkList(list, named: walkName),
             pickedPath: pickedPath, bookmark: nil, name: title,
-            folders: libraryCollections.folders, collections: libraryCollections.collections, now: Date(),
+            folders: libraryCollections.folders, collections: libraryCollections.collections,
+            otherNames: followingNames, now: Date(),
             collectionID: "collection-\(UUID().uuidString)", makeItemID: Self.collectionImportItemID)
         return await runCollectionImport(start, capture: capture, store: store, reportsBanner: reportsBanner, onboarding: onboarding)
     }

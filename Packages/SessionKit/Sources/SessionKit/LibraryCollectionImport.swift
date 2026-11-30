@@ -29,6 +29,8 @@ public enum LibraryCollectionImport {
 
     /// - Parameters:
     ///   - name: the folder's name, or the link list's title. The collection takes it, made unique among collections.
+    ///   - otherNames: Following's collection names (#4343). A new collection is made unique against them too, so an
+    ///     import never joins a Following collection by its name.
     ///   - folders: every folder record, deleted ones included. A pick of the same place adds to that collection, as long
     ///     as the collection is still there (an older build may have deleted it, leaving the record an orphan).
     ///   - collectionID: the ID a new collection takes; unused when the pick adds to an existing one.
@@ -41,6 +43,7 @@ public enum LibraryCollectionImport {
         name: String,
         folders: [LibraryFolderRecord],
         collections: [ItemCollection],
+        otherNames: [String],
         now: Date,
         collectionID: String,
         makeItemID: () -> String
@@ -54,8 +57,8 @@ public enum LibraryCollectionImport {
         if let existing, let collection = collections.first(where: { $0.id == existing.id }) {
             return Start(collection: collection, record: merged.record, jobs: merged.jobs, isNew: false)
         }
-        let collectionName = LibraryFolderNaming.uniqueName(name, in: collections)
-            ?? LibraryFolderNaming.uniqueName(fallbackName, in: collections) ?? fallbackName
+        let collectionName = LibraryFolderNaming.uniqueName(name, in: collections, otherNames: otherNames)
+            ?? LibraryFolderNaming.uniqueName(fallbackName, in: collections, otherNames: otherNames) ?? fallbackName
         let collection = ItemCollection(id: folderID, name: collectionName, createdAt: now)
         return Start(collection: collection, record: merged.record, jobs: merged.jobs, isNew: true)
     }

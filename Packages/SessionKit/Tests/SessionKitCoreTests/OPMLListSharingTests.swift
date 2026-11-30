@@ -111,7 +111,7 @@ final class OPMLListSharingTests: XCTestCase {
         let document = try OPMLParser.parse(Data(#"<?xml version="1.0"?><opml version="2.0"><head><title>t</title></head><body>\#(body)</body></opml>"#.utf8))
         let preview = OPMLImportPlanner.preview(document, existing: [subscription(1)])
         XCTAssertEqual(preview.lists.count, 1)
-        XCTAssertTrue(OPMLImportListWords.primaryButton(ticked: 0, preview: preview, listsOn: ["list:0"]) == ("Add lists", true))
+        XCTAssertTrue(OPMLImportListWords.primaryButton(ticked: 0, preview: preview, listsOn: ["list:0"]) == ("Add collections", true))
         XCTAssertTrue(OPMLImportListWords.primaryButton(ticked: 0, preview: preview, listsOn: []) == ("Follow", false))
         XCTAssertTrue(OPMLImportListWords.primaryButton(ticked: 2, preview: preview, listsOn: []) == ("Follow 2", true))
     }
@@ -121,9 +121,9 @@ final class OPMLListSharingTests: XCTestCase {
             OPMLListImportResult(lists: [], createdCount: created, mergedCount: merged, skippedEmptyCount: 0)
         }
         XCTAssertNil(OPMLImportListWords.resultLine(result(0, 0)))
-        XCTAssertEqual(OPMLImportListWords.resultLine(result(1, 0)), "Added 1 list.")
-        XCTAssertEqual(OPMLImportListWords.resultLine(result(0, 2)), "Added shows to 2 lists you had.")
-        XCTAssertEqual(OPMLImportListWords.resultLine(result(2, 1)), "Added 2 lists, and shows to 1 list you had.")
+        XCTAssertEqual(OPMLImportListWords.resultLine(result(1, 0)), "Added 1 collection.")
+        XCTAssertEqual(OPMLImportListWords.resultLine(result(0, 2)), "Added shows to 2 collections you had.")
+        XCTAssertEqual(OPMLImportListWords.resultLine(result(2, 1)), "Added 2 collections, and shows to 1 collection you had.")
     }
 }
 

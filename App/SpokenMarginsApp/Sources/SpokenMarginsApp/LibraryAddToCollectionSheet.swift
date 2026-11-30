@@ -2,9 +2,11 @@ import SwiftUI
 import SessionKit
 
 /// Select's Add to Collection (#4720): pick a collection to add the ticked rows to, or name a new one here and it is made
-/// holding them, in the order the listener sees. Either way the sheet closes and a banner gives the count.
+/// holding them, in the order the listener sees. Either way the sheet closes and a banner gives the count. A collection
+/// that so far holds only shows on Following is offered too (#4343): picking it makes its Library part with the items.
 struct LibraryAddToCollectionSheet: View {
     @EnvironmentObject private var model: Gate1AppModel
+    @ObservedObject private var listsState = FollowListsState.shared
     @Environment(\.dismiss) private var dismiss
 
     let itemIDs: [String]
@@ -16,8 +18,20 @@ struct LibraryAddToCollectionSheet: View {
     @State private var problem: String?
     @State private var isSaving = false
 
-    private var choices: [LibraryCollectionRow] {
-        model.libraryCollectionRows.filter { $0.collectionID != excludingCollectionID }
+    /// Every collection but the one Select is on, alphabetical; Following-only ones once Following has been read.
+    private var choices: [CollectionNames.CollectionSheetRow] {
+        let subscriptions = model.feedSubscriptions
+        return CollectionNames.offersForCollectionSheet(
+            collections: model.libraryCollections.collections, lists: listsState.lists, followingRead: listsState.hasRead,
+            showCount: { FollowListScreens.shows(in: $0, subscriptions: subscriptions).count }
+        ).filter { row in
+            if case .library(let collection) = row { return collection.id != excludingCollectionID }
+            return true
+        }
+    }
+
+    private var rowsByID: [String: LibraryCollectionRow] {
+        Dictionary(model.libraryCollectionRows.map { ($0.collectionID, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     var body: some View {
@@ -40,21 +54,22 @@ struct LibraryAddToCollectionSheet: View {
                 }
                 if !choices.isEmpty {
                     Section("Collections") {
+                        let rows = rowsByID
                         ForEach(choices) { choice in
-                            Button { add(to: choice.collectionID) } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(choice.name).foregroundStyle(AppColors.text)
-                                    Text(choice.progress.detailLine)
-                                        .font(.subheadline)
-                                        .foregroundStyle(AppColors.secondaryText)
+                            switch choice {
+                            case .library(let collection):
+                                choiceButton(name: collection.name, detail: rows[collection.id]?.progress.detailLine ?? "") {
+                                    add(to: collection.id)
                                 }
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                .contentShape(Rectangle())
+                                .accessibilityElement(children: .combine)
+                                .accessibilityIdentifier("library.addToCollection.\(collection.id)")
+                            case .followingOnly(let list, let showCount):
+                                choiceButton(name: list.name, detail: CollectionNamesWords.inFollowing(showCount: showCount)) {
+                                    makeLibraryPart(of: list)
+                                }
+                                .accessibilityLabel(CollectionNamesWords.followingOnlyRowAccessibilityLabel(name: list.name, showCount: showCount))
+                                .accessibilityIdentifier("library.addToCollection.following.\(list.id)")
                             }
-                            .buttonStyle(.plain)
-                            .disabled(isSaving)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("library.addToCollection.\(choice.collectionID)")
                         }
                     }
                 }
@@ -67,8 +82,40 @@ struct LibraryAddToCollectionSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
+            // A cold launch lands on the Library, and Following may never have been built: read its parts here (#4343).
+            .task { await model.reloadFollowLists() }
         }
         .accessibilityIdentifier("library.addToCollection.sheet")
+    }
+
+    private func choiceButton(name: String, detail: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).foregroundStyle(AppColors.text)
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.secondaryText)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isSaving)
+    }
+
+    /// A Following-only collection: its Library part is made holding the ticked rows, and the sheet closes with the same
+    /// banner as Create Collection.
+    private func makeLibraryPart(of list: FollowList) {
+        guard !isSaving else { return }
+        isSaving = true
+        problem = nil
+        Task {
+            let refusal = await model.makeLibraryPart(of: list, holding: itemIDs, banner: true)
+            isSaving = false
+            guard let refusal else { close(); return }
+            refuse(refusal)
+        }
     }
 
     private func add(to collectionID: String) {

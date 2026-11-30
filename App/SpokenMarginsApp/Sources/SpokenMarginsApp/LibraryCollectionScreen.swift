@@ -14,6 +14,9 @@ struct LibraryCollectionScreen: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.isEdgeSwipePreview) private var isEdgeSwipePreview
+    /// The collection's Following part, when it holds shows too (#4343).
+    @ObservedObject private var listsState = FollowListsState.shared
 
     let collectionID: String
     /// Opens a spoken note's own screen. The Library hosts that cover, so it passes this in (#5473).
@@ -42,11 +45,20 @@ struct LibraryCollectionScreen: View {
 
     private var entryIDs: [String] { row?.progress.itemIDs ?? [] }
 
+    private var followingPart: FollowList? {
+        CollectionNames.list(pairedWith: collectionID, collections: model.libraryCollections.collections, lists: listsState.lists)
+    }
+
     var body: some View {
         List {
             if let row {
                 header(row)
                     .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 8)
+                // "In Following · 3 shows" when the collection holds shows too; hidden while Select is on (#4343).
+                if !isSelecting {
+                    CollectionLinkRow(model: model, side: .library(collectionID: collectionID), subscriptions: model.feedSubscriptions)
+                        .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
+                }
                 if row.progress.entries.isEmpty {
                     Text(row.progress.isImporting ? row.progress.detailLine : "Nothing here yet. In the Library, tap Select, tick what belongs here, then Add to Collection.")
                         .font(.subheadline)
@@ -71,7 +83,9 @@ struct LibraryCollectionScreen: View {
             selectedRows: selectedRows,
             collection: collection,
             done: endSelecting)
-        .collectionRenameAlert(collection: $renaming, text: $renameText, commit: commitRename)
+        .collectionRenameAlert(
+            collection: $renaming, text: $renameText,
+            message: CollectionNames.renameMessage(hasBothParts: followingPart != nil), commit: commitRename)
         .confirmationDialog(
             "Delete “\(row?.name ?? "")”?", isPresented: $confirmsDelete, titleVisibility: .visible
         ) {
@@ -80,8 +94,10 @@ struct LibraryCollectionScreen: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(ItemCollectionEditing.Wording.deleteKeepsEverything)
+            Text(ItemCollectionEditing.Wording.deleteBody(alsoInFollowing: followingPart != nil))
         }
+        // A cold launch lands on the Library, and Following may never have been built: read its parts here (#4343).
+        .task { if !isEdgeSwipePreview { await model.reloadFollowLists() } }
         .newMarginsOffer($pendingNewMarginsOffer)
         .libraryItemRowFlows(rowFlows, model: model)
         .onChange(of: entryIDs) { _, ids in selection.keepOnly(ids) }

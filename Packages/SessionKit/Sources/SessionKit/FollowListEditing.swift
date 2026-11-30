@@ -28,10 +28,11 @@ public enum FollowListEditing {
         name: String,
         adding member: ListMember? = nil,
         existing: [FollowList],
+        otherNames: [String] = [],
         id: String = UUID().uuidString,
         now: Date = Date()
     ) -> CreateOutcome {
-        switch FollowListName.validate(name, existing: existing) {
+        switch FollowListName.validate(name, existing: existing, otherNames: otherNames) {
         case .invalid(let problem):
             return .invalid(problem)
         case .valid(let cleaned):
@@ -40,9 +41,9 @@ public enum FollowListEditing {
     }
 
     /// The same list under a new name. The id and the members stay, so a rename never changes what a show belongs to.
-    public static func renaming(id: String, to name: String, in lists: [FollowList]) -> RenameOutcome {
+    public static func renaming(id: String, to name: String, in lists: [FollowList], otherNames: [String] = []) -> RenameOutcome {
         guard var list = lists.first(where: { $0.id == id }) else { return .missing }
-        switch FollowListName.validate(name, existing: lists, renaming: id) {
+        switch FollowListName.validate(name, existing: lists, renaming: id, otherNames: otherNames) {
         case .invalid(let problem):
             return .invalid(problem)
         case .valid(let cleaned):
@@ -52,7 +53,7 @@ public enum FollowListEditing {
     }
 }
 
-/// The words Following's lists use on the screens PR 2 adds. "List" is the only word the listener sees (Default 1).
+/// The words Following's lists use on the screens PR 2 adds. The listener sees "collection", the Library's word (#4343, Cole 2026-11-29).
 public enum FollowListWords {
     /// The Show screen's Lists row value: "News, Commute" in chip order, or "None".
     public static func rowValue(_ lists: [FollowList]) -> String {
@@ -60,10 +61,10 @@ public enum FollowListWords {
         return names.isEmpty ? "None" : names.joined(separator: ", ")
     }
 
-    /// The sheet's title: "Lists for Hard Fork", or "Lists" when the show has no name.
+    /// The sheet's title: "Collections for Hard Fork", or "Collections" when the show has no name.
     public static func sheetTitle(showTitle: String?) -> String {
-        guard let name = showTitle.map(FollowListName.cleaned), !name.isEmpty else { return "Lists" }
-        return "Lists for \(name)"
+        guard let name = showTitle.map(FollowListName.cleaned), !name.isEmpty else { return "Collections" }
+        return "Collections for \(name)"
     }
 
     /// "Every show in News is Quiet." It sits above the Quiet section, which starts open.
@@ -73,13 +74,13 @@ public enum FollowListWords {
     public static func emptyListText(listName: String) -> String { "No shows in \(listName) yet" }
 
     /// The Lists screen's title, and the toolbar button's label.
-    public static let listsTitle = "Lists"
+    public static let listsTitle = "Collections"
 
     /// "3 shows", "1 show".
     public static func showCount(_ count: Int) -> String { count == 1 ? "1 show" : "\(count) shows" }
 
-    public static let emptyListsTitle = "No lists yet"
-    public static let emptyListsDetail = "Group the shows you follow. A show can be in several lists. Tap a list on Following to see only its shows, or share it with a friend."
+    public static let emptyListsTitle = "No collections yet"
+    public static let emptyListsDetail = "Group the shows you follow. A show can be in several collections. Tap a collection on Following to see only its shows, or share it with a friend."
 
     /// "Add shows to News".
     public static func addShowsTitle(listName: String) -> String { "Add shows to \(listName)" }
@@ -90,13 +91,13 @@ public enum FollowListWords {
     /// "Delete News?"
     public static func deleteQuestion(listName: String) -> String { "Delete \(listName)?" }
 
-    /// Under the delete question: a list only groups shows.
-    public static let deleteMessage = "Every show in it stays followed."
+    /// Under the delete question for a collection with no Library part: it only groups shows (#4343 wording).
+    public static let deleteMessage = "Its shows stay followed."
 
     /// The unfollow confirmation's line. Unfollowing takes the show out of every list (Default 19), and says so.
     public static func unfollowMessage(inAList: Bool) -> String {
         inAList
-            ? "Everything already in your Library will be kept. It also leaves your lists."
+            ? "Everything already in your Library will be kept. It also leaves your collections."
             : "Everything already in your Library will be kept."
     }
 
@@ -104,6 +105,6 @@ public enum FollowListWords {
     /// in them.
     public static func unfollowedBanner(showTitle: String?, wasInAList: Bool) -> String {
         let base = FollowingRowActions.unfollowedMessage(showTitle: showTitle)
-        return wasInAList ? base + " It also left your lists." : base
+        return wasInAList ? base + " It also left your collections." : base
     }
 }

@@ -173,7 +173,8 @@ extension Gate1AppModel {
     /// refusal to show under the name field (empty or taken), or nil once it is made.
     func addItems(_ itemIds: [String], toNewCollectionNamed name: String) async -> String? {
         guard let store else { reportFailure("The Library isn't ready yet."); return nil }
-        switch await libraryCollections.create(name: name, itemIDs: itemIds, store: store) {
+        // Taken means taken in either tab (#4343): a Following collection's name is refused here too.
+        switch await createLibraryCollection(named: name, itemIDs: itemIds, store: store).outcome {
         case .saved:
             collectionsChanged()
             let trimmed = ItemCollectionEditing.normalizedName(name) ?? name

@@ -339,7 +339,7 @@ struct NewRuleSheet: View {
                     Picker("From", selection: $scope) {
                         Text(choices.any.label).tag(choices.any.scope)
                         if !choices.lists.isEmpty {
-                            Section("Lists") {
+                            Section("Collections") {
                                 ForEach(choices.lists) { Text($0.label).tag($0.scope) }
                             }
                         }
