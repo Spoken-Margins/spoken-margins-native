@@ -67,6 +67,21 @@ struct HelpScreen: View {
                         isComplete: model.isOnboardingStepComplete(.addedPodcast)
                     )
                 }
+                Section(ShareSheetHelp.title) {
+                    Text(ShareSheetHelp.intro)
+                        .accessibilityIdentifier("help.shareSheet.intro")
+                    ForEach(Array(ShareSheetHelp.steps.enumerated()), id: \.offset) { index, step in
+                        Text("\(index + 1). \(step)")
+                            .accessibilityIdentifier("help.shareSheet.step.\(index + 1)")
+                    }
+                    Text(ShareSheetHelp.rowNote)
+                        .accessibilityIdentifier("help.shareSheet.rowNote")
+                    Text(ShareSheetHelp.acceptsLine)
+                        .accessibilityIdentifier("help.shareSheet.accepts")
+                    Text(ShareSheetHelp.peopleNote)
+                        .foregroundStyle(AppColors.secondaryText)
+                        .accessibilityIdentifier("help.shareSheet.people")
+                }
                 Section("Listening Sessions") {
                     Text("Continue Listening resumes your most recent unfinished session. Start New Session creates a separate listening pass with its own notes.")
                     Text("The X in the mini-player saves your place, stops playback, and hides the mini-player. It does not delete the session.")
@@ -99,6 +114,8 @@ struct HelpScreen: View {
                 Section("Safari Articles") {
                     Text("In Safari, open Manage Extensions and enable Spoken Margins Text. Tap the extension once to send the readable page to Spoken Margins.")
                     Text("For Safari’s Share menu, run the Add Article to Spoken Margins Shortcut. In the app, the Link field takes podcast episodes, RSS feeds, audio files, web articles and PDF links.")
+                    Text(ShareSheetHelp.safariPointer)
+                        .accessibilityIdentifier("help.safari.shareSheetPointer")
                 }
                 Section("Files and PDFs") {
                     Text("In the Library, tap Add to Library (the plus), then Import from Files. You can also share a PDF, Markdown file, or text file to Spoken Margins from another app.")
