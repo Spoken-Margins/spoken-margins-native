@@ -150,6 +150,7 @@ final class ItemShareRealUseLookTests: XCTestCase {
             if let button = menuButton(mounted, { $0.label == "\(noun) options" }) {
                 print("SMSTEP \(shotName) options button \(type(of: button)) menu=\(button.menu != nil) primary=\(button.showsMenuAsPrimaryAction)")
                 if let menu = button.menu { menus.append(("\(noun) options", menu)) }
+                if let presented = await presentedMenu(button) { menus.append(("\(noun) options presented", presented)) }
             }
             for (label, menu) in menus {
                 print("SMSTEP \(shotName) bar menu \"\(label)\": " + menuRows(menu).joined(separator: " | "))
@@ -383,6 +384,58 @@ private func runHandler(_ action: UIAction) -> Bool {
     guard let block = action.value(forKey: "handler") as AnyObject? else { return false }
     unsafeBitCast(block, to: Handler.self)(action)
     return true
+}
+
+/// The menu the button would present when tapped: its context-menu configuration's action provider, with any
+/// deferred rows (SwiftUI fills a toolbar `Menu` lazily) resolved through their own element providers.
+@MainActor
+private func presentedMenu(_ button: UIButton) async -> UIMenu? {
+    guard let interaction = button.contextMenuInteraction,
+          let configuration = button.contextMenuInteraction(interaction, configurationForMenuAtLocation: CGPoint(x: button.bounds.midX, y: button.bounds.midY))
+    else {
+        print("SMSTEP presentedMenu: no configuration")
+        if let menu = button.menu { return await resolveDeferred(menu) } else { return nil }
+    }
+    typealias Provider = @convention(block) ([UIMenuElement]) -> UIMenu?
+    guard hasKey(configuration, "actionProvider"), let block = configuration.value(forKey: "actionProvider") as AnyObject? else {
+        print("SMSTEP presentedMenu: configuration has no action provider")
+        if let menu = button.menu { return await resolveDeferred(menu) } else { return nil }
+    }
+    guard let menu = unsafeBitCast(block, to: Provider.self)([]) else { print("SMSTEP presentedMenu: provider gave nil"); return nil }
+    print("SMSTEP presentedMenu raw: " + menu.children.map { "\($0.title) <\(type(of: $0))>" }.joined(separator: " | "))
+    return await resolveDeferred(menu)
+}
+
+@MainActor
+private func resolveDeferred(_ menu: UIMenu) async -> UIMenu {
+    var children: [UIMenuElement] = []
+    for element in menu.children {
+        if let sub = element as? UIMenu {
+            children.append(await resolveDeferred(sub))
+        } else if let deferred = element as? UIDeferredMenuElement {
+            typealias Completion = @convention(block) ([UIMenuElement]) -> Void
+            typealias Provider = @convention(block) (Completion) -> Void
+            guard hasKey(deferred, "elementProvider"), let block = deferred.value(forKey: "elementProvider") as AnyObject? else {
+                print("SMSTEP deferred element has no provider"); continue
+            }
+            let box = DeferredRows()
+            let completion: Completion = { if box.rows == nil { box.rows = $0 } }
+            unsafeBitCast(block, to: Provider.self)(completion)
+            try? await pollUntil(timeout: .seconds(5)) { box.rows != nil }
+            print("SMSTEP deferred element gave " + (box.rows.map { "\($0.count) rows" } ?? "nothing in 5 s"))
+            children.append(await resolveDeferred(UIMenu(title: "", options: .displayInline, children: box.rows ?? [])))
+        } else {
+            children.append(element)
+        }
+    }
+    return menu.replacingChildren(children)
+}
+
+private final class DeferredRows: @unchecked Sendable { var rows: [UIMenuElement]? }
+
+/// Whether KVC can read `key` without throwing: a property of that name or its `_key` ivar.
+private func hasKey(_ object: NSObject, _ key: String) -> Bool {
+    object.responds(to: NSSelectorFromString(key)) || class_getInstanceVariable(type(of: object), "_\(key)") != nil
 }
 
 /// The button under the matching element's centre that carries a menu.
