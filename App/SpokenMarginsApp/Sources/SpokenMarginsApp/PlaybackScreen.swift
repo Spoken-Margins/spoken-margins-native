@@ -614,8 +614,8 @@ struct PlaybackScreen: View {
                     .accessibilityIdentifier("playback.secondaryRow.icons")
                 }
             } else {
-                // The first line is the row a listener without a queue sees, unchanged: a 52 pt Library here made the
-                // fixed-width row about 381 pt, past both edges of an iPhone SE at accessibility5 (#5501).
+                // The first line is the row a listener without a queue sees, unchanged; it stops growing at
+                // accessibility3 so it stays inside an iPhone SE (`PlaybackSecondaryControlsRow`, #5501).
                 VStack(spacing: 8) {
                     PlaybackSecondaryControlsRow {
                         libraryButton(words: false)

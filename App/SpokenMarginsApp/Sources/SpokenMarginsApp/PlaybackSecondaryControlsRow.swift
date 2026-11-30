@@ -4,7 +4,13 @@ import SwiftUI
 /// one line: the row is offered less width than it needs, and at 2.00× the wider rate text made
 /// "Sleep" wrap mid-word ("Sle" / "ep", #221 lane). The `.fixedSize` is on each row variant, so a
 /// `ViewThatFits` around two variants measures each one's ideal width (#5357).
+///
+/// The row's text and symbols stop growing at accessibility3. A row that can't shrink, at accessibility5, came to about
+/// 381 pt with Library, the speed, Share and More alone, past both edges of a 375 pt iPhone SE (#5501); at accessibility3
+/// it is well inside. The cap is below accessibility sizes a no-op.
 struct PlaybackSecondaryControlsRow<Content: View>: View {
+    static var largestTypeSize: DynamicTypeSize { .accessibility3 }
+
     var spacing: CGFloat = 24
     @ViewBuilder var content: Content
 
@@ -14,6 +20,7 @@ struct PlaybackSecondaryControlsRow<Content: View>: View {
         }
         .font(.subheadline.weight(.medium))
         .lineLimit(1)
+        .dynamicTypeSize(...Self.largestTypeSize)
         .fixedSize(horizontal: true, vertical: false)
     }
 }

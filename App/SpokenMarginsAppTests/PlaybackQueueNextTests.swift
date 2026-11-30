@@ -131,6 +131,31 @@ final class PlaybackQueueNextTests: XCTestCase {
         }
     }
 
+    /// #5501: Library, the speed, Share and More are one row that can't shrink. At accessibility5 it ran about 2.7 pt off
+    /// both edges of an iPhone SE, with or without a queue (only the queued case was measured). Every size, both phones,
+    /// nothing queued.
+    func testTheRowWithNothingQueuedStaysInsideTheWindowAtLargeText() async throws {
+        let identifiers = Self.rowIdentifiers.filter { $0 != PlaybackQueueNextButton.identifier }
+        for phone in Self.phones {
+            for size: DynamicTypeSize in [.xxxLarge, .accessibility3, .accessibility5] {
+                let name = "\(phone.name) \(size), nothing queued"
+                let mounted = try mount(makeArticleModel(queued: false), size: phone.size, typeSize: size)
+                defer { mounted.close() }
+                _ = try await mounted.waitForNode("Library in \(name)") { $0.identifier == "playback.home.button" }
+                let nodes = mounted.nodes()
+                for identifier in identifiers {
+                    guard let node = nodes.first(where: { $0.identifier == identifier }) else {
+                        XCTFail("\(name): \(identifier) is missing")
+                        continue
+                    }
+                    XCTAssertGreaterThanOrEqual(node.frame.minX, -0.5, "\(name): \(identifier) starts left of the window")
+                    XCTAssertLessThanOrEqual(node.frame.maxX, mounted.window.bounds.maxX + 0.5,
+                                             "\(name): \(identifier) runs past the window's right edge")
+                }
+            }
+        }
+    }
+
     // MARK: - Helpers
 
     private func assertInside(_ frame: CGRect, _ window: UIWindow, _ what: String,
