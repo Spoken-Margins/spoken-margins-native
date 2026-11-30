@@ -4291,28 +4291,9 @@ public final class SessionEngine {
         }
     }
 
+    /// The map's chapters placed on prepared narration's timeline (#5524 has the rule).
     static func generatedTextTimeline(_ timeline: TranscriptTimeline, using map: ListeningMap?) -> TranscriptTimeline {
-        guard let map, !map.chapters.isEmpty, !timeline.segments.isEmpty else {
-            return timeline
-        }
-        let chapters = map.chapters.compactMap { chapter -> MediaTimelineChapter? in
-            guard let segment = timeline.segments.last(where: { ($0.startChar ?? 0) <= chapter.startChar })
-                    ?? timeline.segments.first else {
-                return nil
-            }
-            return MediaTimelineChapter(
-                id: chapter.id,
-                title: chapter.title,
-                startMs: segment.startMs,
-                transcriptSegmentId: segment.id
-            )
-        }
-        guard !chapters.isEmpty else { return timeline }
-        return TranscriptTimeline(
-            segments: timeline.segments,
-            chapters: chapters,
-            durationMs: timeline.durationMs
-        )
+        GeneratedTextChapterPlacement.timeline(timeline, using: map)
     }
 
     private func itemPlaybackTargetId(for item: Item, targetType: TargetType) -> String {
@@ -4333,12 +4314,25 @@ public final class SessionEngine {
         // the next call reads again; it can never leave an older timeline under a newer stamp.
         guard let stamp = (try? repository.transcriptTimelineStamp(itemId: itemId)) ?? nil else {
             transcriptTimelineCache = nil
-            return try? repository.loadTranscriptTimeline(itemId: itemId)?.timeline
+            return (try? repository.loadTranscriptTimeline(itemId: itemId)).flatMap { $0.map(placingChaptersAgain) }
         }
         if let cached = transcriptTimelineCache, cached.itemId == itemId, cached.stamp == stamp { return cached.timeline }
-        guard let timeline = (try? repository.loadTranscriptTimeline(itemId: itemId))?.timeline else { return nil }
+        guard let timeline = ((try? repository.loadTranscriptTimeline(itemId: itemId)) ?? nil).map(placingChaptersAgain) else { return nil }
+        // A repair saved just now moved the stamp; the next read takes the saved timeline under the new stamp.
         transcriptTimelineCache = (itemId: itemId, stamp: stamp, timeline: timeline)
         return timeline
+    }
+
+    /// A prepared article saved before #5524 has its chapters at the old places: they are placed again and saved, so the
+    /// rows, the next-chapter button and the chapter shown all read the same times. A save that fails still plays right.
+    private func placingChaptersAgain(_ stored: SourceTranscriptTimeline) -> TranscriptTimeline {
+        guard let item = try? repository.loadItem(id: stored.itemId),
+              let repaired = GeneratedTextChapterPlacement.repaired(
+                stored, item: item, map: (try? repository.loadListeningMap(itemId: stored.itemId)) ?? nil) else {
+            return stored.timeline
+        }
+        try? repository.saveTranscriptTimeline(repaired)
+        return repaired.timeline
     }
 
     private func sourceTranscriptTimeline(for session: Session) -> TranscriptTimeline? {
