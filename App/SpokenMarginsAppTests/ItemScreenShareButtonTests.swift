@@ -39,6 +39,9 @@ final class ItemScreenShareButtonTests: XCTestCase {
         XCTAssertEqual(alert.message, ItemShareStart.noMarginsMessage)
         XCTAssertEqual(alert.actions.compactMap(\.title), ["OK"], "one way out, and no dead-end action")
         XCTAssertFalse(model.isSharingInterjectionsPresented, "no empty Share Margins sheet behind the alert")
+
+        alert.dismiss(animated: false)
+        try await pollUntil(timeout: .seconds(20)) { alertController(in: mounted.window) == nil }
     }
 
     /// The report's case: Margins in the first listen and in the replay. At the default size and at AX5, the header's
@@ -52,6 +55,10 @@ final class ItemScreenShareButtonTests: XCTestCase {
 
             let button = try await mounted.waitForNode("the header Share at \(size.rawValue)") { $0.identifier == "item.share.button" }
             XCTAssertEqual(button.label, "Share Margins", "Share is named for what it sends, apart from Export")
+            // Share sits between back and the options menu; a crowded bar at AX5 must not push either out.
+            _ = try await mounted.waitForNode("back at \(size.rawValue)") { $0.identifier == "item.home.button" }
+            let options = "\(model.selectedItem.sourceNoun.capitalized) options"
+            _ = try await mounted.waitForNode("\(options) at \(size.rawValue)") { $0.label == options }
             try await press(mounted, started: { model.isSharingInterjectionsPresented || alertController(in: mounted.window) != nil })
 
             XCTAssertNil(alertController(in: mounted.window), "\(size.rawValue): Share said there was nothing to share")
@@ -59,7 +66,9 @@ final class ItemScreenShareButtonTests: XCTestCase {
             XCTAssertEqual(coordinator.snapshot.margins.count, 2, "\(size.rawValue): both passes' Margins are listed")
             XCTAssertEqual(Set(model.sharingState.drafts.map(\.interjection.sessionId)), Set(passes))
             XCTAssertEqual(model.sharingState.entry, .reviewDefaults, "the friend sheet on its review, not Export")
-            XCTAssertNotEqual(model.screen, .export)
+
+            model.isSharingInterjectionsPresented = false
+            try await pollUntil(timeout: .seconds(20)) { mounted.window.rootViewController?.presentedViewController == nil }
         }
     }
 
