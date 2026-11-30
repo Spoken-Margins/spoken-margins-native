@@ -71,7 +71,9 @@ extension Gate1AppModel {
 
     @discardableResult
     /// `listenerAdded: false` only for Following's "Add every new item" (#4178, `SessionEngine.importResolvedSourceLinkInBackground`).
-    func importSourceLinkInBackground(_ handoff: SourceLinkHandoff, feedEntry: FeedEntry? = nil, subscription: FeedSubscription? = nil, declaredAudio: Bool = false, listenerAdded: Bool = true) async throws -> String? {
+    /// `episodeOnly: true` for an episode found by search (#5449): a link that doesn't resolve to audio fails rather than
+    /// importing the Apple page as an article.
+    func importSourceLinkInBackground(_ handoff: SourceLinkHandoff, feedEntry: FeedEntry? = nil, subscription: FeedSubscription? = nil, declaredAudio: Bool = false, listenerAdded: Bool = true, episodeOnly: Bool = false) async throws -> String? {
         let trimmed = handoff.inputURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if handoff.sourceSurface == "share_sheet_pdf_file",
            let fileURL = URL(string: trimmed),
@@ -102,7 +104,7 @@ extension Gate1AppModel {
         )
         let fetched = FetchedPageMemo() // the voiceover lookup reads the post page from here (#810)
         let resolution = try await LinkArticleFallback.resolve(
-            request, url: url, resolver: sourceLinkResolver, remembering: fetched, allowsArticle: feedEntry == nil,
+            request, url: url, resolver: sourceLinkResolver, remembering: fetched, allowsArticle: feedEntry == nil && !episodeOnly,
             using: listenerReadablePageExtractor, record: { diagnostics["lastSourceLinkArticleFallback"] = $0 }
         )
         guard case .podcast(let result) = resolution else {
@@ -114,7 +116,7 @@ extension Gate1AppModel {
             return nil
         }
         guard result.status == .playable else {
-            if feedEntry == nil, result.isPDFDocument { return try await importRemotePDFInBackground(url: url) } // #758
+            if feedEntry == nil, !episodeOnly, result.isPDFDocument { return try await importRemotePDFInBackground(url: url) } // #758
             let provider = result.originalLink.provider ?? result.candidates.first?.sourceLink.provider
             diagnostics["lastSourceLinkFailureCategory"] = result.failureReason
                 ?? result.status.rawValue
