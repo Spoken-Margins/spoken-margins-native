@@ -42,6 +42,12 @@ public struct MarginOutputDestination: Codable, Equatable, Identifiable, Sendabl
     /// When the listener chose one note per item. Only items completed after it get a note, so turning the mode on
     /// doesn't write one for every item already finished. Nil in the per-Margin shape.
     public var itemNotesSince: Date?
+    /// "Link notes for Obsidian" (#4727): readable names, and links from each Margin to its source, each source to its
+    /// publisher. False keeps every note exactly as before.
+    public var linksNotes: Bool
+    /// "Create notes for people" (#4727): a person or organization mentioned in at least 3 Margins gets a note. Only
+    /// used while `linksNotes` is on.
+    public var createsPersonNotes: Bool
 
     public init(
         id: String = UUID().uuidString,
@@ -52,7 +58,9 @@ public struct MarginOutputDestination: Codable, Equatable, Identifiable, Sendabl
         text: TextChoice = .cleaned,
         isEnabled: Bool = true,
         shape: MarginNotesShape = .eachMargin,
-        itemNotesSince: Date? = nil
+        itemNotesSince: Date? = nil,
+        linksNotes: Bool = false,
+        createsPersonNotes: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -63,10 +71,12 @@ public struct MarginOutputDestination: Codable, Equatable, Identifiable, Sendabl
         self.isEnabled = isEnabled
         self.shape = shape
         self.itemNotesSince = itemNotesSince
+        self.linksNotes = linksNotes
+        self.createsPersonNotes = createsPersonNotes
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, bookmark, scope, includesContext, text, isEnabled, shape, itemNotesSince
+        case id, name, bookmark, scope, includesContext, text, isEnabled, shape, itemNotesSince, linksNotes, createsPersonNotes
     }
 
     /// A missing field takes today's single-folder behavior. A field that is present but unreadable (a newer build
@@ -88,12 +98,17 @@ public struct MarginOutputDestination: Codable, Equatable, Identifiable, Sendabl
         isEnabled = value(.isEnabled, default: true)
         shape = value(.shape, default: MarginNotesShape.eachMargin)
         itemNotesSince = value(.itemNotesSince, default: Date?.none)
+        linksNotes = value(.linksNotes, default: false)
+        createsPersonNotes = value(.createsPersonNotes, default: false)
         if unreadable { isEnabled = false }
     }
 
     /// What this destination's notes hold.
     public var content: MarginNoteContent {
-        MarginNoteContent(scope: scope, includesContext: includesContext, text: text, shape: shape, itemNotesSince: itemNotesSince)
+        MarginNoteContent(
+            scope: scope, includesContext: includesContext, text: text, shape: shape, itemNotesSince: itemNotesSince,
+            linksNotes: linksNotes, createsPersonNotes: linksNotes && createsPersonNotes
+        )
     }
 
     /// The name for the next destination the listener adds, e.g. "Notes folder 2".
@@ -117,11 +132,16 @@ public struct MarginNoteContent: Equatable, Sendable {
     /// text above shape Margin notes only.
     public var shape: MarginNotesShape
     public var itemNotesSince: Date?
+    /// Linked notes (#4727). False is every note as before.
+    public var linksNotes: Bool
+    public var createsPersonNotes: Bool
 
     public init(
         scope: MarginOutputDestination.Scope = .all, includesContext: Bool = true, text: MarginOutputDestination.TextChoice = .cleaned,
-        shape: MarginNotesShape = .eachMargin, itemNotesSince: Date? = nil
+        shape: MarginNotesShape = .eachMargin, itemNotesSince: Date? = nil, linksNotes: Bool = false, createsPersonNotes: Bool = false
     ) {
+        self.linksNotes = linksNotes
+        self.createsPersonNotes = createsPersonNotes
         self.scope = scope
         self.includesContext = includesContext
         self.text = text

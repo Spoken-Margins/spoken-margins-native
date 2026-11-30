@@ -57,7 +57,7 @@ public struct ItemMarginNote: Equatable, Sendable {
 
     /// The export with its source Margins in the order they sit in the source, not the order they were recorded:
     /// seeking back to record a Margin must not put it after later ones. Other timeline entries keep their order.
-    static func inListeningOrder(_ export: SessionExport) -> SessionExport {
+    public static func inListeningOrder(_ export: SessionExport) -> SessionExport {
         let margins = Dictionary(uniqueKeysWithValues: export.interjections.map { ($0.id, $0) })
         func sourceMargin(_ entry: ExportTimelineEntry) -> ExportInterjection? {
             guard entry.type == "interjection", let id = entry.interjectionId, let margin = margins[id],

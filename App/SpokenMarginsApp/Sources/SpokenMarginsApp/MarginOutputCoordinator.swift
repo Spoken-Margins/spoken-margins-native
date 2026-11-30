@@ -98,6 +98,9 @@ final class MarginOutputCoordinator: ObservableObject {
     /// What each destination's last finished pass left to do next time (#1192).
     private var planners: [String: MarginNotePassPlanner] = [:]
     private var folderNames: [String: String] = [:]
+    /// For linked notes (#4727): the listener's own notes in the folder and the people found, from the last full pass.
+    /// Listing a big vault and naming people over every Margin are done on full passes only.
+    private var linkCaches: [String: (index: VaultNoteIndex, people: VaultPeople?)] = [:]
 
     /// `databaseURLOverride` is a test database: the destinations and the journal then live beside it, and there is no
     /// single folder from the earlier builds to migrate, so a test never touches the real settings.
@@ -245,6 +248,7 @@ final class MarginOutputCoordinator: ObservableObject {
             let key = [
                 destination.id, path, content.scope.rawValue, String(content.includesContext), content.text.rawValue,
                 content.shape.rawValue, String(content.itemNotesSince?.timeIntervalSince1970 ?? 0),
+                String(content.linksNotes), String(content.createsPersonNotes),
             ].joined(separator: "|")
             // Planning reads every transcript's size and the Margin changes across the Library: off the main actor, which
             // only waits. It ran on main as the app left the foreground, just after a Margin was saved (#2184).
@@ -256,13 +260,30 @@ final class MarginOutputCoordinator: ObservableObject {
                 var sessionIds: Set<String>?
                 if case .sessions(let changed) = pass.scope { sessionIds = changed }
                 // Built on a background task (#161); the main actor only waits.
-                let gathered = try await AutomaticMarginNoteGatherer.gather(store: store, sessionIds: sessionIds, content: content)
+                // Linked notes (#4727) also need the writer's names and, on a full pass, a fresh list of the folder's notes.
+                var link: MarginNoteComposer.LinkInput?
+                if content.linksNotes {
+                    let cached = linkCaches[destination.id]
+                    let fullPass = pass.scope == .everything || cached == nil
+                    let state = try await currentWriter().linkState(folder: folder, destinationID: destination.id, scanFolder: fullPass)
+                    link = MarginNoteComposer.LinkInput(
+                        state: state, index: state.index ?? cached?.index ?? VaultNoteIndex(), people: fullPass ? nil : cached?.people
+                    )
+                    guard isCurrent(destination) else { return }
+                }
+                let gathered = try await AutomaticMarginNoteGatherer.gather(store: store, sessionIds: sessionIds, content: content, link: link)
                 recordGather(gathered.elapsedMs, gathered.sessionCount, gathered.notes.count)
                 // Gathering can take seconds. If the listener paused, removed, repointed or re-scoped this destination
                 // meanwhile, these notes were built for choices that no longer hold: write nothing.
                 guard isCurrent(destination) else { return }
                 let result = try await currentWriter().deliverReportingKeptEdits(gathered.notes, to: folder, destinationID: destination.id)
-                delivered = (gathered.notes.map(\.id), result.keptEditIDs)
+                // Source, publisher and person notes written beside Margin notes aren't counted as Margins (#4727).
+                // A source note skipped because the name is the listener's own note wasn't written, so it isn't counted.
+                let countedIDs = gathered.countedIDs.filter { !result.skippedIDs.contains($0) }
+                delivered = (countedIDs, result.keptEditIDs.intersection(Set(countedIDs)))
+                if let link {
+                    linkCaches[destination.id] = (link.index, gathered.people ?? link.people)
+                }
             }
             // Removed or paused while it was writing: its planner is not kept, so a later start begins with a full pass.
             guard isCurrent(destination) else { return }
@@ -389,6 +410,17 @@ final class MarginOutputCoordinator: ObservableObject {
 
     /// Chooses a note for each Margin, or one note per item when it is marked complete (#587). Choosing the second shape
     /// remembers when, so items already finished don't each get a note.
+    /// Turns linked notes on or off (#4727), and person notes within them. The pass key holds both, so the next pass
+    /// rebuilds every note.
+    func setLinks(of id: String, linksNotes: Bool? = nil, createsPersonNotes: Bool? = nil) {
+        update(id, save: true) {
+            if let linksNotes { $0.linksNotes = linksNotes }
+            if let createsPersonNotes { $0.createsPersonNotes = createsPersonNotes }
+        }
+        linkCaches[id] = nil
+        deliverSoon()
+    }
+
     func setShape(of id: String, _ shape: MarginNotesShape) {
         guard let current = destination(id), current.shape != shape else { return }
         update(id, save: true) {
