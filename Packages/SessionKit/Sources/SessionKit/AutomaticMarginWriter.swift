@@ -144,6 +144,13 @@ public actor AutomaticMarginWriter {
                 var reservedNames = Set(journal.filter { $0.key.hasPrefix(destinationID + ":") && $0.key != key }
                     .map { $0.value.fileName ?? "Margin-\($0.key.dropFirst(destinationID.count + 1)).md" })
                 var keeping = oldName
+                // The old copy iCloud hasn't downloaded can't be compared or removed: renaming now would leave it beside
+                // the new note once it downloads. The rename waits for the download, which is asked for now.
+                if let oldFile, !FileManager.default.fileExists(atPath: oldFile.path), SpokenNoteFolderWriter.isTaken(oldFile) {
+                    Self.requestDownload(of: oldFile)
+                    summary.failures.append("\(oldFile.lastPathComponent) is waiting for iCloud to download it; it will be updated on a later pass.")
+                    continue
+                }
                 if let old, let oldFile, FileManager.default.fileExists(atPath: oldFile.path) {
                     let current = Self.textDigest(at: oldFile)
                     // The app's own bytes: the last write, the one before it (a write stopped after its journal entry), or

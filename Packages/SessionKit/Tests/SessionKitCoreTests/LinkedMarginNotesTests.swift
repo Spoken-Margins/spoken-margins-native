@@ -432,4 +432,23 @@ final class LinkedMarginNotesTests: XCTestCase {
         }
         XCTAssertFalse(exists(name), "nothing written beside the placeholder")
     }
+
+    func testARenameWaitsWhileICloudHoldsTheAppsOldCopyUndownloaded() async throws {
+        try addItem("a", title: "Source")
+        try addMargin("m1", item: "a", text: "Thought.")
+        try await deliver(MarginNoteContent.standard)
+        let name = try XCTUnwrap(try files().keys.first)
+        try FileManager.default.moveItem(at: folder.appending(path: name), to: folder.appending(path: ".\(name).icloud"))
+        do {
+            try await deliver(content())
+            XCTFail("the pass says the old copy is waiting for iCloud")
+        } catch {
+            XCTAssertTrue("\(error)".contains("waiting for iCloud"), "\(error)")
+        }
+        XCTAssertFalse(exists("Source – Thought.md"), "no linked copy that would sit beside the old one once it downloads")
+        // Once downloaded, the rename goes ahead and leaves one note.
+        try FileManager.default.moveItem(at: folder.appending(path: ".\(name).icloud"), to: folder.appending(path: name))
+        try await deliver(content())
+        XCTAssertEqual(Set(try files().keys), ["Source.md", "Source – Thought.md"])
+    }
 }

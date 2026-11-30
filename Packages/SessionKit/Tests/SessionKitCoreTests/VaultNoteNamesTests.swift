@@ -176,9 +176,12 @@ final class VaultNoteNamesTests: XCTestCase {
         try "".write(to: dir.appending(path: ".Ezra Klein.md.icloud"), atomically: true, encoding: .utf8)
         try "".write(to: dir.appending(path: ".obsidian/Hidden.md"), atomically: true, encoding: .utf8)
         try "".write(to: dir.appending(path: ".DS_Store"), atomically: true, encoding: .utf8)
+        try "".write(to: dir.appending(path: ".A.md.icloud"), atomically: true, encoding: .utf8)
         try "".write(to: dir.appending(path: "Mine.md"), atomically: true, encoding: .utf8)
+        try FileManager.default.createDirectory(at: dir.appending(path: "People"), withIntermediateDirectories: true)
+        try "".write(to: dir.appending(path: "People/.Zadie Smith.md.icloud"), atomically: true, encoding: .utf8)
         let index = VaultNoteIndex.scan(folder: dir, excluding: [])
-        XCTAssertEqual(index.stems, ["Ezra Klein", "Mine"])
+        XCTAssertEqual(Set(index.stems), ["A", "Ezra Klein", "Mine", "Zadie Smith"])
     }
 
     func testAHubNeverTakesANameTheWriterAlreadyUsed() {

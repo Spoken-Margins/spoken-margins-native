@@ -61,7 +61,7 @@ public struct VaultNoteIndex: Equatable, Sendable {
             if name.hasPrefix(".") {
                 // `.Name.md.icloud`: the listener's `Name.md`, not downloaded. Every other hidden entry is skipped,
                 // and a hidden folder with all it holds.
-                guard values?.isRegularFile == true, name.lowercased().hasSuffix(".md.icloud"), name.count > ".x.md.icloud".count else {
+                guard values?.isRegularFile == true, name.lowercased().hasSuffix(".md.icloud"), name.count > ".md.icloud".count else {
                     if values?.isRegularFile != true { enumerator.skipDescendants() }
                     continue
                 }
