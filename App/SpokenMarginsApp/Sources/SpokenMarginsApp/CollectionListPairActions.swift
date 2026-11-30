@@ -70,7 +70,7 @@ extension Gate1AppModel {
     func createLibraryCollection(
         named name: String, itemIDs: [String], store: SQLiteSessionStore
     ) async -> (outcome: LibraryCollectionModel.Outcome, collection: ItemCollection?) {
-        let otherNames = await followingCollectionNames()
+        let otherNames: [String] = [] // MUTATION, look branch only: the presenter's old call
         return await libraryCollections.createCollection(name: name, itemIDs: itemIDs, otherNames: otherNames, store: store)
     }
 
