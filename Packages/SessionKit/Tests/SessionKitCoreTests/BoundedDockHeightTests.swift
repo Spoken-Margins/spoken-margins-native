@@ -97,13 +97,24 @@ final class BoundedDockHeightTests: XCTestCase {
     // MARK: - #5483: an iPhone SE in landscape at accessibility3 and 5
 
     func testTheFloorLeavesTheNowPaneItsReserve() {
-        // A 331 pt container under the navigation bar, a 132 pt pinned switch and 253 pt from the transport down: the
-        // floor wants all 199 pt left, and the reserve keeps 72 of them for the screen above.
-        let floor = BoundedDockHeight.keepInViewFloor(content: 400, keepFrom: 147)
-        let rows = BoundedDockHeight.scrollingHeight(content: 400, container: 331, pinned: 132, floor: floor,
+        // An iPhone SE in landscape at accessibility3 (branch-t3 on 4dc23f9): 311 pt under a 64 pt navigation bar, a
+        // 62 pt pinned switch and 175 pt from the transport down. The floor wants all 249 pt left; the reserve keeps
+        // its share for the Now pane, and the rows from the transport down scroll with play/pause at the top.
+        let floor = BoundedDockHeight.keepInViewFloor(content: 400, keepFrom: 225)
+        let rows = BoundedDockHeight.scrollingHeight(content: 400, container: 311, pinned: 62, floor: floor,
                                                      reserve: BoundedDockHeight.nowPaneReserve)
-        XCTAssertEqual(rows, 127, accuracy: 0.001)
-        XCTAssertGreaterThanOrEqual(331 - 132 - rows, BoundedDockHeight.nowPaneReserve - 0.001)
+        XCTAssertEqual(rows, 311 - 62 - BoundedDockHeight.nowPaneReserve, accuracy: 0.001)
+        XCTAssertGreaterThan(rows, BoundedDockHeight.scrollingFloor)
+    }
+
+    // MARK: - #5514: the Now pane holds Back to playing and a row above it
+
+    func testTheReserveHoldsBackToPlayingAndARowAboveIt() {
+        // At 72 pt the 66 pt band left 6 pt of page on an iPhone SE in landscape at accessibility3 and 5.
+        XCTAssertGreaterThanOrEqual(BoundedDockHeight.nowPaneReserve,
+                                    BoundedDockHeight.backToPlayingBandMost + BoundedDockHeight.tapTarget)
+        XCTAssertEqual(BoundedDockHeight.backToPlayingBandMost, 66)
+        XCTAssertEqual(BoundedDockHeight.tapTarget, 44)
     }
 
     func testTheReserveNeverSqueezesPlayPauseUnderTheFixedFloor() {
@@ -150,8 +161,9 @@ final class BoundedDockHeightTests: XCTestCase {
     func testKeepClearIsNeverTakenEvenByThePlayPauseFloor() {
         // A container 10 pt taller than the room under the navigation bar: that 10 pt is never the dock's.
         let floor = BoundedDockHeight.keepInViewFloor(content: 400, keepFrom: 147)
-        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 400, container: 269, pinned: 90, floor: floor,
-                                                         reserve: BoundedDockHeight.nowPaneReserve, keepClear: 10), 97, accuracy: 0.001)
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 400, container: 329, pinned: 90, floor: floor,
+                                                         reserve: BoundedDockHeight.nowPaneReserve, keepClear: 10),
+                       329 - 90 - 10 - BoundedDockHeight.nowPaneReserve, accuracy: 0.001)
         XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 400, container: 200, pinned: 90, floor: floor,
                                                          reserve: BoundedDockHeight.nowPaneReserve, keepClear: 30), 80, accuracy: 0.001)
     }

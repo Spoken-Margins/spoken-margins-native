@@ -51,7 +51,18 @@ public enum BoundedDockHeight {
     /// What the bounded dock leaves the Now pane at the least once the keep-in-view floor has taken it past the cap
     /// (#5483). On an iPhone SE in landscape at accessibility5 the rows from the transport down are taller than the
     /// whole window under the pinned switch, and without this the dock took every point and the Now pane got none.
-    public static let nowPaneReserve: Double = 72
+    ///
+    /// The Now pane must hold Back to playing's band with a row's tap target of page above it (#5457), so the reserve is
+    /// the band at its tallest, a tap target and a little slack (#5514). At 72 pt the band covered the whole page on an
+    /// iPhone SE in landscape at accessibility3 and 5 (branch-t3 on 408e714 and 4dc23f9: 6 pt of page above it).
+    public static let nowPaneReserve: Double = backToPlayingBandMost + tapTarget + 6
+
+    /// Back to playing's band in landscape at its tallest, as measured on branch-t3 (4dc23f9): a 58 pt button, whose
+    /// text stops at accessibility3 there, and 4 pt above and below it (`NowBackToPlayingBand`, #5479).
+    public static let backToPlayingBandMost: Double = 66
+
+    /// The least height of a row a listener taps.
+    public static let tapTarget: Double = 44
 
     /// Where the dock's scrolling rows rest, as a unit y for a scroll anchor (0 their top at the view's top, 1 their
     /// bottom at the view's bottom) (#5483). While every row from the marked one (`keepFrom`, the transport) down fits
