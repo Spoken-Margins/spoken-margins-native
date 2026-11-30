@@ -757,6 +757,9 @@ struct NowBackToPlayingBand: View {
     let isText: Bool
     let isNoteWords: Bool
     let isThisItem: Bool
+    /// In landscape the band's margins are halved, so at accessibility text sizes the page above it keeps a tap
+    /// target's height on the smallest phone.
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private var shows: Bool {
         guard isThisItem, isText || (isNoteWords && scene.showsLit), let state = scene.state else { return false }
@@ -767,7 +770,7 @@ struct NowBackToPlayingBand: View {
         VStack(spacing: 0) {
             if shows {
                 NowBackToPlayingButton(scene: scene)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, verticalSizeClass == .compact ? 4 : 8)
                     .frame(maxWidth: .infinity)
                     // Opaque, in the screen's colour, so no text shows through behind the glass.
                     .background(AppColors.listeningBackground)

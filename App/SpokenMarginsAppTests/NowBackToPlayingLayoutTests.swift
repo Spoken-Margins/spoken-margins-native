@@ -59,8 +59,31 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         let scrollView = try XCTUnwrap(Self.nowScrollView(in: mounted.window, holding: row.frame),
                                        "\(place): no scroll view holds the Recent Margins row")
         try await waitForScrollToSettle(scrollView)
-        try await pollUntil("\(place): the scene knows its text area's height, with Back to playing hidden") {
-            scene.visibleHeight > 0 && !mounted.nodes().contains { $0.identifier == "playback.now.passage.back" }
+        func backIsShown() -> Bool { mounted.nodes().contains { $0.identifier == "playback.now.passage.back" } }
+        func sceneState() -> String {
+            "text area \(scene.visibleHeight) pt, offers \(String(describing: scene.state?.offersBackToPlaying)), "
+                + "button shown \(backIsShown())"
+        }
+        try await pollUntil("\(place): the text area's height is known with Back to playing hidden, or it has no room",
+                            steadyPolls: 10, detail: sceneState) {
+            scene.visibleHeight < TapTarget.minimum || !backIsShown()
+        }
+        // In landscape on the smallest phone at the default text size, the dock takes nearly the whole screen and the
+        // Now pane gets less than a tap target of height, so no row can be on screen to be covered. That is the dock's
+        // size, not the band's. Only this layout may be that short. There the band still has to come and go, and the
+        // screen has to come to rest after each.
+        guard scene.visibleHeight >= TapTarget.minimum else {
+            XCTAssertTrue(layout.landscape && textSize == .large, "\(place): no room for a row: \(sceneState())")
+            print("\(place): no room for a row, \(sceneState())")
+            try await pollUntil("\(place): following stops", steadyPolls: 5, detail: sceneState) {
+                if scene.state?.offersBackToPlaying != true { scene.listenerScrolled() }
+                return scene.state?.offersBackToPlaying == true
+            }
+            scene.backToPlaying()
+            try await pollUntil("\(place): following resumes", steadyPolls: 5, detail: sceneState) {
+                scene.state?.offersBackToPlaying == false
+            }
+            return
         }
         // A PDF card's height is capped by the text area's height, so the band coming or going must not move it, or
         // every card resizes as a drag starts and again as following resumes (audit of #5479).
@@ -86,7 +109,6 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         let anchorBottomInContent = anchorFrame.maxY - scrollFrame.minY + scrollView.contentOffset.y
         let target = CGPoint(x: scrollView.contentOffset.x,
                              y: anchorBottomInContent + 4 - scrollView.bounds.height + scrollView.adjustedContentInset.bottom)
-        print("NowBackDiag \(place): frame \(scrollFrame) insets \(scrollView.adjustedContentInset) offset \(target)")
         scrollView.setContentOffset(target, animated: false)
         try await pollUntil("\(place): the row reaches the bottom edge of what the scroll view shows") {
             let edge = Self.shownFrame(of: scrollView, in: mounted.window).maxY - 4
@@ -99,7 +121,6 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
                                  "\(place): Back to playing went away after the scroll")
         let rowNow = try XCTUnwrap(nodes.first { $0.identifier == rowID }, "\(place): the row went away after the scroll")
         let shown = Self.shownFrame(of: scrollView, in: mounted.window)
-        print("NowBackDiag \(place): shown \(shown) back \(back.frame) row \(rowNow.frame)")
         XCTAssertGreaterThanOrEqual(back.frame.minY, shown.maxY - 0.5,
                                     "\(place): Back to playing \(back.frame) stands over what the page shows \(shown)")
         XCTAssertLessThanOrEqual(back.frame.maxY, layout.size.height + 0.5, "\(place): Back to playing must stay on screen")
@@ -160,15 +181,16 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
     }
 
     /// Waits on state, not the clock: true for `steadyPolls` polls running. The deadline is only a ceiling.
-    private func pollUntil(_ description: String, steadyPolls: Int = 1, _ condition: () -> Bool) async throws {
+    private func pollUntil(_ description: String, steadyPolls: Int = 1, detail: () -> String = { "" },
+                           _ condition: () -> Bool) async throws {
         var steady = 0
         let pollDeadline = ContinuousClock.now + .seconds(30)
         while ContinuousClock.now < pollDeadline {
             steady = condition() ? steady + 1 : 0
-            if steady >= steadyPolls { print("NowBackDiag ok: \(description)"); return }
+            if steady >= steadyPolls { return }
             try await Task.sleep(for: .milliseconds(20))
         }
-        XCTFail("Timed out waiting for \(description)")
+        XCTFail("Timed out waiting for \(description). \(detail())")
         throw Timeout()
     }
 
