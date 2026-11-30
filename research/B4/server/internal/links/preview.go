@@ -106,7 +106,7 @@ var unavailable = template.Must(template.New("unavailable").Parse(`<!doctype htm
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>{{.Heading}} — Spoken Margins</title>
 {{.PreviewTags}}
 <style>body{font:17px/1.6 system-ui,sans-serif;margin:0;background:#faf9f6;color:#252524}main{max-width:42rem;margin:auto;padding:1.5rem}a{color:#305d78}small{color:#555}</style></head>
-<body><main><header><p>Spoken Margins</p><h1>{{.Heading}}</h1></header><p>{{.Body}}</p>{{if .InstallURL}}<p><a href="{{.InstallURL}}" rel="noreferrer noopener">Get Spoken Margins</a></p>{{end}}
+<body><main><header><p>Spoken Margins</p><h1>{{.Heading}}</h1></header><p>{{.Body}}</p><p><a href="/friends/#wont-open">Get help</a></p>{{if .InstallURL}}<p><a href="{{.InstallURL}}" rel="noreferrer noopener">Get Spoken Margins</a></p>{{end}}
 <footer><p>{{range $i, $l := .Policies}}{{if $i}} · {{end}}<a href="{{$l.Path}}">{{$l.Title}}</a>{{end}}</p></footer>
 </main></body></html>`))
 
@@ -119,7 +119,9 @@ func OffersIPhoneInstall(userAgent string) bool {
 }
 
 // RenderUnavailable writes the plain page a browser gets when a share link can't be shown. The install link
-// is left out when it isn't a valid one, as it is when the service is off for that reason.
+// is left out when it isn't a valid one, as it is when the service is off for that reason. "Get help" opens the
+// site's page for someone who was sent Margins at "The link or file won't open" (#5268), as the web listener's
+// stuck cards do; a friend whose link has expired lands here and never reaches the web listener.
 func RenderUnavailable(w io.Writer, reason Unavailable, installURL string) error {
 	words, ok := unavailableWords[reason]
 	if !ok {
