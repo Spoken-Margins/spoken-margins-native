@@ -614,9 +614,11 @@ struct PlaybackScreen: View {
                     .accessibilityIdentifier("playback.secondaryRow.icons")
                 }
             } else {
+                // The first line is the row a listener without a queue sees, unchanged: a 52 pt Library here made the
+                // fixed-width row about 381 pt, past both edges of an iPhone SE at accessibility5 (#5501).
                 VStack(spacing: 8) {
                     PlaybackSecondaryControlsRow {
-                        libraryButton(words: false, largeTarget: true)
+                        libraryButton(words: false)
                         playbackRateButton
                         playbackShareButton
                         listeningOptionsButton(words: false)
@@ -636,14 +638,12 @@ struct PlaybackScreen: View {
         }
     }
 
-    private func libraryButton(words: Bool, largeTarget: Bool = false) -> some View {
+    private func libraryButton(words: Bool) -> some View {
         Button(action: model.openLibrary) {
             if words {
                 Text("Library").minimumTapTarget()
             } else {
-                // 52 pt beside Next at accessibility sizes, like Share and More; without Next, today's 44 pt.
-                let side: CGFloat = largeTarget ? 52 : TapTarget.minimum
-                Image(systemName: "books.vertical").frame(minWidth: side, minHeight: side).contentShape(Rectangle())
+                Image(systemName: "books.vertical").minimumTapTarget()
             }
         }
         .accessibilityLabel("Library")
