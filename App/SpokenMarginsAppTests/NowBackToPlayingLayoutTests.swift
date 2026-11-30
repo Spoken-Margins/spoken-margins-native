@@ -130,9 +130,10 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
             XCTAssertFalse(back.frame.intersects(star.frame),
                            "\(place): Back to playing \(back.frame) covers the row's star \(star.frame)")
         }
-        if layout.landscape, textSize == .accessibility5 {
+        if layout.landscape, textSize.isAccessibilitySize {
             XCTAssertAtLeastPoints(shown.height, TapTarget.minimum,
-                                   "\(place): the Now page must keep room for a row's tap target")
+                                   "\(place): the Now page shows \(shown.height) pt above a \(back.frame.height) pt button, "
+                                       + "less than a row's tap target")
         }
 
         // Back to playing: following resumes and the band goes. Neither its coming nor its going changes the height.

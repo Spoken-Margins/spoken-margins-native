@@ -791,6 +791,9 @@ struct NowBackToPlayingButton: View {
     var body: some View {
         if let state = scene.state, state.offersBackToPlaying, state.playingSentenceID != nil {
             let title = state.nowInTitle
+            // In landscape the page above the button is short: past this text size the button would leave less than a
+            // tap target of it on the smallest phone. Holding the button shows its words at the full size.
+            let largestText: DynamicTypeSize = verticalSizeClass == .compact ? .accessibility3 : .accessibility5
             Button {
                 scene.backToPlaying()
             } label: {
@@ -805,6 +808,10 @@ struct NowBackToPlayingButton: View {
                 .frame(minHeight: 44)
             }
             .buttonStyle(.glass)
+            .dynamicTypeSize(...largestText)
+            .accessibilityShowsLargeContentViewer {
+                Label("Back to playing", systemImage: scene.playingIsAbove ? "arrow.up" : "arrow.down")
+            }
             .accessibilityLabel(title.map { "Back to the playing sentence, now in \($0)" } ?? "Back to the playing sentence")
             .accessibilityHint("Scrolls to the sentence being read. Playback doesn't change.")
             .accessibilityIdentifier("playback.now.passage.back")
