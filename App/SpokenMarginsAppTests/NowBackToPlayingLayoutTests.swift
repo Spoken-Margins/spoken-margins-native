@@ -47,10 +47,12 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         let mounted = try mount(model, scene: scene, size: layout.size, textSize: textSize, landscape: layout.landscape)
         defer { mounted.close() }
         if layout.landscape {
-            // A landscape phone's window has no safe area of its own, and its navigation bar is the compact one.
-            try await pollUntil("\(place): the window is laid out as a landscape phone's",
-                                detail: { "safe area \(mounted.window.safeAreaInsets), bar bottom \(Self.navigationBarBottom(in: mounted.window))" }) {
-                mounted.window.safeAreaInsets == .zero && (1...Self.compactBarMost).contains(Self.navigationBarBottom(in: mounted.window))
+            // The screen has no safe area of its own, and its navigation bar is a landscape phone's.
+            try await pollUntil("\(place): the screen is laid out as a landscape phone's",
+                                detail: { "screen \(Self.screenFrame(of: mounted)), its safe area "
+                                    + "\(Self.screenSafeArea(of: mounted)), bar bottom \(Self.navigationBarBottom(in: mounted.window))" }) {
+                let bar = Self.navigationBarBottom(in: mounted.window) - Self.screenFrame(of: mounted).minY
+                return Self.screenSafeArea(of: mounted) == .zero && bar > 0 && bar <= Self.compactBarMost
             }
         }
 
@@ -133,7 +135,7 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         let shown = Self.shownFrame(of: scrollView, in: mounted.window)
         XCTAssertGreaterThanOrEqual(back.frame.minY, shown.maxY - 0.5,
                                     "\(place): Back to playing \(back.frame) stands over what the page shows \(shown)")
-        XCTAssertLessThanOrEqual(back.frame.maxY, layout.size.height + 0.5, "\(place): Back to playing must stay on screen")
+        XCTAssertLessThanOrEqual(back.frame.maxY, Self.screenFrame(of: mounted).maxY + 0.5, "\(place): Back to playing must stay on screen")
         XCTAssertFalse(back.frame.intersects(rowNow.frame),
                        "\(place): Back to playing \(back.frame) covers the Recent Margins row \(rowNow.frame)")
         if let star = nodes.first(where: { $0.identifier == starID }) {
@@ -158,8 +160,18 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
 
     // MARK: - Helpers
 
-    /// The tallest a landscape phone's compact navigation bar is, from the window's top (iOS 26 draws it 32 to 44 pt).
-    private static let compactBarMost: CGFloat = 50
+    /// The tallest a landscape phone's navigation bar is, from the screen's top. A compact bar is about 32 pt; 60 also
+    /// lets a regular 54 pt bar through, but never the 116 pt one drawn under the test device's Dynamic Island.
+    private static let compactBarMost: CGFloat = 60
+
+    /// The playback screen's frame in window points: the whole window, or the landscape phone's screen inside it.
+    private static func screenFrame(of mounted: MountedTree) -> CGRect {
+        (mounted.window.rootViewController as? LandscapePhoneContainer)?.host.view.frame ?? mounted.window.bounds
+    }
+
+    private static func screenSafeArea(of mounted: MountedTree) -> UIEdgeInsets {
+        (mounted.window.rootViewController as? LandscapePhoneContainer)?.host.view.safeAreaInsets ?? .zero
+    }
 
     /// The bottom of the playback screen's navigation bar in window points, or 0 when it has none.
     private static func navigationBarBottom(in window: UIWindow) -> CGFloat {
@@ -273,18 +285,20 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         let host = UIHostingController(rootView: AnyView(screen))
         let window = UIWindow(windowScene: windowScene)
         if landscape {
-            // A phone in landscape has no status bar, a compact navigation bar, and a screen that sits under that bar
-            // (#5514). The test device is a portrait iPhone 17: a window at its top edge got the Dynamic Island's 62 pt
-            // and a regular 54 pt bar, 116 pt over a screen told to ignore them, which no landscape phone has. So the
-            // window starts below the island, where the device has no safe area, UIKit gets compact traits, and the
-            // screen keeps the bar's safe area, as in the app.
+            // A phone in landscape has no status bar or home indicator, a compact navigation bar, and a screen that sits
+            // under that bar (#5514). The test device is a portrait iPhone 17: a window at its top got the Dynamic
+            // Island's 62 pt and a regular 54 pt bar, 116 pt over a screen told to ignore them, which no landscape phone
+            // has. So the screen is mounted inside the device's safe area, where it has none of its own, UIKit gets
+            // compact traits, and the screen keeps the bar's safe area, as in the app.
             host.traitOverrides.verticalSizeClass = .compact
-            window.frame = CGRect(origin: CGPoint(x: 0, y: (previousKeyWindow?.safeAreaInsets.top ?? 62) + 1), size: size)
+            let device = previousKeyWindow?.safeAreaInsets ?? .zero
+            window.frame = CGRect(x: 0, y: 0, width: size.width, height: size.height + device.top + device.bottom)
+            window.rootViewController = LandscapePhoneContainer(host: host)
         } else {
             host.safeAreaRegions = []
             window.frame = CGRect(origin: .zero, size: size)
+            window.rootViewController = host
         }
-        window.rootViewController = host
         window.makeKeyAndVisible()
         return MountedTree(window: window, previousKeyWindow: previousKeyWindow)
     }
@@ -299,5 +313,31 @@ private extension MountedTree {
                               frame: window.convert(node.frame, from: window.screen.coordinateSpace),
                               inputLabels: node.inputLabels)
         }
+    }
+}
+
+/// Holds the playback screen inside the test device's safe area, so the screen has none of its own, as a phone in
+/// landscape has none at its top or bottom (#5514).
+private final class LandscapePhoneContainer: UIViewController {
+    let host: UIViewController
+
+    init(host: UIViewController) {
+        self.host = host
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        addChild(host)
+        view.addSubview(host.view)
+        host.didMove(toParent: self)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        host.view.frame = view.bounds.inset(by: view.safeAreaInsets)
     }
 }
