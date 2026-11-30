@@ -52,8 +52,24 @@ public struct ITunesSearchSourceResolver: SourceResolver {
         return try Self.candidates(query: query, responseBody: body, resolverId: id)
     }
 
+    /// `resolve`, with the tier of the best show (0: its title is the query; 1: its title and publisher hold every
+    /// word; 2: the rest; nil: no show), which decides whether the drawer lists shows or episodes first (#5449).
+    public func resolveRanked(query: String) async throws -> (candidates: [SourceCandidate], topTier: Int?) {
+        guard canResolve(.query(query)) else { return ([], nil) }
+        let (status, body) = try await fetch(searchURL(for: query), Self.maximumResponseBytes)
+        guard (200..<300).contains(status) else { throw ITunesSearchError.httpStatus(status) }
+        return try Self.rankedCandidates(query: query, responseBody: body, resolverId: id)
+    }
+
     /// Ranks a recorded or live response. Separate from networking so tests replay fixtures.
     public static func candidates(query: String, responseBody: Data, resolverId: String = "itunes_search") throws -> [SourceCandidate] {
+        try rankedCandidates(query: query, responseBody: responseBody, resolverId: resolverId).candidates
+    }
+
+    /// `candidates`, with the best show's tier (see `resolveRanked`).
+    public static func rankedCandidates(
+        query: String, responseBody: Data, resolverId: String = "itunes_search"
+    ) throws -> (candidates: [SourceCandidate], topTier: Int?) {
         guard let response = try? JSONDecoder().decode(ITunesSearchResponse.self, from: responseBody) else {
             throw ITunesSearchError.invalidResponse
         }
@@ -73,7 +89,7 @@ public struct ITunesSearchSourceResolver: SourceResolver {
             return (tier, position, result)
         }.sorted { ($0.tier, $0.position) < ($1.tier, $1.position) }
 
-        return ranked.enumerated().map { rank, item in
+        let candidates = ranked.enumerated().map { rank, item in
             let result = item.result
             let feedURL = result.feedUrl.flatMap(httpsFeedURL)
             let confidence: SourceCandidateConfidence = (rank == 0 && item.tier == 0) ? .likely : .possible
@@ -101,6 +117,7 @@ public struct ITunesSearchSourceResolver: SourceResolver {
                 externalIds: appleId.map { SourceExternalIds(applePodcastsId: $0) }
             )
         }
+        return (candidates, ranked.first?.tier)
     }
 
     /// The follow path requires https (ATS), so http feeds are offered as https.
@@ -113,7 +130,8 @@ public struct ITunesSearchSourceResolver: SourceResolver {
         return components.string
     }
 
-    static func words(_ text: String) -> [String] {
+    /// The words a search compares: case, accents and apostrophes folded, and a few filler words left out.
+    public static func words(_ text: String) -> [String] {
         text.replacingOccurrences(of: "’", with: "'")
             .replacingOccurrences(of: "'", with: "")
             .replacingOccurrences(of: "%", with: " percent ")

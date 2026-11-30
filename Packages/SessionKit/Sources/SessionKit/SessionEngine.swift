@@ -4631,27 +4631,17 @@ public final class SessionEngine {
         // download and creation date; metadata is not permission to replace
         // audio underneath already-anchored sessions or private maps.
         do {
-            var existing = try repository.loadItem(id: id)
-            // Explicit import also restores a trashed item, without rebuilding
-            // it and discarding its existing media/transcript association.
-            existing.deletedAt = nil
-            // Episode identity added since the item was first saved fills in only
-            // where it is missing; nothing already stored is replaced (#177).
-            if existing.episodeGUID == nil { existing.episodeGUID = Self.nonEmpty(candidate.episodeGUID) }
-            if existing.showTitle == nil { existing.showTitle = Self.nonEmpty(candidate.showTitle) }
-            if existing.publishedAt == nil { existing.publishedAt = Self.nonEmpty(candidate.publishedAt) }
-            // A restriction only ever adds (#5340).
-            if candidate.publisherBlocked == true { existing.publisherBlocked = true }
-            // An episode the listener added again shows as just added and not finished, as an article does (#4178).
-            // One the engine holds with its session still going is left as it is.
-            if listenerAdded, !itemIdsStillListening.contains(id) {
-                existing = ItemFinishedRule.addedAgain(existing)
-                keepHeldItemInStep(with: existing)
-            }
-            return existing
+            let existing = try repository.loadItem(id: id)
+            return reimportedItem(existing, from: candidate, listenerAdded: listenerAdded)
         } catch SessionKitError.missingFixture(let key) where key == "item:\(id)" || key == id {
             // A new identity gets a fresh record, never a legacy title-slug's
             // derivatives. Ambiguous old records remain available for recovery.
+        }
+        // The same episode may already be here under the other path's id: a link import saves an episode by its audio
+        // address and Following by its feed entry, so search-then-follow (or the reverse) made two rows (#5449). That
+        // item is reused with its own id; no stored id or id rule changes.
+        if let existing = try sameEpisodeItem(as: candidate, sourceIdentity: sourceIdentity) {
+            return reimportedItem(existing, from: candidate, listenerAdded: listenerAdded)
         }
         let title = candidate.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (candidate.sourceLink.title ?? request.inputURL) : candidate.title
         var item = Item(
@@ -4684,6 +4674,78 @@ public final class SessionEngine {
         return trimmed
     }
 
+    private func reimportedItem(_ found: Item, from candidate: LinkResolutionCandidate, listenerAdded: Bool) -> Item {
+        var existing = found
+        // Explicit import also restores a trashed item, without rebuilding
+        // it and discarding its existing media/transcript association.
+        existing.deletedAt = nil
+        // Episode identity added since the item was first saved fills in only
+        // where it is missing; nothing already stored is replaced (#177).
+        if existing.episodeGUID == nil { existing.episodeGUID = Self.nonEmpty(candidate.episodeGUID) }
+        if existing.showTitle == nil { existing.showTitle = Self.nonEmpty(candidate.showTitle) }
+        if existing.publishedAt == nil { existing.publishedAt = Self.nonEmpty(candidate.publishedAt) }
+        // A restriction only ever adds (#5340).
+        if candidate.publisherBlocked == true { existing.publisherBlocked = true }
+        // An episode the listener added again shows as just added and not finished, as an article does (#4178).
+        // One the engine holds with its session still going is left as it is.
+        if listenerAdded, !itemIdsStillListening.contains(existing.id) {
+            existing = ItemFinishedRule.addedAgain(existing)
+            keepHeldItemInStep(with: existing)
+        }
+        return existing
+    }
+
+    /// A podcast item already in the Library (trash included) that is this candidate's episode (#5449): the same audio
+    /// address as stored, else the same episode GUID under the same show (a GUID alone can repeat across shows). Of
+    /// several, a live one before a trashed one, then the oldest, then the lowest id.
+    ///
+    /// Two guards keep different episodes apart. A shared address with two different GUIDs is two episodes (a feed that
+    /// reuses one static enclosure each day). And a feed entry (`sourceIdentity`) only reuses an item a link added, never
+    /// another feed entry's item: two entries are two episodes, as they always were.
+    private func sameEpisodeItem(as candidate: LinkResolutionCandidate, sourceIdentity: String?) throws -> Item? {
+        let podcast = TargetType.transcriptBackedMedia.rawValue
+        let candidateGUID = Self.nonEmpty(candidate.episodeGUID)
+        func eligible(_ item: Item) -> Bool {
+            guard item.mediaType == podcast else { return false }
+            guard sourceIdentity != nil else { return true }
+            return item.media?.url.map { item.id == Self.audioURLItemId($0) } ?? false
+        }
+        var matches: [Item] = []
+        if let audio = candidate.audioURL, !audio.isEmpty {
+            matches = try itemsForEpisodeLookup(mediaURL: audio).filter { item in
+                guard eligible(item), item.media?.url == audio else { return false }
+                if let candidateGUID, let storedGUID = Self.nonEmpty(item.episodeGUID), storedGUID != candidateGUID { return false }
+                return true
+            }
+        }
+        if matches.isEmpty, let guid = candidateGUID, let show = Self.foldedShowTitle(candidate.showTitle) {
+            matches = try itemsForEpisodeLookup(episodeGUID: guid)
+                .filter { eligible($0) && Self.nonEmpty($0.episodeGUID) == guid && Self.foldedShowTitle($0.showTitle) == show }
+        }
+        return matches.min { lhs, rhs in
+            if (lhs.deletedAt == nil) != (rhs.deletedAt == nil) { return lhs.deletedAt == nil }
+            let (l, r) = (lhs.createdAt ?? .distantFuture, rhs.createdAt ?? .distantFuture)
+            return l != r ? l < r : lhs.id < rhs.id
+        }
+    }
+
+    private func itemsForEpisodeLookup(mediaURL: String) throws -> [Item] {
+        if let lookup = repository as? any ItemEpisodeLookup { return try lookup.listItems(withMediaURL: mediaURL) }
+        return try repository.listItems(includeDeleted: true).filter { $0.media?.url == mediaURL }
+    }
+
+    private func itemsForEpisodeLookup(episodeGUID: String) throws -> [Item] {
+        if let lookup = repository as? any ItemEpisodeLookup {
+            // The GUID is stored trimmed, so the exact read finds it; the trimmed compare above settles it.
+            return try lookup.listItems(withEpisodeGUID: episodeGUID)
+        }
+        return try repository.listItems(includeDeleted: true).filter { Self.nonEmpty($0.episodeGUID) == episodeGUID }
+    }
+
+    private static func foldedShowTitle(_ title: String?) -> String? {
+        nonEmpty(title)?.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
     private func resolvedSourceItemId(
         for candidate: LinkResolutionCandidate,
         request: LinkResolutionRequest,
@@ -4694,6 +4756,15 @@ public final class SessionEngine {
         // path case and query parameters: either can distinguish episodes.
         let identity = sourceIdentity.map { "feed-entry:\($0)" }
             ?? "audio-url:\(candidate.audioURL ?? request.inputURL)"
+        return Self.sourceItemId(identity: identity)
+    }
+
+    /// The id a link import gives the episode at `audioURL`: how a link-added item is told from a feed entry's.
+    private static func audioURLItemId(_ audioURL: String) -> String {
+        sourceItemId(identity: "audio-url:\(audioURL)")
+    }
+
+    private static func sourceItemId(identity: String) -> String {
         let digest = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
         return "item-source-v2-\(digest)"
     }

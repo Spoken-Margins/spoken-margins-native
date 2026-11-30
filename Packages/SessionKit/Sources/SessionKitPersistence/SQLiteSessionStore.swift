@@ -1900,6 +1900,25 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         return items.filter { $0.externalReference == address }
     }
 
+    /// The items whose `media.url` is exactly `address`, deleted ones included (#5449), found the way
+    /// `listItems(withExternalReference:)` finds an address: plain text in the payload first, then an exact compare.
+    public func listItems(withMediaURL address: String) throws -> [Item] {
+        try itemsNaming(address).filter { $0.media?.url == address }
+    }
+
+    /// The items whose `episodeGUID` is exactly `guid`, deleted ones included (#5449).
+    public func listItems(withEpisodeGUID guid: String) throws -> [Item] {
+        try itemsNaming(guid).filter { $0.episodeGUID == guid }
+    }
+
+    private func itemsNaming(_ value: String) throws -> [Item] {
+        guard !value.isEmpty, let needle = (try? encoder.encode(value)).flatMap({ String(data: $0, encoding: .utf8) }) else { return [] }
+        return try query(
+            "SELECT kind, id, payload FROM records WHERE kind = ? AND instr(payload, ?) > 0 ORDER BY updated_at DESC, id;",
+            ["item", needle]
+        )
+    }
+
     /// Whether `id` is an item in the Library that is not in the trash: the yes or no a caller wants when it would
     /// otherwise read every item to look for one id (#2506). Reads and decodes that one row.
     public func hasLiveItem(id: String) throws -> Bool {
@@ -2714,6 +2733,7 @@ extension SQLiteSessionStore: MovedMarginOriginRepository {
 
 extension SQLiteSessionStore: ItemRevisionReading {}
 extension SQLiteSessionStore: ItemAddressLookup {}
+extension SQLiteSessionStore: ItemEpisodeLookup {}
 extension SQLiteSessionStore: ItemArtworkKeyListing {}
 
 /// The pictures, embeds and links an imported Substack page carries (#2032), in the existing records table as kind
