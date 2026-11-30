@@ -148,8 +148,8 @@ extension Gate1AppModel {
         case .needsName: throw CollectionPairRefusal(ItemCollectionEditing.Wording.nameRequired)
         case .nameTaken: throw CollectionPairRefusal(ItemCollectionEditing.Wording.nameTaken)
         case .failed(let error):
-            // The caller shows the failure line; the error goes to diagnostics only.
-            diagnostics["recentFailure"] = "Collection change failed: \(error)"
+            // The caller shows the failure line; diagnostics get a fixed word, never the error text (DiagnosticsErrorTextGuardTests).
+            diagnostics["recentFailure"] = "Collection change failed"
             throw error
         }
     }
@@ -158,7 +158,7 @@ extension Gate1AppModel {
         switch await libraryCollections.delete(collection, store: store) {
         case .saved, .needsName, .nameTaken: return
         case .failed(let error):
-            diagnostics["recentFailure"] = "Collection change failed: \(error)"
+            diagnostics["recentFailure"] = "Collection change failed"
             throw error
         }
     }
