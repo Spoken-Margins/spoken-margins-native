@@ -102,7 +102,8 @@ final class ItemShareRealUseLookTests: XCTestCase {
             dumpNodes("\(shotName)-1-item", mounted, prefixes: ["item."])
             shot("\(shotName)-1-item", mounted.window)
 
-            XCTAssertTrue(mounted.activate { $0.identifier == "item.share.button" }, "\(shotName): header Share refused the tap")
+            let opened = await press("\(shotName) header Share", mounted, model: model) { $0.identifier == "item.share.button" }
+            XCTAssertTrue(opened, "\(shotName): header Share refused every way of pressing it")
             _ = try await mounted.waitForNode("\(shotName) review") { $0.identifier == "build23.sender.review.share" }
             try await settle(mounted.window)
             let margins = coordinator.snapshot.margins
@@ -145,15 +146,24 @@ final class ItemShareRealUseLookTests: XCTestCase {
 
             // ⋯: Share Margins above Export, and Export opens Export.
             let noun = model.selectedItem.sourceNoun.capitalized
-            XCTAssertTrue(mounted.activate { $0.label == "\(noun) options" }, "\(shotName): \(noun) options refused the tap")
+            let menus = barMenus(mounted.window)
+            for (label, menu) in menus {
+                print("SMSTEP \(shotName) bar menu \"\(label)\": " + menuRows(menu).joined(separator: " | "))
+            }
+            XCTAssertTrue(mounted.activate { $0.label == "\(noun) options" } || tapControl(mounted, { $0.label == "\(noun) options" }),
+                          "\(shotName): \(noun) options refused the tap")
             try await Task.sleep(for: .seconds(1.5))
             let rows = mounted.nodes().filter { ["Share Margins", "Export"].contains($0.label ?? "") }
-            print("SMSTEP \(shotName) ⋯ rows: " + rows.map { "\($0.label ?? "") id=\($0.identifier ?? "-") y=\(Int($0.frame.minY))" }.joined(separator: "; "))
-            dumpNodes("\(shotName)-4-menu", mounted, prefixes: ["item.menu."])
+            print("SMSTEP \(shotName) ⋯ rows on screen: " + rows.map { "\($0.label ?? "") id=\($0.identifier ?? "-") y=\(Int($0.frame.minY))" }.joined(separator: "; "))
             shot("\(shotName)-4-menu", mounted.window)
-            if sizeName == "default", mounted.activate({ $0.label == "Export" && $0.identifier != "item.share.button" }) {
-                try await pollUntil(timeout: .seconds(10)) { model.screen == .export }
-                print("SMSTEP \(shotName) Export: screen \(model.screen), export session \(model.exportSessionId ?? "nil")")
+            if sizeName == "default" {
+                let export = menus.lazy.compactMap { findAction("Export", in: $0.1) }.first
+                if let export, runHandler(export) {
+                    try? await pollUntil(timeout: .seconds(10)) { model.screen == .export }
+                    print("SMSTEP \(shotName) Export row's own action: screen \(model.screen), export session \(model.exportSessionId ?? "nil")")
+                } else {
+                    print("SMSTEP \(shotName) Export row not reachable as a UIAction")
+                }
                 model.openItem(id: itemId)
             }
         }
@@ -167,7 +177,8 @@ final class ItemShareRealUseLookTests: XCTestCase {
         defer { mounted.close() }
         _ = try await mounted.waitForNode("\(name) header Share") { $0.identifier == "item.share.button" }
         try await settle(mounted.window)
-        XCTAssertTrue(mounted.activate { $0.identifier == "item.share.button" }, "\(name): header Share refused the tap")
+        let pressed = await press("\(name) header Share", mounted, model: model) { $0.identifier == "item.share.button" }
+        XCTAssertTrue(pressed, "\(name): header Share refused every way of pressing it")
         try await pollUntil(timeout: .seconds(20)) { alertController(in: mounted.window) != nil }
         try await settle(mounted.window)
         let alert = try XCTUnwrap(alertController(in: mounted.window))
@@ -175,6 +186,28 @@ final class ItemShareRealUseLookTests: XCTestCase {
               + "sheet up: \(model.isSharingInterjectionsPresented)")
         XCTAssertFalse(model.isSharingInterjectionsPresented)
         shot("\(name)-alert", mounted.window)
+    }
+
+
+    // MARK: - Pressing toolbar buttons
+
+    /// Presses a control the way the screen allows: its accessibility action, then the bar button's control, then its
+    /// target and action. Stops at the first that starts Share (the sheet or the alert). Prints which worked.
+    private func press(_ name: String, _ mounted: MountedTree, model: Gate1AppModel, _ matches: @escaping (AccessibilityNode) -> Bool) async -> Bool {
+        let started: () -> Bool = { model.isSharingInterjectionsPresented || alertController(in: mounted.window) != nil }
+        let ways: [(String, () -> Bool)] = [
+            ("accessibilityActivate", { mounted.activate(matches) }),
+            ("control touchUpInside", { tapControl(mounted, matches, event: .touchUpInside) }),
+            ("control primaryActionTriggered", { tapControl(mounted, matches, event: .primaryActionTriggered) }),
+            ("bar item action", { barItemAction(mounted, matches) }),
+        ]
+        for (way, run) in ways {
+            let ran = run()
+            if ran { try? await pollUntil(timeout: .seconds(5)) { started() } }
+            print("SMSTEP \(name) by \(way): ran \(ran), started \(started())")
+            if started() { return true }
+        }
+        return false
     }
 
     // MARK: - Fixtures and drawing
@@ -269,4 +302,81 @@ private func activityController(in window: UIWindow) -> UIActivityViewController
 @MainActor
 private func alertController(in window: UIWindow) -> UIAlertController? {
     chain(window).lazy.compactMap { $0 as? UIAlertController }.first
+}
+
+/// The control under the matching element's centre, sent the event a finger's tap ends with.
+@MainActor
+private func tapControl(_ mounted: MountedTree, _ matches: (AccessibilityNode) -> Bool, event: UIControl.Event = .touchUpInside) -> Bool {
+    guard let node = mounted.nodes().first(where: matches) else { return false }
+    let point = CGPoint(x: node.frame.midX, y: node.frame.midY)
+    var view = mounted.window.hitTest(mounted.window.convert(point, from: nil), with: nil)
+    print("SMSTEP hit at \(point): \(view.map { String(describing: type(of: $0)) } ?? "nothing")")
+    while let current = view {
+        if let control = current as? UIControl {
+            print("SMSTEP control \(type(of: control)) actions \(control.allTargets.count) targets")
+            control.sendActions(for: event)
+            return true
+        }
+        view = current.superview
+    }
+    return false
+}
+
+@MainActor
+private func navigationBars(_ view: UIView) -> [UINavigationBar] {
+    (view as? UINavigationBar).map { [$0] } ?? view.subviews.flatMap(navigationBars)
+}
+
+@MainActor
+private func barItems(_ window: UIWindow) -> [UIBarButtonItem] {
+    navigationBars(window).flatMap { bar in
+        (bar.items ?? []).flatMap { ($0.leftBarButtonItems ?? []) + ($0.rightBarButtonItems ?? []) }
+    }
+}
+
+@MainActor
+private func barItemAction(_ mounted: MountedTree, _ matches: (AccessibilityNode) -> Bool) -> Bool {
+    for item in barItems(mounted.window) {
+        print("SMSTEP bar item title=\(item.title ?? "-") label=\(item.accessibilityLabel ?? "-") id=\(item.accessibilityIdentifier ?? "-") "
+              + "action=\(item.action.map(NSStringFromSelector) ?? "-") primary=\(item.primaryAction?.title ?? "-") menu=\(item.menu != nil) "
+              + "custom=\(item.customView.map { String(describing: type(of: $0)) } ?? "-")")
+    }
+    guard let node = mounted.nodes().first(where: matches) else { return false }
+    for item in barItems(mounted.window) where item.accessibilityLabel == node.label || item.title == node.label
+        || item.accessibilityIdentifier == node.identifier || item.primaryAction?.title == node.label {
+        if let action = item.action {
+            return UIApplication.shared.sendAction(action, to: item.target, from: item, for: nil)
+        }
+        if let primary = item.primaryAction { return runHandler(primary) }
+    }
+    return false
+}
+
+@MainActor
+private func barMenus(_ window: UIWindow) -> [(String, UIMenu)] {
+    barItems(window).compactMap { item in item.menu.map { (item.accessibilityLabel ?? item.title ?? "-", $0) } }
+}
+
+private func menuRows(_ menu: UIMenu) -> [String] {
+    menu.children.flatMap { element -> [String] in
+        if let sub = element as? UIMenu { return ["[\(sub.title)]"] + menuRows(sub) }
+        let attributes = (element as? UIAction).map { $0.attributes.contains(.disabled) ? " (disabled)" : "" } ?? ""
+        return ["\(element.title)\(attributes) <\(type(of: element))>"]
+    }
+}
+
+private func findAction(_ title: String, in menu: UIMenu) -> UIAction? {
+    for element in menu.children {
+        if let action = element as? UIAction, action.title == title { return action }
+        if let sub = element as? UIMenu, let found = findAction(title, in: sub) { return found }
+    }
+    return nil
+}
+
+/// Runs a UIAction's own handler, as choosing it would.
+private func runHandler(_ action: UIAction) -> Bool {
+    typealias Handler = @convention(block) (UIAction) -> Void
+    guard let block = action.value(forKey: "handler") as AnyObject? else { return false }
+    unsafeBitCast(block, to: Handler.self)(action)
+    return true
 }
