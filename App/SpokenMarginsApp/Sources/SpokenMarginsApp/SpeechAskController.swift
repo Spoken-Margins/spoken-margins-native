@@ -105,8 +105,11 @@ final class SpeechAskController: ObservableObject {
     }
 
     /// The first card is owed and unanswered: iOS undecided, a spoken Margin saved or a friend's packet held, no answer yet. It holds through a
-    /// relaunch (the waiting list arms it), so #4672's sheet waits on this and not on whether the card is on screen now.
+    /// relaunch (the waiting list arms it). #4672's sheet waits on `holdsOtherAsks`, which also covers iOS's prompt after Yes.
     var isOutstanding: Bool { ask.isOwed(access: access()) }
+
+    /// #4672's sheet waits on this: the card is owed, or Yes was tapped and iOS's prompt is up until the listener answers it.
+    var holdsOtherAsks: Bool { ask.holdsOtherAsks(access: access()) }
 
     /// Whether this Margin is a spoken one still waiting for the listener's answer: it reads "No transcript yet.".
     func isWaiting(marginIdentity: String) -> Bool {

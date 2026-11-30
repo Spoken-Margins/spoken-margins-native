@@ -19,6 +19,11 @@ final class MarginDestinationPresenter: ObservableObject {
     /// What the sheet asked the root to open once it has gone.
     var pendingAction: MarginDestinationAction?
     private var calmSince: Date?
+    /// The scene's phase and the keyboard, as the view last saw them. The once-a-second loop runs in a task that keeps the
+    /// view value it started with, so it must not read `scenePhase` or `keyboardShowing` off that copy: they would stay
+    /// at their values from when the sheet became owed, and an alert that made the app inactive would be missed.
+    var appActive = true
+    var keyboardShowing = false
     private let defaults: UserDefaults
     private let isSuppressed: () -> Bool
     private let uiKitPresentation: () -> Bool
@@ -64,7 +69,7 @@ final class MarginDestinationPresenter: ObservableObject {
                 drawerShowing: drawerShowing, liveCoverShowing: liveCoverShowing, keyboardShowing: keyboardShowing,
                 uiKitPresentation: uiKitPresentation()),
             recording: model.marginDestinationRecording,
-            speechAskOutstanding: SpeechAskController.shared.isOutstanding,
+            speechAskOutstanding: SpeechAskController.shared.holdsOtherAsks,
             friendShareCardShowing: model.friendAnswerSavedCard != nil
         )
         guard calm else { calmSince = nil; return }
@@ -110,7 +115,14 @@ struct MarginDestinationQuestionPresentation: ViewModifier {
                     do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 }
             }
-            .onChange(of: scenePhase) { check() }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                presenter.appActive = phase == .active
+                check()
+            }
+            .onChange(of: keyboardShowing, initial: true) { _, showing in
+                presenter.keyboardShowing = showing
+                check()
+            }
             .trackedSheet(isPresented: $presenter.isPresented, onDismiss: {
                 presenter.dismissed(model: model, drawer: catalogDrawer)
             }) {
@@ -125,9 +137,9 @@ struct MarginDestinationQuestionPresentation: ViewModifier {
     }
 
     private func check() {
-        presenter.check(model: model, appActive: scenePhase == .active,
+        presenter.check(model: model, appActive: presenter.appActive,
                         drawerShowing: catalogDrawer.isPresented, liveCoverShowing: liveLinks.cover != nil,
-                        keyboardShowing: keyboardShowing)
+                        keyboardShowing: presenter.keyboardShowing)
     }
 }
 

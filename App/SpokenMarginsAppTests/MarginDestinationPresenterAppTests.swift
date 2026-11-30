@@ -99,6 +99,27 @@ final class MarginDestinationPresenterAppTests: XCTestCase {
         XCTAssertTrue(presenter.isPresented)
     }
 
+    /// Test Desk run of PR #5487: the sheet rose while iOS's Speech Recognition prompt, raised by the card's Yes, was
+    /// still on screen. It now waits until iOS's prompt is answered.
+    func testWaitsBehindIOSsSpeechPromptAfterYesUntilItIsAnswered() async {
+        final class Access { var state: SpeechRecognitionAccessState = .notDetermined }
+        let access = Access()
+        let speech = SpeechAskController(
+            defaults: makeDefaults(), access: { access.state }, isSuppressed: { false }, askSystem: {})
+        SpeechAskController.shared = speech
+        speech.spokenMarginSaved(isWritten: false)
+        await speech.yes(model: nil).value // the card's Yes; iOS's prompt is now up and unanswered
+
+        let model = freshModel(heard: true)
+        let presenter = MarginDestinationPresenter(defaults: makeDefaults(), isSuppressed: { false }, uiKitPresentation: { false })
+        checkCalm(presenter, model)
+        XCTAssertFalse(presenter.isPresented, "not behind iOS's Speech Recognition prompt")
+
+        access.state = .authorized // Allow
+        checkCalm(presenter, model, from: Date().addingTimeInterval(10))
+        XCTAssertTrue(presenter.isPresented, "rises once iOS's prompt is answered")
+    }
+
     func testAnUpgradeThatHeardItsFirstMarginUnderAnEarlierBuildIsNeverAsked() {
         let defaults = makeDefaults()
         let model = freshModel(heard: true)

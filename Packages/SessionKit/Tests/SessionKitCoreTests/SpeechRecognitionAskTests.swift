@@ -182,6 +182,34 @@ final class SpeechRecognitionAskTests: XCTestCase {
         }
     }
 
+    /// #4672: "Where should this go?" rose behind iOS's Speech Recognition prompt because `isOwed` turns false at the
+    /// Yes while that prompt is still up. Other asks wait while the card is owed and, after Yes, until iOS has decided.
+    func testOtherAsksWaitForTheCardAndThenForIOSsPromptTable() {
+        for access in allAccess {
+            for answer in [SpeechRecognitionAsk.Answer.unanswered, .notNow, .yes] {
+                for savedMargin in [false, true] {
+                    var ask = SpeechRecognitionAsk(storedAnswer: nil, hasSavedSpokenMargin: savedMargin)
+                    ask.answered(answer)
+                    let undecided = access == .notDetermined
+                    let expected = undecided && ((answer == .unanswered && savedMargin) || answer == .yes)
+                    XCTAssertEqual(ask.holdsOtherAsks(access: access), expected, "\(access) \(answer) saved=\(savedMargin)")
+                }
+            }
+        }
+        // The listener's own sequence: card owed, Yes (iOS's prompt up), Allow or Don't Allow.
+        var ask = SpeechRecognitionAsk(storedAnswer: nil)
+        _ = ask.cardDue(at: saved, access: .notDetermined, shownThisLaunchForReAsk: false)
+        XCTAssertTrue(ask.holdsOtherAsks(access: .notDetermined), "the card is owed")
+        ask.answered(.yes)
+        XCTAssertFalse(ask.isOwed(access: .notDetermined))
+        XCTAssertTrue(ask.holdsOtherAsks(access: .notDetermined), "iOS's prompt is up")
+        XCTAssertFalse(ask.holdsOtherAsks(access: .authorized), "Allow")
+        XCTAssertFalse(ask.holdsOtherAsks(access: .denied), "Don't Allow")
+        // A Yes iOS never answered (closed with the prompt up) is dropped at launch, so it can't hold a later run.
+        let carried = SpeechRecognitionAsk.answerToCarryIntoLaunch(stored: ask.storedAnswer, access: .notDetermined)
+        XCTAssertFalse(SpeechRecognitionAsk(storedAnswer: carried).holdsOtherAsks(access: .notDetermined))
+    }
+
     /// `yesAllowRetriesWaiting` / `yesDenyShowsTodaysWording`: after Yes the card never comes back for any reach.
     /// The card that was drawn on the Margins tab or a Margin's screen moves to Now when the listener leaves, unless the
     /// question is over (a Yes, or iOS has decided). A Not now that was re-asked is still unanswered, so it stays.
