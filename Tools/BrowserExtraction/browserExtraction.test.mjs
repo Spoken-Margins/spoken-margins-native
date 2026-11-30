@@ -1187,6 +1187,40 @@ test("#5338: the fallback after an extraction error also hands Safari no null", 
   assert.equal(payload.url, "https://example.com/broken");
 });
 
+// #5522: darioamodei.com ("We Must Pace the Frontier, Part 2") names a date but no
+// author. Run in Chromium on the live page, the bundle before #5391 returned
+// author: null, which is the #5338 fault, and the bundle on main returns no null.
+// The #5338 tests above cover "neither"; this table covers every mix of the
+// details a page may or may not name, so one missing field can't come back.
+test("#5522: every mix of author, date, canonical link and title hands Safari a result with no null in it", () => {
+  const prose = "<p>" + "Essay prose about pacing the frontier. ".repeat(40) + "</p>";
+  const options = {
+    author: '<meta name="author" content="A Writer">',
+    date: '<meta property="article:published_time" content="2026-11-30">',
+    canonical: '<link rel="canonical" href="https://essay.example/post/part-2">',
+    title: "<title>An essay, part 2</title>"
+  };
+  const names = Object.keys(options);
+  for (let mask = 0; mask < 1 << names.length; mask += 1) {
+    const present = names.filter((_, index) => mask & (1 << index));
+    const page = browserLikePage({
+      url: "https://essay.example/post/part-2",
+      head: present.map((name) => options[name]).join(""),
+      body: `<article>${prose}</article>`
+    });
+    Object.defineProperty(page, "contentType", { value: "text/html" });
+
+    const payload = runPreprocessorOn(page, "https://essay.example/post/part-2");
+    const label = present.join("+") || "nothing";
+
+    assert.deepEqual(plistUnsafePaths(payload), [], `page naming ${label}`);
+    assert.match(payload.markdown, /Essay prose about pacing the frontier\./, `page naming ${label}`);
+    assert.equal(payload.url, "https://essay.example/post/part-2", `page naming ${label}`);
+    assert.equal("author" in payload, present.includes("author"), `page naming ${label}`);
+    assert.equal("publishedAt" in payload, present.includes("date"), `page naming ${label}`);
+  }
+});
+
 // Timers that record themselves instead of running; the handle is the record,
 // since the page code treats a falsy handle as "no timer".
 function fakeTimers(timers) {
