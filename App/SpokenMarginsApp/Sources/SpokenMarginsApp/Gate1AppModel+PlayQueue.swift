@@ -70,13 +70,6 @@ extension Gate1AppModel {
             playing: snapshot.itemId, starting: activeItemId, isAvailable: { id in libraryItems.contains { $0.id == id } })
     }
 
-    /// The dock's Next control (#5357): offered whenever the chapter row's "Next in queue" could start an item, on every
-    /// chapter and item kind, and dimmed under the chapter row's own navigation lock.
-    var queueSkipControl: QueueSkipControl.State {
-        QueueSkipControl.state(hasQueuedNext: chapterRowQueuedNextId != nil,
-                               navigationLocked: recordingNavigationIsLocked || playingImportedCommentary != nil)
-    }
-
     /// Starts the item "Next in queue" was drawn for, through the queue screen's own path (#3914): the item's own place,
     /// the sleep timer cancelled, the old session ended as for any new start (so it keeps its place and isn't finished),
     /// and the item leaving the queue once it has started. `expectedId` is the item the button showed; if the queue has
