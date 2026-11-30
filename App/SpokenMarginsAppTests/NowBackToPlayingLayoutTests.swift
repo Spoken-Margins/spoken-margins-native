@@ -46,6 +46,15 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         let scene = NowSceneController()
         let mounted = try mount(model, scene: scene, size: layout.size, textSize: textSize, landscape: layout.landscape)
         defer { mounted.close() }
+        if layout.landscape {
+            // The screen has no safe area of its own: only its navigation bar sits over its top.
+            try await pollUntil("\(place): the screen is laid out as a landscape phone's",
+                                detail: { "screen \(Self.screenFrame(of: mounted)), its safe area "
+                                    + "\(Self.screenSafeArea(of: mounted)), bar bottom \(Self.navigationBarBottom(in: mounted.window))" }) {
+                Self.screenSafeArea(of: mounted) == .zero
+                    && Self.navigationBarBottom(in: mounted.window) > Self.screenFrame(of: mounted).minY
+            }
+        }
 
         let marginID = "now-back-margin-2"
         let rowID = "playback.now.recent.\(marginID)"
@@ -55,11 +64,12 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         try await pollUntil("\(place): the Now scene has a playing sentence") {
             scene.state?.playingSentenceID != nil
         }
-        let row = try await mounted.waitForNode("\(place): the second Recent Margins row") { $0.identifier == rowID }
+        _ = try await mounted.waitForNode("\(place): the second Recent Margins row") { $0.identifier == rowID }
+        let row = try XCTUnwrap(mounted.windowNodes().first { $0.identifier == rowID })
         let scrollView = try XCTUnwrap(Self.nowScrollView(in: mounted.window, holding: row.frame),
                                        "\(place): no scroll view holds the Recent Margins row")
         try await waitForScrollToSettle(scrollView)
-        func backIsShown() -> Bool { mounted.nodes().contains { $0.identifier == "playback.now.passage.back" } }
+        func backIsShown() -> Bool { mounted.windowNodes().contains { $0.identifier == "playback.now.passage.back" } }
         func sceneState() -> String {
             "text area \(scene.visibleHeight) pt, offers \(String(describing: scene.state?.offersBackToPlaying)), "
                 + "button shown \(backIsShown())"
@@ -97,14 +107,14 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         try await pollUntil("\(place): Back to playing shows and stays", steadyPolls: 5) {
             if scene.state?.offersBackToPlaying != true { scene.listenerScrolled() }
             return scene.state?.offersBackToPlaying == true
-                && mounted.nodes().contains { $0.identifier == "playback.now.passage.back" }
+                && mounted.windowNodes().contains { $0.identifier == "playback.now.passage.back" }
         }
         try await waitForScrollToSettle(scrollView)
 
         // Put the lower edge of the row's star (or the row, if it has no star) 4 points above the bottom of what the
         // scroll view shows: above its bottom insets, which are the dock and the band.
-        let anchorID = mounted.nodes().contains { $0.identifier == starID } ? starID : rowID
-        let anchorFrame = try XCTUnwrap(mounted.nodes().first { $0.identifier == anchorID }?.frame)
+        let anchorID = mounted.windowNodes().contains { $0.identifier == starID } ? starID : rowID
+        let anchorFrame = try XCTUnwrap(mounted.windowNodes().first { $0.identifier == anchorID }?.frame)
         let scrollFrame = scrollView.convert(scrollView.bounds, to: mounted.window)
         let anchorBottomInContent = anchorFrame.maxY - scrollFrame.minY + scrollView.contentOffset.y
         let target = CGPoint(x: scrollView.contentOffset.x,
@@ -112,18 +122,19 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         scrollView.setContentOffset(target, animated: false)
         try await pollUntil("\(place): the row reaches the bottom edge of what the scroll view shows") {
             let edge = Self.shownFrame(of: scrollView, in: mounted.window).maxY - 4
-            return mounted.nodes().first { $0.identifier == anchorID }.map { abs($0.frame.maxY - edge) < 2 } ?? false
+            return mounted.windowNodes().first { $0.identifier == anchorID }.map { abs($0.frame.maxY - edge) < 2 } ?? false
         }
         XCTAssertEqual(scene.state?.offersBackToPlaying, true, "\(place): Back to playing must still be offered")
 
-        let nodes = mounted.nodes()
+        let nodes = mounted.windowNodes()
         let back = try XCTUnwrap(nodes.first { $0.identifier == "playback.now.passage.back" },
                                  "\(place): Back to playing went away after the scroll")
         let rowNow = try XCTUnwrap(nodes.first { $0.identifier == rowID }, "\(place): the row went away after the scroll")
         let shown = Self.shownFrame(of: scrollView, in: mounted.window)
         XCTAssertGreaterThanOrEqual(back.frame.minY, shown.maxY - 0.5,
                                     "\(place): Back to playing \(back.frame) stands over what the page shows \(shown)")
-        XCTAssertLessThanOrEqual(back.frame.maxY, layout.size.height + 0.5, "\(place): Back to playing must stay on screen")
+        XCTAssertLessThanOrEqual(back.frame.maxY, Self.screenFrame(of: mounted).maxY + 0.5,
+                                 "\(place): Back to playing must stay on screen")
         XCTAssertFalse(back.frame.intersects(rowNow.frame),
                        "\(place): Back to playing \(back.frame) covers the Recent Margins row \(rowNow.frame)")
         if let star = nodes.first(where: { $0.identifier == starID }) {
@@ -139,7 +150,7 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         // Back to playing: following resumes and the band goes. Neither its coming nor its going changes the height.
         scene.backToPlaying()
         try await pollUntil("\(place): Back to playing goes once following resumes", steadyPolls: 5) {
-            !mounted.nodes().contains { $0.identifier == "playback.now.passage.back" }
+            !mounted.windowNodes().contains { $0.identifier == "playback.now.passage.back" }
         }
         let moved = heightsSeen.filter { abs($0 - heightWithoutBand) >= 1 }
         XCTAssertTrue(moved.isEmpty,
@@ -147,6 +158,26 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// The playback screen's frame in window points: the whole window, or the landscape phone's screen inside it.
+    private static func screenFrame(of mounted: MountedTree) -> CGRect {
+        (mounted.window.rootViewController as? LandscapePhoneContainer)?.host.view.frame ?? mounted.window.bounds
+    }
+
+    private static func screenSafeArea(of mounted: MountedTree) -> UIEdgeInsets {
+        (mounted.window.rootViewController as? LandscapePhoneContainer)?.host.view.safeAreaInsets ?? .zero
+    }
+
+    /// The bottom of the playback screen's navigation bar in window points, or 0 when it has none.
+    private static func navigationBarBottom(in window: UIWindow) -> CGFloat {
+        func find(_ view: UIView) -> UINavigationBar? {
+            if let bar = view as? UINavigationBar, !bar.isHidden { return bar }
+            for sub in view.subviews { if let bar = find(sub) { return bar } }
+            return nil
+        }
+        guard let bar = find(window) else { return 0 }
+        return bar.convert(bar.bounds, to: window).maxY
+    }
 
     /// The part of the scroll view that shows content: its frame less the insets the bars, the dock and the band take.
     private static func shownFrame(of scrollView: UIScrollView, in window: UIWindow) -> CGRect {
@@ -231,11 +262,61 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
             .environment(\.dynamicTypeSize, textSize)
             .environment(\.verticalSizeClass, landscape ? .compact : .regular)
         let host = UIHostingController(rootView: AnyView(screen))
-        host.safeAreaRegions = []
         let window = UIWindow(windowScene: windowScene)
-        window.frame = CGRect(origin: .zero, size: size)
-        window.rootViewController = host
+        if landscape {
+            // An iPhone SE in landscape has no status bar or home indicator, and the screen sits under its navigation
+            // bar (#5514). The test device is a portrait iPhone 17: a window at its top put the bar under the Dynamic
+            // Island's 62 pt, 116 pt in all, over a screen told to ignore it, which no SE in landscape has. So the screen
+            // is mounted inside the device's safe area, where it has none of its own, UIKit gets compact traits, and the
+            // screen keeps the bar's safe area, as in the app.
+            host.traitOverrides.verticalSizeClass = .compact
+            let device = previousKeyWindow?.safeAreaInsets ?? .zero
+            window.frame = CGRect(x: 0, y: 0, width: size.width, height: size.height + device.top + device.bottom)
+            window.rootViewController = LandscapePhoneContainer(host: host)
+        } else {
+            host.safeAreaRegions = []
+            window.frame = CGRect(origin: .zero, size: size)
+            window.rootViewController = host
+        }
         window.makeKeyAndVisible()
         return MountedTree(window: window, previousKeyWindow: previousKeyWindow)
+    }
+}
+
+private extension MountedTree {
+    /// The nodes with their frames in the window's points, as the scroll view's frames are read. Accessibility frames
+    /// are in the screen's, which match only while the window and the screen share an origin (#5514).
+    func windowNodes() -> [AccessibilityNode] {
+        nodes().map { node in
+            AccessibilityNode(label: node.label, identifier: node.identifier, traits: node.traits,
+                              frame: window.convert(node.frame, from: window.screen.coordinateSpace),
+                              inputLabels: node.inputLabels)
+        }
+    }
+}
+
+/// Holds the playback screen inside the test device's safe area, so the screen has none of its own, as a phone in
+/// landscape has none at its top or bottom (#5514).
+private final class LandscapePhoneContainer: UIViewController {
+    let host: UIViewController
+
+    init(host: UIViewController) {
+        self.host = host
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        addChild(host)
+        view.addSubview(host.view)
+        host.didMove(toParent: self)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        host.view.frame = view.bounds.inset(by: view.safeAreaInsets)
     }
 }
