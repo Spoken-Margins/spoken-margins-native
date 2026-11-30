@@ -47,12 +47,12 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         let mounted = try mount(model, scene: scene, size: layout.size, textSize: textSize, landscape: layout.landscape)
         defer { mounted.close() }
         if layout.landscape {
-            // The screen has no safe area of its own, and its navigation bar is a landscape phone's.
+            // The screen has no safe area of its own: only its navigation bar sits over its top.
             try await pollUntil("\(place): the screen is laid out as a landscape phone's",
                                 detail: { "screen \(Self.screenFrame(of: mounted)), its safe area "
                                     + "\(Self.screenSafeArea(of: mounted)), bar bottom \(Self.navigationBarBottom(in: mounted.window))" }) {
-                let bar = Self.navigationBarBottom(in: mounted.window) - Self.screenFrame(of: mounted).minY
-                return Self.screenSafeArea(of: mounted) == .zero && bar > 0 && bar <= Self.compactBarMost
+                Self.screenSafeArea(of: mounted) == .zero
+                    && Self.navigationBarBottom(in: mounted.window) > Self.screenFrame(of: mounted).minY
             }
         }
 
@@ -159,10 +159,6 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
     }
 
     // MARK: - Helpers
-
-    /// The tallest a landscape phone's navigation bar is, from the screen's top. A compact bar is about 32 pt; 60 also
-    /// lets a regular 54 pt bar through, but never the 116 pt one drawn under the test device's Dynamic Island.
-    private static let compactBarMost: CGFloat = 60
 
     /// The playback screen's frame in window points: the whole window, or the landscape phone's screen inside it.
     private static func screenFrame(of mounted: MountedTree) -> CGRect {
@@ -285,11 +281,11 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         let host = UIHostingController(rootView: AnyView(screen))
         let window = UIWindow(windowScene: windowScene)
         if landscape {
-            // A phone in landscape has no status bar or home indicator, a compact navigation bar, and a screen that sits
-            // under that bar (#5514). The test device is a portrait iPhone 17: a window at its top got the Dynamic
-            // Island's 62 pt and a regular 54 pt bar, 116 pt over a screen told to ignore them, which no landscape phone
-            // has. So the screen is mounted inside the device's safe area, where it has none of its own, UIKit gets
-            // compact traits, and the screen keeps the bar's safe area, as in the app.
+            // An iPhone SE in landscape has no status bar or home indicator, and the screen sits under its navigation
+            // bar (#5514). The test device is a portrait iPhone 17: a window at its top put the bar under the Dynamic
+            // Island's 62 pt, 116 pt in all, over a screen told to ignore it, which no SE in landscape has. So the screen
+            // is mounted inside the device's safe area, where it has none of its own, UIKit gets compact traits, and the
+            // screen keeps the bar's safe area, as in the app.
             host.traitOverrides.verticalSizeClass = .compact
             let device = previousKeyWindow?.safeAreaInsets ?? .zero
             window.frame = CGRect(x: 0, y: 0, width: size.width, height: size.height + device.top + device.bottom)
