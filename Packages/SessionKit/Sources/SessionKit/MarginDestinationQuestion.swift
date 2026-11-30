@@ -41,6 +41,7 @@ public final class MarginDestinationQuestion {
     static let answerKey = "marginDestinationV1"
     static let presentedKey = "marginDestinationPresentedV1"
     static let skippedValue = "skipped"
+    static let upgradeCheckedKey = "marginDestinationUpgradeCheckedV1"
 
     /// What the screen knows about the Margin and where the sheet was opened from.
     public struct Context: Equatable, Sendable {
@@ -97,6 +98,30 @@ public final class MarginDestinationQuestion {
             && !friendShareCardShowing
             && !defaults.bool(forKey: Self.presentedKey)
             && storedAnswer == nil
+    }
+
+    /// Condition 1 of `shouldPresent`: "first Margin heard" is marked and this install began as a cold install.
+    ///
+    /// The app stores `firstRunEntryV1` as `cold_install` for every fresh install, at the launch's first Library read,
+    /// before a friend's file or link can arrive, so the stored entry alone can't tell a friend's arrival apart. A
+    /// friend's arrival is the item `FirstLaunchArrival` remembers on the first launch; with one remembered, the
+    /// question is never asked (Design section 1: the friend gets "Follow <Show>?" instead). Nil entry is an upgrade or a
+    /// returning listener, who is never asked.
+    public static func firstMarginHeardOnColdInstall(
+        heardFirstMargin: Bool,
+        entry: FirstRunEntry?,
+        friendArrivalItemRemembered: Bool
+    ) -> Bool {
+        heardFirstMargin && entry == .coldInstall && !friendArrivalItemRemembered
+    }
+
+    /// Run once per install at the first launch of a build that has the sheet. An install that heard its first Margin
+    /// under an earlier build (#4711 shipped before the sheet) counts as asked, so an upgrade never meets the question
+    /// over an old Library. A cold install of this build hasn't heard one yet at its first launch, so nothing changes.
+    public func settleUpgrade(heardFirstMarginAlready: Bool) {
+        guard !defaults.bool(forKey: Self.upgradeCheckedKey) else { return }
+        defaults.set(true, forKey: Self.upgradeCheckedKey)
+        if heardFirstMarginAlready { markPresented() }
     }
 
     public func markPresented() {

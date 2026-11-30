@@ -33,6 +33,7 @@ NO_PILL = {
     ("FriendHelpScreen.swift", "*"): "a sheet",
     ("SenderCollectionOfferViews.swift", "SenderCollectionSheet"): "a sheet from the item screen",
     ("FindInTextSheet.swift", "*"): "a sheet over Now Playing, which hides the mini player (#5035)",
+    ("MarginDestinationSheet.swift", "*"): "Where should this go?, a sheet from the root and from Settings (#4672)",
     ("FollowSheet.swift", "*"): "the Follow sheet",
     ("FollowListPickerSheet.swift", "*"): "a sheet from the show and Following screens (#4046)",
     ("FollowListScreen.swift", "FollowListAddShowsSheet"): "a sheet from the list screens (#4046)",

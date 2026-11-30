@@ -355,4 +355,40 @@ final class MarginDestinationQuestionTests: XCTestCase {
         MarginDestinationQuestion(defaults: defaults).skip(context: Context())
         XCTAssertFalse(present(MarginDestinationQuestion(defaults: defaults)))
     }
+
+    // MARK: Condition 1 from the stored first-run facts
+
+    func testColdInstallHeardIsAskedAndEveryOtherStartIsNot() {
+        let rows: [(heard: Bool, entry: FirstRunEntry?, friend: Bool, asked: Bool, name: String)] = [
+            (true, .coldInstall, false, true, "cold install, first Margin heard"),
+            (false, .coldInstall, false, false, "cold install, not heard yet"),
+            (true, .coldInstall, true, false, "fresh install that a friend's file or link opened"),
+            (true, .friendArrival, false, false, "entry stored as a friend's arrival"),
+            (true, nil, false, false, "upgrade or returning listener: no entry stored"),
+            (false, nil, true, false, "nothing holds"),
+        ]
+        for row in rows {
+            XCTAssertEqual(
+                MarginDestinationQuestion.firstMarginHeardOnColdInstall(
+                    heardFirstMargin: row.heard, entry: row.entry, friendArrivalItemRemembered: row.friend),
+                row.asked, row.name)
+        }
+    }
+
+    // MARK: Upgrade
+
+    func testAnUpgradeThatHeardItsFirstMarginBeforeIsNeverAsked() {
+        let defaults = makeDefaults()
+        MarginDestinationQuestion(defaults: defaults).settleUpgrade(heardFirstMarginAlready: true)
+        XCTAssertFalse(present(MarginDestinationQuestion(defaults: defaults)), "heard under an earlier build counts as asked")
+    }
+
+    func testAColdInstallIsStillAskedAfterItsFirstLaunchSettles() {
+        let defaults = makeDefaults()
+        let q = MarginDestinationQuestion(defaults: defaults)
+        q.settleUpgrade(heardFirstMarginAlready: false)
+        // Later in the same install the first Margin is heard; settling again does nothing.
+        q.settleUpgrade(heardFirstMarginAlready: true)
+        XCTAssertTrue(present(MarginDestinationQuestion(defaults: defaults)))
+    }
 }

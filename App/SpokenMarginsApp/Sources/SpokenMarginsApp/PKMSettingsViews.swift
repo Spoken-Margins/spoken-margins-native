@@ -389,9 +389,7 @@ struct ReadLaterScreen: View {
                 Picker("Service", selection: $connection.service) {
                     ForEach(ReadLaterService.allCases, id: \.self) { Text($0.title).tag($0) }
                 }.onChange(of: connection.service) { _, _ in connection.selectService() }
-                AppSecureField("Access token", text: $connection.token).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Link("Get an access token", destination: URL(string: connection.service == .reader ? "https://readwise.io/access_token" : "https://app.raindrop.io/settings/integrations")!)
-                Button("Connect", action: connection.connect).disabled(connection.isLoading)
+                ReadLaterTokenRows(connection: connection)
                 if connection.connected {
                     Button("Refresh") { connection.refresh() }.disabled(connection.isLoading)
                     Button("Disconnect", role: .destructive) {
@@ -435,6 +433,22 @@ struct ReadLaterScreen: View {
                 }
             }
         }.navigationTitle("Read Later")
+    }
+}
+
+/// The token field and Connect, shared by Read Later and the "My notes, Readwise" step of #4672, which shows only these.
+struct ReadLaterTokenRows: View {
+    @ObservedObject var connection: ReadLaterModel
+    var onConnect: () -> Void = {}
+
+    var body: some View {
+        AppSecureField("Access token", text: $connection.token).textInputAutocapitalization(.never).autocorrectionDisabled()
+        Link("Get an access token", destination: URL(string: connection.service == .reader ? "https://readwise.io/access_token" : "https://app.raindrop.io/settings/integrations")!)
+        Button("Connect") {
+            onConnect()
+            connection.connect()
+        }
+        .disabled(connection.isLoading)
     }
 }
 
