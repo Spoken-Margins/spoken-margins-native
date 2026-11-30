@@ -39,10 +39,12 @@ final class EpisodeSearchDeduplicationTests: XCTestCase {
             capabilities: ["sync": ["canonical_persistence", "browser_session_handoff"]]), repository: repository)
     }
 
-    private func candidate(audio: String = enclosure, guid: String? = guid, show: String? = "Hard Fork") -> LinkResolutionCandidate {
+    private static let title = "Trump's Mission to Get Jensen Huang Back at Nvidia"
+
+    private func candidate(audio: String = enclosure, guid: String? = guid, show: String? = "Hard Fork",
+                           title: String = title) -> LinkResolutionCandidate {
         LinkResolutionCandidate(sourceLink: SourceLink(url: "https://feeds.simplecast.com/6HKOhNgS", role: "canonical_feed"),
-                                title: "Trump's Mission to Get Jensen Huang Back at Nvidia", showTitle: show,
-                                episodeGUID: guid, audioURL: audio, confidence: 1)
+                                title: title, showTitle: show, episodeGUID: guid, audioURL: audio, confidence: 1)
     }
 
     /// The search tap: the Apple link, no feed entry.
@@ -152,6 +154,51 @@ final class EpisodeSearchDeduplicationTests: XCTestCase {
         let two = try addFromFollowing(candidate(guid: nil), entry: "entry-2")
         XCTAssertNotEqual(one.id, two.id)
         XCTAssertEqual(two.id, Self.feedEntryId("entry-2"))
+    }
+
+    /// A feed that gives every episode one `<guid>` (the audit on PR #5511): episode 2 found by search is its own item,
+    /// and so is episode 2 arriving from Following after episode 1 was found by search.
+    func testOneGUIDRepeatedAcrossAShowsEpisodesIsNotOneEpisode() throws {
+        let one = try addFromFollowing(candidate(audio: "https://cdn.example.com/ep1.mp3", guid: "https://show.example/", title: "Episode One"))
+        let two = try addFromSearch(candidate(audio: "https://cdn.example.com/ep2.mp3", guid: "https://show.example/", title: "Episode Two"))
+        XCTAssertNotEqual(two.id, one.id)
+        XCTAssertNil(try store.loadItem(id: one.id).addedAgainAt, "episode one is not touched")
+
+        let three = try addFromSearch(candidate(audio: "https://cdn.example.com/ep3.mp3", guid: "https://show.example/", title: "Episode Three"))
+        let four = try addFromFollowing(candidate(audio: "https://cdn.example.com/ep4.mp3", guid: "https://show.example/", title: "Episode Four"), entry: "entry-4")
+        XCTAssertNotEqual(four.id, three.id)
+        XCTAssertEqual(try podcastItems().count, 4)
+    }
+
+    /// A feed's static "latest.mp3" with no GUID: a link to it later is a new episode, not the old item, unless the
+    /// title agrees.
+    func testOneStaticAddressWithNoGUIDNeedsTheSameTitle() throws {
+        let latest = "https://cdn.example.com/latest.mp3"
+        let monday = try addFromFollowing(candidate(audio: latest, guid: nil, title: "Monday's briefing"))
+        let tuesday = try addFromSearch(candidate(audio: latest, guid: nil, title: "Tuesday's briefing"))
+        XCTAssertNotEqual(tuesday.id, monday.id)
+        let mondayAgain = try addFromSearch(candidate(audio: latest, guid: nil, title: "Monday’s Briefing"))
+        XCTAssertEqual(mondayAgain.id, tuesday.id, "a second link to one address keeps that address's own id, as before")
+    }
+
+    /// Following's import of a bare audio address carries the entry's own title, GUID and show (#5449), which is what
+    /// lets it find the episode search added.
+    func testAFeedEntryLendsItsIdentityToTheResolvedAddress() throws {
+        let bare = LinkResolutionCandidate(sourceLink: SourceLink(url: Self.enclosure, role: "audio_file"), title: "default",
+                                           audioURL: Self.enclosure, confidence: 1)
+        let entry = FeedEntry(id: "entry-1", subscriptionId: "sub-hard-fork", canonicalURL: Self.entryLink, audioURL: Self.enclosure,
+                              title: Self.title, episodeGUID: Self.guid)
+        let result = LinkResolutionResult(requestId: "r", status: .playable, originalLink: bare.sourceLink, selectedCandidate: bare)
+        let attached = try XCTUnwrap(FeedEntryEpisodeIdentity.attach(entry, showTitle: "Hard Fork", to: result).selectedCandidate)
+        XCTAssertEqual(attached.title, Self.title)
+        XCTAssertEqual(attached.episodeGUID, Self.guid)
+        XCTAssertEqual(attached.showTitle, "Hard Fork")
+        XCTAssertEqual(attached.audioURL, Self.enclosure)
+
+        let searched = try addFromSearch()
+        XCTAssertEqual(try addFromFollowing(attached).id, searched.id)
+        XCTAssertNotEqual(try addFromFollowing(bare, entry: "entry-bare").id, searched.id,
+                          "without the entry's identity one address alone is not enough")
     }
 
     // 5e

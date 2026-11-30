@@ -131,10 +131,13 @@ extension Gate1AppModel {
         if engine == nil {
             installEngine(try makeEngine(store: store))
         }
+        // A feed entry's own title, GUID and show go with it, so the engine can tell whether this episode is already
+        // here from search or a link (#5449). The new-item path writes the same fields from the entry below anyway.
+        let engineResult = feedEntry.map { FeedEntryEpisodeIdentity.attach($0, showTitle: subscription?.source.title, to: result) } ?? result
         guard let engine,
               let item = try engine.importResolvedSourceLinkInBackground(
                 request,
-                result: result,
+                result: engineResult,
                 sourceIdentity: feedEntry.map { "\($0.subscriptionId):\($0.id)" },
                 listenerAdded: listenerAdded
               ) else {

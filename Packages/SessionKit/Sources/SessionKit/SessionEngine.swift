@@ -4695,34 +4695,39 @@ public final class SessionEngine {
         return existing
     }
 
-    /// A podcast item already in the Library (trash included) that is this candidate's episode (#5449): the same audio
-    /// address as stored, else the same episode GUID under the same show (a GUID alone can repeat across shows). Of
-    /// several, a live one before a trashed one, then the oldest, then the lowest id.
+    /// A podcast item already in the Library (trash included) that is this candidate's episode (#5449). Of several, a
+    /// live one before a trashed one, then the oldest, then the lowest id.
     ///
-    /// Two guards keep different episodes apart. A shared address with two different GUIDs is two episodes (a feed that
-    /// reuses one static enclosure each day). And a feed entry (`sourceIdentity`) only reuses an item a link added, never
-    /// another feed entry's item: two entries are two episodes, as they always were.
+    /// One signal is never enough, because each one repeats somewhere: a feed can reuse one static enclosure
+    /// ("latest.mp3") or one `<guid>` for every episode, and two shows can share a name. So a match needs a lead (the same
+    /// stored audio address, or the same GUID under the same show) confirmed by a second, different signal (the same
+    /// title, or both the address and the GUID), and two different GUIDs always mean two episodes. And a feed entry
+    /// (`sourceIdentity`) only reuses an item a link added, never another feed entry's item.
     private func sameEpisodeItem(as candidate: LinkResolutionCandidate, sourceIdentity: String?) throws -> Item? {
         let podcast = TargetType.transcriptBackedMedia.rawValue
-        let candidateGUID = Self.nonEmpty(candidate.episodeGUID)
-        func eligible(_ item: Item) -> Bool {
+        let audio = Self.nonEmpty(candidate.audioURL)
+        let guid = Self.nonEmpty(candidate.episodeGUID)
+        let show = Self.foldedShowTitle(candidate.showTitle)
+        let title = Self.foldedEpisodeTitle(candidate.title)
+        func isSameEpisode(_ item: Item) -> Bool {
             guard item.mediaType == podcast else { return false }
-            guard sourceIdentity != nil else { return true }
-            return item.media?.url.map { item.id == Self.audioURLItemId($0) } ?? false
+            if sourceIdentity != nil, item.media?.url.map({ item.id == Self.audioURLItemId($0) }) != true { return false }
+            let storedGUID = Self.nonEmpty(item.episodeGUID)
+            if let guid, let storedGUID, storedGUID != guid { return false }
+            let sameAddress = audio != nil && item.media?.url == audio
+            let sameGUID = guid != nil && storedGUID == guid && show != nil && Self.foldedShowTitle(item.showTitle) == show
+            let sameTitle = title != nil && Self.foldedEpisodeTitle(item.title) == title
+            guard sameAddress || sameGUID else { return false }
+            return sameTitle || (sameAddress && sameGUID)
         }
-        var matches: [Item] = []
-        if let audio = candidate.audioURL, !audio.isEmpty {
-            matches = try itemsForEpisodeLookup(mediaURL: audio).filter { item in
-                guard eligible(item), item.media?.url == audio else { return false }
-                if let candidateGUID, let storedGUID = Self.nonEmpty(item.episodeGUID), storedGUID != candidateGUID { return false }
-                return true
-            }
+        var found: [String: Item] = [:]
+        if let audio {
+            for item in try itemsForEpisodeLookup(mediaURL: audio) where isSameEpisode(item) { found[item.id] = item }
         }
-        if matches.isEmpty, let guid = candidateGUID, let show = Self.foldedShowTitle(candidate.showTitle) {
-            matches = try itemsForEpisodeLookup(episodeGUID: guid)
-                .filter { eligible($0) && Self.nonEmpty($0.episodeGUID) == guid && Self.foldedShowTitle($0.showTitle) == show }
+        if let guid, show != nil {
+            for item in try itemsForEpisodeLookup(episodeGUID: guid) where isSameEpisode(item) { found[item.id] = item }
         }
-        return matches.min { lhs, rhs in
+        return found.values.min { lhs, rhs in
             if (lhs.deletedAt == nil) != (rhs.deletedAt == nil) { return lhs.deletedAt == nil }
             let (l, r) = (lhs.createdAt ?? .distantFuture, rhs.createdAt ?? .distantFuture)
             return l != r ? l < r : lhs.id < rhs.id
@@ -4744,6 +4749,14 @@ public final class SessionEngine {
 
     private static func foldedShowTitle(_ title: String?) -> String? {
         nonEmpty(title)?.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    /// An episode title's words, folded as search folds them, so punctuation and curly quotes don't tell two copies of
+    /// one title apart.
+    private static func foldedEpisodeTitle(_ title: String?) -> String? {
+        guard let title = nonEmpty(title) else { return nil }
+        let words = ITunesSearchSourceResolver.words(title)
+        return words.isEmpty ? nil : words.joined(separator: " ")
     }
 
     private func resolvedSourceItemId(
