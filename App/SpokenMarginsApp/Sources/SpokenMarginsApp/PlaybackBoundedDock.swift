@@ -107,8 +107,12 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
             }
             // A player opened already in landscape settles its heights after the first layout, which left play/pause at
             // the bottom edge (#5458). Rest the rows again whenever the scroll's own heights or the transport's place
-            // change; a listener's own scroll changes none of them, so it isn't undone.
-            .onChange(of: [scrollContentHeight, visibleHeight, keepFromInContent ?? -1], initial: true) { rest() }
+            // change; a listener's own scroll changes none of them, so it isn't undone. On the next turn of the main
+            // loop, not inside this update: a scroll asked for during the update was dropped (branch-t3 on 822d041
+            // left the rows at the bottom), while a deferred one moved them (cdc3dc4).
+            .onChange(of: [scrollContentHeight, visibleHeight, keepFromInContent ?? -1], initial: true) {
+                Task { @MainActor in rest() }
+            }
     }
 
     var body: some View {
