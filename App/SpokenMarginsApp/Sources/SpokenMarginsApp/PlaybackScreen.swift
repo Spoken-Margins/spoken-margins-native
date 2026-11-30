@@ -554,8 +554,9 @@ struct PlaybackScreen: View {
         .boundedScrollDock(
             dynamicTypeSize.isAccessibilitySize, spacing: PlaybackPositionSlider.rowGapOverlap,
             outsideHeight: Self.dockTopPadding + Self.dockBottomPadding,
-            // The cards pinned at the top and a little of the Now pane stay in view however tall the rows are (#5483).
-            reserve: pinnedTopHeight + CGFloat(BoundedDockHeight.nowPaneReserve),
+            // The cards pinned at the top stay whole however tall the rows are, so a friend's card keeps Listen and
+            // Dismiss in view; a little of the Now pane stays too, down to play/pause's floor (#5483).
+            keepClear: pinnedTopHeight, reserve: CGFloat(BoundedDockHeight.nowPaneReserve),
             availableHeight: paneAreaHeight
         ) {
             PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)

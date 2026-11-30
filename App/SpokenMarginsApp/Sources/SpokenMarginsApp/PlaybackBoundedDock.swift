@@ -18,18 +18,19 @@ extension View {
     /// and a listener with large text could not reach the other panes. Here `pinned` stays in view and only the rows
     /// under it (`self`) scroll; the header's height comes out of the dock's cap (`BoundedDockHeight.scrollingHeight`).
     /// `spacing` is the gap between the header and the rows, and `outsideHeight` any height the caller adds around the
-    /// whole dock (its vertical padding), so the dock as drawn stays within the cap. `reserve` is the height the dock
-    /// always leaves the screen above it, however tall its rows (`BoundedDockHeight.scrollingHeight`), within
-    /// `availableHeight`, the measured height the dock and the screen above it share (0 when unknown). The container
-    /// `containerRelativeFrame` offers can be taller than that (branch-t3 on fba408a: the dock left 53 to 69 pt under
-    /// a 116 pt navigation bar at accessibility sizes, not the 72 pt asked), so the difference is reserved too. At other
-    /// sizes this is the header stacked over the rows, with nothing bounded.
+    /// whole dock (its vertical padding), so the dock as drawn stays within the cap. `keepClear` is the height the
+    /// dock never takes from the screen above it (cards pinned there), and `reserve` the further height it gives up
+    /// only down to the play/pause floor (`BoundedDockHeight.scrollingHeight`). Both are within `availableHeight`, the
+    /// measured height the dock and the screen above it share (0 when unknown). The container `containerRelativeFrame`
+    /// offers can be taller than that (branch-t3 on fba408a: the dock left 53 to 69 pt under a 116 pt navigation bar at
+    /// accessibility sizes, not the 72 pt asked), so the difference is kept clear too. At other sizes this is the header
+    /// stacked over the rows, with nothing bounded.
     func boundedScrollDock<Pinned: View>(
-        _ isActive: Bool, spacing: CGFloat, outsideHeight: CGFloat = 0, reserve: CGFloat = 0,
+        _ isActive: Bool, spacing: CGFloat, outsideHeight: CGFloat = 0, keepClear: CGFloat = 0, reserve: CGFloat = 0,
         availableHeight: CGFloat = 0, @ViewBuilder pinned: () -> Pinned
     ) -> some View {
-        PinnedHeaderBoundedDock(isActive: isActive, spacing: spacing, outsideHeight: outsideHeight, reserve: reserve,
-                                availableHeight: availableHeight, pinned: pinned(), rows: self)
+        PinnedHeaderBoundedDock(isActive: isActive, spacing: spacing, outsideHeight: outsideHeight, keepClear: keepClear,
+                                reserve: reserve, availableHeight: availableHeight, pinned: pinned(), rows: self)
     }
 }
 
@@ -37,6 +38,7 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
     let isActive: Bool
     let spacing: CGFloat
     let outsideHeight: CGFloat
+    let keepClear: CGFloat
     let reserve: CGFloat
     let availableHeight: CGFloat
     let pinned: Pinned
@@ -94,7 +96,8 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
                     return CGFloat(BoundedDockHeight.scrollingHeight(
                         content: Double(rowsHeight), container: Double(container),
                         pinned: Double(pinnedHeight + spacing + outsideHeight), floor: floor,
-                        reserve: Double(reserve) + (availableHeight > 0 ? max(Double(container - availableHeight), 0) : 0)))
+                        reserve: Double(reserve),
+                        keepClear: Double(keepClear) + (availableHeight > 0 ? max(Double(container - availableHeight), 0) : 0)))
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
                 // A player opened already in landscape settles its heights after the first layout, which left

@@ -29,27 +29,28 @@ public enum BoundedDockHeight {
     /// `content` is the scrolling rows' full height as last measured (0 before the first measure), `pinned` the height
     /// the dock spends outside the scroll (the header, the gap under it and the dock's own padding).
     ///
-    /// `reserve` is the height the floor may never take from the screen above the dock (the Now pane and the cards
-    /// pinned over it, #430). It only bites once the floor has taken the dock past the cap, and never below the fixed
-    /// `scrollingFloor`, so play/pause still fits whole.
+    /// `keepClear` is height the dock never takes, whatever its rows need: a friend's card pinned over the panes, whose
+    /// Listen and Dismiss must stay in view (#5483), and any part of `container` that isn't really there. `reserve` is
+    /// further height the floor may not take (a little of the Now pane), but only down to the fixed `scrollingFloor`,
+    /// so play/pause still fits whole when the card leaves room for it.
     public static func scrollingHeight(
         content: Double, container: Double, pinned: Double,
-        floor: Double = BoundedDockHeight.scrollingFloor, reserve: Double = 0,
+        floor: Double = BoundedDockHeight.scrollingFloor, reserve: Double = 0, keepClear: Double = 0,
         maxFraction: Double = BoundedDockHeight.maxFraction
     ) -> Double {
         guard container > 0 else { return max(content, 0) }
         // The floor may take the dock past the cap, but never past the container less the reserve: the pinned header
         // and the top of the screen stay in view even when the rows the floor keeps in view are taller than what is
         // left (landscape at the largest size). Those rows then scroll, with play/pause at the top (`scrollAnchorY`).
-        let most = max(container - max(pinned, 0), 0)
+        let most = max(container - max(pinned, 0) - max(keepClear, 0), 0)
         let leavingTheReserve = max(most - max(reserve, 0), min(scrollingFloor, most))
         let room = min(max(container * maxFraction - max(pinned, 0), floor), leavingTheReserve)
         guard content > 0 else { return room }
         return min(content, room)
     }
 
-    /// What the bounded dock leaves the Now pane at the least, on top of the cards pinned over it (the caller adds their
-    /// height), once the keep-in-view floor has taken it past the cap (#5483). On an iPhone SE in landscape at accessibility5 the rows from the transport down are taller than the
+    /// What the bounded dock leaves the Now pane at the least, under the cards pinned over it (`keepClear`), once the
+    /// keep-in-view floor has taken it past the cap (#5483). On an iPhone SE in landscape at accessibility5 the rows from the transport down are taller than the
     /// whole window under the pinned switch, and without this the dock took every point and the Now pane got none.
     public static let nowPaneReserve: Double = 72
 

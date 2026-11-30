@@ -146,4 +146,25 @@ final class BoundedDockHeightTests: XCTestCase {
         XCTAssertEqual(BoundedDockHeight.scrollAnchorY(content: 0, visible: 199, keepFrom: 147), 1)
         XCTAssertEqual(BoundedDockHeight.scrollAnchorY(content: 400, visible: 199, keepFrom: 420), 1)
     }
+
+    func testAFriendsCardStaysClearEvenOfThePlayPauseFloor() {
+        // Audit on cdc3dc4: 259 pt under the navigation bar, a 90 pt switch and a 110 pt card. The card keeps all of its
+        // height; the rows get the 59 pt left, under the 96 pt floor, and scroll with play/pause at their top.
+        let floor = BoundedDockHeight.keepInViewFloor(content: 400, keepFrom: 147)
+        let rows = BoundedDockHeight.scrollingHeight(content: 400, container: 259, pinned: 90, floor: floor,
+                                                     reserve: BoundedDockHeight.nowPaneReserve, keepClear: 110)
+        XCTAssertEqual(rows, 59, accuracy: 0.001)
+        // With a short card the floor still holds and the Now pane gives way first.
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 400, container: 259, pinned: 90, floor: floor,
+                                                         reserve: BoundedDockHeight.nowPaneReserve, keepClear: 40), 96, accuracy: 0.001)
+        // A card taller than everything left leaves the rows nothing rather than a negative height.
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 400, container: 259, pinned: 90, floor: floor,
+                                                         reserve: BoundedDockHeight.nowPaneReserve, keepClear: 200), 0, accuracy: 0.001)
+    }
+
+    func testKeepClearChangesNothingUnderTheCap() {
+        let floor = BoundedDockHeight.keepInViewFloor(content: 420, keepFrom: 180)
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 420, container: 852, pinned: 82, floor: floor,
+                                                         reserve: BoundedDockHeight.nowPaneReserve, keepClear: 120), 344, accuracy: 0.001)
+    }
 }

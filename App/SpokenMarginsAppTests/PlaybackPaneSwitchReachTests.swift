@@ -51,6 +51,35 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         try await assertSwitchReachable(kind: "podcast", build: makePodcastModel)
     }
 
+    /// #5483 (audit on cdc3dc4): a friend's card pinned over the panes keeps all of its height above the dock, so its
+    /// Listen and Dismiss are never drawn under it, even where play/pause then needs a scroll.
+    func testAFriendsCardStaysAboveTheDockAtEveryTextSize() async throws {
+        for window in Self.windows {
+            for size in Self.sizes where size.isAccessibilitySize || window.size.height > window.size.width {
+                let place = "a friend's card, \(window.name), \(size)"
+                let mounted = try mount(makePodcastModelWithAFriendsCard(), size: window.size, textSize: size)
+                defer { mounted.close() }
+                let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
+                var problem: String?
+                let pollDeadline = ContinuousClock.now + .seconds(10)
+                repeat {
+                    let nodes = tree.nodes()
+                    if let card = nodes.first(where: { $0.identifier == "marginCard" })?.frame,
+                       let dock = nodes.first(where: { $0.identifier == "playback.controls" })?.frame {
+                        problem = card.maxY <= dock.minY + 0.5 ? nil
+                            : "the card ends at y \(card.maxY), under the dock's top at \(dock.minY): its buttons are covered"
+                    } else {
+                        problem = "the card or the dock is not in the accessibility tree"
+                    }
+                    if problem == nil { break }
+                    try await Task.sleep(for: .milliseconds(50))
+                } while ContinuousClock.now < pollDeadline
+                if let problem { XCTFail("\(place): \(problem)") }
+            }
+        }
+    }
+
     // MARK: - Assertion
 
     private func assertSwitchReachable(kind: String, build: () -> Gate1AppModel) async throws {
@@ -183,6 +212,24 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         snapshot.currentMediaTimeMs = 1_200_000
         snapshot.currentPlaybackDurationMs = 3_600_000
         model.snapshot = snapshot
+        return model
+    }
+
+    /// The podcast with a friend's Margin waiting for a tap, so its card (with Listen and Dismiss) is pinned on Now.
+    private func makePodcastModelWithAFriendsCard() -> Gate1AppModel {
+        let model = makePodcastModel()
+        let itemID = model.selectedItem.id
+        let layer = ImportedCommentaryLayer(id: "reach-received", itemId: itemID, packageDigest: "digest-\(UUID().uuidString)",
+            packageId: "package", itemIdentity: SharedItemIdentity(itemType: .podcast, title: "An episode"),
+            displayLabel: "Reviewer", importedAt: Date(), sourceResolutionStatus: .resolved,
+            isEnabled: true, isMuted: false, revealMode: .companion)
+        let record = ImportedCommentaryInterjection(id: "reach-note", layerId: layer.id, packageScopedId: "reach-note",
+            createdAt: Date(), anchorEvidence: PortableAnchorEvidence(anchorType: .media),
+            approvedTranscript: "A friend's words about this part", audioPath: nil, audioDurationMs: 2_000,
+            resolution: ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: 1_300_000, confidence: 1))
+        model.selectedItem.importedCommentaryLayers = [layer]
+        model.selectedItem.importedCommentaryInterjections = [layer.id: [record]]
+        model.pendingImportedCommentary = ImportedCommentaryPrompt(layer: layer, interjection: record, index: 1, count: 1)
         return model
     }
 

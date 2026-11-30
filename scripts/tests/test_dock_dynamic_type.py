@@ -48,8 +48,9 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertIn("position.scrollTo(y:", dock)
         self.assertIn("availableHeight: paneAreaHeight", controls)
         self.assertIn("reserve: Double(reserve)", dock)
+        self.assertIn("keepClear: Double(keepClear)", dock)
         # The reserve also holds the cards pinned over the panes, so a friend's card keeps Listen and Dismiss in view.
-        self.assertIn("reserve: pinnedTopHeight + CGFloat(BoundedDockHeight.nowPaneReserve)", controls)
+        self.assertIn("keepClear: pinnedTopHeight, reserve: CGFloat(BoundedDockHeight.nowPaneReserve)", controls)
         self.assertIn("pinnedTopHeight = $0", playback)
 
     def test_the_bound_comes_from_the_tested_rule(self):
