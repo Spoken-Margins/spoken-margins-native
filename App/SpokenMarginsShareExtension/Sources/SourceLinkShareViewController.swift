@@ -437,6 +437,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         titleLabel.accessibilityTraits.insert(.header)
 
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
+        // The Safari share journey script reads the result here (#5522).
+        statusLabel.accessibilityIdentifier = "shareExtension.status.label"
         statusLabel.textAlignment = .left
         statusLabel.numberOfLines = 0
         statusLabel.font = .preferredFont(forTextStyle: .subheadline)

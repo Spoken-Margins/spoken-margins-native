@@ -152,6 +152,10 @@
   ],
   "probation": [
     {
+      "test": "SpokenMarginsAppUITests/J1SafariShareJourneyUITests",
+      "journey": "J1 step 1 by the Safari share sheet: example.com shared from Safari reaches the Library, not \"could not read this share ... com.apple.property-list\" (#5522, #5338)"
+    },
+    {
       "test": "SpokenMarginsAppUITests/VoiceOverAuditUITests",
       "journey": "VoiceOver audit of J1, J3, J5 and adding an item (#207); the Library search field and Settings tab have spoken names (#5036)"
     },

@@ -46,6 +46,7 @@ A step that is true for "whatever state" (or "any", "every") must have a test fo
 ## J1 — Listen to an article
 
 1. Add a web article, by pasting a URL or sharing from Safari.
+   - Sharing from Safari: open the page, tap Share (in More on iOS 26), pick Spoken Margins. Pass: the card says "Sent <title> to Spoken Margins." and the page is in the Library with its text. "Could not read this share ... com.apple.property-list" is a fail: Safari dropped the preprocessor's result (#5338, #5522). The script `J1SafariShareJourneyUITests` runs this on https://example.com; the owner's own pages (darioamodei.com, the #5338 pages) stay with the agent run.
 2. Start listening.
    - Pass: speech starts within a few seconds and the position advances.
 3. Pause, lock the phone, then resume from the Lock Screen (owner step).
