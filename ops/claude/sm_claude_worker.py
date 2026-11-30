@@ -130,7 +130,9 @@ LANE_STATE = Path(os.environ.get('SM_LANE_STATE', str(Path.home() / 'Library' / 
 REQUIRED_LABEL = 'where:mac'
 # The project's skip list (project instructions) plus a fix that already merged and waits on the phone.
 # `needs-design` (#3866): Sonnet and this worker build only what a Design comment has settled.
-EXCLUDED_LABELS = {'in-progress', 'needs-owner', 'deferred', 'blocked', 'status: needs-human-validation', 'needs-design'}
+# `agent-verify`, `validate-by-use` (#5507): only the proof is left, and this worker may not boot a simulator to run it.
+EXCLUDED_LABELS = {'in-progress', 'needs-owner', 'deferred', 'blocked', 'status: needs-human-validation', 'needs-design',
+                   'agent-verify', 'validate-by-use'}
 # A PR parked for a human. A run's stop restores the labels it started with, so `needs-mac`
 # can come back after someone removed it; these keep the PR out of the finisher anyway (#1154).
 PR_HOLD_LABELS = {'needs-owner', 'deferred', 'blocked'}
