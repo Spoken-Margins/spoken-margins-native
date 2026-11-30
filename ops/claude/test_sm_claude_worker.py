@@ -659,6 +659,14 @@ class ChooseIssueTests(unittest.TestCase):
         self.assertIsNone(chosen)
         self.assertEqual(skipped, [(9, 'labelled needs-design')])
 
+    def test_an_issue_waiting_only_on_its_proof_is_never_taken(self):
+        # #5507: #5313's run 2 added `agent-verify`, its stop put `ready` back, and the next tick ran it again.
+        issues = [issue(7, labels=('ready', 'where:mac', 'agent-verify')),
+                  issue(8, labels=('ready', 'where:mac', 'validate-by-use'))]
+        chosen, skipped = self.pick(issues)
+        self.assertIsNone(chosen)
+        self.assertEqual(skipped, [(7, 'labelled agent-verify'), (8, 'labelled validate-by-use')])
+
     def test_order_priority_regression_phone_milestone_then_oldest(self):
         base = ('ready', 'where:mac')
         issues = [issue(1, created='2026-10-01T00:00:00Z'),
