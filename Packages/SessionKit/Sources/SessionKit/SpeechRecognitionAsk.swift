@@ -96,6 +96,14 @@ public struct SpeechRecognitionAsk: Equatable, Sendable {
         access == .notDetermined && answer == .unanswered && hasReasonToAsk
     }
 
+    /// Whether another first-run ask (#4672's "Where should this go?") must still wait: the card is owed, or the
+    /// listener said Yes and iOS's own prompt is up (or about to be) because iOS hasn't decided yet. `isOwed` alone turns
+    /// false at the Yes, while iOS's prompt is still on screen, so the sheet rose behind that prompt (Test Desk, PR #5487).
+    /// A Yes iOS never answered is dropped at the next launch (`answerToCarryIntoLaunch`), so this can't hold forever.
+    public func holdsOtherAsks(access: SpeechRecognitionAccessState) -> Bool {
+        isOwed(access: access) || mayAskSystem(access: access)
+    }
+
     /// Whether an owed card may go up now, when work meets the hold: owed, and no hear it land playback holds it back.
     /// The save's transcription meets the hold during its own playback, so a hold must not let the card out early (#5423);
     /// the playback's end lets it out (`cardDue(at: .hearItLandEnded, ...)`).
