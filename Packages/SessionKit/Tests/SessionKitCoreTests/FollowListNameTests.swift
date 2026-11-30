@@ -61,8 +61,8 @@ final class FollowListNameTests: XCTestCase {
     }
 
     func testMessagesAreTheDesignsStrings() {
-        XCTAssertEqual(FollowListName.Problem.containsCommaOrSlash.message, "A list name can’t contain a comma or a slash.")
-        XCTAssertEqual(FollowListName.Problem.duplicate(existingName: "News").message, "You already have a list called News.")
+        XCTAssertEqual(FollowListName.Problem.containsCommaOrSlash.message, "A collection that holds shows can’t have a comma or a slash in its name.")
+        XCTAssertEqual(FollowListName.Problem.duplicate(existingName: "News").message, "You already have a collection with that name.")
     }
 
     func testChipOrderIsAlphabeticalIgnoringCaseWithIdTieBreak() {

@@ -13,6 +13,11 @@ public enum ItemCollectionEditing {
         public static let renameRefused = "That name is empty or already used by another collection."
         public static let saveFailed = "Couldn't save the collection. Try again."
         public static let deleteKeepsEverything = "Deleting a collection keeps everything in it, and all Margins."
+
+        /// The delete confirmation's body. A collection that also holds shows says they stay followed (#4343).
+        public static func deleteBody(alsoInFollowing: Bool) -> String {
+            alsoInFollowing ? deleteKeepsEverything + " Its shows stay followed." : deleteKeepsEverything
+        }
     }
 
     /// The name as it will be saved: trimmed, runs of whitespace made one space, cut to a sane length. nil when empty.
@@ -23,25 +28,30 @@ public enum ItemCollectionEditing {
     }
 
     /// Two collections can't share a name, ignoring case and accents. `excluding` is the collection being renamed.
-    public static func isNameTaken(_ name: String, in collections: [ItemCollection], excluding id: String? = nil) -> Bool {
+    /// `otherNames` are Following's collection names less this one's pair (#4343): taken means taken in either tab.
+    public static func isNameTaken(
+        _ name: String, in collections: [ItemCollection], excluding id: String? = nil, otherNames: [String] = []
+    ) -> Bool {
         let wanted = fold(name)
-        return collections.contains { $0.id != id && fold($0.name) == wanted }
+        if collections.contains(where: { $0.id != id && fold($0.name) == wanted }) { return true }
+        let key = CollectionNames.key(name)
+        return otherNames.contains { CollectionNames.key($0) == key }
     }
 
     /// A new collection holding `itemID`, if the name is usable.
     public static func creating(
-        name: String, itemID: String?, id: String, now: Date, in collections: [ItemCollection]
+        name: String, itemID: String?, id: String, now: Date, in collections: [ItemCollection], otherNames: [String] = []
     ) -> ItemCollection? {
-        guard let name = normalizedName(name), !isNameTaken(name, in: collections) else { return nil }
+        guard let name = normalizedName(name), !isNameTaken(name, in: collections, otherNames: otherNames) else { return nil }
         return ItemCollection(id: id, name: name, itemIDs: itemID.map { [$0] } ?? [], createdAt: now)
     }
 
     /// A new collection holding `itemIDs` in the order given, if the name is usable. An empty list is allowed: an empty
     /// collection is fine (#4343). Ids that repeat count once.
     public static func creating(
-        name: String, itemIDs: [String], id: String, now: Date, in collections: [ItemCollection]
+        name: String, itemIDs: [String], id: String, now: Date, in collections: [ItemCollection], otherNames: [String] = []
     ) -> ItemCollection? {
-        guard let name = normalizedName(name), !isNameTaken(name, in: collections) else { return nil }
+        guard let name = normalizedName(name), !isNameTaken(name, in: collections, otherNames: otherNames) else { return nil }
         return ItemCollection(id: id, name: name, itemIDs: itemIDs, createdAt: now)
     }
 
@@ -62,8 +72,11 @@ public enum ItemCollectionEditing {
         return edited
     }
 
-    public static func renaming(_ collection: ItemCollection, to name: String, now: Date, in collections: [ItemCollection]) -> ItemCollection? {
-        guard let name = normalizedName(name), !isNameTaken(name, in: collections, excluding: collection.id) else { return nil }
+    public static func renaming(
+        _ collection: ItemCollection, to name: String, now: Date, in collections: [ItemCollection], otherNames: [String] = []
+    ) -> ItemCollection? {
+        guard let name = normalizedName(name),
+              !isNameTaken(name, in: collections, excluding: collection.id, otherNames: otherNames) else { return nil }
         var renamed = collection
         renamed.name = name
         renamed.updatedAt = now

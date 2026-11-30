@@ -45,7 +45,7 @@ struct FollowListsScreen: View {
                     systemImage: "list.bullet",
                     title: FollowListWords.emptyListsTitle,
                     detail: FollowListWords.emptyListsDetail,
-                    actionTitle: "New list"
+                    actionTitle: "New collection"
                 ) { beginNaming() }
                 .listRowBackground(Color.clear)
                 .accessibilityIdentifier("followLists.empty")
@@ -78,7 +78,7 @@ struct FollowListsScreen: View {
                 }
                 Section {
                     Button { beginNaming() } label: {
-                        Label("New list", systemImage: "plus.circle")
+                        Label("New collection", systemImage: "plus.circle")
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     }
                     .accessibilityIdentifier("followLists.new")
@@ -129,7 +129,7 @@ struct FollowListsScreen: View {
             await model.reloadListeningRules()
             await model.reloadListLinks()
         }
-        .alert("New list", isPresented: $isNaming) {
+        .alert("New collection", isPresented: $isNaming) {
             TextField("Name", text: $newName)
             Button("Cancel", role: .cancel) {}
             Button("Create") { create() }
@@ -137,17 +137,17 @@ struct FollowListsScreen: View {
         // `presenting:` hands the button the list itself, so it never depends on the order in which the binding is
         // reset and the action runs.
         .confirmationDialog(
-            FollowListWords.deleteQuestion(listName: deleting?.name ?? "this list"),
+            FollowListWords.deleteQuestion(listName: deleting?.name ?? "this collection"),
             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
             titleVisibility: .visible,
             presenting: deleting
         ) { list in
-            Button("Delete list", role: .destructive) {
+            Button("Delete collection", role: .destructive) {
                 deleting = nil
-                Task { await model.deleteFollowList(id: list.id) }
+                Task { await model.deleteFollowingCollection(listID: list.id) }
             }
-        } message: { _ in
-            Text(FollowListWords.deleteMessage)
+        } message: { list in
+            Text(CollectionNamesWords.followingDeleteBody(alsoInLibrary: model.libraryPart(ofList: list.id) != nil))
         }
         .trackedSheet(item: $addingShows) { list in
             FollowListAddShowsSheet(model: model, subscriptions: subscriptions, listID: list.id)

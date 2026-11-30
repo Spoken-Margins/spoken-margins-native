@@ -8,14 +8,14 @@ import Foundation
 public enum ListLinkWords {
     // MARK: Follow sheet (PR 7a)
 
-    public static let pasteLabel = "Paste a link to a show or a list"
-    public static let pasteHint = "Follows the show, or opens the list, from the link you copied."
+    public static let pasteLabel = "Paste a link to a show or a collection"
+    public static let pasteHint = "Follows the show, or opens the collection, from the link you copied."
     /// The Follow sheet's footer: `FollowPasteDecision.sheetFooter` (a paid show's private RSS link) with lists added.
     public static let fieldFooter =
-        "Or type a link to a show’s feed or to a list of shows. For a paid show, such as one on Patreon, copy your private RSS link from the creator’s page."
+        "Or type a link to a show’s feed or to a collection of shows. For a paid show, such as one on Patreon, copy your private RSS link from the creator’s page."
     public static let unreachable = "Couldn’t reach that address. Check the link, or try again when you’re online."
-    public static let notAListOrFeed = "That link isn’t a show’s feed or a list of shows."
-    public static let tooBigToAdd = "That list is too big to add (more than 500 shows)."
+    public static let notAListOrFeed = "That link isn’t a show’s feed or a collection of shows."
+    public static let tooBigToAdd = "That collection is too big to add (more than 500 shows)."
 
     // MARK: "Add <list title>" preview (PR 7a), and including a list (PR 8)
 
@@ -26,13 +26,13 @@ public enum ListLinkWords {
         "From \(host). Spoken Margins checks this address when you check for new episodes, and asks you before anything changes."
     }
 
-    public static let fetching = "Fetching the list…"
-    public static let leftOut = "Some included lists were left out: they went deeper than 3 levels or repeated."
+    public static let fetching = "Fetching the collection…"
+    public static let leftOut = "Some included collections were left out: they went deeper than 3 levels or repeated."
 
-    /// "Add list and follow 3", or "Add list" when every show is already followed or none is ticked. Including a list in
-    /// one of the listener's own reads "Include list and follow 3" and "Include list".
+    /// "Add collection and follow 3", or "Add collection" when every show is already followed or none is ticked. Including a list in
+    /// one of the listener's own reads "Include collection and follow 3" and "Include collection".
     public static func addButton(toFollow: Int, including: Bool = false) -> String {
-        let verb = including ? "Include list" : "Add list"
+        let verb = including ? "Include collection" : "Add collection"
         return toFollow > 0 ? "\(verb) and follow \(toFollow)" : verb
     }
 
@@ -107,9 +107,9 @@ public enum ListLinkWords {
         case .unreachable:
             guard let at = time(link.statusAt) else { return "Couldn’t reach it." + keep }
             return "Couldn’t reach it \(at)." + keep
-        case .gone: return "This list is no longer at its address." + keep
-        case .notAList: return "This address isn’t a list of shows any more." + keep
-        case .tooBig: return "This list is too big to read (over 4 MB)." + keep
+        case .gone: return "This collection is no longer at its address." + keep
+        case .notAList: return "This address isn’t a collection of shows any more." + keep
+        case .tooBig: return "This collection is too big to read (over 4 MB)." + keep
         }
     }
 
@@ -129,10 +129,10 @@ public enum ListLinkWords {
         return "\(showCount) · Updates from \(host(ownLink.url))"
     }
 
-    public static let addListByLink = "Add a list by link"
-    public static let includeListByLink = "Include a list by link"
-    public static let includeAddressTitle = "Include a list"
-    public static let includeAddressMessage = "Paste the web address of a list of shows."
+    public static let addListByLink = "Add a collection by link"
+    public static let includeListByLink = "Include a collection by link"
+    public static let includeAddressTitle = "Include a collection"
+    public static let includeAddressMessage = "Paste the web address of a collection of shows."
 
     // MARK: Change card and "Changes to <list>" sheet (PR 7b)
 
@@ -144,8 +144,8 @@ public enum ListLinkWords {
         return "\(listName) changed: " + parts.joined(separator: ", ")
     }
 
-    /// "2 lists changed", for two or more.
-    public static func changeCard(listCount: Int) -> String { "\(listCount) lists changed" }
+    /// "2 collections changed", for two or more.
+    public static func changeCard(listCount: Int) -> String { "\(listCount) collections changed" }
 
     public static let review = "Review"
 
@@ -159,36 +159,41 @@ public enum ListLinkWords {
 
     public static func addedHeader(_ count: Int) -> String { "Added (\(count))" }
     public static func removedHeader(_ count: Int) -> String { "Removed (\(count))" }
-    public static let addedFooter = "Ticked shows are followed and put in this list. Unticked ones won’t be offered again."
-    public static let removedFooter = "Ticked shows leave this list. You keep following them."
+    public static let addedFooter = "Ticked shows are followed and put in this collection. Unticked ones won’t be offered again."
+    public static let removedFooter = "Ticked shows leave this collection. You keep following them."
     public static let tickAll = "Tick all"
     public static let apply = "Apply"
 
     // MARK: Sharing (PR 5)
 
-    public static let shareList = "Share list"
+    public static let shareList = "Share collection"
     public static let exportAllFollows = "Export all follows"
-    public static let shareListFooter = "Sends a file any podcast app can open. To keep friends up to date, put the file at a web address you control, such as GitHub or your own site, and send them the link. After you change the list, share it again and replace the file."
+    public static let shareListFooter = "Sends a file any podcast app can open. To keep friends up to date, put the file at a web address you control, such as GitHub or your own site, and send them the link. After you change the collection, share it again and replace the file."
     public static let exportAllFooter = "For you or another podcast app. Private feeds are left out: their links work like a password."
 
     /// The switch above Share when the list has rules (PR 13), off by default.
-    public static func includeRulesSwitch(_ count: Int) -> String { "Include this list’s rules (\(count))" }
+    public static func includeRulesSwitch(_ count: Int) -> String { "Include this collection’s rules (\(count))" }
 }
 
 /// The name a list added by its web address gets (#4046 PR 7a). It never merges into a list of the same name, so the
 /// address can never take over the listener's own shows (Default 20): a taken name becomes "<title> (2)", "<title> (3)" and
 /// so on. Commas become spaces, slashes stay, and the name fits in 40 characters with its number.
 public enum ListLinkNaming {
-    public static func name(forTitle raw: String, existing: [FollowList]) -> String {
+    /// `otherNames` are the Library's collection names (#4343): a link's collection never joins one there either.
+    public static func name(forTitle raw: String, existing: [FollowList], otherNames: [String] = []) -> String {
         var base = FollowListName.cleaned(raw.replacingOccurrences(of: ",", with: " ").replacingOccurrences(of: "，", with: " "))
-        if base.isEmpty { base = "List" }
+        if base.isEmpty { base = "Collection" }
+        func taken(_ name: String) -> Bool {
+            existing.contains { FollowListName.sameName($0.name, name) }
+                || otherNames.contains { CollectionNames.key($0) == CollectionNames.key(name) }
+        }
         let first = cut(base, toFit: 0)
-        guard existing.contains(where: { FollowListName.sameName($0.name, first) }) else { return first }
+        guard taken(first) else { return first }
         var number = 2
         while true {
             let suffix = " (\(number))"
             let candidate = cut(base, toFit: suffix.count) + suffix
-            if !existing.contains(where: { FollowListName.sameName($0.name, candidate) }) { return candidate }
+            if !taken(candidate) { return candidate }
             number += 1
         }
     }

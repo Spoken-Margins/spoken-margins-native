@@ -96,17 +96,17 @@ public enum FollowListName {
     public enum Problem: Equatable, Sendable {
         case empty
         case tooLong
-        /// "A list name can’t contain a comma or a slash."
+        /// "A collection that holds shows can’t have a comma or a slash in its name."
         case containsCommaOrSlash
-        /// "You already have a list called <name>." Carries the existing list's name.
+        /// "You already have a collection with that name." Carries the existing name (either tab's).
         case duplicate(existingName: String)
 
         public var message: String {
             switch self {
-            case .empty: "Give the list a name."
-            case .tooLong: "A list name can be at most \(FollowListName.maxLength) characters."
-            case .containsCommaOrSlash: "A list name can’t contain a comma or a slash."
-            case .duplicate(let name): "You already have a list called \(name)."
+            case .empty: "Type a name for the collection."
+            case .tooLong: "A collection that holds shows can have at most \(FollowListName.maxLength) characters in its name."
+            case .containsCommaOrSlash: "A collection that holds shows can’t have a comma or a slash in its name."
+            case .duplicate(let name): "You already have a collection with that name."
             }
         }
     }
@@ -136,13 +136,20 @@ public enum FollowListName {
     /// - Parameters:
     ///   - existing: the listener's lists, for the duplicate check.
     ///   - renaming: the list being renamed, which may keep its own name (or change only its case).
-    public static func validate(_ raw: String, existing: [FollowList] = [], renaming id: String? = nil) -> Outcome {
+    ///   - otherNames: the Library's collection names, less the one paired with this list (#4343): taken means taken in
+    ///     either tab (`CollectionNames.libraryNames(exceptPairOf:)`).
+    public static func validate(
+        _ raw: String, existing: [FollowList] = [], renaming id: String? = nil, otherNames: [String] = []
+    ) -> Outcome {
         let name = cleaned(raw)
         if name.isEmpty { return .invalid(.empty) }
         if name.unicodeScalars.contains(where: { $0 == "," || $0 == "/" }) { return .invalid(.containsCommaOrSlash) }
         if name.count > maxLength { return .invalid(.tooLong) }
         if let clash = existing.first(where: { $0.id != id && sameName($0.name, name) }) {
             return .invalid(.duplicate(existingName: clash.name))
+        }
+        if let clash = otherNames.first(where: { CollectionNames.key($0) == CollectionNames.key(name) }) {
+            return .invalid(.duplicate(existingName: clash))
         }
         return .valid(name)
     }

@@ -22,7 +22,7 @@ public actor ListLinksStore: ListLinkStoring {
         try store.saveCheckedListLink(link)
     }
 
-    /// A list added from its address (#4046 PR 7a): the list, named so it never merges into one of the listener's, and its
+    /// A list added from its address (#4046 PR 7a): the list, named so it never merges into one of the listener's collections, and its
     /// own link, saved together. The name is worked out here from the lists as stored now.
     /// - Returns: the lists and links as they now are, and the new list's id.
     public func addList(
@@ -33,7 +33,9 @@ public actor ListLinksStore: ListLinkStoring {
         now: Date = Date()
     ) throws -> (lists: [FollowList], links: [ListLink], listID: String) {
         try store.withTransaction {
-            let name = ListLinkNaming.name(forTitle: title, existing: try store.loadFollowLists())
+            // Taken in either tab (#4343): a Library collection's name is a collection's name too.
+            let name = ListLinkNaming.name(
+                forTitle: title, existing: try store.loadFollowLists(), otherNames: try store.loadItemCollections().map(\.name))
             try store.saveFollowList(FollowList(id: listID, name: name, createdAt: now, members: members))
             try store.saveListLink(link(listID))
         }

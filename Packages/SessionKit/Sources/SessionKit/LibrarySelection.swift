@@ -198,9 +198,11 @@ public enum LibraryCollectionAdding {
     /// A new collection, named in the same flow, holding the items in the order given. Nil when the name is empty or
     /// taken (`ItemCollectionEditing.isNameTaken` ignores case and accents).
     public static func creating(
-        name: String, with itemIDs: [String], id: String, now: Date, in collections: [ItemCollection]
+        name: String, with itemIDs: [String], id: String, now: Date, in collections: [ItemCollection], otherNames: [String] = []
     ) -> Outcome? {
-        guard let created = ItemCollectionEditing.creating(name: name, itemIDs: itemIDs, id: id, now: now, in: collections) else {
+        guard let created = ItemCollectionEditing.creating(
+            name: name, itemIDs: itemIDs, id: id, now: now, in: collections, otherNames: otherNames
+        ) else {
             return nil
         }
         return Outcome(collection: created, added: created.itemIDs.count, isNew: true)

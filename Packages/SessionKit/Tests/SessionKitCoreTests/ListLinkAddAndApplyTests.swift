@@ -38,7 +38,7 @@ final class ListLinkAddAndApplyTests: XCTestCase {
         XCTAssertEqual(ListLinkNaming.name(forTitle: "Weekend", existing: mine), "Weekend")
         XCTAssertEqual(ListLinkNaming.name(forTitle: "COMMUTE", existing: mine), "COMMUTE (3)", "case-blind, and (2) is taken too")
         XCTAssertEqual(ListLinkNaming.name(forTitle: "Café, news", existing: []), "Café news", "a comma would split a category")
-        XCTAssertEqual(ListLinkNaming.name(forTitle: "   ", existing: []), "List")
+        XCTAssertEqual(ListLinkNaming.name(forTitle: "   ", existing: []), "Collection")
         let long = String(repeating: "x", count: 60)
         let taken = ListLinkNaming.name(forTitle: long, existing: [])
         XCTAssertEqual(taken.count, FollowListName.maxLength)
@@ -66,10 +66,10 @@ final class ListLinkAddAndApplyTests: XCTestCase {
     }
 
     func testAddButtonWords() {
-        XCTAssertEqual(ListLinkWords.addButton(toFollow: 3), "Add list and follow 3")
-        XCTAssertEqual(ListLinkWords.addButton(toFollow: 0), "Add list")
-        XCTAssertEqual(ListLinkWords.addButton(toFollow: 2, including: true), "Include list and follow 2")
-        XCTAssertEqual(ListLinkWords.addButton(toFollow: 0, including: true), "Include list")
+        XCTAssertEqual(ListLinkWords.addButton(toFollow: 3), "Add collection and follow 3")
+        XCTAssertEqual(ListLinkWords.addButton(toFollow: 0), "Add collection")
+        XCTAssertEqual(ListLinkWords.addButton(toFollow: 2, including: true), "Include collection and follow 2")
+        XCTAssertEqual(ListLinkWords.addButton(toFollow: 0, including: true), "Include collection")
     }
 
     // MARK: Applying a change
@@ -146,7 +146,7 @@ final class ListLinkAddAndApplyTests: XCTestCase {
         XCTAssertEqual(ListChangeCard.text(links: [one], lists: lists), ListLinkWords.changeCard(listName: "Zebra", proposal: one.pending!))
         let two = ListLink(id: "2", listId: "a", url: "https://x.example/a", title: "A",
                            pending: ListProposal(added: [], removed: [member(2)], checkedAt: now))
-        XCTAssertEqual(ListChangeCard.text(links: [one, two], lists: lists), "2 lists changed")
+        XCTAssertEqual(ListChangeCard.text(links: [one, two], lists: lists), "2 collections changed")
         XCTAssertEqual(ListChangeCard.waiting(links: [one, two], lists: lists).map(\.id), ["2", "1"], "chip order: Alpha first")
         let orphan = ListLink(id: "3", listId: "gone", url: "https://x.example/g", title: "G",
                               pending: ListProposal(added: [show(1)], removed: [], checkedAt: now))

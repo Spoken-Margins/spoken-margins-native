@@ -83,17 +83,17 @@ final class FollowListEditingTests: XCTestCase {
     }
 
     func testTheSheetTitleNamesTheShow() {
-        XCTAssertEqual(FollowListWords.sheetTitle(showTitle: "Hard  Fork"), "Lists for Hard Fork")
-        XCTAssertEqual(FollowListWords.sheetTitle(showTitle: nil), "Lists")
-        XCTAssertEqual(FollowListWords.sheetTitle(showTitle: "  \n"), "Lists")
+        XCTAssertEqual(FollowListWords.sheetTitle(showTitle: "Hard  Fork"), "Collections for Hard Fork")
+        XCTAssertEqual(FollowListWords.sheetTitle(showTitle: nil), "Collections")
+        XCTAssertEqual(FollowListWords.sheetTitle(showTitle: "  \n"), "Collections")
     }
 
     func testTheUnfollowWordsSayTheShowLeavesItsLists() {
         XCTAssertEqual(FollowListWords.unfollowMessage(inAList: false), "Everything already in your Library will be kept.")
-        XCTAssertEqual(FollowListWords.unfollowMessage(inAList: true), "Everything already in your Library will be kept. It also leaves your lists.")
+        XCTAssertEqual(FollowListWords.unfollowMessage(inAList: true), "Everything already in your Library will be kept. It also leaves your collections.")
         XCTAssertEqual(FollowListWords.unfollowedBanner(showTitle: "Hard Fork", wasInAList: false), "Unfollowed Hard Fork.")
-        XCTAssertEqual(FollowListWords.unfollowedBanner(showTitle: "Hard Fork", wasInAList: true), "Unfollowed Hard Fork. It also left your lists.")
-        XCTAssertEqual(FollowListWords.unfollowedBanner(showTitle: nil, wasInAList: true), "Unfollowed. It also left your lists.")
+        XCTAssertEqual(FollowListWords.unfollowedBanner(showTitle: "Hard Fork", wasInAList: true), "Unfollowed Hard Fork. It also left your collections.")
+        XCTAssertEqual(FollowListWords.unfollowedBanner(showTitle: nil, wasInAList: true), "Unfollowed. It also left your collections.")
     }
 
     func testTheListWordsUseTheTypographicApostrophe() {
