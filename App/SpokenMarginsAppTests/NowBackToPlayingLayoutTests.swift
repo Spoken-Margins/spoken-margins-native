@@ -75,6 +75,7 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         guard scene.visibleHeight >= TapTarget.minimum else {
             XCTAssertTrue(layout.landscape && textSize == .large, "\(place): no room for a row: \(sceneState())")
             print("\(place): no room for a row, \(sceneState())")
+            print("DIAG5514 \(place): " + Self.diagnostics(mounted: mounted, scrollView: scrollView, scene: scene))
             try await pollUntil("\(place): following stops", steadyPolls: 5, detail: sceneState) {
                 if scene.state?.offersBackToPlaying != true { scene.listenerScrolled() }
                 return scene.state?.offersBackToPlaying == true
@@ -100,6 +101,7 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
                 && mounted.nodes().contains { $0.identifier == "playback.now.passage.back" }
         }
         try await waitForScrollToSettle(scrollView)
+        print("DIAG5514 \(place): " + Self.diagnostics(mounted: mounted, scrollView: scrollView, scene: scene))
 
         // Put the lower edge of the row's star (or the row, if it has no star) 4 points above the bottom of what the
         // scroll view shows: above its bottom insets, which are the dock and the band.
@@ -147,6 +149,22 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// Temporary (#5514, removed before arming): where each part of the screen sits.
+    private static func diagnostics(mounted: MountedTree, scrollView: UIScrollView, scene: NowSceneController) -> String {
+        func bar(_ view: UIView) -> UINavigationBar? {
+            if let bar = view as? UINavigationBar, !bar.isHidden { return bar }
+            for sub in view.subviews { if let bar = bar(sub) { return bar } }
+            return nil
+        }
+        let navBottom = bar(mounted.window).map { $0.convert($0.bounds, to: mounted.window).maxY } ?? -1
+        let nodes = mounted.nodes()
+        func frame(_ id: String) -> String { nodes.first { $0.identifier == id }.map { "\($0.frame)" } ?? "none" }
+        let scrollFrame = scrollView.convert(scrollView.bounds, to: mounted.window)
+        return "nav bottom \(navBottom); switch \(frame("playback.viewSwitch")); dock \(frame("playback.controls")); "
+            + "play \(frame("playback.play.button")); back \(frame("playback.now.passage.back")); "
+            + "now scroll \(scrollFrame) insets \(scrollView.adjustedContentInset); text area \(scene.visibleHeight)"
+    }
 
     /// The part of the scroll view that shows content: its frame less the insets the bars, the dock and the band take.
     private static func shownFrame(of scrollView: UIScrollView, in window: UIWindow) -> CGRect {
