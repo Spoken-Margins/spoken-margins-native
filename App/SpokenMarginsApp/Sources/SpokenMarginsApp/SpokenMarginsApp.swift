@@ -1,24 +1,11 @@
 import SessionKit
 import SessionKitAudio
+import SessionKitPersistence
 import SessionKitSharing
 import SwiftUI
 import UserNotifications
 #if canImport(UIKit)
 import UIKit
-
-@MainActor
-enum PodcastBackgroundSessionEvents {
-    private static var completionHandler: (() -> Void)?
-
-    static func store(_ completionHandler: @escaping () -> Void) {
-        self.completionHandler = completionHandler
-    }
-
-    static func completeIfPending() {
-        completionHandler?()
-        completionHandler = nil
-    }
-}
 
 final class SpokenMarginsAppDelegate: NSObject, UIApplicationDelegate {
     func application(
