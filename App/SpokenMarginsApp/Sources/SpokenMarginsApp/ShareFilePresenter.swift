@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import SessionKit
 import UIKit
 
 /// Hands a file (the listening-signals log, #483, or the diagnostics export, #903) to the iOS share sheet.
@@ -44,6 +45,17 @@ enum ShareFilePresenter {
     /// one still being dismissed. SwiftUI doesn't observe these, so the Watch card (#4563) asks UIKit before it opens.
     static func rootHasPresentation() -> Bool {
         rootHasPresentation(from: keyWindowRoot())
+    }
+
+    /// The same question for the window in front: the one that is key across every scene (`FrontWindow`), so with two
+    /// windows side by side on an iPad it is the one the listener is using, not whichever scene is listed first (#5402).
+    static func frontWindowHasPresentation() -> Bool {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.map { scene in
+            FrontWindow.Scene(
+                isForegroundActive: scene.activationState == .foregroundActive,
+                windows: scene.windows.map { FrontWindow.Window(isKey: $0.isKeyWindow, root: $0.rootViewController) })
+        }
+        return rootHasPresentation(from: FrontWindow.root(of: scenes))
     }
 
     static func rootHasPresentation(from root: UIViewController?) -> Bool {
