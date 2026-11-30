@@ -56,4 +56,20 @@ final class ShareSheetHelpTests: XCTestCase {
             XCTAssertTrue(step.hasSuffix("."), "Step should end in a full stop: \(step)")
         }
     }
+
+    /// #5529: iOS 26 has no Done button in the share sheet's Apps list (it closes with checkmarks) and no Share
+    /// button in Safari's compact tab bar (Share is in the ••• menu). A revert to either old word fails here.
+    func testStepsUseTheLabelsIOS26Shows() {
+        XCTAssertEqual(
+            ShareSheetHelp.steps.first,
+            "In any app, tap Share. In Safari, tap Share, or tap ••• at the bottom of the screen and then Share."
+        )
+        XCTAssertEqual(
+            ShareSheetHelp.steps.last,
+            "Drag Spoken Margins to where you want it, then tap the checkmark at the top right to save. Tap the one at the top left to close the list."
+        )
+        for step in ShareSheetHelp.steps {
+            XCTAssertFalse(step.contains("Done"), "iOS 26's Apps list has no Done button: \(step)")
+        }
+    }
 }
