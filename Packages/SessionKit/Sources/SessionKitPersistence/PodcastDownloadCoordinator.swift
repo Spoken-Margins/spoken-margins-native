@@ -1,15 +1,34 @@
+// Apple platforms only: the coordinator is an ObservableObject, and Combine is not in swift-corelibs. It is host-tested
+// on the Mac in SessionKitTests (#318).
+#if canImport(Combine)
+import Combine
 import Foundation
 import SessionKit
-import SessionKitPersistence
+
+/// Holds the system's completion handler for background podcast-download events until the session has delivered them.
+/// The app delegate stores it; the coordinator calls it when the session says it is done.
+@MainActor
+public enum PodcastBackgroundSessionEvents {
+    private static var completionHandler: (() -> Void)?
+
+    public static func store(_ completionHandler: @escaping () -> Void) {
+        self.completionHandler = completionHandler
+    }
+
+    public static func completeIfPending() {
+        completionHandler?()
+        completionHandler = nil
+    }
+}
 
 @MainActor
-final class PodcastDownloadCoordinator: NSObject, ObservableObject, @unchecked Sendable {
-    nonisolated static let backgroundSessionIdentifier = "com.spokenmargins.podcast-downloads"
-    @Published private(set) var recordsByItemId: [String: PodcastDownloadRecord] = [:]
-    @Published private(set) var networkTransport: PodcastNetworkTransport = .other
+public final class PodcastDownloadCoordinator: NSObject, ObservableObject, @unchecked Sendable {
+    public nonisolated static let backgroundSessionIdentifier = "com.spokenmargins.podcast-downloads"
+    @Published public private(set) var recordsByItemId: [String: PodcastDownloadRecord] = [:]
+    @Published public private(set) var networkTransport: PodcastNetworkTransport = .other
 
-    var onRecordChanged: ((PodcastDownloadRecord) -> Void)?
-    var onLocalAssetReady: ((String, URL) -> Void)?
+    public var onRecordChanged: ((PodcastDownloadRecord) -> Void)?
+    public var onLocalAssetReady: ((String, URL) -> Void)?
 
     private let store: SQLiteSessionStore
     private let ledger: OfflineStorageLedger
@@ -50,13 +69,14 @@ final class PodcastDownloadCoordinator: NSObject, ObservableObject, @unchecked S
     /// How long a new coordinator waits for the old session to finish invalidating.
     private let sessionHandoffTimeout: Duration
 
-    init(
+    /// `connectivity` is the app's shared monitor (`ConnectivityMonitor`); it is read only when `monitorsNetwork` is true.
+    public init(
         store: SQLiteSessionStore,
         ledger: OfflineStorageLedger? = nil,
         applicationSupportDirectory: URL,
         cacheLimit: PodcastCacheLimitGB,
         monitorsNetwork: Bool = true,
-        connectivity: (any ConnectivityProviding)? = nil,
+        connectivity: any ConnectivityProviding,
         usesBackgroundSession: Bool = true,
         contentLength: (@Sendable (URL, Bool) async throws -> Int64)? = nil,
         startDownload: ((URLRequest, String) -> Void)? = nil,
@@ -75,7 +95,7 @@ final class PodcastDownloadCoordinator: NSObject, ObservableObject, @unchecked S
         self.monitorsNetwork = monitorsNetwork
         self.sessionHandoffTimeout = sessionHandoffTimeout
         self.store = store
-        self.connectivity = connectivity ?? ConnectivityMonitor()
+        self.connectivity = connectivity
         self.contentLength = contentLength
         self.startDownload = startDownload
         self.preflightSession = preflightSession
@@ -176,7 +196,7 @@ final class PodcastDownloadCoordinator: NSObject, ObservableObject, @unchecked S
         session?.invalidateAndCancel()
     }
 
-    func shutdown() {
+    public func shutdown() {
         // The monitor is shared and outlives this coordinator; only stop listening to it. A cancelled
         // private monitor used to make a late start a no-op; isShutDown does that now.
         isShutDown = true
@@ -234,7 +254,7 @@ final class PodcastDownloadCoordinator: NSObject, ObservableObject, @unchecked S
 
     func status(itemId: String) -> PodcastDownloadState? { recordsByItemId[itemId]?.state }
 
-    func validatedLocalURL(for itemId: String) -> URL? {
+    public func validatedLocalURL(for itemId: String) -> URL? {
         guard let record = recordsByItemId[itemId] else { return nil }
         if record.state == .downloading {
             // A replacement download keeps the previously saved episode playable until it
@@ -249,7 +269,7 @@ final class PodcastDownloadCoordinator: NSObject, ObservableObject, @unchecked S
         return nil
     }
 
-    func configureActiveItem(_ itemId: String?) {
+    public func configureActiveItem(_ itemId: String?) {
         activeItemId = itemId
         // The shared ledger can evict independently of the podcast cache.
         // Keep protection for the whole listening session, including Margins
@@ -267,7 +287,7 @@ final class PodcastDownloadCoordinator: NSObject, ObservableObject, @unchecked S
         persist(record)
     }
 
-    func register(itemId: String, remoteURL: URL, userInitiated: Bool = false) {
+    public func register(itemId: String, remoteURL: URL, userInitiated: Bool = false) {
         let existing = recordsByItemId[itemId]
         if existing?.state == .availableOffline,
            let localURL = localURL(for: existing),
@@ -320,7 +340,7 @@ final class PodcastDownloadCoordinator: NSObject, ObservableObject, @unchecked S
         }
     }
 
-    func redownload(itemId: String) {
+    public func redownload(itemId: String) {
         guard var record = recordsByItemId[itemId] else { return }
         // A copy is already coming down. Another tap would cancel it and start again from 0 bytes (#936).
         if record.state == .downloading, activeTaskItemIds.contains(itemId) { return }
@@ -330,7 +350,7 @@ final class PodcastDownloadCoordinator: NSObject, ObservableObject, @unchecked S
         beginDownload(record: record, userInitiated: true)
     }
 
-    func retry(itemId: String) {
+    public func retry(itemId: String) {
         guard var record = recordsByItemId[itemId], let url = URL(string: record.remoteURL) else { return }
         record.retryCount += 1
         persist(record)
@@ -338,7 +358,7 @@ final class PodcastDownloadCoordinator: NSObject, ObservableObject, @unchecked S
     }
 
     @discardableResult
-    func downloadNow(itemId: String) -> Bool {
+    public func downloadNow(itemId: String) -> Bool {
         guard networkTransport != .unavailable,
               let record = recordsByItemId[itemId],
               let url = URL(string: record.remoteURL) else { return false }
@@ -354,7 +374,7 @@ final class PodcastDownloadCoordinator: NSObject, ObservableObject, @unchecked S
         }
     }
 
-    func queueRemoval(_ itemId: String) {
+    public func queueRemoval(_ itemId: String) {
         invalidateAttempt(itemId: itemId)
         let file = recordsByItemId[itemId].flatMap { localURL(for: $0) }
         recordsByItemId[itemId] = nil
@@ -761,12 +781,12 @@ final class PodcastDownloadCoordinator: NSObject, ObservableObject, @unchecked S
 
 extension PodcastDownloadCoordinator: URLSessionDownloadDelegate {
     /// Gives a background identifier back once its session is gone, so the next coordinator can take it (#4392).
-    nonisolated func urlSession(_ session: URLSession, didBecomeInvalidWithError error: Error?) {
+    public nonisolated func urlSession(_ session: URLSession, didBecomeInvalidWithError error: Error?) {
         guard let identifier = session.configuration.identifier else { return }
         Task { @MainActor in BackgroundSessionGate.shared.release(identifier) }
     }
 
-    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+    public nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                                didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
                                totalBytesExpectedToWrite: Int64) {
         guard let attempt = PodcastDownloadAttempt.decode(downloadTask.taskDescription) else { return }
@@ -797,7 +817,7 @@ extension PodcastDownloadCoordinator: URLSessionDownloadDelegate {
         }
     }
 
-    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+    public nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                                didFinishDownloadingTo location: URL) {
         guard let attempt = PodcastDownloadAttempt.decode(downloadTask.taskDescription) else { return }
         // The bytes are on disk whether or not the episode is adopted, so they count first (#4389).
@@ -818,7 +838,7 @@ extension PodcastDownloadCoordinator: URLSessionDownloadDelegate {
 }
 
 extension PodcastDownloadCoordinator: URLSessionTaskDelegate {
-    nonisolated func urlSession(
+    public nonisolated func urlSession(
         _ session: URLSession,
         task: URLSessionTask,
         willPerformHTTPRedirection response: HTTPURLResponse,
@@ -836,13 +856,15 @@ extension PodcastDownloadCoordinator: URLSessionTaskDelegate {
         completionHandler(secureRequest)
     }
 
-    nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+    #if os(iOS)
+    public nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
         Task { @MainActor in
             PodcastBackgroundSessionEvents.completeIfPending()
         }
     }
+    #endif
 
-    nonisolated func urlSession(
+    public nonisolated func urlSession(
         _ session: URLSession,
         task: URLSessionTask,
         didCompleteWithError error: Error?
@@ -856,3 +878,4 @@ extension PodcastDownloadCoordinator: URLSessionTaskDelegate {
         }
     }
 }
+#endif

@@ -34,7 +34,6 @@ final class DiagnosticsErrorTextGuardTests: XCTestCase {
         ("Gate1AppModel+RemoteProvider.swift", "String(describing: error),", "the provider failure record, kept off the export under recentFailure"),
         ("Gate1AppModel+FileImport.swift", "rawFailures.append(", "the raw bug-report text, which lands under recentFailure and never leaves"),
         ("Gate1AppModel+FileImport.swift", "result.rawFailures.append(", "the raw bug-report text, which lands under recentFailure and never leaves"),
-        ("PodcastDownloadCoordinator.swift", "reason: error.localizedDescription", "the download card's reason; the export carries only its token"),
         ("Gate1AppModel+LibrarySeeding.swift", "libraryAccessError =", "the library-access alert"),
         ("Gate1AppModel+Feedback.swift", "rawMessage = String(describing: error)", "the bug report's raw text, which lands under recentFailure and never leaves"),
         ("Gate1AppModel+ImportInbox.swift", "quarantine(payloadID: payloadID, reason: error.localizedDescription)", "the import inbox row's reason"),
@@ -54,6 +53,7 @@ final class DiagnosticsErrorTextGuardTests: XCTestCase {
         ("SessionEngine.swift", "snapshot.lastFailure = \"transcription_failed:", "lastFailure is a blocked export key (keyMayContainUserContent)"),
         ("SessionEngine.swift", "snapshot.lastFailure = \"\\(publisherAudio", "lastFailure is a blocked export key (keyMayContainUserContent)"),
         ("OPML.swift", "?? error.localizedDescription", "the import result's reason the listener reads; the app passes `describe`"),
+        ("PodcastDownloadCoordinator.swift", "reason: error.localizedDescription", "the download card's reason; the export carries only its token"),
     ]
 
     private func swiftFiles(under directory: URL) -> [URL] {

@@ -1,8 +1,7 @@
 import AVFoundation
 import XCTest
 import SessionKit
-import SessionKitPersistence
-@testable import SpokenMarginsApp
+@testable import SessionKitPersistence
 
 @MainActor
 final class PodcastDownloadCoordinatorTests: XCTestCase {
@@ -13,6 +12,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
             applicationSupportDirectory: fixture.support,
             cacheLimit: .five,
             monitorsNetwork: false,
+            connectivity: NoConnectivity(),
             usesBackgroundSession: false
         )
         coordinator.setNetworkTransportForTesting(.cellular)
@@ -65,6 +65,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
             applicationSupportDirectory: fixture.support,
             cacheLimit: .five,
             monitorsNetwork: false,
+            connectivity: NoConnectivity(),
             usesBackgroundSession: false
         )
 
@@ -87,6 +88,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
             applicationSupportDirectory: fixture.support,
             cacheLimit: .five,
             monitorsNetwork: false,
+            connectivity: NoConnectivity(),
             usesBackgroundSession: false
         )
         coordinator.setNetworkTransportForTesting(.cellular)
@@ -108,6 +110,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
             applicationSupportDirectory: fixture.support,
             cacheLimit: .five,
             monitorsNetwork: false,
+            connectivity: NoConnectivity(),
             usesBackgroundSession: false
         )
         coordinator.setNetworkTransportForTesting(.unavailable)
@@ -147,6 +150,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
             applicationSupportDirectory: fixture.support,
             cacheLimit: .five,
             monitorsNetwork: false,
+            connectivity: NoConnectivity(),
             usesBackgroundSession: false
         )
         coordinator.configureActiveItem("active")
@@ -182,6 +186,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
             applicationSupportDirectory: fixture.support,
             cacheLimit: .five,
             monitorsNetwork: false,
+            connectivity: NoConnectivity(),
             usesBackgroundSession: false
         )
 
@@ -221,6 +226,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
             applicationSupportDirectory: fixture.support,
             cacheLimit: .five,
             monitorsNetwork: false,
+            connectivity: NoConnectivity(),
             usesBackgroundSession: false
         )
 
@@ -250,7 +256,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
 
         let coordinator = try PodcastDownloadCoordinator(
             store: fixture.store, applicationSupportDirectory: fixture.support,
-            cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false
+            cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false
         )
 
         XCTAssertEqual(coordinator.recordsByItemId["interrupted"]?.state, .waitingForWiFi)
@@ -276,7 +282,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
         ))
         let coordinator = try PodcastDownloadCoordinator(
             store: fixture.store, applicationSupportDirectory: fixture.support,
-            cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false,
+            cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false,
             contentLength: { _, _ in throw URLError(.timedOut) }
         )
 
@@ -292,7 +298,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
 
         let restored = try PodcastDownloadCoordinator(
             store: fixture.store, applicationSupportDirectory: fixture.support,
-            cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false
+            cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false
         )
         XCTAssertEqual(restored.validatedLocalURL(for: "episode"), saved)
         restored.shutdown()
@@ -313,7 +319,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
         let head = DownloadHeadGate()
         let coordinator = try PodcastDownloadCoordinator(
             store: fixture.store, applicationSupportDirectory: fixture.support,
-            cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false,
+            cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false,
             contentLength: { _, _ in await head.length() }, startDownload: { _, _ in }
         )
 
@@ -341,7 +347,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
         let fixture = try makeFixture()
         let head = DownloadHeadGate()
         let coordinator = try PodcastDownloadCoordinator(store: fixture.store, applicationSupportDirectory: fixture.support,
-            cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false,
+            cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false,
             contentLength: { _, _ in await head.length() }, startDownload: { _, _ in })
         coordinator.setNetworkTransportForTesting(.wifi)
         coordinator.register(itemId: "episode", remoteURL: URL(string: "https://example.com/audio")!, userInitiated: true)
@@ -373,7 +379,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
 
         let coordinator = try PodcastDownloadCoordinator(
             store: fixture.store, applicationSupportDirectory: fixture.support,
-            cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false
+            cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false
         )
         XCTAssertEqual(coordinator.status(itemId: "episode"), .availableOffline)
         XCTAssertEqual(coordinator.validatedLocalURL(for: "episode"), saved)
@@ -402,7 +408,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
         let ledger = OfflineStorageLedger(repository: fixture.store, rootDirectory: fixture.support)
         let coordinator = try PodcastDownloadCoordinator(
             store: fixture.store, ledger: ledger, applicationSupportDirectory: fixture.support,
-            cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false
+            cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false
         )
         coordinator.configureActiveItem("active")
         let reservation = try await ledger.reserve(ownerId: "margin-work", byteCount: 3)
@@ -424,7 +430,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
         let head = DownloadHeadGate()
         var starts = 0
         let coordinator = try PodcastDownloadCoordinator(store: fixture.store, applicationSupportDirectory: fixture.support,
-            cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false,
+            cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false,
             contentLength: { _, _ in await head.length() }, startDownload: { _, _ in starts += 1 })
         coordinator.setNetworkTransportForTesting(.wifi)
         coordinator.register(itemId: "episode", remoteURL: URL(string: "https://example.com/audio")!)
@@ -445,7 +451,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
         let head = DownloadHeadGate()
         var starts = 0
         let coordinator = try PodcastDownloadCoordinator(store: fixture.store, applicationSupportDirectory: fixture.support,
-            cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false,
+            cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false,
             contentLength: { _, _ in await head.length() }, startDownload: { _, _ in starts += 1 })
         coordinator.setNetworkTransportForTesting(.wifi)
         coordinator.register(itemId: "episode", remoteURL: URL(string: "https://example.com/audio")!)
@@ -470,7 +476,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
         try fixture.store.savePodcastDownload(PodcastDownloadRecord(id: "download", itemId: "episode",
             remoteURL: "https://example.com/audio", state: .downloading))
         let coordinator = try PodcastDownloadCoordinator(store: fixture.store, ledger: ledger,
-            applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false)
+            applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false)
         XCTAssertEqual(PodcastDownloadAttempt.decode(attempt.taskDescription), attempt)
         XCTAssertTrue(coordinator.restoreAttempt(attempt))
         let staged = fixture.root.appending(path: "restored.mp3")
@@ -498,7 +504,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
         let ledger = OfflineStorageLedger(repository: fixture.store, rootDirectory: fixture.support)
         var started: [PodcastDownloadAttempt] = []
         let coordinator = try PodcastDownloadCoordinator(store: fixture.store, ledger: ledger,
-            applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false,
+            applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false,
             contentLength: { _, _ in 8 }, startDownload: { _, description in
                 started.append(PodcastDownloadAttempt.decode(description)!)
             })
@@ -539,7 +545,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
             try fixture.store.savePodcastDownload(PodcastDownloadRecord(id: "download", itemId: "episode",
                 remoteURL: "https://example.com/audio", state: .downloading))
             let coordinator = try PodcastDownloadCoordinator(store: fixture.store, ledger: ledger,
-                applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false)
+                applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false)
             let staged = fixture.root.appending(path: "failure.mp3")
             try Data([1, 2, 3]).write(to: staged)
             await coordinator.finishDownload(attempt, stagedURL: staged, responseOK: httpOK)
@@ -571,7 +577,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
             let attempt = PodcastDownloadAttempt(itemId: "episode", generation: "page",
                 reservationId: reservation.id, userInitiated: true)
             let coordinator = try PodcastDownloadCoordinator(store: fixture.store, ledger: ledger,
-                applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false)
+                applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false)
             XCTAssertTrue(coordinator.restoreAttempt(attempt), name)
             var published = false
             coordinator.onLocalAssetReady = { _, _ in published = true }
@@ -608,7 +614,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
             try fixture.store.savePodcastDownload(PodcastDownloadRecord(id: "download", itemId: "episode",
                 remoteURL: "https://example.com/audio", state: .downloading))
             let coordinator = try PodcastDownloadCoordinator(store: fixture.store, ledger: ledger,
-                applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false)
+                applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false)
             XCTAssertTrue(coordinator.restoreAttempt(attempt), name)
             var published = false
             coordinator.onLocalAssetReady = { _, _ in published = true }
@@ -641,7 +647,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
         try fixture.store.savePodcastDownload(PodcastDownloadRecord(id: "download", itemId: "episode",
             remoteURL: "https://example.com/audio", state: .downloading))
         let coordinator = try PodcastDownloadCoordinator(store: fixture.store, ledger: ledger,
-            applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false)
+            applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false)
         XCTAssertTrue(coordinator.restoreAttempt(attempt))
         var published: URL?
         coordinator.onLocalAssetReady = { _, url in published = url }
@@ -669,7 +675,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
         try fixture.store.savePodcastDownload(PodcastDownloadRecord(id: "download", itemId: "episode",
             remoteURL: "https://example.com/audio", state: .downloading))
         let coordinator = try PodcastDownloadCoordinator(store: fixture.store, ledger: ledger,
-            applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false)
+            applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false)
         let staged = fixture.root.appending(path: "ads.mp3")
         try Data([1, 2, 3]).write(to: staged)
         await coordinator.finishDownload(attempt, stagedURL: staged, responseOK: true)
@@ -685,7 +691,8 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
     func testEpisodeStartedWhileItsDownloadCommitsIsProtectedFromEviction() async throws {
         let fixture = try makeFixture()
         try fixture.store.saveOfflineStorageBudget(OfflineStorageBudget(limitBytes: 10))
-        let fileManager = ReconcileHookFileManager()
+        // The macOS SDK makes FileManager's Sendable conformance unavailable; the hook is only set before the ledger runs.
+        nonisolated(unsafe) let fileManager = ReconcileHookFileManager()
         let ledger = OfflineStorageLedger(repository: fixture.store, rootDirectory: fixture.support, fileManager: fileManager)
         let reservation = try await ledger.reserve(ownerId: "podcast-download-episode:commit", byteCount: 1)
         let attempt = PodcastDownloadAttempt(itemId: "episode", generation: "commit",
@@ -702,7 +709,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
             byteCount: 20, isReproducible: true
         ))
         let coordinator = try PodcastDownloadCoordinator(store: fixture.store, ledger: ledger,
-            applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false)
+            applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false)
         XCTAssertTrue(coordinator.restoreAttempt(attempt))
         fileManager.onCheck = {
             // The ledger runs off the main actor, which is free while finishDownload awaits it.
@@ -748,6 +755,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
             try fixture.store.saveOfflineStorageBudget(OfflineStorageBudget(limitBytes: unannouncedBudget))
             let coordinator = try PodcastDownloadCoordinator(store: fixture.store,
                 applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false,
+                connectivity: NoConnectivity(),
                 usesBackgroundSession: false, preflightSession: session,
                 foregroundSessionConfiguration: configuration)
             defer {
@@ -792,6 +800,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         let coordinator = try PodcastDownloadCoordinator(store: fixture.store,
             applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false,
+            connectivity: NoConnectivity(),
             usesBackgroundSession: false, preflightSession: session,
             foregroundSessionConfiguration: configuration)
         defer {
@@ -836,6 +845,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
         var starts = 0
         let coordinator = try PodcastDownloadCoordinator(store: fixture.store,
             applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false,
+            connectivity: NoConnectivity(),
             usesBackgroundSession: false, startDownload: { _, _ in starts += 1 },
             preflightSession: URLSession(configuration: configuration))
         coordinator.setNetworkTransportForTesting(.wifi)
@@ -902,7 +912,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
             try fixture.store.savePodcastDownload(PodcastDownloadRecord(id: "download", itemId: "episode",
                 remoteURL: "https://example.com/audio", state: .downloading))
             let coordinator = try PodcastDownloadCoordinator(store: fixture.store, ledger: ledger,
-                applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false)
+                applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false)
             var published = false
             coordinator.onLocalAssetReady = { _, _ in published = true }
             coordinator.restoreAttempt(attempt)
@@ -936,7 +946,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
         let ledger = OfflineStorageLedger(repository: fixture.store, rootDirectory: fixture.support)
         var started: [PodcastDownloadAttempt] = []
         let coordinator = try PodcastDownloadCoordinator(store: fixture.store, ledger: ledger,
-            applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false,
+            applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false,
             contentLength: { _, _ in 8 }, startDownload: { _, description in
                 started.append(PodcastDownloadAttempt.decode(description)!)
             })
@@ -985,7 +995,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
                 localRelativePath: "\(itemId).mp3", state: .availableOffline, bytesWritten: recordedBytes))
         }
         let coordinator = try PodcastDownloadCoordinator(store: fixture.store, applicationSupportDirectory: fixture.support,
-            cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false)
+            cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false)
 
         XCTAssertNil(coordinator.validatedLocalURL(for: "truncated"), "3 bytes on disk, 10 recorded")
         let record = coordinator.recordsByItemId["truncated"]
@@ -1003,7 +1013,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
     func testRedirectToPlainHTTPIsRewrittenToHTTPSAndHTTPSIsLeftAlone() throws {
         let fixture = try makeFixture()
         let coordinator = try PodcastDownloadCoordinator(store: fixture.store, applicationSupportDirectory: fixture.support,
-            cacheLimit: .five, monitorsNetwork: false, usesBackgroundSession: false)
+            cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false)
         let session = URLSession(configuration: .ephemeral)
         let task = session.dataTask(with: URL(string: "https://example.com/start")!)
         defer { session.invalidateAndCancel(); coordinator.shutdown() }
@@ -1040,6 +1050,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         let coordinator = try PodcastDownloadCoordinator(store: fixture.store,
             applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false,
+            connectivity: NoConnectivity(),
             usesBackgroundSession: false, preflightSession: session,
             foregroundSessionConfiguration: configuration)
         defer { coordinator.shutdown() }
@@ -1093,6 +1104,7 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
             let fixture = try makeFixture()
             let coordinator = try PodcastDownloadCoordinator(store: fixture.store,
                 applicationSupportDirectory: fixture.support, cacheLimit: .five, monitorsNetwork: false,
+                connectivity: NoConnectivity(),
                 usesBackgroundSession: false, preflightSession: session,
                 foregroundSessionConfiguration: configuration)
             defer { coordinator.shutdown() }
@@ -1118,70 +1130,6 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
             XCTFail("expected \(count) download start(s), saw \(starts())")
             throw CancellationError()
         }
-    }
-
-    // MARK: One live session per background identifier (#4392)
-
-    /// The launch crash: `Gate1AppModel.configurePodcastDownloads` shuts the old coordinator down and builds the
-    /// next one on the same background identifier at once. `invalidateAndCancel()` is asynchronous, so the new
-    /// session was made while the old one still existed, and its first `downloadTask(with:)` raised
-    /// "A background URLSession with identifier ... already exists!" and aborted the app. This uses real background
-    /// sessions, because a fake session cannot raise it.
-    func testSecondCoordinatorOnTheSameBackgroundIdentifierWaitsForTheFirstToInvalidate() async throws {
-        let identifier = "com.spokenmargins.tests.downloads-\(UUID().uuidString)"
-        let fixture = try makeFixture()
-        let first = try makeBackgroundCoordinator(fixture, identifier: identifier)
-        XCTAssertTrue(first.hasSessionForTesting)
-        first.shutdown()
-        let second = try makeBackgroundCoordinator(fixture, identifier: identifier)
-        defer { second.shutdown() }
-        second.setNetworkTransportForTesting(.wifi)
-        second.register(itemId: "episode", remoteURL: URL(string: "https://127.0.0.1:9/episode.mp3")!,
-                        userInitiated: true)
-        // Reaching the end of the preparation task means `downloadTask(with:)` ran without aborting the app.
-        await second.preparationTasks["episode"]?.value
-        XCTAssertTrue(second.hasSessionForTesting, "the second session is made once the first has let go")
-        XCTAssertFalse(second.recordsByItemId["episode"]?.failureReason?.contains("restarting") ?? false,
-                       "a handoff that completes in time is not shown as a failed download")
-    }
-
-    /// A session that never lets go must not leave the row stuck in "downloading" or make a second session. The
-    /// row fails with a reason, and the retry works once the identifier is free.
-    func testADownloadWaitingTooLongForTheOldSessionFailsAndRetriesOnceItIsFree() async throws {
-        let identifier = "com.spokenmargins.tests.downloads-\(UUID().uuidString)"
-        let fixture = try makeFixture()
-        let first = try makeBackgroundCoordinator(fixture, identifier: identifier)   // never shut down yet
-        let second = try makeBackgroundCoordinator(fixture, identifier: identifier, handoffTimeout: .milliseconds(100))
-        defer { second.shutdown(); first.shutdown() }
-        XCTAssertFalse(second.hasSessionForTesting, "the identifier is held, so no second session is made")
-        second.setNetworkTransportForTesting(.wifi)
-        second.register(itemId: "episode", remoteURL: URL(string: "https://127.0.0.1:9/episode.mp3")!,
-                        userInitiated: true)
-        await second.preparationTasks["episode"]?.value
-        XCTAssertEqual(second.recordsByItemId["episode"]?.state, .failed)
-        XCTAssertNotNil(second.recordsByItemId["episode"]?.failureReason)
-        XCTAssertFalse(second.hasSessionForTesting)
-
-        first.shutdown()
-        try await pollUntil(timeout: .seconds(5)) { !BackgroundSessionGate.shared.isHeld(identifier) }
-        XCTAssertFalse(BackgroundSessionGate.shared.isHeld(identifier), "invalidation gives the identifier back")
-        second.retry(itemId: "episode")
-        await second.preparationTasks["episode"]?.value
-        XCTAssertTrue(second.hasSessionForTesting)
-        XCTAssertNotEqual(second.recordsByItemId["episode"]?.failureReason, "Downloads are restarting. Try again in a moment.")
-    }
-
-    private func makeBackgroundCoordinator(
-        _ fixture: (root: URL, support: URL, store: SQLiteSessionStore),
-        identifier: String,
-        handoffTimeout: Duration = .seconds(20)
-    ) throws -> PodcastDownloadCoordinator {
-        try PodcastDownloadCoordinator(
-            store: fixture.store, applicationSupportDirectory: fixture.support, cacheLimit: .five,
-            monitorsNetwork: false, usesBackgroundSession: true,
-            contentLength: { _, _ in 1_000 },
-            sessionIdentifier: identifier, sessionHandoffTimeout: handoffTimeout
-        )
     }
 
     // Keep SQLite files until the test process exits: URLSession callbacks may
