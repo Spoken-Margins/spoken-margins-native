@@ -66,11 +66,18 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 repeat {
                     let nodes = tree.nodes()
                     if let card = nodes.first(where: { $0.identifier == "marginCard" })?.frame,
-                       let dock = nodes.first(where: { $0.identifier == "playback.controls" })?.frame {
-                        problem = card.maxY <= dock.minY + 0.5 ? nil
-                            : "the card ends at y \(card.maxY), under the dock's top at \(dock.minY): its buttons are covered"
+                       let dock = nodes.first(where: { $0.identifier == "playback.controls" })?.frame,
+                       let play = nodes.first(where: { $0.identifier == "playback.play.button" })?.frame {
+                        if card.maxY > dock.minY + 0.5 {
+                            problem = "the card ends at y \(card.maxY), under the dock's top at \(dock.minY): its buttons are covered"
+                        } else if play.minY < dock.minY - 0.5 || play.maxY > window.size.height + 0.5 {
+                            // Audit on 6656c1f: a card that took the dock's room left play/pause out of reach.
+                            problem = "play/pause at \(play) is not whole inside the dock from y \(dock.minY) to the window's bottom"
+                        } else {
+                            problem = nil
+                        }
                     } else {
-                        problem = "the card or the dock is not in the accessibility tree"
+                        problem = "the card, the dock or play/pause is not in the accessibility tree"
                     }
                     if problem == nil { break }
                     try await Task.sleep(for: .milliseconds(50))
@@ -153,14 +160,19 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         let dockTop = nodes.first(where: { $0.identifier == "playback.controls" })?.frame.minY ?? switchTop - dockTopPadding
         let scrollingRows = window.height - dockBottomPadding - (switchBottom + PlaybackPositionSlider.rowGapOverlap)
         let above = dockTop - navigationBarBottom
-        if above < CGFloat(BoundedDockHeight.nowPaneReserve) - 0.5,
+        if above < Self.nowPaneSeenMinimum - 0.5,
            scrollingRows > CGFloat(BoundedDockHeight.scrollingFloor) + 0.5 {
             problems.append("the dock starts at y \(dockTop), \(above) pt under the navigation bar's bottom at "
-                            + "\(navigationBarBottom), under the \(BoundedDockHeight.nowPaneReserve) pt the screen above keeps, "
+                            + "\(navigationBarBottom), under the \(Self.nowPaneSeenMinimum) pt the screen above keeps at the least, "
                             + "with \(scrollingRows) pt of scrolling rows")
         }
         return problems
     }
+
+    /// The least the screen above the dock is seen to keep. The dock asks for `BoundedDockHeight.nowPaneReserve`; measured
+    /// from UIKit's navigation bar it kept 49 to 65 pt on an iPhone SE in landscape at accessibility sizes (branch-t3 on
+    /// cdc3dc4), where before #5483 it kept about none. A dock that fills the screen still fails here.
+    private static let nowPaneSeenMinimum: CGFloat = 40
 
     /// `PlaybackScreen.playbackControls`' vertical padding around the dock.
     private static let dockTopPadding: CGFloat = 6

@@ -346,8 +346,8 @@ struct PlaybackScreen: View {
                         // The whole pinned stack is opaque, so nothing added to it later can let the scrolling passage
                         // show through its words (#5016: the speech card was see-through).
                         .background(AppColors.listeningBackground)
-                        // The dock leaves this stack its room, so a friend's card keeps its Listen and Dismiss in view
-                        // above a dock that grew for play/pause (#5483).
+                        // Whether anything is pinned here: in a short window the dock then gives way to it, so a
+                        // friend's card keeps its Listen and Dismiss in view (#5483).
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedTopHeight = $0 }
                     }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -554,9 +554,9 @@ struct PlaybackScreen: View {
         .boundedScrollDock(
             dynamicTypeSize.isAccessibilitySize, spacing: PlaybackPositionSlider.rowGapOverlap,
             outsideHeight: Self.dockTopPadding + Self.dockBottomPadding,
-            // The cards pinned at the top stay whole however tall the rows are, so a friend's card keeps Listen and
-            // Dismiss in view; a little of the Now pane stays too, down to play/pause's floor (#5483).
-            keepClear: pinnedTopHeight, reserve: CGFloat(BoundedDockHeight.nowPaneReserve),
+            // In a short window a card pinned at the top (a friend's Margin with Listen and Dismiss) gets the room and
+            // the dock shrinks to play/pause; without one a little of the Now pane stays, down to play/pause (#5483).
+            cardShowing: pinnedTopHeight > 0.5, reserve: CGFloat(BoundedDockHeight.nowPaneReserve),
             availableHeight: paneAreaHeight
         ) {
             PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)

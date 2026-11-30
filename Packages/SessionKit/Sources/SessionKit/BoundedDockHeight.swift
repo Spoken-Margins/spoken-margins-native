@@ -29,10 +29,9 @@ public enum BoundedDockHeight {
     /// `content` is the scrolling rows' full height as last measured (0 before the first measure), `pinned` the height
     /// the dock spends outside the scroll (the header, the gap under it and the dock's own padding).
     ///
-    /// `keepClear` is height the dock never takes, whatever its rows need: a friend's card pinned over the panes, whose
-    /// Listen and Dismiss must stay in view (#5483), and any part of `container` that isn't really there. `reserve` is
-    /// further height the floor may not take (a little of the Now pane), but only down to the fixed `scrollingFloor`,
-    /// so play/pause still fits whole when the card leaves room for it.
+    /// `keepClear` is any part of `container` that isn't really there (it is taller than the room measured under the
+    /// navigation bar), which the dock never takes. `reserve` is height the floor may not take (a little of the Now
+    /// pane, #5483), but only down to the fixed `scrollingFloor`, so play/pause still fits whole.
     public static func scrollingHeight(
         content: Double, container: Double, pinned: Double,
         floor: Double = BoundedDockHeight.scrollingFloor, reserve: Double = 0, keepClear: Double = 0,
@@ -49,8 +48,8 @@ public enum BoundedDockHeight {
         return min(content, room)
     }
 
-    /// What the bounded dock leaves the Now pane at the least, under the cards pinned over it (`keepClear`), once the
-    /// keep-in-view floor has taken it past the cap (#5483). On an iPhone SE in landscape at accessibility5 the rows from the transport down are taller than the
+    /// What the bounded dock leaves the Now pane at the least once the keep-in-view floor has taken it past the cap
+    /// (#5483). On an iPhone SE in landscape at accessibility5 the rows from the transport down are taller than the
     /// whole window under the pinned switch, and without this the dock took every point and the Now pane got none.
     public static let nowPaneReserve: Double = 72
 
@@ -78,4 +77,19 @@ public enum BoundedDockHeight {
         guard let keepFrom, content > 0, keepFrom > 0, keepFrom < content else { return scrollingFloor }
         return max(content - keepFrom, scrollingFloor)
     }
+
+    /// Whether the dock gives way to a card pinned over the panes (a friend's Margin, a footnote, the speech ask, the
+    /// failure tag) (#5483). It does when one is showing and the rows from the transport down (`rowsFromKeep`) don't fit
+    /// under the cap less the pinned switch (`pinned`) in `available`, the room under the navigation bar: the window is
+    /// too short for the switch, play/pause and the card at once. The dock is then only `scrollingFloor` high, with the
+    /// switch scrolling above play/pause, so the card (whose words scroll, and whose buttons stack at large text) gets
+    /// the rest. Where the rows fit, as in portrait, nothing changes.
+    public static func yieldsToCard(
+        cardShowing: Bool, rowsFromKeep: Double, available: Double, pinned: Double,
+        maxFraction: Double = BoundedDockHeight.maxFraction
+    ) -> Bool {
+        guard cardShowing, available > 0, rowsFromKeep > 0 else { return false }
+        return rowsFromKeep > available * maxFraction - max(pinned, 0)
+    }
 }
+

@@ -147,19 +147,30 @@ final class BoundedDockHeightTests: XCTestCase {
         XCTAssertEqual(BoundedDockHeight.scrollAnchorY(content: 400, visible: 199, keepFrom: 420), 1)
     }
 
-    func testAFriendsCardStaysClearEvenOfThePlayPauseFloor() {
-        // Audit on cdc3dc4: 259 pt under the navigation bar, a 90 pt switch and a 110 pt card. The card keeps all of its
-        // height; the rows get the 59 pt left, under the 96 pt floor, and scroll with play/pause at their top.
+    func testKeepClearIsNeverTakenEvenByThePlayPauseFloor() {
+        // A container 10 pt taller than the room under the navigation bar: that 10 pt is never the dock's.
         let floor = BoundedDockHeight.keepInViewFloor(content: 400, keepFrom: 147)
-        let rows = BoundedDockHeight.scrollingHeight(content: 400, container: 259, pinned: 90, floor: floor,
-                                                     reserve: BoundedDockHeight.nowPaneReserve, keepClear: 110)
-        XCTAssertEqual(rows, 59, accuracy: 0.001)
-        // With a short card the floor still holds and the Now pane gives way first.
-        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 400, container: 259, pinned: 90, floor: floor,
-                                                         reserve: BoundedDockHeight.nowPaneReserve, keepClear: 40), 96, accuracy: 0.001)
-        // A card taller than everything left leaves the rows nothing rather than a negative height.
-        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 400, container: 259, pinned: 90, floor: floor,
-                                                         reserve: BoundedDockHeight.nowPaneReserve, keepClear: 200), 0, accuracy: 0.001)
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 400, container: 269, pinned: 90, floor: floor,
+                                                         reserve: BoundedDockHeight.nowPaneReserve, keepClear: 10), 97, accuracy: 0.001)
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 400, container: 200, pinned: 90, floor: floor,
+                                                         reserve: BoundedDockHeight.nowPaneReserve, keepClear: 30), 80, accuracy: 0.001)
+    }
+
+    // MARK: - #5483: a card pinned over the panes
+
+    func testTheDockGivesWayToACardOnAShortWindow() {
+        // An iPhone SE in landscape at accessibility3 (audit on 6656c1f): 259 pt under the bar, a 60 pt switch with its
+        // gaps, 222 pt from the transport down. A friend's card with stacked buttons needs about 144 pt.
+        XCTAssertTrue(BoundedDockHeight.yieldsToCard(cardShowing: true, rowsFromKeep: 222, available: 259, pinned: 60))
+        XCTAssertFalse(BoundedDockHeight.yieldsToCard(cardShowing: false, rowsFromKeep: 222, available: 259, pinned: 60))
+    }
+
+    func testTheDockKeepsItsShapeWithACardWhereTheRowsFit() {
+        // Portrait on an iPhone SE: 579 pt under the bar.
+        XCTAssertFalse(BoundedDockHeight.yieldsToCard(cardShowing: true, rowsFromKeep: 222, available: 579, pinned: 60))
+        // Not measured yet.
+        XCTAssertFalse(BoundedDockHeight.yieldsToCard(cardShowing: true, rowsFromKeep: 0, available: 259, pinned: 60))
+        XCTAssertFalse(BoundedDockHeight.yieldsToCard(cardShowing: true, rowsFromKeep: 222, available: 0, pinned: 60))
     }
 
     func testKeepClearChangesNothingUnderTheCap() {
