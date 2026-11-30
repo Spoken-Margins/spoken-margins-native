@@ -38,9 +38,10 @@ final class ReplyBoxCoordinator: ObservableObject {
     /// The club transport. Tests set a stand-in before the first check or tap.
     var send: ClubClient.Send = ClubTransport.send
     /// Whether the window in front has a sheet or cover over its root. The tracker counts every window's sheets, and on an
-    /// iPad one in another window must not hold the banner here, where nothing covers it (#5402). Tests set a stand-in:
+    /// iPad one in another window must not hold the banner here, where nothing covers it (#5402). With two windows side by
+    /// side both scenes are in the foreground, so this reads the window that is key across the app. Tests set a stand-in:
     /// the host app's own window has nothing presented.
-    var frontWindowIsCovered: @MainActor () -> Bool = { ShareFilePresenter.rootHasPresentation() }
+    var frontWindowIsCovered: @MainActor () -> Bool = { ShareFilePresenter.frontWindowHasPresentation() }
 
     init(model: Gate1AppModel) {
         self.model = model
