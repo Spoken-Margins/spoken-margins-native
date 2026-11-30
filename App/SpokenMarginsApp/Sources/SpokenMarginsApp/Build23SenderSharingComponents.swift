@@ -283,26 +283,158 @@ struct Build23BackToSelectionButton: View {
 }
 
 /// "Send as a file" in the pinned bar, under the filled "Share link" (#3896): a plain full-width text button, so the
-/// bar still holds one main action.
+/// bar still holds one main action. In the compact bars (#5335) its text is smaller and capped with the bar, with the
+/// Large Content Viewer for a long press, and the same name, icon and identifier; sideways the bar sizes it to its label.
 struct Build23SendFileButton: View {
     let isEnabled: Bool
     let identifier: String
+    var compact = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Label("Send as a file", systemImage: "doc")
-                .lineLimit(nil)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .fixedSize(horizontal: false, vertical: true)
-                .contentShape(Rectangle())
+            if compact {
+                label.font(.subheadline.weight(.semibold))
+            } else {
+                label
+            }
         }
         .buttonStyle(.borderless)
         .tint(AppColors.evergreen)
         .disabled(!isEnabled)
+        .modifier(CompactBarLargeContentViewer(isOn: compact))
         .accessibilityHint("Opens the share sheet with your Margins as a file")
         .accessibilityIdentifier(identifier)
+    }
+
+    private var label: some View {
+        Label("Send as a file", systemImage: "doc")
+            .lineLimit(nil)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .fixedSize(horizontal: false, vertical: true)
+            .contentShape(Rectangle())
+    }
+}
+
+/// The Share Margins sheet's pinned send bar (#147), in the layout `ShareSheetBarLayout` picks for the listener's text
+/// size and orientation (#5335). The sheet passes its own step line, link status lines and buttons, so the link code
+/// stays where it is. Every control stays pinned in every mode:
+/// - `.standard`: step, count, status, the main action, Send as a file and the caption, as before #5335.
+/// - `.tallAccessibility`: the same rows without the caption, the text capped at AX1.
+/// - `.compactHeight`: the text capped at xxxLarge; the count, Send as a file and the main action on one row, or on two
+///   when one doesn't fit.
+///
+/// In the capped modes the buttons carry the Large Content Viewer. Upright at standard sizes the slots are drawn exactly
+/// as before. The reply sheet uses the same bar. While a tapped share waits for voices, the wait row replaces the buttons (#4647).
+struct Build23SenderSendBar<Step: View, Status: View, Primary: View, Secondary: View, Caption: View>: View {
+    let mode: ShareSheetBarLayout.Mode
+    /// "5 of 5 selected" on the list, or nil where the bar shows no count.
+    let countText: String?
+    /// Margins a tapped share waits for, or nil when no share waits.
+    let waitCount: Int?
+    let onStopWait: () -> Void
+    @ViewBuilder let step: () -> Step
+    @ViewBuilder let status: () -> Status
+    @ViewBuilder let primary: () -> Primary
+    @ViewBuilder let secondary: () -> Secondary
+    /// Drawn only in `.standard`; the other modes put the caption at the end of the scrolling content.
+    @ViewBuilder let caption: () -> Caption
+
+    /// The largest text size the bar's text grows to in each mode.
+    static func typeSizeCap(_ mode: ShareSheetBarLayout.Mode) -> DynamicTypeSize {
+        switch mode {
+        case .standard: .accessibility5
+        case .tallAccessibility: .accessibility1
+        case .compactHeight: .xxxLarge
+        }
+    }
+
+    var body: some View {
+        rows
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(AppColors.bone)
+            .dynamicTypeSize(...Self.typeSizeCap(mode))
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // The step the sender can act on sits directly above the button that ends the task (#3839).
+            step()
+            if !mode.actionsShareOneRow, countText != nil {
+                count
+            }
+            status()
+            if let waitCount {
+                if mode.actionsShareOneRow, countText != nil {
+                    count
+                }
+                Build23SendWaitRow(count: waitCount, onStop: onStopWait)
+            } else if mode.actionsShareOneRow {
+                oneRowActions
+            } else {
+                primary()
+                    .controlSize(.large)
+                    .frame(maxWidth: .infinity)
+                    .modifier(CompactBarLargeContentViewer(isOn: mode != .standard))
+                secondary()
+            }
+            if mode.fileCaptionInBar {
+                caption()
+            }
+        }
+    }
+
+    /// The top card scrolls away; the count stays in reach (#4647).
+    @ViewBuilder
+    private var count: some View {
+        if let countText {
+            Text(countText)
+                .font(.caption)
+                .foregroundStyle(AppColors.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("build23.sender.bar.count")
+        }
+    }
+
+    /// Sideways: the count leading, Send as a file, then the main action trailing. When they don't fit the width, the
+    /// count and Send as a file share a row and the main action takes the full width below.
+    private var oneRowActions: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                count.fixedSize()
+                Spacer(minLength: 8)
+                secondary().fixedSize()
+                primary().controlSize(.large).fixedSize().accessibilityShowsLargeContentViewer()
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) {
+                    count
+                    Spacer(minLength: 8)
+                    secondary().fixedSize()
+                }
+                primary()
+                    .controlSize(.large)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityShowsLargeContentViewer()
+            }
+        }
+    }
+}
+
+/// The Large Content Viewer on a button whose text the send bar caps (#5335). Off, the button is drawn as it was.
+struct CompactBarLargeContentViewer: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content.accessibilityShowsLargeContentViewer()
+        } else {
+            content
+        }
     }
 }
 
@@ -385,6 +517,7 @@ struct Build23SendWaitRow: View {
             }
             .buttonStyle(.borderless)
             .tint(AppColors.evergreen)
+            .accessibilityShowsLargeContentViewer()
             .accessibilityIdentifier("build23.sender.sendWait.stop")
         }
     }
@@ -542,50 +675,74 @@ struct Build23ReviewStepRow: View {
 /// The step above "Share link" in the pinned bar. From the first accessibility size it is limited to two lines with a
 /// "More" button that opens the full text, so the bar never covers more than half the screen (#3839); the full step also
 /// stays on the Margin's card.
+///
+/// In the compact send bars (#5335) the bar passes its mode's `lineLimit`, which applies at every size; at one line,
+/// "More" trails on the same row. The bar caps its text size, so it also passes the listener's own size for the More
+/// sheet.
 struct Build23PinnedStepLine: View {
     let step: ShareReviewSteps.Step
+    /// The listener's text size before the bar's cap, for the More sheet. Nil: the sheet takes the size in place.
+    var fullTypeSize: DynamicTypeSize?
+    /// A limit at every size. Nil keeps the rule above: the whole step, then two lines from AX1.
+    var lineLimit: Int?
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showsFullText = false
 
-    private var isLimited: Bool { typeSize >= .accessibility1 }
+    private var isLimited: Bool { lineLimit != nil || typeSize >= .accessibility1 }
+    private var limit: Int { lineLimit ?? 2 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: Build23ReviewStepRow.symbol(step.icon))
-                    .foregroundStyle(AppColors.text)
-                    .accessibilityHidden(true)
-                Text(step.text)
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.text)
-                    .lineLimit(isLimited ? 2 : nil)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("build23.sender.review.placementStep")
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: Build23ReviewStepRow.symbol(step.icon))
+                        .foregroundStyle(AppColors.text)
+                        .accessibilityHidden(true)
+                    Text(step.text)
+                        .font(.subheadline)
+                        .foregroundStyle(AppColors.text)
+                        .lineLimit(isLimited ? limit : nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("build23.sender.review.placementStep")
 
-            if isLimited {
-                Button(ShareReviewCardWords.more) { showsFullText = true }
-                    .font(.subheadline.weight(.semibold))
-                    .accessibilityHint("Shows the whole message")
-                    .accessibilityIdentifier("build23.sender.review.placementStep.more")
+                if isLimited, limit == 1 {
+                    moreButton
+                }
+            }
+
+            if isLimited, limit > 1 {
+                moreButton
             }
         }
         .trackedSheet(isPresented: $showsFullText) {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(ShareReviewCardWords.pinnedStepSheetTitle)
-                    .font(.headline)
-                Text(step.text)
-                    .font(.body)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Done") { showsFullText = false }
-                    .filledActionButton()
-                Spacer(minLength: 0)
-            }
-            .padding(24)
-            .presentationDetents([.medium, .large])
+            fullTextSheet
+                .environment(\.dynamicTypeSize, fullTypeSize ?? typeSize)
         }
+    }
+
+    private var moreButton: some View {
+        Button(ShareReviewCardWords.more) { showsFullText = true }
+            .font(.subheadline.weight(.semibold))
+            .accessibilityHint("Shows the whole message")
+            .accessibilityIdentifier("build23.sender.review.placementStep.more")
+    }
+
+    private var fullTextSheet: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(ShareReviewCardWords.pinnedStepSheetTitle)
+                .font(.headline)
+            Text(step.text)
+                .font(.body)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Done") { showsFullText = false }
+                .filledActionButton()
+            Spacer(minLength: 0)
+        }
+        .padding(24)
+        .presentationDetents([.medium, .large])
     }
 }
 

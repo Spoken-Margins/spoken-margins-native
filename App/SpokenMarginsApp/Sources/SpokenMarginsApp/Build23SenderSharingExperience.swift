@@ -9,6 +9,9 @@ struct Build23SenderSharingExperience: View {
     @EnvironmentObject private var model: Gate1AppModel
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// The listener's own text size: the send bar caps its text, so its layout and the More sheet read this one.
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var hasBegun = false
     @State private var isSystemSharePresented = false
     @State private var verifiedShareURLForPresentation: URL?
@@ -183,6 +186,10 @@ struct Build23SenderSharingExperience: View {
                         .accessibilityIdentifier("build23.sender.map-text-stays-notice")
                 }
                 stageContent(snapshot)
+                // The compact bars leave the file caption out; it ends the scrolling content, full size (#5335).
+                if !barMode.fileCaptionInBar {
+                    fileCaption(snapshot)
+                }
             }
             .frame(maxWidth: 960, alignment: .leading)
             .padding(.horizontal, 20)
@@ -196,36 +203,24 @@ struct Build23SenderSharingExperience: View {
         // Review and Share stay pinned at the bottom, within thumb reach, rather than scrolling away (#147).
         .safeAreaInset(edge: .bottom) {
             if snapshot.stage != .share {
-                VStack(alignment: .leading, spacing: 8) {
-                    // The step the sender can act on sits directly above the button that ends the task (#3839).
+                Build23SenderSendBar(
+                    mode: barMode,
+                    countText: barCountText(snapshot),
+                    waitCount: snapshot.stage == .review ? snapshot.sendWaitCount : nil,
+                    onStopWait: { coordinator.send(.stopSendWait) }
+                ) {
                     if let step = snapshot.pinnedStep {
-                        Build23PinnedStepLine(step: step)
+                        Build23PinnedStepLine(step: step, fullTypeSize: dynamicTypeSize, lineLimit: barMode.stepLineLimit)
                     }
-                    if snapshot.stage == .review, snapshot.showsList, !isOneMarginShare(snapshot) {
-                        // The top card scrolls away; the count stays in reach (#4647).
-                        Text(ShareReviewCardWords.barCount(included: snapshot.includedCount, total: snapshot.selectableCount))
-                            .font(.caption)
-                            .foregroundStyle(AppColors.secondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityIdentifier("build23.sender.bar.count")
-                    }
+                } status: {
                     linkStatusLines
-                    if let count = snapshot.sendWaitCount, snapshot.stage == .review {
-                        Build23SendWaitRow(count: count) {
-                            coordinator.send(.stopSendWait)
-                        }
-                    } else {
-                        primaryAction(snapshot)
-                            .controlSize(.large)
-                            .frame(maxWidth: .infinity)
-                        secondaryAction(snapshot)
-                    }
+                } primary: {
+                    primaryAction(snapshot)
+                } secondary: {
+                    secondaryAction(snapshot)
+                } caption: {
                     fileCaption(snapshot)
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .background(AppColors.bone)
             }
         }
         .background(AppColors.bone.ignoresSafeArea())
@@ -312,6 +307,20 @@ struct Build23SenderSharingExperience: View {
         case .share:
             shareStage(snapshot)
         }
+    }
+
+    /// The send bar's layout for the listener's text size and orientation (#5335).
+    private var barMode: ShareSheetBarLayout.Mode {
+        ShareSheetBarLayout.mode(
+            accessibilityTextSize: dynamicTypeSize.isAccessibilitySize,
+            compactHeight: verticalSizeClass == .compact
+        )
+    }
+
+    /// "5 of 5 selected" on the list's bar; the top card scrolls away, the count stays in reach (#4647).
+    private func barCountText(_ snapshot: Build23SharingSnapshot) -> String? {
+        guard snapshot.stage == .review, snapshot.showsList, !isOneMarginShare(snapshot) else { return nil }
+        return ShareReviewCardWords.barCount(included: snapshot.includedCount, total: snapshot.selectableCount)
     }
 
     @ViewBuilder
@@ -416,7 +425,8 @@ struct Build23SenderSharingExperience: View {
         case .review where sharesLink:
             Build23SendFileButton(
                 isEnabled: snapshot.canAdvance && !isMakingLink,
-                identifier: "build23.sender.review.share.file"
+                identifier: "build23.sender.review.share.file",
+                compact: barMode != .standard
             ) {
                 share(.file)
             }
@@ -424,7 +434,8 @@ struct Build23SenderSharingExperience: View {
             if snapshot.previewState == .ready, snapshot.verifiedPreview != nil {
                 Build23SendFileButton(
                     isEnabled: coordinator.verifiedShareFileURL != nil && !isMakingLink,
-                    identifier: "build23.sender.share.present"
+                    identifier: "build23.sender.share.present",
+                    compact: barMode != .standard
                 ) {
                     sendPreviewedFile()
                 }

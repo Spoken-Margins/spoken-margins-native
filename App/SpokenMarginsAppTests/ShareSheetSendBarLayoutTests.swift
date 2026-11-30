@@ -1,0 +1,130 @@
+@testable import SessionKit
+import SwiftUI
+import UIKit
+import XCTest
+@testable import SpokenMarginsApp
+
+/// #5335: at AX5 on an iPhone 17 the Share Margins sheet's pinned send bar took two thirds of the screen, and a long
+/// Margin showed four lines at a time (Test Desk, `main` 6288d39). These host the real bar with its real parts (the
+/// longest step line, the count, a filled Share link and Send as a file) in a window the width of the phone, upright or
+/// sideways, and read its height and where its two buttons landed.
+///
+/// The budgets are the Design's: upright at AX5 the bar stays within 300 pt, well under half the roughly 800 pt sheet;
+/// sideways it stays within 130 pt of the roughly 370 pt sheet. The bar before #5335 is `.standard`, so the fail run for
+/// "fails on 6288d39" is the same mount in `.standard` at AX5, which must break the upright budget.
+@MainActor
+final class ShareSheetSendBarLayoutTests: XCTestCase {
+    /// iPhone 17 upright and sideways.
+    private static let uprightWidth: CGFloat = 402
+    private static let sidewaysWidth: CGFloat = 874
+    private static let uprightBudget: CGFloat = 300
+    private static let sidewaysBudget: CGFloat = 130
+    /// The longest line `ShareReviewSteps.pinnedLine` returns (`ShareReviewStepsTests.testThePinnedLineByCountAndPlayback`).
+    private static let longestStep = "Play the episode for about 12 seconds so your friend hears 2 of these Margins at the exact moment. Sharing now may put them a few seconds off."
+
+    private final class Frames {
+        var bar: CGRect = .zero
+        var shareLink: CGRect = .zero
+        var sendFile: CGRect = .zero
+        var all: [CGRect] { [bar, shareLink, sendFile] }
+    }
+
+    /// Mounts the bar in `mode` at `size` in a window `width` wide, and waits until the bar and both buttons are placed
+    /// and hold still for three passes; the deadline is only a ceiling.
+    private func frames(mode: ShareSheetBarLayout.Mode, width: CGFloat, size: DynamicTypeSize) async throws -> Frames {
+        let frames = Frames()
+        let content = VStack(spacing: 0) {
+            Build23SenderSendBar(
+                mode: mode,
+                countText: ShareReviewCardWords.barCount(included: 5, total: 5),
+                waitCount: nil,
+                onStopWait: {}
+            ) {
+                Build23PinnedStepLine(
+                    step: ShareReviewSteps.Step(icon: .clock, text: Self.longestStep),
+                    fullTypeSize: size,
+                    lineLimit: mode.stepLineLimit
+                )
+            } status: {
+                EmptyView()
+            } primary: {
+                Button {} label: { Label("Share link", systemImage: "link") }
+                    .filledActionButton()
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.shareLink = $0 }
+            } secondary: {
+                Build23SendFileButton(isEnabled: true, identifier: "file", compact: mode != .standard) {}
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.sendFile = $0 }
+            } caption: {
+                Build23FileNeedsAppCaption(linksOffered: true)
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.bar = $0 }
+            Spacer(minLength: 0)
+        }
+        .environment(\.dynamicTypeSize, size)
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: width, height: 1_600)
+        let host = UIHostingController(rootView: content)
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKeyAndVisible()
+        }
+
+        var last: [CGRect] = []
+        var steady = 0
+        try await pollUntil(pollEvery: .milliseconds(30)) {
+            window.layoutIfNeeded()
+            let now = frames.all
+            steady = !now.contains(where: { $0.isEmpty }) && now == last ? steady + 1 : 0
+            last = now
+            return steady >= 3
+        }
+        XCTAssertGreaterThanOrEqual(steady, 3, "Never settled: \(frames.all)")
+        return frames
+    }
+
+    private func assertButtonsInsideTheBar(_ frames: Frames, width: CGFloat, _ what: String,
+                                           file: StaticString = #filePath, line: UInt = #line) {
+        let bar = frames.bar.insetBy(dx: -1, dy: -1)
+        for (name, frame) in [("Share link", frames.shareLink), ("Send as a file", frames.sendFile)] {
+            XCTAssertTrue(bar.contains(frame), "\(what): \(name) \(frame) is outside the bar \(frames.bar)", file: file, line: line)
+            XCTAssertGreaterThanOrEqual(frame.minX, -1, "\(what): \(name) starts off the screen: \(frame)", file: file, line: line)
+            XCTAssertLessThanOrEqual(frame.maxX, width + 1, "\(what): \(name) ends off the screen: \(frame)", file: file, line: line)
+        }
+    }
+
+    /// The desk's failure: upright at AX5 the list keeps over half the sheet, and both buttons stay in the bar.
+    func testUprightAtTheLargestTextSizeTheBarLeavesTheListMostOfTheSheet() async throws {
+        let frames = try await frames(mode: .tallAccessibility, width: Self.uprightWidth, size: .accessibility5)
+        XCTAssertLessThanOrEqual(frames.bar.height, Self.uprightBudget, "the send bar is \(frames.bar.height) pt high at AX5")
+        assertButtonsInsideTheBar(frames, width: Self.uprightWidth, "upright, AX5")
+    }
+
+    /// Sideways the sheet is about 370 pt high: the bar stays short at the default size and at AX5.
+    func testSidewaysTheBarStaysShortAtEverySize() async throws {
+        for size in [DynamicTypeSize.large, .accessibility5] {
+            let frames = try await frames(mode: .compactHeight, width: Self.sidewaysWidth, size: size)
+            XCTAssertLessThanOrEqual(frames.bar.height, Self.sidewaysBudget, "sideways at \(size) the bar is \(frames.bar.height) pt high")
+            assertButtonsInsideTheBar(frames, width: Self.sidewaysWidth, "sideways, \(size)")
+        }
+    }
+
+    /// The fail run: the bar as it was before #5335 (`.standard`, the caption in it, nothing capped) breaks the upright
+    /// budget at AX5. If this passes under the budget, the budget no longer tells the two bars apart.
+    func testTheBarBefore5335BreaksTheUprightBudgetAtTheLargestTextSize() async throws {
+        let frames = try await frames(mode: .standard, width: Self.uprightWidth, size: .accessibility5)
+        XCTAssertGreaterThan(frames.bar.height, Self.uprightBudget, "the old bar is only \(frames.bar.height) pt high at AX5")
+    }
+
+    /// Upright at the default size the bar is the one sent before #5335: its buttons stay in it.
+    func testUprightAtTheDefaultSizeTheBarKeepsBothButtons() async throws {
+        let frames = try await frames(mode: .standard, width: Self.uprightWidth, size: .large)
+        assertButtonsInsideTheBar(frames, width: Self.uprightWidth, "upright, default size")
+    }
+}
