@@ -146,7 +146,11 @@ final class ItemShareRealUseLookTests: XCTestCase {
 
             // ⋯: Share Margins above Export, and Export opens Export.
             let noun = model.selectedItem.sourceNoun.capitalized
-            let menus = barMenus(mounted.window)
+            var menus = barMenus(mounted.window)
+            if let button = menuButton(mounted, { $0.label == "\(noun) options" }) {
+                print("SMSTEP \(shotName) options button \(type(of: button)) menu=\(button.menu != nil) primary=\(button.showsMenuAsPrimaryAction)")
+                if let menu = button.menu { menus.append(("\(noun) options", menu)) }
+            }
             for (label, menu) in menus {
                 print("SMSTEP \(shotName) bar menu \"\(label)\": " + menuRows(menu).joined(separator: " | "))
             }
@@ -379,4 +383,16 @@ private func runHandler(_ action: UIAction) -> Bool {
     guard let block = action.value(forKey: "handler") as AnyObject? else { return false }
     unsafeBitCast(block, to: Handler.self)(action)
     return true
+}
+
+/// The button under the matching element's centre that carries a menu.
+@MainActor
+private func menuButton(_ mounted: MountedTree, _ matches: (AccessibilityNode) -> Bool) -> UIButton? {
+    guard let node = mounted.nodes().first(where: matches) else { return nil }
+    var view = mounted.window.hitTest(mounted.window.convert(CGPoint(x: node.frame.midX, y: node.frame.midY), from: nil), with: nil)
+    while let current = view {
+        if let button = current as? UIButton, button.menu != nil { return button }
+        view = current.superview
+    }
+    return nil
 }
