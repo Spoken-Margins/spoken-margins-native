@@ -17,7 +17,8 @@ final class ItemShareRealUseLookTests: XCTestCase {
 
         // Add › Find a Podcast: search by name, follow the show, add its newest episode to the Library.
         let outcome = await CatalogDrawerModel.makeSearcher().search("Planet Money")
-        guard case .results(let shows)? = outcome else { return XCTFail("podcast search failed: \(String(describing: outcome))") }
+        guard case .results(let results)? = outcome else { return XCTFail("podcast search failed: \(String(describing: outcome))") }
+        let shows = results.shows
         let show = try XCTUnwrap(shows.first { $0.isFollowable && $0.feed?.url != nil }, "no followable show")
         let feed = try XCTUnwrap(show.feed?.url)
         print("SMSTEP podcast search: \(shows.count) results, first followable \"\(show.title)\" feed \(feed)")
