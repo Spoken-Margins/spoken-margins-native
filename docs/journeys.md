@@ -130,6 +130,8 @@ The owner's one-phone version, with prepared packets and an episode that shares 
    - Pass: the collection is listed above the single items. Choosing it shows only the Margins of items in it, and Export Sessions starts with only those sessions selected.
 3. Delete the collection from the same sheet.
    - Pass: its items and their Margins are still there.
+4. Make a course across tabs (#4343). Make "HIST 210" again from an item's Add to Collection. On Following, long-press a followed show, choose **Collections…**, and tick "HIST 210" (its second line reads "In your Library"). Tap the HIST 210 chip, then the line "In your Library · 1 saved" under the chips; on the collection screen that opens, tap "In Following · 1 show".
+   - Pass: each line opens the other tab on that collection's screen. Rename it from either screen and both tabs show the new name; the rename alert says "Renames it in your Library and in Following." Delete it: the item stays in the Library and the show stays followed.
 
 ## J9 — Hear a friend's new Margins before carrying on
 

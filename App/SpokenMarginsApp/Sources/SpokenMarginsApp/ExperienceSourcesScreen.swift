@@ -148,6 +148,12 @@ struct ExperienceSourcesScreen: View, Equatable {
                 if !listsState.lists.isEmpty, !showsEmptyState {
                     listChipRow(lists: listsState.lists)
                 }
+                // Under a chip whose collection also holds Library items: "In your Library · 12 saved" (#4343). Above the
+                // cards and the pinned Quick Folder. Its own view, so this Equatable screen takes no new inputs.
+                if let selectedList {
+                    CollectionLinkRow(model: model, side: .following(listID: selectedList))
+                        .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
+                }
                 // The change card and the strongest suggestion, under the chips (#4046 PR 7b, 12).
                 if !inputs.showsEmptyState, FollowingListCards.hasCards {
                     FollowingListCards(model: model, subscriptions: inputs.subscriptions)
@@ -255,6 +261,10 @@ struct ExperienceSourcesScreen: View, Equatable {
             .onChange(of: listsState.lists) { _, lists in
                 selectedListID = FollowingByList.resolvedSelection(selectedListID, in: lists)
             }
+            // The Library's "In Following" line opens this collection's Following screen here (#4343). Not in the swipe's
+            // preview copy of the tabs.
+            .onReceive(CollectionLinkRouter.shared.$pending) { target in openLinkedList(target) }
+            .onAppear { openLinkedList(CollectionLinkRouter.shared.pending) }
             .task {
                 guard !isEdgeSwipePreview else { return }
                 await model.reloadFollowLists()
@@ -437,13 +447,13 @@ struct ExperienceSourcesScreen: View, Equatable {
         // Long press: the lists this show is in (#4046). The leading swipe actions above stay as they were.
         .contextMenu {
             if let subscription = followedSubscription(for: row) {
-                Button { listsSheetShow = subscription } label: { Label("Lists…", systemImage: "list.bullet") }
+                Button { listsSheetShow = subscription } label: { Label("Collections…", systemImage: "list.bullet") }
             }
         }
         // The same action for VoiceOver and Switch Control, which can't long-press (#1917).
         .accessibilityActions {
             if let subscription = followedSubscription(for: row) {
-                Button("Lists…") { listsSheetShow = subscription }
+                Button("Collections…") { listsSheetShow = subscription }
             }
         }
         .listRowInsets(EdgeInsets(
@@ -534,11 +544,11 @@ struct ExperienceSourcesScreen: View, Equatable {
                     .accessibilityIdentifier("sources.list.chip.\(list.id)")
                     .contextMenu {
                         Button(ListLinkWords.shareList, systemImage: "square.and.arrow.up") { shareList(list) }
-                        Button("Edit list", systemImage: "pencil") { editingList = FollowListEditTarget(id: list.id) }
+                        Button("Edit collection", systemImage: "pencil") { editingList = FollowListEditTarget(id: list.id) }
                     }
                     .accessibilityActions {
                         Button(ListLinkWords.shareList) { shareList(list) }
-                        Button("Edit list") { editingList = FollowListEditTarget(id: list.id) }
+                        Button("Edit collection") { editingList = FollowListEditTarget(id: list.id) }
                     }
                 }
             }
@@ -547,7 +557,21 @@ struct ExperienceSourcesScreen: View, Equatable {
         .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
     }
 
-    /// **Share list** from a chip: straight to the share sheet, or the rules switch first when the list has rules to offer.
+    /// Opens the collection the Library's "In Following" line asked for (#4343): its Following screen, pushed over a
+    /// cleared stack, which works even when Following shows its empty state. A collection deleted meanwhile opens nothing.
+    private func openLinkedList(_ target: CollectionLinkRouter.Target?) {
+        guard !isEdgeSwipePreview, case .following(let listID)? = target else { return }
+        CollectionLinkRouter.shared.pending = nil
+        guard listsState.lists.contains(where: { $0.id == listID }) else { return }
+        path = []
+        isShowingLists = false
+        openFriend = nil
+        openPapers = nil
+        shownQuickFolderID = nil
+        editingList = FollowListEditTarget(id: listID)
+    }
+
+    /// **Share collection** from a chip: straight to the share sheet, or the rules switch first when the list has rules to offer.
     private func shareList(_ list: FollowList) {
         let rules = ListeningRulesState.shared
         if rules.loaded, OPMLExporter.shareableRuleCount(list, subscriptions: feed.inputs.subscriptions, rules: rules.rules) == 0 {

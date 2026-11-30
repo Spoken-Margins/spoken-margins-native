@@ -12,6 +12,9 @@ import SessionKitPersistence
 @MainActor
 final class LibraryCollectionModel: ObservableObject {
     @Published private(set) var collections: [ItemCollection] = []
+    /// Set once the collections have been published from a Library read or a save (#4343), so Following offers a
+    /// Library-only collection only after the Library was read: an offer never appears and then vanishes.
+    @Published private(set) var hasRead = false
     /// Collections | All Items (#3769), kept between launches.
     @Published var viewMode: LibraryViewMode = LibraryViewMode.load(defaults: .standard) {
         didSet { if viewMode != oldValue { viewMode.save(defaults: .standard) } }
@@ -42,21 +45,23 @@ final class LibraryCollectionModel: ObservableObject {
     /// The collections as the store has them after a Library read or a save.
     func publish(_ stored: [ItemCollection], folders storedFolders: [LibraryFolderRecord]? = nil) {
         if stored != collections { collections = stored }
+        if !hasRead { hasRead = true }
         if let storedFolders, storedFolders != folders { folders = storedFolders }
     }
 
     /// Makes a collection holding `itemIDs`, in that order (Select's Add to Collection, a new name typed inline).
-    func create(name: String, itemIDs: [String], store: SQLiteSessionStore, now: Date = Date()) async -> Outcome {
-        await createCollection(name: name, itemIDs: itemIDs, store: store, now: now).outcome
+    /// `otherNames` are Following's collection names that the name may not take (#4343): taken means taken in either tab.
+    func create(name: String, itemIDs: [String], otherNames: [String] = [], store: SQLiteSessionStore, now: Date = Date()) async -> Outcome {
+        await createCollection(name: name, itemIDs: itemIDs, otherNames: otherNames, store: store, now: now).outcome
     }
 
     /// `create`, and the collection it made, for a caller that links it to something by id (#5033).
     func createCollection(
-        name: String, itemIDs: [String], store: SQLiteSessionStore, now: Date = Date()
+        name: String, itemIDs: [String], otherNames: [String] = [], store: SQLiteSessionStore, now: Date = Date()
     ) async -> (outcome: Outcome, collection: ItemCollection?) {
         guard ItemCollectionEditing.normalizedName(name) != nil else { return (.needsName, nil) }
         guard let created = LibraryCollectionAdding.creating(
-            name: name, with: itemIDs, id: "collection-\(UUID().uuidString)", now: now, in: collections
+            name: name, with: itemIDs, id: "collection-\(UUID().uuidString)", now: now, in: collections, otherNames: otherNames
         ) else { return (.nameTaken, nil) }
         if let failure = await save(created.collection, store: store) { return (.failed(failure), nil) }
         return (.saved, created.collection)
@@ -93,11 +98,13 @@ final class LibraryCollectionModel: ObservableObject {
         }.outcome
     }
 
-    func rename(_ collection: ItemCollection, to name: String, store: SQLiteSessionStore, now: Date = Date()) async -> Outcome {
+    func rename(
+        _ collection: ItemCollection, to name: String, otherNames: [String] = [], store: SQLiteSessionStore, now: Date = Date()
+    ) async -> Outcome {
         guard ItemCollectionEditing.normalizedName(name) != nil else { return .needsName }
         // Renames the stored copy, so items an import added since the row was drawn stay in it (#3769).
         let result = await update(collection.id, store: store) { current, all in
-            ItemCollectionEditing.renaming(current, to: name, now: now, in: all)
+            ItemCollectionEditing.renaming(current, to: name, now: now, in: all, otherNames: otherNames)
         }
         if case .refused = result { return .nameTaken }
         return result.outcome

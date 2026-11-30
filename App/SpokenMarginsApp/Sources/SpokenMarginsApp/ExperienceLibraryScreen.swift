@@ -196,7 +196,10 @@ struct ExperienceLibraryScreen: View {
             if let open = openCollection, !ids.contains(open), !isEdgeSwipePreview { openCollection = nil }
         }
         // On the screen, not on the collection row: the row lives in a list cell the list may recycle.
-        .collectionRenameAlert(collection: $renamingCollection, text: $collectionRenameText, commit: commitCollectionRename)
+        .collectionRenameAlert(
+            collection: $renamingCollection, text: $collectionRenameText,
+            message: CollectionNames.renameMessage(hasBothParts: renamingCollection.flatMap { model.followingPart(ofCollection: $0.id) } != nil),
+            commit: commitCollectionRename)
         .confirmationDialog(
             "Delete “\(deletingCollection?.name ?? "")”?",
             isPresented: Binding(get: { deletingCollection != nil }, set: { if !$0 { deletingCollection = nil } }),
@@ -208,8 +211,12 @@ struct ExperienceLibraryScreen: View {
             }
             Button("Cancel", role: .cancel) { deletingCollection = nil }
         } message: {
-            Text(ItemCollectionEditing.Wording.deleteKeepsEverything)
+            Text(ItemCollectionEditing.Wording.deleteBody(
+                alsoInFollowing: deletingCollection.flatMap { model.followingPart(ofCollection: $0.collectionID) } != nil))
         }
+        // Following's "In your Library" line opens this collection's screen here (#4343). Not in the swipe's preview copy.
+        .onReceive(CollectionLinkRouter.shared.$pending) { target in openLinkedCollection(target) }
+        .onAppear { openLinkedCollection(CollectionLinkRouter.shared.pending) }
         .newMarginsOffer($pendingNewMarginsOffer)
         .task { if !isEdgeSwipePreview { await clipboardLink.refresh() } } // the swipe's preview reads nothing (#106)
         // Pictures of items from followed feeds: recorded off the main thread, and again whenever the Library's items change (#3864).
@@ -620,6 +627,17 @@ struct ExperienceLibraryScreen: View {
             matchedSenderSpoken: LibraryQueryEngine.matchedSenderLine(row, query: model.libraryQuery, spoken: true),
             offer: { pendingNewMarginsOffer = $0 },
             onOpen: { openRow(row) })
+    }
+
+    /// Opens the collection a link row on Following asked for (#4343), in either view mode. A different open collection is
+    /// replaced: the route is cleared first and the target set on the next run loop, so the push happens again.
+    private func openLinkedCollection(_ target: CollectionLinkRouter.Target?) {
+        guard !isEdgeSwipePreview, case .library(let id)? = target else { return }
+        CollectionLinkRouter.shared.pending = nil
+        guard model.libraryCollections.collections.contains(where: { $0.id == id }) else { return }
+        if isSelecting { endSelecting() }
+        openCollection = nil
+        DispatchQueue.main.async { openCollection = id }
     }
 
     /// The pushed collection, as `navigationDestination` wants it; Back sets it to nil.
