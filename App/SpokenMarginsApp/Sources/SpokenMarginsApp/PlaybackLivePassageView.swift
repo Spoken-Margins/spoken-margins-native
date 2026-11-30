@@ -300,8 +300,6 @@ struct PlaybackLivePassageView: View {
                     )
                     .equatable()
                     .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { scene.setListWidth($0) }
-                    // Room under the last row for the Back to playing button, so it never covers it.
-                    .padding(.bottom, state.offersBackToPlaying ? 96 : 0)
                 }
             }
             .onAppear {
@@ -750,21 +748,59 @@ private struct NowSceneMarginRow: View {
     }
 }
 
-/// The floating button that brings the playing sentence back after the listener has read elsewhere (#4453). A control,
-/// not content, so it takes the system's glass. It sits above the dock; the passage leaves room so it never covers a row.
+/// The band along the bottom of the Now pane that holds Back to playing while the passage is scrolled away (#5457). It
+/// is a bottom inset of the scroll view, not an overlay: the page's content ends at its top edge, so every Recent Margins
+/// row, star and sentence scrolls clear of the button.
+/// It shows only for this item's own scene: an article, or a spoken note with its words lit, while this item plays.
+struct NowBackToPlayingBand: View {
+    @ObservedObject var scene: NowSceneController
+    let isText: Bool
+    let isNoteWords: Bool
+    let isThisItem: Bool
+    /// In landscape the band's margins are halved, so at accessibility text sizes the page above it keeps a tap
+    /// target's height on the smallest phone.
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var shows: Bool {
+        guard isThisItem, isText || (isNoteWords && scene.showsLit), let state = scene.state else { return false }
+        return state.offersBackToPlaying && state.playingSentenceID != nil
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if shows {
+                NowBackToPlayingButton(scene: scene)
+                    .padding(.vertical, verticalSizeClass == .compact ? 4 : 8)
+                    .frame(maxWidth: .infinity)
+                    // Opaque, in the screen's colour, so no text shows through behind the glass.
+                    .background(AppColors.listeningBackground)
+                    .motionTransition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .motionAnimation(.smooth(duration: 0.2), value: shows)
+    }
+}
+
+/// The button that brings the playing sentence back after the listener has read elsewhere (#4453). A control, not
+/// content, so it takes the system's glass. It sits in `NowBackToPlayingBand`, above the dock.
 struct NowBackToPlayingButton: View {
     @ObservedObject var scene: NowSceneController
+    /// Compact in landscape: the "Now in:" line is dropped so the scroll view keeps its room. VoiceOver still says it.
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
         if let state = scene.state, state.offersBackToPlaying, state.playingSentenceID != nil {
             let title = state.nowInTitle
+            // In landscape the page above the button is short: past this text size the button would leave less than a
+            // tap target of it on the smallest phone. Holding the button shows its words at the full size.
+            let largestText: DynamicTypeSize = verticalSizeClass == .compact ? .accessibility3 : .accessibility5
             Button {
                 scene.backToPlaying()
             } label: {
                 VStack(spacing: 2) {
                     Label("Back to playing", systemImage: scene.playingIsAbove ? "arrow.up" : "arrow.down")
                         .font(.subheadline.weight(.semibold))
-                    if let title {
+                    if let title, verticalSizeClass != .compact {
                         Text("Now in: \(title)").font(.caption).lineLimit(2).multilineTextAlignment(.center)
                     }
                 }
@@ -772,7 +808,10 @@ struct NowBackToPlayingButton: View {
                 .frame(minHeight: 44)
             }
             .buttonStyle(.glass)
-            .padding(.bottom, 12)
+            .dynamicTypeSize(...largestText)
+            .accessibilityShowsLargeContentViewer {
+                Label("Back to playing", systemImage: scene.playingIsAbove ? "arrow.up" : "arrow.down")
+            }
             .accessibilityLabel(title.map { "Back to the playing sentence, now in \($0)" } ?? "Back to the playing sentence")
             .accessibilityHint("Scrolls to the sentence being read. Playback doesn't change.")
             .accessibilityIdentifier("playback.now.passage.back")
