@@ -4,7 +4,9 @@ import Foundation
 /// already has a note is linked to instead of written twice ("link, don't duplicate").
 ///
 /// Built from file names and each note's `aliases:` (or `alias:`) property. Files the app wrote are left out by name.
-/// Hidden folders (`.obsidian`, `.trash`) are skipped and symbolic links aren't followed. A big vault is bounded: at
+/// A note iCloud hasn't downloaded (`.Name.md.icloud`) counts as the listener's note `Name`, with no aliases, so a hub is
+/// never written over it. Other hidden files and hidden folders (`.obsidian`, `.trash`) are skipped and symbolic links
+/// aren't followed. A big vault is bounded: at
 /// most `maxFiles` notes, in path order, and only the first `maxPropertyBytes` of each are read for aliases.
 public struct VaultNoteIndex: Equatable, Sendable {
     public static let maxFiles = 20_000
@@ -47,23 +49,37 @@ public struct VaultNoteIndex: Equatable, Sendable {
         let fileManager = FileManager.default
         guard let enumerator = fileManager.enumerator(
             at: folder, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+            options: [.skipsPackageDescendants]
         ) else { return VaultNoteIndex() }
         let excludedKeys = Set(excluding.map(VaultNoteNames.fileKey))
         let rootDepth = folder.standardizedFileURL.pathComponents.count
-        var found: [(path: String, url: URL, topLevel: Bool)] = []
+        var found: [(path: String, url: URL, name: String, topLevel: Bool, placeholder: Bool)] = []
         for case let url as URL in enumerator {
-            guard url.pathExtension.lowercased() == "md" else { continue }
             let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            var name = url.lastPathComponent
+            var placeholder = false
+            if name.hasPrefix(".") {
+                // `.Name.md.icloud`: the listener's `Name.md`, not downloaded. Every other hidden entry is skipped,
+                // and a hidden folder with all it holds.
+                guard values?.isRegularFile == true, name.lowercased().hasSuffix(".md.icloud"), name.count > ".x.md.icloud".count else {
+                    if values?.isRegularFile != true { enumerator.skipDescendants() }
+                    continue
+                }
+                name = String(name.dropFirst().dropLast(".icloud".count))
+                placeholder = true
+            }
+            guard (name as NSString).pathExtension.lowercased() == "md" else { continue }
             guard values?.isSymbolicLink != true, values?.isRegularFile != false else { continue }
             let depth = url.standardizedFileURL.pathComponents.count
-            found.append((url.standardizedFileURL.path, url, depth == rootDepth + 1))
+            let path = url.deletingLastPathComponent().standardizedFileURL.appendingPathComponent(name).path
+            found.append((path, url, name, depth == rootDepth + 1, placeholder))
         }
         found.sort { $0.path < $1.path }
         var index = VaultNoteIndex()
         for entry in found.prefix(maxFiles) {
-            let name = entry.url.lastPathComponent
+            let name = entry.name
             if entry.topLevel, excludedKeys.contains(VaultNoteNames.fileKey(name)) { continue }
+            if entry.placeholder { index.add(stem: String(name.dropLast(3)), aliases: []); continue }
             let head = leadingText(of: entry.url)
             // The app's own linked note from a lost journal (a reinstall, another device): not the listener's.
             if head.components(separatedBy: .newlines).prefix(40).contains(where: { $0.hasPrefix("spoken_margins_note: ") }) { continue }
@@ -99,12 +115,34 @@ public struct VaultNoteIndex: Equatable, Sendable {
             let value = trimmed[trimmed.index(after: trimmed.firstIndex(of: ":")!)...].trimmingCharacters(in: .whitespaces)
             if value.isEmpty { inList = true; continue }
             if value.hasPrefix("["), value.hasSuffix("]") {
-                result += value.dropFirst().dropLast().split(separator: ",").map { unquote(String($0)) }
+                result += splitInlineList(String(value.dropFirst().dropLast())).map(unquote)
             } else {
                 result.append(unquote(value))
             }
         }
         return result.filter { !$0.isEmpty }
+    }
+
+    /// `a, "b, c", 'd'` → `a`, `"b, c"`, `'d'`: commas inside quotes stay in the value.
+    static func splitInlineList(_ text: String) -> [String] {
+        var parts: [String] = []
+        var current = ""
+        var quote: Character?
+        for character in text {
+            if let open = quote {
+                if character == open { quote = nil }
+                current.append(character)
+            } else if character == "\"" || character == "'" {
+                quote = character
+                current.append(character)
+            } else if character == "," {
+                parts.append(current); current = ""
+            } else {
+                current.append(character)
+            }
+        }
+        parts.append(current)
+        return parts
     }
 
     private static func unquote(_ value: String) -> String {

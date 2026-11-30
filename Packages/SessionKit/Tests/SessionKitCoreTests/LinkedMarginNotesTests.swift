@@ -344,4 +344,92 @@ final class LinkedMarginNotesTests: XCTestCase {
         try await deliver(content())
         XCTAssertNil(try files()[oldName])
     }
+
+    // MARK: - A file the app can't read is never the app's (audit on 617fb92)
+
+    private func exists(_ name: String) -> Bool { FileManager.default.fileExists(atPath: folder.appending(path: name).path) }
+
+    func testTurningLinkingOnNeverDeletesAnEditedNoteThatIsNoLongerUTF8() async throws {
+        try addItem("a", title: "Source")
+        try addMargin("m1", item: "a", text: "Thought.")
+        try await deliver(MarginNoteContent.standard)
+        let plainName = try XCTUnwrap(try files().keys.first)
+        // Saved as Windows-1252 on another computer: "café" with é as 0xE9, which isn't UTF-8.
+        let edited = Data("my edit, caf".utf8) + Data([0xE9])
+        try edited.write(to: folder.appending(path: plainName))
+        let linked = try await deliver(content())
+        XCTAssertEqual(try Data(contentsOf: folder.appending(path: plainName)), edited, "the edited note is kept, byte for byte")
+        XCTAssertEqual(linked.summary.keptEdits, 1)
+        XCTAssertFalse(exists("Source – Thought.md"), "no linked copy beside the listener's edit")
+        // A second pass changes nothing either.
+        try await deliver(content())
+        XCTAssertEqual(try Data(contentsOf: folder.appending(path: plainName)), edited)
+    }
+
+    func testARenameFromTheAppsEarlierBytesLeavesNoCopy() async throws {
+        try addItem("a", title: "Source")
+        try addMargin("m1", item: "a", text: "Thought.")
+        try await deliver(MarginNoteContent.standard)
+        let plainName = try XCTUnwrap(try files().keys.first)
+        let oldText = try XCTUnwrap(try files()[plainName])
+        // The file holds the app's write before last (iCloud restored it, or a write stopped after its journal entry).
+        var entries = try JSONDecoder().decode([String: AutomaticMarginWriter.Entry].self, from: Data(contentsOf: journal))
+        let key = try XCTUnwrap(entries.keys.first)
+        entries[key]?.previous = ListeningEdition.digest(oldText)
+        entries[key]?.intended = ListeningEdition.digest("a later write")
+        try JSONEncoder().encode(entries).write(to: journal)
+        try await deliver(content())
+        XCTAssertEqual(Set(try files().keys), ["Source.md", "Source – Thought.md"], "the old Margin-… copy is gone")
+        let after = try JSONDecoder().decode([String: AutomaticMarginWriter.Entry].self, from: Data(contentsOf: journal))
+        XCTAssertNil(after[key]?.pendingDelete, "nothing left pending")
+    }
+
+    func testAPendingRemovalNeverDeletesAFileEditedSince() async throws {
+        try addItem("a", title: "Source")
+        try addMargin("m1", item: "a", text: "Thought.")
+        try await deliver(MarginNoteContent.standard)
+        let oldName = try XCTUnwrap(try files().keys.first)
+        let oldText = try XCTUnwrap(try files()[oldName])
+        try await deliver(content())
+        let edited = Data("edited, then cut off mid-character ".utf8) + Data([0xE2, 0x80])
+        try edited.write(to: folder.appending(path: oldName))
+        var entries = try JSONDecoder().decode([String: AutomaticMarginWriter.Entry].self, from: Data(contentsOf: journal))
+        let key = try XCTUnwrap(entries.keys.first { entries[$0]?.fileName == "Source – Thought.md" })
+        entries[key]?.pendingDelete = oldName
+        entries[key]?.pendingDeleteDigest = ListeningEdition.digest(oldText)
+        try JSONEncoder().encode(entries).write(to: journal)
+        try await deliver(content())
+        XCTAssertEqual(try Data(contentsOf: folder.appending(path: oldName)), edited)
+    }
+
+    // MARK: - Notes iCloud hasn't downloaded
+
+    func testAHubIsNeverWrittenOverANoteICloudHasNotDownloaded() async throws {
+        try "".write(to: folder.appending(path: ".Show.md.icloud"), atomically: true, encoding: .utf8)
+        try "".write(to: folder.appending(path: ".Ezra Klein.md.icloud"), atomically: true, encoding: .utf8)
+        try addItem("a", title: "Episode", show: "Show")
+        for n in 1...3 { try addMargin("m\(n)", item: "a", text: "Ezra Klein \(n).", percent: n * 10) }
+        try await deliver(content(people: true))
+        XCTAssertFalse(exists("Show.md"), "the publisher links to the listener's note")
+        XCTAssertFalse(exists("Ezra Klein.md"), "the person links to the listener's note")
+        XCTAssertTrue(exists(".Show.md.icloud") && exists(".Ezra Klein.md.icloud"))
+        XCTAssertTrue(try XCTUnwrap(try files()["Episode.md"]).contains("publisher: \"[[Show]]\""))
+        try assertGraph(elsewhere: ["Show", "Ezra Klein"])
+    }
+
+    func testAMarginNoteIsNotWrittenWhileICloudHoldsItUndownloaded() async throws {
+        try addItem("a", title: "Source")
+        try addMargin("m1", item: "a", text: "Thought.")
+        try await deliver(MarginNoteContent.standard)
+        let name = try XCTUnwrap(try files().keys.first)
+        // Evicted: perhaps holding an edit made on another device, which the app can't compare.
+        try FileManager.default.moveItem(at: folder.appending(path: name), to: folder.appending(path: ".\(name).icloud"))
+        do {
+            try await deliver(MarginNoteContent.standard)
+            XCTFail("the pass says the note is waiting for iCloud")
+        } catch {
+            XCTAssertTrue("\(error)".contains("waiting for iCloud"), "\(error)")
+        }
+        XCTAssertFalse(exists(name), "nothing written beside the placeholder")
+    }
 }

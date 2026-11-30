@@ -3,6 +3,11 @@ import Foundation
 /// Owns only app-generated files. The journal is committed before the write, so
 /// retries after interruption reconcile either the old or intended new bytes.
 /// A note the listener edited is left as is and counted, not reported as a failure (#581).
+///
+/// A file is the app's own only when it reads back, as text, with exactly the bytes the app wrote. A file that can't be
+/// read (another encoding, cut off by a sync conflict, not downloaded from iCloud) is never the app's: it is not written
+/// over, renamed away or deleted. Every removal goes through `deleteIfUnchanged`, which takes the digest the caller read
+/// and re-reads the file under coordination, so no path can delete a file it hasn't just seen holding the app's bytes.
 public actor AutomaticMarginWriter {
     /// `fileName` is the name the note was first written under, kept only for notes that ask for a name (#587), so a
     /// journal written by an earlier build decodes as it was and a Margin note's entry stays as it was.
@@ -115,10 +120,10 @@ public actor AutomaticMarginWriter {
             let id = ListeningEdition.digest(note.id)
             let key = destinationID + ":" + id
             if let pending = journal[key]?.pendingDelete {
-                let pendingFile = folder.appendingPathComponent(pending)
-                let current = (try? String(contentsOf: pendingFile, encoding: .utf8)).map(ListeningEdition.digest)
                 // Removed only while it still holds what the app wrote; an edit since then keeps it.
-                if current != nil, current == journal[key]?.pendingDeleteDigest { Self.coordinateDeleting(at: pendingFile) }
+                if let expected = journal[key]?.pendingDeleteDigest {
+                    Self.deleteIfUnchanged(folder.appendingPathComponent(pending), digest: expected)
+                }
                 journal[key]?.pendingDelete = nil
                 journal[key]?.pendingDeleteDigest = nil
                 try saveJournal(journal)
@@ -131,6 +136,8 @@ public actor AutomaticMarginWriter {
             var requestedName = old?.fileName ?? note.fileName
             var nameStyle = old?.nameStyle
             var movingFrom: URL?
+            // The digest the old file was read with when it was judged the app's own: the only bytes it may be deleted with.
+            var movingDigest: String?
             if let style = note.nameStyle, old?.nameStyle != style {
                 let oldName = old.map { $0.fileName ?? "Margin-\(id).md" }
                 let oldFile = oldName.map { folder.appendingPathComponent($0) }
@@ -138,11 +145,13 @@ public actor AutomaticMarginWriter {
                     .map { $0.value.fileName ?? "Margin-\($0.key.dropFirst(destinationID.count + 1)).md" })
                 var keeping = oldName
                 if let old, let oldFile, FileManager.default.fileExists(atPath: oldFile.path) {
-                    let current = (try? String(contentsOf: oldFile, encoding: .utf8)).map(ListeningEdition.digest)
+                    let current = Self.textDigest(at: oldFile)
                     // The app's own bytes: the last write, the one before it (a write stopped after its journal entry), or
-                    // exactly this note.
-                    if current == old.intended || current == old.previous || current == digest {
+                    // exactly this note. A file that can't be read is never the app's: `old.previous` is nil after a first
+                    // write into an empty name, so `nil == nil` would otherwise take an unreadable edit for the app's copy.
+                    if let current, current == old.intended || current == old.previous || current == digest {
                         movingFrom = oldFile
+                        movingDigest = current
                     } else if note.clash == .skip, let oldName {
                         // The listener edited a source note: it stays as it is, now theirs, and the linked note is written
                         // under its own name, because Margin notes link to that name.
@@ -159,11 +168,18 @@ public actor AutomaticMarginWriter {
                     wanted: note.fileName ?? "Margin-\(id).md", markdownDigest: digest, noteID: note.id, clash: note.clash,
                     in: folder, reserved: reservedNames, keeping: keeping
                 ) else { skippedIDs.insert(note.id); continue }
-                if free.name == oldName { movingFrom = nil }
+                if free.name == oldName { movingFrom = nil; movingDigest = nil }
                 requestedName = free.name
                 nameStyle = style
             }
             let file = folder.appendingPathComponent(requestedName ?? "Margin-\(id).md")
+            // A note iCloud hasn't downloaded can't be compared with what the app wrote, so it may hold the listener's edit:
+            // nothing is written over it until it is downloaded, which is asked for now.
+            if !FileManager.default.fileExists(atPath: file.path), SpokenNoteFolderWriter.isTaken(file) {
+                Self.requestDownload(of: file)
+                summary.failures.append("\(file.lastPathComponent) is waiting for iCloud to download it; it will be updated on a later pass.")
+                continue
+            }
             var writeError: Error?
             var keptEdit = false
             let coordinationError = Self.coordinateWriting(at: file) { coordinated in
@@ -188,9 +204,9 @@ public actor AutomaticMarginWriter {
                         break
                     }
                     var entry = Entry(previous: actual, intended: digest, fileName: requestedName, nameStyle: nameStyle)
-                    if let movingFrom, let old {
+                    if let movingFrom, let movingDigest {
                         entry.pendingDelete = movingFrom.lastPathComponent
-                        entry.pendingDeleteDigest = old.intended
+                        entry.pendingDeleteDigest = movingDigest
                     }
                     journal[key] = entry
                     try saveJournal(journal)
@@ -199,15 +215,13 @@ public actor AutomaticMarginWriter {
             }
             // The new file and the journal are written; only now does the app's unedited old copy go (#4727). A crash
             // before this leaves both, and the next pass finds the old copy unedited and removes it then.
-            if coordinationError == nil, writeError == nil, !keptEdit, let movingFrom {
-                let current = (try? String(contentsOf: movingFrom, encoding: .utf8)).map(ListeningEdition.digest)
-                if current == nil || current == old?.intended || current == digest {
-                    Self.coordinateDeleting(at: movingFrom)
-                    if journal[key]?.pendingDelete != nil {
-                        journal[key]?.pendingDelete = nil
-                        journal[key]?.pendingDeleteDigest = nil
-                        try? saveJournal(journal)
-                    }
+            // Only the exact bytes judged the app's own above are removed; a file gone, unreadable or edited since stays.
+            if coordinationError == nil, writeError == nil, !keptEdit, let movingFrom, let movingDigest {
+                Self.deleteIfUnchanged(movingFrom, digest: movingDigest)
+                if Self.textDigest(at: movingFrom) != movingDigest, journal[key]?.pendingDelete != nil {
+                    journal[key]?.pendingDelete = nil
+                    journal[key]?.pendingDeleteDigest = nil
+                    try? saveJournal(journal)
                 }
             }
             if let error = coordinationError ?? writeError as NSError? {
@@ -241,7 +255,8 @@ public actor AutomaticMarginWriter {
             if let keeping, VaultNoteNames.fileKey(candidate) == VaultNoteNames.fileKey(keeping) { return (keeping, nil) }
             if reservedKeys.contains(VaultNoteNames.fileKey(candidate)) { continue }
             let url = folder.appendingPathComponent(candidate)
-            guard FileManager.default.fileExists(atPath: url.path) else { return (candidate, nil) }
+            // A name iCloud holds as a placeholder (`.Name.md.icloud`) is the listener's note, not downloaded: taken.
+            guard SpokenNoteFolderWriter.isTaken(url) else { return (candidate, nil) }
             guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
             if ListeningEdition.digest(text) == markdownDigest { return (candidate, nil) }
             if text.components(separatedBy: .newlines).prefix(40).contains(marker) { return (candidate, ListeningEdition.digest(text)) }
@@ -254,14 +269,27 @@ public actor AutomaticMarginWriter {
         "spoken_margins_note: " + MarginNoteFrontmatter.quoted(noteID)
     }
 
-    static func coordinateDeleting(at file: URL) {
+    /// The digest of a file's text, or nil when it is missing or doesn't read as UTF-8.
+    static func textDigest(at file: URL) -> String? {
+        (try? String(contentsOf: file, encoding: .utf8)).map(ListeningEdition.digest)
+    }
+
+    /// The only way the writer removes a file: it is re-read under coordination and removed only when its text still has
+    /// `digest`, the app's own bytes the caller read. Missing, unreadable or changed, it stays.
+    static func deleteIfUnchanged(_ file: URL, digest: String) {
         #if canImport(Darwin)
         var coordinationError: NSError?
         NSFileCoordinator().coordinate(writingItemAt: file, options: .forDeleting, error: &coordinationError) { url in
-            try? FileManager.default.removeItem(at: url)
+            if textDigest(at: url) == digest { try? FileManager.default.removeItem(at: url) }
         }
         #else
-        try? FileManager.default.removeItem(at: file)
+        if textDigest(at: file) == digest { try? FileManager.default.removeItem(at: file) }
+        #endif
+    }
+
+    static func requestDownload(of file: URL) {
+        #if os(iOS) || os(macOS)
+        try? FileManager.default.startDownloadingUbiquitousItem(at: file)
         #endif
     }
 

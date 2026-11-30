@@ -142,6 +142,45 @@ final class VaultNoteNamesTests: XCTestCase {
         XCTAssertEqual(names.items["a"]?.stem, "Episode 1 (source)")
     }
 
+    func testTwoSourcesWithOneTitleAreNeverJoinedToTheListenersNote() {
+        let existing = VaultNoteIndex(notes: [(stem: "Introduction", aliases: []), (stem: "Notes", aliases: ["chapter 1"])])
+        let names = allocate(
+            [item("a", "Introduction", publisher: "Show A"), item("b", "Introduction", publisher: "Show B", at: 1),
+             item("c", "Chapter 1", publisher: "Show A", at: 2)],
+            existing: existing
+        )
+        for id in ["a", "b", "c"] { XCTAssertEqual(names.items[id]?.writes, true, "\(id) gets its own source note") }
+        XCTAssertEqual(Set(["a", "b", "c"].compactMap { names.items[$0]?.stem }).count, 3, "three sources, three notes")
+        XCTAssertFalse(["a", "b", "c"].contains { names.items[$0]?.stem == "Introduction" || names.items[$0]?.stem == "Notes" })
+    }
+
+    func testANoteFoundByAliasWhoseNameBreaksALinkIsNotLinked() {
+        let existing = VaultNoteIndex(notes: [(stem: "Ezra #podcast", aliases: ["Ezra Klein"])])
+        let names = allocate(
+            [item("a", "Ep")], people: [VaultPeople.Entry(name: "Ezra Klein", kind: .person, aliases: [], marginCount: 4)],
+            existing: existing
+        )
+        let person = names.people[VaultNoteNames.matchKey("Ezra Klein")]
+        XCTAssertEqual(person?.writes, true)
+        XCTAssertEqual(person?.stem, "Ezra Klein")
+    }
+
+    func testInlineAliasesKeepCommasInsideQuotes() {
+        XCTAssertEqual(VaultNoteIndex.aliases(inNote: "---\naliases: [\"Smith, John\", 'A, B', plain]\n---\n"), ["Smith, John", "A, B", "plain"])
+    }
+
+    func testTheScanReadsAnUndownloadedNoteAsTheListenersAndSkipsHiddenFolders() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "scan-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir.appending(path: ".obsidian"), withIntermediateDirectories: true)
+        try "".write(to: dir.appending(path: ".Ezra Klein.md.icloud"), atomically: true, encoding: .utf8)
+        try "".write(to: dir.appending(path: ".obsidian/Hidden.md"), atomically: true, encoding: .utf8)
+        try "".write(to: dir.appending(path: ".DS_Store"), atomically: true, encoding: .utf8)
+        try "".write(to: dir.appending(path: "Mine.md"), atomically: true, encoding: .utf8)
+        let index = VaultNoteIndex.scan(folder: dir, excluding: [])
+        XCTAssertEqual(index.stems, ["Ezra Klein", "Mine"])
+    }
+
     func testAHubNeverTakesANameTheWriterAlreadyUsed() {
         let names = allocate([item("a", "Intro")], reserved: ["intro.md"])
         XCTAssertEqual(names.items["a"]?.stem, "Intro (source)")

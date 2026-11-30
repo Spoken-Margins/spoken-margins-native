@@ -103,8 +103,9 @@ public enum VaultNoteNames {
 /// Names are decided Library-wide, never per pass, so a pass that covers a few sessions links to the same names a
 /// full pass does. A name the writer already used for a note is kept (`pinned`), so a later clash or a renamed title
 /// never moves a note its Margins already link to. A note the listener already has in the folder (`existing`) is
-/// linked to instead of writing a second one, except an item note in "one note per source", which holds the Margins
-/// and so always gets a file of its own.
+/// linked to instead of writing a second one. A source (item) note is always the app's own: two items can share a title
+/// ("Introduction" on two shows), and a listener's note found by title alone can't carry the item's publisher link, so
+/// matching by title would merge sources and cut them off from their publishers.
 public struct VaultHubNames: Equatable, Sendable {
     public struct Source: Equatable, Sendable {
         public var id: String
@@ -144,7 +145,7 @@ public struct VaultHubNames: Equatable, Sendable {
     ///   - existing: notes the listener already has in the folder.
     ///   - pinned: the name (with `.md`) the writer used for a note id, if any.
     ///   - reserved: every name the writer has used for any note, so a new hub never takes a Margin note's name.
-    ///   - itemNotesHoldMargins: "one note per source": item names never point at an existing note.
+    ///   - itemNotesHoldMargins: "one note per source". Item names never point at an existing note in either shape.
     ///   - own: the name the writer gave a note in any style; a note may keep it.
     public static func allocate(
         items: [Source], people: [VaultPeople.Entry], existing: VaultNoteIndex,
@@ -157,7 +158,9 @@ public struct VaultHubNames: Equatable, Sendable {
 
         func claim(_ noteID: String, preferred: [String], linksExisting: [String]) -> Hub? {
             if let pin = pinned(noteID) { return Hub(noteID: noteID, stem: stripMD(pin), writes: true) }
-            if let found = linksExisting.lazy.compactMap({ existing.stem(matching: $0) }).first {
+            // A found name a link can't hold (`#`, `^`, `[`, `]`, `|`) would give a broken `[[…]]`: the app writes its own.
+            if let found = linksExisting.lazy.compactMap({ existing.stem(matching: $0) }).first,
+               found.rangeOfCharacter(from: CharacterSet(charactersIn: "[]#^|")) == nil {
                 return Hub(noteID: noteID, stem: found, writes: false)
             }
             // A note's own current name (a plain note's, about to become linked) is free to it.
@@ -198,7 +201,7 @@ public struct VaultHubNames: Equatable, Sendable {
                 preferred.append(VaultNoteNames.stem("\(base) (\(publisher))"))
             }
             preferred += numbered("\(base) (source)")
-            let hub = claim(itemNoteID(item.id), preferred: preferred, linksExisting: itemNotesHoldMargins ? [] : [base])
+            let hub = claim(itemNoteID(item.id), preferred: preferred, linksExisting: [])
             if let hub { names.items[item.id] = hub }
         }
         return names
