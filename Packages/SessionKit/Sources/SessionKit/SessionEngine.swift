@@ -4292,8 +4292,8 @@ public final class SessionEngine {
     }
 
     /// The map's chapters placed on prepared narration's timeline (#5524 has the rule).
-    static func generatedTextTimeline(_ timeline: TranscriptTimeline, using map: ListeningMap?) -> TranscriptTimeline {
-        GeneratedTextChapterPlacement.timeline(timeline, using: map)
+    static func generatedTextTimeline(_ timeline: TranscriptTimeline, using map: ListeningMap?, text: String?) -> TranscriptTimeline {
+        GeneratedTextChapterPlacement.timeline(timeline, using: map, text: text)
     }
 
     private func itemPlaybackTargetId(for item: Item, targetType: TargetType) -> String {
@@ -4485,7 +4485,8 @@ public final class SessionEngine {
             publisherAudioUnavailable[item.id] = nil
         }
         // The map carries the article's chapters too, as generated narration's does.
-        return plan.with(timeline: Self.generatedTextTimeline(plan.timeline, using: try? repository.loadListeningMap(itemId: item.id)))
+        return plan.with(timeline: Self.generatedTextTimeline(
+            plan.timeline, using: try? repository.loadListeningMap(itemId: item.id), text: item.text))
     }
 
     /// `item`, a stored article, as a new session plays it: with its publisher's recording as its
