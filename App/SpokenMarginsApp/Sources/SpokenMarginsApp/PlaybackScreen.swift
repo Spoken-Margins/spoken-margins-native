@@ -49,6 +49,8 @@ struct PlaybackScreen: View {
     /// The height of the cards pinned over the panes (a friend's Margin, a footnote, the speech ask, the failure tag), which
     /// the dock leaves in view (#5483).
     @State private var pinnedTopHeight: CGFloat = 0
+    /// The height the panes, the cards over them and the dock share under the navigation bar (#5483).
+    @State private var paneAreaHeight: CGFloat = 0
     @State private var selectedInterjection: Interjection?
     @State private var isPastingAssistantResponse = false
     @State private var mediaScrubState = PlaybackScrubState()
@@ -351,6 +353,7 @@ struct PlaybackScreen: View {
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         if !timelineDock.hidesDock { playbackControls }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paneAreaHeight = $0 }
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("playback.screen")
@@ -552,7 +555,8 @@ struct PlaybackScreen: View {
             dynamicTypeSize.isAccessibilitySize, spacing: PlaybackPositionSlider.rowGapOverlap,
             outsideHeight: Self.dockTopPadding + Self.dockBottomPadding,
             // The cards pinned at the top and a little of the Now pane stay in view however tall the rows are (#5483).
-            reserve: pinnedTopHeight + CGFloat(BoundedDockHeight.nowPaneReserve)
+            reserve: pinnedTopHeight + CGFloat(BoundedDockHeight.nowPaneReserve),
+            availableHeight: paneAreaHeight
         ) {
             PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)
                 .id("playback.timeline")

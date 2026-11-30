@@ -44,7 +44,9 @@ class DockDynamicTypeTests(unittest.TestCase):
         # #5483: on an iPhone SE in landscape at accessibility3 and 5 those rows don't fit under the pinned switch. The
         # scroll then rests with play/pause at its top, not at the bottom, and the dock leaves the Now pane its reserve.
         self.assertIn("BoundedDockHeight.scrollAnchorY(", dock)
-        self.assertIn(".defaultScrollAnchor(anchor)", dock)
+        self.assertIn(".scrollPosition($position)", dock)
+        self.assertIn("position.scrollTo(y:", dock)
+        self.assertIn("availableHeight: paneAreaHeight", controls)
         self.assertIn("reserve: Double(reserve)", dock)
         # The reserve also holds the cards pinned over the panes, so a friend's card keeps Listen and Dismiss in view.
         self.assertIn("reserve: pinnedTopHeight + CGFloat(BoundedDockHeight.nowPaneReserve)", controls)

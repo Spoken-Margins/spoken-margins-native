@@ -120,7 +120,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         // 3. The dock leaves the screen above it (the Now pane and the cards pinned over it) its reserve, unless the
         //    scrolling rows are already down to the fixed floor that keeps play/pause whole (#5483). Before, on an iPhone
         //    SE in landscape at accessibility5, the dock took the whole height under the navigation bar.
-        let dockTop = switchTop - dockTopPadding
+        // The dock's own frame when the tree has it; the switch's top less the dock's padding otherwise.
+        let dockTop = nodes.first(where: { $0.identifier == "playback.controls" })?.frame.minY ?? switchTop - dockTopPadding
         let scrollingRows = window.height - dockBottomPadding - (switchBottom + PlaybackPositionSlider.rowGapOverlap)
         let above = dockTop - navigationBarBottom
         if above < CGFloat(BoundedDockHeight.nowPaneReserve) - 0.5,
