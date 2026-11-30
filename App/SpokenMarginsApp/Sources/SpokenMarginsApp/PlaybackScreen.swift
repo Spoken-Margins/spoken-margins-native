@@ -484,7 +484,7 @@ struct PlaybackScreen: View {
             )
             playbackPosition
             playbackTransport
-            playbackSecondaryControls
+            playbackDockBottomRow
                 .foregroundStyle(.white)
                 .buttonStyle(.plain)
             if model.playingImportedCommentary != nil {
@@ -537,7 +537,7 @@ struct PlaybackScreen: View {
     /// pushed off the screen. These are plain buttons, which take taps only on what they draw, and the speed and More
     /// frames sat outside their buttons: each was a target the size of its word (#430). The 44 pt target is the label's.
     @ViewBuilder
-    private var playbackSecondaryControls: some View {
+    private var playbackDockBottomRow: some View {
         let words = !dynamicTypeSize.isAccessibilitySize
         let queueSkip = model.queueSkipControl
         if queueSkip != .hidden, let queuedNext = model.chapterRowQueuedNextId {
