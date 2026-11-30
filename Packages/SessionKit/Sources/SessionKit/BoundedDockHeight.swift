@@ -51,7 +51,7 @@ public enum BoundedDockHeight {
     /// What the bounded dock leaves the Now pane at the least once the keep-in-view floor has taken it past the cap
     /// (#5483). On an iPhone SE in landscape at accessibility5 the rows from the transport down are taller than the
     /// whole window under the pinned switch, and without this the dock took every point and the Now pane got none.
-    public static let nowPaneReserve: Double = 120
+    public static let nowPaneReserve: Double = 72
 
     /// Where the dock's scrolling rows rest, as a unit y for a scroll anchor (0 their top at the view's top, 1 their
     /// bottom at the view's bottom) (#5483). While every row from the marked one (`keepFrom`, the transport) down fits
