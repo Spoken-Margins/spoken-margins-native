@@ -46,7 +46,6 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
     @State private var pinnedHeight: CGFloat = 0
     @State private var keepInViewTop: CGFloat?
     @State private var visibleHeight: CGFloat = 0
-    @State private var position = ScrollPosition(edge: .bottom)
 
     /// While a card is pinned over the panes in a window too short for the rows from the transport down, the dock gives
     /// way to the card (#5483): the switch scrolls with the rows and the dock is only play/pause's floor high, so the
@@ -64,19 +63,18 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
         return yieldsToCard ? pinnedHeight + spacing + keepInViewTop : keepInViewTop
     }
 
-    /// Rests the rows at the bottom while the rows from the transport down fit; otherwise puts the transport's top at the
-    /// scroll's top, by a scroll to that offset in points (#5483). A unit-point `scrollTo` and `defaultScrollAnchor`
-    /// left the rows at the bottom on branch-t3 (fba408a), with play/pause still under the switch. The heights are the
-    /// measured rows (and the switch above them while it scrolls) and the scroll's own frame: the scroll's reported
-    /// geometry left the rows at the bottom on branch-t3 (822d041, 5067d61), while these moved them (cdc3dc4).
-    private func rest() {
+    /// Rests the rows at the bottom while the rows from the transport down fit; otherwise scrolls the transport itself
+    /// (the row marked `dockKeepsInView()`) to the scroll's top (#5483). The measured heights only decide which; the
+    /// place comes from the transport's own frame. A scroll to a measured offset left play/pause 47 pt under the switch
+    /// for the podcast at accessibility5 on branch-t3 (cdc3dc4, 7c32c41), while it reached the article and accessibility3.
+    private func rest(_ scroller: ScrollViewProxy) {
         let rowsContent = yieldsToCard ? pinnedHeight + spacing + rowsHeight : rowsHeight
-        let content = Double(rowsContent), visible = Double(visibleHeight)
-        let y = BoundedDockHeight.scrollAnchorY(content: content, visible: visible, keepFrom: keepFromInContent.map { Double($0) })
+        let y = BoundedDockHeight.scrollAnchorY(
+            content: Double(rowsContent), visible: Double(visibleHeight), keepFrom: keepFromInContent.map { Double($0) })
         if y < 1 {
-            position.scrollTo(y: CGFloat(y * (content - visible)))
+            scroller.scrollTo(DockKeepInView.keepID, anchor: .top)
         } else {
-            position.scrollTo(edge: .bottom)
+            scroller.scrollTo(DockKeepInView.bottomID, anchor: .bottom)
         }
     }
 
@@ -100,19 +98,21 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
 
     private func scrolling<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         let content = content()
-        return ScrollView(.vertical, showsIndicators: false) { content }
-            .scrollPosition($position)
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, _ in
-                Task { @MainActor in rest() }
-            }
-            // A player opened already in landscape settles its heights after the first layout, which left play/pause at
-            // the bottom edge (#5458). Rest the rows again whenever the scroll's own heights or the transport's place
-            // change; a listener's own scroll changes none of them, so it isn't undone. On the next turn of the main
-            // loop, not inside this update: a scroll asked for during the update was dropped (branch-t3 on 822d041
-            // left the rows at the bottom), while a deferred one moved them (cdc3dc4).
-            .onChange(of: [rowsHeight, pinnedHeight, visibleHeight, keepFromInContent ?? -1], initial: true) {
-                Task { @MainActor in rest() }
-            }
+        return ScrollViewReader { scroller in
+            ScrollView(.vertical, showsIndicators: false) { content.id(DockKeepInView.bottomID) }
+                .defaultScrollAnchor(.bottom)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, _ in
+                    Task { @MainActor in rest(scroller) }
+                }
+                // A player opened already in landscape settles its heights after the first layout, which left play/pause at
+                // the bottom edge (#5458). Rest the rows again whenever the scroll's own heights or the transport's place
+                // change; a listener's own scroll changes none of them, so it isn't undone. On the next turn of the main
+                // loop, not inside this update: a scroll asked for during the update was dropped (branch-t3 on 822d041
+                // left the rows at the bottom), while a deferred one moved them (cdc3dc4).
+                .onChange(of: [rowsHeight, pinnedHeight, visibleHeight, keepFromInContent ?? -1], initial: true) {
+                    Task { @MainActor in rest(scroller) }
+                }
+        }
     }
 
     var body: some View {
@@ -166,7 +166,7 @@ extension View {
     /// Marks the row of a pinned-header bounded dock that must stay in view, with every row under it, however short
     /// the window (#5458 follow-up). Outside such a dock it does nothing.
     func dockKeepsInView() -> some View {
-        background(
+        id(DockKeepInView.keepID).background(
             GeometryReader { proxy in
                 Color.clear.preference(key: DockKeepInViewTopPreferenceKey.self,
                                        value: proxy.frame(in: .named(DockKeepInView.space)).minY)
@@ -177,6 +177,8 @@ extension View {
 
 private enum DockKeepInView {
     static let space = "boundedDock.rows"
+    static let keepID = "boundedDock.keep"
+    static let bottomID = "boundedDock.bottom"
 }
 
 private struct DockKeepInViewTopPreferenceKey: PreferenceKey {
