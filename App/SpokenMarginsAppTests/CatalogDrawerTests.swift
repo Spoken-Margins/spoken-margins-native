@@ -20,7 +20,8 @@ final class CatalogDrawerTests: XCTestCase {
         defaults: UserDefaults, log: FollowLog, searcher: PodcastNameSearch? = nil,
         startFirstListen: (@MainActor ([String], Bool) async -> Void)? = nil,
         libraryHoldsFriendPacket: (@Sendable () async -> Bool)? = nil,
-        openFriendLink: (@MainActor (URL) -> Void)? = nil
+        openFriendLink: (@MainActor (URL) -> Void)? = nil,
+        episodes: CatalogDrawerEpisodeActions? = nil
     ) throws -> CatalogDrawerModel {
         let bundled = try XCTUnwrap(Bundle.main.url(forResource: "catalog", withExtension: "json"), "catalog snapshot is bundled")
         let cache = FileManager.default.temporaryDirectory.appending(path: "catalog-drawer-\(UUID().uuidString)")
@@ -51,7 +52,8 @@ final class CatalogDrawerTests: XCTestCase {
             startFirstListen: startFirstListen,
             libraryHoldsFriendPacket: libraryHoldsFriendPacket,
             openFriendLink: openFriendLink,
-            packetOpenFailures: PacketOpenFailurePresenter()
+            packetOpenFailures: PacketOpenFailurePresenter(),
+            episodes: episodes
         )
     }
 
@@ -889,6 +891,162 @@ final class CatalogDrawerTests: XCTestCase {
         XCTAssertEqual(requests.value, 0)
         XCTAssertFalse(drawer.isSearching)
         XCTAssertFalse(drawer.isSearchPending)
+    }
+
+    // MARK: Playing an episode found by search (#5449)
+
+    private final class EpisodeLog {
+        var added: [Int] = []
+        var played: [String] = []
+        var reported: [(title: String, itemId: String)] = []
+    }
+
+    /// Holds an add until the test lets it land, so the test decides what happens first without a clock.
+    private final class AddGate {
+        private var waiter: CheckedContinuation<Void, Never>?
+        private var isOpen = false
+        var isWaiting: Bool { waiter != nil }
+        func wait() async {
+            guard !isOpen else { return }
+            await withCheckedContinuation { waiter = $0 }
+        }
+        func open() {
+            isOpen = true
+            waiter?.resume()
+            waiter = nil
+        }
+    }
+
+    private func episodeActions(
+        _ log: EpisodeLog, gate: AddGate? = nil, outcome: @escaping (EpisodeSearchResult) -> CatalogEpisodeAddOutcome
+    ) -> CatalogDrawerEpisodeActions {
+        CatalogDrawerEpisodeActions(
+            add: { episode in
+                log.added.append(episode.trackId)
+                await gate?.wait()
+                return outcome(episode)
+            },
+            play: { log.played.append($0) },
+            reportAdded: { log.reported.append(($0, $1)) }
+        )
+    }
+
+    private static let jensen = EpisodeSearchResult(
+        trackId: 1000803695211, title: "Trump's Mission to Get Jensen Huang Back at Nvidia", showName: "Hard Fork",
+        link: "https://podcasts.apple.com/us/podcast/trumps-mission/id1528594034?i=1000803695211")
+    private static let maths = EpisodeSearchResult(
+        trackId: 1000804370450, title: "How A.I. Is Transforming Mathematics", showName: "Hard Fork",
+        link: "https://podcasts.apple.com/us/podcast/how-ai/id1528594034?i=1000804370450")
+
+    /// Design test 7: at first run, a show picked and then an episode tapped. The episode plays once the drawer has
+    /// closed, and neither the first listen (the pick's newest episode) nor the Welcome sample starts over it.
+    func testAnEpisodeTappedAtFirstRunPlaysAfterTheDrawerClosesAndNothingElseStarts() async throws {
+        let log = FollowLog(), episodes = EpisodeLog()
+        var started: [[String]] = []
+        let defaults = try freshDefaults()
+        let drawer = try makeDrawer(defaults: defaults, log: log, startFirstListen: { ids, _ in started.append(ids) },
+                                    episodes: episodeActions(episodes) { .landed(itemId: "item-\($0.trackId)", title: $0.title) })
+        drawer.presentIfFirstRun(libraryWasEmptyAtLaunch: true, followedSourceCount: 0)
+        await drawer.load()
+        let pick = try XCTUnwrap(drawer.entries.first)
+        drawer.toggleFollow(pick)
+
+        drawer.playSearchEpisode(Self.jensen)
+        XCTAssertEqual(drawer.episodeAdds[Self.jensen.trackId], .adding)
+        try await waitFor { !drawer.isPresented }
+        XCTAssertEqual(episodes.played, [], "nothing starts while the sheet is still closing")
+
+        drawer.didDismiss()
+        await drawer.playFirstListenIfRequested()
+
+        XCTAssertEqual(episodes.played, ["item-1000803695211"], "the tapped episode plays, once")
+        XCTAssertEqual(started, [], "the first listen does not start over it")
+        XCTAssertEqual(episodes.reported.count, 0)
+        XCTAssertTrue(defaults.bool(forKey: CatalogDrawerModel.seenKey), "the first-run opening is spent")
+        try await waitFor { log.feeds.count == 1 }
+        XCTAssertEqual(log.feeds, [pick.feedURL], "the show followed before the tap stays followed")
+    }
+
+    /// Design test 8: a failed add stays in the drawer, under its row, and plays nothing; a second tap tries again.
+    func testAFailedEpisodeAddStaysInTheDrawerWithItsReason() async throws {
+        let episodes = EpisodeLog()
+        let drawer = try makeDrawer(defaults: try freshDefaults(), log: FollowLog(),
+                                    episodes: episodeActions(episodes) { _ in .failed("x") })
+        drawer.present()
+
+        drawer.playSearchEpisode(Self.jensen)
+        try await waitFor { drawer.episodeAdds[Self.jensen.trackId] == .failed("x") }
+
+        XCTAssertTrue(drawer.isPresented)
+        XCTAssertFalse(drawer.isAddingEpisode, "the other rows are tappable again")
+        XCTAssertEqual(episodes.played, [])
+        drawer.playSearchEpisode(Self.jensen)
+        try await waitFor { episodes.added.count == 2 }
+    }
+
+    /// Design test 8: closed while the add runs, the play wish goes with the drawer. The item still lands and is reported
+    /// added; nothing plays.
+    func testClosingTheDrawerWhileAnEpisodeIsAddedReportsItAddedAndPlaysNothing() async throws {
+        let episodes = EpisodeLog(), gate = AddGate()
+        let drawer = try makeDrawer(defaults: try freshDefaults(), log: FollowLog(),
+                                    episodes: episodeActions(episodes, gate: gate) { .landed(itemId: "item-\($0.trackId)", title: $0.title) })
+        drawer.present()
+        drawer.playSearchEpisode(Self.jensen)
+        try await waitFor { gate.isWaiting }
+
+        drawer.finish()
+        drawer.didDismiss()
+        gate.open()
+        try await waitFor { !episodes.reported.isEmpty }
+
+        XCTAssertEqual(episodes.reported.map(\.itemId), ["item-1000803695211"])
+        XCTAssertEqual(episodes.reported.map(\.title), [Self.jensen.title])
+        XCTAssertEqual(episodes.played, [])
+    }
+
+    /// Two taps add once: the row ignores taps while adding, and every other episode row waits for it.
+    func testWhileOneEpisodeIsAddedOtherTapsAreIgnored() async throws {
+        let episodes = EpisodeLog(), gate = AddGate()
+        let drawer = try makeDrawer(defaults: try freshDefaults(), log: FollowLog(),
+                                    episodes: episodeActions(episodes, gate: gate) { .landed(itemId: "item-\($0.trackId)", title: $0.title) })
+        drawer.present()
+        drawer.playSearchEpisode(Self.jensen)
+        drawer.playSearchEpisode(Self.jensen)
+        drawer.playSearchEpisode(Self.maths)
+        try await waitFor { gate.isWaiting }
+        XCTAssertEqual(episodes.added, [Self.jensen.trackId])
+        gate.open()
+        try await waitFor { !drawer.isPresented }
+        drawer.didDismiss()
+        XCTAssertEqual(episodes.played, ["item-1000803695211"])
+    }
+
+    /// A new search clears a failure's caption and any "Show all", and the drawer lists both sections.
+    func testANewSearchClearsCaptionsAndExpansion() async throws {
+        let episodes = EpisodeLog()
+        let showsAnswer = Self.iTunesResponse((1...4).map { ($0, "Hard Fork \($0)", "https://hf\($0).example/feed.xml") })
+        let episodeAnswer = Data(#"{"results":[{"trackId":7,"trackName":"Hard Fork Jensen","collectionName":"Hard Fork","trackViewUrl":"https://podcasts.apple.com/us/podcast/x/id1?i=7","feedUrl":"https://hf.example/feed.xml"}]}"#.utf8)
+        let fetch: SourceHTTPFetch = { url, _ in
+            let entity = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "entity" }?.value
+            return (200, entity == "podcastEpisode" ? episodeAnswer : showsAnswer)
+        }
+        let search = PodcastNameSearch(resolver: ITunesSearchSourceResolver(fetch: fetch), episodes: ITunesEpisodeSearch(fetch: fetch),
+                                       pause: .milliseconds(10))
+        let drawer = try makeDrawer(defaults: try freshDefaults(), log: FollowLog(), searcher: search,
+                                    episodes: episodeActions(episodes) { _ in .failed("x") })
+        drawer.present()
+        drawer.searchText = "hard fork"
+        try await waitFor { drawer.searchAnswer != nil }
+        XCTAssertEqual(drawer.searchSections.map(\.kind), [.shows, .episodes])
+        XCTAssertEqual(drawer.searchSections.first?.showAllTitle, "Show all 4 shows")
+        drawer.showAll(.shows)
+        XCTAssertEqual(drawer.searchSections.first?.shows.count, 4)
+        drawer.playSearchEpisode(Self.jensen)
+        try await waitFor { drawer.episodeAdds[Self.jensen.trackId] == .failed("x") }
+
+        drawer.searchText = "hard fork jensen"
+        XCTAssertEqual(drawer.expandedSections, [])
+        XCTAssertNil(drawer.episodeAdds[Self.jensen.trackId])
     }
 
     private final class RequestCount: @unchecked Sendable {

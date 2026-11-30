@@ -22,6 +22,57 @@ struct CatalogDrawerPackActions {
     var unfollow: @MainActor (_ feedURL: String, _ sourceId: String?) async -> Bool
 }
 
+/// What the drawer's search needs from the app to play an episode it found (#5449). Nil in tests and previews that have
+/// none: episode rows then do nothing when tapped.
+struct CatalogDrawerEpisodeActions {
+    static let genericFailure = "Couldn't add this episode. Try again."
+    /// Adds the episode to the Library without starting it, as Following's ▶ does before it plays.
+    var add: @MainActor (EpisodeSearchResult) async -> CatalogEpisodeAddOutcome
+    /// Starts the item, replacing Now Playing as an explicit Play does.
+    var play: @MainActor (String) -> Void
+    /// "Added <title> to Library", for an add that landed after the drawer closed: the play wish went with the drawer.
+    var reportAdded: @MainActor (_ title: String, _ itemId: String) -> Void
+}
+
+extension CatalogDrawerEpisodeActions {
+    /// The app's: the episode's Apple link goes through the share sheet's path with `startSession: false`, the call
+    /// Following's ▶ makes, so it is added and nothing starts; then `startItem` plays it as ▶ does.
+    @MainActor
+    static func live(_ model: Gate1AppModel) -> CatalogDrawerEpisodeActions {
+        CatalogDrawerEpisodeActions(
+            add: { [weak model] episode in
+                guard let model else { return .failed(genericFailure) }
+                do {
+                    guard let itemId = try await model.importSourceLinkInBackground(SourceLinkHandoff(
+                        id: "search-episode-\(episode.trackId)",
+                        inputURL: episode.link,
+                        sourceSurface: "podcast_search_episode",
+                        startSession: false
+                    ), episodeOnly: true) else { return .failed(genericFailure) }
+                    return .landed(itemId: itemId, title: episode.title)
+                } catch let error as SourceLinkNotPlayableError {
+                    return .failed(error.message)
+                } catch {
+                    return .failed(genericFailure)
+                }
+            },
+            play: { [weak model] itemId in _ = model?.startItem(id: itemId) },
+            reportAdded: { [weak model] title, itemId in model?.reportAddedToLibrary(title: title, itemId: itemId) }
+        )
+    }
+}
+
+enum CatalogEpisodeAddOutcome: Equatable {
+    case landed(itemId: String, title: String)
+    case failed(String)
+}
+
+/// An episode row's add, while it runs or after it failed (#5449).
+enum CatalogEpisodeAddState: Equatable {
+    case adding
+    case failed(String)
+}
+
 /// The drawer's own toast (#4285 §2a): the app's top banner sits under the sheet and can't be seen.
 struct CatalogDrawerToast: Identifiable {
     let id = UUID()
@@ -69,9 +120,15 @@ final class CatalogDrawerModel: ObservableObject {
     @Published private(set) var followStates: [String: FollowState] = [:]
     /// What the drawer's search field is typed (#471). Two or more characters search by name.
     @Published var searchText = "" { didSet { searchTextChanged(from: oldValue) } }
-    /// The shows found for the latest answered search. Kept while the next search runs, so typing on
-    /// doesn't flash the list empty; nil before the first answer and after a failure or a clear.
-    @Published private(set) var searchResults: [SourceCandidate]?
+    /// The shows and episodes found for the latest answered search (#5449). Kept while the next search runs, so typing
+    /// on doesn't flash the list empty; nil before the first answer and after a failure or a clear.
+    @Published private(set) var searchAnswer: PodcastSearchResults?
+    /// The shows of `searchAnswer`.
+    var searchResults: [SourceCandidate]? { searchAnswer?.shows }
+    /// The sections the listener expanded with "Show all N". Cleared by each new search.
+    @Published var expandedSections: Set<PodcastSearchSection> = []
+    /// Episode rows whose add is running or failed, by Apple track id. A failure's caption clears on a new search.
+    @Published private(set) var episodeAdds: [Int: CatalogEpisodeAddState] = [:]
     /// Why the last search failed, in words. The subject list stays usable underneath it.
     @Published private(set) var searchError: String?
     @Published private(set) var isSearchPending = false
@@ -132,6 +189,11 @@ final class CatalogDrawerModel: ObservableObject {
     private var hasFriendFileArrived = false
     /// Makes a fresh OPML import (#463) for the drawer and Following; nil hides the entry.
     let makeOPMLImport: (@MainActor () -> OPMLImportModel)?
+    private let episodeActions: CatalogDrawerEpisodeActions?
+    /// The episode a search tap added, started once the sheet has closed (#5449).
+    private var pendingEpisodePlay: String?
+    /// Moves on at each opening and each close, so an add that lands after its drawer closed knows it did.
+    private var openingGeneration = 0
 
     init(
         store: SourceCatalogStore?,
@@ -144,9 +206,11 @@ final class CatalogDrawerModel: ObservableObject {
         libraryHoldsFriendPacket: (@Sendable () async -> Bool)? = nil,
         openFriendLink: (@MainActor (URL) -> Void)? = nil,
         packetOpenFailures: PacketOpenFailurePresenter? = nil,
-        packs: CatalogDrawerPackActions? = nil
+        packs: CatalogDrawerPackActions? = nil,
+        episodes: CatalogDrawerEpisodeActions? = nil
     ) {
         self.packActions = packs
+        self.episodeActions = episodes
         self.libraryHoldsFriendPacket = libraryHoldsFriendPacket
         self.openFriendLink = openFriendLink
         self.packetOpenFailures = packetOpenFailures
@@ -182,7 +246,7 @@ final class CatalogDrawerModel: ObservableObject {
         }
     }
 
-    /// The app's podcast-name search: Apple's public iTunes Search API, one request at a time.
+    /// The app's podcast-name search: Apple's public iTunes Search API, shows and episodes together (#5449).
     static func makeSearcher() -> PodcastNameSearch {
         let session = URLSession(configuration: {
             let configuration = URLSessionConfiguration.ephemeral
@@ -190,11 +254,12 @@ final class CatalogDrawerModel: ObservableObject {
             configuration.timeoutIntervalForRequest = 15
             return configuration
         }())
-        return PodcastNameSearch(resolver: ITunesSearchSourceResolver { url, maximumBytes in
+        let fetch: SourceHTTPFetch = { url, maximumBytes in
             let (data, response) = try await session.data(from: url)
             guard data.count <= maximumBytes else { throw URLError(.dataLengthExceedsMaximum) }
             return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
-        })
+        }
+        return PodcastNameSearch(resolver: ITunesSearchSourceResolver(fetch: fetch), episodes: ITunesEpisodeSearch(fetch: fetch))
     }
 
     var subjects: [SourceCatalogSubject] { catalog?.visibleSubjects ?? [] }
@@ -323,6 +388,10 @@ final class CatalogDrawerModel: ObservableObject {
         showsFriendLinkCard = false
         friendLinkNote = nil
         searchText = ""
+        expandedSections = []
+        episodeAdds = [:]
+        pendingEpisodePlay = nil
+        openingGeneration += 1
         path = []
         dismissToast()
         if let packActions { notForMeSnapshot = packActions.currentNotForMe() }
@@ -404,13 +473,29 @@ final class CatalogDrawerModel: ObservableObject {
         isPresented = false
     }
 
+    /// An episode tapped in search has landed in the Library (#5449): the drawer closes and, once it has closed, the
+    /// episode plays. Like Done after a Shortcut import, neither the Welcome sample nor a pick's episode starts.
+    func finishForSearchEpisode(itemId: String) {
+        playsOnDismiss = false
+        pendingEpisodePlay = itemId
+        isPresented = false
+    }
+
     /// The sheet closed, however it closed.
     func didDismiss() {
+        openingGeneration += 1
         shortcutImport = nil
         // Withdrawn for a friend's file: it opens again once the friend's item has been opened (#3291).
-        if isWithdrawing { isWithdrawing = false; return }
+        if isWithdrawing { isWithdrawing = false; pendingEpisodePlay = nil; return }
         welcomeOrder.drawerClosed()
         markSeen()
+        // Started after the sheet has closed, where the first listen starts, so a Terms sheet the play needs has
+        // nothing to collide with.
+        if let itemId = pendingEpisodePlay {
+            pendingEpisodePlay = nil
+            episodeActions?.play(itemId)
+            return
+        }
         Task { await playFirstListenIfRequested() }
     }
 
@@ -490,8 +575,10 @@ final class CatalogDrawerModel: ObservableObject {
         guard query != previous.trimmingCharacters(in: .whitespacesAndNewlines), let searcher else { return }
         searchTask?.cancel()
         searchError = nil
+        expandedSections = []
+        episodeAdds = episodeAdds.filter { $0.value == .adding }
         guard PodcastNameSearch.isSearchable(query) else {
-            searchResults = nil
+            searchAnswer = nil
             isSearchPending = false
             return
         }
@@ -503,11 +590,48 @@ final class CatalogDrawerModel: ObservableObject {
             guard let outcome else { self.isSearchPending = false; return }
             self.isSearchPending = false
             switch outcome {
-            case .results(let shows):
-                self.searchResults = shows
+            case .results(let found):
+                self.searchAnswer = found
             case .failed(let message):
-                self.searchResults = nil
+                self.searchAnswer = nil
                 self.searchError = message
+            }
+        }
+    }
+
+    /// The search answer laid out in sections: Shows and Episodes, capped when both have results (#5449).
+    var searchSections: [PodcastSearchSections.Section] {
+        searchAnswer.map { PodcastSearchSections.sections($0, expanded: expandedSections) } ?? []
+    }
+
+    /// Whether an episode tapped in search is still being added. Every other episode row waits for it.
+    var isAddingEpisode: Bool { episodeAdds.values.contains(.adding) }
+
+    func showAll(_ section: PodcastSearchSection) {
+        expandedSections.insert(section)
+    }
+
+    /// An episode row was tapped (#5449): it is added to the Library and, once it lands, the drawer closes and the
+    /// episode plays. Closed while it runs, the play wish goes with the drawer and the item is only reported added. A
+    /// failure stays in the drawer, under the row, where a second tap tries again.
+    func playSearchEpisode(_ episode: EpisodeSearchResult) {
+        guard let episodeActions, !isAddingEpisode else { return }
+        episodeAdds[episode.trackId] = .adding
+        let opening = openingGeneration
+        Task { [weak self] in
+            let outcome = await episodeActions.add(episode)
+            guard let self else { return }
+            let stillOpen = self.isPresented && self.openingGeneration == opening
+            if self.openingGeneration == opening { self.episodeAdds[episode.trackId] = nil }
+            switch outcome {
+            case .landed(let itemId, let title):
+                if stillOpen {
+                    self.finishForSearchEpisode(itemId: itemId)
+                } else {
+                    episodeActions.reportAdded(title, itemId)
+                }
+            case .failed(let message):
+                if stillOpen { self.episodeAdds[episode.trackId] = .failed(message) }
             }
         }
     }
@@ -836,14 +960,39 @@ struct CatalogDrawerView: View {
         }
     }
 
+    /// Shows and Episodes, each under its header, in the order that matched better (#5449 Design §2).
     @ViewBuilder
     private var searchResults: some View {
-        if let shows = drawer.searchResults {
-            if shows.isEmpty {
+        if let answer = drawer.searchAnswer {
+            if answer.isEmpty {
                 ContentUnavailableView.search(text: drawer.searchText)
             } else {
-                List(shows) { show in
-                    CatalogSearchResultRow(show: show, state: drawer.state(for: show)) { drawer.followSearchResult(show) }
+                List {
+                    ForEach(drawer.searchSections) { section in
+                        Section {
+                            ForEach(section.shows) { show in
+                                CatalogSearchResultRow(show: show, state: drawer.state(for: show)) { drawer.followSearchResult(show) }
+                            }
+                            ForEach(section.episodes) { episode in
+                                CatalogSearchEpisodeRow(
+                                    episode: episode,
+                                    state: drawer.episodeAdds[episode.trackId],
+                                    isWaiting: drawer.isAddingEpisode && drawer.episodeAdds[episode.trackId] != .adding
+                                ) { drawer.playSearchEpisode(episode) }
+                            }
+                            if let title = section.showAllTitle {
+                                Button { drawer.showAll(section.kind) } label: {
+                                    Text(title)
+                                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .listRowBackground(Color.clear)
+                                    .accessibilityIdentifier(section.kind == .shows ? "catalog.search.moreShows" : "catalog.search.moreEpisodes")
+                            }
+                        } header: {
+                            Text(section.header)
+                        }
+                    }
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
@@ -1096,7 +1245,7 @@ private struct DrawerSearchField: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if drawer.supportsSearch {
-            content.searchable(text: $drawer.searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search for a podcast")
+            content.searchable(text: $drawer.searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search shows and episodes")
         } else {
             content
         }
@@ -1154,6 +1303,69 @@ private struct CatalogSearchResultRow: View {
                 .accessibilityLabel("Follow \(show.title)")
                 .accessibilityIdentifier("catalog.search.follow.\(show.id)")
         }
+    }
+}
+
+/// One episode search found (#5449): the show's artwork, the title, then show, date and length, and a play glyph. The
+/// whole row is one button that adds the episode and plays it. While another episode is being added it is dimmed and
+/// ignores taps.
+private struct CatalogSearchEpisodeRow: View {
+    let episode: EpisodeSearchResult
+    let state: CatalogEpisodeAddState?
+    let isWaiting: Bool
+    let play: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        Button(action: play) {
+            CatalogShowRowLayout(artworkURL: episode.artworkURL.flatMap(URL.init(string:))) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(episode.title).font(.headline).lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
+                    let detail = episode.detailLine()
+                    if !detail.isEmpty {
+                        Text(detail).font(.caption).foregroundStyle(AppColors.secondaryText)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    }
+                    if case .failed(let message) = state {
+                        Text(message).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(2)
+                            .accessibilityIdentifier("catalog.search.episode.failure.\(episode.trackId)")
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .foregroundStyle(.primary)
+            } control: {
+                if state == .adding {
+                    ProgressView().frame(width: 44, height: 44)
+                } else {
+                    Image(systemName: "play.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(AppColors.evergreen)
+                        .frame(width: 44, height: 44)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isWaiting || state == .adding)
+        .opacity(isWaiting ? 0.4 : 1)
+        .padding(.vertical, 4)
+        .listRowBackground(Color.clear)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityValue(state == .adding ? "Adding" : "")
+        .accessibilityHint("Adds it to your Library and plays it.")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("catalog.search.episode.\(episode.trackId)")
+    }
+
+    private var accessibilityLabel: String {
+        var parts = ["Play \(episode.title)" + (episode.showName.map { " from \($0)" } ?? "")]
+        if let date = episode.dateText() { parts.append(date) }
+        if let length = episode.lengthText { parts.append(length) }
+        var label = parts.joined(separator: ", ")
+        if case .failed(let message) = state { label += ". \(message)" }
+        return label
     }
 }
 

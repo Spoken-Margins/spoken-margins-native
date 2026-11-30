@@ -22,12 +22,12 @@ class AddAndBrowseDynamicTypeTests(unittest.TestCase):
         layout = drawer[drawer.index("struct CatalogShowRowLayout"):drawer.index("struct CatalogDrawerRow")]
         self.assertIn("dynamicTypeSize.isAccessibilitySize", layout)
         self.assertIn("VStack(alignment: .leading", layout)
-        self.assertEqual(drawer.count("CatalogShowRowLayout(artworkURL:"), 2, "the drawer row and the search row")
+        self.assertEqual(drawer.count("CatalogShowRowLayout(artworkURL:"), 3, "the drawer row, the search row and the episode row (#5449)")
         self.assertNotIn("ArtworkThumbnail(url: entry.artworkURL", drawer, "a row must not lay out its own artwork")
 
     def test_catalog_titles_get_more_lines_at_accessibility_sizes(self):
         drawer = _strip((APP / "CatalogDrawer.swift").read_text())
-        self.assertEqual(drawer.count("lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)"), 2)
+        self.assertEqual(drawer.count("lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)"), 3)  # with the episode row (#5449)
 
     def test_the_route_picker_uses_one_column_at_accessibility_sizes(self):
         flow = _strip((APP / "ExperienceAddSourceFlow.swift").read_text())
