@@ -20,7 +20,37 @@ class DockDynamicTypeTests(unittest.TestCase):
         playback = _strip((APP / "PlaybackScreen.swift").read_text())
         start = playback.index("private var playbackControls")
         end = playback.index("private var marginRow")
-        self.assertIn(".boundedScrollDock(dynamicTypeSize.isAccessibilitySize)", playback[start:end])
+        controls = re.sub(r"\s+", " ", playback[start:end])
+        self.assertIn(".boundedScrollDock( dynamicTypeSize.isAccessibilitySize,", controls)
+
+    def test_the_pane_switch_is_pinned_outside_the_dock_scroll(self):
+        # #5458: the whole dock scrolled, so the Now / Timeline / Margins switch at its top sat off screen at
+        # accessibility sizes. It is the pinned header now, and its height comes out of the cap.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        controls = playback[playback.index("private var playbackControls"):playback.index("private var marginRow")]
+        pinned = controls[controls.index(".boundedScrollDock("):controls.index(".padding(.horizontal, 22)")]
+        self.assertIn("PlaybackPaneSwitchView(", pinned)
+        self.assertEqual(controls.count("PlaybackPaneSwitchView("), 1)
+        dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())
+        self.assertIn("BoundedDockHeight.scrollingHeight(", dock)
+
+    def test_the_transport_and_the_rows_under_it_stay_in_view(self):
+        # #5458 follow-up: in landscape at large text a fixed floor left play/pause above the scroll's visible top.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        controls = playback[playback.index("private var playbackControls"):playback.index("private var marginRow")]
+        self.assertIn("playbackTransport.dockKeepsInView()", controls)
+        dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())
+        self.assertIn("BoundedDockHeight.keepInViewFloor(", dock)
+        # #5483: on an iPhone SE in landscape at accessibility3 and 5 those rows don't fit under the pinned switch. The
+        # scroll then rests with play/pause at its top, not at the bottom, and the dock leaves the Now pane its reserve.
+        self.assertIn("BoundedDockHeight.scrollAnchorY(", dock)
+        self.assertIn("scroller.scrollTo(DockKeepInView.keepID, anchor: .top)", dock)
+        self.assertIn("availableHeight: paneAreaHeight", controls)
+        self.assertIn("reserve: Double(reserve)", dock)
+        self.assertIn("BoundedDockHeight.yieldsToCard(", dock)
+        # The reserve also holds the cards pinned over the panes, so a friend's card keeps Listen and Dismiss in view.
+        self.assertIn("cardShowing: pinnedTopHeight > 0.5, reserve: CGFloat(BoundedDockHeight.nowPaneReserve)", controls)
+        self.assertIn("pinnedTopHeight = $0", playback)
 
     def test_the_bound_comes_from_the_tested_rule(self):
         dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())

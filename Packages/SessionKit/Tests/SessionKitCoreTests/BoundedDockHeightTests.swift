@@ -26,4 +26,156 @@ final class BoundedDockHeightTests: XCTestCase {
         XCTAssertEqual(BoundedDockHeight.height(content: 380, container: 0), 380, accuracy: 0.001)
         XCTAssertEqual(BoundedDockHeight.height(content: 0, container: 0), 0, accuracy: 0.001)
     }
+
+    // MARK: - #5458: the pane switch is pinned above the scrolling rows
+
+    func testThePinnedHeaderComesOutOfTheCapOnAnIPhoneSE() {
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 500, container: 667, pinned: 60), 273.5, accuracy: 0.001)
+    }
+
+    func testScrollingRowsThatFitKeepTheirOwnHeight() {
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 200, container: 667, pinned: 60), 200, accuracy: 0.001)
+    }
+
+    func testLandscapeLeavesTheRowsWhatIsLeftOfTheCap() {
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 500, container: 375, pinned: 60), 127.5, accuracy: 0.001)
+    }
+
+    func testTheRowsNeverGetLessThanTheFloor() {
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 500, container: 300, pinned: 80), 96, accuracy: 0.001)
+    }
+
+    func testBeforeTheFirstMeasureTheRowsTakeWhatIsLeftOfTheCap() {
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 0, container: 667, pinned: 60), 273.5, accuracy: 0.001)
+    }
+
+    func testTheWholeDockStaysUnderTheCapWhenTheFloorIsNotReached() {
+        let container = 852.0, pinned = 70.0
+        let rows = BoundedDockHeight.scrollingHeight(content: 900, container: container, pinned: pinned)
+        XCTAssertLessThanOrEqual(rows + pinned, container * BoundedDockHeight.maxFraction + 0.001)
+    }
+
+    // MARK: - #5458 follow-up: the transport and the rows under it stay in view
+
+    func testTheFloorReachesUpToTheMarkedRow() {
+        // Rows 420 pt tall with the transport starting 180 pt down: the floor is the 240 pt from there to the bottom.
+        XCTAssertEqual(BoundedDockHeight.keepInViewFloor(content: 420, keepFrom: 180), 240, accuracy: 0.001)
+    }
+
+    func testTheFloorIsNeverUnderTheFixedFloor() {
+        XCTAssertEqual(BoundedDockHeight.keepInViewFloor(content: 420, keepFrom: 400), 96, accuracy: 0.001)
+    }
+
+    func testWithNoMarkOrMeasureTheFloorIsTheFixedOne() {
+        XCTAssertEqual(BoundedDockHeight.keepInViewFloor(content: 420, keepFrom: nil), 96, accuracy: 0.001)
+        XCTAssertEqual(BoundedDockHeight.keepInViewFloor(content: 0, keepFrom: 180), 96, accuracy: 0.001)
+        XCTAssertEqual(BoundedDockHeight.keepInViewFloor(content: 420, keepFrom: 500), 96, accuracy: 0.001)
+        // First layout pass of a player opened in landscape read 0 (Test Desk, #5458): unmeasured, not "whole content".
+        XCTAssertEqual(BoundedDockHeight.keepInViewFloor(content: 420, keepFrom: 0), 96, accuracy: 0.001)
+        XCTAssertEqual(BoundedDockHeight.keepInViewFloor(content: 420, keepFrom: -3), 96, accuracy: 0.001)
+    }
+
+    func testLandscapeAtTheLargestSizeShowsEverythingFromTheTransportDown() {
+        // The Test Desk case: half of a 375 pt landscape window less an 82 pt pinned switch left 105.5 pt, under the
+        // 240 pt from the transport down, so play/pause scrolled out of view. The rows now get the 240 pt.
+        let floor = BoundedDockHeight.keepInViewFloor(content: 420, keepFrom: 180)
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 420, container: 375, pinned: 82, floor: floor), 240, accuracy: 0.001)
+    }
+
+    func testPortraitWithRoomKeepsTheCap() {
+        let floor = BoundedDockHeight.keepInViewFloor(content: 420, keepFrom: 180)
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 420, container: 852, pinned: 82, floor: floor), 344, accuracy: 0.001)
+    }
+
+    func testTheFloorNeverPushesThePinnedHeaderOffTheWindow() {
+        // A 100 pt switch in a 375 pt window with 320 pt from the transport down: the rows get the 275 pt left, so the
+        // switch stays on screen and the rows scroll.
+        let floor = BoundedDockHeight.keepInViewFloor(content: 500, keepFrom: 180)
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 500, container: 375, pinned: 100, floor: floor), 275, accuracy: 0.001)
+    }
+
+    // MARK: - #5483: an iPhone SE in landscape at accessibility3 and 5
+
+    func testTheFloorLeavesTheNowPaneItsReserve() {
+        // A 331 pt container under the navigation bar, a 132 pt pinned switch and 253 pt from the transport down: the
+        // floor wants all 199 pt left, and the reserve keeps 72 of them for the screen above.
+        let floor = BoundedDockHeight.keepInViewFloor(content: 400, keepFrom: 147)
+        let rows = BoundedDockHeight.scrollingHeight(content: 400, container: 331, pinned: 132, floor: floor,
+                                                     reserve: BoundedDockHeight.nowPaneReserve)
+        XCTAssertEqual(rows, 127, accuracy: 0.001)
+        XCTAssertGreaterThanOrEqual(331 - 132 - rows, BoundedDockHeight.nowPaneReserve - 0.001)
+    }
+
+    func testTheReserveNeverSqueezesPlayPauseUnderTheFixedFloor() {
+        let floor = BoundedDockHeight.keepInViewFloor(content: 400, keepFrom: 147)
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 400, container: 300, pinned: 150, floor: floor,
+                                                         reserve: BoundedDockHeight.nowPaneReserve), 96, accuracy: 0.001)
+        // Nor past the window: with less than the fixed floor left, the rows get what is left.
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 400, container: 200, pinned: 150, floor: floor,
+                                                         reserve: BoundedDockHeight.nowPaneReserve), 50, accuracy: 0.001)
+    }
+
+    func testTheReserveChangesNothingUnderTheCap() {
+        // Portrait, and landscape on a larger phone where the rows from the transport down fit beside the reserve.
+        let floor = BoundedDockHeight.keepInViewFloor(content: 420, keepFrom: 180)
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 420, container: 852, pinned: 82, floor: floor,
+                                                         reserve: BoundedDockHeight.nowPaneReserve), 344, accuracy: 0.001)
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 420, container: 500, pinned: 82, floor: floor,
+                                                         reserve: BoundedDockHeight.nowPaneReserve), 240, accuracy: 0.001)
+    }
+
+    func testRowsThatFitRestAtTheBottom() {
+        XCTAssertEqual(BoundedDockHeight.scrollAnchorY(content: 200, visible: 200, keepFrom: 80), 1)
+        // The rows from the transport down fit exactly: the bottom anchor shows the transport's top at the view's top.
+        XCTAssertEqual(BoundedDockHeight.scrollAnchorY(content: 400, visible: 253, keepFrom: 147), 1, accuracy: 0.001)
+        XCTAssertEqual(BoundedDockHeight.scrollAnchorY(content: 400, visible: 300, keepFrom: 147), 1)
+    }
+
+    func testRowsThatDontFitRestWithPlayPauseAtTheTop() {
+        // branch-t3 on 43d7cb4: at accessibility5 play/pause sat 54 pt under the switch with the bottom anchor.
+        let y = BoundedDockHeight.scrollAnchorY(content: 400, visible: 199, keepFrom: 147)
+        XCTAssertLessThan(y, 1)
+        // The scroll offset is y × (content − visible), and it puts the transport's top at the view's top.
+        XCTAssertEqual(y * (400 - 199), 147, accuracy: 0.001)
+    }
+
+    func testWithNoMarkOrMeasureTheRowsRestAtTheBottom() {
+        XCTAssertEqual(BoundedDockHeight.scrollAnchorY(content: 400, visible: 199, keepFrom: nil), 1)
+        XCTAssertEqual(BoundedDockHeight.scrollAnchorY(content: 400, visible: 199, keepFrom: 0), 1)
+        XCTAssertEqual(BoundedDockHeight.scrollAnchorY(content: 400, visible: 0, keepFrom: 147), 1)
+        XCTAssertEqual(BoundedDockHeight.scrollAnchorY(content: 0, visible: 199, keepFrom: 147), 1)
+        XCTAssertEqual(BoundedDockHeight.scrollAnchorY(content: 400, visible: 199, keepFrom: 420), 1)
+    }
+
+    func testKeepClearIsNeverTakenEvenByThePlayPauseFloor() {
+        // A container 10 pt taller than the room under the navigation bar: that 10 pt is never the dock's.
+        let floor = BoundedDockHeight.keepInViewFloor(content: 400, keepFrom: 147)
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 400, container: 269, pinned: 90, floor: floor,
+                                                         reserve: BoundedDockHeight.nowPaneReserve, keepClear: 10), 97, accuracy: 0.001)
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 400, container: 200, pinned: 90, floor: floor,
+                                                         reserve: BoundedDockHeight.nowPaneReserve, keepClear: 30), 80, accuracy: 0.001)
+    }
+
+    // MARK: - #5483: a card pinned over the panes
+
+    func testTheDockGivesWayToACardOnAShortWindow() {
+        // An iPhone SE in landscape at accessibility3 (audit on 6656c1f): 259 pt under the bar, a 60 pt switch with its
+        // gaps, 222 pt from the transport down. A friend's card with stacked buttons needs about 144 pt.
+        XCTAssertTrue(BoundedDockHeight.yieldsToCard(cardShowing: true, rowsFromKeep: 222, available: 259, pinned: 60))
+        XCTAssertFalse(BoundedDockHeight.yieldsToCard(cardShowing: false, rowsFromKeep: 222, available: 259, pinned: 60))
+    }
+
+    func testTheDockKeepsItsShapeWithACardWhereTheRowsFit() {
+        // Portrait on an iPhone SE: 579 pt under the bar.
+        XCTAssertFalse(BoundedDockHeight.yieldsToCard(cardShowing: true, rowsFromKeep: 222, available: 579, pinned: 60))
+        // Not measured yet.
+        XCTAssertFalse(BoundedDockHeight.yieldsToCard(cardShowing: true, rowsFromKeep: 0, available: 259, pinned: 60))
+        XCTAssertFalse(BoundedDockHeight.yieldsToCard(cardShowing: true, rowsFromKeep: 222, available: 0, pinned: 60))
+    }
+
+    func testKeepClearChangesNothingUnderTheCap() {
+        let floor = BoundedDockHeight.keepInViewFloor(content: 420, keepFrom: 180)
+        XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 420, container: 852, pinned: 82, floor: floor,
+                                                         reserve: BoundedDockHeight.nowPaneReserve, keepClear: 120), 344, accuracy: 0.001)
+    }
 }

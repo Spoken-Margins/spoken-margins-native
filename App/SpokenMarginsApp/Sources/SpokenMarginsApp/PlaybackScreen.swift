@@ -46,6 +46,11 @@ struct PlaybackScreen: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selectedPane: PlaybackPane = .now
     @State private var timelineDock = TimelineEditingDock()
+    /// The height of the cards pinned over the panes (a friend's Margin, a footnote, the speech ask, the failure tag). The
+    /// dock gives way to them in a short window when it is above zero (#5483).
+    @State private var pinnedTopHeight: CGFloat = 0
+    /// The height the panes, the cards over them and the dock share under the navigation bar (#5483).
+    @State private var paneAreaHeight: CGFloat = 0
     @State private var selectedInterjection: Interjection?
     @State private var isPastingAssistantResponse = false
     @State private var mediaScrubState = PlaybackScrubState()
@@ -341,10 +346,14 @@ struct PlaybackScreen: View {
                         // The whole pinned stack is opaque, so nothing added to it later can let the scrolling passage
                         // show through its words (#5016: the speech card was see-through).
                         .background(AppColors.listeningBackground)
+                        // Whether anything is pinned here: in a short window the dock then gives way to it, so a
+                        // friend's card keeps its Listen and Dismiss in view (#5483).
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedTopHeight = $0 }
                     }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         if !timelineDock.hidesDock { playbackControls }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paneAreaHeight = $0 }
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("playback.screen")
@@ -484,8 +493,6 @@ struct PlaybackScreen: View {
     private var playbackControls: some View {
         // The scrubber's 44 pt bar reaches into the gaps either side of it (`PlaybackPositionSlider.rowGapOverlap`).
         VStack(spacing: PlaybackPositionSlider.rowGapOverlap) {
-            PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)
-                .id("playback.timeline")
             PlaybackChapterRowView(
                 title: model.playbackChapterHeaderTitle,
                 sourceTitle: model.playbackItemHeaderTitle,
@@ -505,7 +512,8 @@ struct PlaybackScreen: View {
                 }
             )
             playbackPosition
-            playbackTransport
+            // At large text in a short landscape window, the transport and every row under it stay in view (#5458).
+            playbackTransport.dockKeepsInView()
             // These are plain buttons, which take taps only on what they draw, and the speed and More frames sat
             // outside their buttons: each was a target the size of its word (#430). The 44 pt target is the label's.
             PlaybackSecondaryControlsRow {
@@ -560,17 +568,32 @@ struct PlaybackScreen: View {
                 PlaybackMarkCompleteButton(presence: completion)
             }
         }
+        // The pane switch is the dock's first row. At accessibility sizes it is pinned outside the dock's scroll, so a
+        // listener with large text can always reach Timeline and Margins (#5458); at other sizes it is stacked as before.
+        .boundedScrollDock(
+            dynamicTypeSize.isAccessibilitySize, spacing: PlaybackPositionSlider.rowGapOverlap,
+            outsideHeight: Self.dockTopPadding + Self.dockBottomPadding,
+            // In a short window a card pinned at the top (a friend's Margin with Listen and Dismiss) gets the room and
+            // the dock shrinks to play/pause; without one a little of the Now pane stays, down to play/pause (#5483).
+            cardShowing: pinnedTopHeight > 0.5, reserve: CGFloat(BoundedDockHeight.nowPaneReserve),
+            availableHeight: paneAreaHeight
+        ) {
+            PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)
+                .id("playback.timeline")
+        }
         .padding(.horizontal, 22)
-        .padding(.top, 6)
-        .padding(.bottom, 2)
+        .padding(.top, Self.dockTopPadding)
+        .padding(.bottom, Self.dockBottomPadding)
         .frame(maxWidth: 620)
         .frame(maxWidth: .infinity)
         .background(AppColors.listeningBackground)
         .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.18)).frame(height: 1) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.controls")
-        .boundedScrollDock(dynamicTypeSize.isAccessibilitySize)
     }
+
+    private static let dockTopPadding: CGFloat = 6
+    private static let dockBottomPadding: CGFloat = 2
 
     /// Add a Margin (spoken) with the pencil (written) beside it.
     private var marginRow: some View {

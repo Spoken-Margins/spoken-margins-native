@@ -1,0 +1,275 @@
+@testable import SessionKit
+import SwiftUI
+import UIKit
+import XCTest
+@testable import SpokenMarginsApp
+
+/// #5458: at accessibility text sizes the playback dock scrolled as one piece, anchored at the bottom (#1933), so the
+/// Now / Timeline / Margins switch at its top sat above the dock's visible area. The Test Desk found it in the
+/// accessibility tree but not on screen and not tappable at accessibility-large. The switch is now pinned above the
+/// dock's scroll. This mounts the real playback screen at three text sizes, two item kinds and three window shapes, and
+/// reads each slot's frame from the accessibility tree.
+///
+/// A frame scrolled out of the dock's view is still inside the window, so "on screen" at accessibility sizes means:
+/// 1. The switch is within the dock's cap (the bottom `BoundedDockHeight.maxFraction` of the window), or the dock is
+///    past the cap only because the rows from the transport down need the room, so nothing between the switch and
+///    play/pause is in view. Before #5480 the whole dock scrolled and the switch sat above the cap with the chapter
+///    row and scrubber between it and play/pause.
+/// 2. Play/pause starts below the pinned switch and its gap. In landscape at accessibility-large the first fix left
+///    only the rows under the transport in view and play/pause sat above the scroll's visible top, under the switch
+///    (Test Desk on #5480, da72529).
+/// 3. The dock leaves the screen above it a reserve (#5483).
+@MainActor
+final class PlaybackPaneSwitchReachTests: XCTestCase {
+    private static var automationWasEnabled: Int32?
+
+    override class func setUp() {
+        super.setUp()
+        automationWasEnabled = AccessibilityAutomation.enable()
+    }
+
+    override class func tearDown() {
+        if let automationWasEnabled { AccessibilityAutomation.set(automationWasEnabled) }
+        super.tearDown()
+    }
+
+    private static let windows: [(name: String, size: CGSize)] = [
+        ("iPhone SE portrait", CGSize(width: 375, height: 667)),
+        ("iPhone SE landscape", CGSize(width: 667, height: 375)),
+        ("iPad portrait", CGSize(width: 820, height: 1180)),
+    ]
+
+    private static let sizes: [DynamicTypeSize] = [.large, .accessibility3, .accessibility5]
+
+    private static let slots = ["playback.now.button", "playback.timeline.button", "playback.margins.button"]
+
+    func testPaneSwitchIsOnScreenAndTappableAtEveryTextSizeForAnArticle() async throws {
+        try await assertSwitchReachable(kind: "article", build: makeArticleModel)
+    }
+
+    func testPaneSwitchIsOnScreenAndTappableAtEveryTextSizeForAPodcast() async throws {
+        try await assertSwitchReachable(kind: "podcast", build: makePodcastModel)
+    }
+
+    /// #5483 (audit on cdc3dc4): a friend's card pinned over the panes keeps all of its height above the dock, so its
+    /// Listen and Dismiss are never drawn under it, even where play/pause then needs a scroll.
+    func testAFriendsCardStaysAboveTheDockAtEveryTextSize() async throws {
+        for window in Self.windows {
+            for size in Self.sizes where size.isAccessibilitySize || window.size.height > window.size.width {
+                let place = "a friend's card, \(window.name), \(size)"
+                let mounted = try mount(makePodcastModelWithAFriendsCard(), size: window.size, textSize: size)
+                defer { mounted.close() }
+                let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
+                var problem: String?
+                let pollDeadline = ContinuousClock.now + .seconds(10)
+                repeat {
+                    let nodes = tree.nodes()
+                    if let card = nodes.first(where: { $0.identifier == "marginCard" })?.frame,
+                       let dock = nodes.first(where: { $0.identifier == "playback.controls" })?.frame,
+                       let play = nodes.first(where: { $0.identifier == "playback.play.button" })?.frame {
+                        if card.maxY > dock.minY + 0.5 {
+                            problem = "the card ends at y \(card.maxY), under the dock's top at \(dock.minY): its buttons are covered"
+                        } else if play.minY < dock.minY - 0.5 || play.maxY > window.size.height + 0.5 {
+                            // Audit on 6656c1f: a card that took the dock's room left play/pause out of reach.
+                            problem = "play/pause at \(play) is not whole inside the dock from y \(dock.minY) to the window's bottom"
+                        } else {
+                            problem = nil
+                        }
+                    } else {
+                        problem = "the card, the dock or play/pause is not in the accessibility tree"
+                    }
+                    if problem == nil { break }
+                    try await Task.sleep(for: .milliseconds(50))
+                } while ContinuousClock.now < pollDeadline
+                if let problem { XCTFail("\(place): \(problem)") }
+            }
+        }
+    }
+
+    // MARK: - Assertion
+
+    private func assertSwitchReachable(kind: String, build: () -> Gate1AppModel) async throws {
+        for window in Self.windows {
+            // At standard sizes the dock is not bounded and was never the fault; a short landscape window at `.large`
+            // is outside this issue, so it is left to the other sizes.
+            for size in Self.sizes where size.isAccessibilitySize || window.size.height > window.size.width {
+                let place = "\(kind), \(window.name), \(size)"
+                let mounted = try mount(build(), size: window.size, textSize: size)
+                defer { mounted.close() }
+                let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                // The tree must be there first, so an empty tree fails for that reason and not as a missing switch.
+                _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
+
+                // The dock settles over a few layout passes as it measures its rows; wait for that state, with a
+                // ceiling, then assert on what was last seen.
+                var problems: [String] = []
+                let pollDeadline = ContinuousClock.now + .seconds(10)
+                repeat {
+                    problems = Self.problems(in: tree.nodes(), window: window.size, size: size,
+                                             navigationBarBottom: Self.navigationBarBottom(in: mounted.window))
+                    if problems.isEmpty { break }
+                    try await Task.sleep(for: .milliseconds(50))
+                } while ContinuousClock.now < pollDeadline
+                for problem in problems { XCTFail("\(place): \(problem)") }
+            }
+        }
+    }
+
+    /// The most a dock past its cap may show between the pinned switch and play/pause: the gap under the switch and
+    /// the transport's own top inset. The chapter row and scrubber (about 90 pt at accessibility sizes) never fit in it.
+    private static let switchToPlayWhenPastCap: CGFloat = 40
+
+    private static func problems(in nodes: [AccessibilityNode], window: CGSize, size: DynamicTypeSize,
+                                 navigationBarBottom: CGFloat) -> [String] {
+        let bounds = CGRect(origin: .zero, size: window).insetBy(dx: -0.5, dy: -0.5)
+        var problems: [String] = []
+        var slotFrames: [CGRect] = []
+        for slot in slots {
+            guard let frame = nodes.first(where: { $0.identifier == slot })?.frame else {
+                problems.append("\(slot) is not in the accessibility tree")
+                continue
+            }
+            slotFrames.append(frame)
+            if !bounds.contains(frame) { problems.append("\(slot) at \(frame) is outside the \(window) window") }
+            if !PointSizeCheck.meets(frame.height, atLeast: TapTarget.minimum) {
+                problems.append("\(slot) is \(frame.height) pt tall, under \(TapTarget.minimum)")
+            }
+        }
+        guard let play = nodes.first(where: { $0.identifier == "playback.play.button" })?.frame else {
+            return problems + ["the play button is not in the accessibility tree"]
+        }
+        if !bounds.contains(play) { problems.append("the play button at \(play) is not fully in the window") }
+        guard size.isAccessibilitySize, let switchTop = slotFrames.map(\.minY).min(),
+              let switchBottom = slotFrames.map(\.maxY).max() else { return problems }
+
+        let capTop = window.height - window.height * CGFloat(BoundedDockHeight.maxFraction)
+        let pastCapForTheTransport = play.minY - switchBottom <= switchToPlayWhenPastCap
+        if switchTop < capTop - 0.5, !pastCapForTheTransport {
+            problems.append("the switch starts at y \(switchTop), above the dock's cap at \(capTop), with \(play.minY - switchBottom) pt "
+                            + "of rows between it and play/pause: the switch is scrolled out of view")
+        }
+        if play.minY < switchBottom + PlaybackPositionSlider.rowGapOverlap - 0.5 {
+            problems.append("play/pause starts at y \(play.minY), above the scrolling rows' top at "
+                            + "\(switchBottom + PlaybackPositionSlider.rowGapOverlap): it is scrolled out of view under the switch")
+        }
+        // 3. The dock leaves the screen above it (the Now pane and the cards pinned over it) its reserve, unless the
+        //    scrolling rows are already down to the fixed floor that keeps play/pause whole (#5483). Before, on an iPhone
+        //    SE in landscape at accessibility5, the dock took the whole height under the navigation bar.
+        // The dock's own frame when the tree has it; the switch's top less the dock's padding otherwise.
+        let dockTop = nodes.first(where: { $0.identifier == "playback.controls" })?.frame.minY ?? switchTop - dockTopPadding
+        let scrollingRows = window.height - dockBottomPadding - (switchBottom + PlaybackPositionSlider.rowGapOverlap)
+        let above = dockTop - navigationBarBottom
+        if above < Self.nowPaneSeenMinimum - 0.5,
+           scrollingRows > CGFloat(BoundedDockHeight.scrollingFloor) + 0.5 {
+            problems.append("the dock starts at y \(dockTop), \(above) pt under the navigation bar's bottom at "
+                            + "\(navigationBarBottom), under the \(Self.nowPaneSeenMinimum) pt the screen above keeps at the least, "
+                            + "with \(scrollingRows) pt of scrolling rows")
+        }
+        return problems
+    }
+
+    /// The least the screen above the dock is seen to keep. The dock asks for `BoundedDockHeight.nowPaneReserve`; measured
+    /// from UIKit's navigation bar it kept 49 to 65 pt on an iPhone SE in landscape at accessibility sizes (branch-t3 on
+    /// cdc3dc4), where before #5483 it kept about none. A dock that fills the screen still fails here.
+    private static let nowPaneSeenMinimum: CGFloat = 40
+
+    /// `PlaybackScreen.playbackControls`' vertical padding around the dock.
+    private static let dockTopPadding: CGFloat = 6
+    private static let dockBottomPadding: CGFloat = 2
+
+    /// The bottom of the playback screen's navigation bar in window points, or 0 when it has none.
+    private static func navigationBarBottom(in window: UIWindow) -> CGFloat {
+        func find(_ view: UIView) -> UINavigationBar? {
+            if let bar = view as? UINavigationBar, !bar.isHidden { return bar }
+            for sub in view.subviews { if let bar = find(sub) { return bar } }
+            return nil
+        }
+        guard let bar = find(window) else { return 0 }
+        return bar.convert(bar.bounds, to: window).maxY
+    }
+
+    // MARK: - Models
+
+    private func makeModel() -> Gate1AppModel {
+        let database = FileManager.default.temporaryDirectory
+            .appendingPathComponent("pane-switch-reach-\(UUID().uuidString).sqlite")
+        // No bootstrap, playback or database reset: only the screen's published inputs.
+        return Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: database)
+    }
+
+    private func makeArticleModel() -> Gate1AppModel {
+        let model = makeModel()
+        let text = (1...60).map { "Sentence number \($0) of a long article that keeps going." }.joined(separator: " ")
+        model.selectedItem = ItemDetailState(id: "reach-article", title: "A long article", text: text).includingTimelineSource(nil)
+        var snapshot = SessionSnapshot()
+        snapshot.itemId = model.selectedItem.id
+        snapshot.targetType = TargetType.itemTextTTS.rawValue
+        snapshot.status = .paused
+        snapshot.currentTextStart = text.count / 2
+        model.snapshot = snapshot
+        return model
+    }
+
+    private func makePodcastModel() -> Gate1AppModel {
+        let model = makeModel()
+        var item = ItemDetailState(id: "reach-podcast", title: "An episode", text: "")
+        item.isNativeAudio = true
+        item.mediaDurationMs = 3_600_000
+        model.selectedItem = item.includingTimelineSource(nil)
+        var snapshot = SessionSnapshot()
+        snapshot.itemId = model.selectedItem.id
+        snapshot.targetType = TargetType.transcriptBackedMedia.rawValue
+        snapshot.status = .paused
+        snapshot.currentMediaTimeMs = 1_200_000
+        snapshot.currentPlaybackDurationMs = 3_600_000
+        model.snapshot = snapshot
+        return model
+    }
+
+    /// The podcast with a friend's Margin waiting for a tap, so its card (with Listen and Dismiss) is pinned on Now.
+    private func makePodcastModelWithAFriendsCard() -> Gate1AppModel {
+        let model = makePodcastModel()
+        let itemID = model.selectedItem.id
+        let layer = ImportedCommentaryLayer(id: "reach-received", itemId: itemID, packageDigest: "digest-\(UUID().uuidString)",
+            packageId: "package", itemIdentity: SharedItemIdentity(itemType: .podcast, title: "An episode"),
+            displayLabel: "Reviewer", importedAt: Date(), sourceResolutionStatus: .resolved,
+            isEnabled: true, isMuted: false, revealMode: .companion)
+        let record = ImportedCommentaryInterjection(id: "reach-note", layerId: layer.id, packageScopedId: "reach-note",
+            createdAt: Date(), anchorEvidence: PortableAnchorEvidence(anchorType: .media),
+            approvedTranscript: "A friend's words about this part", audioPath: nil, audioDurationMs: 2_000,
+            resolution: ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: 1_300_000, confidence: 1))
+        model.selectedItem.importedCommentaryLayers = [layer]
+        model.selectedItem.importedCommentaryInterjections = [layer.id: [record]]
+        model.pendingImportedCommentary = ImportedCommentaryPrompt(layer: layer, interjection: record, index: 1, count: 1)
+        return model
+    }
+
+    // MARK: - Mounting
+
+    private func mount(_ model: Gate1AppModel, size: CGSize, textSize: DynamicTypeSize) throws -> Mounted {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let host = UIHostingController(rootView: AnyView(
+            PlaybackScreen().environmentObject(model).environment(\.dynamicTypeSize, textSize)))
+        // Measure the screen itself, without the test device's own safe areas.
+        host.safeAreaRegions = []
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: size)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        return Mounted(window: window, previousKeyWindow: previousKeyWindow)
+    }
+
+    @MainActor
+    private struct Mounted {
+        let window: UIWindow
+        let previousKeyWindow: UIWindow?
+
+        func close() {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKeyAndVisible()
+        }
+    }
+}

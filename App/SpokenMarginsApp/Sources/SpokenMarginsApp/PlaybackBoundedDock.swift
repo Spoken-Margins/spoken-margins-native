@@ -12,6 +12,190 @@ extension View {
             self
         }
     }
+
+    /// The same bounded dock with a header pinned above the scroll (#5458). At accessibility sizes the playback dock
+    /// scrolled as one piece, anchored at the bottom, so the Now / Timeline / Margins switch at its top sat off screen
+    /// and a listener with large text could not reach the other panes. Here `pinned` stays in view and only the rows
+    /// under it (`self`) scroll; the header's height comes out of the dock's cap (`BoundedDockHeight.scrollingHeight`).
+    /// `spacing` is the gap between the header and the rows, and `outsideHeight` any height the caller adds around the
+    /// whole dock (its vertical padding), so the dock as drawn stays within the cap. `reserve` is the height the dock
+    /// gives up to the screen above it only down to the play/pause floor (`BoundedDockHeight.scrollingHeight`), within
+    /// `availableHeight`, the measured height the dock and the screen above it share (0 when unknown). `cardShowing`
+    /// says a card is pinned over the panes: in a short window the dock then gives way to it (`yieldsToCard`). At other
+    /// sizes this is the header stacked over the rows, with nothing bounded.
+    func boundedScrollDock<Pinned: View>(
+        _ isActive: Bool, spacing: CGFloat, outsideHeight: CGFloat = 0, cardShowing: Bool = false, reserve: CGFloat = 0,
+        availableHeight: CGFloat = 0, @ViewBuilder pinned: () -> Pinned
+    ) -> some View {
+        PinnedHeaderBoundedDock(isActive: isActive, spacing: spacing, outsideHeight: outsideHeight, cardShowing: cardShowing,
+                                reserve: reserve, availableHeight: availableHeight, pinned: pinned(), rows: self)
+    }
+}
+
+private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
+    let isActive: Bool
+    let spacing: CGFloat
+    let outsideHeight: CGFloat
+    let cardShowing: Bool
+    let reserve: CGFloat
+    let availableHeight: CGFloat
+    let pinned: Pinned
+    let rows: Rows
+
+    @State private var rowsHeight: CGFloat = 0
+    @State private var pinnedHeight: CGFloat = 0
+    @State private var keepInViewTop: CGFloat?
+    @State private var visibleHeight: CGFloat = 0
+
+    /// While a card is pinned over the panes in a window too short for the rows from the transport down, the dock gives
+    /// way to the card (#5483): the switch scrolls with the rows and the dock is only play/pause's floor high, so the
+    /// card's words and its Listen and Dismiss get the rest. The card's height is elastic (its words scroll), so it is
+    /// never measured into the dock's height; only whether one is showing.
+    private var yieldsToCard: Bool {
+        BoundedDockHeight.yieldsToCard(
+            cardShowing: cardShowing, rowsFromKeep: Double(rowsHeight - (keepInViewTop ?? rowsHeight)),
+            available: Double(availableHeight), pinned: Double(pinnedHeight + spacing + outsideHeight))
+    }
+
+    /// Where the transport's top sits in the scroll's content: under the switch too while the switch scrolls.
+    private var keepFromInContent: CGFloat? {
+        guard let keepInViewTop else { return nil }
+        return yieldsToCard ? pinnedHeight + spacing + keepInViewTop : keepInViewTop
+    }
+
+    /// Rests the rows at the bottom while the rows from the transport down fit; otherwise scrolls the transport itself
+    /// (the row marked `dockKeepsInView()`) to the scroll's top (#5483). The measured heights only decide which; the
+    /// place comes from the transport's own frame. A scroll to a measured offset left play/pause 47 pt under the switch
+    /// for the podcast at accessibility5 on branch-t3 (cdc3dc4, 7c32c41), while it reached the article and accessibility3.
+    private func rest(_ scroller: ScrollViewProxy) {
+        let rowsContent = yieldsToCard ? pinnedHeight + spacing + rowsHeight : rowsHeight
+        let y = BoundedDockHeight.scrollAnchorY(
+            content: Double(rowsContent), visible: Double(visibleHeight), keepFrom: keepFromInContent.map { Double($0) })
+        if y < 1 {
+            scroller.scrollTo(DockKeepInView.keepID, anchor: .top)
+        } else {
+            scroller.scrollTo(DockKeepInView.bottomID, anchor: .bottom)
+        }
+    }
+
+    private var measuredPinned: some View {
+        pinned.background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: PinnedDockHeaderHeightPreferenceKey.self, value: proxy.size.height)
+            }
+        )
+    }
+
+    private var measuredRows: some View {
+        rows
+            .background(
+                GeometryReader { proxy in
+                    Color.clear.preference(key: PlaybackDockHeightPreferenceKey.self, value: proxy.size.height)
+                }
+            )
+            .coordinateSpace(.named(DockKeepInView.space))
+    }
+
+    private func scrolling<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        let content = content()
+        return ScrollViewReader { scroller in
+            ScrollView(.vertical, showsIndicators: false) { content.id(DockKeepInView.bottomID) }
+                .defaultScrollAnchor(.bottom)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, _ in
+                    Task { @MainActor in rest(scroller) }
+                }
+                // A player opened already in landscape settles its heights after the first layout, which left play/pause at
+                // the bottom edge (#5458). Rest the rows again whenever the scroll's own heights or the transport's place
+                // change; a listener's own scroll changes none of them, so it isn't undone. On the next turn of the main
+                // loop, not inside this update: a scroll asked for during the update was dropped (branch-t3 on 822d041
+                // left the rows at the bottom), while a deferred one moved them (cdc3dc4).
+                .onChange(of: [rowsHeight, pinnedHeight, visibleHeight, keepFromInContent ?? -1], initial: true) {
+                    Task { @MainActor in rest(scroller) }
+                }
+        }
+    }
+
+    var body: some View {
+        if isActive {
+            Group {
+                if yieldsToCard {
+                    scrolling {
+                        VStack(spacing: spacing) {
+                            measuredPinned
+                            measuredRows
+                        }
+                    }
+                    .frame(height: CGFloat(BoundedDockHeight.scrollingFloor))
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
+                } else {
+                    VStack(spacing: spacing) {
+                        measuredPinned
+                        scrolling { measuredRows }
+                            .containerRelativeFrame(.vertical, alignment: .bottom) { container, _ in
+                                // The rows from the one marked `dockKeepsInView()` down fit when they can, so the dock
+                                // goes past the cap by what that takes; but it always leaves the screen above its
+                                // reserve, and then those rows scroll with play/pause at the top (`rest()`). Any part
+                                // of the container taller than the room measured under the navigation bar is kept
+                                // clear too (branch-t3 on fba408a: the dock left 53 to 69 pt under a 116 pt bar).
+                                let floor = BoundedDockHeight.keepInViewFloor(
+                                    content: Double(rowsHeight), keepFrom: keepInViewTop.map { Double($0) })
+                                return CGFloat(BoundedDockHeight.scrollingHeight(
+                                    content: Double(rowsHeight), container: Double(container),
+                                    pinned: Double(pinnedHeight + spacing + outsideHeight), floor: floor,
+                                    reserve: Double(reserve),
+                                    keepClear: availableHeight > 0 ? max(Double(container - availableHeight), 0) : 0))
+                            }
+                            // Measured outside the frame, so it is the height the rows are shown in.
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
+                    }
+                }
+            }
+            .onPreferenceChange(PlaybackDockHeightPreferenceKey.self) { rowsHeight = $0 }
+            .onPreferenceChange(DockKeepInViewTopPreferenceKey.self) { keepInViewTop = $0 }
+            .onPreferenceChange(PinnedDockHeaderHeightPreferenceKey.self) { pinnedHeight = $0 }
+        } else {
+            VStack(spacing: spacing) {
+                pinned
+                rows
+            }
+        }
+    }
+}
+
+extension View {
+    /// Marks the row of a pinned-header bounded dock that must stay in view, with every row under it, however short
+    /// the window (#5458 follow-up). Outside such a dock it does nothing.
+    func dockKeepsInView() -> some View {
+        id(DockKeepInView.keepID).background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: DockKeepInViewTopPreferenceKey.self,
+                                       value: proxy.frame(in: .named(DockKeepInView.space)).minY)
+            }
+        )
+    }
+}
+
+private enum DockKeepInView {
+    static let space = "boundedDock.rows"
+    static let keepID = "boundedDock.keep"
+    static let bottomID = "boundedDock.bottom"
+}
+
+private struct DockKeepInViewTopPreferenceKey: PreferenceKey {
+    static let defaultValue: CGFloat? = nil
+
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        guard let next = nextValue() else { return }
+        value = value.map { min($0, next) } ?? next
+    }
+}
+
+private struct PinnedDockHeaderHeightPreferenceKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
 }
 
 private struct PlaybackBoundedDock: ViewModifier {
