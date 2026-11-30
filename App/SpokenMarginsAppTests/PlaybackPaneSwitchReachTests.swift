@@ -18,6 +18,7 @@ import XCTest
 /// 2. Play/pause starts below the pinned switch and its gap. In landscape at accessibility-large the first fix left
 ///    only the rows under the transport in view and play/pause sat above the scroll's visible top, under the switch
 ///    (Test Desk on #5480, da72529).
+/// 3. The dock leaves the screen above it a reserve (#5483).
 @MainActor
 final class PlaybackPaneSwitchReachTests: XCTestCase {
     private static var automationWasEnabled: Int32?
@@ -69,7 +70,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 var problems: [String] = []
                 let pollDeadline = ContinuousClock.now + .seconds(10)
                 repeat {
-                    problems = Self.problems(in: tree.nodes(), window: window.size, size: size)
+                    problems = Self.problems(in: tree.nodes(), window: window.size, size: size,
+                                             navigationBarBottom: Self.navigationBarBottom(in: mounted.window))
                     if problems.isEmpty { break }
                     try await Task.sleep(for: .milliseconds(50))
                 } while ContinuousClock.now < pollDeadline
@@ -82,7 +84,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// the transport's own top inset. The chapter row and scrubber (about 90 pt at accessibility sizes) never fit in it.
     private static let switchToPlayWhenPastCap: CGFloat = 40
 
-    private static func problems(in nodes: [AccessibilityNode], window: CGSize, size: DynamicTypeSize) -> [String] {
+    private static func problems(in nodes: [AccessibilityNode], window: CGSize, size: DynamicTypeSize,
+                                 navigationBarBottom: CGFloat) -> [String] {
         let bounds = CGRect(origin: .zero, size: window).insetBy(dx: -0.5, dy: -0.5)
         var problems: [String] = []
         var slotFrames: [CGRect] = []
@@ -114,7 +117,34 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             problems.append("play/pause starts at y \(play.minY), above the scrolling rows' top at "
                             + "\(switchBottom + PlaybackPositionSlider.rowGapOverlap): it is scrolled out of view under the switch")
         }
+        // 3. The dock leaves the screen above it (the Now pane and the cards pinned over it) its reserve, unless the
+        //    scrolling rows are already down to the fixed floor that keeps play/pause whole (#5483). Before, on an iPhone
+        //    SE in landscape at accessibility5, the dock took the whole height under the navigation bar.
+        let dockTop = switchTop - dockTopPadding
+        let scrollingRows = window.height - dockBottomPadding - (switchBottom + PlaybackPositionSlider.rowGapOverlap)
+        let above = dockTop - navigationBarBottom
+        if above < CGFloat(BoundedDockHeight.nowPaneReserve) - 0.5,
+           scrollingRows > CGFloat(BoundedDockHeight.scrollingFloor) + 0.5 {
+            problems.append("the dock starts at y \(dockTop), \(above) pt under the navigation bar's bottom at "
+                            + "\(navigationBarBottom), under the \(BoundedDockHeight.nowPaneReserve) pt the screen above keeps, "
+                            + "with \(scrollingRows) pt of scrolling rows")
+        }
         return problems
+    }
+
+    /// `PlaybackScreen.playbackControls`' vertical padding around the dock.
+    private static let dockTopPadding: CGFloat = 6
+    private static let dockBottomPadding: CGFloat = 2
+
+    /// The bottom of the playback screen's navigation bar in window points, or 0 when it has none.
+    private static func navigationBarBottom(in window: UIWindow) -> CGFloat {
+        func find(_ view: UIView) -> UINavigationBar? {
+            if let bar = view as? UINavigationBar, !bar.isHidden { return bar }
+            for sub in view.subviews { if let bar = find(sub) { return bar } }
+            return nil
+        }
+        guard let bar = find(window) else { return 0 }
+        return bar.convert(bar.bounds, to: window).maxY
     }
 
     // MARK: - Models

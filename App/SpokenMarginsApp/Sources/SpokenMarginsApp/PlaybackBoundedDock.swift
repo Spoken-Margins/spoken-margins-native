@@ -37,8 +37,12 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
     @State private var rowsHeight: CGFloat = 0
     @State private var pinnedHeight: CGFloat = 0
     @State private var keepInViewTop: CGFloat?
+    @State private var visibleHeight: CGFloat = 0
 
     var body: some View {
+        // Bottom while the rows from the transport down fit; otherwise the transport's top at the scroll's top (#5483).
+        let anchor = UnitPoint(x: 0.5, y: CGFloat(BoundedDockHeight.scrollAnchorY(
+            content: Double(rowsHeight), visible: Double(visibleHeight), keepFrom: keepInViewTop.map { Double($0) })))
         if isActive {
             VStack(spacing: spacing) {
                 pinned
@@ -59,25 +63,29 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
                             .id(DockKeepInView.bottomID)
                     }
                     // When the rows are taller than what is left of the cap, the transport and Add a Margin rows (the
-                    // last ones) stay in view and the chapter row and scrubber are a scroll up, as #1933 chose.
-                    .defaultScrollAnchor(.bottom)
+                    // last ones) stay in view and the chapter row and scrubber are a scroll up, as #1933 chose. When
+                    // even the rows from the transport down don't fit, play/pause stays whole at the top (#5483).
+                    .defaultScrollAnchor(anchor)
                     .onPreferenceChange(PlaybackDockHeightPreferenceKey.self) { rowsHeight = $0 }
                     .onPreferenceChange(DockKeepInViewTopPreferenceKey.self) { keepInViewTop = $0 }
                     .containerRelativeFrame(.vertical, alignment: .bottom) { container, _ in
-                        // The rows from the one marked `dockKeepsInView()` down always fit, so play/pause never sits
-                        // above the scroll's visible top in a short landscape window; the dock goes past the cap by
-                        // what that takes.
+                        // The rows from the one marked `dockKeepsInView()` down fit when they can, so the dock goes
+                        // past the cap by what that takes; but it always leaves the screen above its reserve, and
+                        // then those rows scroll with play/pause at the top (`anchor`).
                         let floor = BoundedDockHeight.keepInViewFloor(
                             content: Double(rowsHeight), keepFrom: keepInViewTop.map { Double($0) })
                         return CGFloat(BoundedDockHeight.scrollingHeight(
                             content: Double(rowsHeight), container: Double(container),
-                            pinned: Double(pinnedHeight + spacing + outsideHeight), floor: floor))
+                            pinned: Double(pinnedHeight + spacing + outsideHeight), floor: floor,
+                            reserve: BoundedDockHeight.nowPaneReserve))
                     }
-                    // `defaultScrollAnchor` only applies to the first layout. A player opened already in landscape
-                    // settles its heights after it, which left play/pause at the bottom edge (#5458). Re-anchor when the
-                    // scroll's own height changes, not on every rows change, so a listener who scrolled up isn't snapped back.
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
-                        scroller.scrollTo(DockKeepInView.bottomID, anchor: .bottom)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
+                    // A player opened already in landscape settles its heights after the first layout, which left
+                    // play/pause at the bottom edge (#5458). Re-anchor when the scroll's own height or the resting
+                    // place changes, never on a rows change that moves neither, so a listener who scrolled isn't
+                    // snapped back for nothing; a change that does move them always re-shows play/pause.
+                    .onChange(of: [visibleHeight, anchor.y], initial: true) {
+                        scroller.scrollTo(DockKeepInView.bottomID, anchor: anchor)
                     }
                 }
             }

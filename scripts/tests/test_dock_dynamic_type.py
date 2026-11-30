@@ -41,6 +41,11 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertIn("playbackTransport.dockKeepsInView()", controls)
         dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())
         self.assertIn("BoundedDockHeight.keepInViewFloor(", dock)
+        # #5483: on an iPhone SE in landscape at accessibility3 and 5 those rows don't fit under the pinned switch. The
+        # scroll then rests with play/pause at its top, not at the bottom, and the dock leaves the Now pane its reserve.
+        self.assertIn("BoundedDockHeight.scrollAnchorY(", dock)
+        self.assertIn(".defaultScrollAnchor(anchor)", dock)
+        self.assertIn("reserve: BoundedDockHeight.nowPaneReserve", dock)
 
     def test_the_bound_comes_from_the_tested_rule(self):
         dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())
