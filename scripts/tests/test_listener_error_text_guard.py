@@ -20,6 +20,8 @@ ROOTS = [
     APP / 'SpokenMarginsWatchApp' / 'Sources',
     APP / 'SpokenMarginsWatch' / 'Sources',
     APP / 'SharedSources',
+    # App code moved into the package keeps this check: PodcastDownloadCoordinator sets the download card's reason (#318).
+    ROOT / 'Packages' / 'SessionKit' / 'Sources' / 'SessionKitPersistence',
 ]
 
 # A log reason: written to Diagnostics or handed to a program, in machine words.

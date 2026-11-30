@@ -5,8 +5,9 @@ import SessionKitSupertonic
 import XCTest
 @testable import SpokenMarginsApp
 
-/// The ledger's tests that need the app: its model, importers, the download coordinator and the real
-/// rendered-speech cache. The ledger's own tests are in SessionKitCoreTests/OfflineStorageLedgerTests (#318).
+/// The ledger's tests that need the app: its model, importers and the real rendered-speech cache. The ledger's own
+/// tests are in SessionKitCoreTests/OfflineStorageLedgerTests, and its races with the download coordinator in
+/// SessionKitTests/PodcastPlaybackProtectionRaceTests (#318).
 final class OfflineStorageLedgerAppTests: XCTestCase {
     @MainActor
     func testModelKeepsFallbackLedgerAndUsesItsStoreAndRoot() async throws {
