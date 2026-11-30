@@ -97,7 +97,7 @@ public struct PreparedTextAudioPersister: Sendable {
     private func writePrepared(_ prepared: PreparedTextAudio, to item: Item) throws -> Item {
         let transcriptId = item.transcriptId ?? "generated-transcript-\(item.id)"
         let map = currentMap?.itemId == item.id ? currentMap : (try? repository.loadListeningMap(itemId: item.id))
-        let timeline = SessionEngine.generatedTextTimeline(prepared.timeline, using: map)
+        let timeline = SessionEngine.generatedTextTimeline(prepared.timeline, using: map, text: prepared.normalizedText)
         try repository.saveTranscriptTimeline(SourceTranscriptTimeline(
             id: transcriptId,
             itemId: item.id,
