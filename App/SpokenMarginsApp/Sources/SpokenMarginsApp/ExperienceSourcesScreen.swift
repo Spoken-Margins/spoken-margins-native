@@ -561,7 +561,9 @@ struct ExperienceSourcesScreen: View, Equatable {
     /// cleared stack, which works even when Following shows its empty state. A collection deleted meanwhile opens nothing.
     private func openLinkedList(_ target: CollectionLinkRouter.Target?) {
         guard !isEdgeSwipePreview, case .following(let listID)? = target else { return }
-        CollectionLinkRouter.shared.pending = nil
+        // Cleared after this turn: `onReceive` runs inside the publisher's send, before the new value is stored, so
+        // clearing it here would be overwritten and the collection would open again on the tab's next appearance.
+        Task { @MainActor in if CollectionLinkRouter.shared.pending == target { CollectionLinkRouter.shared.pending = nil } }
         guard listsState.lists.contains(where: { $0.id == listID }) else { return }
         path = []
         isShowingLists = false

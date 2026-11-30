@@ -64,7 +64,10 @@ extension Gate1AppModel {
     /// Renames a collection from either tab: both parts when it has both, the Following part first. Returns the line to
     /// show where the listener tried it, or nil once renamed.
     func renameCollectionPair(collectionID: String?, listID: String?, to raw: String) async -> String? {
-        guard let store else { reportFailure("The Library isn't ready yet."); return nil }
+        guard let store else { return "The Library isn't ready yet." }
+        // From the Library on a cold launch, Following may never have been read: read it, so the pair and the two-tab
+        // name check see its parts.
+        if !FollowListsState.shared.hasRead { await reloadFollowLists() }
         let collections = libraryCollections.collections
         let lists = FollowListsState.shared.lists
         let collection = collectionID.flatMap { id in collections.first { $0.id == id } }
@@ -102,7 +105,7 @@ extension Gate1AppModel {
     /// Deletes a collection from either tab: both parts when it has both, the Following part first. Items stay in the
     /// Library, shows stay followed, and Margins stay. Returns the line to show, or nil once deleted.
     func deleteCollectionPair(collectionID: String?, listID: String?, quiet: Bool = false) async -> String? {
-        guard let store else { reportFailure("The Library isn't ready yet."); return nil }
+        guard let store else { return "The Library isn't ready yet." }
         let collection = collectionID.flatMap { id in libraryCollections.collections.first { $0.id == id } }
         let list = listID.flatMap { id in FollowListsState.shared.lists.first { $0.id == id } }
         typealias Step = @Sendable () async throws -> Void
@@ -145,7 +148,8 @@ extension Gate1AppModel {
         case .needsName: throw CollectionPairRefusal(ItemCollectionEditing.Wording.nameRequired)
         case .nameTaken: throw CollectionPairRefusal(ItemCollectionEditing.Wording.nameTaken)
         case .failed(let error):
-            reportFailure(error, context: "Collection change failed")
+            // The caller shows the failure line; the error goes to diagnostics only.
+            diagnostics["recentFailure"] = "Collection change failed: \(error)"
             throw error
         }
     }
@@ -154,7 +158,7 @@ extension Gate1AppModel {
         switch await libraryCollections.delete(collection, store: store) {
         case .saved, .needsName, .nameTaken: return
         case .failed(let error):
-            reportFailure(error, context: "Collection change failed")
+            diagnostics["recentFailure"] = "Collection change failed: \(error)"
             throw error
         }
     }

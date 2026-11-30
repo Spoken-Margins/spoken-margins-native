@@ -165,6 +165,8 @@ extension Gate1AppModel {
         let change = try await FollowListsState.shared.service(for: store).rename(id: id, to: name, otherNames: otherNames)
         FollowListsState.shared.publish(change.lists)
         if let problem = change.problem { throw CollectionPairRefusal(problem.message) }
+        // Deleted on another path meanwhile: nothing was renamed, so this is not a success.
+        if change.changedListID == nil { throw CollectionPairRefusal(ItemCollectionEditing.Wording.saveFailed) }
     }
 
     func deleteFollowListThrowing(id: String) async throws {

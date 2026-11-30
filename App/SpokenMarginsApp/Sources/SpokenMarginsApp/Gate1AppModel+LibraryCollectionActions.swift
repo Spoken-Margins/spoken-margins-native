@@ -38,8 +38,11 @@ extension Gate1AppModel {
     /// confirmation out, for Undo of a link list that already says what it did (#4683).
     @discardableResult
     func deleteCollection(collectionID: String, quiet: Bool = false) async -> Bool {
-        // A collection that also holds shows goes on both tabs, Following first (#4343). Its shows stay followed.
-        if let list = followingPart(ofCollection: collectionID) {
+        // A collection that also holds shows goes on both tabs, Following first (#4343). Its shows stay followed. Undo of
+        // a link list's arrival (`quiet`) takes back only the Library collection it made: a Following collection that
+        // happens to share its name was the listener's before, and stays.
+        if !quiet, !FollowListsState.shared.hasRead { await reloadFollowLists() }
+        if !quiet, let list = followingPart(ofCollection: collectionID) {
             if let line = await deleteCollectionPair(collectionID: collectionID, listID: list.id, quiet: quiet) {
                 reportFailure(line)
                 return false

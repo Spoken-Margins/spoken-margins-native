@@ -8,7 +8,7 @@ import SessionKit
 final class CollectionLinkRouter: ObservableObject {
     static let shared = CollectionLinkRouter()
 
-    enum Target: Equatable {
+    enum Target: Equatable, Sendable {
         /// The Following screen of one collection, by its Following part's id.
         case following(String)
         /// The Library's collection screen, by its Library part's id.

@@ -217,6 +217,9 @@ struct ExperienceLibraryScreen: View {
         // Following's "In your Library" line opens this collection's screen here (#4343). Not in the swipe's preview copy.
         .onReceive(CollectionLinkRouter.shared.$pending) { target in openLinkedCollection(target) }
         .onAppear { openLinkedCollection(CollectionLinkRouter.shared.pending) }
+        // A collection row's rename and delete need Following's parts on a cold launch, so their words and the pair are
+        // right before Following was ever built (#4343).
+        .task { if !isEdgeSwipePreview { await model.reloadFollowLists() } }
         .newMarginsOffer($pendingNewMarginsOffer)
         .task { if !isEdgeSwipePreview { await clipboardLink.refresh() } } // the swipe's preview reads nothing (#106)
         // Pictures of items from followed feeds: recorded off the main thread, and again whenever the Library's items change (#3864).
@@ -630,14 +633,16 @@ struct ExperienceLibraryScreen: View {
     }
 
     /// Opens the collection a link row on Following asked for (#4343), in either view mode. A different open collection is
-    /// replaced: the route is cleared first and the target set on the next run loop, so the push happens again.
+    /// replaced: the route is cleared first and the target set after this turn, so the push happens again.
     private func openLinkedCollection(_ target: CollectionLinkRouter.Target?) {
         guard !isEdgeSwipePreview, case .library(let id)? = target else { return }
-        CollectionLinkRouter.shared.pending = nil
+        // Cleared after this turn: `onReceive` runs inside the publisher's send, before the new value is stored, so
+        // clearing it here would be overwritten and the collection would open again on the tab's next appearance.
+        Task { @MainActor in if CollectionLinkRouter.shared.pending == target { CollectionLinkRouter.shared.pending = nil } }
         guard model.libraryCollections.collections.contains(where: { $0.id == id }) else { return }
         if isSelecting { endSelecting() }
         openCollection = nil
-        DispatchQueue.main.async { openCollection = id }
+        Task { @MainActor in openCollection = id }
     }
 
     /// The pushed collection, as `navigationDestination` wants it; Back sets it to nil.
