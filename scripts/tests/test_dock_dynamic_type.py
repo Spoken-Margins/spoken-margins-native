@@ -45,7 +45,10 @@ class DockDynamicTypeTests(unittest.TestCase):
         # scroll then rests with play/pause at its top, not at the bottom, and the dock leaves the Now pane its reserve.
         self.assertIn("BoundedDockHeight.scrollAnchorY(", dock)
         self.assertIn(".defaultScrollAnchor(anchor)", dock)
-        self.assertIn("reserve: BoundedDockHeight.nowPaneReserve", dock)
+        self.assertIn("reserve: Double(reserve)", dock)
+        # The reserve also holds the cards pinned over the panes, so a friend's card keeps Listen and Dismiss in view.
+        self.assertIn("reserve: pinnedTopHeight + CGFloat(BoundedDockHeight.nowPaneReserve)", controls)
+        self.assertIn("pinnedTopHeight = $0", playback)
 
     def test_the_bound_comes_from_the_tested_rule(self):
         dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())

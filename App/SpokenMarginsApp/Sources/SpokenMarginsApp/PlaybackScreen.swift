@@ -46,6 +46,9 @@ struct PlaybackScreen: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selectedPane: PlaybackPane = .now
     @State private var timelineDock = TimelineEditingDock()
+    /// The height of the cards pinned over the panes (a friend's Margin, a footnote, the speech ask, the failure tag), which
+    /// the dock leaves in view (#5483).
+    @State private var pinnedTopHeight: CGFloat = 0
     @State private var selectedInterjection: Interjection?
     @State private var isPastingAssistantResponse = false
     @State private var mediaScrubState = PlaybackScrubState()
@@ -341,6 +344,9 @@ struct PlaybackScreen: View {
                         // The whole pinned stack is opaque, so nothing added to it later can let the scrolling passage
                         // show through its words (#5016: the speech card was see-through).
                         .background(AppColors.listeningBackground)
+                        // The dock leaves this stack its room, so a friend's card keeps its Listen and Dismiss in view
+                        // above a dock that grew for play/pause (#5483).
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedTopHeight = $0 }
                     }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         if !timelineDock.hidesDock { playbackControls }
@@ -544,7 +550,9 @@ struct PlaybackScreen: View {
         // listener with large text can always reach Timeline and Margins (#5458); at other sizes it is stacked as before.
         .boundedScrollDock(
             dynamicTypeSize.isAccessibilitySize, spacing: PlaybackPositionSlider.rowGapOverlap,
-            outsideHeight: Self.dockTopPadding + Self.dockBottomPadding
+            outsideHeight: Self.dockTopPadding + Self.dockBottomPadding,
+            // The cards pinned at the top and a little of the Now pane stay in view however tall the rows are (#5483).
+            reserve: pinnedTopHeight + CGFloat(BoundedDockHeight.nowPaneReserve)
         ) {
             PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)
                 .id("playback.timeline")

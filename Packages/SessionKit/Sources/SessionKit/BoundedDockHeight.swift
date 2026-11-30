@@ -48,8 +48,8 @@ public enum BoundedDockHeight {
         return min(content, room)
     }
 
-    /// What the bounded dock leaves the screen above it at the least, once the keep-in-view floor has taken it past the
-    /// cap (#5483). On an iPhone SE in landscape at accessibility5 the rows from the transport down are taller than the
+    /// What the bounded dock leaves the Now pane at the least, on top of the cards pinned over it (the caller adds their
+    /// height), once the keep-in-view floor has taken it past the cap (#5483). On an iPhone SE in landscape at accessibility5 the rows from the transport down are taller than the
     /// whole window under the pinned switch, and without this the dock took every point and the Now pane got none.
     public static let nowPaneReserve: Double = 72
 
