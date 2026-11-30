@@ -11,12 +11,16 @@ public enum ShareSheetHelp {
     public static let intro = "Share from Safari, Files, Mail or another app, then tap Spoken Margins in the row of apps. iOS decides which apps that row shows, so the first time you may need to find Spoken Margins under More. To keep it in the row:"
 
     /// Shown numbered, "1. …", the way Help shows `WatchReturnToAppSteps`.
+    ///
+    /// Steps 1 and 5 use the labels iOS 26 shows (#5529, Test Desk run on #5305): Safari's compact tab bar has no
+    /// Share button, Share sits in its ••• menu (an iPad or a toolbar layout still shows a Share button); and the
+    /// Apps list closes with checkmark buttons, not a Done button.
     public static let steps: [String] = [
-        "In any app, tap Share. For example, share a web page in Safari.",
+        "In any app, tap Share. In Safari, tap Share, or tap ••• at the bottom of the screen and then Share.",
         "Scroll the row of apps to its end and tap More.",
         "Tap Edit.",
         "Under Suggestions, find Spoken Margins and tap the plus (+) to add it to Favorites. If it has a switch, turn it on.",
-        "Drag Spoken Margins to where you want it, then tap Done.",
+        "Drag Spoken Margins to where you want it, then tap the checkmark at the top right to save. Tap the one at the top left to close the list.",
     ]
 
     /// Spoken Margins is a share extension (`com.apple.share-services`), not an action extension.
