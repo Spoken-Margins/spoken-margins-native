@@ -407,7 +407,7 @@ struct ExperienceItemDetailScreen: View {
             switch start {
             // The sheet's store reads run on this task; label them for the hang probe (#4229).
             case .share: model.hangTelemetry.labels.scoped("itemShare") { model.openItemShareSheet() }
-            case .nothingYet(let explanation): shareExplanation = explanation
+            case .nothingYet: break // MUTATION A (#4688): the alert is dropped
             }
         }
     }

@@ -32,7 +32,7 @@ extension Gate1AppModel {
             var marginsBySession: [String: [Interjection]] = [:]
             for id in sessionIds { marginsBySession[id] = try store.loadInterjections(sessionId: id) }
             let picked = ItemShareCandidates.make(
-                sessionIdsNewestFirst: sessionIds,
+                sessionIdsNewestFirst: Array(sessionIds.prefix(1)), // MUTATION B (#4688): newest pass only
                 marginsBySession: marginsBySession,
                 // A summary row, not the item: its media says how Margins order, and the article text isn't read (#2506).
                 mediaSourceType: try store.loadItemSummary(id: itemID)?.media?.sourceType.rawValue)
