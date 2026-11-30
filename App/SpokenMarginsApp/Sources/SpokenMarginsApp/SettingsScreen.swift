@@ -28,6 +28,8 @@ struct SettingsScreen: View, Equatable {
     @FocusState private var editingMapJSON: Bool
     #endif
     @State private var showsAboutAndLegal = false
+    /// Which rows' explanations are open behind their ⓘ (#5339). Hidden at first and never stored.
+    @State private var info = SettingsInfoDisclosure()
     @State private var pendingPermanentDeletion: LibraryItemRow?
     @State private var isEmptyRecentlyDeletedConfirmationPresented = false
     @State private var showsAllRecentlyDeleted = false
@@ -135,7 +137,12 @@ struct SettingsScreen: View, Equatable {
             Form {
                 helpAndDiagnosticsSection
                 Section("Voice") {
-                    AppVoicePicker(selection: model.screenBinding(\.ttsVoiceSelection), voices: model.requireVoiceDownloads())
+                    SettingsExplained(
+                        topic: .appVoice, info: $info,
+                        explanation: "Voice synthesized on-device. Spoken text comes from your selected source."
+                    ) {
+                        AppVoicePicker(selection: model.screenBinding(\.ttsVoiceSelection), voices: model.requireVoiceDownloads())
+                    }
                     .onCompatibleChange(of: inputs.ttsVoiceSelection) { _ in
                         model.ttsVoiceSelectionChanged()
                     }
@@ -144,9 +151,6 @@ struct SettingsScreen: View, Equatable {
                         .foregroundStyle(AppColors.secondaryText)
                     // A new listener starts on Phonon; the backup voice reads until it has downloaded (#2858).
                     PhononStatusLine(model: model, choice: inputs.ttsVoiceSelection, voices: model.requireVoiceDownloads(), connectivity: model.connectivity)
-                    Text("Voice synthesized on-device. Spoken text comes from your selected source.")
-                        .font(.caption)
-                        .foregroundStyle(AppColors.secondaryText)
                     if inputs.ttsVoiceSelection == .system {
                         HStack {
                             Text("iOS Voice")
@@ -229,20 +233,22 @@ struct SettingsScreen: View, Equatable {
                     }
                     .accessibilityIdentifier("settings.voices.link")
                     DisclosureGroup("Controls", isExpanded: $showsControls) {
-                        Toggle(
-                            "Show “Mix with Other Audio”",
-                            isOn: Binding(
-                                get: { model.showsMixWithOtherAudioOption },
-                                set: { enabled in
-                                    model.showsMixWithOtherAudioOption = enabled
-                                    model.mixWithOtherAudioAvailabilityChanged()
-                                }
+                        SettingsExplained(
+                            topic: .mixWithOtherAudio, info: $info,
+                            explanation: "Adds a per-session option to the listening screen. It lets music or other audio continue, but Lock Screen and headphone controls may control the other app. Each listening session starts with this option off."
+                        ) {
+                            Toggle(
+                                "Show “Mix with Other Audio”",
+                                isOn: Binding(
+                                    get: { model.showsMixWithOtherAudioOption },
+                                    set: { enabled in
+                                        model.showsMixWithOtherAudioOption = enabled
+                                        model.mixWithOtherAudioAvailabilityChanged()
+                                    }
+                                )
                             )
-                        )
-                        .accessibilityIdentifier("settings.mixWithOtherAudio.toggle")
-                        Text("Adds a per-session option to the listening screen. It lets music or other audio continue, but Lock Screen and headphone controls may control the other app. Each listening session starts with this option off.")
-                            .font(.caption)
-                            .foregroundStyle(AppColors.secondaryText)
+                            .accessibilityIdentifier("settings.mixWithOtherAudio.toggle")
+                        }
                         Picker("Text Navigation", selection: model.screenBinding(\.skipUnit)) {
                             Text("Sentence").tag("sentence")
                             Text("Paragraph").tag("paragraph")
@@ -252,18 +258,17 @@ struct SettingsScreen: View, Equatable {
                         .onCompatibleChange(of: inputs.skipUnit) { _ in
                             model.skipUnitChanged()
                         }
-                        Picker("Footnotes", selection: Binding(
-                            get: { FootnoteMode.pickerSelection(storedValue: footnoteMode).rawValue },
-                            set: { footnoteMode = $0 }
-                        )) {
-                            ForEach(FootnoteMode.pickerChoices, id: \.self) { mode in
-                                Text(mode.pickerTitle).tag(mode.rawValue)
+                        SettingsExplained(topic: .footnotes, info: $info, explanation: FootnoteMode.pickerCaption) {
+                            Picker("Footnotes", selection: Binding(
+                                get: { FootnoteMode.pickerSelection(storedValue: footnoteMode).rawValue },
+                                set: { footnoteMode = $0 }
+                            )) {
+                                ForEach(FootnoteMode.pickerChoices, id: \.self) { mode in
+                                    Text(mode.pickerTitle).tag(mode.rawValue)
+                                }
                             }
+                            .accessibilityIdentifier("settings.footnotes.picker")
                         }
-                        .accessibilityIdentifier("settings.footnotes.picker")
-                        Text(FootnoteMode.pickerCaption)
-                            .font(.caption)
-                            .foregroundStyle(AppColors.secondaryText)
                         Picker("Podcast Skip Back", selection: model.screenBinding(\.mediaSkipBackSeconds)) {
                             ForEach(Gate1AppModel.supportedMediaSkipSeconds, id: \.self) { seconds in
                                 Text("\(seconds) seconds").tag(seconds)
@@ -273,19 +278,23 @@ struct SettingsScreen: View, Equatable {
                         .onCompatibleChange(of: inputs.mediaSkipBackSeconds) { _ in
                             model.mediaSkipSettingsChanged()
                         }
-                        Picker("Headphone double-press", selection: $headphoneDoublePress) {
-                            Text("Skip forward").tag(HeadphoneDoublePressAction.skipForward.rawValue)
-                            Text("Add a Margin").tag(HeadphoneDoublePressAction.addMargin.rawValue)
+                        SettingsExplained(
+                            topic: .headphoneDoublePress, info: $info,
+                            explanation: "Add a Margin starts one. End it by saying \u{201C}stop margin\u{201D}, with the button on screen, or by pressing your headphones (not every headset reports a press)."
+                        ) {
+                            Picker("Headphone double-press", selection: $headphoneDoublePress) {
+                                Text("Skip forward").tag(HeadphoneDoublePressAction.skipForward.rawValue)
+                                Text("Add a Margin").tag(HeadphoneDoublePressAction.addMargin.rawValue)
+                            }
+                            .accessibilityIdentifier("settings.headphoneDoublePress.picker")
                         }
-                        .accessibilityIdentifier("settings.headphoneDoublePress.picker")
-                        Text("Add a Margin starts one. End it by saying \u{201C}stop margin\u{201D}, with the button on screen, or by pressing your headphones (not every headset reports a press).")
-                            .font(.caption)
-                            .foregroundStyle(AppColors.secondaryText)
-                        Toggle("End a Margin by saying \u{201C}stop margin\u{201D}", isOn: $endsMarginByPhrase)
-                            .accessibilityIdentifier("settings.marginEndPhrase.toggle")
-                        Text("Say \u{201C}stop margin\u{201D} or \u{201C}end margin\u{201D} when you\u{2019}re done. It\u{2019}s heard on this iPhone only. Silence never ends a Margin.")
-                            .font(.caption)
-                            .foregroundStyle(AppColors.secondaryText)
+                        SettingsExplained(
+                            topic: .marginEndPhrase, info: $info,
+                            explanation: "Say \u{201C}stop margin\u{201D} or \u{201C}end margin\u{201D} when you\u{2019}re done. It\u{2019}s heard on this iPhone only. Silence never ends a Margin."
+                        ) {
+                            Toggle("End a Margin by saying \u{201C}stop margin\u{201D}", isOn: $endsMarginByPhrase)
+                                .accessibilityIdentifier("settings.marginEndPhrase.toggle")
+                        }
                         if SpeechRecognitionAccess.isOff {
                             Text("Needs Speech Recognition, which is off for Spoken Margins in iOS Settings.")
                                 .font(.caption)
@@ -335,21 +344,20 @@ struct SettingsScreen: View, Equatable {
                     .onCompatibleChange(of: inputs.automaticAudioPreparationPolicy) { _ in
                         model.automaticAudioPreparationPolicyChanged()
                     }
-                    Picker("Prepare Chapters and Scenes Ahead", selection: model.screenBinding(\.automaticEpisodeMapPreparationPolicy)) {
-                        ForEach(AutomaticEpisodeMapPreparationPolicy.allCases, id: \.self) { policy in
-                            Text(policy.displayName).tag(policy)
+                    SettingsExplained(
+                        topic: .episodeMapPreparation, info: $info,
+                        explanation: "Chapters and scenes for podcasts are prepared on your device and are off by default. While Charging only prepares episodes that are already downloaded; the full transcript and temporary audio are deleted once the chapters and scenes are saved.\n\nWhile Charging uses durable jobs and pauses between parts of what it is preparing when power, thermal, or storage safety changes. Completion timing is not guaranteed."
+                    ) {
+                        Picker("Prepare Chapters and Scenes Ahead", selection: model.screenBinding(\.automaticEpisodeMapPreparationPolicy)) {
+                            ForEach(AutomaticEpisodeMapPreparationPolicy.allCases, id: \.self) { policy in
+                                Text(policy.displayName).tag(policy)
+                            }
                         }
+                        .accessibilityIdentifier("settings.automaticEpisodeMapPreparation.picker")
                     }
-                    .accessibilityIdentifier("settings.automaticEpisodeMapPreparation.picker")
                     .onCompatibleChange(of: inputs.automaticEpisodeMapPreparationPolicy) { _ in
                         model.automaticEpisodeMapPreparationPolicyChanged()
                     }
-                    Text("Chapters and scenes for podcasts are prepared on your device and are off by default. While Charging only prepares episodes that are already downloaded; the full transcript and temporary audio are deleted once the chapters and scenes are saved.")
-                        .font(.caption)
-                        .foregroundStyle(AppColors.secondaryText)
-                    Text("While Charging uses durable jobs and pauses between parts of what it is preparing when power, thermal, or storage safety changes. Completion timing is not guaranteed.")
-                        .font(.caption)
-                        .foregroundStyle(AppColors.secondaryText)
                     DisclosureGroup("Recently Deleted\(inputs.recentlyDeletedItems.isEmpty ? "" : " (\(inputs.recentlyDeletedItems.count))")") {
                         if inputs.recentlyDeletedItems.isEmpty {
                             Text("Anything moved here can be restored. Nothing is deleted automatically.")
@@ -402,7 +410,7 @@ struct SettingsScreen: View, Equatable {
                         }
                     }
                 }
-                MarginOutputSettingsSection()
+                MarginOutputSettingsSection(info: $info)
                 HiddenSendersSettingsSection(hidden: model.hiddenSenders, showAgain: { model.showSender($0) }, showMarginAgain: { model.showMargin($0) })
                 Section {
                     // Where the listener's Margins go (#4672, Design 2c): first in the section, for everyone.
@@ -445,13 +453,15 @@ struct SettingsScreen: View, Equatable {
                     }
                     .accessibilityIdentifier("settings.openedReceipts.toggle")
                     #if canImport(UIKit)
-                    ExportListeningSignalsButton(
-                        exportFileURL: { [model] in await model.listeningSignals.exportFileURL() },
-                        accessibilityIdentifier: "settings.exportListeningSignals.button"
-                    )
-                    Text("A private log of listening time, Margins, shares and finishes for followed sources: titles, times and counts, never Margin text or audio. It stays on this device unless you export it.")
-                        .font(.footnote)
-                        .foregroundStyle(AppColors.secondaryText)
+                    SettingsExplained(
+                        topic: .listeningSignals, info: $info,
+                        explanation: "A private log of listening time, Margins, shares and finishes for followed sources: titles, times and counts, never Margin text or audio. It stays on this device unless you export it."
+                    ) {
+                        ExportListeningSignalsButton(
+                            exportFileURL: { [model] in await model.listeningSignals.exportFileURL() },
+                            accessibilityIdentifier: "settings.exportListeningSignals.button"
+                        )
+                    }
                     #endif
                     Link("Privacy Policy", destination: AppLinks.privacy)
                     Link("Content Policy", destination: AppLinks.contentPolicy)
@@ -612,33 +622,35 @@ struct SettingsScreen: View, Equatable {
     private var helpAndDiagnosticsSection: some View {
         Section("Help & Diagnostics") {
             #if canImport(UIKit)
-            Button {
-                isPreparingDiagnostics = true
-                Task {
-                    defer { isPreparingDiagnostics = false }
-                    if let url = await model.prepareDiagnosticsExportFileURL() {
-                        ShareFilePresenter.present(fileURL: url)
-                    }
-                }
-            } label: {
-                Group {
-                    if isPreparingDiagnostics {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text("Preparing diagnostics…")
+            SettingsExplained(
+                topic: .shareDiagnostics, info: $info,
+                explanation: "\(DiagnosticsExportFile.contentsDescription) It stays on this device unless you share it. The Export Diagnostics action in the Shortcuts app makes the same file."
+            ) {
+                Button {
+                    isPreparingDiagnostics = true
+                    Task {
+                        defer { isPreparingDiagnostics = false }
+                        if let url = await model.prepareDiagnosticsExportFileURL() {
+                            ShareFilePresenter.present(fileURL: url)
                         }
-                    } else {
-                        Label("Share Diagnostics", systemImage: "square.and.arrow.up")
                     }
+                } label: {
+                    Group {
+                        if isPreparingDiagnostics {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                Text("Preparing diagnostics…")
+                            }
+                        } else {
+                            Label("Share Diagnostics", systemImage: "square.and.arrow.up")
+                        }
+                    }
+                    .fullRowTapTarget()
                 }
-                .fullRowTapTarget()
+                .buttonStyle(.borderless)
+                .disabled(isPreparingDiagnostics)
+                .accessibilityIdentifier("settings.shareDiagnostics.button")
             }
-            .buttonStyle(.borderless)
-            .disabled(isPreparingDiagnostics)
-            .accessibilityIdentifier("settings.shareDiagnostics.button")
-            Text("\(DiagnosticsExportFile.contentsDescription) It stays on this device unless you share it. The Export Diagnostics action in the Shortcuts app makes the same file.")
-                .font(.footnote)
-                .foregroundStyle(AppColors.secondaryText)
             #endif
             Button(action: model.openHelp) {
                 Label("How Spoken Margins Works", systemImage: "questionmark.circle")
@@ -653,18 +665,18 @@ struct SettingsScreen: View, Equatable {
             }
             // Shown in every build while the app is distributed through TestFlight; removed before the first
             // App Store build (#1770). The whole message is a constant, so nothing from the Library goes with it.
-            ShareLink(item: BetaInviteShare.text) {
-                VStack(alignment: .leading, spacing: 2) {
+            SettingsExplained(
+                topic: .shareBeta, info: $info,
+                explanation: "A short message with the link spokenmargins.com/join. Nothing from your Library goes with it."
+            ) {
+                ShareLink(item: BetaInviteShare.text) {
                     Label("Share beta instructions", systemImage: "square.and.arrow.up")
-                    Text("A short message with the link spokenmargins.com/join. Nothing from your Library goes with it.")
-                        .font(.footnote)
-                        .foregroundStyle(AppColors.secondaryText)
+                        .fullRowTapTarget()
                 }
-                .fullRowTapTarget()
+                .buttonStyle(.borderless)
+                .accessibilityHint("Opens the share sheet with a short message and a link to join the beta.")
+                .accessibilityIdentifier("settings.shareBeta.button")
             }
-            .buttonStyle(.borderless)
-            .accessibilityHint("Opens the share sheet with a short message and a link to join the beta.")
-            .accessibilityIdentifier("settings.shareBeta.button")
         }
     }
 }

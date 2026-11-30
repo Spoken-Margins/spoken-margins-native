@@ -34,8 +34,10 @@ struct StatusMessageText: View {
 /// Margin Output in Settings (#492): the listener's notes destinations, each opening to its own settings.
 struct MarginOutputSettingsSection: View {
     @EnvironmentObject private var model: Gate1AppModel
+    /// Settings' open explanations, so the Notes Folder ⓘ follows the same rule as the rest (#5339).
+    @Binding var info: SettingsInfoDisclosure
     var body: some View {
-        MarginOutputDestinationsSection(coordinator: model.marginOutput)
+        MarginOutputDestinationsSection(coordinator: model.marginOutput, info: $info)
     }
 }
 
@@ -46,6 +48,7 @@ struct MarginOutputDestinationsSection: View {
     }
 
     @ObservedObject var coordinator: MarginOutputCoordinator
+    @Binding var info: SettingsInfoDisclosure
     @State private var pick = FolderPick.add
     @State private var choosingFolder = false
 
@@ -62,15 +65,25 @@ struct MarginOutputDestinationsSection: View {
                     Button("Reselect Folder", systemImage: "folder.badge.questionmark") { choose(.reselect(row.id)) }
                 }
             }
-            Button { choose(.add) } label: {
-                Label(coordinator.destinations.isEmpty ? "Choose Notes Folder" : "Add Destination", systemImage: "folder.badge.plus")
+            // The explanation sits under the add button behind ⓘ (#5339). The button is borderless with a full-width
+            // label, so a tap on the shown words or on ⓘ never opens the folder picker (a plain button in a Form row
+            // takes the whole row's taps).
+            SettingsExplained(
+                topic: .notesFolder, info: $info,
+                explanation: MarginNoteCoverage.notesFolderLead + " Add more than one to send different Margins to different places. It doesn’t change how Margins play. Notes are written while the app is active and retried when you return. Existing Margins are included. Audio recordings and full source text are not part of Margin notes. A spoken note you mark complete is saved here as an audio file and a text file. Your folder provider may sync files to its cloud."
+            ) {
+                Button { choose(.add) } label: {
+                    Label(coordinator.destinations.isEmpty ? "Choose Notes Folder" : "Add Destination", systemImage: "folder.badge.plus")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("settings.marginOutput.add")
             }
-            .accessibilityIdentifier("settings.marginOutput.add")
             if let notice = coordinator.notice { StatusMessageText(message: notice.message, isFailure: notice.isFailure) }
             if coordinator.destinations.contains(where: \.isEnabled) {
                 Button("Retry Delivery") { Task { await coordinator.retry() } }
             }
-            Text(MarginNoteCoverage.notesFolderLead + " Add more than one to send different Margins to different places. It doesn’t change how Margins play. Notes are written while the app is active and retried when you return. Existing Margins are included. Audio recordings and full source text are not part of Margin notes. A spoken note you mark complete is saved here as an audio file and a text file. Your folder provider may sync files to its cloud.").font(.footnote).foregroundStyle(AppColors.secondaryText)
         }
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
             switch result {
