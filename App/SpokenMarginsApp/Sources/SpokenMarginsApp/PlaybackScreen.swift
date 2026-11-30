@@ -506,28 +506,9 @@ struct PlaybackScreen: View {
             )
             playbackPosition
             playbackTransport
-            // These are plain buttons, which take taps only on what they draw, and the speed and More frames sat
-            // outside their buttons: each was a target the size of its word (#430). The 44 pt target is the label's.
-            PlaybackSecondaryControlsRow {
-                Button(action: model.openLibrary) {
-                    if dynamicTypeSize.isAccessibilitySize {
-                        Image(systemName: "books.vertical").minimumTapTarget()
-                    } else {
-                        Text("Library").minimumTapTarget()
-                    }
-                }
-                .accessibilityLabel("Library")
-                .accessibilityIdentifier("playback.home.button")
-                Button(action: model.cyclePlaybackRate) {
-                    Text(model.compactPlaybackRateDescription).minimumTapTarget()
-                }
-                .accessibilityLabel("Playback speed, \(model.compactPlaybackRateDescription)")
-                .accessibilityIdentifier("playback.rate.button")
-                playbackShareButton
-                listeningOptionsButton
-            }
-            .foregroundStyle(.white)
-            .buttonStyle(.plain)
+            playbackDockBottomRow
+                .foregroundStyle(.white)
+                .buttonStyle(.plain)
             if model.playingImportedCommentary != nil {
                 Button(action: model.returnToSourceFromImportedCommentary) {
                     Text("Return to Source").frame(maxWidth: .infinity)
@@ -572,6 +553,88 @@ struct PlaybackScreen: View {
         .boundedScrollDock(dynamicTypeSize.isAccessibilitySize)
     }
 
+    /// Library, speed, Share and More under the transport, and Next while a queued item waits (#5357). Without Next the
+    /// row is exactly as it was. With it, the row takes words where they fit and icons where they don't, and at
+    /// accessibility sizes Next gets a full-width line of its own under the row, so no text shrinks and no control is
+    /// pushed off the screen. These are plain buttons, which take taps only on what they draw, and the speed and More
+    /// frames sat outside their buttons: each was a target the size of its word (#430). The 44 pt target is the label's.
+    @ViewBuilder
+    private var playbackDockBottomRow: some View {
+        let words = !dynamicTypeSize.isAccessibilitySize
+        let queueSkip = model.queueSkipControl
+        if queueSkip != .hidden, let queuedNext = model.chapterRowQueuedNextId {
+            let next = { (style: PlaybackQueueNextButton.Style) in
+                PlaybackQueueNextButton(style: style, queuedTitle: model.queuedTitle(queuedNext),
+                                        isDisabled: queueSkip == .disabled) {
+                    model.playNextQueuedItem(expectedId: queuedNext) // the id drawn, so a late tap starts nothing
+                }
+            }
+            if words {
+                ViewThatFits(in: .horizontal) {
+                    PlaybackSecondaryControlsRow {
+                        libraryButton(words: true)
+                        playbackRateButton
+                        playbackShareButton
+                        listeningOptionsButton(words: true)
+                        next(.words)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("playback.secondaryRow.words")
+                    PlaybackSecondaryControlsRow(spacing: 20) {
+                        libraryButton(words: false)
+                        playbackRateButton
+                        playbackShareButton
+                        listeningOptionsButton(words: false)
+                        next(.icon)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("playback.secondaryRow.icons")
+                }
+            } else {
+                VStack(spacing: 8) {
+                    PlaybackSecondaryControlsRow {
+                        libraryButton(words: false, largeTarget: true)
+                        playbackRateButton
+                        playbackShareButton
+                        listeningOptionsButton(words: false)
+                    }
+                    next(.line)
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("playback.secondaryRow.twoLines")
+            }
+        } else {
+            PlaybackSecondaryControlsRow {
+                libraryButton(words: words)
+                playbackRateButton
+                playbackShareButton
+                listeningOptionsButton(words: words)
+            }
+        }
+    }
+
+    private func libraryButton(words: Bool, largeTarget: Bool = false) -> some View {
+        Button(action: model.openLibrary) {
+            if words {
+                Text("Library").minimumTapTarget()
+            } else {
+                // 52 pt beside Next at accessibility sizes, like Share and More; without Next, today's 44 pt.
+                let side: CGFloat = largeTarget ? 52 : TapTarget.minimum
+                Image(systemName: "books.vertical").frame(minWidth: side, minHeight: side).contentShape(Rectangle())
+            }
+        }
+        .accessibilityLabel("Library")
+        .accessibilityIdentifier("playback.home.button")
+    }
+
+    private var playbackRateButton: some View {
+        Button(action: model.cyclePlaybackRate) {
+            Text(model.compactPlaybackRateDescription).minimumTapTarget()
+        }
+        .accessibilityLabel("Playback speed, \(model.compactPlaybackRateDescription)")
+        .accessibilityIdentifier("playback.rate.button")
+    }
+
     /// Add a Margin (spoken) with the pencil (written) beside it.
     private var marginRow: some View {
         MarginAddButtons(record: model.beginInterjection,
@@ -595,14 +658,15 @@ struct PlaybackScreen: View {
         .accessibilityIdentifier("playback.shareMargins.button")
     }
 
-    private var listeningOptionsButton: some View {
+    private func listeningOptionsButton(words: Bool) -> some View {
         Button {
             isPlaybackOptionsPresented = true
         } label: {
-            if dynamicTypeSize.isAccessibilitySize {
-                Image(systemName: "ellipsis").frame(minWidth: 52, minHeight: 52).contentShape(Rectangle())
-            } else {
+            if words {
                 Label("More", systemImage: "ellipsis").minimumTapTarget()
+            } else {
+                let side: CGFloat = dynamicTypeSize.isAccessibilitySize ? 52 : 44
+                Image(systemName: "ellipsis").frame(minWidth: side, minHeight: side).contentShape(Rectangle())
             }
         }
         .fixedSize(horizontal: true, vertical: false)
