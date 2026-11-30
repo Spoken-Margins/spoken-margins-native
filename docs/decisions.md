@@ -767,6 +767,11 @@ These came in the project chat, so most have no comment of his to link. Each cit
   - Still his: the PR's merge tap (it touches `.github/`), the one-time sudo install of the new deploy tool, each Go update, and each new switch name. Agents act under his GitHub login, so GitHub cannot stop an agent approving a run; the Design adds a rule and a hook that block it, and approving stays his tap only.
 - **Design passes also run in cloud threads (#3866, PR #5476).** Not his ruling, recorded because he asked why design work kept waiting: the Mac worker's pass ran only when no `where:mac` issue waited, so 21 `needs-design` issues sat for days. Since #5476 the hourly dispatch starts one cloud Opus design thread on any issue whose `needs-design` label is over 4 hours old and that the Mac has not taken.
 
+## 2026-11-30
+- **The Test Desk may tap the app's own consent buttons on test simulators (2026-11-30).** The question (the Decision in the Test Desk thread, also on [#5524](https://github.com/Spoken-Margins/spoken-margins-native/issues/5524)): may the desk tap "Agree and Enable On-Device Voice" and "Share as Link" on disposable test simulators when a proof needs them? The pick was yes, on erased pool simulators only. The desk's permission check had refused both taps, which left #5524, #5264 and #4784 unproved. He answered in the project chat: "Yes, and the test test can tap the app's consent for everything. that it needs to test if there's something that is going to be a privacy risk, then just turn it off after it's done" (copied from his message by the server).
+  - Covers: any consent, Terms or opt-in inside the app, on a test simulator, when the run needs it. Never his phone, a real device or a real Library.
+  - After the run: a setting that could be a privacy risk is turned back off. Pool devices are erased at `--done` anyway.
+
 ## Background moved out of the guide (2026-11-06)
 - **From the guide.** Explanations that stood next to rules in `AGENTS.md`, moved here to keep it under its 4,000-word cap (the rules themselves are unchanged):
   - Verification layers: tests that pass while the app is broken usually fake the boundary that broke, such as audio sessions, players, file paths across containers and network responses.
