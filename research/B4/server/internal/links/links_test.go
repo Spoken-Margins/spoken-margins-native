@@ -339,6 +339,31 @@ func TestLinkInstallURLValidation(t *testing.T) {
 	}
 }
 
+// A friend whose link is expired, paused or broken lands on the unavailable page, not the web listener, so the page
+// itself offers the help for someone who was sent Margins (#5268), at the question a link that won't open raises. It is
+// offered to every browser, with or without the install link, and the question is on the site page under that anchor.
+func TestUnavailablePageOffersFriendHelp(t *testing.T) {
+	want := `<a href="/friends/#wont-open">Get help</a>`
+	for _, reason := range []Unavailable{UnavailableGone, UnavailablePaused, UnavailableError} {
+		for _, installURL := range []string{"/join/", ""} {
+			var page bytes.Buffer
+			if err := RenderUnavailable(&page, reason, installURL); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(page.String(), want) {
+				t.Errorf("reason %d, install %q: missing %q", reason, installURL, want)
+			}
+		}
+	}
+	site, err := os.ReadFile("../../../../../Site/friends/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(site), `<h2 id="wont-open">`) {
+		t.Error("Site/friends/index.html has no wont-open question for the help link to open")
+	}
+}
+
 // The install link reads "Get Spoken Margins" on the landing and unavailable pages (owner, 2026-11-06): the old
 // words named the App Store before there is a listing. Only the words changed; the link still goes to the
 // configured install URL.
