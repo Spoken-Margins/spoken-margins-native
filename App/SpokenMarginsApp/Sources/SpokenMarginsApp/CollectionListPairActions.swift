@@ -59,7 +59,20 @@ extension Gate1AppModel {
     }
 
     /// The names a new Library collection may not take: every Following part's (#4343, taken means taken in either tab).
-    var followingCollectionNames: [String] { FollowListsState.shared.lists.map(\.name) }
+    /// Following is read from the store first, so a sheet that never read it (a friend's collection offer, a folder
+    /// import on a cold launch) still sees its names.
+    func followingCollectionNames() async -> [String] {
+        await reloadFollowLists()
+        return FollowListsState.shared.lists.map(\.name)
+    }
+
+    /// Every New collection in the Library goes through here, so none can join a Following collection by its name.
+    func createLibraryCollection(
+        named name: String, itemIDs: [String], store: SQLiteSessionStore
+    ) async -> (outcome: LibraryCollectionModel.Outcome, collection: ItemCollection?) {
+        let otherNames = await followingCollectionNames()
+        return await libraryCollections.createCollection(name: name, itemIDs: itemIDs, otherNames: otherNames, store: store)
+    }
 
     /// Renames a collection from either tab: both parts when it has both, the Following part first. Returns the line to
     /// show where the listener tried it, or nil once renamed.

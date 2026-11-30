@@ -174,7 +174,7 @@ extension Gate1AppModel {
     func addItems(_ itemIds: [String], toNewCollectionNamed name: String) async -> String? {
         guard let store else { reportFailure("The Library isn't ready yet."); return nil }
         // Taken means taken in either tab (#4343): a Following collection's name is refused here too.
-        switch await libraryCollections.create(name: name, itemIDs: itemIds, otherNames: followingCollectionNames, store: store) {
+        switch await createLibraryCollection(named: name, itemIDs: itemIds, store: store).outcome {
         case .saved:
             collectionsChanged()
             let trimmed = ItemCollectionEditing.normalizedName(name) ?? name

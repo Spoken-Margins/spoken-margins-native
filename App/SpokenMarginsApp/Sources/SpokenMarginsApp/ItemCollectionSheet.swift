@@ -226,10 +226,9 @@ struct ItemCollectionSheet: View {
         let name = newName
         let itemID = item.id
         // Taken means taken in either tab (#4343): ticking the existing collection is how to add to it.
-        let otherNames = model.followingCollectionNames
         nameProblem = nil
-        commit(forName: name, { collections, store in
-            await collections.create(name: name, itemIDs: [itemID], otherNames: otherNames, store: store)
+        commit(forName: name, { [model] _, store in
+            await model.createLibraryCollection(named: name, itemIDs: [itemID], store: store).outcome
         }, onSaved: { newName = "" })
     }
 

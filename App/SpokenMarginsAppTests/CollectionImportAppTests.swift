@@ -171,7 +171,7 @@ final class CollectionImportAppTests: XCTestCase {
         }
         guard case .saved = added else { return XCTFail("the import's write should save, got \(added)") }
         // The row the listener renames was drawn before that file landed.
-        let renamed = await model.libraryCollections.rename(older, to: "Week three", store: store)
+        let renamed = await model.libraryCollections.rename(older, to: "Week three", otherNames: [], store: store)
         guard case .saved = renamed else { return XCTFail("rename should save, got \(renamed)") }
 
         let stored = try XCTUnwrap(try store.loadItemCollections().first { $0.id == older.id })
@@ -219,7 +219,7 @@ final class CollectionImportAppTests: XCTestCase {
         stored = try XCTUnwrap(try store.loadItemCollections().first { $0.id == drawn.id })
         XCTAssertTrue(stored.itemIDs.contains(fromImport))
 
-        let renamed = await model.libraryCollections.rename(drawn, to: "Week two", store: store)
+        let renamed = await model.libraryCollections.rename(drawn, to: "Week two", otherNames: [], store: store)
         guard case .saved = renamed else { return XCTFail("rename should save, got \(renamed)") }
         stored = try XCTUnwrap(try store.loadItemCollections().first { $0.id == drawn.id })
         XCTAssertEqual(stored.name, "Week two")
