@@ -377,8 +377,9 @@ struct ShareLinkStatusLines: View {
     var playCheckLine: ShareLinkPlayCheck.Line?
     /// The link that line is about, so the checker knows which link's line is on screen.
     var playCheckLinkID: String?
-    /// Drawn in scrolling content (#5411): the play check's line counts as on screen only while it is scrolled into view,
-    /// so a problem that arrives while the sender has scrolled away still goes to the banner.
+    /// Drawn in scrolling content (#5411): the takedown line and the play check's line count as on screen only once they
+    /// are scrolled into view. The takedown line is cleared for good once seen, and a play-check problem that arrives
+    /// while the sender has scrolled away still goes to the banner.
     var inScrollingContent = false
 
     /// Whether there is anything to draw, so the screen leaves no gap above its button when there isn't.
@@ -397,7 +398,7 @@ struct ShareLinkStatusLines: View {
                     .foregroundStyle(AppColors.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("build23.sender.share.link.takedown")
-                    .onAppear(perform: onTakedownNoticeDrawn)
+                    .modifier(ShareLinkDrawnWhenSeen(inScrollingContent: inScrollingContent, onSeen: onTakedownNoticeDrawn))
             }
             if let companionNote {
                 Text(companionNote)
@@ -414,6 +415,24 @@ struct ShareLinkStatusLines: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Reports a line as seen (#5411). In the pinned bar a line on screen is seen, so it reports on appearing. In scrolling
+/// content a non-lazy stack makes every row appear when laid out, below the fold included, so it reports only once at
+/// least half the line has been scrolled into view.
+struct ShareLinkDrawnWhenSeen: ViewModifier {
+    let inScrollingContent: Bool
+    let onSeen: () -> Void
+
+    func body(content: Content) -> some View {
+        if inScrollingContent {
+            content.onScrollVisibilityChange(threshold: 0.5) { visible in
+                if visible { onSeen() }
+            }
+        } else {
+            content.onAppear(perform: onSeen)
+        }
     }
 }
 
@@ -955,7 +974,12 @@ struct ShareLinkPlayCheckLineView: View {
                 ShareLinkPlayChecker.shared.lineHidden(linkID)
             }
         }
-        .onDisappear { if counts { ShareLinkPlayChecker.shared.lineHidden(linkID) } }
+        .onDisappear {
+            guard counts else { return }
+            ShareLinkPlayChecker.shared.lineHidden(linkID)
+            // A late "not visible" after the line left the tree must not take the count down a second time.
+            isScrolledIntoView = false
+        }
     }
 
     /// Whether the line is counted as drawn now: always in the bar, only while scrolled into view in scrolling content.
