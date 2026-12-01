@@ -236,7 +236,7 @@ final class MarginTidyTests: XCTestCase {
         XCTAssertEqual(MarginTidyGuard.rejection(original: "doesn't take too tango", proposal: "It really doesn't take two to tango at all."), .tooLong)
         // The slack is for short notes only: a longer one gets its 110% and no more.
         let longer = "this is a longer note of exactly twelve spoken words in it"
-        XCTAssertEqual(MarginTidyGuard.rejection(original: longer, proposal: "I think this is a longer note of exactly twelve spoken words in it."), .tooLong)
+        XCTAssertEqual(MarginTidyGuard.rejection(original: longer, proposal: "Honestly, this is really a longer note of exactly twelve spoken words in it."), .tooLong)
     }
 
     func testAMisheardNameRespelledAsThePassageSpellsItPasses() {
