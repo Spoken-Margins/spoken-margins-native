@@ -30,6 +30,7 @@ struct ImportInboxRow: View {
                 if summary.needsAttention, let reason {
                     Text(reason)
                         .font(.footnote)
+                        .lineLimit(2)
                         .foregroundStyle(AppColors.secondaryText)
                 }
             }

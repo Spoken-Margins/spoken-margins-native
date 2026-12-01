@@ -138,6 +138,9 @@ struct SettingsScreen: View, Equatable {
                     SettingsNotesFlowCard(
                         quickAccess: model.quickAccess, marginOutput: model.marginOutput,
                         failureReasons: inputs.importInbox.map(\.reason))
+                } header: {
+                    // The card is the Notes & Files row, so the group has its name like the others (#5609).
+                    Text("Notes & Files")
                 }
                 Section {
                     SettingsGroupRow(

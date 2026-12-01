@@ -37,6 +37,14 @@ final class SettingsNotesFlowTests: XCTestCase {
         XCTAssertNil(folder.location)
     }
 
+    /// The Test Desk's capture showed "Clippings" under "Clippings": a location that repeats the name is dropped.
+    func testALocationThatRepeatsTheNameIsDropped() {
+        XCTAssertNil(SettingsNotesFlow.Folder(name: "Clippings", location: "Clippings").location)
+        XCTAssertNil(SettingsNotesFlow.Folder(name: "Clippings", location: " clippings ").location)
+        XCTAssertNil(SettingsNotesFlow.Folder(name: "Café", location: "cafe").location)
+        XCTAssertEqual(SettingsNotesFlow.Folder(name: "Clippings", location: "Obsidian › Clippings").location, "Obsidian › Clippings")
+    }
+
     /// "7 failed" said nothing about why; the row now says how many and the reason most of them give.
     func testFailuresSayHowManyAndWhy() {
         let reasons = Array(repeating: "The page has no readable text.", count: 5) + ["Error Domain=NSURLErrorDomain Code=-1009", "Other thing happened here."]

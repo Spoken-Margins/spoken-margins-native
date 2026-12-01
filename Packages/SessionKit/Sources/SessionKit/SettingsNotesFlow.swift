@@ -13,7 +13,9 @@ public struct SettingsNotesFlow: Equatable, Sendable {
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
             self.name = trimmed.isEmpty ? "Folder" : trimmed
             let place = location?.trimmingCharacters(in: .whitespacesAndNewlines)
-            self.location = (place?.isEmpty ?? true) ? nil : place
+            // A location that only repeats the name ("Clippings" under "Clippings") says nothing; the Test Desk saw it.
+            let repeatsName = place?.compare(self.name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+            self.location = (place?.isEmpty ?? true) || repeatsName ? nil : place
         }
     }
 

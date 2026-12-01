@@ -28,40 +28,33 @@ struct SettingsNotesFlowCard: View {
             failedImports: failureReasons.count, failureReasons: failureReasons)
     }
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         let flow = flow
         NavigationLink(value: SettingsPage.notesAndFiles) {
-            VStack(alignment: .leading, spacing: 14) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .center, spacing: 6) {
-                        side(label: SettingsNotesFlow.inLabel, symbol: "tray.and.arrow.down",
-                             title: flow.inTitle, detail: flow.inDetail, isEmpty: flow.incoming.isEmpty)
-                        connector("arrow.right")
-                        appMark
-                        connector("arrow.right")
-                        side(label: SettingsNotesFlow.outLabel, symbol: "tray.and.arrow.up",
-                             title: flow.outTitle, detail: flow.outDetail, isEmpty: flow.outgoing.isEmpty)
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        side(label: SettingsNotesFlow.inLabel, symbol: "tray.and.arrow.down",
-                             title: flow.inTitle, detail: flow.inDetail, isEmpty: flow.incoming.isEmpty)
-                        connector("arrow.down")
-                        side(label: SettingsNotesFlow.outLabel, symbol: "tray.and.arrow.up",
-                             title: flow.outTitle, detail: flow.outDetail, isEmpty: flow.outgoing.isEmpty)
-                    }
-                }
+            // One column, in above out, joined by a line: it never squeezes a label to "Files com…", at any text size.
+            VStack(alignment: .leading, spacing: 0) {
+                side(label: SettingsNotesFlow.inLabel, symbol: "arrow.down",
+                     title: flow.inTitle, detail: flow.inDetail, isEmpty: flow.incoming.isEmpty)
+                connector
+                side(label: SettingsNotesFlow.outLabel, symbol: "arrow.up",
+                     title: flow.outTitle, detail: flow.outDetail, isEmpty: flow.outgoing.isEmpty)
                 if let problem = flow.problemLine {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
                         VStack(alignment: .leading, spacing: 2) {
                             Text(problem).font(.subheadline.weight(.semibold))
-                            if let reason = flow.problemReason {
-                                Text(reason).font(.footnote)
+                            // Two lines at most; the whole reason is on the Import Inbox page. At the accessibility
+                            // sizes it filled three screens, so there the count alone stays.
+                            if let reason = flow.problemReason, !dynamicTypeSize.isAccessibilitySize {
+                                Text(reason).font(.footnote).lineLimit(2)
                             }
                         }
                     }
                     // Amber with its icon and words, never colour alone.
                     .foregroundStyle(AppColors.warningText)
+                    .padding(.top, 12)
                 }
             }
             .padding(.vertical, 6)
@@ -74,42 +67,47 @@ struct SettingsNotesFlowCard: View {
         .accessibilityIdentifier("settings.notesFlow.card")
     }
 
+    /// The badge's width, so the joining line sits under its middle.
+    private let badge: CGFloat = 32
+
     private func side(label: String, symbol: String, title: String, detail: String?, isEmpty: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label(label, systemImage: symbol)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(AppColors.secondaryText)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: isEmpty ? "folder.badge.plus" : "folder.fill")
-                    .foregroundStyle(AppColors.evergreen)
-                Text(title)
-                    .font(.headline)
-                    .foregroundStyle(isEmpty ? AppColors.secondaryText : AppColors.text)
-            }
-            if let detail {
-                Text(detail)
-                    .font(.footnote)
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: symbol)
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(isEmpty ? AppColors.evergreen : AppColors.onEvergreen)
+                .frame(width: badge, height: badge)
+                .background(Circle().fill(isEmpty ? AppColors.bone : AppColors.evergreen))
+                .overlay(Circle().strokeBorder(AppColors.evergreen, lineWidth: isEmpty ? 1.5 : 0))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label)
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(AppColors.secondaryText)
-                    .lineLimit(2)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: isEmpty ? "folder.badge.plus" : "folder.fill")
+                        .foregroundStyle(AppColors.evergreen)
+                        .accessibilityHidden(true)
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(isEmpty ? AppColors.secondaryText : AppColors.text)
+                }
+                if let detail {
+                    Text(detail)
+                        .font(.footnote)
+                        .foregroundStyle(AppColors.secondaryText)
+                        .lineLimit(1)
+                }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func connector(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(AppColors.secondaryText)
-            .accessibilityHidden(true)
-    }
-
-    /// The app between the two folders.
-    private var appMark: some View {
-        Image(systemName: "waveform")
-            .font(.body.weight(.semibold))
-            .foregroundStyle(AppColors.onEvergreen)
-            .frame(width: 36, height: 36)
-            .background(Circle().fill(AppColors.evergreen))
+    /// The line from the in badge down to the out badge.
+    private var connector: some View {
+        Rectangle()
+            .fill(AppColors.evergreen.opacity(0.35))
+            .frame(width: 2, height: 14)
+            .padding(.leading, badge / 2 - 1)
+            .padding(.vertical, 2)
             .accessibilityHidden(true)
     }
 }
