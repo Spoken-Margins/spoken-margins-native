@@ -94,12 +94,14 @@ struct SpokenMarginsTermsView: View {
 private struct TermsSummaryView: View {
     @EnvironmentObject private var model: Gate1AppModel
 
-    /// The whole screen when it fits; a scrolling copy at accessibility text sizes or in landscape, so the buttons
-    /// can always be reached on a sheet that can't be swiped away.
+    /// The whole screen with its picture when it fits (#5597); without the picture when only that fits, so the
+    /// picture never pushes Agree or Use iOS Voice off a small phone; a scrolling copy at accessibility text sizes or
+    /// in landscape, so the buttons can always be reached on a sheet that can't be swiped away.
     var body: some View {
         ViewThatFits(in: .vertical) {
-            content.frame(maxHeight: .infinity, alignment: .topLeading)
-            ScrollView { content }
+            content(showsPicture: true).frame(maxHeight: .infinity, alignment: .topLeading)
+            content(showsPicture: false).frame(maxHeight: .infinity, alignment: .topLeading)
+            ScrollView { content(showsPicture: false) }
         }
         .padding()
         .navigationTitle("Terms of Use")
@@ -110,11 +112,14 @@ private struct TermsSummaryView: View {
         .accessibilityIdentifier("terms.screen")
     }
 
-    private var content: some View {
+    private func content(showsPicture: Bool) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Before you listen")
                 .font(.title2.bold())
                 .screenTitle()
+            if showsPicture {
+                OnDeviceVoicePicture()
+            }
             Text("Spoken Margins can read to you in a voice that runs on your phone. Using it means agreeing to the Terms of Use, which include the voice model's license and its use restrictions. Until you agree, your iPhone's own voice reads.")
                 .font(.body)
             NavigationLink("Read the complete Terms") {
