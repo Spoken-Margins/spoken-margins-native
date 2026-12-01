@@ -58,9 +58,8 @@ struct YourAISettingsScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { sharedWithoutSignals = false }
         .background {
-            // The paste row and Choose a File… follow the arrival's phase, as Paste & go's bar does (the bar is in the
-            // Add sheet, so the two are never on screen together).
-            LinkListPhaseWatcher(arrival: model.linkListArrival) { phase in
+            // The paste row and Choose a File… follow their own read, as Paste & go's bar and the Library card do (#5472).
+            LinkListPhaseWatcher(arrival: model.linkListArrival, surface: .yourAI) { phase in
                 guard paste == .reading else { return }
                 switch phase {
                 case .added: paste = .added

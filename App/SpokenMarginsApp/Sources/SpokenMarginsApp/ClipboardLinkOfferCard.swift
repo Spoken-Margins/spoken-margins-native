@@ -26,8 +26,13 @@ final class ClipboardLinkOfferModel: ObservableObject {
         offer = ClipboardLinkOffer(handledChangeCount: stored)
     }
 
-    /// The card shows while a copied link is on offer, and while this card's own import is running or failed.
-    var showsCard: Bool { offer.isOffered || isAdding }
+    /// The card's Paste took a reply from the listener's AI and its list is still being read (#5472). Opening the Add
+    /// sheet settles the copy but leaves this, so the card is still there to say how the list went.
+    @Published private(set) var isReadingList = false
+
+    /// The card shows while a copied link is on offer, while this card's own import is running or failed, and while its
+    /// list is read.
+    var showsCard: Bool { offer.isOffered || isAdding || isReadingList }
 
     func refresh() async {
         let check = await Self.checkClipboard()
@@ -67,6 +72,11 @@ final class ClipboardLinkOfferModel: ObservableObject {
     }
 
     func beganAdding() { isAdding = true }
+
+    func beganReadingList() { isReadingList = true }
+
+    /// The card's list read ended, or the listener closed the card while it ran.
+    func endedReadingList() { isReadingList = false }
 
     /// Dismissed, added, or the Add sheet opened: this copy isn't offered again.
     func markHandled() {
@@ -134,8 +144,10 @@ struct ClipboardLinkOfferCard: View {
         .onChange(of: focusedPart) { _, part in hold.setFocused(part != nil) }
         .onDisappear { hold.reset() }
         .background {
-            // Only this card's own list read moves the card; Paste & go and Your AI share the phase (#5472).
-            LinkListPhaseWatcher(arrival: model.linkListArrival) { phase in
+            // Only this card's own list read moves the card; Paste & go and Your AI share the arrival (#5472).
+            LinkListPhaseWatcher(arrival: model.linkListArrival, surface: .card) { phase in
+                clipboard.endedReadingList()
+                // A newer copy replaced the offer while the list was read: its result is stale here (Your AI's Last list keeps it).
                 guard stage == .readingList else { return }
                 switch phase {
                 case .added:
@@ -144,6 +156,8 @@ struct ClipboardLinkOfferCard: View {
                 case .refused(let note):
                     stage = .offered
                     message = note
+                    // Paste was tapped and nothing landed: the card keeps the note even if the Add sheet settled the copy.
+                    clipboard.beganAdding()
                     announce(note)
                 case .idle:
                     // A single link turned up after all; its import shows its own progress on the card.
@@ -264,6 +278,8 @@ struct ClipboardLinkOfferCard: View {
     private var dismissButton: some View {
         Button {
             if clipboard.labelsReply { clipboard.endReplyExpectation() }
+            // A list being read still arrives; the listener asked for the card to go.
+            clipboard.endedReadingList()
             clipboard.markHandled()
         } label: {
             Image(systemName: "xmark")
@@ -283,6 +299,8 @@ struct ClipboardLinkOfferCard: View {
         case .readingLinkList:
             stage = .readingList
             message = nil
+            // The card stays up for the result even if the Add sheet opens over it.
+            clipboard.beganReadingList()
             announce(YourAIWords.readingListSpoken)
         case .resolvingLink:
             // Back to the Paste line: the import's progress or error shows above it, and a failed add is retried with another Paste.
@@ -315,15 +333,19 @@ struct ClipboardLinkOfferCard: View {
     }
 }
 
-/// Hands each change of the arrival's phase to the card. A view of its own because `LinkListArrivalState` is a separate
-/// object the card doesn't observe, as Paste & go's watcher is.
+/// Hands a paste surface the outcome of its own read, and nothing of another surface's (#5472): Paste & go, the card and
+/// Your AI share one arrival. Each read has its own number, so a second read that ends as the first did is still seen.
+/// A view of its own because `LinkListArrivalState` is a separate object the surfaces don't observe.
 struct LinkListPhaseWatcher: View {
     @ObservedObject var arrival: LinkListArrivalState
-    let onChange: (LinkListArrivalState.Phase) -> Void
+    let surface: LinkListPasteRead.Surface
+    let onOutcome: (LinkListArrivalState.Phase) -> Void
 
     var body: some View {
         Color.clear
             .frame(width: 0, height: 0)
-            .onChange(of: arrival.phase) { _, phase in onChange(phase) }
+            .onChange(of: arrival.read) { _, read in
+                if let outcome = read?.outcome(for: surface) { onOutcome(outcome) }
+            }
     }
 }

@@ -143,6 +143,14 @@ public struct LinkListArrivalPlan: Equatable, Sendable {
 
     private static func shows(_ count: Int) -> String { count == 1 ? "1 show" : "\(count) shows" }
 
+    public static let nothingAddedMessage = "Nothing was added from that list."
+
+    /// Your AI's Last list line for a list whose links couldn't be saved (the import said why itself). It names the shows
+    /// the list still suggested, so it can't say nothing happened while Following shows them (#5472).
+    public static func failedImportSummary(suggested: Int) -> String {
+        suggested > 0 ? "\(nothingAddedMessage) \(shows(suggested)) to review in Following." : nothingAddedMessage
+    }
+
     // MARK: - Undo
 
     /// The items Undo moves to Recently Deleted: those the import reported as added that were not in the Library just

@@ -54,6 +54,9 @@ final class YourAIRoundTripTests: XCTestCase {
             ("over 1 MB", "{\"entries\": [], \"pad\": \"" + String(repeating: "x", count: LinkListFile.maxFileBytes) + "\"}", false),
             ("broken JSON", #"{"entries": [ {"url": "https://a.example.org" }"#, false),
             ("upper-case key", #"{"ENTRIES": []}"#, false),
+            // Only the first parseable block used to decide (audit on 4220f7d): a list in a later fence was missed.
+            ("other JSON fence, then the list's", "```json\n{\"note\": 1}\n```\nAnd the list:\n```json\n\(unmarked)\n```", true),
+            ("other JSON fence, then a top-level array", "```json\n{\"note\": 1}\n```\n```json\n[\(unmarked)]\n```", false),
         ]
         for (label, text, expected) in rows {
             XCTAssertEqual(LinkListText.looksLikeUnmarkedList(text), expected, label)
@@ -250,6 +253,49 @@ final class YourAIRoundTripTests: XCTestCase {
         XCTAssertEqual(YourAIWords.readFile(nil), .refused(YourAIWords.fileUnreadable))
         XCTAssertEqual(YourAIWords.readFile(Data([0xFF, 0xFE, 0x00])), .refused(YourAIWords.fileUnreadable))
         XCTAssertEqual(YourAIWords.readFile(Data(count: LinkListFile.maxFileBytes + 1)), .refused(LinkListFile.tooLargeMessage))
+    }
+
+    // MARK: Whose read it is (audit on 4220f7d)
+
+    /// Paste & go, the card and Your AI share one arrival. The card's refused list once reached the Add sheet's bar (and
+    /// its success closed that sheet), so a read's outcome goes only to the surface that started it.
+    func testAReadsOutcomeGoesOnlyToTheSurfaceThatStartedIt() {
+        var read = LinkListPasteRead(id: 1, surface: .card)
+        XCTAssertNil(read.outcome(for: .card), "still reading")
+        read.finish(.refused(LinkListArrivalPlan.nothingAddedMessage))
+        XCTAssertEqual(read.outcome(for: .card), .refused(LinkListArrivalPlan.nothingAddedMessage))
+        XCTAssertNil(read.outcome(for: .pasteAndGo))
+        XCTAssertNil(read.outcome(for: .yourAI))
+        read = LinkListPasteRead(id: 2, surface: .yourAI)
+        read.finish(.added)
+        XCTAssertEqual(read.outcome(for: .yourAI), .added)
+        XCTAssertNil(read.outcome(for: .pasteAndGo))
+        XCTAssertNil(read.outcome(for: .card))
+        XCTAssertEqual(LinkListPasteRead.Surface(.card), .card)
+        XCTAssertEqual(LinkListPasteRead.Surface(.yourAI), .yourAI)
+    }
+
+    /// Two reads that end the same way are two changes a view sees: a second wrong paste once left Your AI's row on
+    /// "Reading…" because the phase went `.refused(x)` to `.reading` to `.refused(x)` before SwiftUI looked.
+    func testTwoReadsThatEndTheSameWayAreStillTwoChanges() {
+        var first = LinkListPasteRead(id: 1, surface: .yourAI)
+        first.finish(.refused(YourAIWords.notAList))
+        var second = LinkListPasteRead(id: 2, surface: .yourAI)
+        second.finish(.refused(YourAIWords.notAList))
+        XCTAssertEqual(first.phase, second.phase)
+        XCTAssertNotEqual(first, second)
+        // A finished read keeps its first outcome; a late second finish can't overwrite it.
+        first.finish(.added)
+        XCTAssertEqual(first.phase, .refused(YourAIWords.notAList))
+    }
+
+    /// A list whose links all failed to save still suggested shows: Last list says both, so it can't contradict Following.
+    func testAFailedImportsSummaryNamesTheShowsItSuggested() {
+        XCTAssertEqual(LinkListArrivalPlan.failedImportSummary(suggested: 0), "Nothing was added from that list.")
+        XCTAssertEqual(LinkListArrivalPlan.failedImportSummary(suggested: 1),
+                       "Nothing was added from that list. 1 show to review in Following.")
+        XCTAssertEqual(LinkListArrivalPlan.failedImportSummary(suggested: 3),
+                       "Nothing was added from that list. 3 shows to review in Following.")
     }
 
     func testCopyConfirmationSaysWhereTheSignalsGo() {

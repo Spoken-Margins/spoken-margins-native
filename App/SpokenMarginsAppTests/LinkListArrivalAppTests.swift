@@ -247,6 +247,42 @@ final class LinkListArrivalAppTests: XCTestCase {
         XCTAssertNil(model.sourceImportTask)
     }
 
+    /// Audit on 4220f7d: the card's list moved Paste & go's bar when the Add sheet was opened over the card (an added list
+    /// closed the sheet; a refusal showed under the bar). A read's outcome now reaches only the surface that started it,
+    /// and two reads that end alike are still two changes.
+    func testTheCardsListReadIsTheCardsAloneAndEachReadIsItsOwnChange() async throws {
+        let model = try makeModel(playable: playable)
+        let reply = #"{"schemaVersion":"spoken-margins.link-list.v1","title":"Card brief","entries":[{"url":"https://example.com/one"}]}"#
+        let offline = LinkListArrivalState.Phase.refused(Gate1AppModel.linkListOfflinePasteMessage)
+        model.connectivity.update(transport: .unavailable, isOffline: true)
+
+        XCTAssertEqual(model.pasteAIReply(reply, surface: .card), .readingLinkList)
+        let first = try XCTUnwrap(model.linkListArrival.read)
+        XCTAssertEqual(first.surface, .card)
+        try await pollUntil { model.linkListArrival.phase == offline }
+        let finished = try XCTUnwrap(model.linkListArrival.read)
+        XCTAssertEqual(finished.outcome(for: .card), offline)
+        XCTAssertNil(finished.outcome(for: .pasteAndGo), "the Add sheet's bar never takes the card's list")
+        XCTAssertNil(finished.outcome(for: .yourAI))
+
+        XCTAssertEqual(model.pasteAIReply(reply, surface: .card), .readingLinkList)
+        try await pollUntil { model.linkListArrival.phase == offline }
+        XCTAssertNotEqual(model.linkListArrival.read, finished, "the same refusal again is a new read")
+    }
+
+    /// Opening the Add sheet settles the copy; the card stays while its own list is read, so its result has somewhere to show.
+    func testTheCardStaysForItsListWhenTheAddSheetSettlesTheCopy() throws {
+        let suite = "LinkListArrivalAppTests.card.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let clipboard = ClipboardLinkOfferModel(defaults: defaults)
+        clipboard.beganReadingList()
+        clipboard.markHandled() // the Add sheet opened
+        XCTAssertTrue(clipboard.showsCard)
+        clipboard.endedReadingList()
+        XCTAssertFalse(clipboard.showsCard)
+    }
+
     func testAnArrivalWhileAnotherImportRunsIsNotTriedAndDoesNotTakeItsCapture() async throws {
         let model = try makeModel(playable: playable)
         let running = CollectionImportCapture()

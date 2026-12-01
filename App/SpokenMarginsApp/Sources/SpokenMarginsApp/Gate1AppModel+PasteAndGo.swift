@@ -11,7 +11,7 @@ extension Gate1AppModel {
         /// A friend's share link opened as a tapped one does (#3782); its progress and failure show as a tapped link's do.
         case openingShareLink
         /// The text holds a link list from the listener's own AI (#4683). It is read and added by a task; Paste & go's bar
-        /// watches `linkListArrival.phase` and closes the sheet when the list has arrived.
+        /// watches its read in `linkListArrival.read` and closes the sheet when the list has arrived.
         case readingLinkList
         /// Nothing was created; the message says why.
         case notAdded(String)
