@@ -29,6 +29,14 @@ An issue is built whole, in one PR, by one thread (Cole, 2026-11-23). Don't writ
 - `priority`: add it when the owner has called the issue his top priority (owner, 2026-11-22: "yes", agents may set it then), quoting his words on the issue. Otherwise never add it, and never remove it; only the owner or the lead session does.
 - An outsider's issue (not OWNER, MEMBER or COLLABORATOR) gets `needs-triage-review` and a short reply, never `ready`.
 
+## Queue state: every open issue has exactly one (2026-12-01)
+
+An open issue is `ready`, `in-progress`, `needs-owner`, `needs-design`, `deferred`, `agent-verify`, `validate-by-use`, `tracker`, in the Later milestone, or **blocked by an open issue through GitHub's native "blocked by" link**. Anything else is invisible to every thread: #4709 and #5474 sat nine days with `ready` left off and a comment saying "needs #4672's sheet", which no script reads. `scripts/sm_sweep.py` rule 17 lists every issue with none of these, loudly.
+
+- **A hold is a link, never a sentence.** To say "this waits on #B": `gh api -X POST repos/Spoken-Margins/spoken-margins-native/issues/N/dependencies/blocked_by -F issue_id=$(gh api repos/Spoken-Margins/spoken-margins-native/issues/B --jq .id)` (REST works from a cloud session). The `.id` is the issue's numeric id, not its number. Write the reason in a comment too, for people; the link is what the sweep reads. The link needs an issue, not a PR: if the wait is for code, link the issue that PR is for.
+- **When the last blocker is done the sweep moves the issue** (rule 18, with `--apply`): to `ready`, or to `needs-design` when its newest Design comment is older than the work it waited on, so a design written before that work isn't built unseen. A blocker is done when it is closed, or open with a validation label and a merged `Closes`/`Part of` PR.
+- Never leave an issue with no state because "it's not ready yet". Give it its real one.
+
 ## Milestone
 
 A milestone is a release named by app version (`0.2`, hotfix `0.2.1`) and holds only what blocks that release reaching testers. When unsure, leave it empty. `0.2` (Showcase) is cut to #2256, #2096, #2505, #2511, #2717, #3633; nothing else joins it unless it blocks the tester build, and never move issues back into it. Groundwork has no milestone unless it blocks a release; then it goes in that release and keeps `area: groundwork`.
