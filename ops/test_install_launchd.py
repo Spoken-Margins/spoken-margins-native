@@ -28,7 +28,8 @@ class TemplateTests(unittest.TestCase):
     def test_the_live_jobs_are_found(self):
         self.assertEqual(set(installer.jobs()), {'claude-worker', 'codex-audit', 'disk-relief', 'lane-power-guard',
                                                  'lane-tools-refresh',
-                                                 'keep-awake', 'integration-run', 'daily-phone-plan', 'phone-build'})
+                                                 'keep-awake', 'integration-run', 'daily-phone-plan', 'phone-build',
+                                                 'phone-auto-install'})
 
     def test_every_template_renders_to_a_plist_with_no_placeholder_or_home_left(self):
         for name, text in render_all().items():

@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""Twice a day, put main's newest green commit on the owner's iPhone over Wi-Fi, with no TestFlight (2026-12-01).
+
+The owner asked for a job on his Mac that, with nobody at the keyboard:
+  1. finds the newest commit on main that passed CI: the newest commit in main's history with a green `main-t3`
+     status (every app test on a hosted Mac, scripts/main_t3_gate.py), the same gate the other phone builds use;
+  2. skips the run when no app code changed since the last build (APP_PATHS between that build's commit and this one);
+  3. otherwise builds that commit here, signed on this Mac with no tests (`scripts/phone-build --no-tests --commit`,
+     which builds only through scripts/xcodebuild-lane), and installs it over the app on his iPhone, over Wi-Fi or a
+     cable, whichever the phone has. Installing over the app keeps its Library and recordings; it never uninstalls.
+
+A build made earlier that never reached the phone (the phone was away, say) is installed on the next run even when
+nothing new was built. Each install is written to ~/SpokenMargins-phone/installed.txt in the Desktop installer's
+format, so that installer and the test plans agree with what is on the phone. The owner gets a Mac notification when
+a new build is on the phone, and when a run fails.
+
+Usage:
+  scripts/phone-auto-install            the scheduled run (com.spokenmargins.phone-auto-install, 06:00 and 18:00)
+  scripts/phone-auto-install --dry-run  say what it would do and change nothing
+
+Exit codes: 0 done or nothing to do, 1 a real failure (the notification says which), 75 a guard said "not now"
+(another phone build is running, disk or memory low); the next run tries again.
+
+Environment (tests): SM_PHONE_DIR (default ~/SpokenMargins-phone), SM_PHONE_REPO (the repo, default this checkout),
+SM_PHONE_GH (the gh command), SM_PHONE_XCRUN (the xcrun command), SM_PHONE_BUILD (the phone-build command),
+SM_PHONE_NOTIFY (`off` skips notifications), SM_PHONE_NO_FETCH=1 (skip the fetch).
+Stdlib only, Python 3.9-compatible: launchd runs it under /usr/bin/python3.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import fcntl
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from typing import Optional
+
+SCRIPTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS))
+import main_t3_gate  # noqa: E402  (#4575: the CI gate every phone build uses)
+import ops_checkout  # noqa: E402  (#2372: scheduled jobs run from a checkout pinned to main)
+from trunk import trunk_branch  # noqa: E402
+
+REPO = 'Spoken-Margins/spoken-margins-native'
+BRANCH = trunk_branch()
+ROOT = Path(os.environ.get('SM_PHONE_REPO') or SCRIPTS.parent)
+EXIT_SKIPPED = 75
+INSTALL_TIMEOUT = 20 * 60
+# What goes into the app: its sources and resources, the packages it links, the bundled contracts, fixtures and
+# onboarding catalog (project.yml's resource paths), the build settings and the project itself. A change anywhere
+# else (docs, scripts, the web listener, CI) builds the same app, so it is not worth a build and an install.
+APP_PATHS = ('App', 'Packages', 'Contracts', 'Config', 'Site/onboarding', 'project.yml', 'SpokenMarginsNative.xcodeproj')
+
+
+def phone_dir() -> Path:
+    return Path(os.environ.get('SM_PHONE_DIR') or Path.home() / 'SpokenMargins-phone')
+
+
+def say(message: str) -> None:
+    stamp = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    print(f'[phone-auto-install {stamp}] {message}', flush=True)
+
+
+def notify(title: str, message: str) -> None:
+    command = os.environ.get('SM_PHONE_NOTIFY', 'osascript')
+    if command == 'off':
+        return
+    script = ['-e', 'on run argv', '-e',
+              'display notification (item 1 of argv) with title (item 2 of argv) sound name "Glass"', '-e', 'end run']
+    try:
+        subprocess.run([*command.split(), *script, message, title], capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def git(*args: str, check: bool = True) -> str:
+    done = subprocess.run(['git', *args], cwd=str(ROOT), capture_output=True, text=True)
+    if check and done.returncode != 0:
+        raise RuntimeError(f'git {" ".join(args)} failed: {done.stderr.strip()}')
+    return done.stdout.strip()
+
+
+def gh(*args: str) -> Optional[str]:
+    command = os.environ.get('SM_PHONE_GH', 'gh').split()
+    try:
+        done = subprocess.run([*command, *args], capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def read_json(path: Path) -> dict:
+    try:
+        value = json.loads(path.read_text())
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def latest_sha() -> str:
+    return str(read_json(phone_dir() / 'latest' / 'build.json').get('sha') or '')
+
+
+def installed_sha() -> str:
+    try:
+        words = (phone_dir() / 'installed.txt').read_text().split()
+    except OSError:
+        return ''
+    return words[0] if words else ''
+
+
+def app_changed(old: str, new: str) -> bool:
+    """True when the app's inputs differ between two commits; True too when git can't tell (a missing commit)."""
+    if not old:
+        return True
+    done = subprocess.run(['git', 'diff', '--quiet', old, new, '--', *APP_PATHS], cwd=str(ROOT),
+                          capture_output=True, text=True)
+    return done.returncode != 0  # 0 same, 1 different, 128 unknown commit: build to be safe
+
+
+def is_ancestor(older: str, newer: str) -> bool:
+    return bool(older and newer) and subprocess.run(['git', 'merge-base', '--is-ancestor', older, newer],
+                                                    cwd=str(ROOT), capture_output=True).returncode == 0
+
+
+def plan(tip: str, green: str, latest: str, installed: str) -> tuple[str, str]:
+    """('build' | 'install' | 'nothing', why). It only reads git, so the tests cover every case."""
+    if latest == green or (latest and (is_ancestor(green, latest) or not app_changed(latest, green))):
+        # An older green commit never replaces a newer build (one made by hand from main's tip, say).
+        base = ('is the last build' if latest == green else
+                f'is older than the last build, {latest[:7]}' if is_ancestor(green, latest) else
+                f'changes no app code since the last build, {latest[:7]}')
+        where = f'{green[:7]} (main-t3 passed; main is at {tip[:7]})' if green != tip else green[:7]
+        if latest != installed:
+            return 'install', f'{where} {base}, and the phone has {installed[:7] or "no recorded build"}: installing it'
+        return 'nothing', f'{where} {base}, and the phone already has it'
+    return 'build', f'building {green[:7]}' + (f', the newest commit main-t3 passed (main is at {tip[:7]})'
+                                               if green != tip else ', main\'s tip, which main-t3 passed')
+
+
+def phones(xcrun: list[str]) -> tuple[list[dict], str]:
+    """The paired iPhones devicectl knows, cable first, and an error line when devicectl failed."""
+    with tempfile.TemporaryDirectory() as work:
+        out = Path(work) / 'devices.json'
+        try:
+            done = subprocess.run([*xcrun, 'devicectl', 'list', 'devices', '--json-output', str(out)],
+                                  capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as failure:
+            return [], f'devicectl could not run ({failure})'
+        if done.returncode != 0:
+            return [], f'devicectl list devices failed: {(done.stderr or done.stdout).strip()[-300:]}'
+        devices = read_json(out).get('result', {}).get('devices', [])
+    found = []
+    for device in devices:
+        hw, conn = device.get('hardwareProperties', {}), device.get('connectionProperties', {})
+        kind = str(hw.get('deviceType') or hw.get('productType') or '')
+        if hw.get('platform') != 'iOS' or not kind.startswith('iPhone') or hw.get('reality') == 'simulated':
+            continue
+        if conn.get('pairingState') != 'paired':
+            continue
+        found.append({'id': device.get('identifier', ''), 'name': device.get('deviceProperties', {}).get('name', 'iPhone'),
+                      'transport': conn.get('transportType', '')})
+    found.sort(key=lambda d: d['transport'] != 'wired')
+    return found, ''
+
+
+def install(sha: str) -> int:
+    folder = (phone_dir() / 'latest').resolve()
+    app = folder / 'SpokenMarginsApp.app'
+    if not app.is_dir():
+        say(f'no app in {folder}; nothing to install')
+        notify('Spoken Margins: phone install failed', 'The newest build has no app in it.')
+        return 1
+    xcrun = os.environ.get('SM_PHONE_XCRUN', 'xcrun').split()
+    found, problem = phones(xcrun)
+    if problem or not found:
+        line = problem or 'no paired iPhone is known to this Mac'
+        say(f'not installed: {line}')
+        notify('Spoken Margins: phone install failed', f'Build {sha[:7]} is ready but not on your iPhone: {line}.')
+        return 1
+    if len(found) > 1:
+        names = ', '.join(d['name'] for d in found)
+        say(f'not installed: more than one paired iPhone ({names}); the job installs on one only')
+        notify('Spoken Margins: phone install failed', f'More than one iPhone is paired with this Mac ({names}).')
+        return 1
+    phone = found[0]
+    how = 'a cable' if phone['transport'] == 'wired' else 'Wi-Fi'
+    say(f'installing {sha[:7]} on {phone["name"]} over {how} (over the existing app; the Library stays)')
+    try:
+        done = subprocess.run([*xcrun, 'devicectl', 'device', 'install', 'app', '--device', phone['id'], str(app)],
+                              capture_output=True, text=True, timeout=INSTALL_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as failure:
+        done = None
+        detail = str(failure)
+    if done is None or done.returncode != 0:
+        detail = detail if done is None else (done.stderr or done.stdout).strip()[-600:]
+        say(f'install failed: {detail}')
+        hint = ('Is the phone on the same Wi-Fi and unlocked recently?' if how == 'Wi-Fi'
+                else 'Unlock the phone and keep it unlocked.')
+        notify('Spoken Margins: phone install failed', f'Build {sha[:7]} did not install. {hint}')
+        return 1
+    stamp = datetime.datetime.now().strftime('%Y-%m-%dT%H:%M:%S')
+    (phone_dir() / 'installed.txt').write_text(f'{sha} {stamp} {phone["name"]}\n')
+    say(f'done: {phone["name"]} runs {sha[:7]}')
+    notify('Spoken Margins: new build on your iPhone', f'Commit {sha[:7]} is installed. Settings shows it in the version.')
+    return 0
+
+
+def build(sha: str) -> int:
+    command = os.environ.get('SM_PHONE_BUILD')
+    argv = command.split() if command else [sys.executable, str(SCRIPTS / 'phone-build')]
+    say(f'running {" ".join(argv[-1:])} --no-tests --commit {sha[:7]} (5 to 15 minutes)')
+    return subprocess.run([*argv, '--no-tests', '--commit', sha], cwd=str(ROOT)).returncode
+
+
+def run(dry_run: bool) -> int:
+    if not os.environ.get('SM_PHONE_NO_FETCH'):
+        git('fetch', 'origin', BRANCH, '-q', check=False)
+    tip = git('rev-parse', f'origin/{BRANCH}^{{commit}}')
+    green, read = main_t3_gate.green_in_history(gh, REPO, tip)
+    if not read:
+        say('GitHub could not be read, so which commit passed CI is unknown; the next run tries again')
+        return 0
+    if not green:
+        say(f'no commit in the last {main_t3_gate.HISTORY_DEPTH} on {BRANCH} has a green main-t3; nothing to build')
+        return 0
+    latest, installed = latest_sha(), installed_sha()
+    action, why = plan(tip, green, latest, installed)
+    say(why)
+    if dry_run or action == 'nothing':
+        return 0
+    if action == 'build':
+        result = build(green)
+        if result == EXIT_SKIPPED:
+            say('phone-build said not now (another build is running, or disk or memory is low); the next run tries again')
+            return EXIT_SKIPPED
+        if result != 0 or latest_sha() != green:
+            say(f'the build of {green[:7]} failed (exit {result}); its log is {phone_dir() / "last-failure.log"}')
+            notify('Spoken Margins: phone build failed', f'Commit {green[:7]} did not build. The phone is unchanged.')
+            return 1
+    return install(latest_sha())
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--dry-run', action='store_true', help='say what it would do and change nothing')
+    args = parser.parse_args(argv)
+    ops_checkout.pin_from_env(notify, reexec=True)  # a scheduled job runs from the pinned ops checkout (#2372)
+    phone_dir().mkdir(parents=True, exist_ok=True)
+    with open(phone_dir() / '.auto-install.lock', 'a+') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            say('another run of this job is going; nothing to do')
+            return 0
+        return run(args.dry_run)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main(sys.argv[1:]))
