@@ -17,14 +17,15 @@ public enum ImportedMarginResends {
         let shareProvenance: String?
         let replyLinks: Set<MarginReplyLink>
 
-        init(_ margin: ImportedCommentaryInterjection) {
+        /// `withPlace: false` leaves out the offsets and the quote, for `isWidenedPoint`.
+        init(_ margin: ImportedCommentaryInterjection, withPlace: Bool = true) {
             transcript = margin.approvedTranscript.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
             // The ids of the sender's acoustic signatures are named per export; the place isn't.
             let place = PortableAnchorEvidence(
                 anchorType: margin.anchorEvidence.anchorType,
-                startChar: margin.anchorEvidence.startChar,
-                endChar: margin.anchorEvidence.endChar,
-                exactText: margin.anchorEvidence.exactText?.precomposedStringWithCanonicalMapping,
+                startChar: withPlace ? margin.anchorEvidence.startChar : nil,
+                endChar: withPlace ? margin.anchorEvidence.endChar : nil,
+                exactText: withPlace ? margin.anchorEvidence.exactText?.precomposedStringWithCanonicalMapping : nil,
                 prefix: margin.anchorEvidence.prefix?.precomposedStringWithCanonicalMapping,
                 suffix: margin.anchorEvidence.suffix?.precomposedStringWithCanonicalMapping,
                 mediaTimeMs: margin.anchorEvidence.mediaTimeMs,
@@ -86,15 +87,27 @@ public enum ImportedMarginResends {
             heldByFingerprint[Fingerprint(entry.margin), default: []].append(entry)
         }
         var plan = Plan(newMargins: [], identitiesByHeldMargin: [:], incomingByHeldMargin: [:], firstHeldLayerId: nil)
+        var matchedHeldIds: Set<String> = []
         for margin in incoming {
             let fingerprint = Fingerprint(margin)
-            guard margin.shareProvenance.map(MarginShareProvenance.isValidToken) == true,
-                  var candidates = heldByFingerprint[fingerprint], !candidates.isEmpty else {
+            let match: (layerId: String, margin: ImportedCommentaryInterjection)
+            guard margin.shareProvenance.map(MarginShareProvenance.isValidToken) == true else {
                 plan.newMargins.append(margin)
                 continue
             }
-            let match = candidates.removeFirst()
-            heldByFingerprint[fingerprint] = candidates
+            if var candidates = heldByFingerprint[fingerprint]?.filter({ !matchedHeldIds.contains($0.margin.id) }),
+               !candidates.isEmpty {
+                match = candidates.removeFirst()
+                heldByFingerprint[fingerprint] = candidates
+            } else if let widened = held.first(where: {
+                !matchedHeldIds.contains($0.margin.id) && isSamePointMargin($0.margin, margin)
+            }) {
+                match = widened
+            } else {
+                plan.newMargins.append(margin)
+                continue
+            }
+            matchedHeldIds.insert(match.margin.id)
             plan.identitiesByHeldMargin[match.margin.id, default: []].append(
                 MarginPacketIdentity(packageDigest: packageDigest, packageScopedId: margin.packageScopedId)
             )
@@ -102,6 +115,35 @@ public enum ImportedMarginResends {
             if plan.firstHeldLayerId == nil { plan.firstHeldLayerId = match.layerId }
         }
         return plan
+    }
+
+    /// A sender's build from before #5558 sent a Margin made at a point (read to the end, or during a narration aside or
+    /// overview) as a zero-width anchor with no quote; from #5558 on it sends the same Margin as a sentence with its quote
+    /// and wider offsets. Re-shared after the update, it must still land on the copy the friend holds (audit on
+    /// 0706e54), not arrive as a second one, and a held copy nothing placed takes the place the resend found
+    /// (`takePlacement`, audit on 79478df). Everything else must be the same: the share token (one per Margin of one
+    /// sender's session, so a different Margin never has it), the words, the recording's length, the reply links, the
+    /// anchor type and the context around the point. Only the offsets and the quote may differ, and only from a held
+    /// point with no quote to a non-empty range with one, in either packet. The offsets are not compared: the sentence sent
+    /// starts at the point's first non-blank character, or at the very end ends before trailing blanks, so the point can
+    /// sit a few blanks outside the range.
+    ///
+    /// The relation is symmetric (`isSamePointMargin`): a friend may open the newer packet first and the older one after
+    /// (audit on 79478df), and either order must keep one copy.
+    static func isSamePointMargin(_ lhs: ImportedCommentaryInterjection, _ rhs: ImportedCommentaryInterjection) -> Bool {
+        isWidenedPoint(lhs, of: rhs) || isWidenedPoint(rhs, of: lhs)
+    }
+
+    private static func isWidenedPoint(_ incoming: ImportedCommentaryInterjection, of held: ImportedCommentaryInterjection) -> Bool {
+        let new = incoming.anchorEvidence
+        let old = held.anchorEvidence
+        guard let token = incoming.shareProvenance, MarginShareProvenance.isValidToken(token),
+              held.shareProvenance == token,
+              let oldStart = old.startChar, old.endChar == oldStart,
+              (old.exactText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let newStart = new.startChar, let newEnd = new.endChar, newEnd > newStart,
+              !(new.exactText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return Fingerprint(incoming, withPlace: false) == Fingerprint(held, withPlace: false)
     }
 
     /// A packet already held arrives again through a share link (the same file opened from a link, or a link opened
@@ -209,6 +251,7 @@ public enum ImportedMarginResends {
             if let incoming = plan.incomingByHeldMargin[entry.margin.id] {
                 margin.followSenderReadAloud(of: incoming, arrivedAt: layer.importedAt)
                 margin.followSenderLeadIn(of: incoming, arrivedAt: layer.importedAt)
+                margin.takePlacement(of: incoming)
             }
             margin.alsoSharedAs = (margin.alsoSharedAs ?? []) + identities.filter { !(margin.alsoSharedAs ?? []).contains($0) }
             try repository.saveImportedCommentaryInterjection(margin)
@@ -221,6 +264,15 @@ public enum ImportedMarginResends {
 }
 
 extension ImportedCommentaryInterjection {
+    /// A held copy the friend's build couldn't place takes the place a re-sent copy of it found (#5558, audit on 79478df):
+    /// an older packet sent a Margin made at a point as a bare point that nothing placed, and the sender's newer build
+    /// sends the sentence at that point, which does place. A held copy that is placed keeps its place, so a re-share
+    /// never moves a Margin the friend already hears in the right spot.
+    mutating func takePlacement(of incoming: ImportedCommentaryInterjection) {
+        guard !SharedMarginPlacementStatus.isPlaced(resolution), SharedMarginPlacementStatus.isPlaced(incoming.resolution) else { return }
+        resolution = incoming.resolution
+    }
+
     /// A re-sent Margin can change the sender's read-aloud choice (#3452, #3472): the held copy follows an explicit choice in
     /// the newest packet, "off" or "on". A packet with no choice changes nothing, because the sender's app writes no key
     /// for the default, so a re-share that merely repeats an earlier Margin must not cancel the earlier choice (audit on

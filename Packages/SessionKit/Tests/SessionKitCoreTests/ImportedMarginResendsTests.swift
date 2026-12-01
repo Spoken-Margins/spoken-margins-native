@@ -864,6 +864,90 @@ final class ImportedMarginResendsTests: XCTestCase {
         XCTAssertEqual(try held(whenResentWith: textPlace(type: .transcript)), 2)
     }
 
+    // MARK: A point widened to a sentence (#5558, audit on 0706e54)
+    // A Margin made at a point travelled from older builds as a zero-width anchor with no quote; from #5558 the sender's
+    // build sends it as a sentence with its quote. The same Margin re-shared after the update is the one already held.
+
+    private var point: PortableAnchorEvidence {
+        PortableAnchorEvidence(anchorType: .text, startChar: 120, endChar: 120, prefix: "past ", suffix: " again", roughPercent: 40)
+    }
+
+    private func widened(prefix: String = "past ", type: AnchorType = .text) -> PortableAnchorEvidence {
+        PortableAnchorEvidence(
+            anchorType: type, startChar: 120, endChar: 160, exactText: "The harbour light turns.", prefix: prefix, suffix: " again",
+            roughPercent: 40)
+    }
+
+    func testAPointResentAsASentenceIsTheMarginAlreadyHeld() throws {
+        _ = try send(packet("O", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: point))
+        XCTAssertFalse(try send(packet("U", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: widened())).isImported)
+        XCTAssertEqual(try margins().count, 1)
+        XCTAssertEqual(try identities(of: "love this"), [id("O", "O-1"), id("U", "U-1")].sorted(by: Self.order))
+    }
+
+    func testAPointResentAsASentenceWithAnythingElseChangedIsAnotherMargin() throws {
+        let rows: [(String, Packet)] = [
+            ("other words", packet("U", from: "Ada", [("love that", 60_000)], voiceMs: 4_000, place: widened())),
+            ("other recording length", packet("U", from: "Ada", [("love this", 60_000)], voiceMs: 5_000, place: widened())),
+            ("other context", packet("U", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: widened(prefix: "by "))),
+            ("other anchor type", packet("U", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: widened(type: .transcript))),
+            ("another Margin's share token", packet("U", from: "Ada", [("love this", 61_000)], voiceMs: 4_000, place: widened())),
+            ("no share token", packet("U", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, provenance: false, place: widened())),
+        ]
+        for (label, update) in rows {
+            try setUpWithError()
+            _ = try send(packet("O", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: point))
+            _ = try send(update)
+            XCTAssertEqual(try margins().count, 2, label)
+        }
+    }
+
+    func testTwoPointsResentAsSentencesEachFindTheirOwnHeldMargin() throws {
+        _ = try send(packet("O", from: "Ada", [("love this", 60_000), ("love this", 60_000)], voiceMs: 4_000, place: point))
+        _ = try send(packet("U", from: "Ada", [("love this", 60_000), ("love this", 60_000)], voiceMs: 4_000, place: widened()))
+        XCTAssertEqual(try margins().count, 2, "each held Margin answers for one")
+    }
+
+    // Audit on 79478df: the match holds in either order, and a held copy nothing placed takes the place the resend found.
+
+    func testASentenceOpenedBeforeTheOlderPointIsStillOneMargin() throws {
+        _ = try send(packet("U", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: widened()))
+        XCTAssertFalse(try send(packet("O", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: point)).isImported)
+        XCTAssertEqual(try margins().count, 1)
+        XCTAssertEqual(try identities(of: "love this"), [id("O", "O-1"), id("U", "U-1")].sorted(by: Self.order))
+    }
+
+    private let placedOnTheSentence = ImportedAnchorResolution(
+        evidenceClass: .articleTextVerified, localStartChar: 120, localEndChar: 160, confidence: 1)
+
+    private func withResolution(_ packet: Packet, _ resolution: ImportedAnchorResolution) -> Packet {
+        Packet(digest: packet.digest, label: packet.label, itemId: packet.itemId, margins: packet.margins.map {
+            var margin = $0
+            margin.resolution = resolution
+            return margin
+        }, links: packet.links)
+    }
+
+    func testAnUnplacedHeldPointTakesThePlaceItsResentSentenceFound() throws {
+        _ = try send(packet("O", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: point))
+        XCTAssertFalse(SharedMarginPlacementStatus.isPlaced(try XCTUnwrap(margins().first).resolution), "the older packet placed nothing")
+        _ = try send(withResolution(packet("U", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: widened()), placedOnTheSentence))
+        XCTAssertEqual(try margins().map(\.resolution), [placedOnTheSentence])
+    }
+
+    func testAPlacedHeldMarginKeepsItsPlaceWhenResent() throws {
+        let heldPlace = ImportedAnchorResolution(evidenceClass: .articleTextVerified, localStartChar: 118, localEndChar: 160, confidence: 0.84)
+        _ = try send(withResolution(packet("O", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: point), heldPlace))
+        _ = try send(withResolution(packet("U", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: widened()), placedOnTheSentence))
+        XCTAssertEqual(try margins().map(\.resolution), [heldPlace])
+    }
+
+    func testAnUnplacedResendNeverUnplacesAHeldMargin() throws {
+        _ = try send(withResolution(packet("U", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: widened()), placedOnTheSentence))
+        _ = try send(packet("O", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: point))
+        XCTAssertEqual(try margins().map(\.resolution), [placedOnTheSentence])
+    }
+
     // MARK: Helpers
 
     private struct Packet {
