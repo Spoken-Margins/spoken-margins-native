@@ -31,6 +31,20 @@ extension ImportInboxReason {
         return counts[top, default: 0] * 2 >= reasons.count ? top : nil
     }
 
+    /// The line under a failed-share count (#5609): the reason most give, "Most often: …" when the top reason covers
+    /// fewer than half but more than one, or a pointer to the list when every share failed differently.
+    public static func headline(_ reasons: [String]) -> String? {
+        guard !reasons.isEmpty else { return nil }
+        if let main = mainReason(reasons) { return main }
+        let plainReasons = reasons.map(plain)
+        var counts: [String: Int] = [:]
+        for reason in plainReasons { counts[reason, default: 0] += 1 }
+        if let top = plainReasons.first(where: { counts[$0] == counts.values.max() }), counts[top, default: 0] > 1 {
+            return "Most often: \(top)"
+        }
+        return "Each failed for a different reason. Open the list to see them."
+    }
+
     /// A kind for Diagnostics (#5609). It names the class of failure, never the link, title or error text, so an
     /// export can say why shares failed without carrying anything from the listener's Library.
     public static func diagnosticKind(_ raw: String) -> String {

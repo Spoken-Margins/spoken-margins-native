@@ -48,8 +48,8 @@ public struct SettingsNotesFlow: Equatable, Sendable {
         return failedImports == 1 ? "1 share couldn't be added" : "\(failedImports) shares couldn't be added"
     }
 
-    /// The reason most of the failed shares give, so the row says why without a tap; nil when they disagree.
-    public var problemReason: String? { ImportInboxReason.mainReason(failureReasons) }
+    /// Why the shares failed, so the card says it without a tap (`ImportInboxReason.headline`).
+    public var problemReason: String? { ImportInboxReason.headline(failureReasons) }
 
     /// One sentence for VoiceOver: what comes in, what goes out, and what failed.
     public var accessibilityLabel: String {

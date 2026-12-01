@@ -562,7 +562,7 @@ struct SettingsScreen: View, Equatable {
             ImportInboxRow(
                 summary: ImportInboxSummary(
                     failedCount: inputs.importInbox.count, waitingCount: inputs.sourceLinksWaitingForNetwork),
-                reason: ImportInboxReason.mainReason(inputs.importInbox.map(\.reason)))
+                reason: ImportInboxReason.headline(inputs.importInbox.map(\.reason)))
             NavigationLink("Import Listening Edition") { ListeningEditionImportScreen().miniPlayerKeepOut() }
         } header: {
             Label(SettingsNotesFlow.inLabel, systemImage: "tray.and.arrow.down")
@@ -578,7 +578,12 @@ struct SettingsScreen: View, Equatable {
             NavigationLink {
                 YourAISettingsScreen(model: model).miniPlayerKeepOut()
             } label: {
-                Label("Your AI", systemImage: "text.bubble")
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("Your AI", systemImage: "text.bubble")
+                    Text("Let Claude, ChatGPT or another AI make your daily brief and suggest shows.")
+                        .font(.footnote)
+                        .foregroundStyle(AppColors.secondaryText)
+                }
             }
             .accessibilityIdentifier("settings.yourAI.row")
             // #4341: the listener's own Zotero library, followed as papers from Following.

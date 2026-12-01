@@ -47,6 +47,14 @@ final class SettingsNotesFlowTests: XCTestCase {
         XCTAssertEqual(SettingsNotesFlow(incoming: [], outgoing: [], failedImports: 1).problemLine, "1 share couldn't be added")
     }
 
+    /// With no majority the card still says why: the most common reason, or that each differs.
+    func testHeadlineWithoutAMajority() {
+        XCTAssertEqual(ImportInboxReason.headline(["One reason here.", "One reason here.", "Two reason here.", "Three reason here.", "Four reason here."]), "Most often: One reason here.")
+        XCTAssertEqual(ImportInboxReason.headline(["One reason here.", "Two reason here.", "Three reason here."]), "Each failed for a different reason. Open the list to see them.")
+        XCTAssertNil(ImportInboxReason.headline([]))
+        XCTAssertEqual(ImportInboxReason.headline(["Same reason here.", "Same reason here.", "Other reason here."]), "Same reason here.")
+    }
+
     func testSplitReasonsGiveNoMainReason() {
         XCTAssertNil(ImportInboxReason.mainReason(["One reason here.", "Two reason here.", "Three reason here."]))
         XCTAssertNil(ImportInboxReason.mainReason([]))
