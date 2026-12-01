@@ -358,9 +358,7 @@ struct Build23SenderSendBar<Step: View, Status: View, Primary: View, Secondary: 
             if !mode.actionsShareOneRow, countText != nil {
                 count
             }
-            if mode.linkStatusInBar {
-                status()
-            }
+            status()
             if let waitCount {
                 if mode.actionsShareOneRow, countText != nil {
                     count

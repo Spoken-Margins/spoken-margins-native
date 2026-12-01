@@ -150,7 +150,6 @@ struct Build23RecipientTestToolBar: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(.ultraThinMaterial)
-        .dynamicTypeSize(...mode.barTypeSizeCap)
     }
 }
 
