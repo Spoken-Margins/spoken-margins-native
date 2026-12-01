@@ -60,14 +60,36 @@ class FollowingShowAndFriendRowStackTests(unittest.TestCase):
         text = _strip(SCREEN.read_text())
         view = _between(text, "struct FollowingShowRowView", "struct FollowingShowStatusView")
         body = view[view.index("var body: some View"):view.index("private var pictureWithTag")]
-        accessibility = body[body.index("if dynamicTypeSize.isAccessibilitySize {"):body.index("} else {")]
+        accessibility = body[body.index("if dynamicTypeSize.isAccessibilitySize {"):]
         self.assertIn("VStack(alignment: .leading", accessibility)
         self.assertLess(accessibility.index("pictureWithTag"), accessibility.index("playButton"))
-        self.assertLess(accessibility.index("playButton"), accessibility.index("chevronButton"))
-        self.assertLess(accessibility.index("chevronButton"), accessibility.index("textColumn"))
+        self.assertLess(accessibility.index("playButton"), accessibility.index("textColumn"))
         self.assertIn("size: 56", view)
         self.assertNotIn("row.newLabel", view)
         self.assertIn("row.newBadgeText", view)
+
+    def test_show_row_has_no_second_open_button_beside_play(self):
+        """#5341: the row already opens the show, so the trailing › button that did the same took 44 pt from the title.
+        A › stays only on a show with nothing to play, as decoration inside the open button, never a button of its own."""
+        text = _strip(SCREEN.read_text())
+        view = _between(text, "struct FollowingShowRowView", "struct FollowingShowStatusView")
+        self.assertNotIn("chevronButton", view)
+        self.assertEqual(view.count("Button(action: open)"), 1, "the row's open button is the only way into the show")
+        chevron = view[view.index("private var noPlayChevron"):]
+        chevron = chevron[:chevron.index("\n    }") if "\n    }" in chevron else len(chevron)]
+        self.assertNotIn("Button(", chevron)
+        self.assertIn("accessibilityHidden(true)", chevron)
+        body = view[view.index("var body: some View"):view.index("private var pictureWithTag")]
+        accessibility = body[body.index("if dynamicTypeSize.isAccessibilitySize {"):]
+        compact = accessibility[accessibility.index("} else {\n                HStack(spacing: 0)"):]
+        accessibility = accessibility[:accessibility.index("} else {\n                HStack(spacing: 0)")]
+        # Each use of the decorative › is guarded by "nothing to play", and sits inside openButton.
+        self.assertGreater(compact.index("noPlayChevron"), compact.index("openButton {"))
+        no_play = accessibility[accessibility.index("} else {"):]
+        self.assertLess(no_play.index("openButton {"), no_play.index("noPlayChevron"))
+        self.assertIn("if row.playEntryID == nil { noPlayChevron }", compact)
+        self.assertLess(accessibility.index("if row.playEntryID != nil {"), accessibility.index("} else {"))
+        self.assertLess(accessibility.index("} else {"), accessibility.index("noPlayChevron"))
 
     def test_in_library_is_one_text_with_an_inline_glyph_in_an_adaptive_stack(self):
         text = _strip(SCREEN.read_text())

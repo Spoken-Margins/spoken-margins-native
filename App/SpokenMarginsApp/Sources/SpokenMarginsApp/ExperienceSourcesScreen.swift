@@ -3,8 +3,8 @@ import SessionKitFeeds
 import SwiftUI
 
 /// Following (#1865): one row per followed show, newest episode first, with "N new", a play button for the
-/// newest unplayed episode and a chevron into the show's own screen. Quiet shows sit in a collapsed group
-/// at the bottom. The plus opens the Follow sheet (#3205): Paste, Browse and Import from another app. Pull down to refresh.
+/// newest unplayed episode; the row opens the show's own screen, and a show with nothing to play ends in ›.
+/// Quiet shows sit in a collapsed group at the bottom. The plus opens the Follow sheet (#3205): Paste, Browse and Import from another app. Pull down to refresh.
 ///
 /// It does not watch `Gate1AppModel`: it reads what it shows through a `ScreenInputsFeed`, so a model publish that
 /// leaves the list as it was does not rebuild it while the listener scrolls (#4028). The tab bar redraws on every publish
@@ -734,9 +734,11 @@ private struct FollowingShowRowsReload: View {
     }
 }
 
-/// One show on Following: artwork with its "N new" tag, name, the newest episode, date, status, ▶ and › (#4723).
-/// At accessibility text sizes the row stacks: the picture, ▶ and › on a top line, and the text at the row's full width
-/// below, so a title never breaks inside a word. The picture stays 56 pt at every size.
+/// One show on Following: artwork with its "N new" tag, name, the newest episode, date, status and ▶, or › when there is
+/// nothing to play (#4723, #5341). The row itself opens the show, so there is no separate › button beside ▶: its 44 pt
+/// goes to the episode title (#5341). A card with ▶ ends in ▶; a card without ▶ ends in a decorative › inside the row's
+/// own button. At accessibility text sizes the row stacks: the picture and ▶ (or ›) on a top line, and the text at the
+/// row's full width below, so a title never breaks inside a word. The picture stays 56 pt at every size.
 struct FollowingShowRowView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let row: FollowingShowRow
@@ -754,14 +756,27 @@ struct FollowingShowRowView: View {
     var body: some View {
         Group {
             if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 12) {
-                        pictureWithTag
-                        Spacer(minLength: 0)
-                        playButton
-                        chevronButton
+                if row.playEntryID != nil {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 12) {
+                            pictureWithTag
+                            Spacer(minLength: 0)
+                            playButton
+                        }
+                        openButton { textColumn }
                     }
-                    openButton { textColumn }
+                } else {
+                    // Nothing to play: the whole card is the one open button, and its › is decoration inside it.
+                    openButton {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 12) {
+                                pictureWithTag
+                                Spacer(minLength: 0)
+                                noPlayChevron
+                            }
+                            textColumn
+                        }
+                    }
                 }
             } else {
                 HStack(spacing: 0) {
@@ -769,10 +784,10 @@ struct FollowingShowRowView: View {
                         HStack(alignment: .center, spacing: 12) {
                             pictureWithTag
                             textColumn
+                            if row.playEntryID == nil { noPlayChevron }
                         }
                     }
                     playButton
-                    chevronButton
                 }
             }
         }
@@ -866,16 +881,14 @@ struct FollowingShowRowView: View {
         }
     }
 
-    private var chevronButton: some View {
-        Button(action: open) {
-            Image(systemName: "chevron.right")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(AppColors.secondaryText)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityHidden(true)
+    /// The › on a show with nothing to play (#5341). It is not a button: it sits inside the row's open button, the same
+    /// look as a friend row's ›, so every card ends in one trailing mark.
+    private var noPlayChevron: some View {
+        Image(systemName: "chevron.right")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(AppColors.secondaryText)
+            .frame(width: 44, height: 44)
+            .accessibilityHidden(true)
     }
 }
 

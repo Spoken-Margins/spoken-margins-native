@@ -73,4 +73,4 @@ Following is already a list of things you follow, sorted by newest with a count,
  [Library] [Following] [Margins] [Settings]                                   |
 ```
 
-On Following, ▶ plays the show's newest unplayed episode and › opens the show, friend or club. The "+" opens the Follow sheet; the Library's "+" opens the Add sheet, which adds a source and nothing else. The friend and club rows are what the tab grows into; they are not in the flow map yet.
+On Following, ▶ plays the show's newest unplayed episode and the row opens the show; a row with nothing to play, a friend or a club ends in ›. The "+" opens the Follow sheet; the Library's "+" opens the Add sheet, which adds a source and nothing else. The friend and club rows are what the tab grows into; they are not in the flow map yet.
