@@ -18,7 +18,7 @@ final class FriendArrivalFirstReadTests: XCTestCase {
             for continuing in [false, true] {
                 for preparing in [false, true] {
                     let state = "finished \(finished), continuing \(continuing), preparing \(preparing)"
-                    let intro = try XCTUnwrap(FriendMarginsIntro(unheardFriendMargins: waiting), state)
+                    let intro = try XCTUnwrap(FriendMarginsIntro(playable: waiting, notPlayable: [], noun: .episode), state)
                     XCTAssertEqual(intro.senderLine, "From Cole", state)
                     let choices = ItemListeningChoices(
                         unheardFriendMargins: waiting, hasFinishedSession: finished,
@@ -35,7 +35,7 @@ final class FriendArrivalFirstReadTests: XCTestCase {
         unheard.firstHeardAt = nil
         let entries = SharedMarginReview.entries(layers: [layer(finishedPass: true)], records: ["layer": [unheard]])
         XCTAssertEqual(entries.count, 1)
-        XCTAssertNotNil(FriendMarginsIntro(unheardFriendMargins: entries.map(\.waitingMargin)))
+        XCTAssertNotNil(FriendMarginsIntro(playable: entries.map(\.waitingMargin), notPlayable: [], noun: .episode))
         var heard = unheard
         heard.firstHeardAt = Date(timeIntervalSince1970: 1)
         XCTAssertTrue(SharedMarginReview.entries(layers: [layer(finishedPass: true)], records: ["layer": [heard]]).isEmpty)
@@ -46,7 +46,7 @@ final class FriendArrivalFirstReadTests: XCTestCase {
         other.sourceResolutionStatus = .wrongSource
         let entries = SharedMarginReview.entries(layers: [other], records: ["layer": [margin(id: "m", sender: 5_000)]])
         XCTAssertTrue(entries.isEmpty)
-        XCTAssertNil(FriendMarginsIntro(unheardFriendMargins: entries.map(\.waitingMargin)))
+        XCTAssertNil(FriendMarginsIntro(playable: entries.map(\.waitingMargin), notPlayable: [], noun: .episode))
         let choices = ItemListeningChoices(
             unheardFriendMargins: entries.map(\.waitingMargin), hasFinishedSession: false,
             hasContinuationSession: false, isPreparingAudio: false)

@@ -64,6 +64,14 @@ struct FriendMarginsSummary: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("item.friendIntro.missingParent")
             }
+            // The friend's Margins that can't play at their place, which the count leaves out (#5400).
+            if let line = intro.notPlayableLine {
+                Text(line)
+                    .font(.footnote)
+                    .foregroundStyle(AppColors.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("item.friendIntro.notPlayable")
+            }
             // Replies come back to the person who made the Margins, who needs no explanation of them (#3889).
             if let explanation = intro.explanation {
                 Text(explanation)
