@@ -108,12 +108,19 @@ public enum LinkListText {
         var body = text
         if body.hasPrefix("\u{FEFF}") { body.removeFirst() }
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        // The whole paste, or a fenced block in it, is JSON: its top level decides (an array is not a list).
-        for candidate in [trimmed] + fencedBlocks(in: body) {
-            if let object = try? JSONSerialization.jsonObject(with: Data(candidate.utf8), options: [.fragmentsAllowed]) {
-                return hasEntriesArray(object)
-            }
+        // The whole paste is JSON: its top level decides (an array is not a list).
+        if let object = try? JSONSerialization.jsonObject(with: Data(trimmed.utf8), options: [.fragmentsAllowed]) {
+            return hasEntriesArray(object)
         }
+        // Each fenced block's top level, every one of them: a reply can show other JSON before its list.
+        var parsedFence = false
+        for block in fencedBlocks(in: body) {
+            guard let object = try? JSONSerialization.jsonObject(with: Data(block.utf8), options: [.fragmentsAllowed]) else { continue }
+            if hasEntriesArray(object) { return true }
+            parsedFence = true
+        }
+        // A fence held JSON that is no list (an array, say): the prose scan below would find objects inside it.
+        if parsedFence { return false }
         // Otherwise the outermost objects in the prose, earliest first.
         let bytes = Array(body.utf8)
         let closed = scanObjects(in: bytes).closed
