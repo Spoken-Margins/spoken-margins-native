@@ -959,7 +959,7 @@ struct ShareLinkPlayCheckLineView: View {
     }
 
     /// Whether the line is counted as drawn now: always in the bar, only while scrolled into view in scrolling content.
-    private var counts: Bool { !inScrollingContent || isScrolledIntoView }
+    private var counts: Bool { true }
 
     @ViewBuilder
     private var icon: some View {
