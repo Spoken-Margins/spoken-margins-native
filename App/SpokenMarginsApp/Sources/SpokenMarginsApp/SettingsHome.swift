@@ -37,7 +37,11 @@ struct SettingsNotesFlowCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 side(label: SettingsNotesFlow.inLabel, symbol: "arrow.down",
                      title: flow.inTitle, detail: flow.inDetail, isEmpty: flow.incoming.isEmpty)
-                connector
+                if compact {
+                    Spacer().frame(height: 12)
+                } else {
+                    connector
+                }
                 side(label: SettingsNotesFlow.outLabel, symbol: "arrow.up",
                      title: flow.outTitle, detail: flow.outDetail, isEmpty: flow.outgoing.isEmpty)
                 if let problem = flow.problemLine {
@@ -70,23 +74,25 @@ struct SettingsNotesFlowCard: View {
     /// The badge's width, so the joining line sits under its middle.
     private let badge: CGFloat = 32
 
+    /// At the accessibility sizes the badges, the joining line and the folder icons go: at 32pt they were clipped to
+    /// slivers, and the width they took split "Clippings" into "Clip-pings". The labels still say which side is which.
+    private var compact: Bool { dynamicTypeSize.isAccessibilitySize }
+
     private func side(label: String, symbol: String, title: String, detail: String?, isEmpty: Bool) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            Image(systemName: symbol)
-                .font(.footnote.weight(.bold))
-                .foregroundStyle(isEmpty ? AppColors.evergreen : AppColors.onEvergreen)
-                .frame(width: badge, height: badge)
-                .background(Circle().fill(isEmpty ? AppColors.bone : AppColors.evergreen))
-                .overlay(Circle().strokeBorder(AppColors.evergreen, lineWidth: isEmpty ? 1.5 : 0))
-                .accessibilityHidden(true)
+            if !compact {
+                badgeView(symbol: symbol, isEmpty: isEmpty)
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(label)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(AppColors.secondaryText)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: isEmpty ? "folder.badge.plus" : "folder.fill")
-                        .foregroundStyle(AppColors.evergreen)
-                        .accessibilityHidden(true)
+                    if !compact {
+                        Image(systemName: isEmpty ? "folder.badge.plus" : "folder.fill")
+                            .foregroundStyle(AppColors.evergreen)
+                            .accessibilityHidden(true)
+                    }
                     Text(title)
                         .font(.headline)
                         .foregroundStyle(isEmpty ? AppColors.secondaryText : AppColors.text)
@@ -95,10 +101,20 @@ struct SettingsNotesFlowCard: View {
                     Text(detail)
                         .font(.footnote)
                         .foregroundStyle(AppColors.secondaryText)
-                        .lineLimit(1)
+                        .lineLimit(compact ? 3 : 1)
                 }
             }
         }
+    }
+
+    private func badgeView(symbol: String, isEmpty: Bool) -> some View {
+        Image(systemName: symbol)
+            .font(.footnote.weight(.bold))
+            .foregroundStyle(isEmpty ? AppColors.evergreen : AppColors.onEvergreen)
+            .frame(width: badge, height: badge)
+            .background(Circle().fill(isEmpty ? AppColors.bone : AppColors.evergreen))
+            .overlay(Circle().strokeBorder(AppColors.evergreen, lineWidth: isEmpty ? 1.5 : 0))
+            .accessibilityHidden(true)
     }
 
     /// The line from the in badge down to the out badge.
@@ -121,23 +137,40 @@ struct SettingsGroupRow: View {
     let tint: Color
     var value: String?
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         NavigationLink(value: page) {
-            HStack(spacing: 12) {
-                Image(systemName: symbol)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 30, height: 30)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(tint))
-                    .accessibilityHidden(true)
-                LabeledContent {
-                    if let value { Text(value).lineLimit(1) }
-                } label: {
+            if dynamicTypeSize.isAccessibilitySize {
+                // The largest sizes: no tile (its 30pt square clipped the icon) and the value under the name, wrapping,
+                // so neither "Connect-ed Apps" splits nor "iOS Syst…" or "5 GB" is cut off.
+                VStack(alignment: .leading, spacing: 2) {
                     Text(title).foregroundStyle(AppColors.text)
+                    if let value {
+                        Text(value).foregroundStyle(AppColors.secondaryText)
+                    }
                 }
+            } else {
+                regularRow
             }
         }
         .accessibilityIdentifier("settings.group.\(page)")
+    }
+
+    private var regularRow: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.body.weight(.medium))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(tint))
+                .accessibilityHidden(true)
+            LabeledContent {
+                if let value { Text(value).lineLimit(1) }
+            } label: {
+                Text(title).foregroundStyle(AppColors.text)
+            }
+        }
     }
 }
 
