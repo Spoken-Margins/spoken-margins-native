@@ -5,29 +5,32 @@ import SessionKit
 ///
 /// A voice Margin made after the voice read to the end, or while a prepared narration's footnote aside or overview played,
 /// has a zero-width anchor (start == end). It carried no quote, so the friend's copy could not place it, even a
-/// byte-identical one. The sender now sends the sentence that ends at the point (at the very start, the first
-/// sentence), as an ordinary quote with its offsets, and the friend's build places that sentence like any other anchor.
+/// byte-identical one. The sender now sends the sentence that starts at the point (at the very end, the last sentence),
+/// as an ordinary quote with its offsets, and the friend's build places that sentence like any other anchor.
 /// An older packet's zero-width anchor is placed the same way on the receiving side.
+///
+/// The span starts at the point whenever any words follow it, never earlier: the friend's copy plays a Margin when
+/// playback crosses its start, so a span that began a sentence before the point would play the Margin before the
+/// friend heard what it answers (audit on 0706e54). Only at the end of the text, with nothing left to start at, does
+/// it take the sentence before the point.
 public enum PointAnchorSpan {
     /// Letters and digits the span gathers before it stops adding earlier sentences, so a short sentence ("Yes.") is not
     /// a quote that lands anywhere.
     static let minimumLetters = 24
     private static let sentenceEnds: Set<Character> = [".", "?", "!", "…", "。", "！", "？"]
 
-    /// The non-empty character range of `text` that stands for a point anchor at `offset`: from the start of the sentence
-    /// holding the character before the point to that sentence's end, with earlier sentences added while it has fewer
-    /// than `minimumLetters` letters; when nothing but blanks comes before the point, the first sentence after it. Never
-    /// longer than the exact-text cap, so the quote sent is exactly the range sent. Nil when the text has no letters.
-    /// `startingThere` takes the sentence starting at the point instead, when letters follow it: for a point found by
-    /// the words after it.
-    public static func span(in text: String, at offset: Int, startingThere: Bool = false) -> Range<Int>? {
+    /// The non-empty character range of `text` that stands for a point anchor at `offset`: from the first non-blank
+    /// character at or after the point to the end of its sentence, with later sentences added while it has fewer than
+    /// `minimumLetters` letters. When nothing but blanks follows the point, the sentence holding the character before
+    /// it, with earlier sentences added while it is that short. Never longer than the exact-text cap, so the quote sent
+    /// is exactly the range sent. Nil when the text has no letters.
+    public static func span(in text: String, at offset: Int) -> Range<Int>? {
         let chars = Array(text)
         guard chars.contains(where: isLetterOrNumber) else { return nil }
         let point = max(0, min(offset, chars.count))
         var before = point
         while before > 0, chars[before - 1].isWhitespace { before -= 1 }
-        let lettersFollow = chars[point...].contains(where: isLetterOrNumber)
-        let backward = before > 0 && chars[0..<before].contains(where: isLetterOrNumber) && !(startingThere && lettersFollow)
+        let backward = !chars[point...].contains(where: isLetterOrNumber)
         var lower: Int
         var upper: Int
         if backward {

@@ -117,28 +117,31 @@ public enum PortableArticleAnchorResolver {
     /// A zero-width anchor with no quote, as a build before #5558 sent a voice Margin made after the voice read to the end
     /// or during a narration aside or overview. On the sender's exact edition its offset is the point; elsewhere the
     /// point is where the text before it ends (or the text after it starts), when that text occurs once. Either way it
-    /// is placed on the sentence ending there, as the sender's build now sends it (`PointAnchorSpan`).
+    /// is placed on the sentence starting there (the last sentence at the very end), as the sender's build now sends it
+    /// (`PointAnchorSpan`). Only a point on the item's own text: a turn's offsets are into the generated reply, so the
+    /// exporter never widens one and neither does this.
     private static func resolvePoint(
         anchor: PortableAnchorEvidence,
         in sourceText: String,
         expectedExactEditionSHA256: String?
     ) -> ImportedAnchorResolution {
-        guard let start = anchor.startChar, anchor.endChar == start, start >= 0 else {
+        guard [.text, .transcript].contains(anchor.anchorType),
+              let start = anchor.startChar, anchor.endChar == start, start >= 0 else {
             return ImportedAnchorResolution(evidenceClass: .unresolved)
         }
-        let placed: (point: Int, byWordsAfter: Bool, confidence: Double)?
+        let placed: (point: Int, confidence: Double)?
         if let expectedExactEditionSHA256, start <= sourceText.count,
            expectedExactEditionSHA256 == exactEditionSHA256(sourceText) {
-            placed = (start, false, 1)
+            placed = (start, 1)
         } else if let end = uniqueContextMatch(anchor.prefix, in: sourceText)?.upperBound {
-            placed = (sourceText.distance(from: sourceText.startIndex, to: end), false, pointContextConfidence)
+            placed = (sourceText.distance(from: sourceText.startIndex, to: end), pointContextConfidence)
         } else if let begin = uniqueContextMatch(anchor.suffix, in: sourceText)?.lowerBound {
-            placed = (sourceText.distance(from: sourceText.startIndex, to: begin), true, pointContextConfidence)
+            placed = (sourceText.distance(from: sourceText.startIndex, to: begin), pointContextConfidence)
         } else {
             placed = nil
         }
         guard let placed,
-              let span = PointAnchorSpan.span(in: sourceText, at: placed.point, startingThere: placed.byWordsAfter) else {
+              let span = PointAnchorSpan.span(in: sourceText, at: placed.point) else {
             return ImportedAnchorResolution(evidenceClass: .unresolved)
         }
         return ImportedAnchorResolution(

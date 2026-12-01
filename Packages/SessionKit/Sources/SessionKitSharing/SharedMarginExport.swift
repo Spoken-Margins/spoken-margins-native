@@ -89,7 +89,8 @@ public enum SharedMarginExport {
                   [.text, .transcript].contains(interjection.anchor.anchorType),
                   let span = PointAnchorSpan.span(in: text, at: startChar) {
             // A point on the item's own text (read to the end, or during a narration aside or overview): it travels as
-            // the sentence ending there, quote and offsets together, so any build places it (#5558).
+            // the sentence starting there (the last one at the very end), quote and offsets together, so any build places
+            // it (#5558). The start sent is the point, so the friend's copy plays it no earlier than the sender made it.
             startChar = span.lowerBound
             endChar = span.upperBound
             exactText = PointAnchorSpan.slice(text, span)

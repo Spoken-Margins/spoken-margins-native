@@ -11,7 +11,7 @@ import SessionKitSharing
 ///
 /// A voice Margin whose stored anchor is zero-width (start == end: read to the very end, or recorded while a prepared
 /// overview or footnote aside plays) exported no quote and ended `.unresolved` even on the identical copy. It now travels
-/// as the sentence ending at its point and is placed there.
+/// as the sentence starting at its point (the last sentence at the very end) and is placed there.
 ///
 /// Skipped: the share sheet's draft and audio re-encode (the voice Margin travels as text only here; the representation
 /// does not touch the anchor), and the Supertonic render itself (the prepared narration timeline is built by hand in
@@ -99,7 +99,7 @@ final class ZeroWidthVoiceMarginPlacementTests: XCTestCase {
         let item = Item(id: "article", title: "A harbour", mediaType: "text", text: text, externalReference: url, status: "ready")
         try store.saveItem(item)
         let audio = PointAudioClient()
-        let engine = preparedEngine(store: store, audio: audio, prepared: preparedNarration(overview: nil, aside: false))
+        let engine = preparedEngine(store: store, audio: audio, prepared: preparedNarration(overview: nil, asideBefore: nil))
         let started = try engine.startSession(itemId: item.id)
         XCTAssertEqual(started.targetType, TargetType.transcriptBackedMedia.rawValue, "prepared narration plays")
         let sessionId = try XCTUnwrap(started.sessionId)
@@ -125,7 +125,7 @@ final class ZeroWidthVoiceMarginPlacementTests: XCTestCase {
             try store.saveItem(item)
             let audio = PointAudioClient()
             let overview = "An overview of the article. "
-            let raw = preparedNarration(overview: overview, aside: true)
+            let raw = preparedNarration(overview: overview, asideBefore: sentences.count)
             let prepared = try XCTUnwrap(raw.canonicalized(toItemText: text), "the app canonicalizes before attaching")
             let engine = preparedEngine(store: store, audio: audio, prepared: prepared)
             let started = try engine.startSession(itemId: item.id)
@@ -141,6 +141,38 @@ final class ZeroWidthVoiceMarginPlacementTests: XCTestCase {
 
             try roundTrip(store: store, itemId: item.id, sessionId: sessionId, label: "prepared-\(label)", voiceQuote: quote)
         }
+    }
+
+    /// A footnote aside in the middle of the article (audit on 0706e54): it plays after the cited sentence and before the
+    /// next one, and starts where the next one does. A voice Margin recorded during it must not travel as the cited
+    /// sentence, or the friend's copy would play it before the friend heard that sentence or the aside it answers.
+    func testPreparedNarrationVoiceMarginInAMidArticleAsideStartsWhereTheAsideDoes() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try SQLiteSessionStore(path: root.appendingPathComponent("library.sqlite").path)
+        let item = Item(id: "article", title: "A harbour", mediaType: "text", text: text, externalReference: url, status: "ready")
+        try store.saveItem(item)
+        let audio = PointAudioClient()
+        let engine = preparedEngine(store: store, audio: audio, prepared: preparedNarration(overview: nil, asideBefore: 2))
+        let started = try engine.startSession(itemId: item.id)
+        XCTAssertEqual(started.targetType, TargetType.transcriptBackedMedia.rawValue)
+        let sessionId = try XCTUnwrap(started.sessionId)
+
+        try move(engine, audio, to: 2 * 4_000 + 1_500) // in the aside, after sentences 0 and 1
+        _ = try engine.beginInterjection()
+        _ = try engine.finishInterjection(audioRef: "interjections/voice.m4a")
+        let voice = try XCTUnwrap(try store.loadInterjections(sessionId: sessionId).first { $0.status == "active" })
+        XCTAssertEqual([voice.anchor.startChar, voice.anchor.endChar], [offset(ofSentence: 2), offset(ofSentence: 2)],
+                       "the aside's point is where the next sentence starts")
+        let anchor = SharedMarginExport.anchor(
+            for: voice, item: try store.loadItem(id: item.id), isNativeAudio: false, mediaChapters: [], machineEvidenceAssetIds: [])
+        XCTAssertEqual(anchor.startChar, offset(ofSentence: 2), "the start sent is the sender's point, not the sentence before")
+        XCTAssertEqual(anchor.exactText, sentences[2])
+        try move(engine, audio, to: 1 * 4_000 + 1_500) // second sentence
+        let capture = try engine.beginWrittenInterjection()
+        _ = try engine.saveWrittenInterjection(captureId: capture.id, text: "A written thought.")
+
+        try roundTrip(store: store, itemId: item.id, sessionId: sessionId, label: "prepared-mid-aside", voiceQuote: sentences[2])
     }
 
     // MARK: Round trip
@@ -216,7 +248,14 @@ final class ZeroWidthVoiceMarginPlacementTests: XCTestCase {
         let inOverview = PortableAnchorEvidence(
             anchorType: .transcript, startChar: 0, endChar: 0,
             prefix: "An overview of the article.", suffix: "Harbours shelter small fishing boats from winter storms.")
+        let midAside = PortableAnchorEvidence(
+            anchorType: .transcript, startChar: offset(ofSentence: 2), endChar: offset(ofSentence: 2),
+            prefix: "Gulls circle the old stone pier at dawn.", suffix: "The lighthouse keeper logs every passing ship by hand.")
+        let turn = PortableAnchorEvidence(anchorType: .turn, startChar: text.count, endChar: text.count)
         let cases: [(String, PortableAnchorEvidence, String, String?)] = [
+            ("mid-article aside, same edition: starts at the point", midAside, text, sentences[2]),
+            ("mid-article aside, other edition: starts where the text before it ends", midAside, other, sentences[2]),
+            ("a turn's offsets are not into the article", turn, text, nil),
             ("end, same edition", atEnd, text, sentences[3]),
             ("end, other edition", atEnd, other, sentences[3]),
             ("aside, same edition", inAside, text, sentences[3]),
@@ -284,8 +323,11 @@ final class ZeroWidthVoiceMarginPlacementTests: XCTestCase {
             ("trailing newline and spaces", text + "\n  ", text.count + 3, sentences[3]),
             ("start of text", text, 0, sentences[0]),
             ("only blanks before", "  \n" + text, 2, sentences[0]),
-            ("between sentences", text, sentences[0].count + 1, sentences[0]),
-            ("mid sentence takes the whole sentence", text, sentences[0].count + 1 + "Gulls circle".count, sentences[1]),
+            ("between sentences takes the one after", text, sentences[0].count + 1, sentences[1]),
+            ("blank before the next sentence is skipped", text, sentences[0].count, sentences[1]),
+            ("mid sentence starts at the point", text, sentences[0].count + 1 + "Gulls ".count, "circle the old stone pier at dawn."),
+            ("short sentence after the point gathers the next", "Gulls circle. Yes. The keeper logs every ship by hand.", 14,
+             "Yes. The keeper logs every ship by hand."),
             ("no sentence ends", "a heading with no full stop", 27, "a heading with no full stop"),
             ("short last sentence gathers the one before", "The keeper logs every ship by hand. Yes.", 41, "The keeper logs every ship by hand. Yes."),
             ("short first sentence gathers the one after", "Yes. The keeper logs every ship by hand.", 0, "Yes. The keeper logs every ship by hand."),
@@ -300,12 +342,12 @@ final class ZeroWidthVoiceMarginPlacementTests: XCTestCase {
             let span = PointAnchorSpan.span(in: input, at: offset)
             XCTAssertEqual(span.map { PointAnchorSpan.slice(input, $0) }, expected, label)
         }
-        XCTAssertEqual(
-            PointAnchorSpan.span(in: text, at: sentences[0].count + 1, startingThere: true).map { PointAnchorSpan.slice(text, $0) },
-            sentences[1], "a point found by the words after it takes the sentence starting there")
-        XCTAssertEqual(
-            PointAnchorSpan.span(in: text, at: text.count, startingThere: true).map { PointAnchorSpan.slice(text, $0) },
-            sentences[3], "with nothing after the point, the sentence before it")
+        for point in 0...text.count {
+            guard let span = PointAnchorSpan.span(in: text, at: point) else { XCTFail("\(point)"); continue }
+            if text.dropFirst(point).contains(where: { $0.isLetter }) {
+                XCTAssertGreaterThanOrEqual(span.lowerBound, point, "never starts before the point while words follow (\(point))")
+            }
+        }
         let capped = PointAnchorSpan.span(in: long, at: long.count)
         XCTAssertNotNil(capped)
         if let capped {
@@ -331,9 +373,10 @@ final class ZeroWidthVoiceMarginPlacementTests: XCTestCase {
 
     /// One segment per sentence, 4 s each, char ranges into the article (as `AssembledNarrationTimeline` writes them).
     /// With `overview`, an overview segment comes first and every offset is in overview + article (the app's
-    /// `canonicalized(toItemText:)` then collapses the overview to 0..<0). With `aside`, a footnote aside with an empty
-    /// range follows the last sentence.
-    private func preparedNarration(overview: String?, aside: Bool) -> PreparedTextAudio {
+    /// `canonicalized(toItemText:)` then collapses the overview to 0..<0). With `asideBefore`, a 3 s footnote aside with
+    /// an empty range plays just before that sentence and starts where it does (`SupertonicPreparedAudioAssembler`);
+    /// `sentences.count` puts it after the last sentence, at the end of the text.
+    private func preparedNarration(overview: String?, asideBefore: Int?) -> PreparedTextAudio {
         var segments: [MediaTimelineSegment] = []
         var ms = 0
         let shift = overview?.count ?? 0
@@ -341,16 +384,17 @@ final class ZeroWidthVoiceMarginPlacementTests: XCTestCase {
             segments.append(MediaTimelineSegment(id: "supertonic-seg-0000", startMs: 0, endMs: 4_000, startChar: 0, endChar: overview.count - 1, text: overview.trimmingCharacters(in: .whitespaces)))
             ms = 4_000
         }
+        func appendAside(at start: Int) {
+            segments.append(MediaTimelineSegment(id: "supertonic-seg-aside", startMs: ms, endMs: ms + 3_000, startChar: start, endChar: start, text: "Footnote one. A note."))
+            ms += 3_000
+        }
         for (index, sentence) in sentences.enumerated() {
             let start = shift + offset(ofSentence: index)
+            if asideBefore == index { appendAside(at: start) }
             segments.append(MediaTimelineSegment(id: String(format: "supertonic-seg-%04d", index + 1), startMs: ms, endMs: ms + 4_000, startChar: start, endChar: start + sentence.count, text: sentence))
             ms += 4_000
         }
-        if aside {
-            let end = shift + text.count
-            segments.append(MediaTimelineSegment(id: "supertonic-seg-aside", startMs: ms, endMs: ms + 3_000, startChar: end, endChar: end, text: "Footnote one. A note."))
-            ms += 3_000
-        }
+        if asideBefore == sentences.count { appendAside(at: shift + text.count) }
         let media = ItemMedia(sourceType: .generatedTTSPrerendered, url: "file:///tmp/repro5400.m4a", durationMs: ms, nativeMediaId: "file:///tmp/repro5400.m4a")
         return PreparedTextAudio(
             normalizedText: (overview ?? "") + text, media: media,
