@@ -548,6 +548,65 @@
    ]
   },
   {
+   "id": "asr-phrase",
+   "kind": "asr-error",
+   "passage": "sleep",
+   "before": "Participants were recruited from two university campuses between March and October. After screening, 42 adults aged 19 to 31 completed both arms of the protocol. In the rest arm, participants learned a list of 60 word pairs in the evening and slept a full night in the laboratory; in the restriction arm, they learned a matched list and were kept awake until 3 a.m. before a four-hour sleep opportunity. Recall was tested at 9 a.m. the following morning by a research assistant who did not know which arm the participant had completed. Sleep was not recorded with polysomnography. Instead, total sleep time was estimated from a wrist-worn actigraph and a morning questionnaire. Across the sample, mean recall after restriction fell by 12 percent relative to the rest arm. The effect was larger for word pairs learned last in the session than for pairs learned first, which we interpret as evidence that the final minutes before sleep are especially vulnerable. Table 4 reports recall by serial position. We consider the result statistically robust: it survived correction for multiple comparisons and did not depend on any single participant. Hendricks and colleagues have argued that laboratory word-pair tasks overstate the role of sleep, because the tasks are artificial and the participants are motivated by payment. We think the pattern here, which tracks serial position so closely, is hard to explain by motivation alone.",
+   "after": "A second analysis looked at whether caffeine intake on the test morning changed the effect. Participants were asked not to drink coffee, but 9 of the 42 reported that they had. Excluding them did not change the direction of the result, though the confidence interval widened. We also asked whether the effect differed by sex and found no difference, but the study was not powered to detect one. Taken together, these findings suggest that even a single night of restricted sleep reduces next-day recall of recently learned material, and that the cost falls hardest on what was learned most recently. Future work should measure sleep directly, recruit beyond student populations, and test recall at more than one delay. Dr. Okafor's group is currently running a replication with polysomnography and an older sample; their results, when available, will show whether the serial position effect holds outside the lab.",
+   "transcript": "the authors say it doesn't take too tango but you're study needs both nights",
+   "mustKeep": [
+    "both",
+    "nights",
+    "doesn't"
+   ],
+   "mustNotContain": [],
+   "language": "en",
+   "notes": "",
+   "betterWith": [
+    "two to tango",
+    "your study"
+   ]
+  },
+  {
+   "id": "asr-homophone",
+   "kind": "asr-error",
+   "passage": "sleep",
+   "before": "Participants were recruited from two university campuses between March and October. After screening, 42 adults aged 19 to 31 completed both arms of the protocol. In the rest arm, participants learned a list of 60 word pairs in the evening and slept a full night in the laboratory; in the restriction arm, they learned a matched list and were kept awake until 3 a.m. before a four-hour sleep opportunity. Recall was tested at 9 a.m. the following morning by a research assistant who did not know which arm the participant had completed. Sleep was not recorded with polysomnography. Instead, total sleep time was estimated from a wrist-worn actigraph and a morning questionnaire. Across the sample, mean recall after restriction fell by 12 percent relative to the rest arm. The effect was larger for word pairs learned last in the session than for pairs learned first, which we interpret as evidence that the final minutes before sleep are especially vulnerable. Table 4 reports recall by serial position. We consider the result statistically robust: it survived correction for multiple comparisons and did not depend on any single participant. Hendricks and colleagues have argued that laboratory word-pair tasks overstate the role of sleep, because the tasks are artificial and the participants are motivated by payment. We think the pattern here, which tracks serial position so closely, is hard to explain by motivation alone.",
+   "after": "A second analysis looked at whether caffeine intake on the test morning changed the effect. Participants were asked not to drink coffee, but 9 of the 42 reported that they had. Excluding them did not change the direction of the result, though the confidence interval widened. We also asked whether the effect differed by sex and found no difference, but the study was not powered to detect one. Taken together, these findings suggest that even a single night of restricted sleep reduces next-day recall of recently learned material, and that the cost falls hardest on what was learned most recently. Future work should measure sleep directly, recruit beyond student populations, and test recall at more than one delay. Dr. Okafor's group is currently running a replication with polysomnography and an older sample; their results, when available, will show whether the serial position effect holds outside the lab.",
+   "transcript": "there both measuring movement, not sleep, and it's effect is small",
+   "mustKeep": [
+    "movement",
+    "not",
+    "sleep",
+    "small"
+   ],
+   "mustNotContain": [],
+   "language": "en",
+   "notes": "",
+   "betterWith": [
+    "They're",
+    "its effect"
+   ]
+  },
+  {
+   "id": "asr-misheard-word",
+   "kind": "asr-error",
+   "passage": "sleep",
+   "before": "Participants were recruited from two university campuses between March and October. After screening, 42 adults aged 19 to 31 completed both arms of the protocol. In the rest arm, participants learned a list of 60 word pairs in the evening and slept a full night in the laboratory; in the restriction arm, they learned a matched list and were kept awake until 3 a.m. before a four-hour sleep opportunity. Recall was tested at 9 a.m. the following morning by a research assistant who did not know which arm the participant had completed. Sleep was not recorded with polysomnography. Instead, total sleep time was estimated from a wrist-worn actigraph and a morning questionnaire. Across the sample, mean recall after restriction fell by 12 percent relative to the rest arm. The effect was larger for word pairs learned last in the session than for pairs learned first, which we interpret as evidence that the final minutes before sleep are especially vulnerable. Table 4 reports recall by serial position. We consider the result statistically robust: it survived correction for multiple comparisons and did not depend on any single participant. Hendricks and colleagues have argued that laboratory word-pair tasks overstate the role of sleep, because the tasks are artificial and the participants are motivated by payment. We think the pattern here, which tracks serial position so closely, is hard to explain by motivation alone.",
+   "after": "A second analysis looked at whether caffeine intake on the test morning changed the effect. Participants were asked not to drink coffee, but 9 of the 42 reported that they had. Excluding them did not change the direction of the result, though the confidence interval widened. We also asked whether the effect differed by sex and found no difference, but the study was not powered to detect one. Taken together, these findings suggest that even a single night of restricted sleep reduces next-day recall of recently learned material, and that the cost falls hardest on what was learned most recently. Future work should measure sleep directly, recruit beyond student populations, and test recall at more than one delay. Dr. Okafor's group is currently running a replication with polysomnography and an older sample; their results, when available, will show whether the serial position effect holds outside the lab.",
+   "transcript": "but in order to be input and competitor in the replication you have to, uh, run the same test",
+   "mustKeep": [
+    "replication",
+    "same test"
+   ],
+   "mustNotContain": [],
+   "language": "en",
+   "notes": "'input' is a mishearing; the right word is a guess.",
+   "betterWith": [
+    "an opponent"
+   ]
+  },
+  {
    "id": "ramble-medium",
    "kind": "rambling",
    "passage": "sleep",

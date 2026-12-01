@@ -7,8 +7,8 @@ Needs a Mac with Apple Intelligence on (macOS 26.4 or later). Nothing here runs 
 
 ## Files
 
-- `build_cases.py` writes `eval-cases.json`: 36 Margins (short, numbers, names, quotes, negations, questions, a
-  self-correction, Spanish, an injection attempt, profanity, sensitive history, misheard words, long rambles), each with
+- `build_cases.py` writes `eval-cases.json`: 39 Margins (short, numbers, names, quotes, negations, questions, a
+  self-correction, Spanish, an injection attempt, profanity, sensitive history, misheard words and phrases, grammar slips, long rambles), each with
   the passage around it, the terms that must survive (`mustKeep`) and words that must not appear (`mustNotContain`).
 - `variants.json` is the prompt history: every wording tried, oldest first. `app: true` sends what the app sends in one
   request; `proposer: true` runs the app's whole path (`MarginTidyProposer`: pieces, guard, filler-only fallback).
@@ -19,7 +19,7 @@ Needs a Mac with Apple Intelligence on (macOS 26.4 or later). Nothing here runs 
 ```zsh
 cd Packages/SessionKit
 swift build --product tidy-eval
-.build/debug/tidy-eval --cases ../../fixtures/margin-tidy/eval-cases.json --variants ../../fixtures/margin-tidy/variants.json --only v6-app-proposer --out ../../artifacts/tidy-eval/run.jsonl
+.build/debug/tidy-eval --cases ../../fixtures/margin-tidy/eval-cases.json --variants ../../fixtures/margin-tidy/variants.json --only v7-app-proposer,v6-text --out ../../artifacts/tidy-eval/run.jsonl
 ```
 
 ```zsh
