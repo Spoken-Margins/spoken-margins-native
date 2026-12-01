@@ -247,7 +247,7 @@ public final class CompactControlDispatcher {
     public init(
         surfaceProfile: RuntimeCapabilityProfile,
         canonicalRuntime: SessionEngine,
-        defaultSkipUnit: String = "paragraph"
+        defaultSkipUnit: String = TextSkipRule.defaultUnit
     ) {
         self.surfaceProfile = surfaceProfile
         self.canonicalRuntime = canonicalRuntime
