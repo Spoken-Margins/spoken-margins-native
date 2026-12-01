@@ -713,19 +713,20 @@ struct PlaybackScreen: View {
         }
     }
 
-    /// One of the last two Margins under the player. The star (#4173) sits under the words at the trailing edge, outside the
-    /// button that opens the detail sheet, so the words keep the full width (#5301). Only a Margin Share can send has one.
+    /// One of the last two Margins under the player. The star (#4173) sits at the trailing end of the place line, outside the
+    /// button that opens the detail sheet, so the words keep the full width. Only a Margin Share can send has one.
     @ViewBuilder
     private func recentMarginRow(_ note: Interjection) -> some View {
         let star = PlaybackMarginRowView.Star.ownMargin(note, place: .now, model: model)
         let preview = PlaybackMarginPreview.text(displayText: note.displayText, cleanedTranscript: note.cleanedTranscript,
                                                  transcript: note.transcript, transcriptionStatus: note.transcriptionStatus,
                                                  captureKind: note.captureKind)
-        let details = Button { selectedInterjection = note } label: {
+        let details = { (headerInset: CGFloat) in Button { selectedInterjection = note } label: {
             VStack(alignment: .leading, spacing: 6) {
                 Text(recentMarginCaption(note, isStarred: star?.isStarred == true))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(AppColors.watchSecondary)
+                    .marginHeaderLine(trailingInset: headerInset)
                 Text(preview)
                     .font(.system(.body, design: .serif))
                     .foregroundStyle(.white)
@@ -738,16 +739,16 @@ struct PlaybackScreen: View {
             .overlay(alignment: .leading) { Rectangle().fill(AppColors.captureBackground).frame(width: 2) }
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("playback.now.recent.\(note.id)")
+        .accessibilityIdentifier("playback.now.recent.\(note.id)") }
         if let star {
             let starButton = MarginShareStarButton(
                 isStarred: star.isStarred,
                 title: preview,
                 identifier: "playback.now.recent.\(note.id).star", action: star.action)
-            // The words take the full width; the star sits under them at the trailing edge, as on the other Margin rows (#5301).
-            MarginWordsOverControls { details } controls: { starButton }
+            // The words take the full width; the star sits at the end of the place line, as on the other Margin rows.
+            MarginControlsInHeader { details($0) } controls: { starButton }
         } else {
-            details
+            details(0)
         }
     }
 
