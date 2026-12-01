@@ -94,6 +94,22 @@ test('a server that keeps no marks shows no notice and gets no post', async ({ p
   expect(posts).toEqual([]);
 });
 
+test('an introduction link shows no notice and gets no post: nobody reads its opens (#4784)', async ({ page }) => {
+  // `introvoice01` carries `answers: "none"` in its sealed preview, as `make-share-link --intro` seals it. The server
+  // still offers marks, but a Mac introduction link has no sending app to read them, so the page claims nothing.
+  const posts = await friend(page, true);
+  await page.goto(`${STUB}/l/introvoice01#${vector.keyFragment as string}`);
+  const arrival = page.getByTestId('arrival');
+  await expect(arrival.getByRole('heading', { level: 1 })).toBeVisible();
+  // Past the moment the preview has answered, so a notice that came late would be on screen by now.
+  await expect.poll(() => page.evaluate(() => performance.getEntriesByType('resource').some((e) => e.name.includes('/preview')))).toBe(true);
+  await page.waitForTimeout(500);
+  await expect(arrival.getByTestId('arrival-opened')).toHaveCount(0);
+  await arrival.getByRole('button', { name: 'Start from the beginning', exact: true }).click();
+  await page.locator('.now-playing').waitFor();
+  expect(posts).toEqual([]);
+});
+
 test('with the app and the link server on different origins, as in production, Play still sends the token', async ({ page }) => {
   // In production the app (app.spokenmargins.com) and the link server are different origins. A cross-origin `no-cors`
   // post that asks for `redirect: 'error'` fails in the browser before it leaves, so no friend's open ever reached
