@@ -532,15 +532,10 @@ struct Build23SenderSharingExperience: View {
                             .accessibilityIdentifier("build23.sender.noPlace.all")
                     }
                     if !oneMargin {
-                        Build23WrappingLayout(spacing: 8) {
-                            Button("Select all shown") {
-                                setVisibleIncluded(true, margins: visibleMargins)
-                            }
-                            Button("Select none shown") {
-                                setVisibleIncluded(false, margins: visibleMargins)
-                            }
-                        }
-                        .buttonStyle(.bordered)
+                        Build23SelectShownButtons(
+                            selectAll: { setVisibleIncluded(true, margins: visibleMargins) },
+                            selectNone: { setVisibleIncluded(false, margins: visibleMargins) }
+                        )
                         .disabled(inert || visibleMargins.isEmpty)
                     }
                 }

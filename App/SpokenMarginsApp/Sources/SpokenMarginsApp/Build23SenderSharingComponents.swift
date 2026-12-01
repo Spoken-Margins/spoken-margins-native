@@ -1395,6 +1395,10 @@ private struct Build23TranscriptHeightPreferenceKey: PreferenceKey {
     }
 }
 
+/// Lays its subviews out left to right and starts a new row when the next one doesn't fit. A subview wider than a whole
+/// row (a button label at the largest text size, #5412) is offered the row's width and takes the height it needs
+/// there, so its label wraps inside it instead of running past the edge and being cut. Every other subview keeps its
+/// one-line size.
 struct Build23WrappingLayout: Layout {
     var spacing: CGFloat = 8
     var maximumRows: Int? = nil
@@ -1404,7 +1408,7 @@ struct Build23WrappingLayout: Layout {
         subviews: Subviews,
         cache: inout ()
     ) -> CGSize {
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let sizes = Self.sizes(of: subviews, rowWidth: proposal.width)
         let idealWidth = sizes.reduce(0) { $0 + $1.width } + CGFloat(max(0, sizes.count - 1)) * spacing
         let availableWidth = max(1, proposal.width ?? idealWidth)
         var x: CGFloat = 0
@@ -1442,9 +1446,9 @@ struct Build23WrappingLayout: Layout {
         var rowHeight: CGFloat = 0
         var row = 1
         var reachedRowLimit = false
+        let sizes = Self.sizes(of: subviews, rowWidth: bounds.width)
 
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+        for (subview, size) in zip(subviews, sizes) {
             if x > bounds.minX, x + size.width > bounds.maxX {
                 if let maximumRows, row >= maximumRows {
                     reachedRowLimit = true
@@ -1471,5 +1475,32 @@ struct Build23WrappingLayout: Layout {
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
         }
+    }
+
+    /// Each subview's one-line size, or, for one wider than the row, the size it takes when offered the row's width.
+    private static func sizes(of subviews: Subviews, rowWidth: CGFloat?) -> [CGSize] {
+        subviews.map { subview in
+            let ideal = subview.sizeThatFits(.unspecified)
+            guard let rowWidth, ideal.width > rowWidth else { return ideal }
+            return subview.sizeThatFits(ProposedViewSize(width: max(1, rowWidth), height: nil))
+        }
+    }
+}
+
+/// The select step's "Select all shown" and "Select none shown". At the largest text size each label is wider than
+/// the card, so the wrapping layout wraps it inside its button (#5412).
+struct Build23SelectShownButtons: View {
+    static let selectAllTitle = "Select all shown"
+    static let selectNoneTitle = "Select none shown"
+
+    let selectAll: () -> Void
+    let selectNone: () -> Void
+
+    var body: some View {
+        Build23WrappingLayout(spacing: 8) {
+            Button(Self.selectAllTitle, action: selectAll)
+            Button(Self.selectNoneTitle, action: selectNone)
+        }
+        .buttonStyle(.bordered)
     }
 }
