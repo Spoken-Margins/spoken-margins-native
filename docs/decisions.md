@@ -772,6 +772,9 @@ These came in the project chat, so most have no comment of his to link. Each cit
   - Covers: any consent, Terms or opt-in inside the app, on a test simulator, when the run needs it. Never his phone, a real device or a real Library.
   - After the run: a setting that could be a privacy risk is turned back off. Pool devices are erased at `--done` anyway.
 
+## 2026-12-01
+- **An introduction link's arrival page drops the "can see that you did" line and its Don't tell button (#4784, #5581).** Under sharing rule 4 ("Removing or renaming a sharing control needs the owner's yes first") the thread asked: "May the line and its Don't tell button go away on introduction links only?" Nobody can read an introduction link's opens (a Mac `make-share-link --intro` link has no sending app), so the line was untrue. He answered (copied from his message by the server, 2026-12-01 15:56Z): "I agree that removing that line is correct." Ordinary links keep the line, the button and the opened report.
+
 ## Background moved out of the guide (2026-11-06)
 - **From the guide.** Explanations that stood next to rules in `AGENTS.md`, moved here to keep it under its 4,000-word cap (the rules themselves are unchanged):
   - Verification layers: tests that pass while the app is broken usually fake the boundary that broke, such as audio sessions, players, file paths across containers and network responses.
