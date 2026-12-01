@@ -38,7 +38,7 @@ A build that doesn't know `follow` ignores it and adds the link as if pasted. A 
 
 ## Pasted text
 
-A listener can paste the whole reply from their own assistant, which is prose around one JSON block (`LinkListText` in SessionKit, #4683). The app reads pasted text as a link list only when it holds the marker `spoken-margins.link-list.` (case-sensitive). Text without the marker is never a list and is never refused.
+A listener can paste the whole reply from their own assistant, which is prose around one JSON block (`LinkListText` in SessionKit, #4683). The app reads pasted text as a link list only when it holds the marker `spoken-margins.link-list.` (case-sensitive). Text without the marker is never a list. Its one refusal is in item 8: a JSON list that lost its marker.
 
 1. The block can be bare, in a ```` ```json ```` fence or in a bare fence, with prose before and after, CRLF line endings or a byte order mark.
 2. The app tries each `{ ... }` object that holds the marker, outermost and earliest first, up to 16 of them. The first link list wins; a later object, even one that is refused, never beats it. Another format's object before the list is skipped.
@@ -47,16 +47,19 @@ A listener can paste the whole reply from their own assistant, which is prose ar
 5. The same limits apply as to a file: at most 50 entries, and a reply over 1 MB (1,000,000 UTF-8 bytes) that holds the marker is refused with the size message. Without the marker it is not a list.
 6. Paste & go in the Add sheet reads a pasted list before it looks at links, so a friend's share link inside a brief doesn't take over. The sheet closes when the list has arrived; a refusal shows under the bar. Text that holds the marker but no list goes the way pasted text always did.
 7. The prompt the app gives the listener to copy into their AI holds the marker and an example list. If the listener pastes the prompt itself, Paste & go says so and adds nothing (`AssistantSetupPrompt.isPrompt`).
+8. No marker, but a JSON object with an `entries` array (bare, in a fence, with CRLF or a byte order mark, with prose around it): refused on every paste surface with "Your AI's list is missing its format line. Ask it for the JSON block again, in the format from the prompt." Nothing is added, and it is never guessed into a list: the marker decides (#5472, `LinkListText.looksLikeUnmarkedList`). Only a cheap check for `"entries"` runs on the main thread; the parse runs off it. `entries` that isn't an array, a top-level array, text over 1 MB and prose that only mentions "entries" are not refused this way; on Paste & go they go the way pasted text always did.
+9. Three surfaces read a pasted reply, through one function (`ClipboardLinkOffer.pasteResult(for:surface:)`, #5472): Paste & go; the Library's copied-link card, which takes a list or a single link and never adds text (it still shows only when iOS's link check fires, #1379); and Settings › Your AI's "Paste your AI's reply", which takes lists only. While a reply is expected (24 hours after Copy Prompt or Share with Your AI, ended by any arrival), the card reads "Your AI's reply" and has no auto-dismiss timer. Your AI's **Choose a File…** reads a chosen `.json` file by the file rules above.
 
 ## Arrival
 
-Every route (Quick Folder, Paste & go, the handoff folder) runs one arrival (`LinkListArrivalPlan`, #4683):
+Every route (Quick Folder, Paste & go, the Library card, Your AI's Paste row and Choose a File…, the handoff folder) runs one arrival (`LinkListArrivalPlan`, #4683):
 
 1. One arrival at a time. If another import is running, a Quick Folder list stays where it is and the tap says the app is busy; so does Paste & go.
 2. Offline, nothing is tried and no try is counted. The Quick Folder list stays; Paste & go asks the listener to paste it again online.
 3. The key is `linklist:` plus the SHA-256 of the title and the entries' links in file order, so the same list by two routes, or twice, is one collection, and the second arrival adds only what failed before. A file saved under the same name each day with new links is a new collection.
 4. A titled list is a collection; an untitled one is loose items. Nothing starts playing and the play queue is not changed.
 5. The banner is the collection's usual line, with an Undo when the arrival made items (for a titled list, when it made the collection). Undo moves only the items the arrival made to Recently Deleted, never an item that was already in the Library or the one now playing, then removes the collection and that list's suggestions. It is refused while a Margin is recording.
+6. Every attempted arrival, a failure included, is saved as Your AI's "Last list" with its banner line (`LinkListArrivalRecord.summary`, #5472).
 
 ## Quick Folder
 

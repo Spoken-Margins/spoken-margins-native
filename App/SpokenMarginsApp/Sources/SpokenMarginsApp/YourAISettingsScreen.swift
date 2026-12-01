@@ -1,26 +1,44 @@
 import SwiftUI
 import SessionKit
+import UniformTypeIdentifiers
 #if canImport(UIKit)
 import UIKit
 #endif
 
-/// Settings › Import & Export › **Your AI** (#4683, Design 2b): the prompt a listener copies into their own AI (Claude,
-/// ChatGPT or another) so it writes a daily brief and suggests shows, where those briefs arrive, and what their AI can
-/// read. Spoken Margins runs no AI here and sends nothing to one; nothing on the screen fetches.
+/// Settings › Import & Export › **Your AI** (#4683, Design 2b; rewritten for #5472, Design 2a): one round trip with the
+/// listener's own AI (Claude, ChatGPT or another). "1 · Start a chat" shares the prompt, with the listening signals file
+/// when the listener turns that on; "2 · Bring the list back" pastes the AI's reply or picks its file, and says how the
+/// last list went. Spoken Margins runs no AI here and sends nothing to one; nothing on the screen fetches.
 ///
-/// It holds no logic of its own: the prompt is `AssistantSetupPrompt`, the folder's words are `QuickFolderStatus`, and
-/// "Last list" is `LinkListArrivalRecord`, each host-tested in SessionKit. It observes only the Quick Folder's state,
-/// never the whole model, so a model publish while audio renders doesn't redraw the form under the listener's typing.
+/// Its words are `YourAIWords`, the prompt is `AssistantSetupPrompt`, a paste is decided by
+/// `ClipboardLinkOffer.pasteResult(for:surface:)`, a chosen file by `YourAIWords.readFile`, and "Last list" is
+/// `LinkListArrivalRecord`, each host-tested in SessionKit. It observes only the Quick Folder's state and the arrival's
+/// phase, never the whole model, so a model publish while audio renders doesn't redraw the form under the listener's typing.
 ///
 /// There is no "Queue New Quick Folder Files" switch here, though the Design placed one: the owner decided on 2026-11-17
 /// to remove that setting (#4274), so a list the AI saves in the Quick Folder waits on Following like any new file.
 struct YourAISettingsScreen: View {
     let model: Gate1AppModel
     @ObservedObject private var quickAccess: QuickAccessFolderState
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// What the brief is for. It stays on this iPhone and goes into the prompt only when copied or shared.
     @AppStorage(AssistantSetupPrompt.notesDefaultsKey) private var notes = ""
+    /// Whether Share with Your AI also carries the listening signals file. Off until the listener turns it on.
+    @AppStorage("aiShareSignalsV1") private var includeSignals = false
     /// The last list that arrived, as `LinkListArrivalRecord` stores it; read live so the row updates while open.
     @AppStorage(LinkListArrivalRecord.defaultsKey) private var lastArrivalData: Data?
+    @State private var isPreparingShare = false
+    @State private var sharedWithoutSignals = false
+    @State private var paste = PasteRow.idle
+    @State private var isChoosingFile = false
+
+    /// What the "Paste your AI's reply" row shows.
+    private enum PasteRow: Equatable {
+        case idle
+        case reading
+        case added
+        case refused(String)
+    }
 
     init(model: Gate1AppModel) {
         self.model = model
@@ -30,27 +48,44 @@ struct YourAISettingsScreen: View {
     var body: some View {
         Form {
             Section {
-                Text("Your own AI can pick things for a daily brief and find shows for you to follow. Spoken Margins doesn't run an AI and sends nothing to one. Your AI sees only what you copy or share.")
+                Text(YourAIWords.intro)
             }
             startSection
-            arrivalSection
-            readSection
+            bringBackSection
+            marginsSection
         }
         .navigationTitle("Your AI")
         .navigationBarTitleDisplayMode(.inline)
+        .onDisappear { sharedWithoutSignals = false }
+        .background {
+            // The paste row and Choose a File… follow their own read, as Paste & go's bar and the Library card do (#5472).
+            LinkListPhaseWatcher(arrival: model.linkListArrival, surface: .yourAI) { phase in
+                guard paste == .reading else { return }
+                switch phase {
+                case .added: paste = .added
+                case .refused(let message): paste = .refused(message)
+                case .idle: paste = .idle
+                case .reading: break
+                }
+            }
+        }
+        .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: [.json]) { result in
+            guard case .success(let url) = result else { return }
+            begin(model.importAIReplyFile(url))
+        }
     }
 
-    // MARK: Start
+    // MARK: 1 · Start a chat
 
     private var startSection: some View {
-        Section("Start") {
+        Section {
             VStack(alignment: .leading, spacing: 6) {
-                Text("What your brief is for")
+                Text(YourAIWords.notesLabel)
                     .font(.subheadline)
                 // `AppTextField` draws its placeholder in the app's contrast-checked colour (AppColorUsageGuardTests).
                 AppTextField("This month I'm learning about soil. Homework: chapter 4 of Dirt.", text: $notes, axis: .vertical)
                     .lineLimit(2...8)
-                    .accessibilityLabel("What your brief is for")
+                    .accessibilityLabel(YourAIWords.notesLabel)
                     .accessibilityIdentifier("yourAI.notes")
                     .onChange(of: notes) { _, newValue in
                         // Typing stops at the prompt's limit; a paste is cut to it.
@@ -62,19 +97,49 @@ struct YourAISettingsScreen: View {
                     .font(.footnote)
                     .foregroundStyle(AppColors.secondaryText)
             }
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle(YourAIWords.includeSignals, isOn: $includeSignals)
+                    .accessibilityIdentifier("yourAI.includeSignals")
+                Text(YourAIWords.includeSignalsCaption)
+                    .font(.footnote)
+                    .foregroundStyle(AppColors.secondaryText)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Button {
+                    shareWithYourAI()
+                } label: {
+                    HStack {
+                        Label(YourAIWords.share, systemImage: "square.and.arrow.up")
+                        if isPreparingShare {
+                            Spacer(minLength: 8)
+                            ProgressView()
+                        }
+                    }
+                    // A borderless button in a `Form` row only takes taps on its label's own size (#1436).
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .disabled(isPreparingShare)
+                .accessibilityIdentifier("yourAI.share")
+                if sharedWithoutSignals {
+                    Text(YourAIWords.noSignalsYet)
+                        .font(.footnote)
+                        .foregroundStyle(AppColors.secondaryText)
+                        .accessibilityIdentifier("yourAI.noSignalsYet")
+                }
+            }
             Button {
-                #if canImport(UIKit)
-                UIPasteboard.general.string = promptText()
-                #endif
-                model.reportConfirmation("Copied. Paste it into a chat with your AI.")
+                copyPrompt()
+                model.reportConfirmation(YourAIWords.copiedConfirmation(signalsOn: includeSignals))
             } label: {
-                Label("Copy Prompt for Your AI", systemImage: "doc.on.doc")
+                Label(YourAIWords.copyPrompt, systemImage: "doc.on.doc")
             }
             .accessibilityIdentifier("yourAI.copyPrompt")
-            ShareLink(item: promptText()) {
-                Label("Share Prompt", systemImage: "square.and.arrow.up")
-            }
-            .accessibilityIdentifier("yourAI.sharePrompt")
+        } header: {
+            Text(YourAIWords.startHeader)
+        } footer: {
+            Text(YourAIWords.startFooter)
         }
     }
 
@@ -84,13 +149,60 @@ struct YourAISettingsScreen: View {
         return AssistantSetupPrompt.make(date: Date(), notes: notes, quickFolderName: status.hasFolder ? status.name : nil)
     }
 
-    // MARK: Where your brief arrives
+    /// Copies the prompt and starts expecting the AI's reply, with the change count of this copy, so the prompt itself
+    /// never reads as the reply on the Library card.
+    private func copyPrompt() {
+        #if canImport(UIKit)
+        UIPasteboard.general.string = promptText()
+        AIReplyExpectation.start(changeCount: UIPasteboard.general.changeCount)
+        #endif
+    }
+
+    /// Share with Your AI (Design 2a): copies the prompt first, so a target that takes only the file still leaves the
+    /// prompt ready to paste, then opens one share sheet with the prompt and, when the switch is on and anything is
+    /// recorded, the signals file. A double tap builds one file and opens one sheet (the button is disabled meanwhile).
+    private func shareWithYourAI() {
+        guard !isPreparingShare else { return }
+        sharedWithoutSignals = false
+        let prompt = promptText()
+        copyPrompt()
+        guard includeSignals else { return presentShare(prompt: prompt, signalsFileURL: nil) }
+        isPreparingShare = true
+        Task { @MainActor in
+            let url = await model.listeningSignals.exportFileURL()
+            isPreparingShare = false
+            sharedWithoutSignals = url == nil
+            presentShare(prompt: prompt, signalsFileURL: url)
+        }
+    }
+
+    private func presentShare(prompt: String, signalsFileURL: URL?) {
+        #if canImport(UIKit)
+        ShareFilePresenter.present(items: ShareFilePresenter.yourAIItems(prompt: prompt, signalsFileURL: signalsFileURL)) {
+            // The sheet's own Copy is still the prompt, not the reply; a cancelled sheet keeps the window open.
+            AIReplyExpectation.recordChangeCount(UIPasteboard.general.changeCount)
+        }
+        #endif
+    }
+
+    // MARK: 2 · Bring the list back
 
     private var folderStatus: QuickFolderStatus { quickAccess.status() }
 
-    private var arrivalSection: some View {
+    private var bringBackSection: some View {
         let status = folderStatus
-        return Section("Where your brief arrives") {
+        return Section(YourAIWords.bringBackHeader) {
+            pasteRow
+            Button {
+                isChoosingFile = true
+            } label: {
+                Label(YourAIWords.chooseFile, systemImage: "doc")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .disabled(paste == .reading)
+            .accessibilityIdentifier("yourAI.chooseFile")
             VStack(alignment: .leading, spacing: 6) {
                 LabeledContent("Quick Folder") {
                     if status.cantOpen {
@@ -110,15 +222,93 @@ struct YourAISettingsScreen: View {
                     .font(.footnote)
                     .foregroundStyle(AppColors.secondaryText)
             }
-            Text("No folder? Copy your AI's reply, then tap Paste & go in Add to Library.")
+            Text(YourAIWords.otherRoutes)
             Text("In Shortcuts, Add Link List to Spoken Margins takes a list from a file or text, such as a web address's contents. It's added when you next open the app.")
-            LabeledContent("Last list", value: lastListValue)
-                .accessibilityIdentifier("yourAI.lastList")
+            VStack(alignment: .leading, spacing: 4) {
+                LabeledContent("Last list", value: lastListValue)
+                if let line = LinkListArrivalRecord.resultLine(lastRecord) {
+                    Text(line)
+                        .font(.footnote)
+                        .foregroundStyle(AppColors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("yourAI.lastList")
         }
     }
 
+    /// "Paste your AI's reply" with the system Paste button (its tap is iOS's permission, so no "Allow Paste" alert). It
+    /// takes lists only: never text, never a single link.
+    private var pasteRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            // At accessibility sizes the Paste button stacks under the label, as Paste & go's bar does (#1934).
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                Text(paste == .reading ? YourAIWords.readingList : YourAIWords.pasteReply)
+                    .foregroundStyle(paste == .reading ? AppColors.secondaryText : AppColors.text)
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                if paste == .reading {
+                    ProgressView()
+                        .frame(minWidth: 44, minHeight: 44)
+                        .accessibilityLabel(YourAIWords.readingListSpoken)
+                } else {
+                    PasteButton(supportedContentTypes: PastedClipboardContent.supportedTypes) { providers in
+                        Task { @MainActor in
+                            let content = await PastedClipboardContent.text(from: providers)
+                            model.hangTelemetry.labels.scoped("yourAIPaste") {
+                                begin(model.pasteAIReply(content, surface: .yourAI))
+                            }
+                        }
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .buttonBorderShape(.capsule)
+                    .tint(AppColors.evergreen)
+                    .accessibilityLabel(YourAIWords.pasteReply)
+                    .accessibilityIdentifier("yourAI.pasteReply")
+                }
+            }
+            switch paste {
+            case .added:
+                Label(LinkListArrivalRecord.resultLine(lastRecord) ?? "Added.", systemImage: "checkmark")
+                    .font(.footnote)
+                    .foregroundStyle(AppColors.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("yourAI.pasteReply.result")
+            case .refused(let message):
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.dangerText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("yourAI.pasteReply.message")
+            case .idle, .reading:
+                EmptyView()
+            }
+        }
+    }
+
+    /// What the row shows right after a paste or a chosen file: reading (then the arrival's phase moves it on) or why
+    /// nothing was added.
+    private func begin(_ outcome: Gate1AppModel.PasteAndGoOutcome) {
+        switch outcome {
+        case .readingLinkList:
+            paste = .reading
+            AccessibilityNotification.Announcement(YourAIWords.readingListSpoken).post()
+        case .notAdded(let message):
+            paste = .refused(message)
+            AccessibilityNotification.Announcement(message).post()
+        case .resolvingLink, .addedText, .openingShareLink:
+            // Not reachable: the Your AI surface takes lists only.
+            paste = .idle
+        }
+    }
+
+    private var lastRecord: LinkListArrivalRecord? { lastArrivalData.flatMap(LinkListArrivalRecord.decode) }
+
     private var lastListValue: String {
-        LinkListArrivalRecord.lastListValue(lastArrivalData.flatMap(LinkListArrivalRecord.decode)) { date in
+        LinkListArrivalRecord.lastListValue(lastRecord) { date in
             let formatter = DateFormatter()
             formatter.dateStyle = .medium
             formatter.timeStyle = .short
@@ -127,18 +317,12 @@ struct YourAISettingsScreen: View {
         }
     }
 
-    // MARK: What your AI can read
+    // MARK: Your Margins' words
 
-    private var readSection: some View {
-        Section("What your AI can read") {
-            ExportListeningSignalsButton(
-                exportFileURL: { [model] in await model.listeningSignals.exportFileURL() },
-                accessibilityIdentifier: "yourAI.exportListeningSignals"
-            )
-            Text("Counts and titles for shows you follow: what you finish, share and leave Margins on. Never your Margins' words.")
-                .font(.footnote)
-                .foregroundStyle(AppColors.secondaryText)
-            Text("To let your AI read your Margins' words, export them yourself from the Margins tab as Markdown. Nothing goes on its own.")
+    /// Export Listening Signals left this screen (the switch above replaces it); it stays in Settings › Privacy & Legal.
+    private var marginsSection: some View {
+        Section(YourAIWords.marginsHeader) {
+            Text(YourAIWords.marginsWords)
         }
     }
 }

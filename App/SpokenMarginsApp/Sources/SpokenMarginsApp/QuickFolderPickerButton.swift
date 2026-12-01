@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Chooses the Quick Folder from outside the Add sheet: the Your AI screen's "Where your brief arrives" (#4683, Design 2b), and
+/// Chooses the Quick Folder from outside the Add sheet: the Your AI screen's "2 · Bring the list back" (#4683, Design 2b; #5472), and
 /// Settings' Quick Folder row and screen (#3770). It has its own folder picker and makes the call it is given (the Add sheet's
 /// `configureQuickAccessFolder`, or `reconnectQuickAccessFolder` for Choose Folder Again), so a folder chosen here is the one
 /// Following and the Add sheet show. The Add sheet's own picker is unchanged.

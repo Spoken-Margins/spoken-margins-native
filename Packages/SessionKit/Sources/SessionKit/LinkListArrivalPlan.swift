@@ -86,13 +86,18 @@ public struct LinkListArrivalPlan: Equatable, Sendable {
         /// The prompt the app itself gives the listener to copy into their AI. It holds the marker and an example list
         /// with example.com links, and must never be added as a brief.
         case assistantPrompt
+        /// No marker, but the text names `"entries"`: read it off the main actor, because a JSON list without its
+        /// format line is refused rather than added as words to read aloud (#5472). Text that isn't one goes the old way.
+        case mightBeUnmarkedList
     }
 
     public static let assistantPromptMessage =
         "That's the prompt for your AI. Paste it into a chat with your AI, then copy its reply and paste that here."
 
     public static func classifyPaste(_ text: String) -> PastedText {
-        guard LinkListText.mightContain(text) else { return .notALinkList }
+        guard LinkListText.mightContain(text) else {
+            return LinkListText.mightBeUnmarkedList(text) ? .mightBeUnmarkedList : .notALinkList
+        }
         return AssistantSetupPrompt.isPrompt(text) ? .assistantPrompt : .mightBeLinkList
     }
 
@@ -137,6 +142,14 @@ public struct LinkListArrivalPlan: Equatable, Sendable {
     }
 
     private static func shows(_ count: Int) -> String { count == 1 ? "1 show" : "\(count) shows" }
+
+    public static let nothingAddedMessage = "Nothing was added from that list."
+
+    /// Your AI's Last list line for a list whose links couldn't be saved (the import said why itself). It names the shows
+    /// the list still suggested, so it can't say nothing happened while Following shows them (#5472).
+    public static func failedImportSummary(suggested: Int) -> String {
+        suggested > 0 ? "\(nothingAddedMessage) \(shows(suggested)) to review in Following." : nothingAddedMessage
+    }
 
     // MARK: - Undo
 
@@ -195,18 +208,29 @@ public struct LinkListArrivalPlan: Equatable, Sendable {
     public static let unreadableHandoffMessage = "A saved link list couldn't be read, so nothing was added from it."
 }
 
-/// The last link list that added an item or a suggestion, kept in `UserDefaults` so the Your AI screen (PR 4 of
-/// #4683) can say when and what arrived, and so it survives a relaunch (#4683, Design section 2f, item 9).
+/// The last link list the app tried to add, kept in `UserDefaults` so the Your AI screen can say when and what arrived and
+/// how it went, and so it survives a relaunch (#4683, Design section 2f, item 9). Since #5472 it is saved on every
+/// attempted arrival, a failure or an "already in your Library" included, with that arrival's banner line as `summary`.
 public struct LinkListArrivalRecord: Codable, Equatable, Sendable {
     public static let defaultsKey = "lastLinkListArrivalV1"
 
     /// The list's title, nil for an untitled list.
     public var title: String?
     public var date: Date
+    /// The arrival's banner message, word for word, or nil (a record written by a build before #5472). Optional, so a
+    /// build without the field reads the record and ignores it, and nothing is migrated.
+    public var summary: String?
 
-    public init(title: String?, date: Date) {
+    public init(title: String?, date: Date, summary: String? = nil) {
         self.title = title
         self.date = date
+        self.summary = summary
+    }
+
+    /// The result line under "Last list", or nil when there is none to show.
+    public static func resultLine(_ record: LinkListArrivalRecord?) -> String? {
+        guard let summary = record?.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty else { return nil }
+        return summary
     }
 
     public static func load(from defaults: UserDefaults = .standard) -> LinkListArrivalRecord? {

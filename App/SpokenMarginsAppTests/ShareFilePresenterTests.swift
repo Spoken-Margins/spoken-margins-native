@@ -40,6 +40,18 @@ final class ShareFilePresenterTests: XCTestCase {
         XCTAssertEqual(ShareFilePresenter.activityItems(for: url).compactMap { $0 as? URL }, [url])
     }
 
+    /// #5472, Design 2a: Share with Your AI carries the prompt first, then the signals file only when there is one.
+    func testYourAIsSheetCarriesThePromptThenTheSignalsFile() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Spoken Margins listening signals.jsonl")
+        let both = ShareFilePresenter.yourAIItems(prompt: "the prompt", signalsFileURL: url)
+        XCTAssertEqual(both.count, 2)
+        XCTAssertEqual(both.first as? String, "the prompt")
+        XCTAssertEqual(both.last as? URL, url)
+        let promptOnly = ShareFilePresenter.yourAIItems(prompt: "the prompt", signalsFileURL: nil)
+        XCTAssertEqual(promptOnly.count, 1)
+        XCTAssertEqual(promptOnly.first as? String, "the prompt")
+    }
+
     /// A view controller set to `.popover` has a popover presentation controller on any device, so this runs everywhere
     /// (the lane counts a skipped test as a fault).
     func testThePopoverIsAnchoredAtTheCentreWithNoArrow() throws {

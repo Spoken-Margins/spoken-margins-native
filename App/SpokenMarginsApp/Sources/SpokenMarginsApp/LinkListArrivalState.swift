@@ -6,17 +6,28 @@ import SessionKit
 /// stored-property line.
 @MainActor
 final class LinkListArrivalState: ObservableObject {
-    enum Phase: Equatable {
-        case idle
-        /// A pasted reply is being read, or its list is being added.
-        case reading
-        /// The list arrived (the banner says how it went); Paste & go's sheet can close.
-        case added
-        /// Nothing was added. The message is shown under the bar and the sheet stays open.
-        case refused(String)
+    typealias Phase = LinkListPasteRead.Phase
+
+    /// The latest read of a pasted or chosen reply, and the surface that started it. Paste & go, the Library card and Your
+    /// AI each watch this and take only their own read's outcome (#5472).
+    @Published private(set) var read: LinkListPasteRead?
+    private var lastReadID = 0
+
+    /// The latest read's phase, `.idle` before the first.
+    var phase: Phase { read?.phase ?? .idle }
+
+    /// Starts a read for `surface` and returns its number, which `finishRead` needs.
+    func beginRead(_ surface: LinkListPasteRead.Surface) -> Int {
+        lastReadID += 1
+        read = LinkListPasteRead(id: lastReadID, surface: surface)
+        return lastReadID
     }
 
-    @Published var phase: Phase = .idle
+    /// Ends read `id`. A read a newer one replaced is dropped.
+    func finishRead(_ id: Int, _ outcome: Phase) {
+        guard read?.id == id else { return }
+        read?.finish(outcome)
+    }
 
     /// Failed tries of Quick Folder lists, over `UserDefaults`, so a count survives a relaunch.
     let quickFolderRetry: LinkListRetryLedger
