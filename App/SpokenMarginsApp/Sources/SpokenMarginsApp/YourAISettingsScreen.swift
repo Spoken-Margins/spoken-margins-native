@@ -7,7 +7,7 @@ import UIKit
 
 /// Settings › Import & Export › **Your AI** (#4683, Design 2b; rewritten for #5472, Design 2a): one round trip with the
 /// listener's own AI (Claude, ChatGPT or another). "1 · Start a chat" shares the prompt, with the listening signals file
-/// when the listener turns that on; "2 · Bring the list back" pastes the AI's reply or picks its file, and says how the
+/// when the listener turns that on; "2 · Bring the list back" pastes the AI's reply (one tap, #5608) or picks its file, and says how the
 /// last list went. Spoken Margins runs no AI here and sends nothing to one; nothing on the screen fetches.
 ///
 /// Its words are `YourAIWords`, the prompt is `AssistantSetupPrompt`, a paste is decided by
@@ -20,7 +20,6 @@ import UIKit
 struct YourAISettingsScreen: View {
     let model: Gate1AppModel
     @ObservedObject private var quickAccess: QuickAccessFolderState
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// What the brief is for. It stays on this iPhone and goes into the prompt only when copied or shared.
     @AppStorage(AssistantSetupPrompt.notesDefaultsKey) private var notes = ""
     /// Whether Share with Your AI also carries the listening signals file. Off until the listener turns it on.
@@ -218,12 +217,10 @@ struct YourAISettingsScreen: View {
                     failed: { model.reportImportFailure($0) }
                 )
                 .buttonStyle(.borderless)
-                Text("If your AI can save files, it can save each brief in your Quick Folder. It waits in Following until you add it, and then it becomes a collection in your Library.")
+                Text(YourAIWords.quickFolderCaption)
                     .font(.footnote)
                     .foregroundStyle(AppColors.secondaryText)
             }
-            Text(YourAIWords.otherRoutes)
-            Text("In Shortcuts, Add Link List to Spoken Margins takes a list from a file or text, such as a web address's contents. It's added when you next open the app.")
             VStack(alignment: .leading, spacing: 4) {
                 LabeledContent("Last list", value: lastListValue)
                 if let line = LinkListArrivalRecord.resultLine(lastRecord) {
@@ -238,38 +235,31 @@ struct YourAISettingsScreen: View {
         }
     }
 
-    /// "Paste your AI's reply" with the system Paste button (its tap is iOS's permission, so no "Allow Paste" alert). It
-    /// takes lists only: never text, never a single link.
+    /// "Paste your AI's reply": one full-width row that reads the clipboard itself when tapped (#5608). It used the
+    /// system `PasteButton`, which drew nothing on the owner's iPhone, so the row read as a label and Choose a File… was
+    /// the only way in. Reading the clipboard directly may bring up iOS's own "Allow Paste" alert; the listener can set
+    /// Paste from Other Apps to Allow in iOS Settings. It takes lists only: never text, never a single link.
     private var pasteRow: some View {
         VStack(alignment: .leading, spacing: 6) {
-            // At accessibility sizes the Paste button stacks under the label, as Paste & go's bar does (#1934).
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                : AnyLayout(HStackLayout(spacing: 12))
-            layout {
-                Text(paste == .reading ? YourAIWords.readingList : YourAIWords.pasteReply)
-                    .foregroundStyle(paste == .reading ? AppColors.secondaryText : AppColors.text)
-                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                if paste == .reading {
-                    ProgressView()
-                        .frame(minWidth: 44, minHeight: 44)
-                        .accessibilityLabel(YourAIWords.readingListSpoken)
-                } else {
-                    PasteButton(supportedContentTypes: PastedClipboardContent.supportedTypes) { providers in
-                        Task { @MainActor in
-                            let content = await PastedClipboardContent.text(from: providers)
-                            model.hangTelemetry.labels.scoped("yourAIPaste") {
-                                begin(model.pasteAIReply(content, surface: .yourAI))
-                            }
-                        }
+            Button {
+                pasteFromClipboard()
+            } label: {
+                HStack {
+                    Label(paste == .reading ? YourAIWords.readingList : YourAIWords.pasteReply, systemImage: "doc.on.clipboard")
+                    if paste == .reading {
+                        Spacer(minLength: 8)
+                        ProgressView()
+                            .accessibilityHidden(true)
                     }
-                    .labelStyle(.titleAndIcon)
-                    .buttonBorderShape(.capsule)
-                    .tint(AppColors.evergreen)
-                    .accessibilityLabel(YourAIWords.pasteReply)
-                    .accessibilityIdentifier("yourAI.pasteReply")
                 }
+                // A borderless button in a `Form` row only takes taps on its label's own size (#1436).
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.borderless)
+            .disabled(paste == .reading)
+            .accessibilityLabel(paste == .reading ? YourAIWords.readingListSpoken : YourAIWords.pasteReply)
+            .accessibilityIdentifier("yourAI.pasteReply")
             switch paste {
             case .added:
                 Label(LinkListArrivalRecord.resultLine(lastRecord) ?? "Added.", systemImage: "checkmark")
@@ -286,6 +276,21 @@ struct YourAISettingsScreen: View {
             case .idle, .reading:
                 EmptyView()
             }
+        }
+    }
+
+    /// Reads the clipboard on the tap (iOS may ask "Allow Paste" first) and hands the text to the same paste path the
+    /// Library card uses. The read stays outside the hang label: a waiting "Allow Paste" alert is the listener's time.
+    private func pasteFromClipboard() {
+        guard paste != .reading else { return }
+        #if canImport(UIKit)
+        let pasteboard = UIPasteboard.general
+        let content = pasteboard.string ?? pasteboard.url?.absoluteString
+        #else
+        let content: String? = nil
+        #endif
+        model.hangTelemetry.labels.scoped("yourAIPaste") {
+            begin(model.pasteAIReply(content, surface: .yourAI))
         }
     }
 
