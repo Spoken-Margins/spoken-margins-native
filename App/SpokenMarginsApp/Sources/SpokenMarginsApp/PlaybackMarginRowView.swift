@@ -78,6 +78,9 @@ struct PlaybackMarginRowView: View {
                         .font(.system(.body, design: .serif))
                         .foregroundStyle(.white)
                         .lineLimit(3)
+                        // Always its own height, up to three lines: when the place line re-wraps once the controls are
+                        // measured, the list must grow the row, not squeeze the words to one line (Test Desk, AX5, #5622).
+                        .fixedSize(horizontal: false, vertical: true)
                     if let countdown {
                         Text(countdown)
                             .font(.caption.monospacedDigit().weight(.semibold))
@@ -168,6 +171,7 @@ private struct MarginHeaderLineMark: ViewModifier {
         content
             .padding(.trailing, trailingInset)
             .frame(minHeight: trailingInset > 0 ? marginHeaderLineMinHeight : nil, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
             .alignmentGuide(.marginHeaderLine) { d in
                 // One line sits centred in its frame; a wrapped one starts at the top, so take the middle of its first line.
                 d.height <= max(marginHeaderLineMinHeight, halfLine * 2) + 1 ? d[VerticalAlignment.center] : d[.top] + halfLine

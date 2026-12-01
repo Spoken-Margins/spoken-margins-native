@@ -732,6 +732,7 @@ struct PlaybackScreen: View {
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.leading)
                     .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.leading, 12)
             .padding(.vertical, 8)
