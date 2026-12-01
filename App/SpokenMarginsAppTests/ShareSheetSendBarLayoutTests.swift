@@ -31,7 +31,20 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
 
     /// Mounts the bar in `mode` at `size` in a window `width` wide, and waits until the bar and both buttons are placed
     /// and hold still for three passes; the deadline is only a ceiling.
-    private func frames(mode: ShareSheetBarLayout.Mode, width: CGFloat, size: DynamicTypeSize) async throws -> Frames {
+    /// The longest status lines the bar was handed at once: the companion-file note and the play check's longest
+    /// warning, heading and remedy (#5411).
+    private static var longestStatusLines: ShareLinkStatusLines {
+        let warnings = ShareLinkPlayCheck.Reason.allCases.compactMap { ShareLinkPlayCheck.line(for: .problem($0)) }
+        let longest = warnings.max { ($0.heading + ($0.remedy ?? "")).count < ($1.heading + ($1.remedy ?? "")).count }
+        return ShareLinkStatusLines(
+            state: .idle,
+            companionNote: "This has no public web page, so the file goes in the same message as the link.",
+            playCheckLine: longest
+        )
+    }
+
+    private func frames(mode: ShareSheetBarLayout.Mode, width: CGFloat, size: DynamicTypeSize,
+                        withStatusLines: Bool = false) async throws -> Frames {
         let frames = Frames()
         let content = VStack(spacing: 0) {
             Build23SenderSendBar(
@@ -46,7 +59,9 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
                     lineLimit: mode.stepLineLimit
                 )
             } status: {
-                EmptyView()
+                if withStatusLines {
+                    Self.longestStatusLines
+                }
             } primary: {
                 Button {} label: { Label("Share link", systemImage: "link") }
                     .filledActionButton()
@@ -99,9 +114,10 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
         }
     }
 
-    /// The desk's failure: upright at AX5 the list keeps over half the sheet, and both buttons stay in the bar.
+    /// The desk's failure: upright at AX5 the list keeps over half the sheet, and both buttons stay in the bar. The
+    /// link's status lines are handed to the bar too: drawn in it, they broke the budget on their own (#5411).
     func testUprightAtTheLargestTextSizeTheBarLeavesTheListMostOfTheSheet() async throws {
-        let frames = try await frames(mode: .tallAccessibility, width: Self.uprightWidth, size: .accessibility5)
+        let frames = try await frames(mode: .tallAccessibility, width: Self.uprightWidth, size: .accessibility5, withStatusLines: true)
         XCTAssertLessThanOrEqual(frames.bar.height, Self.uprightBudget, "the send bar is \(frames.bar.height) pt high at AX5")
         assertButtonsInsideTheBar(frames, width: Self.uprightWidth, "upright, AX5")
     }
@@ -109,7 +125,7 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
     /// Sideways the sheet is about 370 pt high: the bar stays short at the default size and at AX5.
     func testSidewaysTheBarStaysShortAtEverySize() async throws {
         for size in [DynamicTypeSize.large, .accessibility5] {
-            let frames = try await frames(mode: .compactHeight, width: Self.sidewaysWidth, size: size)
+            let frames = try await frames(mode: .compactHeight, width: Self.sidewaysWidth, size: size, withStatusLines: true)
             XCTAssertLessThanOrEqual(frames.bar.height, Self.sidewaysBudget, "sideways at \(size) the bar is \(frames.bar.height) pt high")
             assertButtonsInsideTheBar(frames, width: Self.sidewaysWidth, "sideways, \(size)")
         }
@@ -120,6 +136,190 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
     func testTheBarBefore5335BreaksTheUprightBudgetAtTheLargestTextSize() async throws {
         let frames = try await frames(mode: .standard, width: Self.uprightWidth, size: .accessibility5)
         XCTAssertGreaterThan(frames.bar.height, Self.uprightBudget, "the old bar is only \(frames.bar.height) pt high at AX5")
+    }
+
+    /// #5411: in a Debug build the "Create recipient test session" bar is pinned under the send bar. At AX5 its label
+    /// wrapped to about 300 pt, and the review and preview steps kept a scroll area about 30 pt high on an 874 pt
+    /// iPhone (Test Desk, #5408 head 5f706e4), with "Back to selection" behind the bars. This stacks both real bars,
+    /// with the review step's count (the preview step's bar has fewer rows), under a scroll area in a sheet as high as
+    /// the desk's: it starts at y54 and ends above the 34 pt home indicator. The scroll area keeps a third of the screen.
+    func testUprightAtTheLargestTextSizeTheDebugToolLeavesAThirdOfTheScreenToScroll() async throws {
+        let screenHeight: CGFloat = 874
+        let sheetTop: CGFloat = 54
+        let homeIndicator: CGFloat = 34
+        let frames = Frames()
+        var scrollArea: CGRect = .zero
+        var tool: CGRect = .zero
+        let size = DynamicTypeSize.accessibility5
+        let mode = ShareSheetBarLayout.mode(accessibilityTextSize: true, compactHeight: false)
+        let content = VStack(spacing: 0) {
+            Color.clear
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { scrollArea = $0 }
+            Build23SenderSendBar(
+                mode: mode,
+                countText: ShareReviewCardWords.barCount(included: 5, total: 5),
+                waitCount: nil,
+                onStopWait: {}
+            ) {
+                Build23PinnedStepLine(
+                    step: ShareReviewSteps.Step(icon: .clock, text: Self.longestStep),
+                    fullTypeSize: size,
+                    lineLimit: mode.stepLineLimit
+                )
+            } status: {
+                EmptyView()
+            } primary: {
+                Button {} label: { Label("Share link", systemImage: "link") }
+                    .filledActionButton()
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.shareLink = $0 }
+            } secondary: {
+                Build23SendFileButton(isEnabled: true, identifier: "file", compact: true) {}
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.sendFile = $0 }
+            } caption: {
+                Build23FileNeedsAppCaption(linksOffered: true)
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.bar = $0 }
+            Build23RecipientTestToolBar {}
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { tool = $0 }
+            Color.clear.frame(height: homeIndicator)
+        }
+        .environment(\.dynamicTypeSize, size)
+        .environment(\.verticalSizeClass, .regular)
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: Self.uprightWidth, height: screenHeight - sheetTop)
+        let host = UIHostingController(rootView: content)
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKeyAndVisible()
+        }
+
+        var last: [CGRect] = []
+        var steady = 0
+        try await pollUntil(pollEvery: .milliseconds(30)) {
+            window.layoutIfNeeded()
+            let now = frames.all + [scrollArea, tool]
+            steady = !now.contains(where: { $0.isEmpty }) && now == last ? steady + 1 : 0
+            last = now
+            return steady >= 3
+        }
+        XCTAssertGreaterThanOrEqual(steady, 3, "Never settled: \(frames.all), scroll \(scrollArea), tool \(tool)")
+        XCTAssertGreaterThanOrEqual(
+            scrollArea.height, screenHeight / 3,
+            "at AX5 the scroll area is \(scrollArea.height) pt: send bar \(frames.bar.height) pt, Debug tool \(tool.height) pt"
+        )
+        assertButtonsInsideTheBar(frames, width: Self.uprightWidth, "upright, AX5, with the Debug tool")
+    }
+
+    /// #5411: in the capped modes the status lines sit at the top of the scrolling content. A play-check warning there
+    /// counts as on screen only while it is scrolled into view; counted while scrolled away, the checker would skip the
+    /// banner and the sender would see the warning nowhere. This mounts the real lines above a long list, scrolls away
+    /// and back, and reads what the checker counts.
+    func testAPlayCheckLineInTheListCountsAsDrawnOnlyWhileScrolledIntoView() async throws {
+        let linkID = "look-5411-\(UUID().uuidString)"
+        let checker = ShareLinkPlayChecker.shared
+        let warning = try XCTUnwrap(ShareLinkPlayCheck.line(for: .problem(.audioFormat)))
+        let content = ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                ShareLinkStatusLines(state: .idle, companionNote: nil, playCheckLine: warning, playCheckLinkID: linkID,
+                                     inScrollingContent: true)
+                Color.clear.frame(height: 3_000)
+            }
+            .padding(20)
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: Self.uprightWidth, height: 600)
+        let host = UIHostingController(rootView: content)
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKeyAndVisible()
+            checker.lineHidden(linkID)
+        }
+
+        try await pollUntil { window.layoutIfNeeded(); return checker.isLineDrawn(for: linkID) }
+        XCTAssertTrue(checker.isLineDrawn(for: linkID), "the line at the top of the list never counted as drawn")
+
+        func scroll() throws -> UIScrollView {
+            func find(_ view: UIView) -> UIScrollView? {
+                if let scroll = view as? UIScrollView { return scroll }
+                return view.subviews.lazy.compactMap(find).first
+            }
+            return try XCTUnwrap(window.rootViewController.flatMap { find($0.view) }, "no scroll view")
+        }
+        try scroll().setContentOffset(CGPoint(x: 0, y: 2_000), animated: false)
+        try await pollUntil { window.layoutIfNeeded(); return !checker.isLineDrawn(for: linkID) }
+        XCTAssertFalse(checker.isLineDrawn(for: linkID), "scrolled away, the line still counted as drawn: the banner is skipped")
+
+        // Back to the very top: `.zero` is not the top when the scroll view keeps a content inset, and left the line
+        // under it on the hosted run of c558596.
+        let scrollView = try scroll()
+        scrollView.setContentOffset(CGPoint(x: 0, y: -scrollView.adjustedContentInset.top), animated: false)
+        try await pollUntil { window.layoutIfNeeded(); return checker.isLineDrawn(for: linkID) }
+        XCTAssertTrue(checker.isLineDrawn(for: linkID), "scrolled back, the line did not count as drawn")
+    }
+
+    /// #5411, audit on c558596: in the capped modes the takedown line sits in the scrolling content, and the notice is
+    /// cleared for good once the line is seen. A non-lazy stack lays out every row, below the fold included, so the line
+    /// must count as seen only once it is scrolled into view, never merely on appearing. This puts the line below a
+    /// screen of content, waits for the layout to settle, checks it was not counted, then scrolls to it.
+    func testATakedownLineInTheListCountsAsSeenOnlyOnceScrolledIntoView() async throws {
+        final class Seen { var count = 0 }
+        let seen = Seen()
+        let content = ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                Color.clear.frame(height: 3_000)
+                ShareLinkStatusLines(state: .idle, companionNote: nil, showsTakedownNotice: true,
+                                     onTakedownNoticeDrawn: { seen.count += 1 }, inScrollingContent: true)
+                Color.clear.frame(height: 600)
+            }
+            .padding(20)
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: Self.uprightWidth, height: 600)
+        let host = UIHostingController(rootView: content)
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKeyAndVisible()
+        }
+
+        func find(_ view: UIView) -> UIScrollView? {
+            if let scroll = view as? UIScrollView { return scroll }
+            return view.subviews.lazy.compactMap(find).first
+        }
+        // Settled: the scroll view holds all of its content and its size holds still for three passes.
+        var lastSize: CGSize = .zero
+        var steady = 0
+        try await pollUntil(pollEvery: .milliseconds(30)) {
+            window.layoutIfNeeded()
+            let size = find(host.view)?.contentSize ?? .zero
+            steady = size.height > 3_000 && size == lastSize ? steady + 1 : 0
+            lastSize = size
+            return steady >= 3
+        }
+        let scrollView = try XCTUnwrap(find(host.view), "no scroll view")
+        XCTAssertEqual(seen.count, 0, "the takedown line below the fold counted as seen: it would be cleared unseen")
+
+        scrollView.setContentOffset(CGPoint(x: 0, y: 2_900), animated: false)
+        try await pollUntil { window.layoutIfNeeded(); return seen.count > 0 }
+        XCTAssertGreaterThan(seen.count, 0, "scrolled into view, the takedown line never counted as seen")
     }
 
     /// Upright at the default size the bar is the one sent before #5335: its buttons stay in it.

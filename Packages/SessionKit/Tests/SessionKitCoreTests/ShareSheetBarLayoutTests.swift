@@ -17,6 +17,12 @@ final class ShareSheetBarLayoutTests: XCTestCase {
         XCTAssertFalse(ShareSheetBarLayout.Mode.compactHeight.fileCaptionInBar)
     }
 
+    func testOnlyTheStandardBarCarriesTheLinkStatusLines() {
+        XCTAssertTrue(ShareSheetBarLayout.Mode.standard.linkStatusInBar, "portrait at standard sizes is unchanged")
+        XCTAssertFalse(ShareSheetBarLayout.Mode.tallAccessibility.linkStatusInBar, "#5411: they filled the sheet at AX5")
+        XCTAssertFalse(ShareSheetBarLayout.Mode.compactHeight.linkStatusInBar)
+    }
+
     func testOnlySidewaysTheActionsShareOneRow() {
         XCTAssertFalse(ShareSheetBarLayout.Mode.standard.actionsShareOneRow)
         XCTAssertFalse(ShareSheetBarLayout.Mode.tallAccessibility.actionsShareOneRow)

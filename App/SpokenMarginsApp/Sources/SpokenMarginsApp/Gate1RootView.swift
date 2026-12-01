@@ -114,21 +114,43 @@ struct Build23SenderSharingHost: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 // QA tool only: TestFlight and App Store builds use the Release configuration.
                 if Self.showsRecipientTestTool, coordinator.verifiedShareFileURL != nil {
-                    VStack(spacing: 10) {
-                        Divider()
-                        Button("Create recipient test session", systemImage: "person.2.badge.plus") {
-                            model.createRecipientTestSessionFromLastSharedPackage()
-                        }
-                        .buttonStyle(.bordered)
-                        .accessibilityHint("Stages this exact verified package in the recipient import experience")
-                        .accessibilityIdentifier("build23.sender.recipient-test-session")
+                    Build23RecipientTestToolBar {
+                        model.createRecipientTestSessionFromLastSharedPackage()
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 12)
-                    .background(.ultraThinMaterial)
                 }
             }
+    }
+}
+
+/// The Debug-only "Create recipient test session" bar, pinned under the send bar. Its text stops where the send bar's
+/// does (#5411): uncapped at AX5 its label wrapped to about 300 pt, and with the send bar above it the Share Margins
+/// review and preview steps kept a scroll area about 30 pt high, with "Back to selection" out of reach.
+struct Build23RecipientTestToolBar: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    let action: () -> Void
+
+    private var mode: ShareSheetBarLayout.Mode {
+        ShareSheetBarLayout.mode(
+            accessibilityTextSize: dynamicTypeSize.isAccessibilitySize,
+            compactHeight: verticalSizeClass == .compact
+        )
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Divider()
+            Button("Create recipient test session", systemImage: "person.2.badge.plus", action: action)
+                .buttonStyle(.bordered)
+                .modifier(CompactBarLargeContentViewer(isOn: mode != .standard))
+                .accessibilityHint("Stages this exact verified package in the recipient import experience")
+                .accessibilityIdentifier("build23.sender.recipient-test-session")
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(.ultraThinMaterial)
+        .dynamicTypeSize(...mode.barTypeSizeCap)
     }
 }
 

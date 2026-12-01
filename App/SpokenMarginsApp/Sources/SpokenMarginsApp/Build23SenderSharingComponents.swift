@@ -321,8 +321,8 @@ struct Build23SendFileButton: View {
 /// size and orientation (#5335). The sheet passes its own step line, link status lines and buttons, so the link code
 /// stays where it is. Every control stays pinned in every mode:
 /// - `.standard`: step, count, status, the main action, Send as a file and the caption, as before #5335.
-/// - `.tallAccessibility`: the same rows without the caption, the text capped at AX1.
-/// - `.compactHeight`: the text capped at xxxLarge; the count, Send as a file and the main action on one row, or on two
+/// - `.tallAccessibility`: the same rows without the status lines and the caption, the text capped at AX1.
+/// - `.compactHeight`: no status lines or caption, the text capped at xxxLarge; the count, Send as a file and the main action on one row, or on two
 ///   when one doesn't fit.
 ///
 /// In the capped modes the buttons carry the Large Content Viewer. Upright at standard sizes the slots are drawn exactly
@@ -335,27 +335,19 @@ struct Build23SenderSendBar<Step: View, Status: View, Primary: View, Secondary: 
     let waitCount: Int?
     let onStopWait: () -> Void
     @ViewBuilder let step: () -> Step
+    /// Drawn only in `.standard`; the other modes put the link's status lines near the top of the scrolling content (#5411).
     @ViewBuilder let status: () -> Status
     @ViewBuilder let primary: () -> Primary
     @ViewBuilder let secondary: () -> Secondary
     /// Drawn only in `.standard`; the other modes put the caption at the end of the scrolling content.
     @ViewBuilder let caption: () -> Caption
 
-    /// The largest text size the bar's text grows to in each mode.
-    static func typeSizeCap(_ mode: ShareSheetBarLayout.Mode) -> DynamicTypeSize {
-        switch mode {
-        case .standard: .accessibility5
-        case .tallAccessibility: .accessibility1
-        case .compactHeight: .xxxLarge
-        }
-    }
-
     var body: some View {
         rows
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
             .background(AppColors.bone)
-            .dynamicTypeSize(...Self.typeSizeCap(mode))
+            .dynamicTypeSize(...mode.barTypeSizeCap)
     }
 
     @ViewBuilder
@@ -366,7 +358,9 @@ struct Build23SenderSendBar<Step: View, Status: View, Primary: View, Secondary: 
             if !mode.actionsShareOneRow, countText != nil {
                 count
             }
-            status()
+            if mode.linkStatusInBar {
+                status()
+            }
             if let waitCount {
                 if mode.actionsShareOneRow, countText != nil {
                     count
@@ -421,6 +415,18 @@ struct Build23SenderSendBar<Step: View, Status: View, Primary: View, Secondary: 
                     .frame(maxWidth: .infinity)
                     .accessibilityShowsLargeContentViewer()
             }
+        }
+    }
+}
+
+extension ShareSheetBarLayout.Mode {
+    /// The largest text size the pinned bars' text grows to in each mode: the send bar's and, in Debug builds, the
+    /// recipient test tool's under it (#5411).
+    var barTypeSizeCap: DynamicTypeSize {
+        switch self {
+        case .standard: .accessibility5
+        case .tallAccessibility: .accessibility1
+        case .compactHeight: .xxxLarge
         }
     }
 }

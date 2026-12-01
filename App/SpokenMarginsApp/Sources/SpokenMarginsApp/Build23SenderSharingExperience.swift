@@ -153,6 +153,10 @@ struct Build23SenderSharingExperience: View {
                     FailureMessageLabel(error)
                         .accessibilityIdentifier("build23.sender.share.error")
                 }
+                // The compact bars leave the link's status lines out (#5411); they sit here, where each stage opens.
+                if !barMode.linkStatusInBar, snapshot.stage != .share {
+                    linkStatusLines(inScrollingContent: true)
+                }
                 if Build23SenderPresentation.offersShareWithoutMatching(
                     previewState: snapshot.previewState, includesAcousticEvidence: snapshot.includesAcousticEvidence
                 ) {
@@ -213,7 +217,7 @@ struct Build23SenderSharingExperience: View {
                         Build23PinnedStepLine(step: step, fullTypeSize: dynamicTypeSize, lineLimit: barMode.stepLineLimit)
                     }
                 } status: {
-                    linkStatusLines
+                    linkStatusLines(inScrollingContent: false)
                 } primary: {
                     primaryAction(snapshot)
                 } secondary: {
@@ -382,7 +386,7 @@ struct Build23SenderSharingExperience: View {
     }
 
     @ViewBuilder
-    private var linkStatusLines: some View {
+    private func linkStatusLines(inScrollingContent: Bool) -> some View {
         #if SM_SHARE_LINK_CREATION
         let lines = ShareLinkStatusLines(
             state: linkSender.state,
@@ -390,7 +394,8 @@ struct Build23SenderSharingExperience: View {
             showsTakedownNotice: linkSender.showsTakedownNotice,
             onTakedownNoticeDrawn: { linkSender.takedownNoticeWasDrawn() },
             playCheckLine: linkSender.playCheckLine,
-            playCheckLinkID: linkSender.playCheckLinkID
+            playCheckLinkID: linkSender.playCheckLinkID,
+            inScrollingContent: inScrollingContent
         )
         // Below the minimum build the button is hidden, and the update line shows anyway (#4134).
         if sharesLink || linkSender.shareLinkAfterwards == .hidden, lines.hasLines {

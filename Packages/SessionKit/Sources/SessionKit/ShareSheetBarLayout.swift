@@ -10,6 +10,10 @@ import Foundation
 /// Every control stays pinned in every mode. In portrait at the accessibility sizes the bar's text stops growing at AX1
 /// (the Large Content Viewer shows it full size); sideways the actions share one row. In both, the caption moves to the
 /// end of the scrolling content, at the listener's full size. Portrait at standard sizes is unchanged.
+///
+/// The link's status lines (the companion-file note, why no link was made, the takedown line, the play check's warning)
+/// have no line limit, and at AX5 they could fill the sheet even with the bar's text capped (#5411). In the capped
+/// modes they move to the top of the scrolling content, under the header, where each stage opens.
 public enum ShareSheetBarLayout {
     public enum Mode: Equatable, Sendable, CaseIterable {
         /// Portrait (or regular height) at xSmall-xxxLarge: the bar as it was before #5335.
@@ -22,6 +26,10 @@ public enum ShareSheetBarLayout {
         /// Whether the caption under Send as a file ("Your friend needs Spoken Margins to open a file…") is drawn in
         /// the bar. When false it is the last row of the scrolling content.
         public var fileCaptionInBar: Bool { self == .standard }
+
+        /// Whether the link's status lines are drawn in the bar, above the main action. When false they are drawn near
+        /// the top of the scrolling content (#5411).
+        public var linkStatusInBar: Bool { self == .standard }
 
         /// Whether the count, Send as a file and the main action share one row (falling back to two rows when they
         /// don't fit the width).
