@@ -43,6 +43,18 @@ For a listener-facing fix, don't add `status: needs-human-validation` by default
 2. **Stuck hand-offs:** any `needs-mac` PR with no finisher comment or commit an hour after its hand-off gets a direct question to the finisher's thread asking why it hasn't taken it, even while a pause is on. Ask the finisher before ever asking the owner.
 3. **Test Desk batches:** if the latest Mac tick on #337 has a `- Test Desk: GO` line and no desk is running, start one managed desk on the work list it names. Start nothing during a Claude HALT in Paced or Off mode; Cloud max ignores it.
 
+## 3a. An smserver deploy waiting for Approve (#5403)
+
+List waiting runs: `gh api 'repos/Spoken-Margins/spoken-margins-native/actions/workflows/smserver-deploy.yml/runs?status=waiting' --jq '.workflow_runs[] | [.id, .head_sha[:7], .created_at, .html_url] | @tsv'` (one call; never call the `pending_deployments` endpoint, a hook refuses it). For each run waiting at "Review deployments", post one **Step for Cole** in the project chat, once per run and again only after 24 hours with no Approve:
+
+1. What ships: the run's preview summary (the job summary of its `preview` job, or the comment on the merged PR). Put its plain-words lines first ("This changes the Maps spending cap" and the like), then the running and target commits and the server commits between them.
+2. The steps: open the run link, tap **Review deployments**, tick `smserver-deploy`, tap **Approve and deploy** (or **Reject** if the preview looks wrong).
+3. What it blocks: the merged server change going live (name its PR).
+
+**No agent approves or rejects an smserver-deploy run** (Cole, 2026-11-29). Agents act as his login, so GitHub can't tell. When a newer run queues behind a waiting one, say so in the same Step: approving the older one deploys the older commit.
+
+Cost and catch: one read of waiting runs an hour (seconds, no tokens beyond the check), and one chat Step per server merge. It catches a server deploy sitting unapproved, as deploy-web did all day on 2026-11-23 (#5255). Waste signal: Steps posted for runs he had already approved.
+
 ## 4. Fill free slots
 
 **Design work first (2026-11-29).** Run `python3 scripts/design_queue.py --cloud`. If it prints a cloud batch, start one Opus thread on it (one thread counts against the Dial like any other) before taking ready issues, titled "Design <batch name>". Its first message: the batch's issue numbers, and "Follow `ops/claude/design-pass-brief.md`, including its section *A cloud thread's pass*." Only one design thread runs at a time: while any `needs-design` issue carries `in-progress` (a design thread's claim), `--cloud` prints none. Its stop note on the batch's first issue paces the batch like a Mac run (30 minutes, then two runs that designed nothing pass an issue over as stuck). The Mac worker reaches design only when no `where:mac` issue waits, and on 2026-11-28 that left 21 `needs-design` issues untouched for days; the cloud batch takes only issues labelled over 4 hours ago, so the Mac keeps the first hours.

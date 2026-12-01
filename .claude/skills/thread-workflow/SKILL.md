@@ -42,6 +42,7 @@ A project thread works one whole issue and ends. **One PR per issue (Cole, 2026-
 2. Arm it with the [lane-request skill](../lane-request/SKILL.md): add `automerge` (in a cloud session, the `PR-Labels: automerge` line above does it). A `branch-t3` run is optional and never holds the merge.
 3. The runner merges on PASS of the fast checks, signoff and, for audio, persistence or packet diffs, a clean "Codex audit (Astra) on <sha>" of the head. Don't wait for the audit, the lane or the merge; don't ask anyone to merge; set no timers on your own PRs.
 4. PRs touching `.github/` or `scripts/lane-runner.py` are the owner's merge tap. Arm nothing there; the coordinator brings it to him.
+5. **No agent approves or rejects a gated deploy** (`smserver-deploy`, `web-deploy`, `site-deploy`, `testflight-upload`; #5403). Agents act as the owner's login, so GitHub can't tell their tap from his; a hook refuses the `pending_deployments` call. A deploy that waits for him is a **Step for Cole** with the run link.
 
 ## 4. Record what isn't code
 

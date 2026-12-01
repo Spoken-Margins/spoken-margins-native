@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# For a smserver update, use the smserver-deploy workflow (#5403, ops/server-deploy/README.md): it builds on the box
+# from main after the owner's Approve, with no sudo at a terminal. This script stays for first installs and Caddy.
+#
 # Deploys smserver to the Spoken Margins VPS. Run from the Mac:
 #
 #   research/B4/deploy/deploy.sh --dry-run <user>@<vps>   # show every change; change nothing
