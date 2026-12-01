@@ -57,8 +57,9 @@ final class OwnMarginEchoCallSiteGuardTests: XCTestCase {
         var unclassified: [String] = []
         var files: [URL] = []
         for input in Self.inputs {
-            let directory = try XCTUnwrap(FileManager.default.enumerator(at: try TestInputs.directory(input), includingPropertiesForKeys: nil))
-            for case let file as URL in directory where file.pathExtension == "swift" { files.append(file) }
+            let directory = try TestInputs.directory(input)
+            let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil))
+            for case let file as URL in enumerator where file.pathExtension == "swift" { files.append(file) }
         }
         XCTAssertGreaterThan(files.count, 100, "the scan found too few files: has the app moved?")
         for file in files {
