@@ -185,7 +185,9 @@ public struct VaultHubNames: Equatable, Sendable {
             let name = publisherNames[key]!
             if let hub = claim(publisherNoteID(name), preferred: numbered(name), linksExisting: [name]) { names.publishers[key] = hub }
         }
-        for person in people.sorted(by: { $0.name < $1.name }) {
+        // By name; two entries with one name (a person and an organization) go in `Entry.precedes` order, so the same one
+        // always claims the note.
+        for person in people.sorted(by: { $0.name != $1.name ? $0.name < $1.name : VaultPeople.Entry.precedes($0, $1) }) {
             let name = VaultNoteNames.stem(person.name)
             let key = VaultNoteNames.matchKey(name)
             guard !name.isEmpty, names.people[key] == nil else { continue }
