@@ -748,7 +748,7 @@ final class Gate1AppModel: ObservableObject {
 
     func acceptCurrentTermsAndEnableOnDeviceVoice() {
         guard SpokenMarginsTerms.hasBundledText() else {
-            pendingTermsVoiceSelection = nil
+            pendingTermsVoiceSelection = nil; pendingPlaybackAfterTerms = nil // a stale play would hold Done's first listen back (#5547)
             isTermsOfUsePresented = false
             ttsVoiceSelection = .system
             saveSpeechSettings()
