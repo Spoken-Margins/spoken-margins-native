@@ -8,6 +8,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { serveAudio, serveFixtures } from './fixtures.ts';
 
 const STUB = 'http://127.0.0.1:4174';
+const WEB = `http://127.0.0.1:${Number(process.env.SM_E2E_PORT ?? 4173)}`;
+const RELAY = 'https://relay.test';
 const vector = JSON.parse(
   readFileSync(fileURLToPath(new URL('../../research/B4/contracts/fixtures/share-link-sealing-vector.json', import.meta.url)), 'utf8'),
 );
@@ -90,6 +92,41 @@ test('a server that keeps no marks shows no notice and gets no post', async ({ p
   await arrival.getByRole('button', { name: 'Start from the beginning', exact: true }).click();
   await page.locator('.now-playing').waitFor();
   expect(posts).toEqual([]);
+});
+
+test('with the app and the link server on different origins, as in production, Play still sends the token', async ({ page }) => {
+  // In production the app (app.spokenmargins.com) and the link server are different origins. A cross-origin `no-cors`
+  // post that asks for `redirect: 'error'` fails in the browser before it leaves, so no friend's open ever reached
+  // the sender (found on the real server, 2026-12-01). The stub above serves the app and the links from one origin,
+  // which hid it. Here the app is the build on 4173, whose link server is https://relay.test, answered by the stub.
+  await serveFixtures(page);
+  await serveAudio(page, 'https://example.com/podcast/**');
+  const context = page.context();
+  await context.route(
+    (url) => url.origin === WEB && /^\/l\/[^/]+\/?$/.test(url.pathname),
+    async (route) => {
+      const home = await route.fetch({ url: `${WEB}/` });
+      await route.fulfill({ response: home, body: (await home.text()).replace('<head>', '<head>\n    <base href="/" />') });
+    },
+  );
+  const posts: string[] = [];
+  await context.route(`${RELAY}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/opened')) {
+      posts.push(`${route.request().method()} ${route.request().postData() ?? ''}`);
+      await route.fulfill({ status: 204 });
+      return;
+    }
+    const answer = await route.fetch({ url: `${STUB}${url.pathname}${url.search}` });
+    const offers = url.pathname.endsWith('/packet') ? { 'x-sm-link-opened': '1', 'access-control-expose-headers': 'X-SM-Link-Opened' } : {};
+    await route.fulfill({ response: answer, headers: { ...answer.headers(), 'access-control-allow-origin': '*', ...offers } });
+  });
+  await page.goto(`${WEB}/l/vectorvoice01#${vector.keyFragment as string}`);
+  const arrival = page.getByTestId('arrival');
+  await expect(arrival.getByTestId('arrival-opened')).toHaveText(`${NOTICE} Don’t tell Web fixture`);
+  await arrival.getByRole('button', { name: 'Start from the beginning', exact: true }).click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0]).toMatch(/^POST [0-9a-f]{64}$/);
 });
 
 test('on the listen-here card (an article link), the notice shows and Hear sends the token (#5351)', async ({ page }) => {

@@ -114,6 +114,7 @@ test('the request is a no-cors simple POST with no credentials and exactly the t
   assert.equal(seen[0].init.mode, 'no-cors');
   assert.equal(seen[0].init.credentials, 'omit');
   assert.equal(seen[0].init.keepalive, true);
+  assert.equal(seen[0].init.redirect, 'follow', 'a cross-origin no-cors request with any other redirect mode never leaves');
   assert.equal(seen[0].init.body, vector.tokenHex);
   assert.equal(seen[0].init.headers, undefined, 'no extra header, so no preflight');
   const offline = (async () => {
