@@ -16,3 +16,43 @@ public enum ImportInboxReason {
         return text
     }
 }
+
+extension ImportInboxReason {
+    /// The reason at least half of the failed shares give, in its listener form; nil when there is none or they split.
+    public static func mainReason(_ reasons: [String]) -> String? {
+        guard !reasons.isEmpty else { return nil }
+        var counts: [String: Int] = [:]
+        var order: [String] = []
+        for reason in reasons.map(plain) {
+            if counts[reason] == nil { order.append(reason) }
+            counts[reason, default: 0] += 1
+        }
+        guard let top = order.max(by: { counts[$0, default: 0] < counts[$1, default: 0] }) else { return nil }
+        return counts[top, default: 0] * 2 >= reasons.count ? top : nil
+    }
+
+    /// A kind for Diagnostics (#5609). It names the class of failure, never the link, title or error text, so an
+    /// export can say why shares failed without carrying anything from the listener's Library.
+    public static func diagnosticKind(_ raw: String) -> String {
+        let text = raw.lowercased()
+        func has(_ words: String...) -> Bool { words.contains { text.contains($0) } }
+        if has("offline", "internet connection", "network connection", "timed out", "could not connect", "hostname", "network") { return "network" }
+        if has("404", "not found", "no longer", "doesn't exist", "does not exist") { return "not_found" }
+        if has("401", "403", "denied", "permission", "sign in", "log in", "login", "paywall", "subscription", "forbidden") { return "access" }
+        if has("not supported", "unsupported", "isn't a podcast", "not a podcast", "no audio", "feed", "no episodes") { return "unsupported" }
+        if has("empty", "no text", "no readable", "too short", "couldn't find") { return "no_content" }
+        if plain(raw) == fallback { return "unreadable" }
+        return "other"
+    }
+
+    /// "7 · link:3 article:4 · network:2 unreadable:5": counts only, in a fixed order (#5609).
+    public static func diagnosticSummary(_ failures: [(kind: String, reason: String)]) -> String {
+        guard !failures.isEmpty else { return "0" }
+        func tally(_ keys: [String]) -> String {
+            var counts: [String: Int] = [:]
+            for key in keys { counts[key, default: 0] += 1 }
+            return counts.keys.sorted().map { "\($0):\(counts[$0]!)" }.joined(separator: " ")
+        }
+        return "\(failures.count) · \(tally(failures.map(\.kind))) · \(tally(failures.map { diagnosticKind($0.reason) }))"
+    }
+}
