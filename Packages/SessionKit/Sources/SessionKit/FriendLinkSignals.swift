@@ -31,16 +31,18 @@ public struct FriendLinkSignals: @unchecked Sendable {
     }
 
     /// Records a link the app just opened. A link already signalled stays signalled; opening it again from a
-    /// server that now offers marks updates `offered`.
-    public func recordArrival(id: String, token: String, offered: Bool, now: Date) {
+    /// server that now offers marks updates `offered`. An introduction link (#4784) is never offered, even when its
+    /// server keeps marks: nobody reads its opens (a Mac `--intro` link has no sending app), so the item screen
+    /// neither says the friend can see them nor sends one. That also clears an entry an earlier build recorded.
+    public func recordArrival(id: String, token: String, offered: Bool, intro: Bool = false, now: Date) {
         var entries = all(now: now)
         if var existing = entries[id] {
             guard !existing.sent else { return }
-            existing.offered = existing.offered || offered
+            existing.offered = !intro && (existing.offered || offered)
             existing.token = token
             entries[id] = existing
         } else {
-            entries[id] = FriendLinkSignal(importedAt: now, offered: offered, token: token, sent: false)
+            entries[id] = FriendLinkSignal(importedAt: now, offered: offered && !intro, token: token, sent: false)
         }
         save(entries)
     }

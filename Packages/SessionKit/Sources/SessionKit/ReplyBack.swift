@@ -11,20 +11,47 @@ public struct ReplyBackOffer: Equatable, Sendable {
     /// no linked reply (`isPreselected`).
     public let others: [Interjection]
     /// Whose Margins the replies answer, in the order the replies come; with no replies, every friend on the item.
+    /// Senders whose Margins came through an introduction link are never named (#4784).
     public let friendLabels: [String]
+    /// True when every friend's Margins on the item came through an introduction link (#4784): the link introduced the
+    /// app and expects no answer, so the offer names no one to send to and says the Margins stay on this phone.
+    public let intro: Bool
+    /// Whether a reply answers a named (not introduction) friend, which is what makes the words say "replies".
+    private let answersNamedFriend: Bool
+
+    public init(replies: [Interjection], others: [Interjection], friendLabels: [String], intro: Bool = false) {
+        self.init(replies: replies, others: others, friendLabels: friendLabels, intro: intro, answersNamedFriend: !intro && !replies.isEmpty)
+    }
+
+    private init(replies: [Interjection], others: [Interjection], friendLabels: [String], intro: Bool, answersNamedFriend: Bool) {
+        self.replies = replies
+        self.others = others
+        self.friendLabels = friendLabels
+        self.intro = intro
+        self.answersNamedFriend = answersNamedFriend
+    }
+
+    /// The heading on an introduction link, for replies and new Margins alike, as on the web (#4784).
+    public static let introTitle = "Share your Margins"
+    /// The line under it: what stays where, and that Share may go to anyone (#4784).
+    public static let introCaption = "Your Margins stay on this phone unless you share them. Share them with anyone you like."
 
     public var friendName: String { ReplyBackOffer.names(friendLabels) }
     /// The row's words and the sheet's heading (#3906): Share, the one verb for sending to a person, and what the
     /// sheet holds. "Share replies with Ana" when a Margin answers a friend's; "Share your Margins with Ana" when the
-    /// listener's new Margins are not replies, so the row never calls them replies.
+    /// listener's new Margins are not replies, so the row never calls them replies. "Share your Margins" on an
+    /// introduction link, which names no one (#4784).
     public var title: String {
-        replies.isEmpty ? "Share your Margins with \(friendName)" : "Share replies with \(friendName)"
+        if intro { return Self.introTitle }
+        return answersNamedFriend ? "Share replies with \(friendName)" : "Share your Margins with \(friendName)"
     }
     /// The line under the sheet's heading when it shares replies (#4785): the sender's worry was that the friend would
     /// have to hunt for a third reply among old Margins. Both receivers mark an imported Margin new and can play only
-    /// the new ones, so it says so. Nil for "Share your Margins with", which holds no reply.
+    /// the new ones, so it says so. Nil for "Share your Margins with", which holds no reply. On an introduction link,
+    /// that the Margins stay on this phone unless the listener shares them (#4784).
     public var caption: String? {
-        replies.isEmpty ? nil : "These arrive marked new, so \(friendName) can hear just them."
+        if intro { return Self.introCaption }
+        return answersNamedFriend ? "These arrive marked new, so \(friendName) can hear just them." : nil
     }
     /// Every Margin the share sheet lists, in the order they were made.
     public var candidates: [Interjection] { (replies + others).sorted(by: ReplyBackOffer.madeBefore) }
@@ -44,9 +71,15 @@ public struct ReplyBackOffer: Equatable, Sendable {
     ///
     /// `localMargins` are the listener's own. A friend's Margins live in the imported layers, never in that list, so
     /// nothing the friend sent is offered. A friend's packet is a live (not deleted) imported layer.
+    ///
+    /// `introLinkIDs` are the links that were introduction links (`ShareLinkIntroMarks`, #4784). Their layers are never
+    /// named: with only those on the item the offer is `intro`; with a real friend's layer too, it names only the real
+    /// friend, and a reply to the introduction alone reads as the listener's own Margins. Which Margins are offered and
+    /// picked doesn't change.
     public static func make(
         localMargins: [Interjection],
-        layers: [ImportedCommentaryLayer]
+        layers: [ImportedCommentaryLayer],
+        introLinkIDs: Set<String> = []
     ) -> ReplyBackOffer? {
         let liveLayers = layers.filter { $0.deletedAt == nil }
         guard let firstImport = liveLayers.map(\.importedAt).min() else { return nil }
@@ -67,13 +100,19 @@ public struct ReplyBackOffer: Equatable, Sendable {
             }
         }
         guard !replies.isEmpty || !others.isEmpty else { return nil }
-        let friends = answered.isEmpty ? liveLayers.sorted { $0.importedAt < $1.importedAt } : answered
+        let isIntro = { (layer: ImportedCommentaryLayer) in layer.cameThroughIntroLink(introLinkIDs) }
+        let intro = liveLayers.allSatisfy(isIntro)
+        let answeredReal = answered.filter { !isIntro($0) }
+        let friends = intro ? [] : answeredReal.isEmpty
+            ? liveLayers.filter { !isIntro($0) }.sorted { $0.importedAt < $1.importedAt }
+            : answeredReal
         var labels: [String] = []
         for layer in friends {
             // A friend with no name is "your friend", not "Imported collection".
             if let label = SharedPacketArrival.senderName(layer.displayLabel), !labels.contains(label) { labels.append(label) }
         }
-        return ReplyBackOffer(replies: replies, others: others, friendLabels: labels)
+        return ReplyBackOffer(replies: replies, others: others, friendLabels: labels, intro: intro,
+                              answersNamedFriend: !intro && !answeredReal.isEmpty)
     }
 
     private static func madeBefore(_ lhs: Interjection, _ rhs: Interjection) -> Bool {

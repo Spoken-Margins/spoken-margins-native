@@ -92,14 +92,15 @@ public struct PinnedMarginCard: Equatable, Sendable {
         /// Between Margins of a friend's listen: the next one is `msRemaining` ahead, nil when that is not known.
         case upNext(msRemaining: Int?, arrival: Arrival)
         /// A friend just saved a Margin of their own: it can be sent with Share (`answerSaved`). `atMs` is its place in the
-        /// source, nil on text; `sentTo` is who it would go to.
-        case answerSaved(atMs: Int?, sentTo: String)
+        /// source, nil on text; `sentTo` is who it would go to, nil on an introduction link, which names no one (#4784).
+        case answerSaved(atMs: Int?, sentTo: String?)
         /// The listener's first written Margin was just saved (#4713, hear it land): nothing to play, so the card says it is
         /// pinned. `atMs` is its place in the source, nil on text. No buttons.
         case savedHere(atMs: Int?)
         /// The last of a friend's Margins has played and none is ahead (`friendsLast`). `senders` is how many people's
-        /// Margins the item holds; the subject names the one when there is one.
-        case lastMargin(senders: Int)
+        /// Margins the item holds; the subject names the one when there is one. `intro` when every one came through an
+        /// introduction link (#4784): the card invites no answer to the sender.
+        case lastMargin(senders: Int, intro: Bool = false)
         /// A catch-up run reached its natural end (#4785, `CatchUpRun`). `stillNew` counts the run's friend Margins still
         /// unheard; `allReplies` says every one answered the listener; `shareText` is what "Let Cole know" hands over;
         /// `placeBack` is the clock of the re-listen's place Play gives back (#5238), nil when none is owed.
@@ -220,7 +221,7 @@ public struct PinnedMarginCard: Equatable, Sendable {
         case .upNext(let ms, let arrival): return upNextHeadline(msRemaining: ms, arrival: arrival)
         case .answerSaved(let atMs, _), .savedHere(let atMs):
             return "Your Margin is saved" + (atMs.map { " at \(SharedMarginReview.ReplyContext.clock($0))" } ?? "")
-        case .lastMargin(let senders):
+        case .lastMargin(let senders, _):
             if senders > 1 { return "That was the last of your friends' Margins" }
             return subject.name.map { "That was \($0)'s last Margin" } ?? "That was the last Margin"
         case .caughtUp(let stillNew, let allReplies, _, _):
@@ -242,7 +243,7 @@ public struct PinnedMarginCard: Equatable, Sendable {
     /// item, so the sentence shows the icon it points at. The words never change: this only says where the icon goes.
     /// Every other stage names no control.
     public var detailSymbolBefore: String? {
-        if case .answerSaved = stage { return "Share" }
+        if case .answerSaved(_, let sentTo) = stage, sentTo != nil { return "Share" }
         return nil
     }
 
@@ -254,6 +255,10 @@ public struct PinnedMarginCard: Equatable, Sendable {
         guard let word = detailSymbolBefore, let found = line.range(of: word, options: .backwards) else { return nil }
         return (String(line[..<found.lowerBound]), String(line[found.lowerBound...]))
     }
+
+    /// What the cards say about the listener's Margins on an introduction link (#4784): the link expects no answer, so
+    /// nothing says the sender will hear them.
+    public static let introStaysHere = "It stays on this phone unless you share it."
 
     /// The second line, which says what the source is doing, so the card keeps one shape in every stage.
     public var detail: String {
@@ -273,8 +278,10 @@ public struct PinnedMarginCard: Equatable, Sendable {
             let shown = words.flatMap { SharedMarginPlaceholderWords.matches($0) ? nil : Self.waitingTranscript($0, playsByItself: false) }
             return shown ?? "Not read aloud. The \(noun.inSentence) plays on."
         case .savedHere: return "That's yours now, pinned to this moment."
-        case .answerSaved(_, let sentTo): return "To send it to \(sentTo), tap Share below. You pick which of your Margins go."
-        case .lastMargin(let senders):
+        case .answerSaved(_, let sentTo?): return "To send it to \(sentTo), tap Share below. You pick which of your Margins go."
+        case .answerSaved(_, nil): return Self.introStaysHere
+        case .lastMargin(_, true): return "Add a Margin of your own. \(Self.introStaysHere)"
+        case .lastMargin(let senders, false):
             return "To answer\(senders > 1 ? " your friends" : subject.name.map { " \($0)" } ?? ""), add a Margin of your own."
         case .caughtUp(let stillNew, _, _, let placeBack):
             // Saying that no answer is owed is the point (#4785): never "add a Margin of your own" here.

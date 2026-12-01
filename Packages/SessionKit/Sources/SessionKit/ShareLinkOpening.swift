@@ -53,6 +53,15 @@ public struct ShareLinkURL: Equatable, Sendable {
         components.path = "/l/\(id)/packet"
         return components.url!
     }
+
+    /// Where the sealed preview is read from, for the introduction mark (#4784).
+    public var previewURL: URL {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = BridgeManifestPolicy.production.trustedHost
+        components.path = "/l/\(id)/preview"
+        return components.url!
+    }
 }
 
 /// Downloads a share link's sealed packet and opens it on the phone.
@@ -191,5 +200,28 @@ public struct ShareLinkPacketDownloader: Sendable {
         let file = directory.appendingPathComponent("\(link.id).spokenmargins")
         try packet.write(to: file, options: .atomic)
         return Download(file: file, offersOpened: offersOpened)
+    }
+
+    /// Whether `link` is an introduction link (#4784): its sealed preview says `"answers": "none"`. False for every
+    /// failure (no key, offline, expired, an older server, damage) and for no answer within `ceiling` seconds, so a
+    /// link that can't be read counts as a conversation link, as on the web. Never throws. The ceiling holds because the
+    /// fetch stops when cancelled (the live transport's byte stream does): a task group waits for every child.
+    public func introMark(_ link: ShareLinkURL, ceiling: TimeInterval = ShareLinkIntroMark.ceiling) async -> Bool {
+        guard let key = link.key else { return false }
+        let fetch = fetch
+        return await withTaskGroup(of: Bool?.self) { group in
+            group.addTask {
+                guard let response = try? await fetch(link.previewURL, ShareLinkIntroMark.maximumSealedBytes),
+                      response.status == 200 else { return false }
+                return ShareLinkIntroMark.read(sealed: response.body, key: key)
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(max(0, ceiling) * 1_000_000_000))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first ?? false
+        }
     }
 }
