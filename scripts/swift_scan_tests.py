@@ -62,6 +62,8 @@ PIPELINE = ('tests the lane, CI, release or repository tools; App/ and Packages/
 CONTRACTS = ('checks contracts, fixtures or catalog data, not a rule on the Swift code; the portable plan\'s contracts '
              'step validates the tree')
 NOT_SCANS = {
+    'test_phone_auto_install': ('tests the twice-daily phone install job in a scratch repository; its App/ and '
+                                '*.swift paths are made-up commits there, not reads of the real tree'),
     'test_main_t3': PIPELINE,
     'test_conflict_resolver': PIPELINE,
     'test_check_build29_database': ('checks that Build 29 opens the database, on its own fixtures; it reads only '
