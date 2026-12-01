@@ -11,11 +11,11 @@ import XCTest
 final class FollowingRowLayoutTests: XCTestCase {
     private static let widths: [CGFloat] = [288, 343, 370, 408]
 
-    private func show(newCount: Int = 2, inLibrary: Bool = false) -> FollowingShowRow {
+    private func show(newCount: Int = 2, inLibrary: Bool = false, playEntryID: String? = "entry") -> FollowingShowRow {
         FollowingShowRow(
             id: "money", title: "Money & Macro Talks", newCount: newCount,
             newestEpisodeTitle: "Rates, tariffs and the long way round to a soft landing", newestEpisodeDate: nil,
-            dateLabel: "Nov 19", playEntryID: "entry", playItemID: nil, newestEntryID: "entry",
+            dateLabel: "Nov 19", playEntryID: playEntryID, playItemID: nil, newestEntryID: "entry",
             isNewestInLibrary: inLibrary, isQuiet: false, accessibilityLabel: "Money & Macro Talks.")
     }
 
@@ -98,6 +98,16 @@ final class FollowingRowLayoutTests: XCTestCase {
         XCTAssertGreaterThan(ax3, 0)
         let friendAX = height(of: FollowingFriendRowView(friend: friend(newCount: 3), open: {}), size: .accessibility3, width: 343)
         XCTAssertGreaterThan(friendAX, 0)
+    }
+
+    /// #5341: the › button beside ▶ is gone; a show with nothing to play ends in a decorative › inside the row instead.
+    /// Either card must lay out at the same height, so the two kinds of row line up in the list.
+    func testAShowRowWithNothingToPlayIsNoTallerThanOneWithPlay() {
+        for size in [DynamicTypeSize.large, .accessibility3] {
+            let withPlay = showHeight(show(playEntryID: "entry"), size: size)
+            let nothingToPlay = showHeight(show(playEntryID: nil), size: size)
+            XCTAssertEqual(nothingToPlay, withPlay, accuracy: 0.5, "\(size): \(nothingToPlay) vs \(withPlay)")
+        }
     }
 
     private static func category(_ size: DynamicTypeSize) -> UIContentSizeCategory {
