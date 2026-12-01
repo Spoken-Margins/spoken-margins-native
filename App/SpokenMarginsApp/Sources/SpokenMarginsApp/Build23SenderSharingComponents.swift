@@ -1477,12 +1477,13 @@ struct Build23WrappingLayout: Layout {
         }
     }
 
-    /// Each subview's one-line size, or, for one wider than the row, the size it takes when offered the row's width.
+    /// Each subview's one-line size, or, for one wider than the row, the size it takes when offered the row's width. A
+    /// zero width is a parent asking for the smallest size, not a row, so it keeps the one-line sizes.
     private static func sizes(of subviews: Subviews, rowWidth: CGFloat?) -> [CGSize] {
         subviews.map { subview in
             let ideal = subview.sizeThatFits(.unspecified)
-            guard let rowWidth, ideal.width > rowWidth else { return ideal }
-            return subview.sizeThatFits(ProposedViewSize(width: max(1, rowWidth), height: nil))
+            guard let rowWidth, rowWidth > 0, ideal.width > rowWidth else { return ideal }
+            return subview.sizeThatFits(ProposedViewSize(width: rowWidth, height: nil))
         }
     }
 }
