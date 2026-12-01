@@ -31,7 +31,20 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
 
     /// Mounts the bar in `mode` at `size` in a window `width` wide, and waits until the bar and both buttons are placed
     /// and hold still for three passes; the deadline is only a ceiling.
-    private func frames(mode: ShareSheetBarLayout.Mode, width: CGFloat, size: DynamicTypeSize) async throws -> Frames {
+    /// The longest status lines the bar was handed at once: the companion-file note and the play check's longest
+    /// warning, heading and remedy (#5411).
+    private static var longestStatusLines: ShareLinkStatusLines {
+        let warnings = ShareLinkPlayCheck.Reason.allCases.compactMap { ShareLinkPlayCheck.line(for: .problem($0)) }
+        let longest = warnings.max { ($0.heading + ($0.remedy ?? "")).count < ($1.heading + ($1.remedy ?? "")).count }
+        return ShareLinkStatusLines(
+            state: .idle,
+            companionNote: "This has no public web page, so the file goes in the same message as the link.",
+            playCheckLine: longest
+        )
+    }
+
+    private func frames(mode: ShareSheetBarLayout.Mode, width: CGFloat, size: DynamicTypeSize,
+                        withStatusLines: Bool = false) async throws -> Frames {
         let frames = Frames()
         let content = VStack(spacing: 0) {
             Build23SenderSendBar(
@@ -46,7 +59,9 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
                     lineLimit: mode.stepLineLimit
                 )
             } status: {
-                EmptyView()
+                if withStatusLines {
+                    Self.longestStatusLines
+                }
             } primary: {
                 Button {} label: { Label("Share link", systemImage: "link") }
                     .filledActionButton()
@@ -99,9 +114,10 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
         }
     }
 
-    /// The desk's failure: upright at AX5 the list keeps over half the sheet, and both buttons stay in the bar.
+    /// The desk's failure: upright at AX5 the list keeps over half the sheet, and both buttons stay in the bar. The
+    /// link's status lines are handed to the bar too: drawn in it, they broke the budget on their own (#5411).
     func testUprightAtTheLargestTextSizeTheBarLeavesTheListMostOfTheSheet() async throws {
-        let frames = try await frames(mode: .tallAccessibility, width: Self.uprightWidth, size: .accessibility5)
+        let frames = try await frames(mode: .tallAccessibility, width: Self.uprightWidth, size: .accessibility5, withStatusLines: true)
         XCTAssertLessThanOrEqual(frames.bar.height, Self.uprightBudget, "the send bar is \(frames.bar.height) pt high at AX5")
         assertButtonsInsideTheBar(frames, width: Self.uprightWidth, "upright, AX5")
     }
@@ -109,7 +125,7 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
     /// Sideways the sheet is about 370 pt high: the bar stays short at the default size and at AX5.
     func testSidewaysTheBarStaysShortAtEverySize() async throws {
         for size in [DynamicTypeSize.large, .accessibility5] {
-            let frames = try await frames(mode: .compactHeight, width: Self.sidewaysWidth, size: size)
+            let frames = try await frames(mode: .compactHeight, width: Self.sidewaysWidth, size: size, withStatusLines: true)
             XCTAssertLessThanOrEqual(frames.bar.height, Self.sidewaysBudget, "sideways at \(size) the bar is \(frames.bar.height) pt high")
             assertButtonsInsideTheBar(frames, width: Self.sidewaysWidth, "sideways, \(size)")
         }

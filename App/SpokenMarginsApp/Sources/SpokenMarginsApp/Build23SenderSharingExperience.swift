@@ -153,6 +153,10 @@ struct Build23SenderSharingExperience: View {
                     FailureMessageLabel(error)
                         .accessibilityIdentifier("build23.sender.share.error")
                 }
+                // The compact bars leave the link's status lines out (#5411); they sit here, where each stage opens.
+                if !barMode.linkStatusInBar, snapshot.stage != .share {
+                    linkStatusLines
+                }
                 if Build23SenderPresentation.offersShareWithoutMatching(
                     previewState: snapshot.previewState, includesAcousticEvidence: snapshot.includesAcousticEvidence
                 ) {
