@@ -1,0 +1,280 @@
+# Deploy the product server (smserver) from main after the owner's Approve, with no sudo at a terminal (#5403).
+#
+# Until now research/B4/deploy/deploy.sh built smserver on the Mac and asked for the sudo password at a terminal the
+# owner can't see in a remote session (#4675 waited on it). Now a merge that touches the server starts this run:
+#   1. `test` (hosted Linux, no environment, no secrets): go vet and go test of the commit, with the Go version from
+#      go.mod's toolchain line. The server is stdlib only: a `require` in go.mod fails the run, because the box builds
+#      with GOPROXY=off.
+#   2. `preview` (environment `server-deploy`, the tools key, no reviewer): asks the box for a dry run,
+#      `smserver <sha> --dry-run`. The box builds in a temporary folder and prints the binary's sha256 next to the
+#      running one's and the diff of the rendered unit and journald conf, naming any change to the Maps cap or prices
+#      or the allowed web addresses in words first. The tools key can never deploy smserver. The summary goes to the
+#      run page and, for a push, as one comment on the merged PR.
+#   3. `deploy` (environment `smserver-deploy`: the owner is the required reviewer, main only, self-review allowed)
+#      waits at "Review deployments". After his Approve it checks the environment really gates it
+#      (ops/server-deploy/smserver_gate.py), then sends `smserver <sha>` over the server key. The box builds as the
+#      no-login `smbuild` user, keeps the running binary, unit and conf as `.previous`, installs, restarts and checks
+#      loopback health, and puts the previous files back on failure. Then the job reads both public health URLs.
+# A switch change (`replies` only) is a dispatch with `switch`; it runs after a healthy deploy, or alone when no `sha`
+# is given. Rollback is a dispatch with `sha` set to the commit the last good run replaced.
+#
+# Trust: only main deploys. Triggers are push to main and workflow_dispatch; every job refuses any other ref, and both
+# environments admit main only. There is no pull_request, pull_request_target, issue_comment or workflow_run trigger,
+# and there must never be. The box checks the sha is on main itself, builds only merged source, and accepts only the
+# fixed argument shapes in ops/server-deploy/sm_deploy.py. No agent approves a run here (OWNER.md, and a hook in
+# .claude/settings.json refuses the pending_deployments call): agents act as the owner's login, so GitHub can't tell.
+#
+# Secrets: `server-deploy` keeps its DEPLOY_SSH_KEY (the tools key), DEPLOY_HOST, DEPLOY_KNOWN_HOSTS. `smserver-deploy`
+# holds its own three of the same names, with the server key.
+#
+# Concurrency: one run at a time. A run waiting for Approve holds the group and newer runs queue behind it (GitHub
+# keeps only the newest pending one), so approving deploys that run's commit and a newer merge waits for its own.
+#
+# Cost and catch: per merge that touches the server (a few a week), about 2 minutes of free hosted Linux for the
+# tests, about a minute of box CPU for the preview build, and one owner tap. It catches nothing new by itself; it
+# removes the owner's terminal session from every server change (#4675's replies waited two days on one).
+# Waste signal: a month in which every server change still went out by deploy.sh.
+name: smserver-deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'research/B4/server/**'
+      - 'research/B4/deploy/smserver.service'
+      - 'research/B4/deploy/journald@smserver.conf'
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Commit on main to deploy (40 hex). Empty: the main head, or no deploy when a switch is set.'
+        type: string
+        default: ''
+      switch:
+        description: 'A switch to set after a healthy deploy (or alone when sha is empty)'
+        type: choice
+        options: [none, 'replies:on', 'replies:off']
+        default: none
+      dry_run:
+        description: 'Test and preview only; never asks for an Approve'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # A dry run never waits behind a run held at Approve. GitHub keeps only the newest pending run of a group, so a
+  # switch dispatch queued behind a waiting deploy is cancelled when a newer merge queues; dispatch it again then.
+  group: smserver-deploy${{ inputs.dry_run && '-dry-run' || '' }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.repository == 'Spoken-Margins/spoken-margins-native' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      build: ${{ steps.plan.outputs.build }}
+      switch: ${{ steps.plan.outputs.switch }}
+      dry_run: ${{ steps.plan.outputs.dry_run }}
+    steps:
+      - name: Work out what this run does
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_SHA: ${{ inputs.sha }}
+          INPUT_SWITCH: ${{ inputs.switch }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::main only"; exit 1; }
+          sha=$GITHUB_SHA build=true switch=none dry=false
+          if [ "$EVENT" = workflow_dispatch ]; then
+            case "$INPUT_SWITCH" in none|replies:on|replies:off) switch=$INPUT_SWITCH ;; *) echo "::error::bad switch"; exit 1 ;; esac
+            if [ -n "$INPUT_SHA" ]; then
+              printf '%s' "$INPUT_SHA" | grep -Eqx '[0-9a-f]{40}' || { echo "::error::sha must be 40 lowercase hex"; exit 1; }
+              sha=$INPUT_SHA
+            elif [ "$switch" != none ]; then
+              build=false
+            fi
+            if [ "$INPUT_DRY_RUN" = true ]; then dry=true; fi
+          fi
+          echo "sha=$sha build=$build switch=$switch dry_run=$dry"
+          { echo "sha=$sha"; echo "build=$build"; echo "switch=$switch"; echo "dry_run=$dry"; } >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ steps.plan.outputs.sha }}
+          sparse-checkout: research/B4/server
+      - name: Read the Go toolchain from go.mod
+        id: gotool
+        run: |
+          v=$(sed -n 's/^toolchain go//p' research/B4/server/go.mod)
+          [ -n "$v" ] || { echo "no toolchain line in go.mod" >&2; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: ${{ steps.gotool.outputs.version }}
+          cache: false
+      - name: go vet and go test
+        working-directory: research/B4/server
+        run: |
+          # The box builds with GOPROXY=off, so the server must stay stdlib only.
+          if grep -Eq '^[[:space:]]*require([[:space:]]|\()' go.mod; then echo "::error::go.mod has a require; the box builds with no network"; exit 1; fi
+          go vet ./...
+          go test ./...
+
+  preview:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: server-deploy
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      pull-requests: write  # the preview comment on the merged PR
+      issues: write         # PR comments go through the issues API
+    env:
+      SHA: ${{ needs.test.outputs.sha }}
+      BUILD: ${{ needs.test.outputs.build }}
+      SWITCH: ${{ needs.test.outputs.switch }}
+      DRY_RUN: ${{ needs.test.outputs.dry_run }}
+    steps:
+      - name: Check the ref
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::main only"; exit 1; }'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Dry run on the box (tools key; changes nothing)
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          out=$RUNNER_TEMP/preview.md
+          running=$(curl -fsS --max-time 20 https://spokenmargins.com/api/v1/health | python3 -c 'import json,sys; print(json.load(sys.stdin).get("commit") or "")' || true)
+          {
+            echo "## smserver deploy preview"
+            echo
+            if [ "$BUILD" = true ]; then
+              echo "Running: \`${running:-unknown}\`. Target: \`${SHA:0:7}\`."
+            else
+              echo "No build: switch only, on main at \`${SHA:0:7}\`."
+            fi
+            if [ "$SWITCH" != none ]; then echo "Switch after the deploy: \`$SWITCH\`."; fi
+            if [ "$DRY_RUN" = true ]; then echo "Dry run only: nothing will be deployed and no Approve is asked."; fi
+          } > "$out"
+          if [ "$BUILD" = true ]; then
+            install -m 700 -d ~/.ssh
+            printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+            chmod 600 ~/.ssh/deploy_key
+            printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+            trap 'rm -f ~/.ssh/deploy_key' EXIT
+            box=$RUNNER_TEMP/box.txt
+            if ! ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+                "smci@${DEPLOY_HOST}" "smserver $SHA --dry-run" > "$box" 2>&1; then
+              cat "$box"; echo "::error::the box's dry run failed"; exit 1
+            fi
+            cat "$box"
+            {
+              echo
+              grep '^NOTE: ' "$box" | sed 's/^NOTE: /- **/; s/$/**/' || true
+              echo
+              echo "Server changes since the running commit:"
+              echo
+              if [ -n "$running" ] && git cat-file -e "$running^{commit}" 2>/dev/null; then
+                git log -n 40 --format='- %h %s' "$running..$SHA" -- research/B4/server research/B4/deploy/smserver.service 'research/B4/deploy/journald@smserver.conf'
+              else
+                echo "- unknown (the running commit \`${running:-none}\` is not in this repository's history)"
+              fi
+              echo
+              echo '```'
+              grep -v '^NOTE: ' "$box" | sed -n '1,300p' || true
+              echo '```'
+            } >> "$out"
+          fi
+          if [ "$SWITCH" != none ]; then
+            name=${SWITCH%%:*} state=${SWITCH##*:}
+            now=$(curl -fsS --max-time 20 https://spokenmargins.com/api/v1/config.json | NAME=$name python3 -c 'import json,os,sys; s=json.load(sys.stdin).get("services",{}).get(os.environ["NAME"],{}); print("on" if s.get("enabled") else "off")' || echo unknown)
+            echo >> "$out"
+            echo "Switch \`$name\` is **$now** now; the deploy would run \`smserver switch -public /srv/www/spokenmargins-server $name $state\` as smserver." >> "$out"
+          fi
+          cat "$out" >> "$GITHUB_STEP_SUMMARY"
+      - name: Post the preview on the merged PR
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '[.[] | select(.merge_commit_sha == env.SHA)][0].number // .[0].number // empty' || true)
+          [ -n "$pr" ] || { echo "no PR behind $SHA; the preview is on the run page"; exit 0; }
+          { cat "$RUNNER_TEMP/preview.md"; echo; echo "Approve or reject on the run: $RUN_URL"; } > "$RUNNER_TEMP/comment.md"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$pr/comments" -F "body=@$RUNNER_TEMP/comment.md" --jq .html_url
+
+  deploy:
+    needs: [test, preview]
+    if: github.ref == 'refs/heads/main' && needs.test.outputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    environment: smserver-deploy
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read  # this run's approvals, for the gate check
+    env:
+      SHA: ${{ needs.test.outputs.sha }}
+      BUILD: ${{ needs.test.outputs.build }}
+      SWITCH: ${{ needs.test.outputs.switch }}
+    steps:
+      - name: Check the ref
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::main only"; exit 1; }'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: ops/server-deploy
+      # GitHub creates a missing environment with no rules on first use, so this job running proves nothing.
+      - name: Check that the owner approved this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: python3 ops/server-deploy/smserver_gate.py --run-id "$RUN_ID"
+      - name: Deploy on the box (server key)
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          trap 'rm -f ~/.ssh/deploy_key' EXIT
+          box() { ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes "smci@${DEPLOY_HOST}" "$1"; }
+          if [ "$BUILD" = true ]; then
+            echo "::group::smserver at $SHA"
+            box "smserver $SHA" || { echo "::endgroup::"; echo "::error::the deploy failed; sm-deploy's last lines say whether the previous smserver is back"; exit 1; }
+            echo "::endgroup::"
+          fi
+          if [ "$SWITCH" != none ]; then
+            echo "::group::switch $SWITCH"
+            box "switch:$SWITCH $SHA" || { echo "::endgroup::"; echo "::error::the switch failed"; exit 1; }
+            echo "::endgroup::"
+          fi
+      - name: Check both public health URLs
+        if: env.BUILD == 'true'
+        run: |
+          # Shipped builds still call the legacy host (research/B4/deploy/deploy.sh). A red check here does not put the
+          # previous binary back: Caddy is untouched and the box saw the new one healthy. To go back, dispatch this
+          # workflow with sha set to the commit this run replaced (the preview names it).
+          for url in https://spokenmargins.com/api/v1/health https://spokenmargins.proximitytoprogress.com/api/v1/health; do
+            ok=0
+            for attempt in 1 2 3 4 5 6; do
+              commit=$(curl -fsS --max-time 15 "$url" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("commit") if d.get("status")=="ok" else "")' 2>/dev/null || true)
+              if [ -n "$commit" ] && [ "${#commit}" -ge 7 ] && [ "${SHA#"$commit"}" != "$SHA" ]; then ok=1; break; fi
+              sleep 5
+            done
+            if [ "$ok" = 1 ]; then echo "ok $url $commit" | tee -a "$GITHUB_STEP_SUMMARY"
+            else echo "::error::$url does not report ${SHA:0:7} (last: ${commit:-no answer})"; rc=1; fi
+          done
+          exit ${rc:-0}

@@ -1,5 +1,12 @@
 #!/bin/sh
-# The only command the deploy key may run (forced by authorized_keys). It hands the key's request, "<target> <sha>",
-# to sm-deploy through sudo as separate arguments. sm-deploy validates both and refuses anything else.
+# The only command a deploy key may run (forced by its authorized_keys line, which passes the key's class:
+# `sm-deploy-ssh tools` or `sm-deploy-ssh server`). It hands the key's request, "<target> <sha> [--dry-run]", to
+# sm-deploy through sudo as separate arguments, after `--key <class>`, so the caller can never choose its own class.
+# sm-deploy validates every argument and refuses anything else (#4866, #5403).
 set -f
-exec /usr/bin/sudo -n /usr/local/sbin/sm-deploy ${SSH_ORIGINAL_COMMAND:-}
+case "${1:-}" in
+  tools|server) ;;
+  *) echo "sm-deploy-ssh: this key has no class (expected tools or server)" >&2; exit 2 ;;
+esac
+[ $# -eq 1 ] || { echo "sm-deploy-ssh: exactly one class argument" >&2; exit 2; }
+exec /usr/bin/sudo -n /usr/local/sbin/sm-deploy --key "$1" ${SSH_ORIGINAL_COMMAND:-}
