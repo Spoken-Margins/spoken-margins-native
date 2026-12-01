@@ -26,7 +26,9 @@ public struct MarginEndPhraseWord: Sendable, Equatable {
 /// 2. **Phrases.** "stop margin" and "end margin", and "stop the margin" and "end the margin" (people add "the").
 ///    The on-device recogniser also writes "margin" as "martian" and "end" as "and" (the owner's phone, 2026-11-17),
 ///    so "stop martian", "end martian" and "and martian" count too. "and martian" is plain English, so it also needs
-///    a pause of 0.4 s before it. "and margin" and "stop the martian" are not phrases.
+///    a pause of 0.4 s before it. "and margin" and "stop the martian" are not phrases. It also writes "margin" as
+///    "merchant" (the owner's phone, 2026-11-30, #5536), so "stop merchant" and "end merchant" count. "and merchant"
+///    is ordinary English and was never heard for the phrase, so it is not one, and neither is "stop the merchant".
 /// 3. **Close together.** Each word of the phrase starts within 0.8 s of the end of the one before it.
 /// 4. **Last words.** The phrase must be the last thing heard, and the recogniser's audio clock must have moved 1.0 s
 ///    past its end with no further word. That second confirms a spoken command; it is not a silence rule. A word in
@@ -129,11 +131,15 @@ public enum MarginEndPhrase {
 
     // MARK: Phrases
 
+    /// How the on-device recogniser has written "margin" in the phrase on the owner's phone: "martian" (2026-11-17)
+    /// and "merchant" (2026-11-30, #5536). Each counts only after "stop" or "end", with no "the" between.
+    static let misheardMargin: Set<String> = ["martian", "merchant"]
+
     /// The index of the first token of a phrase that ends at `end`, if one does.
     private static func phraseStart(endingAt end: Int, in tokens: [Token]) -> Int? {
         guard end >= 1 else { return nil }
         let closer = tokens[end].text
-        guard closer == "margin" || closer == "martian" else { return nil }
+        guard closer == "margin" || misheardMargin.contains(closer) else { return nil }
         var start = end - 1
         if closer == "margin", tokens[start].text == "the", start >= 1 { start -= 1 }
         let opener = tokens[start].text
