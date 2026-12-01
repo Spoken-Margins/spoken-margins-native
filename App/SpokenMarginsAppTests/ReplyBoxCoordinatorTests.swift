@@ -92,7 +92,7 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
     /// #5416: after a relaunch the item is restored before the box records are read, so the friends' cards were worked out
     /// with none and offered "Tell Ana you got it" for an answer that came through the link, until the item changed. The
     /// sharing coordinator reads the records itself and redoes the cards when they land; an answer from a file keeps its
-    /// offer.
+    /// offer on its card.
     func testAnAnswerThroughTheBoxLosesItsReceiptWhenTheRecordsLand() async throws {
         let (model, _, _) = try makeModel(routes: Routes())
         let date = Date(timeIntervalSince1970: 1_777_000_000)
@@ -130,10 +130,10 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
         let coordinator = Build23SharingCoordinator(model: model)
         XCTAssertEqual(coordinator.introReceipt?.title, "Tell Ana you got it", "worked out before the records land")
 
-        try await pollUntil { coordinator.introReceipt?.title != "Tell Ana you got it" }
+        try await pollUntil { coordinator.importedLayers.first { $0.id == Self.layerId }?.receipt == nil }
         XCTAssertFalse(model.replyBoxes.records.isEmpty, "read without card D's About on screen")
         XCTAssertNil(coordinator.importedLayers.first { $0.id == Self.layerId }?.receipt, "Ana's page already said it was sent")
-        XCTAssertEqual(coordinator.introReceipt?.title, "Tell Ben you got it")
+        XCTAssertNil(coordinator.introReceipt, "the newest answer came through the box, so the intro offers none (ItemOffers.excluding)")
         XCTAssertEqual(coordinator.importedLayers.first { $0.id == "layer-from-a-file" }?.receipt?.replyCount, 1)
     }
 
