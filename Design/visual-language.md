@@ -9,7 +9,7 @@ The app is a quiet reading room for listening. It is warm paper and evergreen in
 1. **Content first, controls second.** The thing being heard (its picture, title and the moment) is the biggest thing on screen. Controls float on glass above it, and they are small.
 2. **Editorial type.** Screen titles and item titles are serif (New York, `.system(design: .serif)`). Everything else is SF. One serif title per screen, never a serif paragraph.
 3. **A Margin is the product's mark.** A Margin is warm cream (`captureBackground`) with an ochre bar. When a screen is about Margins, show one. Don't describe one.
-4. **Calm colour.** Most of the screen is `background`, `panel` and `text`. Evergreen is the one accent. Ochre, plum and coral appear in small amounts, for kinds of thing (a Margin, a friend, a warning), never as decoration.
+4. **Calm colour.** Most of the screen is `bone`, `panel` and `text`. Evergreen is the one accent. Ochre, plum and coral appear in small amounts, for kinds of thing (a Margin, a friend, a warning), never as decoration.
 5. **Pictures over paragraphs.** Owner's direction, 2026-12-01: "consents/disclosures should use graphics and small animations, not text blocks". This applies to every screen. If a sentence explains what a control does, try a picture, a better label or a preview of the result first. A line of footnote text is a last resort.
 6. **Value at once.** Owner's direction, 2026-12-01: "deliver value immediately". The first thing a listener sees on a screen is the thing they came for, or the result they will get. It is never an explanation of the screen.
 
@@ -19,9 +19,9 @@ From `AppSemanticColorRGB` in `Packages/SessionKit/Sources/SessionKit/Experience
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `background` | #F5F7F0 | #121714 | the screen |
+| `bone` | #F7F2E3 | #141A17 | the screen behind the tabs and most screens (used about 80 times; the Library capture at bea7dcb is #F7F2E3) |
+| `background` | #F5F7F0 | #121714 | the root container behind everything (4 uses) |
 | `panel` | #FFFFFF | #212924 | cards, grouped lists |
-| `bone` | #F7F2E3 | #141A17 | paper surfaces, reader |
 | `text` | #17211C | #EBF2E8 | body text |
 | `secondaryText` | #5E6E66 | #A8B8AD | captions, metadata |
 | `border` | #D6DECF | #47574C | hairlines (0.5 to 0.75 pt) |

@@ -35,7 +35,8 @@ for (const theme of ['light', 'dark']) {
   const tab = await context.newPage();
   await tab.goto(pathToFileURL(resolve(page)).href);
   await tab.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
-  await tab.waitForTimeout(150); // fonts and layout settle; animations are off under reducedMotion
+  await tab.evaluate(() => document.fonts.ready); // the stand-in web fonts load; animations are off under reducedMotion
+  await tab.waitForTimeout(150);
   for (const el of await tab.$$('[data-shot]')) {
     const name = await el.getAttribute('data-shot');
     const file = `${out}/${name}-${theme}.png`;

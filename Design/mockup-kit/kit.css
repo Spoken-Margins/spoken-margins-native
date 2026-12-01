@@ -1,3 +1,7 @@
+/* Off Apple devices New York and SF are missing, so the page loads close stand-ins: Newsreader for New York and Inter
+   for SF. On a Mac or iPhone the real faces win, because they come first in each stack. */
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,600;6..72,700&display=swap");
+
 /* Spoken Margins mockup kit (#3866). Phone-sized HTML mockups drawn in the app's own colours, type and parts, so a
    Design shows the screen instead of describing it. Token values are copied from AppSemanticColorRGB
    (Packages/SessionKit/Sources/SessionKit/ExperienceColorContrast.swift); Design/visual-language.md says how to use
@@ -13,8 +17,8 @@
   --listening-bg: #17392F; --listening-accent: #DBED8D; --listening-secondary: #B0BFB2;
   --capture-bg: #FFF0BE; --capture-text: #141A14;
   --glass: rgba(250, 252, 247, 0.72); --glass-edge: rgba(23, 33, 28, 0.10); --shadow: 0 8px 28px rgba(23, 33, 28, 0.12);
-  --serif: "New York", ui-serif, "Iowan Old Style", Georgia, serif;
-  --sans: -apple-system, "SF Pro Text", system-ui, "Helvetica Neue", Arial, sans-serif;
+  --serif: "New York", ui-serif, "Iowan Old Style", "Newsreader", Georgia, serif;
+  --sans: -apple-system, "SF Pro Text", "Inter", system-ui, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
 [data-theme="dark"] {
@@ -32,7 +36,7 @@ body { margin: 0; padding: 24px; background: #DCE0D8; font-family: var(--sans); 
 [data-theme="dark"] body, body[data-theme="dark"] { background: #050706; }
 
 /* The phone: 393 × 852 pt, an iPhone 17 / 16 Pro screen. One phone is one screen in one state. */
-.phone { position: relative; width: 393px; height: 852px; overflow: hidden; border-radius: 48px; background: var(--background);
+.phone { position: relative; width: 393px; height: 852px; overflow: hidden; border-radius: 48px; background: var(--bone);
   color: var(--text); font-size: 17px; line-height: 1.29; box-shadow: 0 0 0 10px #111, 0 18px 50px rgba(0,0,0,.35); flex: none; }
 .phone.scroll .content { overflow: hidden; }
 .caption-under { width: 393px; font: 13px/1.35 var(--sans); color: #333; margin-top: 18px; }
@@ -109,7 +113,7 @@ body { margin: 0; padding: 24px; background: #DCE0D8; font-family: var(--sans); 
 .home-indicator { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 140px; height: 5px; border-radius: 3px; background: var(--text); opacity: .85; }
 
 /* A pinned action bar sits above the dock: the main action never scrolls away. */
-.action-bar { position: absolute; left: 0; right: 0; padding: 12px 16px; background: linear-gradient(to top, var(--background) 70%, transparent); display: flex; gap: 10px; }
+.action-bar { position: absolute; left: 0; right: 0; padding: 12px 16px; background: linear-gradient(to top, var(--bone) 70%, transparent); display: flex; gap: 10px; }
 
 /* Sheets. */
 .sheet { position: absolute; left: 0; right: 0; bottom: 0; top: 64px; background: var(--panel); border-radius: 38px 38px 0 0; padding: 10px 20px; box-shadow: 0 -10px 40px rgba(0,0,0,.18); }
