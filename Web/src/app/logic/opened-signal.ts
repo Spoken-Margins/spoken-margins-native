@@ -2,7 +2,9 @@
 // link server that the link was opened, so the sender's app can show "Opened". It sends only the opened-token, an HMAC of
 // the link id under the link's key, so a messenger's preview fetcher holding only `/l/<id>` can't fake or read a mark. It
 // sends nothing when the server didn't offer marks (no `X-SM-Link-Opened: 1`), when the listener turned it off in Settings,
-// when this browser already sent it, or inside the sender's hidden play check (#4454). The app makes the same token
+// when this browser already sent it, inside the sender's hidden play check (#4454), or on an introduction link (#4784):
+// nobody reads an introduction link's opens (a Mac `--intro` link has no sending app), so the page neither claims the
+// friend can see them nor posts one, and it waits for the link's sealed preview before it decides. The app makes the same token
 // (`ShareLinkOpenedToken`); both are held to research/B4/contracts/fixtures/share-link-opened-token.json.
 import { playCheckHandler } from '../play-check.ts';
 
@@ -27,10 +29,15 @@ export interface OpenedGate {
   id: string;
   /** Inside the sender's hidden play check. */
   probe: boolean;
+  /**
+   * The link's introduction mark (#4784): true for an introduction link, false for a conversation link, undefined while
+   * its preview fetch hasn't settled (at most 5 seconds). Only a known conversation link may show the notice or post.
+   */
+  intro: boolean | undefined;
 }
 
 export function mayOffer(gate: OpenedGate): boolean {
-  return gate.offered && gate.receiptsOn && !gate.probe && !Object.hasOwn(gate.signalled, gate.id);
+  return gate.offered && gate.receiptsOn && !gate.probe && gate.intro === false && !Object.hasOwn(gate.signalled, gate.id);
 }
 
 /** True inside the sender's hidden play check (#4454), which must never count as an open. */

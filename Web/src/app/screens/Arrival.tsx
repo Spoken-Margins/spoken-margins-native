@@ -196,6 +196,22 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
   // marks, the listener turned it off, this browser already told it, or this is the sender's hidden check.
   const offeredRef = useRef(false);
   offeredRef.current = state.status === 'ready' && state.offersOpened;
+  // The introduction mark (#4784): undefined until the preview fetch settles. Nobody reads an introduction link's opens,
+  // so neither the notice nor the mark goes until the page knows this is a conversation link.
+  const [intro, setIntro] = useState<boolean | undefined>(undefined);
+  const introRef = useRef<boolean | undefined>(undefined);
+  introRef.current = intro;
+  useEffect(() => {
+    if (state.status !== 'ready') return;
+    let live = true;
+    const pending = introFetch.current ?? Promise.resolve(false);
+    void pending.catch(() => false).then((mark) => {
+      if (live) setIntro(mark);
+    });
+    return () => {
+      live = false;
+    };
+  }, [state.status]);
   const [tapped, setTapped] = useState(false);
   const [toldNot, setToldNot] = useState(false);
   const sendOpened = useMemo(() => {
@@ -208,6 +224,7 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
         signalled: dataRef.current.settings.openedSignalled,
         id,
         probe: inSenderCheck(),
+        intro: introRef.current,
       }),
       token: () => openedToken(key, id),
       post: (token) => postOpened(serverFor(link.link).origin, id, token),
@@ -300,7 +317,7 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
   const can = read === state.read ? verdict : playability(read);
   const offerOpened =
     link.kind === 'link' &&
-    mayOffer({ offered: state.offersOpened, receiptsOn: data.settings.openedReceipts, signalled: data.settings.openedSignalled, id: link.link.id, probe: inSenderCheck() });
+    mayOffer({ offered: state.offersOpened, receiptsOn: data.settings.openedReceipts, signalled: data.settings.openedSignalled, id: link.link.id, probe: inSenderCheck(), intro });
   const dontTell = () => {
     setToldNot(true);
     void data.setSetting('openedReceipts', false);
