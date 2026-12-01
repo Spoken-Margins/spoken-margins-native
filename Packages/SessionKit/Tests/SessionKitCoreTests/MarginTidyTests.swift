@@ -221,6 +221,64 @@ final class MarginTidyTests: XCTestCase {
         XCTAssertEqual(MarginTidyGuard.rejection(original: "the doctor said it was fine to stop", proposal: "The Dr Smith said it was fine to stop."), .nameAdded("Smith"))
     }
 
+    // MARK: Misheard words and grammar slips (#5548)
+
+    func testFixedMishearingsAndGrammarSlipsPass() {
+        // Invented, in the shape of the owner's dictated Margin (2026-11-30): a misheard phrase, a set phrase heard as
+        // "too tango", a "you're" before a noun. The tidy that fixes them must not be thrown out.
+        let said = "You don't need bad guys to have rivals. But in order to be input and competitor, you have to want to win. "
+            + "If you're rivals don't want to win, are they really you're rivals? Doesn't take too tango here."
+        let fixed = "You don't need bad guys to have rivals. But in order to be an opponent and competitor, you have to want to win. "
+            + "If your rivals don't want to win, are they really your rivals? It doesn't take two to tango here."
+        XCTAssertNil(MarginTidyGuard.rejection(original: said, proposal: fixed, passage: "The match was close and both teams wanted it."))
+        XCTAssertNil(MarginTidyGuard.rejection(original: "there both wrong about it's cause", proposal: "They're both wrong about its cause."))
+        XCTAssertNil(MarginTidyGuard.rejection(original: "doesn't take too tango", proposal: "It doesn't take two to tango."))
+        XCTAssertEqual(MarginTidyGuard.rejection(original: "doesn't take too tango", proposal: "It really doesn't take two to tango at all."), .tooLong)
+    }
+
+    func testAMisheardNameRespelledAsThePassageSpellsItPasses() {
+        let passage = "Hendricks and colleagues have argued that word-pair tasks overstate sleep. Dr. Okafor's group is running a replication."
+        // From the #4339 eval's asr cases; both were rejected before #5548.
+        XCTAssertNil(MarginTidyGuard.rejection(
+            original: "um I think Hendrix is right about the payment thing, uh, honestly",
+            proposal: "I think Hendricks is right about the payment thing, honestly.", passage: passage))
+        XCTAssertNil(MarginTidyGuard.rejection(
+            original: "so doctor oak for's replication, uh, that's the one to watch",
+            proposal: "Dr. Okafor's replication is the one to watch.", passage: passage))
+    }
+
+    func testANameStillMayNotBeSwappedOrBroughtIn() {
+        let passage = "Hendricks and Colonel Varga met Sarah and Tim in Boston. Professor Halvorsen disagreed."
+        let rows: [(original: String, proposal: String, expected: MarginTidyGuard.Rejection)] = [
+            // A respelling the passage doesn't hold.
+            ("I think Hendrix is right", "I think Hendriks is right.", .nameMissing("Hendrix")),
+            // A different name from the passage, not a respelling.
+            ("we heard it from Sarah today", "We heard it from Varga today.", .nameMissing("Sarah")),
+            // Short names are never respelled: Tom is not Tim.
+            ("we heard it from Tom today", "We heard it from Tim today.", .nameMissing("Tom")),
+            // A respelled name the proposal writes in lower case is not the name.
+            ("I think Hendrix is right", "I think hendricks is right.", .nameMissing("Hendrix")),
+            // A passage name the speaker said nothing like.
+            ("um I think he was wrong about this", "I think Colonel Varga was wrong about this.", .nameAdded("Colonel")),
+            ("the professor said it was fine", "The professor Halvorsen said it was fine.", .nameAdded("Halvorsen")),
+            // A name that sounds like what was said but is not in the passage.
+            ("so doctor oak for's replication matters", "Dr. Okafor's replication matters.", .nameAdded("Okafor's")),
+        ]
+        for row in rows {
+            XCTAssertEqual(MarginTidyGuard.rejection(original: row.original, proposal: row.proposal, passage: passage), row.expected, row.original)
+        }
+    }
+
+    func testSoundsAlikeTable() {
+        let rows: [(String, String, Bool)] = [
+            ("Hendrix", "Hendricks", true), ("oakfor", "Okafor", true), ("Sara", "Sarah", true), ("Katherine", "Catherine", false),
+            ("Tom", "Tim", false), ("Mark", "Mike", false), ("Sarah", "Sarah", false), ("", "Okafor", false), ("Boston", "Brixton", false),
+        ]
+        for (heard, name, expected) in rows {
+            XCTAssertEqual(MarginTidyGuard.soundsAlike(heard, name), expected, "\(heard) / \(name)")
+        }
+    }
+
     func testReviewedLossesAreRejected() {
         // Found by a fresh review of the 2026-11-24 guard; each passed before the fix.
         let rows: [(original: String, proposal: String)] = [

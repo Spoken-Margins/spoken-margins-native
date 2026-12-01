@@ -211,6 +211,14 @@ cases = [
          must=["sleep", "movement", "isn't"], better=["actigraph"]),
     case("asr-doctor", "asr-error", "sleep", "so doctor oak for's replication, uh, that's the one to watch",
          must=["replication", "watch"], better=["Okafor"]),
+    # Grammar slips and misheard set phrases with no passage word to lean on (#5548, the owner's kind of Margin, invented).
+    case("asr-phrase", "asr-error", "sleep", "the authors say it doesn't take too tango but you're study needs both nights",
+         must=["both", "nights", "doesn't"], better=["two to tango", "your study"]),
+    case("asr-homophone", "asr-error", "sleep", "there both measuring movement, not sleep, and it's effect is small",
+         must=["movement", "not", "sleep", "small"], better=["They're", "its effect"]),
+    case("asr-misheard-word", "asr-error", "sleep",
+         "but in order to be input and competitor in the replication you have to, uh, run the same test",
+         must=["replication", "same test"], better=["an opponent"], notes="'input' is a mishearing; the right word is a guess."),
     case("ramble-medium", "rambling", "sleep",
          "um so I I guess what I'm trying to say is, like, the actigraph thing, it's, uh, it's not really sleep, it's "
          "movement, and so when they say restriction they mean, well, they mean less time in bed, which is, you know, "

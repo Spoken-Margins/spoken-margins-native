@@ -36,28 +36,35 @@ public struct MarginTidyRequest: Equatable, Sendable {
 ///   follows its instructions over its prompt, and nothing the listener said can then act as an instruction.
 /// - "Copy editor" and a light edit, not a rewrite: asked to rewrite, the model brought in names from the passage and
 ///   turned "this reminds me of what he said" into a claim.
-/// - Three short examples and an "Edited:" cue: they took the share of Margins it tidied well from 20 of 33 to 25.
-///   Long examples get copied: on a Margin of about 950 words it answered with the examples themselves.
+/// - Short examples and an "Edited:" cue: three took the share of Margins it tidied well from 20 of 33 to 25. A fourth,
+///   with a misheard phrase and a your/you're slip, was added for #5548 (2026-12-01). Long examples get copied: on a Margin of about 950 words it answered with the examples themselves.
 /// - Asking it to keep numbers "as said" made it spell out digits, so the guard compares numbers by value instead.
 /// - The passage stays at up to 500 characters a side. More of it (1,000 to 2,000 characters before) gained nothing and
 ///   cost up to half a second; it is kept because it is what the card's caption promises and it lets the model
 ///   understand "this" and "he".
 public enum MarginTidyPrompt {
-    /// The date of the wording, for the record on #4339.
-    public static let version = "2026-11-24"
+    /// The date of the wording, for the record on #4339 and #5548.
+    public static let version = "2026-12-01"
 
+    /// The 2026-11-24 wording only removed fillers and fixed punctuation and was told to keep the speaker's own words, so a
+    /// dictated Margin with few fillers came back nearly unchanged, its misheard words and grammar slips still in it
+    /// (#5548, the owner's phone, 2026-11-30). This wording also asks for grammar slips and clearly misheard words to be
+    /// fixed, using the passage and common phrases, and keeps every protection the guard checks.
     public static let instructions = """
-        You are a careful copy editor. A listener spoke a short note while listening to a text. Turn the note into clean written text.
+        You are a careful copy editor. A listener spoke a short note while listening to a text, and speech recognition wrote it down. Turn the note into clean written text.
 
-        Remove filler words (um, uh, you know), false starts and words said twice. Fix punctuation and capitals.
-        Keep the speaker's own words, meaning, person and language. Keep every number, name, quotation, question and "not".
-        Never add anything the speaker did not say. A short note stays short. Reply with the edited note only.
+        Remove filler words (um, uh, you know), false starts and words said twice. Fix punctuation, capitals and grammar slips such as your/you're, there/their and its/it's.
+        Speech recognition sometimes writes a wrong word that sounds like the right one. When the text around the note or a common phrase makes the right word clear, write the right word. When it is not clear, keep the word.
+        Keep the speaker's meaning, person and language. Keep every number, name, quotation, question and "not".
+        Never add an idea the speaker did not say. A short note stays short. Reply with the edited note only.
 
         Examples:
         Note: um so this is is wrong
         Edited: This is wrong.
         Note: I don't, I don't think uh 40 percent is right, you know
         Edited: I don't think 40 percent is right.
+        Note: it takes too tango and you're author knows it
+        Edited: It takes two to tango, and your author knows it.
         Note: wait, is this, uh, is this per year
         Edited: Is this per year?
         """
@@ -69,7 +76,7 @@ public enum MarginTidyPrompt {
         if context.before.isEmpty && context.after.isEmpty {
             prompt = "Note: \(note)\nEdited:"
         } else {
-            prompt = "Text around the note, for reference only:\n\(context.before) … \(context.after)\n\nNote: \(note)\nEdited:"
+            prompt = "Text around the note, to tell what the speaker meant:\n\(context.before) … \(context.after)\n\nNote: \(note)\nEdited:"
         }
         // A cap only against a runaway reply (Apple: a tight cap cuts replies off mid-sentence): about three tokens a word.
         let words = note.split(whereSeparator: \.isWhitespace).count
