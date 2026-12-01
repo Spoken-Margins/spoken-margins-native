@@ -224,6 +224,51 @@ final class LinkedMarginNotesTests: XCTestCase {
         try assertGraph()
     }
 
+    /// Tags "Apple" as an organization in a Margin that says "company", and as a person otherwise, the way Apple's
+    /// tagger can disagree with itself across Margins.
+    struct AppleBothWays: VaultNameFinding {
+        func names(in text: String) -> [VaultName] {
+            text.contains("Apple") ? [VaultName("Apple", text.contains("company") ? .organization : .person)] : []
+        }
+    }
+
+    func testANameTaggedAsBothKindsGetsOnePersonNoteWrittenOnce() async throws {
+        finder = ListedNames(names: [:])
+        try addItem("a", title: "Episode")
+        for n in 1...3 {
+            try addMargin("p\(n)", item: "a", text: "Apple said \(n).", percent: n * 10)
+            try addMargin("o\(n)", item: "a", text: "The company Apple \(n).", percent: 40 + n * 10)
+        }
+        let writer = AutomaticMarginWriter(journalURL: journal)
+        let link = { () async throws -> MarginNoteComposer.LinkInput in
+            let state = try await writer.linkState(folder: self.folder, destinationID: self.destination, scanFolder: true)
+            return .init(state: state, index: state.index ?? VaultNoteIndex(), nameFinder: AppleBothWays())
+        }
+        func compose() async throws -> [MarginNoteComposer.Note] {
+            try MarginNoteComposer.compose(store: store, sessionIds: nil, content: content(people: true), link: try await link()).notes
+        }
+        func write(_ notes: [MarginNoteComposer.Note]) async throws {
+            _ = try await writer.deliverReportingKeptEdits(notes.map {
+                AutomaticMarginWriter.Note(id: $0.id, markdown: $0.markdown, fileName: $0.fileName, nameStyle: $0.nameStyle, clash: $0.clash)
+            }, to: folder, destinationID: destination)
+        }
+        let first = try await compose()
+        XCTAssertEqual(first.filter { $0.id == VaultHubNames.personNoteID("Apple") }.count, 1, "one note for the name, not one per kind")
+        XCTAssertEqual(Set(first.map(\.id)).count, first.count, "no note id composed twice in one pass")
+        try await write(first)
+        let note = try XCTUnwrap(try files()["Apple.md"])
+        XCTAssertTrue(note.contains("type: person"), "the person entry wins the tie: \(note)")
+        let before = try files()
+        let stamp = try FileManager.default.attributesOfItem(atPath: folder.appending(path: "Apple.md").path)[.modificationDate] as? Date
+        let second = try await compose()
+        XCTAssertEqual(second.map(\.markdown), first.map(\.markdown), "the same notes each pass")
+        try await write(second)
+        XCTAssertEqual(try files(), before)
+        let after = try FileManager.default.attributesOfItem(atPath: folder.appending(path: "Apple.md").path)[.modificationDate] as? Date
+        XCTAssertEqual(after, stamp, "the second pass doesn't write the person note again")
+        try assertGraph()
+    }
+
     func testAPartialPassUsesThePeopleFromTheLastFullPass() async throws {
         try addItem("a", title: "Episode")
         for n in 1...3 { try addMargin("m\(n)", item: "a", text: "Ezra Klein \(n).", percent: n * 10) }
