@@ -379,9 +379,9 @@ A listener asks their own AI (Claude, ChatGPT or another) for a short brief and 
    - Pass: one share sheet holds the prompt and "Spoken Margins listening signals.jsonl" (or, with nothing recorded, the prompt alone, with the "No listening signals yet" line under the button).
 3. Put a valid reply on the pasteboard (typed into Notes, then Select All and Copy; simulator `pbcopy` doesn't reach the app), and return to the app.
    - Pass: Your AI's Paste row (`yourAI.pasteReply`) is there. If the Library card shows, its label reads "Your AI's reply" (`library.clipboardLink.aiReply`). Record whether it showed.
-4. Tap Paste on Your AI.
+4. Tap **Paste your AI's reply** on Your AI (one full-width row, #5608), and Allow Paste if iOS asks.
    - Pass: "Reading your AI's list…", then the banner; the collection is in the Library; Last list shows the title, the time and the banner's line.
-5. Copy the prompt itself (Copy Prompt) and tap Paste on Your AI.
+5. Copy the prompt itself (Copy Prompt) and tap **Paste your AI's reply** on Your AI.
    - Pass: the prompt message shows, and nothing is added.
 6. Copy a reply without its `schemaVersion` line and use + › Paste & go.
    - Pass: "Your AI's list is missing its format line. Ask it for the JSON block again, in the format from the prompt." shows, and no text item is added.

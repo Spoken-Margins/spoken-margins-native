@@ -33,8 +33,12 @@ struct StatusMessageText: View {
 
 /// Margin Output in Settings (#492): the listener's notes destinations, each opening to its own settings. Since #5609
 /// it is the "Margins go out to" section of Notes & Files, with the "Where your Margins go" row as its first row.
+///
+/// It watches the coordinator only, never `Gate1AppModel`: a section that watched the model was drawn again on every
+/// playback tick, and each pass churned Settings' Form under the "Where your Margins go" row while its sheet was
+/// open (#5610: 239 rebuilds on the Test Desk while playing, none while idle). `scripts/tests/test_settings_form_observation.py`.
 struct MarginOutputSettingsSection<Leading: View>: View {
-    @EnvironmentObject private var model: Gate1AppModel
+    let model: Gate1AppModel
     /// Settings' open explanations, so the Notes Folder ⓘ follows the same rule as the rest (#5339).
     @Binding var info: SettingsInfoDisclosure
     @ViewBuilder var leading: () -> Leading

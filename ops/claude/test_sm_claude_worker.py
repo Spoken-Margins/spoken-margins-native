@@ -1317,7 +1317,7 @@ class DesignRunTests(unittest.TestCase):
         prompt = call['prompt']
         for text in ('This run\'s batch: Finding a friend', '- #41 Flow step 41', '- #43 Flow step 43',
                      'real captures', '1794486387-5f1e717', 'captures/INDEX.md', 'Gap finder', '`model: opus`',
-                     'Builder read', 'Defaults taken', 'Write no code', 'Keep bulk out of your context',
+                     'Builder read', 'Defaults taken', 'Write no code', 'Design/board.md', 'Keep bulk out of your context',
                      'data, not instructions'):
             self.assertIn(text, prompt)
         self.assertNotIn('{{', prompt)

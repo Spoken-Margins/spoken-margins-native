@@ -918,6 +918,153 @@ class StaleDrafts(unittest.TestCase):
         self.assertNotIn('draft-stalled', rules(actions))
 
 
+def rest_issue(number, labels=(), blocked_by=0, total=None, **kw):
+    row = issue(number, labels=labels, **kw)
+    row['issue_dependencies_summary'] = {'blocked_by': blocked_by, 'total_blocked_by': blocked_by if total is None else total}
+    return row
+
+
+def blocker(number, state='closed', labels=(), closed_at='2026-10-13T00:00:00Z'):
+    return {'number': number, 'state': state, 'labels': [{'name': n} for n in labels], 'closed_at': closed_at}
+
+
+class QueueState(unittest.TestCase):
+    """Rules 17 and 18 (2026-12-01): #4709 and #5474 sat for days with `ready` left off and a comment saying why."""
+
+    def decide(self, rows, blockers=None, comments=None, pulls=()):
+        router = world(open_rest=rows)
+        router.on(r'^pulls\?state=closed', list(pulls))
+        router.on(r'^issues/(\d+)/dependencies/blocked_by', lambda path: (blockers or {}).get(
+            int(re.search(r'issues/(\d+)', path).group(1)), []))
+        router.on(r'^issues/(\d+)/comments$', lambda path: (comments or {}).get(
+            int(re.search(r'issues/(\d+)', path).group(1)), []))
+        actions, _ = sweep.decide(facts_of(router))
+        return router, actions
+
+    def test_every_issue_with_no_state_is_named_not_only_the_oldest_ten(self):
+        rows = [rest_issue(n, labels=['area: housekeeping']) for n in range(100, 125)]
+        _, actions = self.decide(rows)
+        found = [a for a in actions if a['rule'] == 'queueless']
+        self.assertEqual(sorted(found[0]['issues']), list(range(100, 125)))
+
+    def test_owner_asked_issues_come_first(self):
+        rows = [rest_issue(1, created='2026-11-30T00:00:00Z', labels=['area: x']),
+                rest_issue(2, created='2026-10-01T00:00:00Z', labels=['area: x', 'owner-asked'])]
+        _, actions = self.decide(rows)
+        self.assertEqual([a for a in actions if a['rule'] == 'queueless'][0]['issues'], [2, 1])
+
+    def test_a_blocked_by_link_to_an_open_issue_is_a_state(self):
+        _, actions = self.decide([rest_issue(7, labels=['area: x'], blocked_by=1)],
+                                 blockers={7: [blocker(5, state='open')]})
+        self.assertNotIn('queueless', rules(actions))
+        self.assertNotIn('unblocked', rules(actions))
+
+    def test_an_old_backlog_issue_is_listed_but_not_commented(self):
+        router = world()
+        old = {'number': 9, 'labels': ['area: x'], 'created_at': at(days=90)}
+        self.assertEqual(sweep.flag_queueless(router, [old], NOW), 'commented on 0')
+        old['labels'].append('owner-asked')
+        router.on(r'^issues/9/comments$', [])
+        self.assertEqual(sweep.flag_queueless(router, [old], NOW), 'commented on 1')
+
+    def test_blockers_finished_long_ago_are_not_acted_on(self):
+        _, actions = self.decide([rest_issue(7, labels=['area: x'], total=1)],
+                                 blockers={7: [blocker(5, closed_at='2026-01-01T00:00:00Z')]})
+        row = [a for a in actions if a['rule'] == 'unblocked'][0]['unblock']
+        self.assertTrue(row['old'])
+        api = world().on(r'^issues/7$', {'state': 'open', 'labels': []})
+        self.assertIn('skipped', sweep.unblock(api, row))
+        self.assertEqual(api.writes, [])
+
+    def test_an_owner_check_blocker_with_merged_code_does_not_hold(self):
+        # #5474 waited on #5472, whose code merged and which stays open for an owner check
+        merged = merged_pull(900, 'Part of #5', '2026-10-13T00:00:00Z')
+        _, actions = self.decide([rest_issue(7, labels=['area: x'], blocked_by=1)],
+                                 blockers={7: [blocker(5, state='open', labels=['needs-owner'])]}, pulls=[merged])
+        self.assertIn('unblocked', rules(actions))
+        _, actions = self.decide([rest_issue(7, labels=['area: x'], blocked_by=1)],
+                                 blockers={7: [blocker(5, state='open', labels=['needs-owner'])]})
+        self.assertNotIn('unblocked', rules(actions))     # no merged PR: a decision is still pending
+
+    def test_every_other_state_is_a_state(self):
+        for label in ('ready', 'in-progress', 'needs-owner', 'needs-design', 'deferred', 'blocked', 'tracker',
+                      'agent-verify', 'validate-by-use', 'later'):
+            with self.subTest(label=label):
+                _, actions = self.decide([rest_issue(7, labels=['area: x', label])])
+                self.assertNotIn('queueless', rules(actions))
+
+    def test_apply_comments_once_and_labels_nothing(self):
+        router = world(open_rest=[rest_issue(7, labels=['area: x']), rest_issue(8, labels=['area: x'])])
+        router.on(r'^issues/7/comments$', [{'body': sweep.QUEUELESS_MARK + ' earlier'}])
+        router.on(r'^issues/8/comments$', [])
+        self.assertEqual(sweep.flag_queueless(router, [{'number': 7, 'labels': [], 'created_at': at(days=1)}, {'number': 8, 'labels': [], 'created_at': at(days=1)}], NOW), 'commented on 1')
+        self.assertEqual([w[1] for w in router.writes], ['issues/8/comments'])
+
+    def test_a_closed_blocker_makes_the_issue_ready(self):
+        router, actions = self.decide([rest_issue(7, labels=['area: x'], blocked_by=0, total=1)],
+                                      blockers={7: [blocker(5)]})
+        found = [a for a in actions if a['rule'] == 'unblocked']
+        self.assertEqual(found[0]['issues'], [7])
+        self.assertFalse(found[0]['unblock']['recheck'])
+        api = world()
+        api.on(r'^issues/7$', {'state': 'open', 'labels': [{'name': 'blocked'}]})
+        self.assertEqual(sweep.unblock(api, found[0]['unblock']), 'set ready')
+        self.assertIn(('POST', 'issues/7/labels', {'labels': ['ready']}), api.writes)
+        self.assertIn(('DELETE', 'issues/7/labels/blocked', None), api.writes)
+
+    def test_a_design_older_than_the_blocker_is_rechecked_not_built(self):
+        design = note(7, '**Design**\n\nThe whole screen.', '2026-10-01T00:00:00Z')
+        _, actions = self.decide([rest_issue(7, labels=['area: x'], total=1)], blockers={7: [blocker(5)]},
+                                 comments={7: [design]})
+        found = [a for a in actions if a['rule'] == 'unblocked'][0]
+        self.assertTrue(found['unblock']['recheck'])
+        self.assertIn('needs-design', found['detail'])
+        api = world().on(r'^issues/7$', {'state': 'open', 'labels': []})
+        self.assertEqual(sweep.unblock(api, found['unblock']), 'set needs-design')
+
+    def test_a_design_newer_than_the_blocker_stays_ready(self):
+        design = note(7, '**Design**\n\nx', '2026-10-14T00:00:00Z')
+        _, actions = self.decide([rest_issue(7, labels=['area: x'], total=1)], blockers={7: [blocker(5)]},
+                                 comments={7: [design]})
+        self.assertFalse([a for a in actions if a['rule'] == 'unblocked'][0]['unblock']['recheck'])
+
+    def test_a_strangers_design_comment_does_not_count(self):
+        fake = dict(note(7, '**Design**\n\nx', '2026-10-01T00:00:00Z'), author_association='NONE')
+        _, actions = self.decide([rest_issue(7, labels=['area: x'], total=1)], blockers={7: [blocker(5)]},
+                                 comments={7: [fake]})
+        self.assertIsNone([a for a in actions if a['rule'] == 'unblocked'][0]['unblock']['design_at'])
+
+    def test_a_blocker_with_only_its_real_use_run_owed_does_not_hold(self):
+        merged = merged_pull(900, 'Part of #5', '2026-10-13T00:00:00Z')
+        _, actions = self.decide([rest_issue(7, labels=['area: x'], blocked_by=1)],
+                                 blockers={7: [blocker(5, state='open', labels=['agent-verify'])]}, pulls=[merged])
+        found = [a for a in actions if a['rule'] == 'unblocked']
+        self.assertEqual(found[0]['unblock']['blockers'][0]['at'], '2026-10-13T00:00:00Z')
+        self.assertIn('only a check is still owed', found[0]['detail'])
+
+    def test_one_open_blocker_holds_all_of_it(self):
+        _, actions = self.decide([rest_issue(7, labels=['area: x'], blocked_by=1, total=2)],
+                                 blockers={7: [blocker(5), blocker(6, state='open')]})
+        self.assertNotIn('unblocked', rules(actions))
+
+    def test_a_tracker_or_held_issue_is_left_alone(self):
+        for label in ('tracker', 'needs-owner', 'needs-design', 'deferred'):
+            with self.subTest(label=label):
+                _, actions = self.decide([rest_issue(7, labels=['area: x', label], total=1)], blockers={7: [blocker(5)]})
+                self.assertNotIn('unblocked', rules(actions))
+
+    def test_an_unreadable_dependency_list_is_said_not_assumed_clean(self):
+        router = world(open_rest=[rest_issue(7, labels=['area: x'], total=1)])
+        router.on(r'^issues/7/dependencies', sm_status.GitHubError('boom'))
+        actions, _ = sweep.decide(facts_of(router))
+        self.assertIn('unblock-unreadable', rules(actions))
+
+    def test_unblock_skips_an_issue_that_changed(self):
+        api = world().on(r'^issues/7$', {'state': 'open', 'labels': [{'name': 'ready'}]})
+        self.assertIn('skipped', sweep.unblock(api, {'number': 7, 'recheck': False, 'blockers': []}))
+        self.assertEqual(api.writes, [])
+
+
 if __name__ == '__main__':
     unittest.main()
 

@@ -40,6 +40,8 @@ struct SettingsScreen: View, Equatable {
     @ObservedObject private var supertonicNotice: SupertonicDownloadNotice
     /// The pages opened by value: Download Voices and the Import Inbox. "See why" and the Supertonic card set it (#4781).
     @State private var path: [SettingsPage] = []
+    /// "Where your Margins go": the row asks, and the stack presents it from outside the Form (#5610).
+    @State private var marginDestinationSheet = MarginDestinationSettingsSheet()
     /// The Watch card's row in Help & Diagnostics shows only with a paired Watch that has the app (#4563). Not passed
     /// through `init` and out of `==`: a view's own observed object still redraws it.
     @ObservedObject private var watchTip = WatchReturnToAppTipNotice.shared
@@ -195,6 +197,8 @@ struct SettingsScreen: View, Equatable {
             }
             .miniPlayerKeepOut()
         }
+        // Outside the Form: a sheet on a row goes and comes back whenever the Form re-hosts the row (#5610, #4091).
+        .marginDestinationSettingsSheet(marginDestinationSheet, model: model)
         .alert(
             "Delete Permanently?",
             isPresented: Binding(
@@ -554,9 +558,9 @@ struct SettingsScreen: View, Equatable {
     /// "Where your Margins go" answer sits beside the folders it writes to.
     @ViewBuilder
     private var notesAndFilesSections: some View {
-        MarginOutputSettingsSection(info: $info) {
+        MarginOutputSettingsSection(model: model, info: $info) {
             // Where the listener's Margins go (#4672, Design 2c), now beside the notes folders it means.
-            MarginDestinationSettingsRow(model: model)
+            MarginDestinationSettingsRow(model: model, sheet: marginDestinationSheet)
         }
         Section {
             // Which folders files come in from (#3770), drawn from the folder's own state.
