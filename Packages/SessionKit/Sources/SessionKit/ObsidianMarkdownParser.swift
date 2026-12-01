@@ -452,12 +452,15 @@ public enum ObsidianMarkdownParser {
         var pendingElements: [PendingElement] = []
         // The first line after the last table kept, so a table's own rows never open another.
         var tableEndLine = 0
+        var inFence = false
         // Code in a fence holds no picture, link or table (#4451); its lines stay in the text as they always did.
         let fenced = capturingElements ? SourceElementCapture.fencedLines(in: lines) : []
 
         for (lineIndex, rawLine) in lines.enumerated() {
             let capturingHere = capturingElements && !fenced[lineIndex]
             var line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            // The same fence rule as `FootnoteAnchors`, which finds no definition inside a fenced block.
+            if line.hasPrefix("```") || line.hasPrefix("~~~") { inFence.toggle() }
             if line.isEmpty {
                 if output.last?.isEmpty == false {
                     output.append("")
@@ -512,6 +515,13 @@ public enum ObsidianMarkdownParser {
                 lineIsBoldOnly = true
             }
             if let heading = markdownHeading(in: line) {
+                // A heading right under a footnote definition, with no blank line between, ends the note (#5530). The
+                // stored text loses the `#` marks, so the note would otherwise run on through the heading and its
+                // paragraph, and they would be read inside the note. A blank line keeps them apart in the stored text.
+                if !lineIsBoldOnly, !inFence, Self.lastParagraphIsFootnote(output: output, notesLines: notesLines) {
+                    output.append("")
+                    notesLines.append(nil)
+                }
                 headings.append((heading.level, heading.title, output.count, lineIsBoldOnly))
             }
             line = line.replacingOccurrences(of: #"^#{1,6}\s+"#, with: "", options: .regularExpression)
@@ -523,7 +533,8 @@ public enum ObsidianMarkdownParser {
             line = line.replacingOccurrences(of: #"`([^`]+)`"#, with: "$1", options: .regularExpression)
             line = line.replacingOccurrences(of: #"\\([\\`*{}\[\]()#+\-.!_>])"#, with: "$1", options: .regularExpression)
             let notesLine: NotesLine
-            if line.range(of: #"^\[\^[^\]]+\]:"#, options: .regularExpression) != nil {
+            if !inFence, line.range(of: #"^\[\^[^\]]+\]:"#, options: .regularExpression) != nil {
+                // Inside a fence it is code, as `FootnoteAnchors` reads it, not a note.
                 notesLine = .definition
             } else if rawLine.first?.isWhitespace == true,
                       [.definition, .continuation].contains(notesLines.last(where: { $0 != nil }) ?? nil) {
@@ -597,6 +608,17 @@ public enum ObsidianMarkdownParser {
             }, textLength: text.count)
         }
         return (text, resolvedHeadings, notesStart, elements)
+    }
+
+    /// Whether the paragraph that ends the output so far (its lines since the last blank one) holds a footnote
+    /// definition. `FootnoteAnchors` reads such a paragraph, lazy and indented lines included, as the note's words.
+    private static func lastParagraphIsFootnote(output: [String], notesLines: [NotesLine?]) -> Bool {
+        var index = output.count - 1
+        while index >= 0, !output[index].isEmpty {
+            if notesLines[index] == .definition { return true }
+            index -= 1
+        }
+        return false
     }
 
     /// The output line where the text's closing run of footnote definitions starts: at least three
