@@ -71,6 +71,42 @@ final class ServerSendConsentTests: XCTestCase {
         XCTAssertNotEqual(ShareLinkConsentCopy.accept, ShareLinkConsentCopy.decline)
     }
 
+    /// The alert is short lines a listener reads, not a block they scroll past (2026-12-01); the full words stay one tap
+    /// away behind Learn More. Each short line names a fact the full words state, so the two can't disagree.
+    func testTheAlertIsShortLinesAndEachIsAFactTheFullWordsState() {
+        for replies in [false, true] {
+            let summary = ShareLinkConsentCopy.summary(repliesOffered: replies)
+            let full = ShareLinkConsentCopy.message(repliesOffered: replies)
+            XCTAssertLessThan(summary.count * 3, full.count, "the alert should be well under a third of the full words")
+            let lines = summary.components(separatedBy: "\n\n")
+            for line in lines {
+                XCTAssertLessThanOrEqual(line.count, 150, "an alert line is a sentence or two, not a paragraph: \(line)")
+            }
+            // Each fact a listener needs before agreeing, in the alert and in the full words.
+            let facts: [(alert: String, full: String)] = [
+                ("our server", "our server"),
+                ("locked with a key only the link has", "key that is only in the link"),
+                ("We can't read them", "We can't read them"),
+                ("Anyone with the link can", "Anyone who has the link"),
+                ("30 days", "30 days"),
+                ("when your friend opens it", "tells our server the link was opened"),
+                ("random code with no name", "holds no name"),
+                ("ties each link to this app", "tie each link to this install"),
+                ("send the file", "send the file instead"),
+                ("never touches our server", "never touches our server"),
+            ]
+            for fact in facts {
+                XCTAssertTrue(summary.contains(fact.alert), "the alert should say: \(fact.alert)")
+                XCTAssertTrue(full.contains(fact.full), "the full words should say: \(fact.full)")
+            }
+            XCTAssertEqual(summary.contains("answer through the link"), replies)
+            XCTAssertEqual(full.contains("answer through the link"), replies)
+        }
+        XCTAssertNotEqual(ShareLinkConsentCopy.learnMore, ShareLinkConsentCopy.accept)
+        XCTAssertNotEqual(ShareLinkConsentCopy.learnMore, ShareLinkConsentCopy.decline)
+        XCTAssertFalse(ShareLinkConsentCopy.detailsTitle.isEmpty)
+    }
+
     /// A club is a different send from a share link, so agreeing to links does not cover it, and the other way round.
     func testAgreeingToLinksDoesNotCoverClubsOrTheOtherWayRound() {
         let defaults = freshDefaults()
