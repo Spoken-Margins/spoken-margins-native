@@ -130,6 +130,11 @@
       "id": "v7-app-proposer",
       "proposer": true,
       "notes": "v7 through the app's whole path, with the #5548 guard (a misheard name respelled as the passage spells it, a short note may grow by two words). Not yet scored on the model."
+    },
+    {
+      "id": "v8-app-proposer",
+      "proposer": true,
+      "notes": "#5548 second pass (2026-12-01): the Test Desk scored v7 on Apple's model at 0 of 6 misheard words fixed (same as v6), and asr-name came back 'We think' for 'I think'. Same prompt as v7; the proposer now puts misheard set phrases and passage names right by rule before the model (MarginTidyRespelling: 'take too tango', 'Hendrix' -> 'Hendricks', 'doctor oak for' -> 'Okafor', names looked up up to 2,000 characters a side), and the guard rejects a first or second person the speaker never used. Expected on the model: asr-name, asr-doctor and the tango half of asr-phrase fixed by rule; asr-term, asr-homophone and asr-misheard-word still the model's. Not yet scored on the model."
     }
   ]
 }

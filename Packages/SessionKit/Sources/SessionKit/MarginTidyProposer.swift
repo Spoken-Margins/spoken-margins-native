@@ -161,7 +161,9 @@ public struct MarginTidyConditions: Equatable, Sendable {
 ///
 /// With no model, or one that is unavailable, throws, runs while the phone is hot or in Low Power Mode, or writes
 /// something the guard rejects, the proposal is `MarginTidy.fillerOnly`. With one, the proposal is the model's rewrite from
-/// the Margin's words and up to 500 characters of the passage on each side, if it keeps what was said.
+/// the Margin's words and up to 500 characters of the passage on each side, if it keeps what was said. Before the model
+/// is asked, misheard set phrases and names are put right by rule (`MarginTidyRespelling`, #5548); the model tidies those
+/// words and the guard holds its reply to them.
 ///
 /// The model is a closure so the rules are tested on the host with a scripted one; the app passes
 /// `AppleFoundationModelClient.tidyMargin`. Nothing here touches the network, and nothing is saved: a model rewrite is
@@ -202,11 +204,15 @@ public actor MarginTidyProposer {
         if let model, conditions().allowsModel {
             let context = BoundedAnchorContext.select(before: before, after: after)
             let passage = [context.before, context.after].filter { !$0.isEmpty }.joined(separator: " ")
-            let pieces = MarginTidyChunks.split(transcript)
+            // Misheard set phrases and names put right by rule first (#5548): the model is asked to tidy what was meant,
+            // and the guard holds its reply to those words.
+            let heard = MarginTidyRespelling.apply(transcript, before: before, after: after)
+            let pieces = MarginTidyChunks.split(heard)
             if pieces.count <= MarginTidyChunks.maximumPieces {
                 // Each piece in its own request; a piece whose rewrite fails the guard keeps its filler-only tidy.
                 var parts: [String] = []
                 var rewritten = false
+                var modelAnswered = false
                 var modelFailed = false
                 for piece in pieces {
                     let reply: String?
@@ -218,6 +224,7 @@ public actor MarginTidyProposer {
                     }
                     if Task.isCancelled { return nil }
                     if let reply {
+                        modelAnswered = true
                         let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !Self.sameWords(text, piece), MarginTidyGuard.accepts(original: piece, proposal: text, passage: passage) {
                             parts.append(text)
@@ -228,8 +235,10 @@ public actor MarginTidyProposer {
                     parts.append(MarginTidy.fillerOnly(piece).trimmingCharacters(in: .whitespacesAndNewlines))
                 }
                 let text = parts.joined(separator: " ")
-                if rewritten, !Self.sameWords(text, transcript),
-                   MarginTidyGuard.accepts(original: transcript, proposal: text, passage: passage) {
+                // A respelling alone counts once the model has answered: the card then says it was tidied on this
+                // iPhone using the passage, which is what happened. With no answer at all it stays the filler-only tidy.
+                if rewritten || (modelAnswered && heard != transcript), !Self.sameWords(text, transcript),
+                   MarginTidyGuard.accepts(original: heard, proposal: text, passage: passage) {
                     let proposal = MarginTidyProposal(text: text, source: .onDeviceAI)
                     // A piece the model could not answer (the phone hot, a refusal) is tried again next time.
                     if !modelFailed { remembered[key] = proposal }
