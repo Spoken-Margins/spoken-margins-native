@@ -55,16 +55,16 @@ public enum MarginTidyPrompt {
 
         Remove filler words (um, uh, you know), false starts and words said twice. Fix punctuation, capitals and grammar slips such as your/you're, there/their and its/it's.
         Speech recognition sometimes writes a wrong word that sounds like the right one. When the text around the note or a common phrase makes the right word clear, write the right word. When it is not clear, keep the word.
-        Keep the speaker's meaning, person and language. Keep every number, name, quotation, question and "not".
-        Never add an idea the speaker did not say. A short note stays short. Reply with the edited note only.
+        Otherwise keep the speaker's own words, meaning, person and language. Keep every number, name, quotation, question and "not".
+        Never add anything the speaker did not say. A short note stays short. Reply with the edited note only.
 
         Examples:
         Note: um so this is is wrong
         Edited: This is wrong.
         Note: I don't, I don't think uh 40 percent is right, you know
         Edited: I don't think 40 percent is right.
-        Note: it takes too tango and you're author knows it
-        Edited: It takes two to tango, and your author knows it.
+        Note: for all intensive purposes you're author agrees
+        Edited: For all intents and purposes, your author agrees.
         Note: wait, is this, uh, is this per year
         Edited: Is this per year?
         """
@@ -76,7 +76,7 @@ public enum MarginTidyPrompt {
         if context.before.isEmpty && context.after.isEmpty {
             prompt = "Note: \(note)\nEdited:"
         } else {
-            prompt = "Text around the note, to tell what the speaker meant:\n\(context.before) … \(context.after)\n\nNote: \(note)\nEdited:"
+            prompt = "Text around the note, to help spot misheard words and names:\n\(context.before) … \(context.after)\n\nNote: \(note)\nEdited:"
         }
         // A cap only against a runaway reply (Apple: a tight cap cuts replies off mid-sentence): about three tokens a word.
         let words = note.split(whereSeparator: \.isWhitespace).count

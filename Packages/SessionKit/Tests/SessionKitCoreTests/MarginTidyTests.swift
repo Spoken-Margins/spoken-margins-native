@@ -234,6 +234,9 @@ final class MarginTidyTests: XCTestCase {
         XCTAssertNil(MarginTidyGuard.rejection(original: "there both wrong about it's cause", proposal: "They're both wrong about its cause."))
         XCTAssertNil(MarginTidyGuard.rejection(original: "doesn't take too tango", proposal: "It doesn't take two to tango."))
         XCTAssertEqual(MarginTidyGuard.rejection(original: "doesn't take too tango", proposal: "It really doesn't take two to tango at all."), .tooLong)
+        // The slack is for short notes only: a longer one gets its 110% and no more.
+        let longer = "this is a longer note of exactly twelve spoken words in it"
+        XCTAssertEqual(MarginTidyGuard.rejection(original: longer, proposal: "I think this is a longer note of exactly twelve spoken words in it."), .tooLong)
     }
 
     func testAMisheardNameRespelledAsThePassageSpellsItPasses() {
@@ -248,7 +251,7 @@ final class MarginTidyTests: XCTestCase {
     }
 
     func testANameStillMayNotBeSwappedOrBroughtIn() {
-        let passage = "Hendricks and Colonel Varga met Sarah and Tim in Boston. Professor Halvorsen disagreed."
+        let passage = "Hendricks and Colonel Varga met Sarah, Sara and Tim in Boston. Grant and Professor Halvorsen disagreed."
         let rows: [(original: String, proposal: String, expected: MarginTidyGuard.Rejection)] = [
             // A respelling the passage doesn't hold.
             ("I think Hendrix is right", "I think Hendriks is right.", .nameMissing("Hendrix")),
@@ -263,6 +266,12 @@ final class MarginTidyTests: XCTestCase {
             ("the professor said it was fine", "The professor Halvorsen said it was fine.", .nameAdded("Halvorsen")),
             // A name that sounds like what was said but is not in the passage.
             ("so doctor oak for's replication matters", "Dr. Okafor's replication matters.", .nameAdded("Okafor's")),
+            // Found by review: a name the passage holds is not misheard, so it is not swapped for a lookalike.
+            ("my friend Sarah agrees", "My friend Sara agrees.", .nameMissing("Sarah")),
+            // Two people do not become one: Hendricks was said too.
+            ("Hendricks said yes but Hendrix disagreed", "Hendricks said yes, but Hendricks disagreed.", .nameMissing("Hendrix")),
+            // One ordinary word does not become a passage name.
+            ("that was a grand total of it", "That was a Grant total of it.", .nameAdded("Grant")),
         ]
         for row in rows {
             XCTAssertEqual(MarginTidyGuard.rejection(original: row.original, proposal: row.proposal, passage: passage), row.expected, row.original)
@@ -272,6 +281,7 @@ final class MarginTidyTests: XCTestCase {
     func testSoundsAlikeTable() {
         let rows: [(String, String, Bool)] = [
             ("Hendrix", "Hendricks", true), ("oakfor", "Okafor", true), ("Sara", "Sarah", true), ("Katherine", "Catherine", false),
+            ("Marion", "Martin", false), ("Johnson", "Jonsson", true),
             ("Tom", "Tim", false), ("Mark", "Mike", false), ("Sarah", "Sarah", false), ("", "Okafor", false), ("Boston", "Brixton", false),
         ]
         for (heard, name, expected) in rows {
