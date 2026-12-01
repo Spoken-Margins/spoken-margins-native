@@ -9,6 +9,8 @@ final class ShareLinkOpener {
     var downloader: ShareLinkPacketDownloader
     /// Where the friend's side of opened marks is kept (#5275). Tests swap in their own defaults.
     var signals = FriendLinkSignals()
+    /// Which opened links were introduction links (#4784). Tests swap in their own defaults.
+    var introMarks = ShareLinkIntroMarks()
     private var task: Task<Void, Never>?
 
     init(downloader: ShareLinkPacketDownloader = .live) {
@@ -32,6 +34,7 @@ final class ShareLinkOpener {
         task?.cancel()
         let downloader = downloader
         let signals = signals
+        let introMarks = introMarks
         task = Task { @MainActor in
             let directory = FileManager.default.temporaryDirectory
                 .appendingPathComponent("ShareLink-\(UUID().uuidString)", isDirectory: true)
@@ -39,9 +42,15 @@ final class ShareLinkOpener {
             do {
                 let download = try await downloader.downloadOffering(link, into: directory)
                 try Task.checkCancellation()
+                // Whether this is an introduction link (#4784): read from its sealed preview once the packet has opened, so
+                // a link that fails costs no second request. At most `ShareLinkIntroMark.ceiling` seconds; no answer counts
+                // as a conversation link. Read before the import, so the item screen never shows the opened notice first.
+                let intro = await downloader.introMark(link)
+                try Task.checkCancellation()
+                if intro { introMarks.record(id: link.id) }
                 // Whether this link's server keeps opened marks, and the token a start tap would send; nothing is sent here.
                 if let token = ShareLinkOpenedToken.make(for: link) {
-                    signals.recordArrival(id: link.id, token: token, offered: download.offersOpened, now: Date())
+                    signals.recordArrival(id: link.id, token: token, offered: download.offersOpened, intro: intro, now: Date())
                 }
                 await stage(download.file)
             } catch is CancellationError {
