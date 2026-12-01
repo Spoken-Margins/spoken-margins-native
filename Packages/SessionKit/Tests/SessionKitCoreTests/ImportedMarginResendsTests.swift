@@ -908,6 +908,46 @@ final class ImportedMarginResendsTests: XCTestCase {
         XCTAssertEqual(try margins().count, 2, "each held Margin answers for one")
     }
 
+    // Audit on 79478df: the match holds in either order, and a held copy nothing placed takes the place the resend found.
+
+    func testASentenceOpenedBeforeTheOlderPointIsStillOneMargin() throws {
+        _ = try send(packet("U", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: widened()))
+        XCTAssertFalse(try send(packet("O", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: point)).isImported)
+        XCTAssertEqual(try margins().count, 1)
+        XCTAssertEqual(try identities(of: "love this"), [id("O", "O-1"), id("U", "U-1")].sorted(by: Self.order))
+    }
+
+    private let placedOnTheSentence = ImportedAnchorResolution(
+        evidenceClass: .articleTextVerified, localStartChar: 120, localEndChar: 160, confidence: 1)
+
+    private func withResolution(_ packet: Packet, _ resolution: ImportedAnchorResolution) -> Packet {
+        Packet(digest: packet.digest, label: packet.label, itemId: packet.itemId, margins: packet.margins.map {
+            var margin = $0
+            margin.resolution = resolution
+            return margin
+        }, links: packet.links)
+    }
+
+    func testAnUnplacedHeldPointTakesThePlaceItsResentSentenceFound() throws {
+        _ = try send(packet("O", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: point))
+        XCTAssertFalse(SharedMarginPlacementStatus.isPlaced(try XCTUnwrap(margins().first).resolution), "the older packet placed nothing")
+        _ = try send(withResolution(packet("U", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: widened()), placedOnTheSentence))
+        XCTAssertEqual(try margins().map(\.resolution), [placedOnTheSentence])
+    }
+
+    func testAPlacedHeldMarginKeepsItsPlaceWhenResent() throws {
+        let heldPlace = ImportedAnchorResolution(evidenceClass: .articleTextVerified, localStartChar: 118, localEndChar: 160, confidence: 0.84)
+        _ = try send(withResolution(packet("O", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: point), heldPlace))
+        _ = try send(withResolution(packet("U", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: widened()), placedOnTheSentence))
+        XCTAssertEqual(try margins().map(\.resolution), [heldPlace])
+    }
+
+    func testAnUnplacedResendNeverUnplacesAHeldMargin() throws {
+        _ = try send(withResolution(packet("U", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: widened()), placedOnTheSentence))
+        _ = try send(packet("O", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: point))
+        XCTAssertEqual(try margins().map(\.resolution), [placedOnTheSentence])
+    }
+
     // MARK: Helpers
 
     private struct Packet {
