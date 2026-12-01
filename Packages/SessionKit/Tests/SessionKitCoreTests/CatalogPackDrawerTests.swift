@@ -153,4 +153,11 @@ final class CatalogPackDrawerTests: XCTestCase {
         XCTAssertEqual(FirstListenPickOrder.sourceIds(leading: nil, settledInTapOrder: []), [], "every pick failed: the Welcome sample")
         XCTAssertEqual(FirstListenPickOrder.sourceIds(leading: "s1", settledInTapOrder: []), ["s1"])
     }
+
+    /// #5547: Done's first listen stands aside once the listener chose a play of their own.
+    func testFirstListenStandsAsideForAPlayTheListenerChose() {
+        XCTAssertFalse(FirstListenPickOrder.listenerAlreadyChose(playWaitingOnTerms: false, somethingPlaying: false))
+        XCTAssertTrue(FirstListenPickOrder.listenerAlreadyChose(playWaitingOnTerms: true, somethingPlaying: false))
+        XCTAssertTrue(FirstListenPickOrder.listenerAlreadyChose(playWaitingOnTerms: false, somethingPlaying: true))
+    }
 }

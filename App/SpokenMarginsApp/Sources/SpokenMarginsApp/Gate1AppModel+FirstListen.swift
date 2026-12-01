@@ -10,6 +10,7 @@ extension Gate1AppModel {
     /// `allowsWelcomeSample` is false when a friend's file held the first-run drawer back (#3796): then a pick that
     /// can't start plays nothing, and the friend's episode stays what the listener sees.
     func startFirstListen(pickedSourceIds: [String], allowsWelcomeSample: Bool = true) async {
+        guard !listenerAlreadyChoseAPlay else { return } // a Start tapped while the sheet closed wins (#5547)
         if !pickedSourceIds.isEmpty {
             reportConfirmation("Getting your first listen ready.")
             var entry = await firstListenEntry(pickedSourceIds: pickedSourceIds)
@@ -21,13 +22,20 @@ extension Gate1AppModel {
                 entry = await firstListenEntry(pickedSourceIds: pickedSourceIds)
             }
             if let entry {
+                guard !listenerAlreadyChoseAPlay else { return } // the waits above give the listener time to tap Start
                 importFollowedSourceEntry(entry, playWhenFinished: true)
                 return
             }
         }
         guard allowsWelcomeSample else { return }
-        guard libraryItems.contains(where: { $0.id == Self.welcomeSampleItemId }) else { return }
+        guard libraryItems.contains(where: { $0.id == Self.welcomeSampleItemId }), !listenerAlreadyChoseAPlay else { return }
         startItem(id: Self.welcomeSampleItemId)
+    }
+
+    /// A play the listener chose since Done: one waiting on the Terms sheet, or one already playing (#5547).
+    private var listenerAlreadyChoseAPlay: Bool {
+        FirstListenPickOrder.listenerAlreadyChose(
+            playWaitingOnTerms: pendingPlaybackAfterTerms != nil, somethingPlaying: snapshot.status.isPlaybackActive)
     }
 
     private func firstListenEntry(pickedSourceIds: [String]) async -> FeedEntry? {
