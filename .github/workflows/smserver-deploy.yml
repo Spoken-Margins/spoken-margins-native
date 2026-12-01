@@ -105,7 +105,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ steps.plan.outputs.sha }}
-          sparse-checkout: research/B4/server
+          # The whole tree: the server's tests read fixtures under research/B4/contracts, Contracts/ and Site/.
       - name: Read the Go toolchain from go.mod
         id: gotool
         run: |

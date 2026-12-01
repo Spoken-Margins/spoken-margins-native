@@ -723,6 +723,12 @@ class SmserverWorkflowDriftTests(unittest.TestCase):
         for name in ('test', 'preview', 'deploy'):
             self.assertIn("github.ref == 'refs/heads/main'", jobs[jobs.index(name) + 1].split('steps:')[0], name)
 
+    def test_the_test_job_checks_out_the_whole_tree(self):
+        # go test reads fixtures outside research/B4/server (links_test.go reads ../../../contracts, ../../../../../Site);
+        # a sparse checkout made every run red before the preview (audit on 9bff987).
+        test_job = self.text.split('\n  test:\n', 1)[1].split('\n  preview:\n', 1)[0]
+        self.assertNotIn('sparse-checkout', test_job)
+
     def test_only_push_to_main_and_dispatch_trigger_it(self):
         triggers = self.text.split('\non:\n', 1)[1].split('\npermissions:', 1)[0]
         self.assertEqual(re.findall(r'^  (\w+):', triggers, re.M), ['push', 'workflow_dispatch'])
