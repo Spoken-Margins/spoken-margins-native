@@ -215,10 +215,9 @@ struct InterruptedCaptureResume: Equatable {
     }
 }
 
-/// What a hands-free Margin does to the source afterwards (#3170, #3032 slice 4). It was `resumesAfter` and
-/// `awaitingInterruptionEnd` inside `HandsFreeMarginCoordinator`, each assigned at a different edge: a press after a call
-/// that iOS never ended, headphones removed during the closing tone, a call during the rejoin (#1705 fixed these one
-/// copy at a time). The coordinator now reports what happened and obeys `resumesSource`.
+/// What a hands-free Margin does to the source afterwards (#3170, #3032 slice 4). It was two flags, each assigned at a
+/// different edge: a press after a call that iOS never ended, headphones removed during the closing tone, a call during
+/// the rejoin (#1705 fixed these one copy at a time). Callers now report what happened and obey `resumesSource`.
 ///
 /// The rules, in one place:
 /// - A hands-free Margin resumes the source when it ends, unless the headphones were removed (nothing should play from
