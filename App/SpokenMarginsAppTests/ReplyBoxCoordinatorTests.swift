@@ -89,6 +89,54 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
         XCTAssertNil(model.replyBoxes.answer(carrying: "layer-from-a-file"))
     }
 
+    /// #5416: after a relaunch the item is restored before the box records are read, so the friends' cards were worked out
+    /// with none and offered "Tell Ana you got it" for an answer that came through the link, until the item changed. The
+    /// sharing coordinator reads the records itself and redoes the cards when they land; an answer from a file keeps its
+    /// offer.
+    func testAnAnswerThroughTheBoxLosesItsReceiptWhenTheRecordsLand() async throws {
+        let (model, _, _) = try makeModel(routes: Routes())
+        let date = Date(timeIntervalSince1970: 1_777_000_000)
+        let mine = MarginPacketIdentity(packageDigest: String(repeating: "a", count: 64), packageScopedId: "a-1")
+        let identity = SharedItemIdentity(itemType: .text, title: "Essay")
+        func layer(_ id: String, _ label: String, importedAt: Double) -> ImportedCommentaryLayer {
+            ImportedCommentaryLayer(
+                id: id, packageDigest: "digest-\(id)", packageId: "package-\(id)", itemIdentity: identity, displayLabel: label,
+                importedAt: date.addingTimeInterval(importedAt))
+        }
+        func answer(_ id: String, layer: String) -> ImportedCommentaryInterjection {
+            ImportedCommentaryInterjection(
+                id: id, layerId: layer, packageScopedId: "\(id)-scoped", createdAt: date,
+                anchorEvidence: PortableAnchorEvidence(anchorType: .text), approvedTranscript: "Words",
+                replyLinks: [MarginReplyLink.replying(to: mine, parentConversationId: nil)])
+        }
+        var item = ItemDetailState()
+        item.id = "item-shared"
+        item.title = "Essay"
+        item.interjections = [Interjection(
+            id: "mine", itemId: item.id, sessionId: "session", targetType: .item, targetId: item.id, createdAt: date,
+            roughPercent: 0, anchor: Anchor(anchorType: .text, startChar: 0, endChar: 1, anchorBefore: "", anchorAfter: ""),
+            audioPath: nil, audioStatus: "none", transcriptionStatus: "complete", transcript: "Words", cleanedTranscript: nil,
+            displayText: "Words", status: "active", captureKind: .written
+        ).recordingShare(as: mine)]
+        // Ben answered with a file; Ana's newer answer came through the box.
+        item.importedCommentaryLayers = [layer("layer-from-a-file", "Ben", importedAt: 10), layer(Self.layerId, "Ana", importedAt: 20)]
+        item.importedCommentaryInterjections = [
+            "layer-from-a-file": [answer("b1", layer: "layer-from-a-file")],
+            Self.layerId: [answer(Self.marginId, layer: Self.layerId)],
+        ]
+        model.selectedItem = item
+        XCTAssertTrue(model.replyBoxes.records.isEmpty, "a relaunch starts with no records read")
+
+        let coordinator = Build23SharingCoordinator(model: model)
+        XCTAssertEqual(coordinator.introReceipt?.title, "Tell Ana you got it", "worked out before the records land")
+
+        try await pollUntil { coordinator.introReceipt?.title != "Tell Ana you got it" }
+        XCTAssertFalse(model.replyBoxes.records.isEmpty, "read without card D's About on screen")
+        XCTAssertNil(coordinator.importedLayers.first { $0.id == Self.layerId }?.receipt, "Ana's page already said it was sent")
+        XCTAssertEqual(coordinator.introReceipt?.title, "Tell Ben you got it")
+        XCTAssertEqual(coordinator.importedLayers.first { $0.id == "layer-from-a-file" }?.receipt?.replyCount, 1)
+    }
+
     /// #5402: on the Test Desk an answer was picked up with Share Margins open, and its banner went to the root, under the
     /// sheet, and timed out there unseen. It waits for the sheet and shows once the sheet goes, through the real tracker.
     func testABannerThatLandsUnderASheetShowsWhenTheSheetCloses() async throws {
