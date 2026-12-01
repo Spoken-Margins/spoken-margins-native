@@ -122,6 +122,85 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
         XCTAssertGreaterThan(frames.bar.height, Self.uprightBudget, "the old bar is only \(frames.bar.height) pt high at AX5")
     }
 
+    /// #5411: in a Debug build the "Create recipient test session" bar is pinned under the send bar. At AX5 its label
+    /// wrapped to about 300 pt, and the review and preview steps kept a scroll area about 30 pt high on an 874 pt
+    /// iPhone (Test Desk, #5408 head 5f706e4), with "Back to selection" behind the bars. This stacks both real bars,
+    /// with the review step's count (the preview step's bar has fewer rows), under a scroll area in a sheet as high as
+    /// the desk's: it starts at y54 and ends above the 34 pt home indicator. The scroll area keeps a third of the screen.
+    func testUprightAtTheLargestTextSizeTheDebugToolLeavesAThirdOfTheScreenToScroll() async throws {
+        let screenHeight: CGFloat = 874
+        let sheetTop: CGFloat = 54
+        let homeIndicator: CGFloat = 34
+        let frames = Frames()
+        var scrollArea: CGRect = .zero
+        var tool: CGRect = .zero
+        let size = DynamicTypeSize.accessibility5
+        let mode = ShareSheetBarLayout.mode(accessibilityTextSize: true, compactHeight: false)
+        let content = VStack(spacing: 0) {
+            Color.clear
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { scrollArea = $0 }
+            Build23SenderSendBar(
+                mode: mode,
+                countText: ShareReviewCardWords.barCount(included: 5, total: 5),
+                waitCount: nil,
+                onStopWait: {}
+            ) {
+                Build23PinnedStepLine(
+                    step: ShareReviewSteps.Step(icon: .clock, text: Self.longestStep),
+                    fullTypeSize: size,
+                    lineLimit: mode.stepLineLimit
+                )
+            } status: {
+                EmptyView()
+            } primary: {
+                Button {} label: { Label("Share link", systemImage: "link") }
+                    .filledActionButton()
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.shareLink = $0 }
+            } secondary: {
+                Build23SendFileButton(isEnabled: true, identifier: "file", compact: true) {}
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.sendFile = $0 }
+            } caption: {
+                Build23FileNeedsAppCaption(linksOffered: true)
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.bar = $0 }
+            Build23RecipientTestToolBar {}
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { tool = $0 }
+            Color.clear.frame(height: homeIndicator)
+        }
+        .environment(\.dynamicTypeSize, size)
+        .environment(\.verticalSizeClass, .regular)
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: Self.uprightWidth, height: screenHeight - sheetTop)
+        let host = UIHostingController(rootView: content)
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKeyAndVisible()
+        }
+
+        var last: [CGRect] = []
+        var steady = 0
+        try await pollUntil(pollEvery: .milliseconds(30)) {
+            window.layoutIfNeeded()
+            let now = frames.all + [scrollArea, tool]
+            steady = !now.contains(where: { $0.isEmpty }) && now == last ? steady + 1 : 0
+            last = now
+            return steady >= 3
+        }
+        XCTAssertGreaterThanOrEqual(steady, 3, "Never settled: \(frames.all), scroll \(scrollArea), tool \(tool)")
+        XCTAssertGreaterThanOrEqual(
+            scrollArea.height, screenHeight / 3,
+            "at AX5 the scroll area is \(scrollArea.height) pt: send bar \(frames.bar.height) pt, Debug tool \(tool.height) pt"
+        )
+        assertButtonsInsideTheBar(frames, width: Self.uprightWidth, "upright, AX5, with the Debug tool")
+    }
+
     /// Upright at the default size the bar is the one sent before #5335: its buttons stay in it.
     func testUprightAtTheDefaultSizeTheBarKeepsBothButtons() async throws {
         let frames = try await frames(mode: .standard, width: Self.uprightWidth, size: .large)

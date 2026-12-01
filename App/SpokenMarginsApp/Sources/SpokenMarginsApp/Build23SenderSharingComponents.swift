@@ -341,21 +341,12 @@ struct Build23SenderSendBar<Step: View, Status: View, Primary: View, Secondary: 
     /// Drawn only in `.standard`; the other modes put the caption at the end of the scrolling content.
     @ViewBuilder let caption: () -> Caption
 
-    /// The largest text size the bar's text grows to in each mode.
-    static func typeSizeCap(_ mode: ShareSheetBarLayout.Mode) -> DynamicTypeSize {
-        switch mode {
-        case .standard: .accessibility5
-        case .tallAccessibility: .accessibility1
-        case .compactHeight: .xxxLarge
-        }
-    }
-
     var body: some View {
         rows
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
             .background(AppColors.bone)
-            .dynamicTypeSize(...Self.typeSizeCap(mode))
+            .dynamicTypeSize(...mode.barTypeSizeCap)
     }
 
     @ViewBuilder
@@ -421,6 +412,18 @@ struct Build23SenderSendBar<Step: View, Status: View, Primary: View, Secondary: 
                     .frame(maxWidth: .infinity)
                     .accessibilityShowsLargeContentViewer()
             }
+        }
+    }
+}
+
+extension ShareSheetBarLayout.Mode {
+    /// The largest text size the pinned bars' text grows to in each mode: the send bar's and, in Debug builds, the
+    /// recipient test tool's under it (#5411).
+    var barTypeSizeCap: DynamicTypeSize {
+        switch self {
+        case .standard: .accessibility5
+        case .tallAccessibility: .accessibility1
+        case .compactHeight: .xxxLarge
         }
     }
 }
