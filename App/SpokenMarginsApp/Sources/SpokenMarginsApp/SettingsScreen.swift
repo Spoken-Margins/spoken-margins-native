@@ -450,7 +450,7 @@ struct SettingsScreen: View, Equatable {
 
     @ViewBuilder
     private var storageSection: some View {
-        Section("Storage") {
+        Section {
                 Button(action: model.openOfflineStorage) {
                     HStack {
                         Label("Manage Offline Storage", systemImage: "internaldrive")
@@ -753,7 +753,7 @@ struct SettingsScreen: View, Equatable {
     /// Help & Diagnostics. Share Diagnostics is also in the Settings toolbar, so it needs no scroll (#4781, #5609).
     @ViewBuilder
     private var helpAndDiagnosticsSection: some View {
-        Section("Help & Diagnostics") {
+        Section {
             #if canImport(UIKit)
             SettingsExplained(
                 topic: .shareDiagnostics, info: $info,
