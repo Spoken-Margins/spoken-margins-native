@@ -154,9 +154,24 @@ extension View {
     /// Marks the first line of a Margin row's words for `MarginControlsInHeader`. With an inset it keeps clear of the
     /// controls (the line wraps, it never truncates) and stands at least `marginHeaderLineMinHeight` tall.
     func marginHeaderLine(trailingInset: CGFloat) -> some View {
-        padding(.trailing, trailingInset)
+        modifier(MarginHeaderLineMark(trailingInset: trailingInset))
+    }
+}
+
+/// Centres the controls on the first line of the place line, also when large text wraps it onto several lines.
+private struct MarginHeaderLineMark: ViewModifier {
+    let trailingInset: CGFloat
+    /// Half a caption line, growing with the listener's text size.
+    @ScaledMetric(relativeTo: .caption) private var halfLine: CGFloat = 8
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.trailing, trailingInset)
             .frame(minHeight: trailingInset > 0 ? marginHeaderLineMinHeight : nil, alignment: .leading)
-            .alignmentGuide(.marginHeaderLine) { $0[VerticalAlignment.center] }
+            .alignmentGuide(.marginHeaderLine) { d in
+                // One line sits centred in its frame; a wrapped one starts at the top, so take the middle of its first line.
+                d.height <= max(marginHeaderLineMinHeight, halfLine * 2) + 1 ? d[VerticalAlignment.center] : d[.top] + halfLine
+            }
     }
 }
 
