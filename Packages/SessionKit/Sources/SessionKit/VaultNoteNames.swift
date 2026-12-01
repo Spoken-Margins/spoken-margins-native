@@ -185,9 +185,14 @@ public struct VaultHubNames: Equatable, Sendable {
             let name = publisherNames[key]!
             if let hub = claim(publisherNoteID(name), preferred: numbered(name), linksExisting: [name]) { names.publishers[key] = hub }
         }
-        // By name; two entries with one name (a person and an organization) go in `Entry.precedes` order, so the same one
-        // always claims the note.
-        for person in people.sorted(by: { $0.name != $1.name ? $0.name < $1.name : VaultPeople.Entry.precedes($0, $1) }) {
+        // Entries that share a note (one name tagged as a person and as an organization) are represented by the one
+        // `Entry.precedes` puts first, the same one the composer writes the note from (#5502); then by name.
+        var winners: [String: VaultPeople.Entry] = [:]
+        for person in people.sorted(by: VaultPeople.Entry.precedes) {
+            let key = VaultNoteNames.matchKey(VaultNoteNames.stem(person.name))
+            if winners[key] == nil { winners[key] = person }
+        }
+        for person in winners.values.sorted(by: { $0.name != $1.name ? $0.name < $1.name : VaultPeople.Entry.precedes($0, $1) }) {
             let name = VaultNoteNames.stem(person.name)
             let key = VaultNoteNames.matchKey(name)
             guard !name.isEmpty, names.people[key] == nil else { continue }
