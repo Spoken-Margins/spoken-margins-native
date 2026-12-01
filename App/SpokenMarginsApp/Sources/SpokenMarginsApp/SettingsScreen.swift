@@ -412,7 +412,7 @@ struct SettingsScreen: View, Equatable {
                         }
                     }
                 }
-                MarginOutputSettingsSection(info: $info)
+                MarginOutputSettingsSection(model: model, info: $info)
                 HiddenSendersSettingsSection(hidden: model.hiddenSenders, showAgain: { model.showSender($0) }, showMarginAgain: { model.showMargin($0) })
                 Section {
                     // Where the listener's Margins go (#4672, Design 2c): first in the section, for everyone.
