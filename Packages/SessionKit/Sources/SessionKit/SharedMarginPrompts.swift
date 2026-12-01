@@ -60,7 +60,6 @@ public enum SharedMarginPrompts {
         return records.contains { plan($0, in: layer, durationMs: nil) != .notPlayable }
     }
 
-    /// Not deleted, not turned off, not matched to the wrong source.
     /// The listener still has the layer: not deleted, not switched off, and for this copy of the source. The item
     /// screen's intro uses the same rule for the Margins that can't play (#5400).
     static func isLayerOn(_ layer: ImportedCommentaryLayer) -> Bool {

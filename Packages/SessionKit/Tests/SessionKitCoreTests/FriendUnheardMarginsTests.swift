@@ -72,4 +72,20 @@ final class FriendUnheardMarginsTests: XCTestCase {
         XCTAssertEqual(intro?.notPlayableLine, "1 more can't play at its place. It's listed below.")
         XCTAssertEqual(intro?.explanation, "A Margin is a note Ana left at a moment in this article.")
     }
+
+    /// A deleted layer gives nothing, and a heard Margin beside a playable one is in neither list.
+    func testNotPlayableLeavesOutADeletedLayerAndAHeardMargin() {
+        var deleted = layer("l2", name: "Ben")
+        deleted.deletedAt = now
+        var heard = record("heard")
+        heard.firstHeardAt = now
+        let layers = [layer("l1"), deleted]
+        let records = ["l1": [record("placed", placedAt: 10), heard], "l2": [record("gone", layer: "l2")]]
+        let entries = SharedMarginReview.entries(layers: layers, records: records)
+        XCTAssertEqual(entries.map(\.interjection.id), ["placed"])
+        let waiting = FriendUnheardMargins.waiting(layers: layers, records: records)
+        XCTAssertFalse(waiting.map(\.interjection.id).contains("heard"))
+        XCTAssertTrue(FriendUnheardMargins.notPlayable(waiting, besides: entries).isEmpty)
+        XCTAssertNil(FriendMarginsIntro(entries: entries, unheard: waiting, noun: .article)?.notPlayableLine)
+    }
 }
