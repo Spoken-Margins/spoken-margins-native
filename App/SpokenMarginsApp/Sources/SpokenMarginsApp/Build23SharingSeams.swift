@@ -443,13 +443,20 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
         #endif
         episodeRecovery = SharedEpisodeRecovery(services: SharedEpisodeRecovery.services(model: model))
         playsThisItem = Self.isPlaying(itemID: model.selectedItem.id, in: model.snapshot)
-        let initial = makeImportedLayers(from: model.selectedItem)
+        // The receipts leave out answers that came through a reply box, so the box records are read now, not when card
+        // D's About first shows (#5416).
+        let boxes = model.replyBoxes
+        boxes.loadRecordsIfNeeded()
+        let initial = makeImportedLayers(from: model.selectedItem, replyBoxRecords: boxes.records)
         importedLayers = initial.0
         introReceipt = initial.1
         reportEntries = ShareLinkReport.entries(for: model.selectedItem.importedCommentaryLayers)
-        model.$selectedItem.sink { [weak self] item in
+        // The records land after the item (a relaunch restores the item, then reads them off the main thread), so either
+        // change redoes the cards. A published value reaches the sink before its property holds it: read what is delivered.
+        model.$selectedItem.combineLatest(boxes.$records).dropFirst().sink { [weak self] item, records in
             guard let self else { return }
-            let (layers, receipt) = self.makeImportedLayers(from: item)
+            boxes.loadRecordsIfNeeded() // the Library may have opened since init; a no-op once read
+            let (layers, receipt) = self.makeImportedLayers(from: item, replyBoxRecords: records)
             if self.importedLayers != layers { self.importedLayers = layers }
             if self.introReceipt != receipt { self.introReceipt = receipt }
             let entries = ShareLinkReport.entries(for: item.importedCommentaryLayers)
@@ -722,11 +729,12 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
 
     /// The friends' cards for the item, and the intro's "Tell Sam you got it" (#3902), worked out together so the reply
     /// graph is built once.
-    private func makeImportedLayers(from item: ItemDetailState) -> ([Build23ImportedLayerSnapshot], ReplyReceiptButton.Content?) {
+    private func makeImportedLayers(
+        from item: ItemDetailState, replyBoxRecords: [ReplyBoxRecord]
+    ) -> ([Build23ImportedLayerSnapshot], ReplyReceiptButton.Content?) {
         // An answer that came through a reply box (#4675) offers no "Tell <friend> you got it": the browser friend's page
         // already said it was sent, and that friend has no packet thread to answer in.
-        let boxes = replyBoxes
-        let receipts = ReplyReceipt.offers(on: item).excluding { boxes.answer(carrying: $0) != nil }
+        let receipts = ReplyReceipt.offers(on: item).excluding { ReplyBoxActions.answer(carrying: $0, in: replyBoxRecords) != nil }
         let layers = makeLayerSnapshots(from: item, receipts: receipts)
         let intro = receipts.newest.flatMap { offer in
             layers.first { $0.id == offer.layerId }.map { ReplyReceiptButton.Content(offer: offer, itemTitle: $0.itemTitle) }
