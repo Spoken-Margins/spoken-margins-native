@@ -467,7 +467,7 @@ struct ExperienceItemDetailScreen: View {
         }
         // Only while a friend's intro counts Margins that play does it stand in for this count (#3788, #5400); otherwise the
         // listener's count stays.
-        if !model.selectedItem.interjections.isEmpty, (friendIntro?.playableCount ?? 0) == 0 {
+        if !model.selectedItem.interjections.isEmpty, newSharedMargins.isEmpty {
             let count = model.selectedItem.interjections.count
             metadataPill("\(count) Margin\(count == 1 ? "" : "s")", systemImage: "quote.bubble")
         }
@@ -599,7 +599,7 @@ struct ExperienceItemDetailScreen: View {
         let choices = listeningChoices
         // While the friend's intro has Margins that play, a tap that can't start yet is kept (#3788, #5400). Otherwise the
         // buttons act as before.
-        let holdsEarlyTap = (friendIntro?.playableCount ?? 0) > 0
+        let holdsEarlyTap = !newSharedMargins.isEmpty
         let startup = model.selectedItemStartupAudioState
         return ItemStartControls(
             placement: placement,
@@ -681,8 +681,8 @@ struct ExperienceItemDetailScreen: View {
     }
 
     /// Catch-up (#4785): the item is finished (the Library row's `isCompleted`, which is `ItemFinishedRule.isFinished`)
-    /// and a new Margin answers one of the listener's own. Built from the same list as the intro's "Replies from" line,
-    /// so the two can never disagree, with no read of its own.
+    /// and a new Margin answers one of the listener's own. Built from the same list as the intro's count line, the
+    /// Margins that play, with no read of its own; replies that can't play aren't caught up on (#5400).
     private var catchUp: ConversationCatchUp? {
         let finished = model.libraryItems.first(where: { $0.id == model.selectedItem.id })?.isCompleted ?? false
         return ConversationCatchUp.make(isFinished: finished, waiting: newSharedMargins.map(\.waitingMargin))

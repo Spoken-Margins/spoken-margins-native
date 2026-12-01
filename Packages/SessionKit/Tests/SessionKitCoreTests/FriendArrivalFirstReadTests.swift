@@ -46,7 +46,8 @@ final class FriendArrivalFirstReadTests: XCTestCase {
         other.sourceResolutionStatus = .wrongSource
         let entries = SharedMarginReview.entries(layers: [other], records: ["layer": [margin(id: "m", sender: 5_000)]])
         XCTAssertTrue(entries.isEmpty)
-        XCTAssertNil(FriendMarginsIntro(playable: entries.map(\.waitingMargin), notPlayable: [], noun: .episode))
+        let unheard = FriendUnheardMargins.waiting(layers: [other], records: ["layer": [margin(id: "m", sender: 5_000)]])
+        XCTAssertNil(FriendMarginsIntro(entries: entries, unheard: unheard, noun: .episode), "the screen's path (#5400)")
         let choices = ItemListeningChoices(
             unheardFriendMargins: entries.map(\.waitingMargin), hasFinishedSession: false,
             hasContinuationSession: false, isPreparingAudio: false)

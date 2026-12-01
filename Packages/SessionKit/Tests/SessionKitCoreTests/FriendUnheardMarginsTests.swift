@@ -55,13 +55,16 @@ final class FriendUnheardMarginsTests: XCTestCase {
     }
 
     /// The intro's "can't play" list: what the review didn't keep, on layers the listener still has on.
-    func testNotPlayableLeavesOutWhatPlaysAndLayersSwitchedOff() {
-        let layers = [layer("l1"), layer("l2", name: "Ben", enabled: false)]
-        let records = ["l1": [record("placed", placedAt: 10), record("unplaced")], "l2": [record("off", layer: "l2")]]
+    func testNotPlayableLeavesOutWhatPlaysAndLayersSwitchedOffOrForAnotherCopy() {
+        var otherCopy = layer("l3", name: "Cy")
+        otherCopy.sourceResolutionStatus = .wrongSource
+        let layers = [layer("l1"), layer("l2", name: "Ben", enabled: false), otherCopy]
+        let records = ["l1": [record("placed", placedAt: 10), record("unplaced")], "l2": [record("off", layer: "l2")],
+                       "l3": [record("elsewhere", layer: "l3")]]
         let entries = SharedMarginReview.entries(layers: layers, records: records)
         XCTAssertEqual(entries.map(\.interjection.id), ["placed"])
         let waiting = FriendUnheardMargins.waiting(layers: layers, records: records)
-        XCTAssertEqual(waiting.map(\.interjection.id), ["placed", "unplaced", "off"])
+        XCTAssertEqual(waiting.map(\.interjection.id), ["placed", "unplaced", "off", "elsewhere"], "the opened notice counts them all")
         XCTAssertEqual(FriendUnheardMargins.notPlayable(waiting, besides: entries).map(\.interjection.id), ["unplaced"])
 
         let intro = FriendMarginsIntro(entries: entries, unheard: waiting, noun: .article)

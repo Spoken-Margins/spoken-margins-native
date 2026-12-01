@@ -113,7 +113,10 @@ final class UnplacedMarginPlansTests: XCTestCase {
         other.sourceResolutionStatus = .wrongSource
         let wrong = SharedMarginReview.entries(layers: [other], records: ["layer": [web, none]])
         XCTAssertTrue(wrong.isEmpty)
-        XCTAssertNil(FriendMarginsIntro(playable: wrong.map(\.waitingMargin), notPlayable: [], noun: .episode))
+        // The screen's path (#5400): the Margins that can't play don't bring an intro back for another episode.
+        let unheard = FriendUnheardMargins.waiting(layers: [other], records: ["layer": [web, none]])
+        XCTAssertEqual(unheard.count, 2)
+        XCTAssertNil(FriendMarginsIntro(entries: wrong, unheard: unheard, noun: .episode))
     }
 
     func testAnAlreadyHeardMarginIsNotOfferedAgain() {
@@ -182,8 +185,8 @@ final class UnplacedMarginPlansTests: XCTestCase {
         }
     }
 
-    /// #3788: the "N Margins" pill gives way only while the friend's intro shows. The intro exists exactly when an
-    /// unheard friend Margin does, so a listener with their own Margins and none waiting keeps the count.
+    /// #3788: the "N Margins" pill gives way only while the friend's intro has Margins that play (#5400). The intro
+    /// exists exactly when an unheard friend Margin does, so a listener with their own Margins and none waiting keeps the count.
     func testTheFriendIntroReplacesTheMarginCountOnlyWhileItShows() {
         let waiting = SharedMarginReview.entries(layers: [layer(finishedPass: true)], records: ["layer": [margin(evidence: .unresolved, sender: 5_000)]])
         var heard = margin(evidence: .unresolved, sender: 5_000)

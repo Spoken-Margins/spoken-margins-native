@@ -208,9 +208,10 @@ final class FriendMarginsIntroTests: XCTestCase {
                         }
                         XCTAssertEqual(intro.notPlayableLine, expectedLine, label)
 
-                        // One Margin from "two senders" carries only the first name.
-                        let usable = Set(all.map { FriendName.usable($0.senderName) ?? "" })
-                        let friend = usable.count == 1 && usable.first != "" ? usable.first! : "your friend"
+                        // Spelled out: one usable name across every Margin, else "your friend". One Margin from "two senders"
+                        // carries only Ana's name.
+                        let total = playableCount + notPlayableCount
+                        let friend = who == "named" || (who == "two senders" && total == 1) ? "Ana" : "your friend"
                         XCTAssertEqual(intro.explanation, anyWritten
                             ? "A Margin is a note \(friend) left at a moment in this article." + (notPlayableCount == 0 ? " You'll hear each one there." : "")
                             : "A Margin is a voice note \(friend) left at a moment in this article.", label)
@@ -234,6 +235,20 @@ final class FriendMarginsIntroTests: XCTestCase {
         XCTAssertEqual(some.notPlayableLine, "1 more can't play at its place. It's listed below.")
         XCTAssertNotNil(some.missingParentLine, "the missing parent is said whichever list it's in")
         XCTAssertNil(some.explanation)
+
+        let oneReply = try XCTUnwrap(FriendMarginsIntro(playable: [], notPlayable: [reply(30)], noun: .article))
+        XCTAssertEqual(oneReply.senderLine, "Replies from Sam")
+        XCTAssertEqual(oneReply.countLine, "1 reply to your Margin")
+        XCTAssertEqual(oneReply.notPlayableLine, "It can't play at its place. It's listed below.")
+
+        let mixed = try XCTUnwrap(FriendMarginsIntro(playable: [], notPlayable: [reply(30), spoken(30, from: "Sam")], noun: .article))
+        XCTAssertEqual(mixed.senderLine, "From Sam")
+        XCTAssertEqual(mixed.countLine, "1 reply and 1 new Margin", "no length")
+        XCTAssertNil(mixed.explanation)
+
+        let orphaned = try XCTUnwrap(FriendMarginsIntro(playable: [], notPlayable: [orphan()], noun: .article))
+        XCTAssertEqual(orphaned.missingParentLine, "1 answers a Margin that isn't on this phone. Replies don't carry the Margin they answer.")
+        XCTAssertEqual(orphaned.countLine, "1 Margin")
     }
 
     /// The explanation names the open item the way every screen does (#3597).

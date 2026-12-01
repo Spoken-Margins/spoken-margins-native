@@ -4,8 +4,8 @@ import Foundation
 ///
 /// `SharedMarginReview.entries` keeps only the Margins the review can place and play. The opened notice and the item
 /// screen's intro need the rest too: opening the item is what the mark says, and a friend who opened a link should
-/// see who sent it even when none of its Margins can play at their place. Both read this one list, so they can't
-/// disagree. The listener's own Margins that came back in a packet don't count (#4697), the same rule the review uses.
+/// see who sent it even when none of its Margins can play at their place. Both read this one list. The listener's own
+/// Margins that came back in a packet don't count (#4697), the same rule the review uses.
 public enum FriendUnheardMargins {
     /// One unheard Margin, with the facts the intro words it from.
     public struct Margin: Equatable, Sendable {
@@ -32,10 +32,11 @@ public enum FriendUnheardMargins {
     }
 
     /// The unheard Margins the intro says can't play at their place: those not among `playable` (the review's entries
-    /// that can play), on layers the listener still has on. A layer the listener deleted or switched off has nothing to
-    /// introduce; a layer for a different copy stays, because its Margins really can't play here and are listed below.
+    /// that can play), on layers the review would use (`SharedMarginPrompts.isLayerOn`). A layer the listener switched
+    /// off has nothing to introduce, and a layer from another copy of the source gives no intro (#3788): its Margins
+    /// weren't left "in this episode".
     public static func notPlayable(_ waiting: [Margin], besides playable: [SharedMarginReview.Entry]) -> [Margin] {
         let playing = Set(playable.map(\.marginId))
-        return waiting.filter { $0.layer.deletedAt == nil && $0.layer.isEnabled && !playing.contains($0.marginId) }
+        return waiting.filter { SharedMarginPrompts.isLayerOn($0.layer) && !playing.contains($0.marginId) }
     }
 }

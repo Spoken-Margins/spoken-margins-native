@@ -16,7 +16,8 @@ public struct FriendMarginsIntro: Equatable, Sendable {
     /// answers the listener's own; "Replies from a friend" for an unnamed sender, "Replies from friends" for several.
     public let senderLine: String
     /// "3 Margins · about 2 min": the Margins alone, without the lead-ins "Skip to …" adds. "2 replies to your
-    /// Margins · about 1 min" for replies, "1 reply and 1 new Margin · about 1 min" for a mix.
+    /// Margins · about 1 min" for replies, "1 reply and 1 new Margin · about 1 min" for a mix. It counts only the Margins
+    /// that play; when none can, it counts the rest with no length: "2 Margins" (#5400).
     public let countLine: String
     /// What a Margin is, once, in the version that fits these Margins. Nil for replies and for a mix with replies in it:
     /// the listener made the Margins being answered.

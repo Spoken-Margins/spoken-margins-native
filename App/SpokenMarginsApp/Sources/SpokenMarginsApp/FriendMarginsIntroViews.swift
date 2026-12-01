@@ -44,7 +44,8 @@ struct FriendMarginsSenderLine: View {
     }
 }
 
-/// "3 Margins · about 2 min" and what a Margin is (not for replies), under the item's title while a friend's Margins wait (#3219).
+/// "3 Margins · about 2 min", how many can't play (#5400) and what a Margin is (not for replies), under the item's title
+/// while a friend's Margins wait (#3219).
 struct FriendMarginsSummary: View {
     let intro: FriendMarginsIntro
     /// "Tell Sam you got it", when the newest friend's packet on this item answers one of the listener's own Margins
