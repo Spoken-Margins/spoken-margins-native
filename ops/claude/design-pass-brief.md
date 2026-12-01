@@ -81,7 +81,7 @@ Nothing is posted before fresh reviewers have read it. Give reviewers the render
    - **Polish:** alignment, spacing rhythm, consistent buttons, no truncation, and dark mode as good as light.
    - **Would ship in a top App Store app:** yes or no.
 
-   Any "no" is a gap. Fix it, render again, and send it back. Post nothing until the critic says yes to every line, or you have tried three times. If you hit the limit, post the best version, and list the critic's open points in Defaults taken.
+   Any "no" is a gap. Fix it, render again, and send it back to the same critic, with a short list of what changed and why. Don't start a fresh critic for each round: on 2026-12-01 three fresh critics in a row on #5602 flip-flopped (one asked for a looping row under the grid, the next called it decoration), while the critic kept on #5605 converged in two rounds. An owner's decision (for example, his four tiles on #5602) is not open to the critic: tell it so, and reject a fix that undoes one, in `review.md`. Post nothing until the critic says yes to every line, or you have tried three times. If you hit the limit, post the best version, and list the critic's open points in Defaults taken.
 2. **Gap finder** (Agent tool, `model: opus`): missed states, flows around it that break, owner outcomes not met, starting states not covered, contradictions with `Design/`, `docs/journeys.md` or the record, and anything a listener would see half-built.
 3. **Builder read** (Agent tool, `model: sonnet`): could a builder build the plan's PR from the mockups and notes without making a design call? Every question it asks is a gap.
 
