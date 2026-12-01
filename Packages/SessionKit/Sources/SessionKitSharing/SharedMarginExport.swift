@@ -79,14 +79,20 @@ public enum SharedMarginExport {
         mediaChapters: [MediaTimelineChapter],
         machineEvidenceAssetIds: [String]
     ) -> PortableAnchorEvidence {
+        let text = item.text ?? ""
+        var startChar = interjection.anchor.startChar
+        var endChar = interjection.anchor.endChar
         let exactText: String?
-        if !isNativeAudio,
-           interjection.anchor.endChar > interjection.anchor.startChar,
-           interjection.anchor.endChar <= (item.text ?? "").count {
-            let text = item.text ?? ""
-            let lower = text.index(text.startIndex, offsetBy: interjection.anchor.startChar)
-            let upper = text.index(text.startIndex, offsetBy: interjection.anchor.endChar)
-            exactText = String(text[lower..<upper])
+        if !isNativeAudio, endChar > startChar, startChar >= 0, endChar <= text.count {
+            exactText = PointAnchorSpan.slice(text, startChar..<endChar)
+        } else if !isNativeAudio, endChar == startChar, startChar >= 0, startChar <= text.count,
+                  [.text, .transcript].contains(interjection.anchor.anchorType),
+                  let span = PointAnchorSpan.span(in: text, at: startChar) {
+            // A point on the item's own text (read to the end, or during a narration aside or overview): it travels as
+            // the sentence ending there, quote and offsets together, so any build places it (#5558).
+            startChar = span.lowerBound
+            endChar = span.upperBound
+            exactText = PointAnchorSpan.slice(text, span)
         } else {
             exactText = nil
         }
@@ -95,8 +101,8 @@ public enum SharedMarginExport {
         }?.title
         return PortableAnchorEvidence(
             anchorType: interjection.anchor.anchorType,
-            startChar: isNativeAudio ? nil : interjection.anchor.startChar,
-            endChar: isNativeAudio ? nil : interjection.anchor.endChar,
+            startChar: isNativeAudio ? nil : startChar,
+            endChar: isNativeAudio ? nil : endChar,
             exactText: exactText,
             prefix: interjection.anchor.anchorBefore,
             suffix: interjection.anchor.anchorAfter,

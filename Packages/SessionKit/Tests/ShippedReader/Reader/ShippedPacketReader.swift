@@ -87,6 +87,20 @@ public enum ShippedPacketReader {
         }
     }
 
+    /// Places a text anchor, as `importedMargins(at:includingAnchorEvidence:)` returns it, in `text` with the shipped
+    /// build's own resolver; `senderText` is the sender's copy, whose exact-edition digest the packet carries. Returns
+    /// the placed character range, or nil when that build leaves the Margin unplaced ("Couldn't place this one", #5558).
+    public static func placeTextAnchor(anchorEvidenceJSON: Data, in text: String, senderText: String?) throws -> Range<Int>? {
+        let anchor = try JSONDecoder().decode(PortableAnchorEvidence.self, from: anchorEvidenceJSON)
+        let resolution = PortableArticleAnchorResolver.resolve(
+            anchor: anchor, in: text,
+            expectedExactEditionSHA256: senderText.map(PortableArticleAnchorResolver.exactEditionSHA256)
+        )
+        guard resolution.evidenceClass == .articleTextVerified,
+              let start = resolution.localStartChar, let end = resolution.localEndChar, end > start else { return nil }
+        return start..<end
+    }
+
     /// Decodes a saved record payload with the shipped build's types and date format, as its
     /// SQLite store does on load. `kind` is the store's record kind. Returns the record's id.
     @discardableResult
