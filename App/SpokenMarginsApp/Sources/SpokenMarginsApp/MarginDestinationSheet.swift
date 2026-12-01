@@ -152,44 +152,99 @@ extension View {
 
 // MARK: - Settings row (Design 2c)
 
-/// "Where your Margins go", first in Import & Export. It reopens the sheet in its Settings state for everyone.
+/// Settings' "Where your Margins go" sheet: what it shows and what it hands Settings once it has gone (#5610).
+///
+/// The sheet is presented from Settings' navigation stack, outside the Form, never from the row. A presentation on a
+/// List or Form row goes with the row whenever the list re-hosts it and comes back as a new screen: on Build 39 this
+/// sheet closed and reopened itself 30 times in a minute on the owner's phone and took no taps (`screenRebuilds`
+/// MarginDestinationSheet:180x30), the same class as the Live row's cover in #4091. Held in Settings' `@State`, not
+/// observed there, so opening it redraws only the row and the presenter.
+@MainActor
+final class MarginDestinationSettingsSheet: ObservableObject {
+    @Published var isPresented = false
+    /// The row's value, read again when the sheet closes.
+    @Published private(set) var value: String
+    private(set) var question: MarginDestinationQuestion
+    private(set) var context = MarginDestinationQuestion.Context(fromSettings: true)
+    /// What the sheet asked Settings to open once it has gone.
+    var pendingAction: MarginDestinationAction?
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let question = MarginDestinationQuestion(defaults: defaults)
+        self.question = question
+        value = question.settingsValue
+    }
+
+    /// The row came on screen: the first-run sheet may have stored an answer since.
+    func refresh() {
+        let now = MarginDestinationQuestion(defaults: defaults).settingsValue
+        if now != value { value = now }
+    }
+
+    /// The row's tap: a new question per sheet, so its one-answer guard is per sheet.
+    func open(model: Gate1AppModel) {
+        question = MarginDestinationQuestion(defaults: defaults)
+        context = model.marginDestinationContext(fromSettings: true)
+        pendingAction = nil
+        isPresented = true
+    }
+
+    /// The sheet went: the row shows the stored answer, and an answer's root-level screen opens.
+    func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel) {
+        value = MarginDestinationQuestion(defaults: defaults).settingsValue
+        if let action = pendingAction { model.runMarginDestinationAction(action, drawer: drawer) }
+        pendingAction = nil
+    }
+}
+
+/// "Where your Margins go", first in Import & Export. It reopens the sheet in its Settings state for everyone. The
+/// row only asks: Settings presents the sheet (`marginDestinationSettingsSheet`).
 struct MarginDestinationSettingsRow: View {
     let model: Gate1AppModel
-    @EnvironmentObject private var catalogDrawer: CatalogDrawerModel
-    @State private var isPresented = false
-    @State private var question = MarginDestinationQuestion()
-    @State private var context = MarginDestinationQuestion.Context(fromSettings: true)
-    @State private var pendingAction: MarginDestinationAction?
-    /// Bumped when the sheet closes, so the value reads the stored answer again.
-    @State private var readCount = 0
+    @ObservedObject var sheet: MarginDestinationSettingsSheet
 
     var body: some View {
         Button {
-            question = MarginDestinationQuestion()
-            context = model.marginDestinationContext(fromSettings: true)
-            pendingAction = nil
-            isPresented = true
+            sheet.open(model: model)
         } label: {
             LabeledContent("Where your Margins go") {
-                Text(MarginDestinationQuestion().settingsValue).id(readCount)
+                Text(sheet.value)
             }
             .contentShape(Rectangle())
         }
         .foregroundStyle(.primary)
         .accessibilityIdentifier("settings.marginDestination.row")
-        .trackedSheet(isPresented: $isPresented, onDismiss: {
-            readCount += 1
-            if let action = pendingAction { model.runMarginDestinationAction(action, drawer: catalogDrawer) }
-            pendingAction = nil
-        }) {
-            MarginDestinationSheet(
-                question: question,
-                context: context,
-                model: model,
-                marginOutput: model.marginOutput,
-                open: { pendingAction = $0 }
-            )
-        }
+        .onAppear { sheet.refresh() }
+    }
+}
+
+private struct MarginDestinationSettingsPresentation: ViewModifier {
+    let model: Gate1AppModel
+    @ObservedObject var sheet: MarginDestinationSettingsSheet
+    @EnvironmentObject private var catalogDrawer: CatalogDrawerModel
+
+    func body(content: Content) -> some View {
+        content
+            .trackedSheet(isPresented: $sheet.isPresented, onDismiss: {
+                sheet.dismissed(model: model, drawer: catalogDrawer)
+            }) {
+                MarginDestinationSheet(
+                    question: sheet.question,
+                    context: sheet.context,
+                    model: model,
+                    marginOutput: model.marginOutput,
+                    open: { sheet.pendingAction = $0 }
+                )
+            }
+    }
+}
+
+extension View {
+    /// Settings' "Where your Margins go" sheet (#4672, #5610). Apply it outside any List or Form.
+    func marginDestinationSettingsSheet(_ sheet: MarginDestinationSettingsSheet, model: Gate1AppModel) -> some View {
+        modifier(MarginDestinationSettingsPresentation(model: model, sheet: sheet))
     }
 }
 
@@ -205,6 +260,7 @@ struct MarginDestinationSheet: View {
 
     private enum Step: Hashable {
         case notes
+        case yourAI
         case person(sendThisMargin: Bool, findSomething: Bool, note: PersonNote?)
     }
 
@@ -256,11 +312,20 @@ struct MarginDestinationSheet: View {
                         .accessibilityIdentifier("marginDestination.notNow")
                 }
             }
+            // Back from a step to the list: the listener may pick again (#5610), so a tap on the list isn't swallowed.
+            .onChange(of: path) { _, now in
+                guard now.isEmpty, answered else { return }
+                answered = false
+                question.backToList()
+            }
             .navigationDestination(for: Step.self) { step in
                 switch step {
                 case .notes:
                     MarginDestinationNotesStep(model: model, marginOutput: marginOutput, fromSettings: context.fromSettings,
                                                done: { dismiss() })
+                case .yourAI:
+                    // The same screen as Settings › Your AI, so the answer sets the listener's AI up (#5610).
+                    YourAISettingsScreen(model: model)
                 case .person(let send, let findSomething, let note):
                     MarginDestinationPersonStep(
                         sendThisMargin: send, findSomething: findSomething, note: note,
@@ -288,8 +353,8 @@ struct MarginDestinationSheet: View {
             path.append(.notes)
         case .personStep(let send, let findSomething, let note):
             path.append(.person(sendThisMargin: send, findSomething: findSomething, note: note))
-        case .aiExport:
-            hand(.aiExport)
+        case .yourAIStep:
+            path.append(.yourAI)
         }
     }
 
