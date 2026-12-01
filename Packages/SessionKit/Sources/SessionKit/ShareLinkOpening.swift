@@ -204,7 +204,8 @@ public struct ShareLinkPacketDownloader: Sendable {
 
     /// Whether `link` is an introduction link (#4784): its sealed preview says `"answers": "none"`. False for every
     /// failure (no key, offline, expired, an older server, damage) and for no answer within `ceiling` seconds, so a
-    /// link that can't be read counts as a conversation link, as on the web. Never throws.
+    /// link that can't be read counts as a conversation link, as on the web. Never throws. The ceiling holds because the
+    /// fetch stops when cancelled (the live transport's byte stream does): a task group waits for every child.
     public func introMark(_ link: ShareLinkURL, ceiling: TimeInterval = ShareLinkIntroMark.ceiling) async -> Bool {
         guard let key = link.key else { return false }
         let fetch = fetch
