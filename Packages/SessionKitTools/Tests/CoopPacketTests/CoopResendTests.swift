@@ -142,6 +142,25 @@ final class CoopResendTests: XCTestCase {
         XCTAssertNotNil(MarginShareProvenance.token(representationID: originalRecord.defaultRepresentationId))
     }
 
+    /// A Margin made at a point, sent by an older build as a bare point and re-sent from #5558 on as the sentence there:
+    /// the importer keeps one copy in either order, and the check must count it as one too (#5580).
+    func testAuditAPointAndItsResentSentenceAgreeInEveryOrder() throws {
+        let said = Said("Love this ending.", at: 60_000)
+        let point = PortableAnchorEvidence(anchorType: .text, startChar: 120, endChar: 120, prefix: "past ", suffix: " again")
+        let sentence = PortableAnchorEvidence(
+            anchorType: .text, startChar: 120, endChar: 144, exactText: "The harbour light turns.", prefix: "past ", suffix: " again")
+        let older = try share("Ada", [said], anchor: point)
+        let newer = try share("Ada", [said], anchor: sentence)
+        for order in [[older, newer], [newer, older]] {
+            let store = try freshStore()
+            for packet in order { _ = try open(packet, in: store) }
+            XCTAssertEqual(try heard(in: store), [said.words], "order \(order.map(\.name))")
+        }
+        let report = try CoopCheck.run([older, newer].map { root.appending(path: "\($0.name).spokenmargins") })
+        XCTAssertTrue(report.passed, report.text)
+        XCTAssertTrue(report.text.contains("2 orders"), report.text)
+    }
+
     // MARK: Helpers
 
     private struct Shared {
@@ -151,7 +170,8 @@ final class CoopResendTests: XCTestCase {
     }
 
     private func share(
-        _ sender: String, _ margins: [Said], replyingTo parent: (Shared, String)? = nil, person: String? = nil
+        _ sender: String, _ margins: [Said], replyingTo parent: (Shared, String)? = nil, person: String? = nil,
+        anchor: PortableAnchorEvidence? = nil
     ) throws -> Shared {
         let person = person ?? sender
         if senderSessions[person] == nil { senderSessions[person] = "session-source-" + UUID().uuidString }
@@ -177,7 +197,7 @@ final class CoopResendTests: XCTestCase {
                         sessionId: senderSessions[person]!, createdAt: sharedAt,
                         approvedTranscript: said.words, anchorBefore: "", anchorAfter: "", status: .senderApproved
                     ),
-                    anchor: PortableAnchorEvidence(anchorType: .media, mediaTimeMs: said.atMs),
+                    anchor: anchor ?? PortableAnchorEvidence(anchorType: .media, mediaTimeMs: said.atMs),
                     representation: .textOnly,
                     replyTo: link
                 )
