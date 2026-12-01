@@ -1,5 +1,7 @@
 # Hands-free Margins: say it without touching the phone
 
+> **Status (2026-12-01):** the five-minute cap, Replay today's Margins and the transcription catch-up are dropped by the owner, and `HandsFreeMarginCoordinator` is deleted (#5636). The spoken stop phrase (#3940) shipped. See `docs/decisions.md`, 2026-12-01.
+
 *Spoken Margins · design proposal · 4 October 2026 · written against `next` at `1744dff`*
 
 Mockups and code are not part of this. Nothing here is built or tried on a device. Claims about the current app cite `file:line` on `next`. Claims about what iOS allows are marked **(spike)** wherever they still need proving on your phone.
