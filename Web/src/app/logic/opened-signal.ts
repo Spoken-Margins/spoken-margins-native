@@ -52,7 +52,9 @@ export async function postOpened(origin: string, id: string, token: string, fetc
       credentials: 'omit',
       cache: 'no-store',
       keepalive: true,
-      redirect: 'error',
+      // A cross-origin `no-cors` request must follow redirects: asking for `redirect: 'error'` makes the browser fail
+      // it before it leaves, and the app and the link server are different origins in production.
+      redirect: 'follow',
       referrerPolicy: 'no-referrer',
       body: token,
     });
