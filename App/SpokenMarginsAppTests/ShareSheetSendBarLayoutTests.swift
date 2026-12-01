@@ -217,6 +217,54 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
         assertButtonsInsideTheBar(frames, width: Self.uprightWidth, "upright, AX5, with the Debug tool")
     }
 
+    /// #5411: in the capped modes the status lines sit at the top of the scrolling content. A play-check warning there
+    /// counts as on screen only while it is scrolled into view; counted while scrolled away, the checker would skip the
+    /// banner and the sender would see the warning nowhere. This mounts the real lines above a long list, scrolls away
+    /// and back, and reads what the checker counts.
+    func testAPlayCheckLineInTheListCountsAsDrawnOnlyWhileScrolledIntoView() async throws {
+        let linkID = "look-5411-\(UUID().uuidString)"
+        let checker = ShareLinkPlayChecker.shared
+        let warning = try XCTUnwrap(ShareLinkPlayCheck.line(for: .problem(.audioFormat)))
+        let content = ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                ShareLinkStatusLines(state: .idle, companionNote: nil, playCheckLine: warning, playCheckLinkID: linkID,
+                                     inScrollingContent: true)
+                Color.clear.frame(height: 3_000)
+            }
+            .padding(20)
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: Self.uprightWidth, height: 600)
+        window.rootViewController = UIHostingController(rootView: content)
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKeyAndVisible()
+            checker.lineHidden(linkID)
+        }
+
+        try await pollUntil { window.layoutIfNeeded(); return checker.isLineDrawn(for: linkID) }
+        XCTAssertTrue(checker.isLineDrawn(for: linkID), "the line at the top of the list never counted as drawn")
+
+        func scroll() throws -> UIScrollView {
+            func find(_ view: UIView) -> UIScrollView? {
+                if let scroll = view as? UIScrollView { return scroll }
+                return view.subviews.lazy.compactMap(find).first
+            }
+            return try XCTUnwrap(window.rootViewController.flatMap { find($0.view) }, "no scroll view")
+        }
+        try scroll().setContentOffset(CGPoint(x: 0, y: 2_000), animated: false)
+        try await pollUntil { window.layoutIfNeeded(); return !checker.isLineDrawn(for: linkID) }
+        XCTAssertFalse(checker.isLineDrawn(for: linkID), "scrolled away, the line still counted as drawn: the banner is skipped")
+
+        try scroll().setContentOffset(.zero, animated: false)
+        try await pollUntil { window.layoutIfNeeded(); return checker.isLineDrawn(for: linkID) }
+        XCTAssertTrue(checker.isLineDrawn(for: linkID), "scrolled back, the line did not count as drawn")
+    }
+
     /// Upright at the default size the bar is the one sent before #5335: its buttons stay in it.
     func testUprightAtTheDefaultSizeTheBarKeepsBothButtons() async throws {
         let frames = try await frames(mode: .standard, width: Self.uprightWidth, size: .large)

@@ -377,6 +377,9 @@ struct ShareLinkStatusLines: View {
     var playCheckLine: ShareLinkPlayCheck.Line?
     /// The link that line is about, so the checker knows which link's line is on screen.
     var playCheckLinkID: String?
+    /// Drawn in scrolling content (#5411): the play check's line counts as on screen only while it is scrolled into view,
+    /// so a problem that arrives while the sender has scrolled away still goes to the banner.
+    var inScrollingContent = false
 
     /// Whether there is anything to draw, so the screen leaves no gap above its button when there isn't.
     var hasLines: Bool {
@@ -407,7 +410,7 @@ struct ShareLinkStatusLines: View {
                 ShareLinkFallbackLine(message: fallback.message)
             }
             if let playCheckLine {
-                ShareLinkPlayCheckLineView(line: playCheckLine, linkID: playCheckLinkID)
+                ShareLinkPlayCheckLineView(line: playCheckLine, linkID: playCheckLinkID, inScrollingContent: inScrollingContent)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -910,7 +913,10 @@ extension ShareLinkPlayChecker {
 struct ShareLinkPlayCheckLineView: View {
     let line: ShareLinkPlayCheck.Line
     let linkID: String?
+    /// Counts as drawn only while scrolled into view, not merely while in the view tree (#5411).
+    var inScrollingContent = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var isScrolledIntoView = false
 
     var body: some View {
         let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
@@ -934,13 +940,26 @@ struct ShareLinkPlayCheckLineView: View {
         .accessibilityLabel(line.accessibilityLabel)
         .accessibilityIdentifier("build23.sender.share.link.playcheck")
         // The checker needs to know which link's line a screen is drawing, to send a problem to the banner when none is.
-        .onAppear { ShareLinkPlayChecker.shared.lineDrawn(linkID) }
+        .onAppear { if counts { ShareLinkPlayChecker.shared.lineDrawn(linkID) } }
         .onChange(of: linkID) { old, new in
+            guard counts else { return }
             ShareLinkPlayChecker.shared.lineHidden(old)
             ShareLinkPlayChecker.shared.lineDrawn(new)
         }
-        .onDisappear { ShareLinkPlayChecker.shared.lineHidden(linkID) }
+        .onScrollVisibilityChange(threshold: 0.5) { visible in
+            guard inScrollingContent, visible != isScrolledIntoView else { return }
+            isScrolledIntoView = visible
+            if visible {
+                ShareLinkPlayChecker.shared.lineDrawn(linkID)
+            } else {
+                ShareLinkPlayChecker.shared.lineHidden(linkID)
+            }
+        }
+        .onDisappear { if counts { ShareLinkPlayChecker.shared.lineHidden(linkID) } }
     }
+
+    /// Whether the line is counted as drawn now: always in the bar, only while scrolled into view in scrolling content.
+    private var counts: Bool { !inScrollingContent || isScrolledIntoView }
 
     @ViewBuilder
     private var icon: some View {
