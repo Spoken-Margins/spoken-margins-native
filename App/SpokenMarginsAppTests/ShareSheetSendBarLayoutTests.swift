@@ -237,7 +237,9 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: Self.uprightWidth, height: 600)
-        window.rootViewController = UIHostingController(rootView: content)
+        let host = UIHostingController(rootView: content)
+        host.safeAreaRegions = []
+        window.rootViewController = host
         window.makeKeyAndVisible()
         defer {
             window.isHidden = true
@@ -260,9 +262,64 @@ final class ShareSheetSendBarLayoutTests: XCTestCase {
         try await pollUntil { window.layoutIfNeeded(); return !checker.isLineDrawn(for: linkID) }
         XCTAssertFalse(checker.isLineDrawn(for: linkID), "scrolled away, the line still counted as drawn: the banner is skipped")
 
-        try scroll().setContentOffset(.zero, animated: false)
+        // Back to the very top: `.zero` is not the top when the scroll view keeps a content inset, and left the line
+        // under it on the hosted run of c558596.
+        let scrollView = try scroll()
+        scrollView.setContentOffset(CGPoint(x: 0, y: -scrollView.adjustedContentInset.top), animated: false)
         try await pollUntil { window.layoutIfNeeded(); return checker.isLineDrawn(for: linkID) }
         XCTAssertTrue(checker.isLineDrawn(for: linkID), "scrolled back, the line did not count as drawn")
+    }
+
+    /// #5411, audit on c558596: in the capped modes the takedown line sits in the scrolling content, and the notice is
+    /// cleared for good once the line is seen. A non-lazy stack lays out every row, below the fold included, so the line
+    /// must count as seen only once it is scrolled into view, never merely on appearing. This puts the line below a
+    /// screen of content, waits for the layout to settle, checks it was not counted, then scrolls to it.
+    func testATakedownLineInTheListCountsAsSeenOnlyOnceScrolledIntoView() async throws {
+        final class Seen { var count = 0 }
+        let seen = Seen()
+        let content = ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                Color.clear.frame(height: 3_000)
+                ShareLinkStatusLines(state: .idle, companionNote: nil, showsTakedownNotice: true,
+                                     onTakedownNoticeDrawn: { seen.count += 1 }, inScrollingContent: true)
+                Color.clear.frame(height: 600)
+            }
+            .padding(20)
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: Self.uprightWidth, height: 600)
+        let host = UIHostingController(rootView: content)
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKeyAndVisible()
+        }
+
+        func find(_ view: UIView) -> UIScrollView? {
+            if let scroll = view as? UIScrollView { return scroll }
+            return view.subviews.lazy.compactMap(find).first
+        }
+        // Settled: the scroll view holds all of its content and its size holds still for three passes.
+        var lastSize: CGSize = .zero
+        var steady = 0
+        try await pollUntil(pollEvery: .milliseconds(30)) {
+            window.layoutIfNeeded()
+            let size = find(host.view)?.contentSize ?? .zero
+            steady = size.height > 3_000 && size == lastSize ? steady + 1 : 0
+            lastSize = size
+            return steady >= 3
+        }
+        let scrollView = try XCTUnwrap(find(host.view), "no scroll view")
+        XCTAssertEqual(seen.count, 0, "the takedown line below the fold counted as seen: it would be cleared unseen")
+
+        scrollView.setContentOffset(CGPoint(x: 0, y: 2_900), animated: false)
+        try await pollUntil { window.layoutIfNeeded(); return seen.count > 0 }
+        XCTAssertGreaterThan(seen.count, 0, "scrolled into view, the takedown line never counted as seen")
     }
 
     /// Upright at the default size the bar is the one sent before #5335: its buttons stay in it.
