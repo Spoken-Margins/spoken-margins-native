@@ -1,5 +1,6 @@
 #if SM_SHARE_LINK_CREATION
 import DeviceCheck
+import LinkPresentation
 import SessionKit
 import SwiftUI
 import XCTest
@@ -185,6 +186,80 @@ final class ShareAsLinkRenderingTests: XCTestCase {
     /// #4454, #4783: the hidden web view may load only the hosts it names (the link's, the web listener's, the link
     /// servers'), and the rule list that says so must be valid JSON with each host escaped, or WebKit refuses it and no
     /// check can run.
+    /// #5625: Messages drew our generic page card for every link, so a friend couldn't tell what the episode was.
+    /// With a card, Messages gets the sentence alone plus the link as its own URL item carrying the phone's metadata
+    /// (episode and show, and a picture); every other destination still gets the one text with the sentence and link.
+    func testMessagesGetsTheLinkWithTheEpisodesCardAndOthersGetTheOneText() throws {
+        let link = URL(string: "https://example.test/l/abc#k")!
+        let sentence = "I left you a voice note on a podcast. Tap the link, then Play. It works in your browser, nothing to install."
+        let full = "\(sentence)\n\n\(link.absoluteString)"
+        let card = ShareLinkMessageCard(
+            card: ShareLinkCard(itemTitle: "The Long Way Home", title: "The Long Way Home · Radiolab", pill: "3 Margins from Cole"),
+            link: link, artworkURL: nil)
+        let box = ShareLinkMessageBox(text: full, sentence: sentence, card: card)
+        let controller = UIActivityViewController(activityItems: [], applicationActivities: nil)
+
+        let items = ShareLinkActivityView.activityItems(message: box, companionFile: nil)
+        XCTAssertEqual(items.count, 2)
+        let text = try XCTUnwrap(items[0] as? ShareLinkMessageItemSource)
+        let linkItem = try XCTUnwrap(items[1] as? ShareLinkCardItemSource)
+
+        XCTAssertEqual(text.activityViewController(controller, itemForActivityType: .message) as? String, sentence)
+        XCTAssertEqual(linkItem.activityViewController(controller, itemForActivityType: .message) as? URL, link)
+        for other: UIActivity.ActivityType in [.mail, .copyToPasteboard, UIActivity.ActivityType("net.whatsapp.WhatsApp.ShareExtension")] {
+            XCTAssertEqual(text.activityViewController(controller, itemForActivityType: other) as? String, full, "\(other.rawValue)")
+            XCTAssertNil(linkItem.activityViewController(controller, itemForActivityType: other), "\(other.rawValue)")
+        }
+
+        let metadata = try XCTUnwrap(linkItem.activityViewControllerLinkMetadata(controller))
+        XCTAssertEqual(metadata.title, "The Long Way Home · Radiolab")
+        XCTAssertEqual(metadata.url, link)
+        XCTAssertEqual(metadata.originalURL, link)
+        let provider = try XCTUnwrap(metadata.imageProvider)
+        let loaded = expectation(description: "the card's picture loads")
+        provider.loadObject(ofClass: UIImage.self) { image, _ in
+            if let image = image as? UIImage {
+                XCTAssertEqual(image.size, CGSize(width: ShareLinkCardPicture.side, height: ShareLinkCardPicture.side))
+                let attachment = XCTAttachment(image: image)
+                attachment.name = "share-link-messages-card-no-artwork"
+                attachment.lifetime = .keepAlways
+                self.add(attachment)
+            }
+            loaded.fulfill()
+        }
+        wait(for: [loaded], timeout: 30)
+
+        let sheet = ShareLinkActivityView(message: box, companionFile: nil).makeController()
+        XCTAssertEqual(sheet.excludedActivityTypes, [.addToReadingList], "a reading list would get the sentence without the link")
+    }
+
+    /// #5625: until a link's card exists, Messages gets today's one text, link included, and no second item.
+    func testWithNoCardMessagesKeepsTheOneText() throws {
+        let full = "Sentence.\n\nhttps://example.test/l/abc#k"
+        let box = ShareLinkMessageBox(text: full, sentence: "Sentence.")
+        let controller = UIActivityViewController(activityItems: [], applicationActivities: nil)
+        let items = ShareLinkActivityView.activityItems(message: box, companionFile: nil)
+        XCTAssertEqual(items.count, 1)
+        let text = try XCTUnwrap(items.first as? ShareLinkMessageItemSource)
+        XCTAssertEqual(text.activityViewController(controller, itemForActivityType: .message) as? String, full)
+    }
+
+    /// #5625: the picture with artwork, attached for a look. The pill sits on the artwork at any shape.
+    func testTheCardPictureDrawsOnWideAndTallArtwork() {
+        let card = ShareLinkCard(itemTitle: "Episode", title: "Episode · Show", pill: "12 Margins from Bartholomew Wint…")
+        for (name, size) in [("square", CGSize(width: 300, height: 300)), ("wide", CGSize(width: 640, height: 360)), ("tall", CGSize(width: 360, height: 640))] {
+            let art = UIGraphicsImageRenderer(size: size).image { ctx in
+                UIColor.systemTeal.setFill(); ctx.fill(CGRect(origin: .zero, size: size))
+            }
+            let image = ShareLinkCardPicture.draw(card: card, artwork: art)
+            XCTAssertEqual(image.size, CGSize(width: ShareLinkCardPicture.side, height: ShareLinkCardPicture.side))
+            let attachment = XCTAttachment(image: image)
+            attachment.name = "share-link-messages-card-\(name)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
+
     func testThePlayCheckWebViewBlocksEverythingButItsOwnHosts() throws {
         let rules = ShareLinkPlayCheckRunner.contentRules(hosts: ["spokenmargins.com", "app.spokenmargins.com"])
         let parsed = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(rules.utf8)) as? [[String: Any]])
