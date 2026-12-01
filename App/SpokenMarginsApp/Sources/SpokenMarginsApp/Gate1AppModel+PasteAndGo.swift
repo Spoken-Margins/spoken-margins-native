@@ -31,7 +31,9 @@ extension Gate1AppModel {
             case .assistantPrompt:
                 // The prompt the app gave the listener holds an example list; it must never be added as a brief.
                 return .notAdded(LinkListArrivalPlan.assistantPromptMessage)
-            case .mightBeLinkList:
+            case .mightBeLinkList, .mightBeUnmarkedList:
+                // An unmarked JSON list is refused off the main actor rather than read aloud as text (#5472); other
+                // text that names "entries" comes back to the route below.
                 guard !linkListArrivalIsBusy else { return .notAdded(Self.collectionImportBusyMessage) }
                 beginPastedLinkList(content, html: html, startSession: startSession)
                 return .readingLinkList

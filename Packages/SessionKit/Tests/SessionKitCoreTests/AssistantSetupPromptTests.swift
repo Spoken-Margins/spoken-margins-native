@@ -44,12 +44,12 @@ final class AssistantSetupPromptTests: XCTestCase {
         }
         let lines = prompt(notes: "soil").components(separatedBy: "\n")
         let notesIndex = lines.firstIndex { $0.hasPrefix("What my brief is for: ") }!
-        XCTAssertTrue(lines[notesIndex - 1].hasPrefix("1. A daily brief."), "the notes line sits directly under item 1")
+        XCTAssertTrue(lines[notesIndex - 1].hasPrefix("5. On later days"), "the notes line sits directly under the last step")
         XCTAssertEqual(lines[notesIndex + 1], "", "and a blank line follows it, as it does without notes")
 
         let withFolder = prompt(folder: "Briefs").components(separatedBy: "\n")
         let folderIndex = withFolder.firstIndex { $0.hasPrefix("If you can save files") }!
-        XCTAssertEqual(withFolder[folderIndex - 1], "How it gets to my phone: I copy your reply and paste it into Spoken Margins.")
+        XCTAssertEqual(withFolder[folderIndex - 1], "How it gets to my phone: right after the block, add this line: \"\(AssistantSetupPrompt.handBackLine)\"")
         XCTAssertTrue(withFolder[folderIndex].contains("in my folder named \"Briefs\", instead."))
     }
 
@@ -128,11 +128,11 @@ final class AssistantSetupPromptTests: XCTestCase {
     func testNumbersComeFromTheListFormat() {
         let text = prompt()
         XCTAssertTrue(text.contains("At most \(LinkListFile.maxEntries) entries."))
-        XCTAssertTrue(text.contains("at most \(LinkListFile.maxFollows) at a time"))
-        XCTAssertTrue(text.contains("pick up to \(AssistantSetupPrompt.briefItemCount) things"))
+        XCTAssertTrue(text.contains("\"follow\": true, at most \(LinkListFile.maxFollows)."))
+        XCTAssertTrue(text.contains("\(AssistantSetupPrompt.briefItemCount) things unless I ask for a different number"))
         XCTAssertEqual(LinkListFile.maxEntries, 50)
         XCTAssertEqual(LinkListFile.maxFollows, 10)
-        XCTAssertEqual(AssistantSetupPrompt.briefItemCount, 8)
+        XCTAssertEqual(AssistantSetupPrompt.briefItemCount, 5)
         XCTAssertTrue(text.contains("\"schemaVersion\": \"\(LinkListFile.schemaVersion)\""))
     }
 
@@ -150,5 +150,28 @@ final class AssistantSetupPromptTests: XCTestCase {
         XCTAssertFalse(text.contains("Queue New Quick Folder Files"))
         XCTAssertTrue(text.contains("your Quick Folder is in Settings > Import & Export > Your AI"))
         XCTAssertEqual(AssistantSetupPrompt.notesDefaultsKey, "aiBriefNotesV1")
+    }
+
+    // MARK: Ask before recommending (#5472, Design 2b)
+
+    /// The owner's AI answered at once with a long list and asked him nothing; the old prompt said "Always answer with
+    /// one JSON code block". The prompt now has the AI talk first, wait, keep lists out of the talk, and say how the list
+    /// comes back.
+    func testThePromptAsksTheAIToTalkFirstAndSayHowTheListComesBack() {
+        let text = prompt()
+        XCTAssertTrue(text.contains("Talk with me first."))
+        XCTAssertTrue(text.contains("no more than three at a time"))
+        XCTAssertTrue(text.contains("Then wait for my answers."))
+        XCTAssertTrue(text.contains("While we talk, don't write a list or any code block."))
+        XCTAssertTrue(text.contains("or I say \"make the list\""))
+        XCTAssertTrue(text.contains("5 things unless I ask for a different number"))
+        XCTAssertTrue(text.contains("skip the questions and make that day's list"))
+        XCTAssertTrue(text.contains("right after the block, add this line: \"Copy the block above (most chat apps put a Copy button on it), then open Spoken Margins and tap Paste.\""))
+        XCTAssertFalse(text.contains("Always answer with one JSON code block"), "an answer-at-once rule would skip the talk")
+        XCTAssertTrue(text.contains("The list is one JSON code block in exactly this format:"))
+        // The talk comes before the format, so the AI reads how to work before what to write.
+        XCTAssertLessThan(text.range(of: "Talk with me first.")!.lowerBound, text.range(of: "```json")!.lowerBound)
+        XCTAssertTrue(AssistantSetupPrompt.isPrompt(text), "Paste & go still recognises the prompt by its first sentence")
+        XCTAssertEqual(LinkListArrivalPlan.classifyPaste(text), .assistantPrompt)
     }
 }

@@ -91,28 +91,87 @@ public struct ClipboardLinkOffer: Equatable, Sendable {
         observe(changeCount: changeCount, holdsProbableLink: signals.looksLikeLink)
     }
 
-    /// What a Paste tap on the card got from the clipboard. The card offered a link, so it takes exactly what
-    /// the link rules accept and nothing else; other text is never added from here. Every result has
-    /// something to show: the link to add, or the message for why nothing was added (#2835).
-    public static func pasteResult(for content: String?) -> PasteResult {
-        if (content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .nothingPasted }
+    /// Where a Paste that reads a reply from the listener's AI was tapped (#5472, Design 2c). The Library card takes a
+    /// list or a single link; the Your AI screen's "Paste your AI's reply" row takes lists only. Neither ever adds text.
+    public enum Surface: String, Sendable {
+        case card
+        case yourAI
+    }
+
+    /// What a Paste tap got from the clipboard, decided in one place so the card, Your AI and Paste & go can't disagree
+    /// (#5472, Design 2c). Every result has something to show: a list or link to add, or the message for why nothing
+    /// was added (#2835). The order:
+    ///
+    /// 1. The link list marker: `.linkList`, read off the main actor by the arrival.
+    /// 2. The prompt the app gave the listener: `.assistantPrompt`, never added.
+    /// 3. No marker, but `"entries"`: `.maybeUnmarkedList`, also read off the main actor (`readReply`). Checked before
+    ///    links, because a short unmarked block with one link would otherwise be taken as that link.
+    /// 4. One web or share link: `.link` on the card; on Your AI, `.notALink` (it takes lists only).
+    /// 5. Anything else: `.notALink`. 6. Empty: `.nothingPasted`.
+    ///
+    /// - Parameter afterParse: true when `readReply` found no list in the text, so steps 1 to 3 are skipped.
+    public static func pasteResult(for content: String?, surface: Surface = .card, afterParse: Bool = false) -> PasteResult {
+        let text = content ?? ""
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .nothingPasted }
+        if !afterParse {
+            switch LinkListArrivalPlan.classifyPaste(text) {
+            case .assistantPrompt: return .assistantPrompt
+            case .mightBeLinkList: return .linkList(text)
+            case .mightBeUnmarkedList: return .maybeUnmarkedList(text)
+            case .notALinkList: break
+            }
+        }
         switch PasteIntake.classify(content) {
-        case .shareLink(let url), .intake(.link(let url)): return .link(url) // a friend's link is added too (#3782)
-        case .intake: return .notALink
+        case .shareLink(let url), .intake(.link(let url)): // a friend's link is added too (#3782)
+            return surface == .card ? .link(url) : .notALink
+        case .intake:
+            return .notALink
+        }
+    }
+
+    /// What a reply holds once read off the main actor: a list for the arrival, a link for the card, or why nothing is
+    /// added. Pure; call it in a detached task (a reply can be up to `LinkListFile.maxFileBytes`).
+    public enum ReplyReading: Equatable, Sendable {
+        case list(LinkListFile)
+        case link(URL)
+        case refused(String)
+    }
+
+    public static func readReply(_ text: String, surface: Surface) -> ReplyReading {
+        switch LinkListText.readPaste(text) {
+        case .linkList(let list): return .list(list)
+        case .rejected(let message): return .refused(message)
+        case .notALinkList:
+            // The marker only in prose, or `"entries"` that isn't a list: the text goes on from step 4, never added as text.
+            let result = pasteResult(for: text, surface: surface, afterParse: true)
+            if case .link(let url) = result { return .link(url) }
+            return .refused(result.message(on: surface) ?? YourAIWords.notAList)
         }
     }
 
     public enum PasteResult: Equatable, Sendable {
         case link(URL)
+        /// The text holds the link list marker: read it as a reply from the listener's AI.
+        case linkList(String)
+        /// No marker, but it names `"entries"`: `readReply` decides off the main actor.
+        case maybeUnmarkedList(String)
+        /// The prompt itself, which holds an example list and is never added.
+        case assistantPrompt
         /// The Paste control returned no readable text: the copy changed or held something unreadable.
         case nothingPasted
         case notALink
 
-        public var message: String? {
+        /// The card's words, as before #5472.
+        public var message: String? { message(on: .card) }
+
+        public func message(on surface: Surface) -> String? {
             switch self {
-            case .link: nil
-            case .nothingPasted: "Couldn't read the copied link. Copy it again, then tap Paste."
-            case .notALink: "That copy is text, not a link. Use + then Paste to add text."
+            case .link, .linkList, .maybeUnmarkedList: nil
+            case .assistantPrompt: LinkListArrivalPlan.assistantPromptMessage
+            case .nothingPasted:
+                surface == .card ? "Couldn't read the copied link. Copy it again, then tap Paste." : YourAIWords.nothingCopied
+            case .notALink:
+                surface == .card ? "That copy is text, not a link. Use + then Paste to add text." : YourAIWords.notAList
             }
         }
     }

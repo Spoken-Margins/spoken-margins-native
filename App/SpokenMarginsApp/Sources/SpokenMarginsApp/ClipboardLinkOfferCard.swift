@@ -15,6 +15,9 @@ final class ClipboardLinkOfferModel: ObservableObject {
     @Published private(set) var offer: ClipboardLinkOffer
     /// The listener tapped a Paste button on the card, and the import hasn't succeeded yet.
     @Published private(set) var isAdding = false
+    /// The app expects a reply from the listener's AI (#5472, Design 2c): read from `UserDefaults` at each check, because
+    /// the Your AI screen starts it and any arrival ends it.
+    @Published private(set) var replyExpectation: AIReplyExpectation?
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -33,6 +36,17 @@ final class ClipboardLinkOfferModel: ObservableObject {
         guard UIPasteboard.general.changeCount == check.changeCount else { return }
         #endif
         offer.observe(changeCount: check.changeCount, signals: check.signals)
+        replyExpectation = AIReplyExpectation.load(from: defaults)
+    }
+
+    /// The card reads "Your AI's reply" and keeps no timer: a reply is expected and this copy isn't the app's own prompt.
+    /// It shows on exactly the conditions it always did (iOS's link check, #1379); only its label and timer change.
+    var labelsReply: Bool { replyExpectation?.labelsCard(offer, at: Date()) ?? false }
+
+    /// The listener closed the card while it read "Your AI's reply": the app stops expecting one.
+    func endReplyExpectation() {
+        AIReplyExpectation.end(defaults: defaults)
+        replyExpectation = nil
     }
 
     /// Reads the change count and asks iOS content-free questions about the clipboard. None reads the copied text.
@@ -67,7 +81,8 @@ final class ClipboardLinkOfferModel: ObservableObject {
 /// Paste. That tap is the permission to read the clipboard, so a link is added to the Library at once, with no
 /// second step (owner, 2026-10-29, #2944); the listener deletes the item if they didn't want it. Every tap shows
 /// something: a reading spinner, the import's progress, the new item in the Library or a message. Text that is
-/// not a link is never added from here.
+/// not a link is never added from here. A reply from the listener's own AI (a link list) goes to the arrival, and while
+/// one is expected the card reads "Your AI's reply" and keeps no timer (#5472, Design 2c).
 struct ClipboardLinkOfferCard: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -85,6 +100,8 @@ struct ClipboardLinkOfferCard: View {
         case offered
         /// The Paste tap landed and the clipboard is being read.
         case reading
+        /// The paste held a reply from the listener's AI and the arrival is reading it (#5472).
+        case readingList
     }
 
     var body: some View {
@@ -116,10 +133,34 @@ struct ClipboardLinkOfferCard: View {
         )
         .onChange(of: focusedPart) { _, part in hold.setFocused(part != nil) }
         .onDisappear { hold.reset() }
+        .background {
+            // Only this card's own list read moves the card; Paste & go and Your AI share the phase (#5472).
+            LinkListPhaseWatcher(arrival: model.linkListArrival) { phase in
+                guard stage == .readingList else { return }
+                switch phase {
+                case .added:
+                    stage = .offered
+                    clipboard.markHandled()
+                case .refused(let note):
+                    stage = .offered
+                    message = note
+                    announce(note)
+                case .idle:
+                    // A single link turned up after all; its import shows its own progress on the card.
+                    stage = .offered
+                    if model.isResolvingSourceLink { clipboard.beganAdding() }
+                case .reading:
+                    break
+                }
+            }
+        }
         .task(id: AutoDismissKey(
-            changeCount: clipboard.offer.changeCount, stage: stage, busy: isBusy, voiceOverOn: voiceOverEnabled)
+            changeCount: clipboard.offer.changeCount, stage: stage, busy: isBusy, voiceOverOn: voiceOverEnabled,
+            labelsReply: clipboard.labelsReply)
         ) {
             guard !isBusy else { return }
+            // A reply the listener came back for stays until Paste, X or a new copy (#5472, Design Default taken 6).
+            guard !clipboard.labelsReply else { return }
             // With VoiceOver or Switch Control running the card stays until the listener answers it (#3720).
             guard let delay = ClipboardLinkOffer.autoDismissDelay(assistiveTechnologyRunning: AssistiveTechnology.isRunning)
             else { return }
@@ -138,6 +179,7 @@ struct ClipboardLinkOfferCard: View {
         let busy: Bool
         /// VoiceOver turning on or off re-reads the timer; Switch Control has no environment value, so it is read at the start.
         let voiceOverOn: Bool
+        let labelsReply: Bool
     }
 
     /// The listener has started something (a paste is being read or was read, an import runs) or an error shows,
@@ -169,19 +211,20 @@ struct ClipboardLinkOfferCard: View {
                     : AnyLayout(HStackLayout(spacing: 10))
                 HStack(alignment: .center, spacing: 4) {
                     layout {
-                        Label("Link detected", systemImage: "link")
+                        Label(clipboard.labelsReply ? YourAIWords.cardReplyTitle : "Link detected",
+                              systemImage: clipboard.labelsReply ? YourAIWords.cardReplySymbol : "link")
                             .font(.subheadline.weight(.semibold))
                             .accessibilityFocused($focusedPart, equals: .title)
-                            .accessibilityIdentifier("library.clipboardLink.title")
+                            .accessibilityIdentifier(clipboard.labelsReply ? "library.clipboardLink.aiReply" : "library.clipboardLink.title")
                         if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
                         pasteButton
                     }
                     dismissButton
                 }
-            case .reading:
+            case .reading, .readingList:
                 HStack(spacing: 10) {
                     ProgressView()
-                    Text("Reading the copied link…")
+                    Text(stage == .readingList ? YourAIWords.readingList : "Reading the copied link…")
                         .font(.subheadline)
                         .foregroundStyle(AppColors.secondaryText)
                     Spacer(minLength: 8)
@@ -214,12 +257,13 @@ struct ClipboardLinkOfferCard: View {
         .controlSize(.regular)
         .tint(AppColors.evergreen)
         .accessibilityFocused($focusedPart, equals: .paste)
-        .accessibilityLabel("Paste the copied link")
+        .accessibilityLabel(clipboard.labelsReply ? YourAIWords.cardReplyAccessibilityLabel : "Paste the copied link")
         .accessibilityIdentifier("library.clipboardLink.paste")
     }
 
     private var dismissButton: some View {
         Button {
+            if clipboard.labelsReply { clipboard.endReplyExpectation() }
             clipboard.markHandled()
         } label: {
             Image(systemName: "xmark")
@@ -231,39 +275,35 @@ struct ClipboardLinkOfferCard: View {
         .accessibilityIdentifier("library.clipboardLink.dismiss")
     }
 
-    /// Only a link is added from this card, at once and without starting playback. If the clipboard changed to text
-    /// since the check, nothing is created and the card says so; the text is never shown or added from here.
+    /// A link is added from this card at once and without starting playback; a reply from the listener's AI goes to the
+    /// arrival (#5472, Design 2c); text is never added from here. Every case decides through
+    /// `ClipboardLinkOffer.pasteResult(for:surface:)`, the one function Your AI's Paste row uses too.
     private func pasted(_ content: String?) {
-        switch ClipboardLinkOffer.pasteResult(for: content) {
-        case .link(let url):
-            add(url)
-        case let result:
-            // The card stays with this note until the X or a new copy.
-            stage = .offered
-            message = result.message
-            if let note = result.message { announce(note) }
-        }
-    }
-
-    private func add(_ url: URL) {
-        // Back to the Paste line: the import's progress or error shows above it, and a failed add is retried with another Paste.
-        stage = .offered
-        // A copied link, never a reply from the listener's AI: link lists are read only by the Add sheet's Paste & go (#4683).
-        switch model.pasteAndGoWithoutLinkList(url.absoluteString) {
+        switch model.pasteAIReply(content, surface: .card) {
         case .readingLinkList:
-            message = nil // not reachable from this call; a link list is never read here
+            stage = .readingList
+            message = nil
+            announce(YourAIWords.readingListSpoken)
         case .resolvingLink:
+            // Back to the Paste line: the import's progress or error shows above it, and a failed add is retried with another Paste.
+            stage = .offered
             message = nil
             clipboard.beganAdding()
-            announce("Adding \(ClipboardLinkOffer.displayHost(of: url)) to the Library")
+            if let url = URL(string: model.sourceLinkURL) {
+                announce("Adding \(ClipboardLinkOffer.displayHost(of: url)) to the Library")
+            }
         case .addedText:
+            stage = .offered
             clipboard.markHandled()
         case .openingShareLink:
             // The link's own import review (or its failure sheet) takes over; the card is done, as after any paste.
+            stage = .offered
             message = nil
             clipboard.markHandled()
             announce("Opening your friend's Margins")
         case .notAdded(let reason):
+            // The card stays with this note until the X or a new copy.
+            stage = .offered
             message = reason
             announce(reason)
         }
@@ -272,5 +312,18 @@ struct ClipboardLinkOfferCard: View {
     /// Moves between the card's stages replace the focused control, so VoiceOver is told what happened.
     private func announce(_ text: String) {
         AccessibilityNotification.Announcement(text).post()
+    }
+}
+
+/// Hands each change of the arrival's phase to the card. A view of its own because `LinkListArrivalState` is a separate
+/// object the card doesn't observe, as Paste & go's watcher is.
+struct LinkListPhaseWatcher: View {
+    @ObservedObject var arrival: LinkListArrivalState
+    let onChange: (LinkListArrivalState.Phase) -> Void
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onChange(of: arrival.phase) { _, phase in onChange(phase) }
     }
 }

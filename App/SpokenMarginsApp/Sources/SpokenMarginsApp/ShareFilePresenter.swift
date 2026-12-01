@@ -13,15 +13,35 @@ import UIKit
 enum ShareFilePresenter {
     /// Presents the share sheet for `fileURL` over whatever is on top. Does nothing without a foreground window.
     static func present(fileURL: URL) {
-        guard let top = topViewController() else { return }
-        top.present(makeController(fileURL: fileURL, anchoredIn: top.view), animated: true)
+        present(items: activityItems(for: fileURL), completion: {})
+    }
+
+    /// Presents one share sheet for `items`, in that order, and calls `completion` when the sheet closes, whether it
+    /// shared or was cancelled. Your AI's "Share with Your AI" hands it the prompt and, when the listener chose it, the
+    /// listening signals file (#5472, Design 2a). Calls `completion` at once without a foreground window.
+    static func present(items: [Any], completion: @escaping () -> Void) {
+        guard let top = topViewController() else { return completion() }
+        let controller = makeController(items: items, anchoredIn: top.view)
+        controller.completionWithItemsHandler = { _, _, _, _ in completion() }
+        top.present(controller, animated: true)
     }
 
     /// The sheet itself, apart from presenting it, so a test can check what it carries and how it is anchored.
     static func makeController(fileURL: URL, anchoredIn view: UIView) -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: activityItems(for: fileURL), applicationActivities: nil)
+        makeController(items: activityItems(for: fileURL), anchoredIn: view)
+    }
+
+    static func makeController(items: [Any], anchoredIn view: UIView) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
         anchor(controller.popoverPresentationController, in: view)
         return controller
+    }
+
+    /// What Your AI's share sheet carries: the prompt first, then the signals file when there is one.
+    static func yourAIItems(prompt: String, signalsFileURL: URL?) -> [Any] {
+        var items: [Any] = [prompt]
+        if let signalsFileURL { items.append(signalsFileURL) }
+        return items
     }
 
     /// On iPad the sheet is a popover and crashes without an anchor; a centred one with no arrow reads like the phone's

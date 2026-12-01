@@ -130,23 +130,27 @@ extension Gate1AppModel {
         let suggested = suggestedURLs.count
 
         let madeItems = addedItemIDs.contains { !libraryBefore.contains($0) }
-        if madeItems || suggested > 0 {
-            LinkListArrivalRecord(title: plan.title, date: Date()).save()
-        }
+        // A list arrived by some route: the app no longer expects a reply from the listener's AI (#5472, Design 2c).
+        AIReplyExpectation.end()
         if suggested > 0 { markOnboardingSteps(steps) }
         // The listener deleted the collection while it filled: their choice, not a failure. The items that landed are in the
         // Library, nothing is retried, and no banner offers to undo what they already undid.
         guard !collectionDeleted else {
+            LinkListArrivalRecord(title: plan.title, date: Date()).save()
             return LinkListArrivalResult(
                 attempted: true, notTried: nil, allLanded: true, changedAnything: true, message: nil, kind: nil)
         }
         guard !importAlreadyReported else {
+            // Every attempted arrival is recorded, a failure too, so Your AI's Last list says how it went (#5472).
+            LinkListArrivalRecord(title: plan.title, date: Date(), summary: Self.nothingAddedFromListMessage).save()
             return LinkListArrivalResult(
                 attempted: true, notTried: nil, allLanded: false, changedAnything: suggested > 0, message: nil, kind: nil)
         }
         let banner = LinkListArrivalPlan.banner(
             base: base, suggested: suggested, madeItems: madeItems, isTitled: plan.isTitled, collectionIsNew: collectionIsNew,
             mentionsFollowing: true) // Following's "Suggested by your AI" row shows them
+        // Saved on every attempted arrival with its banner's words (#5472, Design 2a), not only when something was made.
+        LinkListArrivalRecord(title: plan.title, date: Date(), summary: banner.message).save()
         let result = LinkListArrivalResult(
             attempted: true, notTried: nil, allLanded: failed == 0, changedAnything: madeItems || suggested > 0,
             message: banner.message, kind: banner.kind)
@@ -214,7 +218,8 @@ extension Gate1AppModel {
     func beginPastedLinkList(_ text: String, html: String?, startSession: Bool) {
         linkListArrival.phase = .reading
         sourceImportTask = Task { [weak self] in
-            let recognition = await Task.detached(priority: .userInitiated) { LinkListText.find(in: text) }.value
+            // `readPaste` also refuses a JSON list that lost its format line, so it is never read aloud (#5472).
+            let recognition = await Task.detached(priority: .userInitiated) { LinkListText.readPaste(text) }.value
             guard let self else { return }
             switch recognition {
             case .notALinkList:
@@ -228,21 +233,102 @@ extension Gate1AppModel {
                 self.sourceImportTask = nil
                 self.linkListArrival.phase = .refused(message)
             case .linkList(let list):
-                let result = await self.runLinkListArrival(list, route: .pasteAndGo)
+                await self.runPastedLinkList(list)
+            }
+        }
+    }
+
+    /// Runs a pasted list through the arrival and turns its result into the phase the paste surfaces watch. The caller
+    /// holds `sourceImportTask`; this releases it.
+    func runPastedLinkList(_ list: LinkListFile) async {
+        let result = await runLinkListArrival(list, route: .pasteAndGo)
+        sourceImportTask = nil
+        if !result.attempted {
+            linkListArrival.phase = .refused(
+                result.notTried == .busy ? Self.collectionImportBusyMessage : Self.linkListOfflinePasteMessage)
+        } else if let message = result.message, result.kind == .failure {
+            linkListArrival.phase = .refused(message)
+        } else if result.message == nil, !result.changedAnything {
+            // The import said why itself (a banner); the sheet stays open.
+            linkListArrival.phase = .refused(Self.nothingAddedFromListMessage)
+        } else {
+            linkListArrival.phase = .added
+        }
+    }
+
+    static let nothingAddedFromListMessage = "Nothing was added from that list."
+
+    // MARK: - A reply from the listener's AI, on the Library card or the Your AI screen (#5472, Design 2c)
+
+    /// A Paste on the Library's copied-link card (`.card`) or on Your AI's "Paste your AI's reply" row (`.yourAI`).
+    /// Both decide through `ClipboardLinkOffer.pasteResult(for:surface:)`: a list goes to the arrival, a single link is
+    /// added only from the card, and text is never added from either. The surface follows `linkListArrival.phase`
+    /// while a list is read, as Paste & go's bar does.
+    func pasteAIReply(_ content: String?, surface: ClipboardLinkOffer.Surface) -> PasteAndGoOutcome {
+        let result = ClipboardLinkOffer.pasteResult(for: content, surface: surface)
+        switch result {
+        case .linkList(let text), .maybeUnmarkedList(let text):
+            guard !linkListArrivalIsBusy else { return .notAdded(Self.collectionImportBusyMessage) }
+            beginAIReply(text, surface: surface)
+            return .readingLinkList
+        case .link(let url):
+            return pasteAndGoWithoutLinkList(url.absoluteString)
+        case .assistantPrompt, .notALink, .nothingPasted:
+            return .notAdded(result.message(on: surface) ?? YourAIWords.notAList)
+        }
+    }
+
+    /// Reads a reply off the main actor (it can be up to 1 MB) and runs its list. Text that holds no list is refused with
+    /// the surface's words; only the card adds a single link found that way.
+    private func beginAIReply(_ text: String, surface: ClipboardLinkOffer.Surface) {
+        linkListArrival.phase = .reading
+        sourceImportTask = Task { [weak self] in
+            let reading = await Task.detached(priority: .userInitiated) { ClipboardLinkOffer.readReply(text, surface: surface) }.value
+            guard let self else { return }
+            switch reading {
+            case .list(let list):
+                await self.runPastedLinkList(list)
+            case .refused(let message):
                 self.sourceImportTask = nil
-                if !result.attempted {
-                    self.linkListArrival.phase = .refused(
-                        result.notTried == .busy ? Self.collectionImportBusyMessage : Self.linkListOfflinePasteMessage)
-                } else if let message = result.message, result.kind == .failure {
-                    self.linkListArrival.phase = .refused(message)
-                } else if result.message == nil, !result.changedAnything {
-                    // The import said why itself (a banner); the sheet stays open.
-                    self.linkListArrival.phase = .refused("Nothing was added from that list.")
-                } else {
-                    self.linkListArrival.phase = .added
+                self.linkListArrival.phase = .refused(message)
+            case .link(let url):
+                self.sourceImportTask = nil
+                // The card shows the link import's own progress ("Adding the link…") from here; a refusal shows its
+                // reason, and a friend's link opening its review is done, as an added list is.
+                switch self.pasteAndGoWithoutLinkList(url.absoluteString) {
+                case .notAdded(let reason): self.linkListArrival.phase = .refused(reason)
+                case .openingShareLink, .addedText: self.linkListArrival.phase = .added
+                case .resolvingLink, .readingLinkList: self.linkListArrival.phase = .idle
                 }
             }
         }
+    }
+
+    /// Choose a File… on Your AI (Design 2a): reads the chosen `.json` off the main actor and runs a list through the
+    /// arrival as a paste does. Every refusal has a message and imports nothing.
+    func importAIReplyFile(_ url: URL) -> PasteAndGoOutcome {
+        guard !linkListArrivalIsBusy else { return .notAdded(Self.collectionImportBusyMessage) }
+        linkListArrival.phase = .reading
+        sourceImportTask = Task { [weak self] in
+            let reading = await Task.detached(priority: .userInitiated) { () -> YourAIWords.FileReading in
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                // Too large to read is refused before the bytes are loaded.
+                if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > LinkListFile.maxFileBytes {
+                    return .refused(LinkListFile.tooLargeMessage)
+                }
+                return YourAIWords.readFile(try? Data(contentsOf: url))
+            }.value
+            guard let self else { return }
+            switch reading {
+            case .list(let list):
+                await self.runPastedLinkList(list)
+            case .refused(let message):
+                self.sourceImportTask = nil
+                self.linkListArrival.phase = .refused(message)
+            }
+        }
+        return .readingLinkList
     }
 
     /// Text that holds the link list marker but no list goes through Paste & go as plain text or a link, as before.

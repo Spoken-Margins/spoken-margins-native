@@ -20,6 +20,7 @@ final class LinkListArrivalAppTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: AIFollowSuggestions.defaultsKey)
         UserDefaults.standard.removeObject(forKey: LinkListArrivalRecord.defaultsKey)
         UserDefaults.standard.removeObject(forKey: LinkListRetryLedger.handoffKey)
+        UserDefaults.standard.removeObject(forKey: AIReplyExpectation.defaultsKey)
         super.tearDown()
     }
 
@@ -173,6 +174,77 @@ final class LinkListArrivalAppTests: XCTestCase {
         let reply = #"{"schemaVersion":"spoken-margins.link-list.v1","entries":[{"url":"https://example.com/one"}]}"#
 
         XCTAssertEqual(model.pasteAndGo(reply), .notAdded(Gate1AppModel.collectionImportBusyMessage))
+    }
+
+    // MARK: Your AI round trip (#5472)
+
+    /// Last list says how every attempted arrival went, a failure included (before #5472 only one that made something).
+    func testAFailureOnlyArrivalIsRecordedWithItsBannerLine() async throws {
+        let model = try makeModel(playable: playable)
+        let list = LinkListFile(title: "Broken brief", entries: [.init(url: "https://example.com/broken")])
+
+        let result = await model.runLinkListArrival(list, route: .quickFolderAutomatic)
+
+        XCTAssertTrue(result.attempted)
+        let record = try XCTUnwrap(LinkListArrivalRecord.load())
+        XCTAssertEqual(record.title, "Broken brief")
+        XCTAssertNotNil(LinkListArrivalRecord.resultLine(record), "the result line is there for a failure")
+        if let message = result.message { XCTAssertEqual(record.summary, message, "word for word the banner's line") }
+    }
+
+    func testAnArrivalEndsTheReplyExpectation() async throws {
+        let model = try makeModel(playable: playable)
+        AIReplyExpectation.start(changeCount: 1)
+        await model.runLinkListArrival(brief(), route: .pasteAndGo)
+        XCTAssertNil(AIReplyExpectation.load())
+    }
+
+    func testYourAIsPasteRunsAReplyAndRefusesEverythingElse() async throws {
+        let model = try makeModel(playable: playable)
+        let reply = """
+        ```json
+        {"schemaVersion":"spoken-margins.link-list.v1","title":"Your AI brief","entries":[{"url":"https://example.com/one"}]}
+        ```
+        """
+        XCTAssertEqual(model.pasteAIReply(reply, surface: .yourAI), .readingLinkList)
+        try await pollUntil { model.linkListArrival.phase == .added }
+        XCTAssertEqual(model.libraryCollections.collections.first { $0.name == "Your AI brief" }?.itemIDs.count, 1)
+
+        let itemsBefore = model.libraryItems.count
+        XCTAssertEqual(model.pasteAIReply("https://example.com/two", surface: .yourAI), .notAdded(YourAIWords.notAList))
+        XCTAssertEqual(model.pasteAIReply("just words", surface: .yourAI), .notAdded(YourAIWords.notAList))
+        XCTAssertEqual(model.pasteAIReply("", surface: .yourAI), .notAdded(YourAIWords.nothingCopied))
+        XCTAssertEqual(model.pasteAIReply(AssistantSetupPrompt.make(date: Date()), surface: .yourAI),
+                       .notAdded(LinkListArrivalPlan.assistantPromptMessage))
+        XCTAssertEqual(model.libraryItems.count, itemsBefore, "nothing added from a refusal")
+    }
+
+    func testYourAIsPasteOfflineAndBusyGiveTheirMessagesAndNoArrival() async throws {
+        let model = try makeModel(playable: playable)
+        let reply = #"{"schemaVersion":"spoken-margins.link-list.v1","title":"Offline brief","entries":[{"url":"https://example.com/one"}]}"#
+        model.connectivity.update(transport: .unavailable, isOffline: true)
+        XCTAssertEqual(model.pasteAIReply(reply, surface: .yourAI), .readingLinkList)
+        try await pollUntil { model.linkListArrival.phase == .refused(Gate1AppModel.linkListOfflinePasteMessage) }
+        XCTAssertFalse(model.libraryCollections.collections.contains { $0.name == "Offline brief" })
+
+        model.connectivity.update(transport: .wifi, isOffline: false)
+        model.libraryCollections.importCapture = CollectionImportCapture()
+        XCTAssertEqual(model.pasteAIReply(reply, surface: .card), .notAdded(Gate1AppModel.collectionImportBusyMessage))
+    }
+
+    /// Done when 1: a JSON reply without its format line is refused on Paste & go too, never added as text to read aloud.
+    func testPasteAndGoRefusesAnUnmarkedListInsteadOfAddingItAsText() async throws {
+        let model = try makeModel(playable: playable)
+        let itemsBefore = model.libraryItems.count
+        let unmarked = """
+        ```json
+        {"title":"Brief","entries":[{"url":"https://example.com/one"},{"url":"https://example.com/two"}]}
+        ```
+        """
+        XCTAssertEqual(model.pasteAndGo(unmarked), .readingLinkList)
+        try await pollUntil { model.linkListArrival.phase == .refused(YourAIWords.missingFormatLine) }
+        XCTAssertEqual(model.libraryItems.count, itemsBefore)
+        XCTAssertNil(model.sourceImportTask)
     }
 
     func testAnArrivalWhileAnotherImportRunsIsNotTriedAndDoesNotTakeItsCapture() async throws {
