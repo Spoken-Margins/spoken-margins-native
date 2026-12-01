@@ -421,7 +421,7 @@ private struct ShareLinkConsentDetails: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 8) {
                     Button(ShareLinkConsentCopy.accept, action: onAgree)
-                        .buttonStyle(.borderedProminent)
+                        .filledActionButton()
                         .frame(maxWidth: .infinity)
                         .accessibilityIdentifier("build23.sender.share.link.consent.details.agree")
                     Button(ShareLinkConsentCopy.decline, action: onDecline)
