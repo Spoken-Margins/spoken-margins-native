@@ -1,30 +1,33 @@
 import SwiftUI
 
-/// The picture on "Before you listen" (#5597): what the On-Device Voice is, shown instead of told, so it reads the
-/// same in any language. A phone outline holds two lanes that take turns: a page becoming sound (the voice reads) and
-/// a voice becoming a page (a spoken Margin is written down). Outside the outline, past a dashed edge, Wi-Fi is struck
-/// through: nothing in either lane leaves the phone. Both claims hold in code: James, Lily and Jasper render on the
-/// device, and Margins are transcribed by Apple's on-device `SpeechTranscriber` (`SpeechLiveInputSession`).
+/// The picture on "Before you listen" (#5597): what the On-Device Voice does, shown instead of told, so it reads the
+/// same in any language. Inside a phone outline, a page becomes a voice and the voice becomes sound, one step lit at a
+/// time. Outside the outline, past a dashed edge, Wi-Fi is struck through: reading needs no internet and sends nothing
+/// away. That holds in code: James, Lily and Jasper render on the device (`SessionKitSupertonic`). Voices other than
+/// Jasper arrive by a one-time download the listener starts in Settings › Voices, so the picture says "works offline",
+/// never "never touched the internet".
 ///
-/// With Reduce Motion on, both lanes show at once and nothing moves. VoiceOver reads one label instead of six
-/// symbols.
+/// Only speaking is drawn. Transcribing a spoken Margin is a different permission (Apple's Speech Recognition prompt)
+/// and gets its own picture there; drawing it here would suggest Agree turns it on.
+///
+/// With Reduce Motion on, every step is lit and nothing moves. VoiceOver reads one label instead of the symbols.
 struct OnDeviceVoicePicture: View {
-    static let accessibilityLabel = "The voice works inside your phone. It reads text aloud and writes down what you say. Neither goes to the internet."
+    static let accessibilityLabel = "The voice reads to you inside your phone. Once it is on your phone it works without the internet, and nothing it reads is sent away."
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    enum Lane: CaseIterable { case speak, transcribe }
+    enum Step: CaseIterable { case page, voice, sound }
 
     var body: some View {
         Group {
             if reduceMotion {
-                scene(active: nil)
+                scene(lit: nil)
             } else {
-                PhaseAnimator(Lane.allCases) { lane in
-                    scene(active: lane)
+                PhaseAnimator(Step.allCases) { step in
+                    scene(lit: step)
                 } animation: { _ in
-                    // Ease over to the other lane, then hold it long enough to read the symbols.
-                    .easeInOut(duration: 0.7).delay(1.6)
+                    // Ease to the next step, then hold it long enough to see.
+                    .easeInOut(duration: 0.45).delay(0.75)
                 }
             }
         }
@@ -35,18 +38,19 @@ struct OnDeviceVoicePicture: View {
         .accessibilityIdentifier("terms.onDeviceVoice.picture")
     }
 
-    /// `active` nil shows both lanes lit (Reduce Motion).
-    private func scene(active: Lane?) -> some View {
+    /// `lit` nil lights every step (Reduce Motion).
+    private func scene(lit: Step?) -> some View {
         ZStack(alignment: .topTrailing) {
-            phone(active: active)
+            phone(lit: lit)
                 .padding(12)
                 .background(
+                    // secondaryText, not the faint hairline token: this edge carries "nothing leaves", so it needs
+                    // non-text contrast against the sheet.
                     RoundedRectangle(cornerRadius: 28, style: .continuous)
-                        // The hairline token: faint by design, darker under Increase Contrast.
-                        .strokeBorder(AppColors.border, style: StrokeStyle(lineWidth: 1.5, dash: [4, 5]))
+                        .strokeBorder(AppColors.secondaryText, style: StrokeStyle(lineWidth: 1.5, dash: [4, 5]))
                 )
-                .padding(.top, 14)
-                .padding(.trailing, 26)
+                .padding(.top, 16)
+                .padding(.trailing, 34)
             Image(systemName: "wifi.slash")
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(AppColors.secondaryText)
@@ -54,13 +58,29 @@ struct OnDeviceVoicePicture: View {
         .fixedSize()
     }
 
-    private func phone(active: Lane?) -> some View {
-        VStack(spacing: 12) {
-            lane(from: "doc.text", to: "speaker.wave.2.fill", isLit: active == nil || active == .speak)
-            lane(from: "mic.fill", to: "doc.text", isLit: active == nil || active == .transcribe)
+    private func phone(lit: Step?) -> some View {
+        HStack(spacing: 10) {
+            step(.page, lit: lit) {
+                Image(systemName: "doc.text")
+            }
+            arrow(towards: .voice, lit: lit)
+            step(.voice, lit: lit) {
+                // The voice itself, as a chip: the one thing on this screen the listener is agreeing to.
+                Image(systemName: "waveform")
+                    .foregroundStyle(AppColors.onEvergreen)
+                    .frame(width: 40, height: 32)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AppColors.evergreen))
+            }
+            arrow(towards: .sound, lit: lit)
+            step(.sound, lit: lit) {
+                Image(systemName: "speaker.wave.2.fill")
+            }
         }
-        .padding(.vertical, 14)
-        .padding(.horizontal, 22)
+        .font(.system(size: 22, weight: .medium))
+        .foregroundStyle(AppColors.evergreen)
+        .padding(.top, 18)
+        .padding(.bottom, 14)
+        .padding(.horizontal, 18)
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(AppColors.softGreen)
@@ -78,20 +98,18 @@ struct OnDeviceVoicePicture: View {
         }
     }
 
-    private func lane(from source: String, to result: String, isLit: Bool) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: source)
-                .frame(width: 30)
-            Image(systemName: "arrow.right")
-                .font(.system(size: 13, weight: .bold))
-                .offset(x: isLit && !reduceMotion ? 3 : 0)
-            Image(systemName: result)
-                .frame(width: 30)
-                .scaleEffect(isLit && !reduceMotion ? 1.12 : 1)
-        }
-        .font(.system(size: 22, weight: .medium))
-        .foregroundStyle(AppColors.evergreen)
-        // Dimming, not a colour change, tells which lane is working: it reads the same to every eye.
-        .opacity(isLit ? 1 : 0.35)
+    /// Brightness and size, not a colour change, say which step is working: it reads the same to every eye.
+    private func step<Symbol: View>(_ step: Step, lit: Step?, @ViewBuilder symbol: () -> Symbol) -> some View {
+        let isLit = lit == nil || lit == step
+        return symbol()
+            .frame(minWidth: 30)
+            .scaleEffect(isLit && lit != nil ? 1.14 : 1)
+            .opacity(isLit ? 1 : 0.4)
+    }
+
+    private func arrow(towards step: Step, lit: Step?) -> some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 12, weight: .bold))
+            .opacity(lit == nil || lit == step ? 1 : 0.4)
     }
 }
