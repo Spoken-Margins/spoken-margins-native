@@ -77,27 +77,31 @@ final class ServerSendConsentTests: XCTestCase {
         for replies in [false, true] {
             let summary = ShareLinkConsentCopy.summary(repliesOffered: replies)
             let full = ShareLinkConsentCopy.message(repliesOffered: replies)
-            XCTAssertLessThan(summary.count * 3, full.count, "the alert should be well under a third of the full words")
+            XCTAssertLessThan(summary.count * 2, full.count, "the alert should be under half the full words")
             let lines = summary.components(separatedBy: "\n\n")
             for line in lines {
                 XCTAssertLessThanOrEqual(line.count, 150, "an alert line is a sentence or two, not a paragraph: \(line)")
             }
-            // Each fact a listener needs before agreeing, in the alert and in the full words.
-            let facts: [(alert: String, full: String)] = [
-                ("our server", "our server"),
-                ("locked with a key only the link has", "key that is only in the link"),
-                ("We can't read them", "We can't read them"),
-                ("Anyone with the link can", "Anyone who has the link"),
-                ("30 days", "30 days"),
-                ("when your friend opens it", "tells our server the link was opened"),
-                ("random code with no name", "holds no name"),
-                ("ties each link to this app", "tie each link to this install"),
-                ("send the file", "send the file instead"),
-                ("never touches our server", "never touches our server"),
+            // Every alert line, word for word, with the phrases of the full words that state the same fact. A new or
+            // changed line fails here until it is matched to what the full words say.
+            var covered: [String: [String]] = [
+                "Your Margins, a short excerpt of the source, its title and address, and your name if you typed one go to our server.":
+                    ["Margins", "excerpt of the source", "title and address", "sender name if you typed one", "our server"],
+                "They're locked with a key only the link has. We can't read them. Anyone with the link can.":
+                    ["key that is only in the link", "We can't read them", "Anyone who has the link"],
+                "The link stops working after 30 days.": ["The link stops working after 30 days"],
+                "When your friend opens it, our server tells your app. Either of you can turn this off in Settings.":
+                    ["tells our server the link was opened", "your app shows \"Opened\"", "Either of you can turn this off in Settings"],
+                "A random code with no name ties your links to this phone's copy of the app.":
+                    ["random code for this app", "holds no name", "tie each link to this install"],
+                "Or send the file. It never touches our server.": ["send the file instead", "never touches our server"],
             ]
-            for fact in facts {
-                XCTAssertTrue(summary.contains(fact.alert), "the alert should say: \(fact.alert)")
-                XCTAssertTrue(full.contains(fact.full), "the full words should say: \(fact.full)")
+            if replies { covered["Your friend can answer through the link."] = ["Your friend can answer through the link"] }
+            XCTAssertEqual(Set(lines), Set(covered.keys), "each alert line needs its matching phrases in the full words")
+            for (line, phrases) in covered {
+                for phrase in phrases {
+                    XCTAssertTrue(full.contains(phrase), "the full words should back \"\(line)\" with: \(phrase)")
+                }
             }
             XCTAssertEqual(summary.contains("answer through the link"), replies)
             XCTAssertEqual(full.contains("answer through the link"), replies)

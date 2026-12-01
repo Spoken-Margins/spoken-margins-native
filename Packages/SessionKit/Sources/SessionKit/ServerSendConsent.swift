@@ -97,12 +97,13 @@ public enum ShareLinkConsentCopy {
     /// agreed to the long words is not asked again.
     public static func summary(repliesOffered: Bool) -> String {
         var lines = [
-            "Your Margins and a little of the source go to our server, locked with a key only the link has. We can't read them. Anyone with the link can.",
+            "Your Margins, a short excerpt of the source, its title and address, and your name if you typed one go to our server.",
+            "They're locked with a key only the link has. We can't read them. Anyone with the link can.",
             "The link stops working after 30 days.",
-            "You'll see when your friend opens it.",
+            "When your friend opens it, our server tells your app. Either of you can turn this off in Settings.",
         ]
         if repliesOffered { lines.append("Your friend can answer through the link.") }
-        lines.append("A random code with no name ties each link to this app.")
+        lines.append("A random code with no name ties your links to this phone's copy of the app.")
         lines.append("Or send the file. It never touches our server.")
         return lines.joined(separator: "\n\n")
     }
