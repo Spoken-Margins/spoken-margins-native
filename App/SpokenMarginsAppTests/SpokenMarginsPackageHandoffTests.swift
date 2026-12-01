@@ -206,7 +206,11 @@ final class SpokenMarginsPackageHandoffTests: XCTestCase {
         try await waitForShareLink(model) { model.spokenMarginsPackageImportReview != nil }
 
         XCTAssertEqual(model.spokenMarginsPackageImportReview?.contents.manifest.item.title, Self.podcastTitle)
-        XCTAssertEqual(requested.urls.map(\.absoluteString), ["https://spokenmargins.proximitytoprogress.com/l/\(Self.shareLinkID)/packet"])
+        // The packet, then its sealed preview for the introduction mark (#4784); nothing else, and never the key.
+        XCTAssertEqual(requested.urls.map(\.absoluteString), [
+            "https://spokenmargins.proximitytoprogress.com/l/\(Self.shareLinkID)/packet",
+            "https://spokenmargins.proximitytoprogress.com/l/\(Self.shareLinkID)/preview"
+        ])
         XCTAssertEqual(model.diagnostics["lastShareLink"], "opened")
         XCTAssertFalse(model.diagnostics.values.contains { $0.contains(key.fragment) }, "the key must never reach diagnostics")
         // The link's id travels with the review so the imported Margins can be reported later (#2846); its key never does.
@@ -246,7 +250,44 @@ final class SpokenMarginsPackageHandoffTests: XCTestCase {
         XCTAssertTrue(signal.offered)
         XCTAssertFalse(signal.sent, "nothing is sent until a start control")
         XCTAssertEqual(signal.token, ShareLinkOpenedToken.make(key: key, id: Self.shareLinkID))
-        XCTAssertEqual(requested.urls.map(\.path), ["/l/\(Self.shareLinkID)/packet"], "only the packet is fetched")
+        XCTAssertEqual(requested.urls.map(\.path), ["/l/\(Self.shareLinkID)/packet", "/l/\(Self.shareLinkID)/preview"],
+                       "only the packet and its preview are fetched; nothing is posted")
+        model.cancelSpokenMarginsPackageImport()
+    }
+
+    /// An introduction link (#4784, Test Desk FAIL of 2026-11-30, step 9): its sealed preview says `"answers": "none"`.
+    /// Opening it keeps the link among the introductions, so Share names no one, and records no opened offer even
+    /// though its server keeps marks, so the item screen says nothing about the sender seeing the open and sends nothing.
+    @MainActor
+    func testOpeningAnIntroductionLinkRecordsTheMarkAndNoOpenedOffer() async throws {
+        let root = try temporaryDirectory(named: "spoken-margins-share-link-intro")
+        let packageURL = root.appendingPathComponent("link.spokenmargins")
+        _ = try writePodcastPackage(to: packageURL, packageID: "package-share-link-intro")
+        let key = ShareLinkSealing.Key.random()
+        let sealed = try ShareLinkSealing.seal(
+            packet: try Data(contentsOf: packageURL),
+            preview: Data(#"{"schema":"spokenmargins.link-preview.v1","answers":"none"}"#.utf8), key: key
+        )
+        let model = shareLinkModel(root: root) { _, _ in (200, Data()) }
+        model.shareLinkOpener.downloader = .offering { url, _ in
+            (200, url.path.hasSuffix("/preview") ? sealed.preview : sealed.packet, true)
+        }
+        let suite = "intro-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        model.shareLinkOpener.signals = FriendLinkSignals(defaults: defaults)
+        model.shareLinkOpener.introMarks = ShareLinkIntroMarks(defaults: defaults)
+        let link = try XCTUnwrap(ShareLinkSealing.linkURL(
+            base: URL(string: "https://spokenmargins.proximitytoprogress.com/l/\(Self.shareLinkID)")!, key: key
+        ))
+
+        model.handleIncomingURL(link)
+        try await waitForShareLink(model) { model.spokenMarginsPackageImportReview != nil }
+
+        XCTAssertEqual(ShareLinkIntroMarks(defaults: defaults).all(), [Self.shareLinkID])
+        let signal = try XCTUnwrap(FriendLinkSignals(defaults: defaults).signal(for: Self.shareLinkID, now: Date()))
+        XCTAssertFalse(signal.offered, "nobody reads an introduction link's opens")
+        XCTAssertEqual(model.spokenMarginsPackageImportReview?.shareLinkId, Self.shareLinkID)
         model.cancelSpokenMarginsPackageImport()
     }
 
@@ -290,8 +331,8 @@ final class SpokenMarginsPackageHandoffTests: XCTestCase {
             try await waitForShareLink(model) { model.spokenMarginsPackageImportReview != nil }
 
             XCTAssertEqual(model.spokenMarginsPackageImportReview?.shareLinkId, Self.shareLinkID, route)
-            XCTAssertEqual(requested.urls.map(\.absoluteString),
-                           ["https://spokenmargins.proximitytoprogress.com/l/\(Self.shareLinkID)/packet"], route)
+            XCTAssertEqual(requested.urls.map(\.path),
+                           ["/l/\(Self.shareLinkID)/packet", "/l/\(Self.shareLinkID)/preview"], route)
             XCTAssertNotEqual(model.sourceLinkImportState, "resolving", "\(route): the link import never ran")
             model.cancelSpokenMarginsPackageImport()
         }

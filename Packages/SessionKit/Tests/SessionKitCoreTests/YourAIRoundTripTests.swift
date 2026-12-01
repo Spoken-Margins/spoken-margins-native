@@ -303,4 +303,11 @@ final class YourAIRoundTripTests: XCTestCase {
         XCTAssertEqual(YourAIWords.copiedConfirmation(signalsOn: true),
                        "Copied the prompt. Your listening signals go only with Share with Your AI.")
     }
+
+    /// #5608: "Bring the list back" is the Paste row, Choose a File… and one short Quick Folder line, not three paragraphs.
+    func testBringBackSectionSaysOneShortLine() {
+        XCTAssertEqual(YourAIWords.quickFolderCaption, "If your AI can save files, it can save the list here.")
+        XCTAssertLessThanOrEqual(YourAIWords.quickFolderCaption.count, 60)
+        XCTAssertEqual(YourAIWords.pasteReply, "Paste your AI's reply")
+    }
 }

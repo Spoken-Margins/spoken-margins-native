@@ -42,6 +42,8 @@ struct SettingsScreen: View, Equatable {
     /// The pages opened by value: Download Voices and the Import Inbox. "See why" and the Supertonic card set it (#4781).
     @State private var path: [SettingsPage] = []
     @State private var showsControls = false
+    /// "Where your Margins go": the row asks, and the stack presents it from outside the Form (#5610).
+    @State private var marginDestinationSheet = MarginDestinationSettingsSheet()
     /// The Watch card's row in Help & Diagnostics shows only with a paired Watch that has the app (#4563). Not passed
     /// through `init` and out of `==`: a view's own observed object still redraws it.
     @ObservedObject private var watchTip = WatchReturnToAppTipNotice.shared
@@ -410,11 +412,11 @@ struct SettingsScreen: View, Equatable {
                         }
                     }
                 }
-                MarginOutputSettingsSection(info: $info)
+                MarginOutputSettingsSection(model: model, info: $info)
                 HiddenSendersSettingsSection(hidden: model.hiddenSenders, showAgain: { model.showSender($0) }, showMarginAgain: { model.showMargin($0) })
                 Section {
                     // Where the listener's Margins go (#4672, Design 2c): first in the section, for everyone.
-                    MarginDestinationSettingsRow(model: model)
+                    MarginDestinationSettingsRow(model: model, sheet: marginDestinationSheet)
                     // Which folder files come in from (#3770), drawn from the folder's own state.
                     // The Import Inbox row follows it (#4781).
                     QuickFolderSettingsRows(model: model)
@@ -610,6 +612,8 @@ struct SettingsScreen: View, Equatable {
             }
             .miniPlayerKeepOut()
         }
+        // Outside the Form: a sheet on a row goes and comes back whenever the Form re-hosts the row (#5610, #4091).
+        .marginDestinationSettingsSheet(marginDestinationSheet, model: model)
     }
 
     /// Shows the page "See why" asked for, once. The request is cleared as it is read.

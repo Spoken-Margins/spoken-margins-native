@@ -52,13 +52,6 @@ extension Gate1AppModel {
             drawer.present()
         case .sendMargin(let margin):
             openMarginShare(margin)
-        case .aiExport:
-            guard let margin = marginDestinationMargin else {
-                return reportConfirmation("When you have Margins, export them from Now Playing: More, then Export.")
-            }
-            exportFormat = ExportFormatChoice.markdown.rawValue
-            exportOptionsChanged()
-            openExport(sessionId: margin.sessionId)
         }
     }
 }
@@ -68,5 +61,4 @@ enum MarginDestinationAction: Equatable {
     case keepHere
     case bringMyShows
     case sendMargin(Interjection)
-    case aiExport
 }

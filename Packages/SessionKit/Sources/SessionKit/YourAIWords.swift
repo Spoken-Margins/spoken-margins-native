@@ -29,7 +29,9 @@ public enum YourAIWords {
     public static let readingList = "Reading your AI's list…"
     public static let readingListSpoken = "Reading your AI's list"
     public static let chooseFile = "Choose a File…"
-    public static let otherRoutes = "You can also paste with + then Paste & go in the Library. Spoken Margins offers to paste when you open it with your AI's reply copied."
+    /// The one line under the Quick Folder row. The other routes in (Paste & go, Shortcuts) are no longer spelled out
+    /// here (#5608): the Paste row above is the way back, and fewer text blocks was the owner's call (2026-12-01).
+    public static let quickFolderCaption = "If your AI can save files, it can save the list here."
 
     public static let marginsHeader = "Your Margins' words"
     public static let marginsWords = "To let your AI read your Margins' words, export them yourself from the Margins tab as Markdown. Nothing goes on its own."

@@ -103,7 +103,7 @@ final class MarginDestinationQuestionTests: XCTestCase {
             (.keepHere, .none),
             (.notes, .notesStep),
             (.person, .personStep(sendThisMargin: true, findSomething: true, note: nil)),
-            (.ai, .aiExport),
+            (.ai, .yourAIStep),
         ]
         for (answer, setup) in rows {
             let q = MarginDestinationQuestion(defaults: makeDefaults())
@@ -133,6 +133,29 @@ final class MarginDestinationQuestionTests: XCTestCase {
         XCTAssertEqual(q.answer(.notes, context: Context()), .notesStep)
         XCTAssertEqual(q.answer(.notes, context: Context()), .none)
         XCTAssertEqual(q.answer(.ai, context: Context()), .none, "a second tap on another row is part of the burst")
+        XCTAssertEqual(q.current, .notes)
+    }
+
+    /// #5610: An AI pushes a step; Back to the list and My notes must open My notes and replace the answer, from
+    /// Settings and on first run alike.
+    func testBackToTheListLetsTheListenerPickAgain() {
+        for context in [Context(), Context(fromSettings: true)] {
+            let q = MarginDestinationQuestion(defaults: makeDefaults())
+            XCTAssertEqual(q.answer(.ai, context: context), .yourAIStep)
+            XCTAssertEqual(q.answer(.notes, context: context), .none, "still the burst before Back")
+            q.backToList()
+            XCTAssertEqual(q.answer(.notes, context: context), .notesStep, "fromSettings \(context.fromSettings)")
+            XCTAssertEqual(q.current, .notes)
+            XCTAssertEqual(q.answer(.keepHere, context: context), .none, "one answer per visit to the list")
+        }
+    }
+
+    func testBackToTheListBeforeAnyAnswerChangesNothingOnFirstRun() {
+        let defaults = makeDefaults()
+        MarginDestinationQuestion(defaults: defaults).answer(.notes, context: Context())
+        let q = MarginDestinationQuestion(defaults: defaults)
+        q.backToList()
+        XCTAssertEqual(q.answer(.ai, context: Context()), .none, "an answer stored by an earlier sheet still stands")
         XCTAssertEqual(q.current, .notes)
     }
 
@@ -305,7 +328,7 @@ final class MarginDestinationQuestionTests: XCTestCase {
         let defaults = makeDefaults()
         MarginDestinationQuestion(defaults: defaults).skip(context: Context())
         let settings = MarginDestinationQuestion(defaults: defaults)
-        XCTAssertEqual(settings.answer(.ai, context: Context(fromSettings: true)), .aiExport)
+        XCTAssertEqual(settings.answer(.ai, context: Context(fromSettings: true)), .yourAIStep)
         XCTAssertEqual(settings.current, .ai)
     }
 
