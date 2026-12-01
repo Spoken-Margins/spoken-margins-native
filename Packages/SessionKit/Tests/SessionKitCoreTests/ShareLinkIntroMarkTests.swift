@@ -142,6 +142,39 @@ final class ShareLinkIntroMarkTests: XCTestCase {
         XCTAssertNil(defaults.data(forKey: FriendLinkSignals.defaultsKey), "the opened-mark entries are a separate key")
     }
 
+    /// Claude audit on cfd9fc2 (#5595): an introduction link opened again, whose preview read then fails, must stay an
+    /// introduction. Otherwise the notice and the opened mark come back while Share still reads as an introduction.
+    @MainActor
+    func testALinkKeptAsAnIntroductionStaysOneWhenALaterPreviewReadFails() async throws {
+        let defaults = try defaults()
+        let marks = ShareLinkIntroMarks(defaults: defaults)
+        let signals = FriendLinkSignals(defaults: defaults)
+        let key = ShareLinkSealing.Key.random()
+        let opened = try link(key: key)
+        let intro = try ShareLinkSealing.seal(Data(#"{"answers":"none"}"#.utf8), as: .preview, key: key)
+
+        let first = await marks.resolve(opened, using: ShareLinkPacketDownloader { _, _ in (200, intro) })
+        XCTAssertTrue(first)
+        signals.recordArrival(id: id, token: token, offered: true, intro: first, now: now)
+
+        let log = RequestLog()
+        let failing = ShareLinkPacketDownloader { url, _ in log.record(url); throw URLError(.timedOut) }
+        let again = await marks.resolve(opened, using: failing)
+        XCTAssertTrue(again, "a kept introduction stays one")
+        XCTAssertEqual(log.urls, [], "and isn't asked about again")
+        signals.recordArrival(id: id, token: token, offered: true, intro: again, now: now)
+        let entry = signals.signal(for: id, now: now)
+        XCTAssertEqual(entry?.offered, false)
+        XCTAssertFalse(FriendLinkArrival.make(waiting: [self.entry(link: id)], signals: signals.all(now: now), receiptsOn: true, ownLinkIDs: []).showsNotice)
+        XCTAssertFalse(FriendLinkSignaller.shouldSignal(id: id, entry: entry, receiptsOn: true, ownLinkIDs: [], inFlight: []))
+
+        // A conversation link whose read fails is not kept, so a later read can still find its mark.
+        let other = try XCTUnwrap(ShareLinkURL(url: ShareLinkSealing.linkURL(base: URL(string: "https://spokenmargins.com/l/\(otherID)")!, key: key)!))
+        let unread = await marks.resolve(other, using: failing)
+        XCTAssertFalse(unread)
+        XCTAssertEqual(marks.all(), [id])
+    }
+
     // MARK: No opened notice, no opened mark
 
     private func entry(link: String?, name: String = "Cole") -> SharedMarginReview.Entry {

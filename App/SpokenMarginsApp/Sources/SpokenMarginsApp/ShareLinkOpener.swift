@@ -45,9 +45,9 @@ final class ShareLinkOpener {
                 // Whether this is an introduction link (#4784): read from its sealed preview once the packet has opened, so
                 // a link that fails costs no second request. At most `ShareLinkIntroMark.ceiling` seconds; no answer counts
                 // as a conversation link. Read before the import, so the item screen never shows the opened notice first.
-                let intro = await downloader.introMark(link)
+                // A link already kept as an introduction stays one without asking again.
+                let intro = await introMarks.resolve(link, using: downloader)
                 try Task.checkCancellation()
-                if intro { introMarks.record(id: link.id) }
                 // Whether this link's server keeps opened marks, and the token a start tap would send; nothing is sent here.
                 if let token = ShareLinkOpenedToken.make(for: link) {
                     signals.recordArrival(id: link.id, token: token, offered: download.offersOpened, intro: intro, now: Date())

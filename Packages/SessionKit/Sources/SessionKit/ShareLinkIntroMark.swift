@@ -46,6 +46,19 @@ public struct ShareLinkIntroMarks: @unchecked Sendable {
         guard ids.insert(id).inserted else { return }
         defaults.set(ids.sorted(), forKey: Self.defaultsKey)
     }
+
+    /// Whether `link` is an introduction link, as the opener decides it: a link already kept as one stays one, with no
+    /// second request, so a later open whose preview read fails (offline, slow, a fault) can't bring back the opened
+    /// notice while Share still reads as an introduction (Claude audit on cfd9fc2, #5595). Otherwise the preview is read
+    /// (`ShareLinkPacketDownloader.introMark`) and an introduction is kept. A mark is never taken back: the link's
+    /// preview can't change.
+    public func resolve(_ link: ShareLinkURL, using downloader: ShareLinkPacketDownloader,
+                        ceiling: TimeInterval = ShareLinkIntroMark.ceiling) async -> Bool {
+        if all().contains(link.id) { return true }
+        let intro = await downloader.introMark(link, ceiling: ceiling)
+        if intro { record(id: link.id) }
+        return intro
+    }
 }
 
 extension ImportedCommentaryLayer {
