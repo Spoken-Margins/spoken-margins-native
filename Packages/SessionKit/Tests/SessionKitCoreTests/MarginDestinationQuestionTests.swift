@@ -103,7 +103,7 @@ final class MarginDestinationQuestionTests: XCTestCase {
             (.keepHere, .none),
             (.notes, .notesStep),
             (.person, .personStep(sendThisMargin: true, findSomething: true, note: nil)),
-            (.ai, .aiExport),
+            (.ai, .yourAIStep),
         ]
         for (answer, setup) in rows {
             let q = MarginDestinationQuestion(defaults: makeDefaults())
@@ -305,7 +305,7 @@ final class MarginDestinationQuestionTests: XCTestCase {
         let defaults = makeDefaults()
         MarginDestinationQuestion(defaults: defaults).skip(context: Context())
         let settings = MarginDestinationQuestion(defaults: defaults)
-        XCTAssertEqual(settings.answer(.ai, context: Context(fromSettings: true)), .aiExport)
+        XCTAssertEqual(settings.answer(.ai, context: Context(fromSettings: true)), .yourAIStep)
         XCTAssertEqual(settings.current, .ai)
     }
 

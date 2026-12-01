@@ -205,6 +205,7 @@ struct MarginDestinationSheet: View {
 
     private enum Step: Hashable {
         case notes
+        case yourAI
         case person(sendThisMargin: Bool, findSomething: Bool, note: PersonNote?)
     }
 
@@ -261,6 +262,9 @@ struct MarginDestinationSheet: View {
                 case .notes:
                     MarginDestinationNotesStep(model: model, marginOutput: marginOutput, fromSettings: context.fromSettings,
                                                done: { dismiss() })
+                case .yourAI:
+                    // The same screen as Settings › Your AI, so the answer sets the listener's AI up (#5610).
+                    YourAISettingsScreen(model: model)
                 case .person(let send, let findSomething, let note):
                     MarginDestinationPersonStep(
                         sendThisMargin: send, findSomething: findSomething, note: note,
@@ -288,8 +292,8 @@ struct MarginDestinationSheet: View {
             path.append(.notes)
         case .personStep(let send, let findSomething, let note):
             path.append(.person(sendThisMargin: send, findSomething: findSomething, note: note))
-        case .aiExport:
-            hand(.aiExport)
+        case .yourAIStep:
+            path.append(.yourAI)
         }
     }
 

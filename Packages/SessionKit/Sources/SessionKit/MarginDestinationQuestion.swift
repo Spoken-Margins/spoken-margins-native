@@ -23,7 +23,9 @@ public enum MarginDestinationSetup: Equatable, Sendable {
     case none
     case notesStep
     case personStep(sendThisMargin: Bool, findSomething: Bool, note: PersonNote?)
-    case aiExport
+    /// "Your AI": the listener's own assistant, set up on the same screen as Settings › Your AI. Never a one-off export
+    /// (#5610: An AI used to open Export, which set nothing up).
+    case yourAIStep
 }
 
 /// Rows under "More to try". They record no answer.
@@ -160,7 +162,7 @@ public final class MarginDestinationQuestion {
         case .notes:
             return .notesStep
         case .ai:
-            return .aiExport
+            return .yourAIStep
         case .person:
             let note: PersonNote? = context.isWelcomeItem
                 ? .welcomeStaysHere
