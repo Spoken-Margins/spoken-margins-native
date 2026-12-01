@@ -23,8 +23,7 @@ enum LinkReplies {
 /// coordinator's quiet path and the top banner. The model calls it with one line from each lifecycle hook.
 @MainActor
 final class ReplyBoxCoordinator: ObservableObject {
-    /// The phone's reply-box records, for card D and the friends' cards' receipts. Loaded when the sharing coordinator or a
-    /// card first asks with the Library open, and again after each check, stop and report.
+    /// The phone's reply-box records, for card D. Loaded when a card first asks, and again after each check, stop and report.
     @Published private(set) var records: [ReplyBoxRecord] = []
 
     private weak var model: Gate1AppModel?
@@ -207,10 +206,9 @@ final class ReplyBoxCoordinator: ObservableObject {
         ReplyBoxActions.answer(carrying: layerId, in: records)
     }
 
-    /// A card is on screen, or the friends' cards are worked out: read the records once, off the main thread. Before the
-    /// Library opens this does nothing, so the next ask reads them (#5416).
+    /// A card is on screen: read the records once, off the main thread.
     func loadRecordsIfNeeded() {
-        guard !recordsRequested, model?.store != nil else { return }
+        guard !recordsRequested else { return }
         recordsRequested = true
         Task { await reloadRecords() }
     }
