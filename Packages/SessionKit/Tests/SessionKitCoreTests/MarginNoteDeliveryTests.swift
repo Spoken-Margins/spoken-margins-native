@@ -55,4 +55,21 @@ final class MarginNoteDeliveryTests: XCTestCase {
             "2 Margins delivered; 2 need attention. 1 note you edited was left as is. Disk full."
         )
     }
+
+    // #5550: "Retry Delivery" showed under "Notes · All Margins · Delivering" with nothing failed.
+    func testRetryIsOfferedOnlyWhenADeliveringDestinationsLastAttemptFailed() {
+        typealias R = MarginNoteDelivery.RetryState
+        let deliveredFine = R(isDelivering: true, lastFailed: false)
+        let failed = R(isDelivering: true, lastFailed: true)
+        let pausedAfterFailure = R(isDelivering: false, lastFailed: true)
+        let paused = R(isDelivering: false, lastFailed: false)
+
+        XCTAssertFalse(MarginNoteDelivery.offersRetry([]))
+        XCTAssertFalse(MarginNoteDelivery.offersRetry([deliveredFine]), "delivering fine: nothing to retry")
+        XCTAssertFalse(MarginNoteDelivery.offersRetry([deliveredFine, deliveredFine]))
+        XCTAssertFalse(MarginNoteDelivery.offersRetry([paused]))
+        XCTAssertFalse(MarginNoteDelivery.offersRetry([pausedAfterFailure]), "a paused destination isn't meant to write")
+        XCTAssertTrue(MarginNoteDelivery.offersRetry([failed]))
+        XCTAssertTrue(MarginNoteDelivery.offersRetry([deliveredFine, failed, paused]), "one failing destination is enough")
+    }
 }
