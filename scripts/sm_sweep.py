@@ -11,7 +11,7 @@ act on what it prints, then reply:
   scripts/sm_sweep.py --json           the same facts for scripts
   scripts/sm_sweep.py --status-json F  use a saved `scripts/sm_status.py --json` output (F or - for stdin)
 
-It looks for sixteen things:
+It looks for eighteen things:
   1. free Claude slots against the Dial (#589): its Threads box less the Claude threads active from their claim
      and stop notes (ops/dial/dial_gate.py's own reading), with the ready issues to start; Codex workers are
      counted against Codex's box and never against Claude's
@@ -50,6 +50,16 @@ It looks for sixteen things:
      above reads drafts, and the PR status snapshot reads only PRs into the trunk. The Margins tab redesign
      (#4466, #4496, #4505) was built as three drafts in an owner session on 2026-11-17; the session was archived the
      next day, nothing was armed, and the Test Desk's FAIL report on #4496 went to "the author" and sat for 5 days
+  17. an open issue with no queue state at all (2026-12-01: #4709, #5474 sat 9 days with `ready` left off and a
+     comment saying why; rule 7 counted them among 60 and named only the oldest ten). Every open issue has one of:
+     a queue/state label, the Later milestone, or a native GitHub "blocked by" link to an open issue. Each is listed
+     by number, owner-asked and found-on-phone first; --apply comments once on up to ten (marker
+     `sm-sweep:queueless`). A hold is a blocked-by link, never a sentence (rule 11's text search stays only as a
+     backstop for old comments)
+  18. a blocked-by link whose blockers are all done: closed, or open with a validation label and a merged
+     Closes/Part-of PR (code landed, only a check is owed). Issues whose blockers finished over 30 days ago are
+     listed, never labelled. --apply adds `ready`, or `needs-design` when the issue's newest Design comment is
+     older than its blocker finished (the design may predate what that work changed), and drops `blocked`
   Silent `in-progress` claims (#3247, #1507) are rule 3.
 
 --apply also closes those (rule 8), commenting once and removing only `ready` and `in-progress`. Every other label,
@@ -142,6 +152,16 @@ _HOLD = r'\b(?:hold|holds|held|holding|blocked|blocker|behind|until|waits?|waiti
 HOLD_ON_PR = re.compile(_HOLD + r'(?:\s+(?:on|for|by|behind))?\s+(?:the\s+)?(?:PR\s+)?#(\d+)', re.I)
 HOLD_ON_NEXT = re.compile(_HOLD + r'\b[^.\n]{0,60}?(?:`next`|\binto next\b|\bnext branch\b)', re.I)
 
+DESIGN_COMMENT = re.compile(r'^\s*\*\*Design\*\*', re.I)   # rule 18: how a Design pass starts its comment
+QUEUELESS_MARK = '<!-- sm-sweep:queueless -->'
+UNBLOCKED_MARK = '<!-- sm-sweep:unblocked -->'
+QUEUELESS_COMMENT_CAP = 10                     # rule 17: comments written per --apply run
+UNBLOCK_HOLD = HOLD_LABELS - {'blocked'}       # rule 18: `blocked` is the old hand label; the link replaces it
+PRIORITY_LABELS = ('priority', 'owner-asked', 'found-on-phone')
+CODE_DONE_LABELS = {PROOF_LABEL, 'validate-by-use', 'needs-human-validation', 'status: needs-human-validation',
+                    'needs-owner'}      # rule 18: with a merged Closes/Part-of PR, an open blocker's code has landed
+FRESH = dt.timedelta(days=30)               # rules 17, 18: older issues are listed for triage, never commented or labelled
+
 RED, LOOK = sm_status.RED, sm_status.LOOK
 
 
@@ -200,7 +220,10 @@ def latest_tick(comments):
 def issue_row(issue):
     return {'number': issue['number'], 'title': issue.get('title') or '', 'created_at': issue.get('created_at') or '',
             'labels': sorted(label['name'] for label in issue.get('labels', [])),
-            'milestone': (issue.get('milestone') or {}).get('title')}
+            'milestone': (issue.get('milestone') or {}).get('title'),
+            # native "blocked by" links (issue_dependencies_summary): open blockers, and all blockers ever linked
+            'open_blockers': (issue.get('issue_dependencies_summary') or {}).get('blocked_by', 0),
+            'total_blockers': (issue.get('issue_dependencies_summary') or {}).get('total_blocked_by', 0)}
 
 
 def queue_key(issue):
@@ -525,14 +548,66 @@ def stale_holds(api, issues, pulls):
     return found
 
 
+def no_state(row):
+    """True when nothing says what happens to the issue next: no state label, not Later, no open blocked-by link."""
+    return (row['milestone'] != PARKED_MILESTONE and not STATE_LABELS.intersection(row['labels'])
+            and not row.get('open_blockers'))
+
+
+def queueless(issues):
+    """Rule 17: every open issue with no queue state, whatever its area label. Owner-asked, found-on-phone and
+    priority issues first, then newest first (the old ones are a backlog, the new ones are this week's mistakes)."""
+    rows = [row for row in issues if OUTSIDE_LABEL not in row['labels'] and no_state(row)]
+    rows.sort(key=lambda row: (row['created_at'], row['number']), reverse=True)
+    rows.sort(key=lambda row: not any(label in row['labels'] for label in PRIORITY_LABELS))
+    return rows
+
+
+def unblocked(api, issues, landed, now):
+    """Rule 18: issues with blocked-by links whose blockers are all done, and nothing else holds them. A blocker is
+    done when it is closed, or open with `agent-verify` (its code merged; only the real-use run is owed, which would
+    otherwise hold the next issue for days). Open blockers count only with a merged Closes/Part-of PR and one of
+    CODE_DONE_LABELS (#5474 waited on #5472, whose code merged on 2026-12-01 and which stays open for an owner check). Returns rows with `recheck` set when the newest Design comment is
+    older than the moment the last blocker finished."""
+    found = []
+    for row in issues:
+        labels = set(row['labels'])
+        if (not row.get('total_blockers') or 'ready' in labels or labels & UNBLOCK_HOLD or 'tracker' in labels
+                or OUTSIDE_LABEL in labels):
+            continue
+        blockers = api.pages(f'issues/{row["number"]}/dependencies/blocked_by')
+        done = []
+        for blocker in blockers:
+            names = {label['name'] for label in blocker.get('labels', [])}
+            if blocker.get('state') == 'closed':
+                done.append({'number': blocker['number'], 'at': blocker.get('closed_at') or '', 'how': 'closed'})
+            elif names & CODE_DONE_LABELS and (landed or {}).get(blocker['number']):
+                merged = landed[blocker['number']]
+                done.append({'number': blocker['number'], 'at': merged['merged_at'],
+                             'how': f'code merged in #{merged["pr"]}, only a check is still owed'})
+            else:
+                break
+        else:
+            if not done:
+                continue
+            comments = comment_trust.trusted_only(api.pages(f'issues/{row["number"]}/comments'))
+            designs = [c['created_at'] for c in comments if DESIGN_COMMENT.search(c.get('body') or '')]
+            design_at = max(designs) if designs else None
+            finished = max(b['at'] for b in done)
+            found.append({'number': row['number'], 'title': row['title'], 'labels': sorted(labels),
+                          'blockers': done, 'design_at': design_at, 'finished_at': finished,
+                          'recheck': bool(design_at and finished and design_at < finished),
+                          'old': bool(finished and (now - when(finished)) > FRESH)})
+    return found
+
+
 def needs_triage(issues):
     """Rule 7: an open issue without exactly one `area:` label, or without a state (a state label, or the Later
     milestone). The milestone itself says nothing, because most triaged issues keep none (#3885). Issues awaiting a
     collaborator's review (OUTSIDE_LABEL) are listed apart. Oldest first: REST returns newest first."""
     def untriaged(row):
         areas = [label for label in row['labels'] if label.startswith(AREA_PREFIX)]
-        stateless = row['milestone'] != PARKED_MILESTONE and not STATE_LABELS.intersection(row['labels'])
-        return len(areas) != 1 or stateless
+        return len(areas) != 1 or no_state(row)
     return sorted((row for row in issues if OUTSIDE_LABEL not in row['labels'] and untriaged(row)),
                   key=lambda row: (row['created_at'], row['number']))
 
@@ -674,6 +749,58 @@ def release(api, issue, why, now, window=STALE_AFTER):
         return f'error: {error}'
 
 
+def unblock(api, row):
+    """Rule 18's one write: `ready` (or `needs-design` for a stale Design) on an issue whose blockers are done. Re-reads
+    the issue first; the label goes on before the comment, so a failed step is retried, never duplicated."""
+    number = row['number']
+    try:
+        current = api.get(f'issues/{number}')
+        names = {label['name'] for label in current.get('labels', [])}
+        if current.get('state') != 'open' or names & ({'ready'} | UNBLOCK_HOLD):
+            return 'skipped: the issue changed while the sweep ran'
+        if row.get('old'):
+            return 'skipped: its blockers finished over 30 days ago, so triage decides, not the sweep'
+        label = NEEDS_DESIGN if row['recheck'] else 'ready'
+        api.post(f'issues/{number}/labels', {'labels': [label]})
+        if 'blocked' in names:
+            api.delete(f'issues/{number}/labels/blocked')
+        done = '; '.join(f'#{b["number"]}: {b["how"]}' for b in row['blockers'])
+        why = (f'Its newest Design comment ({row["design_at"][:10]}) is older than the work it waited on '
+               f'(finished {row["finished_at"][:10]}), so a design pass re-checks it before anyone builds. '
+               'Check what changed since, and the issues filed meanwhile in the same area.' if row['recheck']
+               else 'Nothing else holds it.')
+        api.post(f'issues/{number}/comments', {'body': f'{UNBLOCKED_MARK}\n**Unblocked by scripts/sm_sweep.py.** Every '
+                 f'"blocked by" issue is done ({done}). Set `{label}`. {why}'})
+        return f'set {label}'
+    except sm_status.GitHubError as error:
+        return f'error: {error}'
+
+
+def flag_queueless(api, rows, now):
+    """Rule 17's write: one comment on each of the first QUEUELESS_COMMENT_CAP issues with no queue state that has
+    not had it yet. Never labels anything: a missing state is a decision for the triage, and the comment says so."""
+    posted = 0
+    try:
+        for row in rows:
+            if posted >= QUEUELESS_COMMENT_CAP:
+                break
+            if not (any(label in row['labels'] for label in PRIORITY_LABELS)
+                    or now - when(row['created_at']) < FRESH):
+                continue      # an old backlog issue is listed every run; commenting on 40 of them would be noise
+            if any(QUEUELESS_MARK in (c.get('body') or '') for c in api.pages(f'issues/{row["number"]}/comments')):
+                continue
+            api.post(f'issues/{row["number"]}/comments', {'body': f'{QUEUELESS_MARK}\n**No queue state.** This issue has '
+                     'none of `ready`, a GitHub "blocked by" link to an open issue, `needs-owner`, `needs-design`, '
+                     '`deferred`, `agent-verify`, `validate-by-use`, `tracker` or the Later milestone, so no thread or '
+                     'sweep will pick it up. Triage: complete it and add `ready` (file-issue skill), or give it its '
+                     'real state. A hold is a "blocked by" link, not a sentence in a comment; the sweep adds `ready` '
+                     'when the last blocker is done.'})
+            posted += 1
+        return f'commented on {posted}'
+    except sm_status.GitHubError as error:
+        return f'error: {error}'
+
+
 # ---- Collecting the facts ---------------------------------------------------------------------------------
 
 def collect(api, now, snapshot=None):
@@ -761,12 +888,19 @@ def collect(api, now, snapshot=None):
         if since_claim and not (evidence.get('label_since') and since_claim['merged_at'] >= evidence['label_since']):
             since_claim = None
         claims.append(dict(issue, state=state, why=why, last_seen=last, merged_pr=since_claim))
+    queue_less = free = None      # rules 17 and 18; None means the issue listing (or the dependencies read) failed
+    if open_rows is not None:
+        queue_less = queueless(open_rows)
+        try:
+            free = unblocked(api, open_rows, landed, now)
+        except (sm_status.GitHubError, KeyError, TypeError) as error:
+            free = None
 
     return {'now': now, 'snapshot': snapshot, 'dial': dial, 'dial_now': dial_now(status_comments), 'usage': usage,
             'tick': latest_tick(tick_comments), 'ready': ready, 'in_progress': claims, 'untriaged': untriaged, 'outside': outside, 'merged_fixes': merged, 'drift': drifted,
             'claude_active': [t['title'] for t in active], 'codex_active': [t['title'] for t in codex_active],
             'desk_seen': desk_seen, 'comments_complete': comments_complete, 'schedule_gaps': gaps,
-            'stale_drafts': drafts}
+            'stale_drafts': drafts, 'queueless': queue_less, 'unblocked': free}
 
 
 # ---- Deciding what to do ----------------------------------------------------------------------------------------
@@ -838,6 +972,23 @@ def decide(facts, window=STALE_AFTER):
             f'#{oldest["number"]}, filed {oldest["created_at"][:10]}): the daily triage must label every one, not only the '
             'issues filed since its last run (owner overlay, Current focus: areas are labels).',
             issues=[row['number'] for row in untriaged[:10]])
+
+    nowhere = facts.get('queueless') or []
+    if nowhere:
+        act('queueless', RED, f'{len(nowhere)} open issue(s) have NO queue state, so nothing will ever pick them up: ' +
+            ', '.join(f'#{row["number"]}' for row in nowhere) + '. Each needs `ready` (complete it per the file-issue '
+            'skill), or its real state: a GitHub blocked-by link for a hold, `needs-owner`, `needs-design`, `deferred`, '
+            'or `later`. A comment that says why is not a state (#4709, #5474, 2026-12-01).',
+            issues=[row['number'] for row in nowhere], rows=nowhere)
+    if facts.get('queueless') is not None and facts.get('unblocked') is None:
+        act('unblock-unreadable', LOOK, 'rule 18 could not read the blocked-by links, so a finished blocker would not '
+            'show: an issue may be waiting on work that is done.')
+    for row in facts.get('unblocked') or []:
+        done = ', '.join(f'#{b["number"]} ({b["how"]})' for b in row['blockers'])
+        to = ('`needs-design`: its Design (' + row['design_at'][:10] + ') is older than the work it waited on, so '
+              'a pass checks it first' if row['recheck'] else '`ready`')
+        act('unblocked', LOOK, f'#{row["number"]} {row["title"][:60]}: every blocker is done ({done}); '
+            f'set {to}', issues=[row['number']], unblock=row)
 
     outside = facts.get('outside') or []
     if outside:
@@ -979,7 +1130,7 @@ def as_json(facts, actions, slot):
     return {'as_of': facts['now'].strftime('%Y-%m-%dT%H:%M:%SZ'), 'slots': slot, 'tick': facts['tick'],
             'dial_now': facts['dial_now'], 'counts': {'ready': len(facts['ready']), 'in_progress':
                                                       len(facts['in_progress'])},
-            'actions': [{k: v for k, v in a.items() if k not in ('claim', 'fix')} for a in actions]}
+            'actions': [{k: v for k, v in a.items() if k not in ('claim', 'fix', 'rows', 'unblock')} for a in actions]}
 
 
 def main(argv=None, api=None, now=None):
@@ -1010,6 +1161,10 @@ def main(argv=None, api=None, now=None):
                     action['applied'] = release(api, action['claim'], action['claim']['why'], now)
                 elif action['rule'] == 'fix-merged':
                     action['applied'] = release_merged_fix(api, action['fix'], now)
+                elif action['rule'] == 'unblocked':
+                    action['applied'] = unblock(api, action['unblock'])
+                elif action['rule'] == 'queueless':
+                    action['applied'] = flag_queueless(api, action['rows'], now)
     except (sm_status.GitHubError, OSError, ValueError) as error:
         print(f'ERROR: {error}', file=sys.stderr)
         return 2
