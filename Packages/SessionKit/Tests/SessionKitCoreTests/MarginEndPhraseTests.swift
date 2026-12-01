@@ -99,6 +99,33 @@ final class MarginEndPhraseTests: XCTestCase {
         assertDoesNotEnd("point martian")
     }
 
+    // MARK: "merchant" (owner's phone, 2026-11-30, #5536)
+
+    func testMerchantSpellingsEnd() {
+        // What the phone wrote: both transcript readings ended "Stop merchant."
+        assertEnds("point. Stop merchant.")
+        assertEnds("point stop merchant")
+        assertEnds("point STOP MERCHANT")
+        assertEnds("point end merchant")
+        assertEnds("point \u{201C}stop merchant\u{201D}")
+    }
+
+    func testMerchantLookalikesDoNotEnd() {
+        // "and merchant" was never heard for the phrase and is ordinary English: no pause makes it one.
+        let heard = say("that is my point", at: 5_000)
+        let afterPause = say("and merchant", at: heard.endMs + 600)
+        XCTAssertEqual(MarginEndPhrase.evaluate(words: heard.words + afterPause.words, audioNowMs: afterPause.endMs + 1_000), .none)
+        assertDoesNotEnd("point and merchant")
+        assertDoesNotEnd("point stop merchants")
+        assertDoesNotEnd("point end merchants")
+        assertDoesNotEnd("point stop the merchant")
+        assertDoesNotEnd("point the merchant")
+        assertDoesNotEnd("point merchant")
+        assertDoesNotEnd("point a merchant")
+        assertDoesNotEnd("point stop merchant ships")
+        assertDoesNotEnd("the stop merchant sailed on")
+    }
+
     // MARK: Lookalikes and other sentences
 
     func testLookalikeWordsDoNotEnd() {
