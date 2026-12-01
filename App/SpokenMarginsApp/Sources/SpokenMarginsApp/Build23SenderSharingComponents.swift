@@ -1481,7 +1481,7 @@ struct Build23WrappingLayout: Layout {
     private static func sizes(of subviews: Subviews, rowWidth: CGFloat?) -> [CGSize] {
         subviews.map { subview in
             let ideal = subview.sizeThatFits(.unspecified)
-            guard let rowWidth, ideal.width > rowWidth else { return ideal }
+            guard let rowWidth, ideal.width > rowWidth, false else { return ideal } // throwaway: the fix taken out
             return subview.sizeThatFits(ProposedViewSize(width: max(1, rowWidth), height: nil))
         }
     }
