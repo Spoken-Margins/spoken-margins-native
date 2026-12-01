@@ -184,10 +184,13 @@ def git(cwd, *args):
 
 
 class FakeApi:
-    def __init__(self, pulls, comments):
+    def __init__(self, pulls, comments, checks=None):
         self.pulls, self.comments, self.posts, self.deletes, self.app = pulls, comments, [], [], []
+        self.checks = checks or {}
 
     def get(self, path):
+        if path.startswith('commits/') and '/check-runs' in path:
+            return {'check_runs': self.checks.get(path.split('/')[1], [])}
         if path.startswith('commits/'):
             return []
         raise AssertionError(path)
@@ -591,3 +594,111 @@ class Records(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def run_(name, conclusion='success', status='completed'):
+    return {'name': name, 'status': status, 'conclusion': conclusion if status == 'completed' else None}
+
+
+class WatchMerges(unittest.TestCase):
+    """A merge the resolver pushed that fails the PR's tests goes to the Mac finisher, not left red and armed.
+
+    The 2026-11-27 miss: its merge 45dfbfa into #5435 kept a caller of a function whose type main had changed, so
+    `hosted web: build and Playwright` (tsc) and `hosted fast: portable` (flow map) failed, and the PR sat armed."""
+    MERGE = 'd' * 40
+
+    def merged_record(self, minutes_ago=40, merge=None):
+        return {'user': {'login': cr.BOT}, 'created_at': iso(NOW - timedelta(minutes=minutes_ago)),
+                'body': cr.record_comment({'kind': 'case', 'pr': 7, 'head': HEAD[:7], 'head_sha': HEAD,
+                                           'outcome': 'merged', 'merge': merge or self.MERGE, 'base': 'bbbbbbb',
+                                           'sort': 'medium', 'files': ['Web/src/app/import.tsx']}, 'x')}
+
+    def watch(self, merge_checks, head_checks=(), labels=('automerge',), head=None, extra=()):
+        api = FakeApi([pull(head=head or self.MERGE, labels=labels)], {cr.LOG_ISSUE: [self.merged_record(), *extra]},
+                      checks={self.MERGE: list(merge_checks), HEAD: list(head_checks)})
+        posted = cr.run(api, REPO, 'main', tempfile.gettempdir(), now=NOW,
+                        claude=lambda *a: self.fail('called'), log=lambda line: None)
+        return api, posted
+
+    def test_the_5435_shape_goes_to_the_finisher_and_leaves_the_queue(self):
+        api, posted = self.watch(
+            [run_('hosted web: build and Playwright', 'failure'), run_('hosted fast: portable', 'failure'),
+             run_('hosted fast: scope'), run_('signoff'), run_('hosted app: build (no tests)', 'skipped')],
+            [run_('hosted web: build and Playwright'), run_('hosted fast: portable')])
+        self.assertEqual([r['outcome'] for r in posted], [cr.CHECKS_FAILED])
+        self.assertEqual(posted[0]['failing'], ['hosted fast: portable', 'hosted web: build and Playwright'])
+        self.assertEqual(posted[0]['merge_of'], HEAD[:7])
+        said = api.pr_comments()
+        self.assertEqual(len(said), 1)
+        self.assertTrue(said[0].startswith(cr.FINISHER_HANDOFF), said[0])
+        self.assertIn('hosted web: build and Playwright', said[0])
+        self.assertEqual(api.labels_added(), ['needs-mac'])
+        self.assertEqual(api.deletes, ['issues/7/labels/automerge'])
+        self.assertTrue(all(p in api.app for p in ('issues/7/comments', 'issues/7/labels')))
+        log = [f['body'] for p, f in api.posts if p == f'issues/{cr.LOG_ISSUE}/comments']
+        self.assertEqual(cr.records([{'user': {'login': cr.BOT}, 'created_at': iso(NOW), 'body': log[0]}])[0]
+                         ['outcome'], cr.CHECKS_FAILED)
+
+    def test_a_failure_while_other_jobs_still_run_hands_off_at_once(self):
+        _, posted = self.watch([run_('hosted web: build and Playwright', 'failure'),
+                                run_('hosted fast: portable', status='in_progress')])
+        self.assertEqual([r['outcome'] for r in posted], [cr.CHECKS_FAILED])
+
+    def test_a_failure_the_pr_already_had_is_its_threads(self):
+        api, posted = self.watch([run_('hosted fast: portable', 'failure')], [run_('hosted fast: portable', 'failure')])
+        self.assertEqual((posted, api.posts, api.deletes), ([], [], []))
+
+    def test_passing_pending_or_not_started_checks_change_nothing(self):
+        for checks in ([run_('hosted fast: portable'), run_('hosted web: build and Playwright')],
+                       [run_('hosted fast: portable', status='queued')],
+                       [],
+                       [run_('merge policy run', 'failure'), run_('hosted fast: portable')]):
+            api, posted = self.watch(checks)
+            self.assertEqual((posted, api.posts, api.deletes), ([], [], []), checks)
+
+    def test_a_branch_its_thread_pushed_since_is_left_alone(self):
+        api, posted = self.watch([run_('hosted fast: portable', 'failure')], head='e' * 40)
+        self.assertEqual((posted, api.posts, api.deletes), ([], [], []))
+
+    def test_a_pr_someone_took_out_or_handed_off_is_left_alone(self):
+        for labels in ((), ('needs-mac',), ('automerge', 'needs-mac')):
+            api, posted = self.watch([run_('hosted fast: portable', 'failure')], labels=labels)
+            self.assertEqual((posted, api.posts, api.deletes), ([], [], []), labels)
+
+    def test_an_old_merge_is_no_longer_watched(self):
+        api = FakeApi([pull(head=self.MERGE, labels=('automerge',))],
+                      {cr.LOG_ISSUE: [self.merged_record(minutes_ago=60 * (cr.WATCH_HOURS + 1))]},
+                      checks={self.MERGE: [run_('hosted fast: portable', 'failure')]})
+        posted = cr.run(api, REPO, 'main', tempfile.gettempdir(), now=NOW, claude=lambda *a: self.fail('called'))
+        self.assertEqual((posted, api.posts), ([], []))
+
+    def test_a_pr_handed_off_once_at_this_head_and_re_armed_by_a_person_stays_armed(self):
+        # A rerun passed and someone put `automerge` back: the same merge is never handed off twice.
+        done = {'user': {'login': cr.BOT}, 'created_at': iso(NOW - timedelta(minutes=5)),
+                'body': cr.record_comment({'kind': 'case', 'pr': 7, 'head': self.MERGE[:7], 'head_sha': self.MERGE,
+                                           'outcome': cr.CHECKS_FAILED, 'failing': ['hosted fast: portable']}, 'x')}
+        api, posted = self.watch([run_('hosted fast: portable', 'failure')], extra=[done])
+        self.assertEqual((posted, api.posts, api.deletes), ([], [], []))
+
+    def test_a_hand_off_that_fails_part_way_writes_no_record_so_the_next_run_tries_again(self):
+        class FailingLabel(FakeApi):
+            def post(self, path, fields, app=False):
+                if path.endswith('/labels'):
+                    raise subprocess.CalledProcessError(1, 'gh', stderr='HTTP 502')
+                super().post(path, fields, app)
+        api = FailingLabel([pull(head=self.MERGE, labels=('automerge',))], {cr.LOG_ISSUE: [self.merged_record()]},
+                           checks={self.MERGE: [run_('hosted fast: portable', 'failure')]})
+        posted = cr.run(api, REPO, 'main', tempfile.gettempdir(), now=NOW, claude=lambda *a: self.fail('called'),
+                        log=lambda line: None)
+        self.assertEqual(posted, [])
+        self.assertFalse([p for p, _ in api.posts if p == f'issues/{cr.LOG_ISSUE}/comments'])
+        self.assertEqual(api.deletes, [])
+
+    def test_the_trial_report_ignores_watch_records(self):
+        recs = cr.records([
+            {'user': {'login': cr.BOT}, 'created_at': iso(NOW - timedelta(hours=1)),
+             'body': cr.record_comment({'kind': 'trial-start'}, 'x')},
+            {'user': {'login': cr.BOT}, 'created_at': iso(NOW),
+             'body': cr.record_comment({'kind': 'case', 'pr': 7, 'head': 'ddddddd', 'sort': 'small',
+                                        'outcome': cr.CHECKS_FAILED}, 'x')}])
+        self.assertNotIn('| #7 |', cr.report(FakeApi([], {}), recs, now=NOW))

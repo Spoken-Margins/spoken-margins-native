@@ -28,7 +28,13 @@ For each handed-off PR it is allowed to touch (`handoff`), it
 6. hands anything it does not merge (hard, protected, refused, a model hand-back, a failed call or push) to the Mac
    finisher: a `Handing to the Mac finisher:` comment with the conflict marker, `needs-mac` on, `conflict-resolver`
    off, as `lane_conflicts.py` did before;
-7. posts one record per PR head on the log issue (#5320).
+7. posts one record per PR head on the log issue (#5320);
+8. watches the checks on each merge it pushed (`watch_merges`). A text merge can keep both sides and still not
+   build: on 2026-11-27 its merge into #5435 kept a caller of a function whose signature main had changed, and the
+   PR sat red and armed until a thread fixed it by hand. When a test job (`hosted ...`) fails on its merge that the
+   PR's own head did not fail, it hands the PR to the Mac finisher (comment, `needs-mac` on, the `automerge` it
+   added taken off again) and records `checks-failed`. A branch someone pushed since, or a PR someone took out of
+   the queue, is theirs and is left alone.
 
 A `conflict-resolver` PR whose thread pushed or armed it again is no longer the resolver's: the label comes off and
 nothing else changes. `lane_conflicts.py` hands any `conflict-resolver` PR the resolver has not acted on for
@@ -90,6 +96,13 @@ CLAUDE_MODEL = 'sonnet'
 CLAUDE_BUDGET_USD = '3'
 CLAUDE_TIMEOUT_S = 15 * 60
 KEPT_ENOUGH = 0.9
+# The jobs that test the tree (`hosted fast: portable`, `hosted web: build and Playwright` and the rest); housekeeping
+# jobs and `merge policy run` don't. A resolver merge failing one of these is the merge's fault unless the PR's own
+# head failed it too.
+TESTED_PREFIX = 'hosted '
+FAILED = ('failure', 'timed_out')
+WATCH_HOURS = 24  # a merge's checks finish within the hour; after this its record is no longer watched
+CHECKS_FAILED = 'checks-failed'
 
 
 # ---------------------------------------------------------------------------------------------------------- GitHub
@@ -762,6 +775,90 @@ def finish(api, pr, record, base, marker, labels):
         to_finisher(api, pr, record, marker)
 
 
+def merge_checks(api, merge_sha, head_sha):
+    """('fail' | 'pending' | 'pass', failing job names) for a merge the resolver pushed.
+
+    Only test jobs count (TESTED_PREFIX), and only failures the PR's own head (the merge's first parent) did not
+    have: a job the PR already failed is its thread's to fix, not the merge's. A failure counts as soon as it is in,
+    even while other jobs still run; no test job yet, or one still running, is 'pending'."""
+    runs = api.get(f'commits/{merge_sha}/check-runs?per_page=100').get('check_runs', [])
+    tested = [c for c in runs if (c.get('name') or '').startswith(TESTED_PREFIX)]
+    failing = {c['name'] for c in tested if c.get('status') == 'completed' and c.get('conclusion') in FAILED}
+    if failing:
+        before = {c['name'] for c in api.get(f'commits/{head_sha}/check-runs?per_page=100').get('check_runs', [])
+                  if c.get('conclusion') in FAILED}
+        failing -= before
+        if failing:
+            return 'fail', sorted(failing)
+    if not tested or any(c.get('status') != 'completed' for c in tested):
+        return 'pending', []
+    return 'pass', []
+
+
+def checks_failed_text(record):
+    lines = [f'{FINISHER_HANDOFF} the conflict resolver merged `main` into this branch as `{record["head"]}` '
+             f'(resolving `{record.get("merge_of", "?")}`, sort {record.get("sort", "?")}), and the merge fails '
+             f'checks the branch passed before: ' + ', '.join(f'`{n}`' for n in record.get('failing') or []) + '. '
+             'The resolver kept both sides\' text, but together they don\'t pass: often one side changed a '
+             'function\'s signature or a type and the other added a caller of it. `automerge` is off again.']
+    lines += detail_lines(record)
+    lines.append('Done when: the merge is fixed on this branch (a new commit, no force-push), the checks that failed '
+                 'pass, and both sides\' changes are kept. Then add `automerge` again.')
+    return defang('\n\n'.join(lines))
+
+
+def hand_off_failed_merge(api, pr, record, labels):
+    """Comment and `needs-mac` first, then the arming labels off, as `to_finisher` does."""
+    api.post(f'issues/{pr}/comments', {'body': checks_failed_text(record)}, app=True)
+    api.post(f'issues/{pr}/labels', {'labels[]': FINISHER}, app=True)
+    for name in ARMED:
+        if name in labels:
+            drop_label(api, pr, name)
+
+
+def watch_merges(api, pulls, recs, now, only=None, log=print):
+    """Hand each open PR whose head is still a merge this script pushed, and whose test jobs fail on it, to the
+    finisher. Returns the records it posted."""
+    pushed = {r['merge']: r for r in recs if r.get('kind') == 'case' and r.get('outcome') == 'merged' and r.get('merge')}
+    handed = {(r.get('pr'), r.get('head')): r for r in recs
+              if r.get('kind') == 'case' and r.get('outcome') == CHECKS_FAILED}
+    posted = []
+    for pull in pulls:
+        pr, sha = pull['number'], pull['head']['sha']
+        merged = pushed.get(sha)
+        if only and pr != only or not merged or merged.get('pr') != pr:
+            continue
+        labels = {label['name'] for label in pull.get('labels', [])}
+        if LABEL in labels:
+            continue  # its re-arm failed part way; `run` re-arms it first, and the next run watches it
+        try:
+            if (pr, sha[:7]) in handed:
+                continue  # handed off once at this head; a person who re-armed it since (a rerun passed) decides
+            if not labels & set(ARMED) or FINISHER in labels:
+                continue  # someone took it out of the queue or handed it off: theirs now
+            if now - parse_time(merged['at']) > timedelta(hours=WATCH_HOURS):
+                continue
+            state, failing = merge_checks(api, sha, merged['head_sha'])
+            if state != 'fail':
+                continue
+            record = {'kind': 'case', 'pr': pr, 'head': sha[:7], 'head_sha': sha, 'merge_of': merged.get('head'),
+                      'base': merged.get('base'), 'sort': merged.get('sort'), 'files': merged.get('files'),
+                      'outcome': CHECKS_FAILED, 'failing': failing,
+                      'reason': 'the merge fails ' + ', '.join(f'`{n}`' for n in failing)}
+            log(f'#{pr}: its resolver merge {sha[:7]} fails {", ".join(failing)}; handing it to the Mac finisher.')
+            text = (f'**Conflict resolver** for #{pr}: its merge `{sha[:7]}` fails checks the branch passed before, '
+                    f'outcome **{CHECKS_FAILED}**; handed to the Mac finisher.')
+            # The hand-off goes first: one that fails part way leaves the PR armed with no record, so the next run
+            # sees the same failure and tries again; once handed off, the PR is skipped above even without a record.
+            hand_off_failed_merge(api, pr, record, labels)
+            api.post(f'issues/{LOG_ISSUE}/comments',
+                     {'body': record_comment(record, '\n\n'.join([text, *detail_lines(record)]))})
+            posted.append(record)
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as error:
+            log(f'::warning::#{pr}: watching its merge stopped ({describe(error)}); the next run tries again.')
+    return posted
+
+
 # What `handoff` says when a PR is no longer the resolver's: its thread pushed, armed or closed it.
 TAKEN_BACK = ('not open', 'armed again', 'no conflict hand-off on its current head')
 
@@ -775,13 +872,14 @@ def run(api, repo, base, workdir, only=None, read_token=None, write_token=None, 
     # marker: main can move again while the head stays put (a clean re-arm pushes nothing), and that is a new conflict.
     done = {}
     for r in recs:
-        if r.get('kind') == 'case':
+        if r.get('kind') == 'case' and r.get('outcome') != CHECKS_FAILED:
             done[(r.get('pr'), r.get('head'))] = r
     # Merges this script pushed, by commit: a PR whose head is one and that is not armed lost its re-arm to an error.
     pushed = {r['merge']: r for r in recs if r.get('kind') == 'case' and r.get('outcome') == 'merged' and r.get('merge')}
-    today = [r for r in recs if r.get('kind') == 'case' and r.get('outcome') != 'skipped'
+    today = [r for r in recs if r.get('kind') == 'case' and r.get('outcome') not in ('skipped', CHECKS_FAILED)
              and now - parse_time(r['at']) < timedelta(days=1)]
     pulls = api.get_all(f'pulls?state=open&base={quote(base, safe="")}&per_page=100')
+    watched = watch_merges(api, pulls, recs, now, only, log)
     resolver = Resolver(api, repo, base, workdir, read_token, write_token, cli, log, claude, now, remote)
     posted = []
     for pull in pulls:
@@ -839,7 +937,7 @@ def run(api, repo, base, workdir, only=None, read_token=None, write_token=None, 
             finish(api, pr, record, base, marker, labels)
         except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as error:
             log(f'::warning::#{pr}: the resolver stopped ({describe(error)}); the next run tries again.')
-    return posted
+    return watched + posted
 
 
 def report(api, recs, now=None, conflict_comments=None):
@@ -852,7 +950,8 @@ def report(api, recs, now=None, conflict_comments=None):
         return 'The trial has not started.'
     end = start + timedelta(hours=TRIAL_HOURS)
     # A run that began before the end may post up to its timeout later.
-    cases = [r for r in recs if r.get('kind') == 'case' and start <= parse_time(r['at']) <= end + timedelta(minutes=90)]
+    cases = [r for r in recs if r.get('kind') == 'case' and r.get('outcome') != CHECKS_FAILED
+             and start <= parse_time(r['at']) <= end + timedelta(minutes=90)]
     # A Claude or push outage is the job's fault, not the resolver's judgment: listed, not graded.
     broken = [r for r in cases if r.get('sort') in ('small', 'medium') and r.get('outcome') == 'failed']
     combine = [r for r in cases if r.get('sort') in ('small', 'medium') and r.get('outcome') != 'failed']
