@@ -172,8 +172,15 @@ final class MarginDestinationSettingsSheet: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        question = MarginDestinationQuestion(defaults: defaults)
-        value = MarginDestinationQuestion(defaults: defaults).settingsValue
+        let question = MarginDestinationQuestion(defaults: defaults)
+        self.question = question
+        value = question.settingsValue
+    }
+
+    /// The row came on screen: the first-run sheet may have stored an answer since.
+    func refresh() {
+        let now = MarginDestinationQuestion(defaults: defaults).settingsValue
+        if now != value { value = now }
     }
 
     /// The row's tap: a new question per sheet, so its one-answer guard is per sheet.
@@ -209,6 +216,7 @@ struct MarginDestinationSettingsRow: View {
         }
         .foregroundStyle(.primary)
         .accessibilityIdentifier("settings.marginDestination.row")
+        .onAppear { sheet.refresh() }
     }
 }
 
@@ -303,6 +311,12 @@ struct MarginDestinationSheet: View {
                     Button(context.fromSettings ? "Cancel" : "Not now") { dismiss() }
                         .accessibilityIdentifier("marginDestination.notNow")
                 }
+            }
+            // Back from a step to the list: the listener may pick again (#5610), so a tap on the list isn't swallowed.
+            .onChange(of: path) { _, now in
+                guard now.isEmpty, answered else { return }
+                answered = false
+                question.backToList()
             }
             .navigationDestination(for: Step.self) { step in
                 switch step {
