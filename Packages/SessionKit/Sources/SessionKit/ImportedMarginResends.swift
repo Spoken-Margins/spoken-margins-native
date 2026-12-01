@@ -17,7 +17,7 @@ public enum ImportedMarginResends {
         let shareProvenance: String?
         let replyLinks: Set<MarginReplyLink>
 
-        /// `withPlace: false` leaves out the offsets and the quote, for `isWidenedPoint`.
+        /// `withPlace: false` leaves out the offsets and the quote, for `isSamePointMargin` and `CopyKey`.
         init(_ margin: ImportedCommentaryInterjection, withPlace: Bool = true) {
             transcript = margin.approvedTranscript.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
             // The ids of the sender's acoustic signatures are named per export; the place isn't.
@@ -44,10 +44,52 @@ public enum ImportedMarginResends {
 
     /// One equivalence rule for both the importer and coop-packet check. Ineligible Margins are
     /// unique to their packet; a checker must not call ambiguous legacy Margins duplicate copies.
+    /// Two keys are equal when `plan` would match their Margins: the same fingerprint, or a bare point and the
+    /// sentence a later build sends for it (`isSamePointMargin`, #5580). The hash leaves the place out, so such a
+    /// pair lands in one bucket.
     public struct CopyKey: Hashable {
         let sender: String
         let fingerprint: Fingerprint
+        let placeless: Fingerprint
+        let shape: PlaceShape
         let packetIdentity: MarginPacketIdentity?
+
+        public static func == (lhs: CopyKey, rhs: CopyKey) -> Bool {
+            guard lhs.sender == rhs.sender, lhs.packetIdentity == rhs.packetIdentity, lhs.placeless == rhs.placeless else {
+                return false
+            }
+            return lhs.fingerprint == rhs.fingerprint
+                || (lhs.packetIdentity == nil && PlaceShape.isPointAndSentence(lhs.shape, rhs.shape))
+        }
+
+        public func hash(into hasher: inout Hasher) {
+            hasher.combine(sender)
+            hasher.combine(placeless)
+            hasher.combine(packetIdentity)
+        }
+    }
+
+    /// How a Margin's text place travelled: a bare point (start == end, no quote), as older builds sent a Margin made at
+    /// a point, or a range with its quote, as builds from #5558 send it.
+    enum PlaceShape: Hashable {
+        case point
+        case sentence
+        case other
+
+        init(_ anchor: PortableAnchorEvidence) {
+            let hasQuote = !(anchor.exactText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if let start = anchor.startChar, anchor.endChar == start, !hasQuote {
+                self = .point
+            } else if let start = anchor.startChar, let end = anchor.endChar, end > start, hasQuote {
+                self = .sentence
+            } else {
+                self = .other
+            }
+        }
+
+        static func isPointAndSentence(_ lhs: PlaceShape, _ rhs: PlaceShape) -> Bool {
+            (lhs == .point && rhs == .sentence) || (lhs == .sentence && rhs == .point)
+        }
     }
 
     /// `sender` is the packet's display label. A packet whose sender set no name is still from one phone when it
@@ -58,8 +100,10 @@ public enum ImportedMarginResends {
         let label = sender?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let sender = label.isEmpty ? SenderID.valid(senderId).map { "sender-id:" + $0 } ?? "" : label
         let eligible = !sender.isEmpty && margin.shareProvenance.map(MarginShareProvenance.isValidToken) == true
-        return CopyKey(sender: sender, fingerprint: Fingerprint(margin), packetIdentity: eligible ? nil :
-            MarginPacketIdentity(packageDigest: packageDigest, packageScopedId: margin.packageScopedId))
+        return CopyKey(
+            sender: sender, fingerprint: Fingerprint(margin), placeless: Fingerprint(margin, withPlace: false),
+            shape: PlaceShape(margin.anchorEvidence),
+            packetIdentity: eligible ? nil : MarginPacketIdentity(packageDigest: packageDigest, packageScopedId: margin.packageScopedId))
     }
 
     public struct Plan: Equatable, Sendable {
@@ -130,20 +174,11 @@ public enum ImportedMarginResends {
     ///
     /// The relation is symmetric (`isSamePointMargin`): a friend may open the newer packet first and the older one after
     /// (audit on 79478df), and either order must keep one copy.
+    /// The co-op packet check compares the same pairs through `CopyKey` (#5580).
     static func isSamePointMargin(_ lhs: ImportedCommentaryInterjection, _ rhs: ImportedCommentaryInterjection) -> Bool {
-        isWidenedPoint(lhs, of: rhs) || isWidenedPoint(rhs, of: lhs)
-    }
-
-    private static func isWidenedPoint(_ incoming: ImportedCommentaryInterjection, of held: ImportedCommentaryInterjection) -> Bool {
-        let new = incoming.anchorEvidence
-        let old = held.anchorEvidence
-        guard let token = incoming.shareProvenance, MarginShareProvenance.isValidToken(token),
-              held.shareProvenance == token,
-              let oldStart = old.startChar, old.endChar == oldStart,
-              (old.exactText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let newStart = new.startChar, let newEnd = new.endChar, newEnd > newStart,
-              !(new.exactText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        return Fingerprint(incoming, withPlace: false) == Fingerprint(held, withPlace: false)
+        guard let token = lhs.shareProvenance, MarginShareProvenance.isValidToken(token), rhs.shareProvenance == token,
+              PlaceShape.isPointAndSentence(PlaceShape(lhs.anchorEvidence), PlaceShape(rhs.anchorEvidence)) else { return false }
+        return Fingerprint(lhs, withPlace: false) == Fingerprint(rhs, withPlace: false)
     }
 
     /// A packet already held arrives again through a share link (the same file opened from a link, or a link opened

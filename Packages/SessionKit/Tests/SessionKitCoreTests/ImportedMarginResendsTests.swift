@@ -948,6 +948,34 @@ final class ImportedMarginResendsTests: XCTestCase {
         XCTAssertEqual(try margins().map(\.resolution), [placedOnTheSentence])
     }
 
+    // The co-op packet check keys copies with `CopyKey`; it must pair the same Margins `plan` does (#5580).
+
+    private func copyKey(_ packet: Packet) throws -> ImportedMarginResends.CopyKey {
+        ImportedMarginResends.copyKey(packageDigest: packet.digest, sender: packet.label, margin: try XCTUnwrap(packet.margins.first))
+    }
+
+    func testACopyKeyPairsAPointWithItsSentenceAsThePlanDoes() throws {
+        let older = try copyKey(packet("O", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: point))
+        let newer = try copyKey(packet("U", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: widened()))
+        XCTAssertEqual(older, newer)
+        XCTAssertEqual(newer, older)
+        XCTAssertEqual([older: 1][newer], 1, "one bucket, whichever copy the check holds")
+        let rows: [(String, Packet)] = [
+            ("other context", packet("U", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, place: widened(prefix: "by "))),
+            ("another Margin's share token", packet("U", from: "Ada", [("love this", 61_000)], voiceMs: 4_000, place: widened())),
+            ("no share token", packet("U", from: "Ada", [("love this", 60_000)], voiceMs: 4_000, provenance: false, place: widened())),
+            ("another sender", packet("U", from: "Ben", [("love this", 60_000)], voiceMs: 4_000, person: "Ada", place: widened())),
+        ]
+        for (label, other) in rows { XCTAssertNotEqual(older, try copyKey(other), label) }
+    }
+
+    func testACopyKeyStillTellsTwoSentencesOneFieldApart() throws {
+        let base = try copyKey(packet("O", from: "Ada", [("love this", 60_000)], place: baseTextPlace))
+        XCTAssertEqual(base, try copyKey(packet("U", from: "Ada", [("love this", 60_000)], place: baseTextPlace)))
+        XCTAssertNotEqual(base, try copyKey(packet("U", from: "Ada", [("love this", 60_000)], place: textPlace(startChar: 121))))
+        XCTAssertNotEqual(base, try copyKey(packet("U", from: "Ada", [("love this", 60_000)], place: textPlace(exactText: "the harbour lights"))))
+    }
+
     // MARK: Helpers
 
     private struct Packet {
