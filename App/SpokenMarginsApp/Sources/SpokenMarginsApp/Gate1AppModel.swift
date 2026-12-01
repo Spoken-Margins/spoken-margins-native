@@ -355,7 +355,7 @@ final class Gate1AppModel: ObservableObject {
     @Published var listeningMapJSON = ""
     @Published var isGeneratingListeningMap = false
     @Published private(set) var localFoundationModelAvailability: LocalFoundationModelAvailability = .unavailable("Checking availability")
-    @Published var skipUnit = UserDefaults.standard.string(forKey: "skipUnit") ?? "paragraph"
+    @Published var skipUnit = TextSkipRule.resolved(stored: UserDefaults.standard.string(forKey: "skipUnit"))
     @Published var mediaSkipBackSeconds = Gate1AppModel.storedMediaSkipSeconds(forKey: "mediaSkipBackSeconds")
     @Published var mediaSkipForwardSeconds = Gate1AppModel.storedMediaSkipSeconds(forKey: "mediaSkipForwardSeconds")
     @Published var speechRate: Double = {

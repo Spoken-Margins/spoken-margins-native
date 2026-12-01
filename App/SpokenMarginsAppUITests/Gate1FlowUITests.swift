@@ -185,8 +185,8 @@ final class Gate1FlowUITests: XCTestCase {
         returnToNowPlayingFromTimelineIfNeeded()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
 
-        // The seeded article is one paragraph, so Next paragraph moves a sentence, or to the end, which finishes the
-        // article for good; Back then lands on a sentence. At every cut it reached the end (#3929).
+        // The seeded article is one paragraph, so Next moves a sentence (the default since #5535), or to the end,
+        // which finishes the article for good; Back then lands on a sentence. At every cut it reached the end (#3929).
         app.buttons["playback.forward.button"].tap()
         app.buttons["playback.back.button"].tap()
 
