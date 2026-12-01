@@ -119,7 +119,7 @@ public struct ItemDetailLoader {
             records: Dictionary(uniqueKeysWithValues: layersBeforeEchoes.map { layer in
                 (layer.id, hiddenSenders.visible((try? store.loadImportedCommentaryInterjections(layerId: layer.id)) ?? []))
             }),
-            ownMargins: itemOwnMargins)
+            ownMargins: [])
         let importedLayers = friendMargins.layers
         let importedInterjections = friendMargins.records
         // Worked out here so the Item screen's `body` doesn't read the store for it on every render (#2506). It
