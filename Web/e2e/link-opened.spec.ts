@@ -110,9 +110,11 @@ test('with the app and the link server on different origins, as in production, P
     },
   );
   const posts: string[] = [];
+  const origins: (string | null)[] = [];
   await context.route(`${RELAY}/**`, async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/opened')) {
+      origins.push(await route.request().headerValue('origin'));
       posts.push(`${route.request().method()} ${route.request().postData() ?? ''}`);
       await route.fulfill({ status: 204 });
       return;
@@ -127,6 +129,7 @@ test('with the app and the link server on different origins, as in production, P
   await arrival.getByRole('button', { name: 'Start from the beginning', exact: true }).click();
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0]).toMatch(/^POST [0-9a-f]{64}$/);
+  expect(origins, 'the post crossed from the app to the link server').toEqual([WEB]);
 });
 
 test('on the listen-here card (an article link), the notice shows and Hear sends the token (#5351)', async ({ page }) => {
