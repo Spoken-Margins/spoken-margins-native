@@ -74,4 +74,4 @@ The mini-player (about 64 pt) and the tab bar float as glass over the bottom 100
 
 - **Accepted:** the Now Playing redesign ("significantly better", with controls still "too bulky") and the Four tabs structure (`Design/proposals/four-tabs.md`).
 - **Rejected:** see [`tried.md`](tried.md). Among them are cluttered whole-app directions, shelves of glanceable icons, and extra buttons for rare cases.
-- **A lesson, 2026-12-01:** the #4956 Export Design changed only words. It added a heading and a caption to every control, and nobody looked at the result. The screen doubled in height, and its main action fell below the fold (#5605). Explaining a control in more words is not design.
+- **A lesson, 2026-12-01:** the #4956 Export Design changed only words. It added a heading and a caption to every control, and nobody looked at the result. The screen doubled in height, and its main action fell below the fold (#5605). Explaining a control in more words is not design. [`board.md`](board.md) keeps this and the owner's other verdicts.

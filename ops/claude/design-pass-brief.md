@@ -16,6 +16,7 @@ These issues describe one flow or one family of screens. Design them together, o
 
 ## 1. Read
 
+- `Design/board.md` first: the owner's verdicts on past Designs (the Export screen, Settings and the podcast-finding quiz so far). Each Bad entry ends in principles. Your Design must break none of them, and `design.md` says in one line per principle how it avoids that failure. Each Good entry is a pattern to learn from.
 - `Design/visual-language.md`: what this app looks like, its tokens, type, motion, and the bottom-of-screen rule. Every mockup follows it.
 - `Design/tried.md`: what the owner has rejected. Don't offer it again.
 - `docs/decisions.md`, the entries of 2026-11-09, 2026-11-10 and 2026-11-12 on what a Design comment holds.
@@ -80,9 +81,10 @@ Nothing is posted before fresh reviewers have read it. Give reviewers the render
    - **On-theme:** it uses `Design/visual-language.md`'s palette, type and shapes, and it looks like the same app as Now Playing.
    - **Polish:** alignment, spacing rhythm, consistent buttons, no truncation, and dark mode as good as light.
    - **Would ship in a top App Store app:** yes or no.
+   - **Not on the board:** it repeats none of the failures in `Design/board.md` (give the critic that file).
 
    Any "no" is a gap. Fix it, render again, and send it back to the same critic, with a short list of what changed and why. Don't start a fresh critic for each round: on 2026-12-01 three fresh critics in a row on #5602 flip-flopped (one asked for a looping row under the grid, the next called it decoration), while the critic kept on #5605 converged in two rounds. An owner's decision (for example, his four tiles on #5602) is not open to the critic: tell it so, and reject a fix that undoes one, in `review.md`. Post nothing until the critic says yes to every line, or you have tried three times. If you hit the limit, post the best version, and list the critic's open points in Defaults taken.
-2. **Gap finder** (Agent tool, `model: opus`): missed states, flows around it that break, owner outcomes not met, starting states not covered, contradictions with `Design/`, `docs/journeys.md` or the record, and anything a listener would see half-built.
+2. **Gap finder** (Agent tool, `model: opus`): every principle in `Design/board.md` the draft breaks, then missed states, flows around it that break, owner outcomes not met, starting states not covered, contradictions with `Design/`, `docs/journeys.md` or the record, and anything a listener would see half-built.
 3. **Builder read** (Agent tool, `model: sonnet`): could a builder build the plan's PR from the mockups and notes without making a design call? Every question it asks is a gap.
 
 Fix every real gap. Write `{{OUT_DIR}}/review.md`: each finding, and what you did about it (fixed, or rejected with why).
