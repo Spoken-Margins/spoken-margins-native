@@ -748,7 +748,7 @@ final class Gate1AppModel: ObservableObject {
 
     func acceptCurrentTermsAndEnableOnDeviceVoice() {
         guard SpokenMarginsTerms.hasBundledText() else {
-            pendingTermsVoiceSelection = nil
+            pendingTermsVoiceSelection = nil; pendingPlaybackAfterTerms = nil // a stale play would hold Done's first listen back (#5547)
             isTermsOfUsePresented = false
             ttsVoiceSelection = .system
             saveSpeechSettings()
@@ -790,8 +790,7 @@ final class Gate1AppModel: ObservableObject {
     private func continuePlaybackAfterTerms(_ action: PendingPlaybackAfterTerms?) {
         guard let action else { return }
         switch action {
-        case .startCurrentItem:
-            start()
+        case .startItem(let itemId): if activeItemId == itemId { start() } else { startNewSession(id: itemId) } // #5547
         case .resumeSession(let sessionId):
             guard let session = try? store?.loadSession(id: sessionId) else {
                 reportFailure("The listening session could not be restored after choosing a voice.")
@@ -1303,7 +1302,7 @@ final class Gate1AppModel: ObservableObject {
 
     func start() {
         guard !blockOfflineEpisodeStart(itemId: activeItemId) else { return }
-        guard !requireTermsDecisionBeforePlayback(.startCurrentItem) else { return }
+        guard !requireTermsDecisionBeforePlayback(.startItem(activeItemId)) else { return }
         hangTelemetry.labels.scoped("start.clearTheWay") {
             if !hasActiveSession { resetMixWithOtherAudioForNewSession() }
             stopSpeechPreviews()

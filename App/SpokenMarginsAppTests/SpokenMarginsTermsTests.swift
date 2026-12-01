@@ -300,6 +300,60 @@ final class SupertonicTermsGateTests: XCTestCase {
         XCTAssertNotNil(model.snapshot.sessionId)
     }
 
+    /// #5547: on a first listen, Start on a row that isn't the selected item raised the Terms; Done's first listen then
+    /// started the Welcome sample under the sheet, and the answer played the Welcome instead of the row tapped.
+    func testDecliningTermsStartsTheTappedRowWhenDonesFirstListenComesLater() async {
+        let model = makeFirstListenModel()
+        defer { restoreDefaults() }
+        XCTAssertEqual(model.activeItemId, Gate1AppModel.welcomeSampleItemId, "the Welcome sample is the selected item")
+
+        model.startItem(id: "item-pill")
+        XCTAssertTrue(model.isTermsOfUsePresented)
+        await model.startFirstListen(pickedSourceIds: [], allowsWelcomeSample: true)
+        model.declineCurrentTerms()
+
+        XCTAssertEqual(model.snapshot.itemId, "item-pill")
+        XCTAssertEqual(model.snapshot.status, .playing)
+    }
+
+    /// #5547: the answer starts the item the listener tapped even when the selection moved while the sheet was up,
+    /// for both answers.
+    func testEitherTermsAnswerStartsTheTappedItemAfterTheSelectionMoved() {
+        for accepts in [false, true] {
+            let model = makeFirstListenModel()
+            model.startItem(id: "item-pill")
+            XCTAssertTrue(model.isTermsOfUsePresented)
+            model.activeItemId = Gate1AppModel.welcomeSampleItemId
+
+            if accepts { model.acceptCurrentTermsAndEnableOnDeviceVoice() } else { model.declineCurrentTerms() }
+
+            XCTAssertEqual(model.snapshot.itemId, "item-pill", accepts ? "Agree" : "Use iOS Voice")
+            XCTAssertEqual(model.snapshot.status, .playing, accepts ? "Agree" : "Use iOS Voice")
+            restoreDefaults()
+        }
+    }
+
+    /// A listener on a first run with the Terms unanswered, the Library seeded, and the Welcome sample selected.
+    private func makeFirstListenModel() -> Gate1AppModel {
+        firstListenDefaults = StandardDefaultsSnapshot(keys: termsAndVoiceDefaultsKeys)
+        let defaults = UserDefaults.standard
+        SpokenMarginsTerms.clearAcceptance(in: defaults)
+        defaults.set(true, forKey: "supertonicTTSMigrationV1")
+        defaults.set(AppTTSVoiceSelection.james.rawValue, forKey: "ttsVoiceSelection")
+        defaults.set("supertonic", forKey: "ttsMode")
+        let model = Gate1AppModel(audioPlaybackClient: TermsNoopAudioPlaybackClient())
+        model.resetAndSeed()
+        model.addSampleItem()
+        return model
+    }
+
+    private var firstListenDefaults: StandardDefaultsSnapshot?
+
+    private func restoreDefaults() {
+        firstListenDefaults?.restore()
+        firstListenDefaults = nil
+    }
+
     private var termsAndVoiceDefaultsKeys: [String] {
         [
             SpokenMarginsTerms.acceptanceVersionKey,
