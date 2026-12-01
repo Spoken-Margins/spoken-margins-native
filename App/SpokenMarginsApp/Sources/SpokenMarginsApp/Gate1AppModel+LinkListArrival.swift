@@ -294,8 +294,12 @@ extension Gate1AppModel {
             case .link(let url):
                 self.sourceImportTask = nil
                 // The card shows the link import's own progress ("Adding the link…") from here; a refusal shows its
-                // reason, and a friend's link opening its review is done, as an added list is.
-                switch self.pasteAndGoWithoutLinkList(url.absoluteString) {
+                // reason, and a friend's link opening its review is done, as an added list is. The add runs on the main
+                // actor; the label lets the hang probe name it, as Paste & go's own does.
+                let outcome = self.hangTelemetry.labels.scoped("pasteAndGo") {
+                    self.pasteAndGoWithoutLinkList(url.absoluteString)
+                }
+                switch outcome {
                 case .notAdded(let reason): self.linkListArrival.phase = .refused(reason)
                 case .openingShareLink, .addedText: self.linkListArrival.phase = .added
                 case .resolvingLink, .readingLinkList: self.linkListArrival.phase = .idle
