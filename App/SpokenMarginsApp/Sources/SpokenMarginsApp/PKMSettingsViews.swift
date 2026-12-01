@@ -81,7 +81,7 @@ struct MarginOutputDestinationsSection: View {
                 .accessibilityIdentifier("settings.marginOutput.add")
             }
             if let notice = coordinator.notice { StatusMessageText(message: notice.message, isFailure: notice.isFailure) }
-            if coordinator.destinations.contains(where: \.isEnabled) {
+            if coordinator.offersRetry {
                 Button("Retry Delivery") { Task { await coordinator.retry() } }
             }
         }

@@ -370,7 +370,7 @@ struct MarginDestinationNotesStep: View {
     let done: () -> Void
 
     @State private var choosingFolder = false
-    @State private var pickedFolderName: String?
+    @State private var folderPick = MarginDestinationFolderPick()
     @State private var failure: String?
 
     static let folderDetail = "Each Margin becomes a Markdown note, in an Obsidian vault or any folder."
@@ -383,12 +383,16 @@ struct MarginDestinationNotesStep: View {
                     failure = nil
                     choosingFolder = true
                 }
-                if let pickedFolderName {
+                if let pickedFolderName = folderPick.folderName {
                     Text(fromSettings
                          ? "\(pickedFolderName) is added. Send a test note from Notes Folder, then start delivery."
                          : "Margins will go to \(pickedFolderName).")
                         .accessibilityIdentifier("marginDestination.notes.folderPicked")
-                    Button("Done", action: done).accessibilityIdentifier("marginDestination.notes.done")
+                    Button("Done") {
+                        folderPick.confirm(marginOutput, fromSettings: fromSettings)
+                        done()
+                    }
+                    .accessibilityIdentifier("marginDestination.notes.done")
                 }
                 if let failure { FailureMessageLabel(failure).font(.footnote) }
             }
@@ -411,13 +415,7 @@ struct MarginDestinationNotesStep: View {
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
             switch result {
             case .success(let url):
-                // The same add Settings' Notes Folder uses. On first run the listener picked "My notes, a folder" to
-                // have their one or two Margins written there, so it delivers at once (Default taken on #4672). From
-                // Settings it starts paused as Notes Folder does: "All Margins" would write a whole Library at one tap.
-                if let destination = marginOutput.addDestination(folder: url) {
-                    if !fromSettings { marginOutput.setEnabled(destination.id, true) }
-                    pickedFolderName = url.lastPathComponent
-                } else {
+                if !folderPick.pick(url, in: marginOutput) {
                     failure = marginOutput.notice?.message ?? "Couldn't use that folder."
                 }
             case .failure(let error):
@@ -425,6 +423,39 @@ struct MarginDestinationNotesStep: View {
                 failure = marginOutput.notice?.message
             }
         }
+    }
+}
+
+/// The notes step's folder: what a pick and Done do (#5550), apart from the view so a test drives the same calls.
+///
+/// A pick adds the folder the way Settings' Notes Folder does, paused, so it writes nothing. On first run the listener
+/// chose "My notes, a folder" to have their Margins written there, so Done starts delivery (Default taken on #4672,
+/// moved from the pick to Done by #5550: the Test Desk saw the note land before Done). From Settings it stays paused as
+/// Notes Folder does: "All Margins" would write a whole Library at one tap. Leaving the sheet without Done leaves the
+/// folder paused in Settings › Notes Folder, where Start Delivery starts it.
+@MainActor
+struct MarginDestinationFolderPick {
+    /// The destination the latest pick added, paused until Done.
+    private(set) var destinationID: String?
+    private(set) var folderName: String?
+
+    /// Adds the picked folder, replacing an earlier pick in this sheet that hasn't started. False when it couldn't be added.
+    mutating func pick(_ url: URL, in marginOutput: MarginOutputCoordinator) -> Bool {
+        guard let destination = marginOutput.addDestination(folder: url, replacingUnstarted: destinationID) else {
+            // An earlier pick may have been replaced already: offer no Done for a folder that isn't set up.
+            destinationID = nil
+            folderName = nil
+            return false
+        }
+        destinationID = destination.id
+        folderName = url.lastPathComponent
+        return true
+    }
+
+    /// Done: on first run, the listener confirming the folder, so delivery starts now.
+    func confirm(_ marginOutput: MarginOutputCoordinator, fromSettings: Bool) {
+        guard !fromSettings, let destinationID else { return }
+        marginOutput.setEnabled(destinationID, true)
     }
 }
 
