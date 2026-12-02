@@ -293,6 +293,8 @@ final class AppColorUsageGuardTests: XCTestCase {
 
     private static let tints: [String: TintKind] = [
         "evergreen@0.12": .noText,
+        // #5602: the pick screen's tile border and placeholder lines, and the first-Margin prompt's hairline.
+        "evergreen@0.45": .noText, "secondaryText@0.4": .noText, "listeningAccent@0.35": .noText,
         // #3739 slice 2: `tintedFillPairs`.
         "ochre@0.12": .audited, "evergreen@0.16": .audited,
         "listeningAccent@0.18": .audited, "softGreen@0.85": .audited, "softGreen@0.55": .audited,

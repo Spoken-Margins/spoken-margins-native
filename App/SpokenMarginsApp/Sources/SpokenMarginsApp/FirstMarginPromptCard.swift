@@ -15,7 +15,7 @@ struct FirstMarginPromptCard: View {
                 HStack(spacing: 12) {
                     Image(systemName: "mic.fill")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(AppColors.listeningBackground)
+                        .foregroundStyle(AppColors.interjectText)
                         .frame(width: 38, height: 38)
                         .background(AppColors.listeningAccent, in: Circle())
                         .accessibilityHidden(true)
@@ -23,7 +23,7 @@ struct FirstMarginPromptCard: View {
                         Text("Say what you're thinking").font(.headline).foregroundStyle(.white)
                         Text("It stays pinned to this moment.")
                             .font(.subheadline)
-                            .foregroundStyle(AppColors.watchSecondary)
+                            .foregroundStyle(.white.opacity(0.85))
                     }
                     .multilineTextAlignment(.leading)
                     Spacer(minLength: 0)

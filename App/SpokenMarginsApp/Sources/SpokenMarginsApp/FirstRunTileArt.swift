@@ -42,6 +42,8 @@ struct FirstRunTileArt: View {
         static let micLime = Color(red: 0xDB / 255, green: 0xED / 255, blue: 0x8D / 255)
         static let cream = Color(red: 0xFF / 255, green: 0xF0 / 255, blue: 0xBE / 255)
         static let ink = Color(red: 0x14 / 255, green: 0x1A / 255, blue: 0x14 / 255)
+        /// The Margin mark's stroke: a shape on the tile, never text.
+        static let marginMark = AppColors.ochre
         static let ochreDeep = Color(red: 0x8C / 255, green: 0x54 / 255, blue: 0x00 / 255)
     }
 
@@ -140,7 +142,7 @@ struct FirstRunTileArt: View {
         line(&canvas, CGRect(x: 50, y: 65, width: 46, height: 4), AppColors.secondaryText, opacity: 0.4)
         line(&canvas, CGRect(x: 50, y: 74, width: 36, height: 4), AppColors.secondaryText, opacity: 0.4)
         canvas.fill(roundedRect(CGRect(x: 31, y: 42, width: 4.5, height: 19), 2.2), with: .color(AppColors.ochre))
-        card(&canvas, roundedRect(CGRect(x: 104, y: 40, width: 44, height: 26), 13), fill: Ink.cream, stroke: AppColors.ochre)
+        card(&canvas, roundedRect(CGRect(x: 104, y: 40, width: 44, height: 26), 13), fill: Ink.cream, stroke: Ink.marginMark)
         for (x, y, height) in [(113.0, 49.0, 8.0), (119, 46, 14), (125, 50, 6), (131, 47, 12), (137, 50, 6)] {
             canvas.fill(roundedRect(CGRect(x: x, y: y, width: 3, height: height), 1.5), with: .color(Ink.ochreDeep))
         }
@@ -159,7 +161,7 @@ struct FirstRunTileArt: View {
         canvas.stroke(head, with: .color(AppColors.softGreen), style: StrokeStyle(lineWidth: 3))
         var tick = Path(); tick.move(to: CGPoint(x: 82, y: 58)); tick.addLine(to: CGPoint(x: 82, y: 68))
         canvas.stroke(tick, with: .color(AppColors.ochre), style: StrokeStyle(lineWidth: 2.5))
-        card(&canvas, roundedRect(CGRect(x: 44, y: 14, width: 96, height: 46), 13), fill: Ink.cream, stroke: AppColors.ochre)
+        card(&canvas, roundedRect(CGRect(x: 44, y: 14, width: 96, height: 46), 13), fill: Ink.cream, stroke: Ink.marginMark)
         canvas.fill(Path(ellipseIn: CGRect(x: 54, y: 28, width: 20, height: 20)), with: .color(AppColors.plum))
         canvas.fill(Path(ellipseIn: CGRect(x: 60.4, y: 31.4, width: 7.2, height: 7.2)), with: .color(.white))
         var shoulders = Path()

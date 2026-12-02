@@ -278,7 +278,7 @@ struct FirstRunTile: View {
                     picture.frame(width: 96).frame(minHeight: 72)
                     Text(FirstRunTileWords.title(tile))
                         .font(.system(.title3, design: .serif).weight(.bold))
-                        .foregroundStyle(AppColors.text.opacity(needsInternet ? 0.6 : 1))
+                        .foregroundStyle(needsInternet ? AppColors.secondaryText : AppColors.text)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -293,7 +293,7 @@ struct FirstRunTile: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(FirstRunTileWords.title(tile))
                             .font(.system(.title3, design: .serif).weight(.bold))
-                            .foregroundStyle(AppColors.text.opacity(needsInternet ? 0.6 : 1))
+                            .foregroundStyle(needsInternet ? AppColors.secondaryText : AppColors.text)
                         Text(FirstRunTileWords.footnote(tile))
                             .font(.footnote)
                             .foregroundStyle(AppColors.secondaryText)
