@@ -1507,7 +1507,7 @@
    "presentation": "push",
    "file": "SettingsScreen.swift",
    "line": 429,
-   "anchor": "NavigationLink { ReadLaterScreen()",
+   "anchor": "NavigationLink(\"Read Later Services\")",
    "present_line": null,
    "condition": "",
    "notes": ""

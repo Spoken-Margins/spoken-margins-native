@@ -107,7 +107,6 @@ struct QuickFolderSettingsRow: View {
     /// The folder this row shows; nil for the "None chosen" row.
     let folderID: QuickFolderList.Entry.ID?
     @ObservedObject private var quickAccess: QuickAccessFolderState
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(model: Gate1AppModel, folderID: QuickFolderList.Entry.ID? = nil) {
         self.model = model
@@ -135,11 +134,7 @@ struct QuickFolderSettingsRow: View {
             }
             .accessibilityIdentifier("settings.quickFolder.row")
         } else {
-            // At the accessibility sizes Choose Folder goes under the title: beside it, both got too little width and
-            // broke mid-word ("Choos / e / Folder", Test Desk AX5, #5609).
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
-            layout {
+            HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Label("Quick Folder", systemImage: "folder")
                     Text(QuickFolderStatus.noneChosen)
@@ -149,7 +144,7 @@ struct QuickFolderSettingsRow: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(status.settingsAccessibilityLabel)
                 .accessibilityIdentifier("settings.quickFolder.row")
-                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
+                Spacer()
                 QuickFolderPickerButton(
                     hasWorkingFolder: false,
                     accessibilityIdentifier: "settings.quickFolder.choose",
