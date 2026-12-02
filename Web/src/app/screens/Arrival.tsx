@@ -26,6 +26,7 @@ import { fetchIntroMark, linkShareFetch } from '../logic/intro-link.ts';
 import { senderNameOrNone } from '../logic/reply-words.ts';
 import { trackReplyBox } from '../reply-boxes.ts';
 import { NotSavedError } from '../logic/storage.ts';
+import { forgetLaunchLink } from '../launch-link.ts';
 import { dontTellLabel, inSenderCheck, mayOffer, openedNotice, openedSignaller, openedToken, postOpened, toldNotNotice, withSignalled } from '../logic/opened-signal.ts';
 import { useData } from '../data.tsx';
 import type { PacketRead } from '../ports.ts';
@@ -102,6 +103,8 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
     if (started.current || !data.ready) return;
     started.current = true;
     if (link.kind !== 'link') {
+      // A cut-off link can't open on a reload either, and this card has no way into the app (#5650).
+      forgetLaunchLink();
       setState({ status: 'failed', message: ARRIVAL_WORDS.cutOff, reason: 'damaged' });
       reportPlayCheck({ type: 'failed', reason: 'link-broken' });
       return;
@@ -135,7 +138,11 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
         opened = packet;
         message = undefined;
       } catch (error) {
-        setState({ status: 'failed', message: failureWords(error), reason: error instanceof ShareLinkError ? error.reason : 'other' });
+        const reason = error instanceof ShareLinkError ? error.reason : 'other';
+        // A reload retries an offline or server failure; an expired, switched-off or damaged link stays dead, and this
+        // card has no way into the app, so a reload must open the app instead (#5650).
+        if (reason === 'damaged' || reason === 'expired' || reason === 'off') forgetLaunchLink();
+        setState({ status: 'failed', message: failureWords(error), reason });
         message = messageForFailure(error);
       }
       // After the try, so nothing about the sender's check can turn a link that opened into the failed card. Inside the
@@ -184,6 +191,9 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
     async (saved: Promise<void>, playing: boolean) => {
       try {
         await saved;
+        // Stored: a reload from here on opens the app, not this page again (#5650). Not stored: a reload brings the
+        // link back, so the friend can try again.
+        forgetLaunchLink();
       } catch (error) {
         if (!(error instanceof NotSavedError)) toast(`These Margins weren’t saved. ${plainError(error)}`, 'problem');
       }
