@@ -116,13 +116,97 @@ final class MarginThreadPresentationTests: XCTestCase {
         let context = MarginThreadPresentation.parentContext(
             of: .imported("b1"), itemId: "item", localMargins: [], layers: [layerA, layerB], importedMargins: imports
         )
-        XCTAssertEqual(context, .init(parent: .imported("a1"), senderLabel: "Ana", text: "This is the key claim"))
+        XCTAssertEqual(context, .init(
+            parent: .imported("a1"), senderLabel: "Ana", text: "This is the key claim", place: .clock(ms: 30_000, approximate: false)
+        ))
         XCTAssertNil(MarginThreadPresentation.parentContext(
             of: .imported("a1"), itemId: "item", localMargins: [], layers: [layerA, layerB], importedMargins: imports
         ), "a Margin that starts a thread has nothing to play first")
         XCTAssertNil(MarginThreadPresentation.parentContext(
             of: .imported("b1"), itemId: "item", localMargins: [], layers: [layerB], importedMargins: [imports[1]]
         ), "a missing parent can't be played")
+    }
+
+    /// #5453: two listening passes each hold a voice Margin "ij-002" with no words, at 1:03 and at 1:58 on the replay. A
+    /// friend's reply to the first must name 1:03, or the two read the same on the reply's detail sheet.
+    func testAReplyNamesThePassItAnswers() throws {
+        func pass(_ session: String, at ms: Int, digest: String) -> Interjection {
+            var margin = local("ij-002", at: ms, offset: Double(ms) / 1_000)
+            margin.sessionId = session
+            margin.transcript = ""
+            margin.displayText = nil
+            margin.sharedAs = [MarginPacketIdentity(packageDigest: digest, packageScopedId: "ij-002")]
+            return margin
+        }
+        let margins = [pass("pass-1", at: 63_000, digest: digestA), pass("pass-2", at: 118_000, digest: digestB)]
+        func reply(to digest: String) -> ImportedCommentaryInterjection {
+            imported("r1", layer: "layer-c", scoped: "r-1", time: 64_000, offset: 200, links: [
+                MarginReplyLink(conversationId: "c", parentPackageDigest: digest, parentPackageScopedId: "ij-002"),
+            ])
+        }
+        let sam = layer("layer-c", digest: digestC, label: "Sam")
+        let first = try XCTUnwrap(MarginThreadPresentation.parentContext(
+            of: .imported("r1"), itemId: "item", localMargins: margins, layers: [sam], importedMargins: [reply(to: digestA)]))
+        XCTAssertEqual(first.parent, .local("pass-1::ij-002"))
+        XCTAssertEqual(first.place, .clock(ms: 63_000, approximate: false))
+        XCTAssertEqual(MarginReplyWords.parentHeading(first), "Your Margin at 1:03")
+        XCTAssertNil(MarginReplyWords.parentWords(first), "a voice Margin with no words shows the heading alone")
+        let second = try XCTUnwrap(MarginThreadPresentation.parentContext(
+            of: .imported("r1"), itemId: "item", localMargins: margins, layers: [sam], importedMargins: [reply(to: digestB)]))
+        XCTAssertEqual(MarginReplyWords.parentHeading(second), "Your Margin at 1:58")
+    }
+
+    /// The parent's place: none for a Margin with no place (#4233) or a response, the row's paragraph on a text, and
+    /// "about" for a friend's Margin placed by a best guess.
+    func testTheParentsPlaceFollowsWhatTheListenerSeesForIt() throws {
+        func context(of margins: [Interjection], places: [String: MarginPlaces.Place] = [:]) throws -> MarginThreadPresentation.ParentContext {
+            let link = MarginReplyLink(conversationId: "c", parentPackageDigest: digestA, parentPackageScopedId: "mine")
+            return try XCTUnwrap(MarginThreadPresentation.parentContext(
+                of: .imported("r1"), itemId: "item", localMargins: margins, layers: [layerB],
+                importedMargins: [imported("r1", layer: "layer-b", scoped: "r-1", time: 1_000, offset: 9, links: [link])],
+                localPlaces: places))
+        }
+        var mine = local("mine", at: 0, offset: 1)
+        mine.sharedAs = [MarginPacketIdentity(packageDigest: digestA, packageScopedId: "mine")]
+        XCTAssertEqual(MarginReplyWords.parentHeading(try context(of: [mine])), "Your Margin at 0:00", "a placed Margin at the start")
+
+        var unplaced = mine
+        unplaced.movedOrigin = MovedMarginOrigin(
+            marginId: "mine", itemId: "item", sessionId: "session", liveMarginId: "live-mine", fromLiveSessionId: "live-quick",
+            fromLiveSessionTitle: "Quick session", markedAt: unplaced.createdAt,
+            movedAt: unplaced.createdAt.addingTimeInterval(60), placeKnown: false)
+        XCTAssertNil(try context(of: [unplaced]).place)
+        XCTAssertEqual(MarginReplyWords.parentHeading(try context(of: [unplaced])), "Your Margin")
+
+        var onText = mine
+        onText.anchor = Anchor(anchorType: .text, startChar: 400, endChar: 420, anchorBefore: "", anchorAfter: "")
+        onText.roughPercent = 40
+        XCTAssertEqual(MarginReplyWords.parentHeading(try context(of: [onText])), "Your Margin at 40%")
+        let places = [onText.sessionScopedId: MarginPlaces.Place(chapterName: "Ch. 2", paragraph: 3)]
+        XCTAssertEqual(MarginReplyWords.parentHeading(try context(of: [onText], places: places)), "Your Margin at paragraph 3")
+        let meeting = [onText.sessionScopedId: MarginPlaces.Place(chapterName: nil, paragraph: 3, meetingClockMs: 1_263_000)]
+        XCTAssertEqual(try context(of: [onText], places: meeting).place, .clock(ms: 1_263_000, approximate: false))
+
+        var response = mine
+        response.targetType = .assistantTurn
+        XCTAssertNil(try context(of: [response]).place, "a response isn't a place in the source")
+
+        let toA1 = MarginReplyLink.replying(to: MarginPacketIdentity(packageDigest: digestA, packageScopedId: "a-1"), parentConversationId: nil)
+        for (evidence, expected) in [
+            (AnchorResolutionEvidenceClass.exactEdition, "Ana's Margin at 21:03"),
+            (.transcriptVerified, "Ana's Margin at 21:03"),
+            (.mapInterpolated, "Ana's Margin at about 21:03"),
+            (.timestampFallback, "Ana's Margin at about 21:03"),
+            (.articleTextVerified, "Ana's Margin"),
+            (.unresolved, "Ana's Margin"),
+        ] {
+            var parent = imported("a1", layer: "layer-a", scoped: "a-1", time: 1_263_000, offset: 1)
+            parent.resolution = ImportedAnchorResolution(evidenceClass: evidence, localMediaTimeMs: 1_263_000)
+            let friend = try XCTUnwrap(MarginThreadPresentation.parentContext(
+                of: .imported("b1"), itemId: "item", localMargins: [], layers: [layerA, layerB],
+                importedMargins: [parent, imported("b1", layer: "layer-b", scoped: "b-1", time: nil, offset: 2, links: [toA1])]))
+            XCTAssertEqual(MarginReplyWords.parentHeading(friend), expected, "\(evidence)")
+        }
     }
 
     func testAnUnnamedSenderReadsAsSomeone() {

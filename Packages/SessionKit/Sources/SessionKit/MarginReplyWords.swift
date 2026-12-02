@@ -33,6 +33,40 @@ public enum MarginReplyWords {
     /// "Sam", or "A friend". For a line that starts with it.
     public static func heading(_ label: String?) -> String { senderName(label) ?? "A friend" }
 
+    /// The first line of a reply's "Replying to" section (#5453): whose Margin it answers and where it sits, so two
+    /// listening passes' Margins read apart. "Your Margin at 1:03", "Sam's Margin at about 21:03" for a best-guess place,
+    /// "Your Margin at paragraph 3", or "A friend's Margin" with no name and no place.
+    public static func parentHeading(_ context: MarginThreadPresentation.ParentContext) -> String {
+        parentHeading(context, clock: { clock(milliseconds: $0) })
+    }
+
+    /// `parentHeading` for VoiceOver, the clock said in words ("Your Margin at about 21 minutes, 3 seconds"), then the
+    /// Margin's words when the section shows them.
+    public static func parentHeadingSpoken(_ context: MarginThreadPresentation.ParentContext) -> String {
+        let heading = parentHeading(context, clock: { PlaybackPositionText.spoken(ms: $0) })
+        guard let words = parentWords(context) else { return heading }
+        return "\(heading). \(words)"
+    }
+
+    /// The parent's words for the section's second line, or nil when there are none worth showing: blank, or the stand-in a
+    /// voice Margin with no transcript carries, which repeats a clock the heading already gives.
+    public static func parentWords(_ context: MarginThreadPresentation.ParentContext) -> String? {
+        excerpt(of: context.text) == nil ? nil : context.text
+    }
+
+    private static func parentHeading(_ context: MarginThreadPresentation.ParentContext, clock: (Int) -> String) -> String {
+        let who: String
+        switch context.parent {
+        case .local: who = "Your"
+        case .imported: who = senderName(context.senderLabel).map { "\($0)'s" } ?? "A friend's"
+        }
+        switch context.place {
+        case nil: return "\(who) Margin"
+        case .clock(let ms, let approximate)?: return "\(who) Margin at \(approximate ? "about " : "")\(clock(ms))"
+        case .words(let words)?: return "\(who) Margin at \(words)"
+        }
+    }
+
     /// The line over a Margin being recorded or written that answers a shared Margin whose words are `parentText`.
     ///
     /// With words: `Replying to Sam: “first words…”`. With none (a voice Margin sent without a transcript, whose words are

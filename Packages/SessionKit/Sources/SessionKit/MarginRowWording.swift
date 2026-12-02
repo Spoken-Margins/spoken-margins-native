@@ -33,17 +33,28 @@ public enum MarginRowWording {
         }
         var parts: [String] = []
         if let name = placeName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { parts.append(name) }
-        if let mediaTimeMs {
-            parts.append(MarginDeepLink.clockPosition(ms: mediaTimeMs))
-        } else if let meetingClockMs {
-            parts.append(MarginDeepLink.clockPosition(ms: meetingClockMs))
-        } else if let paragraph, paragraph > 0 {
-            parts.append("paragraph \(paragraph)")
-        } else {
-            parts.append("\(roughPercent)%")
+        switch placeWords(mediaTimeMs: mediaTimeMs, meetingClockMs: meetingClockMs, paragraph: paragraph, roughPercent: roughPercent) {
+        case .clock(let ms, _): parts.append(MarginDeepLink.clockPosition(ms: ms))
+        case .words(let words): parts.append(words)
         }
         parts.append(day(of: createdAt, now: now, calendar: calendar, locale: locale))
         return parts.joined(separator: " · ")
+    }
+
+    /// Where a Margin sits in its source, before it is put into words: a clock time, or words such as "paragraph 3".
+    public enum Place: Equatable, Sendable {
+        /// `approximate` for a friend's Margin placed by a best guess (a map interpolation or the sender's own clock).
+        case clock(ms: Int, approximate: Bool)
+        case words(String)
+    }
+
+    /// The position part of `placeLine`, which the "Replying to" heading also names (#5453): the clock time for media,
+    /// else the meeting clock, else "paragraph N", else the rough percent.
+    public static func placeWords(mediaTimeMs: Int?, meetingClockMs: Int? = nil, paragraph: Int? = nil, roughPercent: Int) -> Place {
+        if let mediaTimeMs { return .clock(ms: mediaTimeMs, approximate: false) }
+        if let meetingClockMs { return .clock(ms: meetingClockMs, approximate: false) }
+        if let paragraph, paragraph > 0 { return .words("paragraph \(paragraph)") }
+        return .words("\(roughPercent)%")
     }
 
     /// "Tue" within the last week, "Tue 30 Sep" before that.

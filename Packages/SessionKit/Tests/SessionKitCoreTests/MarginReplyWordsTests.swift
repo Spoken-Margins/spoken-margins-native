@@ -98,6 +98,47 @@ final class MarginReplyWordsTests: XCTestCase {
         XCTAssertEqual(MarginLayerSynthesis.unnamedSenderLabel, "Someone", "the stored label does not change")
     }
 
+    /// #5453: the "Replying to" heading for every kind of parent and place, and when its words show.
+    func testTheParentHeadingForEveryWhoAndPlace() {
+        typealias Context = MarginThreadPresentation.ParentContext
+        let own = MarginReference.local("s::ij-002"), friend = MarginReference.imported("m1")
+        let rows: [(Context, String, String)] = [
+            (.init(parent: own, senderLabel: "you", text: "", place: .clock(ms: 63_000, approximate: false)),
+             "Your Margin at 1:03", "Your Margin at 1 minute, 3 seconds"),
+            (.init(parent: own, senderLabel: "you", text: "", place: .clock(ms: 3_723_000, approximate: false)),
+             "Your Margin at 1:02:03", "Your Margin at 1 hour, 2 minutes, 3 seconds"),
+            (.init(parent: own, senderLabel: "you", text: "", place: .words("paragraph 3")),
+             "Your Margin at paragraph 3", "Your Margin at paragraph 3"),
+            (.init(parent: own, senderLabel: "you", text: "", place: .words("40%")), "Your Margin at 40%", "Your Margin at 40%"),
+            (.init(parent: own, senderLabel: "you", text: "", place: nil), "Your Margin", "Your Margin"),
+            (.init(parent: friend, senderLabel: "Sam", text: "", place: .clock(ms: 1_263_000, approximate: false)),
+             "Sam's Margin at 21:03", "Sam's Margin at 21 minutes, 3 seconds"),
+            (.init(parent: friend, senderLabel: "Sam", text: "", place: .clock(ms: 1_263_000, approximate: true)),
+             "Sam's Margin at about 21:03", "Sam's Margin at about 21 minutes, 3 seconds"),
+            (.init(parent: friend, senderLabel: "Sam", text: ""), "Sam's Margin", "Sam's Margin"),
+            (.init(parent: friend, senderLabel: "Someone", text: "", place: .clock(ms: 1_263_000, approximate: false)),
+             "A friend's Margin at 21:03", "A friend's Margin at 21 minutes, 3 seconds"),
+            (.init(parent: friend, senderLabel: "  unsigned SENDER ", text: ""), "A friend's Margin", "A friend's Margin"),
+        ]
+        for (context, visible, spoken) in rows {
+            XCTAssertEqual(MarginReplyWords.parentHeading(context), visible)
+            XCTAssertEqual(MarginReplyWords.parentHeadingSpoken(context), spoken)
+        }
+    }
+
+    func testTheParentsWordsShowOnlyWhenTheyAreWords() {
+        func context(_ text: String) -> MarginThreadPresentation.ParentContext {
+            .init(parent: .local("s::ij-002"), senderLabel: "you", text: text, place: .clock(ms: 63_000, approximate: false))
+        }
+        XCTAssertEqual(MarginReplyWords.parentWords(context("The author never says why.")), "The author never says why.")
+        XCTAssertEqual(MarginReplyWords.parentHeadingSpoken(context("The author never says why.")),
+                       "Your Margin at 1 minute, 3 seconds. The author never says why.")
+        for hidden in ["", "  \n ", "\u{200B}", "Voice Margin at 21:00 in \u{201C}Title\u{201D}, recorded 3 Nov 2026", stand] {
+            XCTAssertNil(MarginReplyWords.parentWords(context(hidden)), hidden)
+            XCTAssertEqual(MarginReplyWords.parentHeadingSpoken(context(hidden)), "Your Margin at 1 minute, 3 seconds")
+        }
+    }
+
     func testTheClockIsThePlayersClock() {
         XCTAssertEqual(MarginReplyWords.clock(milliseconds: 105_000), "1:45")
         XCTAssertEqual(MarginReplyWords.clock(milliseconds: 599_999), "9:59")

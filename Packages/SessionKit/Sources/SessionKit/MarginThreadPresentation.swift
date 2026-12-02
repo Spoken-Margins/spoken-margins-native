@@ -35,11 +35,17 @@ public enum MarginThreadPresentation {
         public let parent: MarginReference
         public let senderLabel: String
         public let text: String
+        /// Where the parent sits in the listener's copy, so two passes' Margins with the same words read apart (#5453).
+        /// nil for a Margin with no place (#4233), a friend's Margin placed by its text only, or one not placed at all.
+        public let place: Place?
 
-        public init(parent: MarginReference, senderLabel: String, text: String) {
+        public typealias Place = MarginRowWording.Place
+
+        public init(parent: MarginReference, senderLabel: String, text: String, place: Place? = nil) {
             self.parent = parent
             self.senderLabel = senderLabel
             self.text = text
+            self.place = place
         }
     }
 
@@ -120,15 +126,20 @@ public enum MarginThreadPresentation {
     }
 
     /// The Margin to name or play first when `reference` is a reply whose parent is in this Library.
+    /// - `localPlaces`: the Margins tab's place of each of the listener's own Margins, keyed by `sessionScopedId`, so a
+    ///   parent on a text or a meeting transcript is named by the paragraph or meeting clock its row shows.
     public static func parentContext(
         of reference: MarginReference,
         itemId: String,
         localMargins: [Interjection],
         layers: [ImportedCommentaryLayer],
-        importedMargins: [ImportedCommentaryInterjection]
+        importedMargins: [ImportedCommentaryInterjection],
+        localPlaces: [String: MarginPlaces.Place] = [:]
     ) -> ParentContext? {
         let graph = MarginReplyGraph.build(localMargins: localMargins, layers: layers, importedMargins: importedMargins)
-        let nodes = self.nodes(itemId: itemId, localMargins: localMargins, layers: layers, importedMargins: importedMargins)
+        let nodes = self.nodes(
+            itemId: itemId, localMargins: localMargins, layers: layers, importedMargins: importedMargins, localPlaces: localPlaces
+        )
         let parent: MarginReference?
         switch graph.states[reference] {
         case .linked(let linked): parent = linked.parent
@@ -136,7 +147,7 @@ public enum MarginThreadPresentation {
         case .parentMissing, nil: parent = nil
         }
         guard let parent, let node = nodes[parent] else { return nil }
-        return ParentContext(parent: parent, senderLabel: node.senderLabel, text: node.text)
+        return ParentContext(parent: parent, senderLabel: node.senderLabel, text: node.text, place: node.place)
     }
 
     /// The threads (a row at depth 0 and every row under it) that hold at least one row `matching` accepts.
@@ -162,6 +173,7 @@ public enum MarginThreadPresentation {
         let text: String
         let createdAt: Date
         let timeMs: Int?
+        let place: ParentContext.Place?
         var sortKey: String {
             switch reference {
             case .local(let id): return "local-\(id)"
@@ -174,7 +186,8 @@ public enum MarginThreadPresentation {
         itemId: String,
         localMargins: [Interjection],
         layers: [ImportedCommentaryLayer],
-        importedMargins: [ImportedCommentaryInterjection]
+        importedMargins: [ImportedCommentaryInterjection],
+        localPlaces: [String: MarginPlaces.Place] = [:]
     ) -> [MarginReference: Node] {
         let liveLayers = Dictionary(
             layers.filter { $0.itemId == itemId && $0.deletedAt == nil }.map { ($0.id, $0) },
@@ -189,7 +202,8 @@ public enum MarginThreadPresentation {
                 text: margin.displayText ?? margin.cleanedTranscript ?? margin.transcript ?? "",
                 createdAt: margin.createdAt,
                 // A Margin with no place (#4233) stores a 0 that is not a time: it follows the timed ones, by creation.
-                timeMs: margin.hasPlace ? margin.anchor.mediaTimeMs.flatMap { $0 >= 0 ? $0 : nil } : nil
+                timeMs: margin.hasPlace ? margin.anchor.mediaTimeMs.flatMap { $0 >= 0 ? $0 : nil } : nil,
+                place: localPlace(of: margin, row: localPlaces[margin.sessionScopedId])
             )
         }
         for margin in importedMargins {
@@ -200,10 +214,29 @@ public enum MarginThreadPresentation {
                 senderLabel: MarginLayerSynthesis.label(layer.displayLabel),
                 text: margin.approvedTranscript,
                 createdAt: margin.createdAt,
-                timeMs: MarginLayerSynthesis.placedTime(margin.resolution)
+                timeMs: MarginLayerSynthesis.placedTime(margin.resolution),
+                place: importedPlace(of: margin)
             )
         }
         return result
+    }
+
+    /// The position the Margins tab row shows, without its chapter or day. A response or summary isn't a place in the
+    /// source, and a Margin with no place (#4233) stores zeros that aren't one.
+    private static func localPlace(of margin: Interjection, row: MarginPlaces.Place?) -> ParentContext.Place? {
+        guard margin.targetType == .item, margin.hasPlace else { return nil }
+        return MarginRowWording.placeWords(
+            mediaTimeMs: margin.anchor.mediaTimeMs, meetingClockMs: row?.meetingClockMs,
+            paragraph: row?.paragraph, roughPercent: margin.roughPercent
+        )
+    }
+
+    /// Where a friend's Margin plays in the listener's copy. A best guess (the classes shown as "Approximate position")
+    /// reads "about"; a Margin placed by its text only has no clock, so no place.
+    private static func importedPlace(of margin: ImportedCommentaryInterjection) -> ParentContext.Place? {
+        guard let time = MarginLayerSynthesis.placedTime(margin.resolution) else { return nil }
+        let approximate = [.mapInterpolated, .timestampFallback].contains(margin.resolution.evidenceClass)
+        return .clock(ms: time, approximate: approximate)
     }
 }
 
