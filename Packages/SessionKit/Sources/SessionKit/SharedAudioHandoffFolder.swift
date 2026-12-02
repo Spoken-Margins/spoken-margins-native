@@ -30,6 +30,8 @@ public struct SharedAudioHandoffFolder: @unchecked Sendable {
         case unsupportedType
         /// The provider's file couldn't be copied (gone, a folder, no space).
         case couldNotCopy
+        /// The file has no bytes.
+        case emptyFile
     }
 
     /// One file waiting for the app.
@@ -121,8 +123,10 @@ public struct SharedAudioHandoffFolder: @unchecked Sendable {
         let didAccess = sourceURL.startAccessingSecurityScopedResource()
         defer { if didAccess { sourceURL.stopAccessingSecurityScopedResource() } }
         #endif
-        let values = try? sourceURL.resourceValues(forKeys: [.isRegularFileKey])
+        let values = try? sourceURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
         guard values?.isRegularFile == true else { throw SaveError.couldNotCopy }
+        // An empty file can never import, and the app would read it as an interrupted copy and keep retrying it.
+        guard values?.fileSize != 0 else { throw SaveError.emptyFile }
 
         let id = UUID().uuidString.lowercased()
         let staged = directory.appendingPathComponent(".\(id).staged", isDirectory: true)

@@ -67,7 +67,7 @@ extension Gate1AppModel {
     }
 
     /// Whether an import error is an answer about the file itself, so its shared copy can go: a type the import never
-    /// takes, protected or zero-length audio, a file already in the Library, or audio AVFoundation can't read. An
+    /// takes, protected or zero-length audio, a file already in the Library, no room to keep it, or audio AVFoundation can't read. An
     /// interrupted copy, a full disk, a store or file-system error is a failure of the moment, and the file is kept.
     nonisolated static func isSharedAudioRefusal(_ error: Error) -> Bool {
         if let importError = error as? LocalSourceImportError {
@@ -76,6 +76,9 @@ extension Gate1AppModel {
             case .interruptedCopy: return false
             }
         }
+        // No room in the Library's storage budget or on the phone: Add from Files says so at once, and the shared copy would
+        // only hold the space that was missing while it waited (audit on #5684, f532b69).
+        if case .insufficientSpace = error as? OfflineStorageLedgerError { return true }
         return (error as NSError).domain == "AVFoundationErrorDomain"
     }
 

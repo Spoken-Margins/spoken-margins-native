@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import SessionKit
 @testable import SpokenMarginsApp
 
 /// #5683 audit on #5684: only an answer about the file itself lets the drain remove a shared copy. A store, disk or
@@ -10,6 +11,8 @@ final class SharedAudioRefusalRuleTests: XCTestCase {
             XCTAssertTrue(Gate1AppModel.isSharedAudioRefusal(error), "\(error)")
         }
         XCTAssertTrue(Gate1AppModel.isSharedAudioRefusal(NSError(domain: "AVFoundationErrorDomain", code: -11828)))
+        XCTAssertTrue(Gate1AppModel.isSharedAudioRefusal(
+            OfflineStorageLedgerError.insufficientSpace(requiredBytes: 1_500_000_000, availableBytes: 200_000_000)))
     }
 
     func testFailuresOfTheMomentKeepTheFile() {
@@ -18,6 +21,7 @@ final class SharedAudioRefusalRuleTests: XCTestCase {
             NSError(domain: NSCocoaErrorDomain, code: NSFileWriteOutOfSpaceError),
             NSError(domain: "SQLite", code: 5),
             CocoaError(.fileWriteNoPermission),
+            OfflineStorageLedgerError.missingReservation,
         ]
         for error in kept { XCTAssertFalse(Gate1AppModel.isSharedAudioRefusal(error), "\(error)") }
     }

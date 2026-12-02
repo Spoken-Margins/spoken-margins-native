@@ -118,6 +118,9 @@ final class SharedAudioHandoffFolderTests: XCTestCase {
         let aFolder = root.appendingPathComponent("folder.mp3")
         try FileManager.default.createDirectory(at: aFolder, withIntermediateDirectories: true)
         XCTAssertThrowsError(try folder.save(from: aFolder, fileName: "folder.mp3"))
+        XCTAssertThrowsError(try folder.save(from: try source("empty.mp3", Data()), fileName: "empty.mp3")) {
+            XCTAssertEqual($0 as? SharedAudioHandoffFolder.SaveError, .emptyFile)
+        }
         XCTAssertEqual(try folder.pending(), [])
         XCTAssertTrue(names().allSatisfy { !$0.hasSuffix(".json") })
     }
