@@ -171,7 +171,7 @@ private struct CatalogPackSourceRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.title).font(.headline).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 if let author = entry.author {
-                    Text(author).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(1)
+                    Text(author).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                 }
                 if let pace {
                     Text(pace).font(.footnote).foregroundStyle(AppColors.secondaryText)

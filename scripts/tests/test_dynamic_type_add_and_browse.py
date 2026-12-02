@@ -28,6 +28,19 @@ class AddAndBrowseDynamicTypeTests(unittest.TestCase):
         self.assertEqual(drawer.count("CatalogShowRowLayout(artworkURL:"), 3, "the drawer row, the search row and the episode row (#5449)")
         self.assertNotIn("ArtworkThumbnail(url: entry.artworkURL", drawer, "a row must not lay out its own artwork")
 
+    def test_the_artwork_goes_above_the_text_at_accessibility_sizes(self):
+        # Beside the artwork, "Experimental History" broke mid-word at AX5 (#5652).
+        drawer = _strip((APP / "CatalogDrawer.swift").read_text())
+        layout = drawer[drawer.index("struct CatalogShowRowLayout"):drawer.index("struct CatalogDrawerRow")]
+        ax = layout[layout.index("if dynamicTypeSize.isAccessibilitySize {"):layout.index("} else if dynamicTypeSize >= Self.stackedFrom {")]
+        self.assertNotIn("HStack", ax)
+        self.assertIn("artwork", ax)
+
+    def test_author_lines_wrap_at_accessibility_sizes(self):
+        wrap = "Text(author).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)"
+        self.assertEqual(_strip((APP / "CatalogDrawer.swift").read_text()).count(wrap), 2)
+        self.assertEqual(_strip((APP / "CatalogPackScreen.swift").read_text()).count(wrap), 1)
+
     def test_the_pack_button_separator_starts_at_the_row_edge(self):
         # The centred Follow all N label pulled the line under it to mid-screen (#5652).
         screen = _strip((APP / "CatalogPackScreen.swift").read_text())

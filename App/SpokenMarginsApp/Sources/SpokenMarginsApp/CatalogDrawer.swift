@@ -1160,7 +1160,15 @@ struct CatalogShowRowLayout<Details: View, Control: View>: View {
     static var stackedFrom: DynamicTypeSize { .xxxLarge }
 
     var body: some View {
-        if dynamicTypeSize >= Self.stackedFrom {
+        if dynamicTypeSize.isAccessibilitySize {
+            // At the accessibility sizes even the text beside the artwork is too narrow: "Experimental History"
+            // broke as "Experimen- / tal History" at AX5 (#5652). The artwork goes on its own line above the text.
+            VStack(alignment: .leading, spacing: 8) {
+                artwork
+                details
+                control
+            }
+        } else if dynamicTypeSize >= Self.stackedFrom {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
                     artwork
@@ -1204,7 +1212,7 @@ struct CatalogDrawerRow: View, Equatable {
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.title).font(.headline).lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
                 if let author = entry.author {
-                    Text(author).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(1)
+                    Text(author).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                 }
                 if case .failed(let message) = state {
                     Text(message).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(2)
@@ -1272,7 +1280,7 @@ private struct CatalogSearchResultRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(show.title).font(.headline).lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
                 if let author = show.author {
-                    Text(author).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(1)
+                    Text(author).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                 }
                 if show.feed == nil {
                     Text(show.reason).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(3)
