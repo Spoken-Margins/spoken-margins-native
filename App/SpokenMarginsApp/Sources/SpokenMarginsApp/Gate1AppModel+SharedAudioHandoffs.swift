@@ -20,32 +20,37 @@ extension Gate1AppModel {
         var refusals: [(fileName: String, error: Error)] = []
     }
 
-    /// Imports every audio file waiting in the folder, oldest share first. A file leaves the folder once it has an answer:
-    /// added, or refused with the import's sentence (already in the Library, protected, no playable length, no space).
-    /// When the importer itself isn't available yet (the store is still opening), every file stays for the next drain.
+    /// Imports every audio file waiting in the folder, oldest share first, through `SharedAudioHandoffDrain`: a file leaves
+    /// the folder once it is added or refused for good (`isSharedAudioRefusal`). A failure of the moment (the store, the
+    /// disk, an interrupted copy) keeps the file for the next drain and shows nothing, so the share is never lost. When the
+    /// importer itself isn't available yet (the store is still opening), every file stays.
     func drainSharedAudioHandoffs() async -> SharedAudioHandoffResult {
         var result = SharedAudioHandoffResult()
         do {
             let folder = try resolvedSharedAudioHandoffFolder()
-            // Also clears what a killed share left behind, so it goes even when nothing is waiting.
-            let entries = try await Self.offMain { folder.sweepOrphans(); return try folder.pending() }
-            diagnostics["pendingSharedAudioHandoffs"] = "\(entries.count)"
-            guard !entries.isEmpty else { return result }
+            let waiting = try await Self.offMain { folder.sweepOrphans(); return try folder.pending().count }
+            diagnostics["pendingSharedAudioHandoffs"] = "\(waiting)"
+            guard waiting > 0 else { return result }
             let importer: LocalSourceImporter
             do { importer = try requireLocalSourceImporter() } catch {
-                diagnostics["pendingSharedAudioHandoffsKept"] = "\(entries.count):\(SafeErrorText.describe(error))"
+                diagnostics["pendingSharedAudioHandoffsKept"] = "\(waiting):\(SafeErrorText.describe(error))"
                 return result
             }
-            for entry in entries {
-                do {
-                    let item = try await importer.importAudiobook(from: entry.fileURL)
-                    result.addedItemIds.append(item.id)
-                    diagnostics["lastSharedAudioHandoff"] = "added"
-                } catch {
-                    result.refusals.append((entry.fileName, error))
-                    diagnostics["lastSharedAudioHandoff"] = "refused:\(SafeErrorText.describe(error))"
-                }
-                try? await Self.offMain { folder.delete(entry) }
+            let report = try await Task.detached(priority: .userInitiated) {
+                try await SharedAudioHandoffDrain.run(
+                    folder: folder,
+                    importFile: { try await importer.importAudiobook(from: $0).id },
+                    isRefusal: Self.isSharedAudioRefusal)
+            }.value
+            result.addedItemIds = report.added
+            result.refusals = report.refusals.map { ($0.fileName, $0.error) }
+            if let kept = report.kept.first {
+                diagnostics["pendingSharedAudioHandoffsKept"] = "\(report.kept.count):\(SafeErrorText.describe(kept.error))"
+            }
+            if let refused = report.refusals.last {
+                diagnostics["lastSharedAudioHandoff"] = "refused:\(SafeErrorText.describe(refused.error))"
+            } else if !report.added.isEmpty {
+                diagnostics["lastSharedAudioHandoff"] = "added"
             }
             if !result.addedItemIds.isEmpty, let store {
                 do { try await reloadLibraryRowsOffMain(store: store) } catch {
@@ -59,6 +64,19 @@ extension Gate1AppModel {
             diagnostics["pendingSharedAudioHandoffsKept"] = "unavailable:\(SafeErrorText.describe(error))"
         }
         return result
+    }
+
+    /// Whether an import error is an answer about the file itself, so its shared copy can go: a type the import never
+    /// takes, protected or zero-length audio, a file already in the Library, or audio AVFoundation can't read. An
+    /// interrupted copy, a full disk, a store or file-system error is a failure of the moment, and the file is kept.
+    nonisolated static func isSharedAudioRefusal(_ error: Error) -> Bool {
+        if let importError = error as? LocalSourceImportError {
+            switch importError {
+            case .unsupportedType, .unsupportedURL, .protectedContent, .zeroDuration, .duplicate: return true
+            case .interruptedCopy: return false
+            }
+        }
+        return (error as NSError).domain == "AVFoundationErrorDomain"
     }
 
     /// The banner for audio files that couldn't be added: the import's own sentence, naming the file. It goes after the

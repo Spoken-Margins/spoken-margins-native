@@ -159,3 +159,73 @@ final class SharedAudioHandoffFolderTests: XCTestCase {
         XCTAssertEqual(folder.sweepOrphans(), 0)
     }
 }
+
+/// #5683 audit on #5684: the drain removes a shared copy only once the file has an answer. A failure of the moment (the
+/// store, the disk) keeps it for the next drain, so a share is never lost.
+final class SharedAudioHandoffDrainTests: XCTestCase {
+    private struct Refused: Error {}
+    private struct Momentary: Error {}
+
+    private var root: URL!
+    private var folder: SharedAudioHandoffFolder!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("audio-drain-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        folder = SharedAudioHandoffFolder(baseDirectory: root.appendingPathComponent("group"))
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func share(_ name: String) throws {
+        let url = root.appendingPathComponent("provider-\(UUID().uuidString)-\(name)")
+        try Data(name.utf8).write(to: url)
+        try folder.save(from: url, fileName: name)
+    }
+
+    private func drain(now: Date = Date(), _ outcome: @escaping (String) throws -> String) async throws -> SharedAudioHandoffDrain.Report {
+        try await SharedAudioHandoffDrain.run(
+            folder: folder, now: now,
+            importFile: { try outcome($0.lastPathComponent) },
+            isRefusal: { $0 is Refused })
+    }
+
+    func testAddedAndRefusedFilesLeaveAndAMomentaryFailureKeepsTheFile() async throws {
+        try share("added.mp3")
+        try share("refused.mp3")
+        try share("store-failed.mp3")
+        let report = try await drain { name in
+            switch name {
+            case "added.mp3": return "item-1"
+            case "refused.mp3": throw Refused()
+            default: throw Momentary()
+            }
+        }
+        XCTAssertEqual(report.added, ["item-1"])
+        XCTAssertEqual(report.refusals.map(\.fileName), ["refused.mp3"])
+        XCTAssertEqual(report.kept.map(\.fileName), ["store-failed.mp3"])
+        XCTAssertEqual(try folder.pending().map(\.fileName), ["store-failed.mp3"], "the share whose store write failed is still there")
+
+        // The next drain, with the store working again, adds it.
+        let next = try await drain { _ in "item-2" }
+        XCTAssertEqual(next.added, ["item-2"])
+        XCTAssertEqual(try folder.pending(), [])
+    }
+
+    func testAFileThatKeepsFailingIsGivenUpOnAfterAWeek() async throws {
+        try share("stuck.mp3")
+        let soon = try await drain(now: Date().addingTimeInterval(86_400)) { _ in throw Momentary() }
+        XCTAssertEqual(soon.kept.count, 1)
+        XCTAssertEqual(try folder.pending().count, 1)
+        let late = try await drain(now: Date().addingTimeInterval(SharedAudioHandoffDrain.retryLifetime + 3_600)) { _ in throw Momentary() }
+        XCTAssertEqual(late.refusals.map(\.fileName), ["stuck.mp3"])
+        XCTAssertEqual(try folder.pending(), [])
+    }
+
+    func testNothingWaitingIsAnEmptyReport() async throws {
+        let report = try await drain { _ in XCTFail("nothing to import"); return "" }
+        XCTAssertTrue(report.added.isEmpty && report.refusals.isEmpty && report.kept.isEmpty)
+    }
+}
