@@ -37,6 +37,7 @@ import { services } from '../services.ts';
 import { useUi } from '../ui.tsx';
 import { voicePlaceholder } from '../../shared/placeholder.ts';
 import { MarginsControlList, NextMarginPill } from './MarginsTab.tsx';
+import { secondListen, type SecondListen } from '../logic/quiet-listen.ts';
 import { isPlaceholder, prefillOverPlaceholder, voiceMarginOnStop, withWords } from '../logic/voice-words.ts';
 import { TranscriptionNote, useTranscription } from '../transcription.tsx';
 import { MarginRow } from './Margins.tsx';
@@ -146,11 +147,13 @@ function MarginCue({ margins, saved }: { margins: readonly Margin[]; /** The lis
   // The link carried a reply part (#4675): the saved card names "Send to <sender>".
   const replyState = useReplyBox(player.episode?.id);
   const sender = friendMargins(margins)[0]?.author;
-  const cue = cueFor(margins, player.time, sender, {
+  const told = cueFor(margins, player.time, sender, {
     failed: player.failed,
     heardWithoutEpisode: player.withoutEpisode === 'done',
     measuredLengthSeconds: player.measuredLengthSeconds,
   });
+  // Off for this listen (#5689): no countdown and no "That was X's last Margin". An episode that can't play still says so.
+  const cue = player.quiet && told && told.kind !== 'unplayable' && told.kind !== 'unplayable-done' ? undefined : told;
   // While this card says the episode can't play, the player shows no toast of its own for it (#3356).
   // A Margin card on top of it hides the sentence, unless the Margins are playing without the episode (it was said first).
   const sayingFailure = (cue?.kind === 'unplayable' || cue?.kind === 'unplayable-done') && (!player.arrived || player.withoutEpisode !== 'idle');
@@ -324,7 +327,8 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
   const show = data.shows.find((s) => s.id === episode.showId);
   const margins = data.margins.filter((m) => m.episodeId === episode.id).sort((a, b) => a.atSeconds - b.atSeconds);
   const rows = marginRows(margins);
-  let tab: PlaybackTab = opensOnMarginsTab(rows) ? 'margins' : 'now';
+  // Off for this listen, it opens on Now (#5689).
+  let tab: PlaybackTab = opensOnMarginsTab(rows) && !player.quiet ? 'margins' : 'now';
   if (pinnedTab?.episodeId === episode.id) tab = pinnedTab.tab;
   // Settled once the Margins are in, or once the episode plays (an episode with none, or an article's placed later).
   else if (margins.length > 0 || player.playing) setPinnedTab({ episodeId: episode.id, tab });
@@ -339,6 +343,9 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
   };
   const pressNext = (pressed: NextMargin) =>
     player.startMargins(pressed.destinationMs / 1000, { atSeconds: pressed.marginTimeMs / 1000, queue: playQueue(rows, pressed.firstToPlayId, autoplay) });
+  // With nothing ahead, the second listen (#5689): "Skip to Sam's Margins · 2 min", the arrival's unheard start.
+  const again = !player.quiet && !next ? secondListen(rows, margins, autoplay) : null;
+  const pressAgain = (chosen: SecondListen) => player.startMargins(chosen.seekToMs / 1000, { atSeconds: chosen.atMs / 1000, queue: chosen.queue });
   const unheard = unheardCount(rows);
   const duration = player.duration;
   const remaining = duration ? Math.max(0, duration - player.time) : undefined;
@@ -360,7 +367,7 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
   };
 
   return (
-    <div className={`now-playing np-on-${tab}`} role="dialog" aria-modal="true" aria-labelledby="np-title">
+    <div className={`now-playing np-on-${tab}${player.quiet ? ' np-quiet' : ''}`} role="dialog" aria-modal="true" aria-labelledby="np-title">
       <header className="np-header">
         <button ref={closeRef} type="button" className="icon-button" aria-label="Close Now Playing" onClick={onClose}>
           <DownIcon />
@@ -518,7 +525,14 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
       {/* The dock (owner's prototype v3): on Margins, where the episode is and Play/Pause, since the transport is on Now;
           on both, the switch between the two tabs. Next Margin floats over whichever tab shows. */}
       <div className="np-dock">
-        <NextMarginPill next={next} onPress={pressNext} />
+        <NextMarginPill
+          next={next}
+          quiet={player.quiet}
+          again={again}
+          onPress={pressNext}
+          onQuiet={(on) => player.setQuiet(episode.id, on)}
+          onAgain={pressAgain}
+        />
         {tab === 'margins' && (
           <div className="mc-dock-line">
             <span className="mc-dock-time" data-testid="elapsed">
