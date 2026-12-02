@@ -1197,6 +1197,9 @@ struct Build23AudioPreviewControls: View {
     /// The version without ums is shown while its voice is still being made (#4647): its Listen waits, with a line that
     /// says so. It is one of only two controls on the list that wait for a voice.
     var isVoicePending = false
+    /// Goes up when the list card holding these controls leaves the screen, which stops what plays (#5600). The Review
+    /// editor leaves it at 0 and stops only on disappearing, as before.
+    var stopCount = 0
 
     @StateObject private var player = Build23AudioPreviewPlayer()
 
@@ -1245,6 +1248,8 @@ struct Build23AudioPreviewControls: View {
             // Switching version stops whatever was playing, so "Stop" never sits on a button for the other version.
             .onCompatibleChange(of: representation) { _ in player.stop() }
             .onDisappear { player.stop() }
+            // The list card counts each time it is scrolled wholly out of view (#5600).
+            .onCompatibleChange(of: stopCount) { _ in player.stop() }
         }
     }
 }

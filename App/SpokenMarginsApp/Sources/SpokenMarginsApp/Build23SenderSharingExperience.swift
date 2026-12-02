@@ -5,8 +5,11 @@ import SwiftUI
 
 @MainActor
 struct Build23SenderSharingExperience: View {
+    /// The sheet's only window on the model (#5600). The coordinator redraws the sheet when a sharing input changes or
+    /// when this item starts or stops playing, never for a position tick. The sheet used to watch the whole model as
+    /// well, so every playback publish ran this body, rebuilt the snapshot and laid the list out again while the
+    /// listener watched it: the sheet jumped, and `scripts/tests/test_share_sheet_observation.py` keeps it from coming back.
     @ObservedObject var coordinator: Build23SharingCoordinator
-    @EnvironmentObject private var model: Gate1AppModel
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -28,6 +31,9 @@ struct Build23SenderSharingExperience: View {
     #endif
 
     var body: some View {
+        #if DEBUG
+        let _ = ScreenRedrawProbe.record("shareSheet")
+        #endif
         withShareLink(screen)
     }
 
@@ -66,7 +72,7 @@ struct Build23SenderSharingExperience: View {
                         switchToExport()
                     }
                     .labelStyle(.titleAndIcon)
-                    .disabled(model.exportSessionForShareSwitch() == nil)
+                    .disabled(coordinator.exportSessionForShareSwitch == nil)
                     .accessibilityHint(ShareExportSwitch.exportButtonHint)
                     .accessibilityIdentifier("build23.sender.export")
                     senderCancel
@@ -105,13 +111,8 @@ struct Build23SenderSharingExperience: View {
         .accessibilityIdentifier("build23.sender.cancel")
     }
 
-    /// The header's Export (#5306): close this sheet the way Cancel does, then open the Export screen on the same item.
-    /// The session is read first, while the sheet still names the one it was sharing from.
-    /// Nothing closes when Export could not open: no session to export, or a Margin being recorded.
     private func switchToExport() {
-        guard let sessionId = model.exportSessionForShareSwitch(), !model.recordingNavigationIsLocked else { return }
-        coordinator.send(.cancel)
-        model.openExportFromShareSheet(sessionId: sessionId)
+        coordinator.switchToExport()
     }
 
     /// Whether the main Share button makes a link. False in a build without links, while the server says no, and when this
@@ -871,7 +872,11 @@ struct Build23SenderSharingExperience: View {
             if visibleMargins.isEmpty {
                 marginList(visibleMargins, snapshot: snapshot)
             } else {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                // Eager, not lazy (#5600). A lazy stack guesses the height of cards it has not drawn, and the cards change
+                // height as their words are cleaned, so each guess corrected moved the list: the sheet jumped, drew a blank
+                // band above its heading, or lost the heading above a list that thought it was at its top, where a pull
+                // down closed the sheet instead of scrolling. A share holds tens of Margins, not thousands.
+                VStack(alignment: .leading, spacing: 12) {
                     ForEach(visibleMargins) { margin in
                         Build23MarginListCard(
                             margin: margin,
