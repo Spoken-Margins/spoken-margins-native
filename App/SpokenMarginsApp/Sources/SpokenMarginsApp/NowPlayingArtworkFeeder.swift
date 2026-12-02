@@ -49,11 +49,11 @@ final class NowPlayingArtworkFeeder {
 
     private func feed(itemId: String, coordinator: FollowedSourceCoordinator?) async {
         await artwork.loadIfNeeded()
-        var url = artwork.url(forItem: itemId)
+        var url = artwork.url(forItem: itemId, includingSiteIcon: false)
         if url == nil {
             // The Library screen may not have been open since the item was added: bring the record up to date once.
             await artwork.refresh(using: coordinator)
-            url = artwork.url(forItem: itemId)
+            url = artwork.url(forItem: itemId, includingSiteIcon: false)
         }
         guard let url, !Task.isCancelled, currentItemId == itemId else { return }
         guard let image = await loader.thumbnail(for: url, maxPixelSize: ArtworkThumbnailLoader.nowPlayingPixelSize),

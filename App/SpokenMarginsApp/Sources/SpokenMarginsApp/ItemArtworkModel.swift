@@ -15,13 +15,22 @@ final class ItemArtworkModel: ObservableObject {
     @Published private(set) var store = ItemArtworkStore()
     private var loadTask: Task<Void, Never>?
     private var refreshTask: Task<Void, Never>?
+    /// Article pages' own pictures (`og:image`) by page address, read while the listener added them and not yet
+    /// handed to the coordinator. The next `refresh` (the Library gaining the item) records them (#5651).
+    private var pendingPageImages: [String: String] = [:]
 
     init() {}
 
     /// The link to draw for a Library row, or nil for today's icon. Only what the file recorded: no parsing, so a long
     /// Library draws without work on the main thread.
-    func url(forItem id: String) -> URL? {
-        store.recordedArtworkURL(forItem: id)
+    /// `includingSiteIcon: false` for the Lock Screen card, which would blow a small site icon up to blur (#5651).
+    func url(forItem id: String, includingSiteIcon: Bool = true) -> URL? {
+        store.recordedArtworkURL(forItem: id, includingSiteIcon: includingSiteIcon)
+    }
+
+    /// A page read for import named its own picture. Kept until the next refresh, which runs when the item lands.
+    func notePageImage(pageURL: String, imageURL: String) {
+        pendingPageImages[pageURL] = imageURL
     }
 
     /// Reads the file the first time, off the main thread, so a first draw before it lands shows the icon. A second
@@ -44,8 +53,10 @@ final class ItemArtworkModel: ObservableObject {
         await loadIfNeeded()
         guard let coordinator else { return }
         while let running = refreshTask { await running.value }
+        let pageImages = pendingPageImages
+        pendingPageImages = [:]
         let task = Task { [weak self] in
-            let updated = await coordinator.itemArtwork()
+            let updated = await coordinator.itemArtwork(pageImages: pageImages)
             if let self {
                 if updated != self.store { self.store = updated }
                 self.refreshTask = nil

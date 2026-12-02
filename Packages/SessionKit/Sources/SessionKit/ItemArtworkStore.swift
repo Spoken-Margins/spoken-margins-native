@@ -8,9 +8,15 @@ import Foundation
 /// gives. Packets carry no images and never will.
 ///
 /// Precedence, the one documented rule (`artworkURL(for:following:)`):
-/// 1. the item's own image: one recorded for the item, else its feed entry's own image;
-/// 2. the source's image: one recorded for the item, else the show image of the followed feed that lists it;
-/// 3. nil, which draws today's icon.
+/// 1. the item's own image: one recorded for the item (an article page's `og:image`), else its feed entry's own image;
+/// 2. the source's image: one recorded for the item, else the show image of the followed feed that lists it, else the
+///    show image of the one followed feed whose site the item's page is on;
+/// 3. the site's icon (`/favicon.ico` on the item's page host);
+/// 4. nil, which draws today's icon.
+///
+/// An item finds its feed entry by its page address (`Item.externalReference`, where every import keeps it) or by
+/// `Item.sourceURL`. Before #5651 only `sourceURL` was read, which holds the followed feed's own address, never a
+/// post's, so no article ever matched its entry and articles kept the document icon.
 ///
 /// What was recorded for an item directly (`recordItem`) and what `reconcile` copied from its feed are kept in
 /// separate fields, so a copy from the feed can never replace a recorded link: the order is a read order, not a
@@ -30,23 +36,27 @@ public struct ItemArtworkStore: Codable, Equatable, Sendable {
         /// Copied from the item's followed feed by `reconcile`, and only by it: the entry's own image and the show's.
         public var feedItemImageURL: String?
         public var feedSourceImageURL: String?
+        /// The icon of the site the item's page is on, the last picture before today's icon. Written by `reconcile`.
+        public var siteIconURL: String?
 
         public init(itemImageURL: String? = nil, sourceImageURL: String? = nil,
-                    feedItemImageURL: String? = nil, feedSourceImageURL: String? = nil) {
+                    feedItemImageURL: String? = nil, feedSourceImageURL: String? = nil, siteIconURL: String? = nil) {
             self.itemImageURL = itemImageURL
             self.sourceImageURL = sourceImageURL
             self.feedItemImageURL = feedItemImageURL
             self.feedSourceImageURL = feedSourceImageURL
+            self.siteIconURL = siteIconURL
         }
 
-        /// The links in read order: recorded own, feed own, recorded source, feed source.
-        var orderedLinks: [String?] { [itemImageURL, feedItemImageURL, sourceImageURL, feedSourceImageURL] }
+        /// The links in read order: recorded own, feed own, recorded source, feed source, site icon.
+        var orderedLinks: [String?] { [itemImageURL, feedItemImageURL, sourceImageURL, feedSourceImageURL, siteIconURL] }
 
         enum CodingKeys: String, CodingKey {
             case itemImageURL = "item_image_url"
             case sourceImageURL = "source_image_url"
             case feedItemImageURL = "feed_item_image_url"
             case feedSourceImageURL = "feed_source_image_url"
+            case siteIconURL = "site_icon_url"
         }
     }
 
@@ -84,31 +94,67 @@ public struct ItemArtworkStore: Codable, Equatable, Sendable {
     public struct ItemKey: Equatable, Sendable {
         public var id: String
         public var episodeGUID: String?
+        /// `Item.sourceURL`. For an item added from a followed feed it is the feed's own address, not the post's.
         public var sourceURL: String?
         /// The show the item names. A GUID matches only within one show, so an item without one matches by address only.
         public var showTitle: String?
+        /// The web page the item came from (`Item.externalReference` when it is a web link): an article's own address,
+        /// or an episode's page. Nil for a file.
+        public var pageURL: String?
 
-        public init(id: String, episodeGUID: String? = nil, sourceURL: String? = nil, showTitle: String? = nil) {
+        public init(id: String, episodeGUID: String? = nil, sourceURL: String? = nil, showTitle: String? = nil, pageURL: String? = nil) {
             self.id = id
             self.episodeGUID = episodeGUID
             self.sourceURL = sourceURL
             self.showTitle = showTitle
+            self.pageURL = pageURL
         }
 
         public init(_ item: Item) {
-            self.init(id: item.id, episodeGUID: item.episodeGUID, sourceURL: item.sourceURL, showTitle: item.showTitle)
+            self.init(id: item.id, episodeGUID: item.episodeGUID, sourceURL: item.sourceURL, showTitle: item.showTitle,
+                      pageURL: Self.webPage(item.externalReference, type: item.externalReferenceType))
+        }
+
+        /// An https or http address, unless the reference names a file the listener picked.
+        static func webPage(_ reference: String?, type: String?) -> String? {
+            guard type != "file", let reference = reference?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let scheme = URLComponents(string: reference)?.scheme?.lowercased(),
+                  scheme == "https" || scheme == "http" else { return nil }
+            return reference
         }
     }
+
+    /// An article page's own picture (`og:image`), noted when the page was read for import, waiting for its item.
+    public struct PageImage: Codable, Equatable, Sendable {
+        public var imageURL: String
+        public var recordedAt: Date
+
+        public init(imageURL: String, recordedAt: Date) {
+            self.imageURL = imageURL
+            self.recordedAt = recordedAt
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case imageURL = "image_url"
+            case recordedAt = "recorded_at"
+        }
+    }
+
+    /// How long a page's picture waits for an item with its address before it is dropped.
+    public static let pageImageLifetime: TimeInterval = 7 * 24 * 60 * 60
 
     /// By Library item id.
     public private(set) var items: [String: ItemArt]
     /// By `guid:<show>\u{1F}<episode GUID>` or `url:<normalised page address>`, the two ways an item finds its entry.
     /// The show in a GUID key is its folded title, so two shows that reuse a GUID never share an entry.
     public private(set) var entries: [String: EntryArt]
+    /// By normalised page address: pictures read from article pages that no item has taken yet.
+    public private(set) var pages: [String: PageImage]
 
-    public init(items: [String: ItemArt] = [:], entries: [String: EntryArt] = [:]) {
+    public init(items: [String: ItemArt] = [:], entries: [String: EntryArt] = [:], pages: [String: PageImage] = [:]) {
         self.items = items
         self.entries = entries
+        self.pages = pages
     }
 
     // MARK: Reading
@@ -120,14 +166,16 @@ public struct ItemArtworkStore: Codable, Equatable, Sendable {
         let own = [recorded?.itemImageURL, entry?.imageURL, recorded?.feedItemImageURL]
         let source = [recorded?.sourceImageURL, entry.flatMap { following.artworkURL(for: $0.subscriptionId)?.absoluteString },
                       recorded?.feedSourceImageURL]
-        return (own + source).lazy.compactMap { $0.flatMap(Self.httpsURL) }.first
+        return (own + source + [recorded?.siteIconURL]).lazy.compactMap { $0.flatMap(Self.httpsURL) }.first
     }
 
     /// The link recorded for an item id: its own image, else its source's. A Library row reads this at every draw, so it
     /// does only a dictionary lookup; `reconcile` is what recorded what its feed knows. Precedence is `artworkURL`'s.
-    public func recordedArtworkURL(forItem id: String) -> URL? {
+    /// `includingSiteIcon: false` leaves out the site's icon, for a surface that draws the picture large (the Lock Screen).
+    public func recordedArtworkURL(forItem id: String, includingSiteIcon: Bool = true) -> URL? {
         guard let art = items[id] else { return nil }
-        return art.orderedLinks.lazy.compactMap { $0.flatMap(Self.httpsURL) }.first
+        let links = includingSiteIcon ? art.orderedLinks : art.orderedLinks.dropLast()
+        return links.lazy.compactMap { $0.flatMap(Self.httpsURL) }.first
     }
 
     // MARK: Recording
@@ -157,6 +205,14 @@ public struct ItemArtworkStore: Codable, Equatable, Sendable {
         items[id] = art
     }
 
+    /// An article page read for import named its own picture (`og:image`, on the listener's action). The next `reconcile`
+    /// gives it to the item with that address as its own image.
+    public mutating func recordPageImage(pageURL: String, imageURL: String, at date: Date = Date()) {
+        guard let key = FollowedSourceMatching.normalizedFollowSourceURL(pageURL),
+              let image = Self.httpsURL(imageURL) else { return }
+        pages[key] = PageImage(imageURL: image.absoluteString, recordedAt: date)
+    }
+
     /// Unfollowing drops the show's entries; items that already took their image keep it (see `reconcile`).
     public mutating func removeEntries(subscriptionID: String) {
         entries = entries.filter { $0.value.subscriptionId != subscriptionID }
@@ -173,25 +229,81 @@ public struct ItemArtworkStore: Codable, Equatable, Sendable {
     /// `feed…` fields, so the image survives the entry aging out of the feed or the show being unfollowed. Items
     /// from before this build get their image this way. Links recorded for an item directly are never touched
     /// and are read first. Nothing is fetched and no item changes. Run it off the main thread.
-    public mutating func reconcile(items library: [ItemKey], following: FollowingArtworkCache) {
+    ///
+    /// `sites` maps a site's host (see `siteHost`) to the one followed show on it: an article whose page is on that site
+    /// but isn't one of the feed's entries (an older post, a link pasted from the site) takes that show's image. A page
+    /// picture recorded for an item's address becomes its own image, and its record is dropped; one no item took within
+    /// `pageImageLifetime` is dropped too. Every item with a web page gets its site's icon as the last resort.
+    public mutating func reconcile(items library: [ItemKey], following: FollowingArtworkCache,
+                                   sites: [String: String] = [:], now: Date = Date()) {
         let ids = Set(library.map(\.id))
         items = items.filter { ids.contains($0.key) }
         for item in library {
-            guard let entry = entryArt(for: item) else { continue }
             var art = items[item.id] ?? ItemArt()
-            if let url = entry.imageURL.flatMap(Self.httpsURL) { art.feedItemImageURL = url.absoluteString }
-            if let url = following.artworkURL(for: entry.subscriptionId).flatMap({ Self.httpsURL($0.absoluteString) }) {
+            let pageKey = FollowedSourceMatching.normalizedFollowSourceURL(item.pageURL)
+            if let pageKey, let page = pages.removeValue(forKey: pageKey), let url = Self.httpsURL(page.imageURL) {
+                art.itemImageURL = url.absoluteString
+            }
+            let host = Self.siteHost(item.pageURL)
+            if let entry = entryArt(for: item) {
+                if let url = entry.imageURL.flatMap(Self.httpsURL) { art.feedItemImageURL = url.absoluteString }
+                if let url = following.artworkURL(for: entry.subscriptionId).flatMap({ Self.httpsURL($0.absoluteString) }) {
+                    art.feedSourceImageURL = url.absoluteString
+                }
+            } else if let host, let subscription = sites[host],
+                      let url = following.artworkURL(for: subscription).flatMap({ Self.httpsURL($0.absoluteString) }) {
                 art.feedSourceImageURL = url.absoluteString
             }
+            if let icon = Self.siteIconURL(forPage: item.pageURL) { art.siteIconURL = icon.absoluteString }
             guard art.orderedLinks.contains(where: { $0 != nil }) else { continue }
-            items[item.id] = art
+            if items[item.id] != art { items[item.id] = art }
         }
+        pages = pages.filter { now.timeIntervalSince($0.value.recordedAt) < Self.pageImageLifetime }
+    }
+
+    /// The host a site is known by: lowercased, with a leading `www.` dropped, so `www.example.com` and
+    /// `example.com` are one site. Nil for anything that isn't a web address.
+    public static func siteHost(_ url: String?) -> String? {
+        guard let url = url?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let components = URLComponents(string: url),
+              let scheme = components.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              var host = components.host?.lowercased(), !host.isEmpty else { return nil }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        return host.isEmpty ? nil : host
+    }
+
+    /// Which followed show each site belongs to, for `reconcile`: every host a show's feed or entry pages are on.
+    /// A host two shows share (a podcast host, a blog platform's main domain) names neither, so nothing guesses.
+    public static func sites(_ hostsBySubscription: [String: Set<String>]) -> [String: String] {
+        var owner: [String: String] = [:]
+        var shared: Set<String> = []
+        for (subscription, hosts) in hostsBySubscription {
+            for host in hosts {
+                if let other = owner[host], other != subscription { shared.insert(host) } else { owner[host] = subscription }
+            }
+        }
+        return owner.filter { !shared.contains($0.key) }
+    }
+
+    /// `https://<host>/favicon.ico` for an item's web page: the one icon address nearly every site answers. Https only.
+    static func siteIconURL(forPage page: String?) -> URL? {
+        guard let page, let components = URLComponents(string: page.trimmingCharacters(in: .whitespacesAndNewlines)),
+              components.scheme?.lowercased() == "https", let host = components.host?.lowercased(), !host.isEmpty
+        else { return nil }
+        var icon = URLComponents()
+        icon.scheme = "https"
+        icon.host = host
+        icon.port = components.port == 443 ? nil : components.port
+        icon.path = "/favicon.ico"
+        return icon.url
     }
 
     // MARK: Matching
 
     private func entryArt(for item: ItemKey) -> EntryArt? {
-        for key in Self.keys(guid: item.episodeGUID, url: item.sourceURL, showTitle: item.showTitle) {
+        var keys = Self.keys(guid: item.episodeGUID, url: item.pageURL, showTitle: item.showTitle)
+        if let source = FollowedSourceMatching.normalizedFollowSourceURL(item.sourceURL) { keys.append("url:" + source) }
+        for key in keys {
             if let entry = entries[key] { return entry }
         }
         return nil
@@ -243,12 +355,14 @@ public struct ItemArtworkStore: Codable, Equatable, Sendable {
         case schemaVersion = "schema_version"
         case items
         case entries
+        case pages
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         items = try container.decodeIfPresent([String: ItemArt].self, forKey: .items) ?? [:]
         entries = try container.decodeIfPresent([String: EntryArt].self, forKey: .entries) ?? [:]
+        pages = (try? container.decodeIfPresent([String: PageImage].self, forKey: .pages)) ?? [:]
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -256,6 +370,7 @@ public struct ItemArtworkStore: Codable, Equatable, Sendable {
         try container.encode(Self.currentSchemaVersion, forKey: .schemaVersion)
         try container.encode(items, forKey: .items)
         try container.encode(entries, forKey: .entries)
+        if !pages.isEmpty { try container.encode(pages, forKey: .pages) }
     }
 
     /// A missing or unreadable file means no artwork is known yet.

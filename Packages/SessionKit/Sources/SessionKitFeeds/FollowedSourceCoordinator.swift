@@ -80,6 +80,8 @@ public actor FollowedSourceCoordinator {
     private var artwork: FollowingArtworkStore
     /// The picture of each Library item that came from a followed feed, in a second side file (#3864).
     private var itemArtworkRecord: ItemArtworkFile
+    /// `followedSites()`, kept between the reconciles of one round of feed refreshes; `itemArtwork` reads it afresh.
+    private var cachedSites: [String: String]?
     /// The entry ids of one show that the listener's rules and Show less marks set aside (#4046): its stored episodes, the
     /// show. "Add everything new" leaves them out. Nil, as it is until the app passes the evaluator, sets nothing aside.
     public typealias SetAside = @Sendable ([FeedEntry], FeedSubscription) -> Set<String>
@@ -336,6 +338,7 @@ public actor FollowedSourceCoordinator {
         // publishes after this moment are New (#1589). The entries are kept, stamped with it.
         try save(entries: parsed.items, subscription: subscription, followMoment: previous == nil ? subscription.createdAt : nil)
         artwork.recordFeedArtwork(parsed.imageURL, for: subscription.id)
+        cachedSites = nil // a new show brings its site
         recordItemArtwork(parsed, subscriptionID: subscription.id)
         return subscription
     }
@@ -550,6 +553,7 @@ public actor FollowedSourceCoordinator {
             try repository.deleteFeedEntry(id: entry.id)
         }
         try repository.deleteFeedSubscription(id: subscriptionId)
+        cachedSites = nil
         // Library items from this show take their pictures before the show's entries and image go.
         reconcileItemArtwork()
         itemArtworkRecord.update { $0.removeEntries(subscriptionID: subscriptionId) }
@@ -560,10 +564,19 @@ public actor FollowedSourceCoordinator {
     /// image and the show's image, which also covers items added before this build, and drops records of items
     /// no longer in the Library. Reads the item list and writes one small file; nothing is fetched and no item
     /// changes. Run after launch, off the main thread; an actor call is.
-    public func itemArtwork(catalog: SourceCatalog? = nil) -> ItemArtworkStore {
+    ///
+    /// `pageImages` are article pages' own pictures (`og:image`), by page address, read when the listener added them;
+    /// each becomes the own image of the item at that address (#5651).
+    public func itemArtwork(catalog: SourceCatalog? = nil, pageImages: [String: String] = [:]) -> ItemArtworkStore {
         _ = followingArtwork(catalog: catalog)
         itemArtworkRecord.loadIfNeeded()
+        if !pageImages.isEmpty {
+            itemArtworkRecord.update { store in
+                for (page, image) in pageImages { store.recordPageImage(pageURL: page, imageURL: image) }
+            }
+        }
         recordStoredEntries()
+        cachedSites = nil
         reconcileItemArtwork()
         return itemArtworkRecord.store
     }
@@ -595,7 +608,24 @@ public actor FollowedSourceCoordinator {
         }
         guard let items = keys else { return }
         let following = artwork.cache
-        itemArtworkRecord.update { $0.reconcile(items: items, following: following) }
+        let sites = cachedSites ?? followedSites()
+        cachedSites = sites
+        itemArtworkRecord.update { $0.reconcile(items: items, following: following, sites: sites) }
+    }
+
+    /// The site each followed show is on (its feed's host and its entries' page hosts), for an article from that site
+    /// that isn't one of the feed's entries (#5651). Hosts two shows share are left out by `ItemArtworkStore.sites`.
+    private func followedSites() -> [String: String] {
+        guard let subscriptions = try? repository.loadFeedSubscriptions() else { return [:] }
+        var hosts: [String: Set<String>] = [:]
+        for subscription in subscriptions {
+            var own = Set([ItemArtworkStore.siteHost(subscription.source.canonicalURL)].compactMap { $0 })
+            for entry in (try? repository.loadFeedEntries(subscriptionId: subscription.id)) ?? [] {
+                if let host = ItemArtworkStore.siteHost(entry.canonicalURL) { own.insert(host) }
+            }
+            hosts[subscription.id] = own
+        }
+        return ItemArtworkStore.sites(hosts)
     }
 
     /// Following rows' artwork (#773): drops shows no longer followed and records the catalog's
