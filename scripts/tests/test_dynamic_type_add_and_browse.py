@@ -25,7 +25,7 @@ class AddAndBrowseDynamicTypeTests(unittest.TestCase):
         self.assertIn("if dynamicTypeSize >= Self.stackedFrom {", layout)
         self.assertRegex(layout, r"static var stackedFrom: DynamicTypeSize \{ \.(xxxLarge|xxLarge|xLarge|large) \}")
         self.assertIn("VStack(alignment: .leading", layout)
-        self.assertEqual(drawer.count("CatalogShowRowLayout(artworkURL:"), 3, "the drawer row, the search row and the episode row (#5449)")
+        self.assertEqual(drawer.count("CatalogShowRowLayout(artworkURL:"), 4, "the drawer row, the search row, the episode row (#5449) and the guided row (#5602)")
         self.assertNotIn("ArtworkThumbnail(url: entry.artworkURL", drawer, "a row must not lay out its own artwork")
 
     def test_the_artwork_goes_above_the_text_at_accessibility_sizes(self):
@@ -49,7 +49,7 @@ class AddAndBrowseDynamicTypeTests(unittest.TestCase):
 
     def test_catalog_titles_get_more_lines_at_accessibility_sizes(self):
         drawer = _strip((APP / "CatalogDrawer.swift").read_text())
-        self.assertEqual(drawer.count("lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)"), 3)  # with the episode row (#5449)
+        self.assertEqual(drawer.count("lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)"), 4)  # with the episode row (#5449) and the guided row (#5602)
 
     def test_the_route_picker_uses_one_column_at_accessibility_sizes(self):
         flow = _strip((APP / "ExperienceAddSourceFlow.swift").read_text())
