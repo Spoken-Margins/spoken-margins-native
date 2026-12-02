@@ -20,10 +20,32 @@ class AddAndBrowseDynamicTypeTests(unittest.TestCase):
     def test_both_catalog_rows_share_one_layout_that_stacks_the_follow_control(self):
         drawer = _strip((APP / "CatalogDrawer.swift").read_text())
         layout = drawer[drawer.index("struct CatalogShowRowLayout"):drawer.index("struct CatalogDrawerRow")]
-        self.assertIn("dynamicTypeSize.isAccessibilitySize", layout)
+        # It stacks from the largest standard size, not only at the accessibility sizes: stacking later left the
+        # Pack screen's titles so narrow that "Freakonomics" broke mid-word (#5652).
+        self.assertIn("if dynamicTypeSize >= Self.stackedFrom {", layout)
+        self.assertRegex(layout, r"static var stackedFrom: DynamicTypeSize \{ \.(xxxLarge|xxLarge|xLarge|large) \}")
         self.assertIn("VStack(alignment: .leading", layout)
         self.assertEqual(drawer.count("CatalogShowRowLayout(artworkURL:"), 3, "the drawer row, the search row and the episode row (#5449)")
         self.assertNotIn("ArtworkThumbnail(url: entry.artworkURL", drawer, "a row must not lay out its own artwork")
+
+    def test_the_artwork_goes_above_the_text_at_accessibility_sizes(self):
+        # Beside the artwork, "Experimental History" broke mid-word at AX5 (#5652).
+        drawer = _strip((APP / "CatalogDrawer.swift").read_text())
+        layout = drawer[drawer.index("struct CatalogShowRowLayout"):drawer.index("struct CatalogDrawerRow")]
+        ax = layout[layout.index("if dynamicTypeSize.isAccessibilitySize {"):layout.index("} else if dynamicTypeSize >= Self.stackedFrom {")]
+        self.assertNotIn("HStack", ax)
+        self.assertIn("artwork", ax)
+
+    def test_author_lines_wrap_at_accessibility_sizes(self):
+        wrap = "Text(author).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)"
+        self.assertEqual(_strip((APP / "CatalogDrawer.swift").read_text()).count(wrap), 2)
+        self.assertEqual(_strip((APP / "CatalogPackScreen.swift").read_text()).count(wrap), 1)
+
+    def test_the_pack_button_separator_starts_at_the_row_edge(self):
+        # The centred Follow all N label pulled the line under it to mid-screen (#5652).
+        screen = _strip((APP / "CatalogPackScreen.swift").read_text())
+        button = screen[screen.index("struct CatalogPackButton"):screen.index("struct CatalogPackScreen")]
+        self.assertIn(".alignmentGuide(.listRowSeparatorLeading) { _ in 0 }", button)
 
     def test_catalog_titles_get_more_lines_at_accessibility_sizes(self):
         drawer = _strip((APP / "CatalogDrawer.swift").read_text())

@@ -1146,16 +1146,29 @@ struct CatalogDrawerBottomInset: View {
     }
 }
 
-/// Artwork, details and a Follow control for one show. At accessibility text sizes the control stacks under the
-/// artwork and text instead of growing beside them and crushing the title (#1934).
+/// Artwork, details and a Follow control for one show. From the largest standard text size up, the control stacks
+/// under the artwork and text instead of growing beside them and crushing the title (#1934). Stacking only at the
+/// accessibility sizes left the Pack screen's titles about 150 pt wide at the largest standard size, so a long word
+/// such as "Freakonomics" broke mid-word (#5652).
 struct CatalogShowRowLayout<Details: View, Control: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let artworkURL: URL?
     @ViewBuilder let details: Details
     @ViewBuilder let control: Control
 
+    /// The first text size at which the control goes under the text.
+    static var stackedFrom: DynamicTypeSize { .xxxLarge }
+
     var body: some View {
         if dynamicTypeSize.isAccessibilitySize {
+            // At the accessibility sizes even the text beside the artwork is too narrow: "Experimental History"
+            // broke as "Experimen- / tal History" at AX5 (#5652). The artwork goes on its own line above the text.
+            VStack(alignment: .leading, spacing: 8) {
+                artwork
+                details
+                control
+            }
+        } else if dynamicTypeSize >= Self.stackedFrom {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
                     artwork
@@ -1199,7 +1212,7 @@ struct CatalogDrawerRow: View, Equatable {
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.title).font(.headline).lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
                 if let author = entry.author {
-                    Text(author).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(1)
+                    Text(author).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                 }
                 if case .failed(let message) = state {
                     Text(message).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(2)
@@ -1216,21 +1229,23 @@ struct CatalogDrawerRow: View, Equatable {
     private var followButton: some View {
         switch state {
         case .following:
-            ProgressView().frame(minWidth: 96, minHeight: 44)
+            ProgressView().frame(minWidth: 44, minHeight: 44)
                 .accessibilityLabel("Following \(entry.title)")
         case .followed:
             Label("Following", systemImage: "checkmark")
                 .font(.subheadline.weight(.semibold))
-                .frame(minWidth: 96, minHeight: 44)
+                .labelStyle(.titleAndIcon)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minHeight: 44)
                 .accessibilityIdentifier("catalog.followed.\(entry.id)")
         case .failed:
-            Button(action: toggleFollow) { Text("Retry").frame(minWidth: 96, minHeight: 44).contentShape(Rectangle()) }
-                .buttonStyle(.bordered)
+            Button(action: toggleFollow) { Text("Retry") }
+                .buttonStyle(RowFollowButtonStyle())
                 .accessibilityLabel("Retry following \(entry.title)")
                 .accessibilityIdentifier("catalog.follow.\(entry.id)")
         case nil:
-            Button(action: toggleFollow) { Text("Follow").frame(minWidth: 96, minHeight: 44).contentShape(Rectangle()) }
-                .filledActionButton()
+            Button(action: toggleFollow) { Text("Follow") }
+                .buttonStyle(RowFollowButtonStyle())
                 .accessibilityLabel("Follow \(entry.title)")
                 .accessibilityIdentifier("catalog.follow.\(entry.id)")
         }
@@ -1265,7 +1280,7 @@ private struct CatalogSearchResultRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(show.title).font(.headline).lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
                 if let author = show.author {
-                    Text(author).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(1)
+                    Text(author).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                 }
                 if show.feed == nil {
                     Text(show.reason).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(3)
@@ -1285,21 +1300,23 @@ private struct CatalogSearchResultRow: View {
     private var followButton: some View {
         switch state {
         case .following:
-            ProgressView().frame(minWidth: 96, minHeight: 44)
+            ProgressView().frame(minWidth: 44, minHeight: 44)
                 .accessibilityLabel("Following \(show.title)")
         case .followed:
             Label("Following", systemImage: "checkmark")
                 .font(.subheadline.weight(.semibold))
-                .frame(minWidth: 96, minHeight: 44)
+                .labelStyle(.titleAndIcon)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minHeight: 44)
                 .accessibilityIdentifier("catalog.search.followed.\(show.id)")
         case .failed:
-            Button(action: toggleFollow) { Text("Retry").frame(minWidth: 96, minHeight: 44).contentShape(Rectangle()) }
-                .buttonStyle(.bordered)
+            Button(action: toggleFollow) { Text("Retry") }
+                .buttonStyle(RowFollowButtonStyle())
                 .accessibilityLabel("Retry following \(show.title)")
                 .accessibilityIdentifier("catalog.search.follow.\(show.id)")
         case nil:
-            Button(action: toggleFollow) { Text("Follow").frame(minWidth: 96, minHeight: 44).contentShape(Rectangle()) }
-                .filledActionButton()
+            Button(action: toggleFollow) { Text("Follow") }
+                .buttonStyle(RowFollowButtonStyle())
                 .accessibilityLabel("Follow \(show.title)")
                 .accessibilityIdentifier("catalog.search.follow.\(show.id)")
         }

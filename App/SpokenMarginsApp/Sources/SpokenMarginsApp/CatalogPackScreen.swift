@@ -87,6 +87,9 @@ struct CatalogPackButton: View {
                 followButton(title: CatalogPackWords.buttonTitle(state))
             }
         }
+        // The button's label is centred, and a plain list starts a row's separator at its first text, so the line
+        // under Follow all N began mid-screen. Start it at the row's leading edge like the rows around it.
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("catalog.pack.\(pack.id).followAll")
     }
@@ -168,7 +171,7 @@ private struct CatalogPackSourceRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.title).font(.headline).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 if let author = entry.author {
-                    Text(author).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(1)
+                    Text(author).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                 }
                 if let pace {
                     Text(pace).font(.footnote).foregroundStyle(AppColors.secondaryText)
@@ -197,25 +200,27 @@ private struct CatalogPackSourceRow: View {
     private var followControl: some View {
         switch state {
         case .following:
-            ProgressView().frame(minWidth: 96, minHeight: 44)
+            ProgressView().frame(minWidth: 44, minHeight: 44)
                 .accessibilityLabel("Following \(entry.title)")
         case .followed:
             Label("Following", systemImage: "checkmark")
                 .font(.subheadline.weight(.semibold))
-                .frame(minWidth: 96, minHeight: 44)
+                .labelStyle(.titleAndIcon)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minHeight: 44)
                 .accessibilityIdentifier("catalog.followed.\(entry.id)")
         case .failed:
             Button { drawer.toggleFollow(entry) } label: {
-                Text("Retry").frame(minWidth: 96, minHeight: 44).contentShape(Rectangle())
+                Text("Retry")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(RowFollowButtonStyle())
             .accessibilityLabel("Retry following \(entry.title)")
             .accessibilityIdentifier("catalog.follow.\(entry.id)")
         case nil:
             Button { drawer.toggleFollow(entry) } label: {
-                Text("Follow").frame(minWidth: 96, minHeight: 44).contentShape(Rectangle())
+                Text("Follow")
             }
-            .filledActionButton()
+            .buttonStyle(RowFollowButtonStyle())
             .accessibilityLabel("Follow \(entry.title)")
             .accessibilityIdentifier("catalog.follow.\(entry.id)")
         }
