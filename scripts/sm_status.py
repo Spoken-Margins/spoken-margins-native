@@ -9,6 +9,9 @@ This is that read, in one call:
   scripts/sm_status.py --json          the same facts for scripts (scripts/sm_sweep.py reads it)
   scripts/sm_status.py --pr 1575       only these PRs (repeatable)
 
+Open PRs into any other base are listed after the flags, one line each (#5696): nothing merges them, and the
+Margins tab screens (#4496) sat ten days stacked on another PR's branch without ever showing here.
+
 A line is: number, head sha7, the lane's verdict on that head ("none on head" when the only reports are on older
 commits), the audit on that head, mergeable state, the labels that matter, the linked issue, then the title.
 Flags (`!!` red, `!` look) mark what a reply must not hide:
@@ -62,6 +65,7 @@ from runner_report_id import RUNNER_ID  # noqa: E402  (#3951: the same runner-id
 from trunk import trunk_branch  # noqa: E402  (#1492: the branch whose PRs it lists)
 
 REPO = os.environ.get('SM_STATUS_REPO', 'Spoken-Margins/spoken-margins-native')
+OPS_REPO = os.environ.get('SM_OPS_REPO', 'Spoken-Margins/ops-private')   # every merge there is the owner's tap (#5696)
 BASE = trunk_branch()
 API = 'https://api.github.com'
 
@@ -555,6 +559,7 @@ def analyse(bundle: dict, classify=None) -> dict:
 
     return {'number': pull.get('number'), 'title': pull.get('title') or '', 'url': pull.get('html_url') or '',
             'head': head, 'head7': head7, 'draft': bool(pull.get('draft')), 'mergeable': word,
+            'tapped': 'owner-tap' in labels, 'created_at': pull.get('created_at') or '',
             'labels': [label for label in SHOWN_LABELS if label in labels], 'issue': linked_issue(pull),
             'issues': linked_issues(pull), 'closes': closing_issues(pull),
             'lane': short(lane), 't3': short(t3),
@@ -570,8 +575,9 @@ def analyse(bundle: dict, classify=None) -> dict:
 # ---- The snapshot ---------------------------------------------------------------------------------------
 
 def snapshot(api, now: dt.datetime | None = None, only: list[int] | None = None, classify=None,
-             workers: int = 6, sleep=time.sleep) -> dict:
-    """Read every open PR into the trunk and judge it. Raises GitHubError when the PR list itself can't be read."""
+             workers: int = 6, sleep=time.sleep, ops_api=None) -> dict:
+    """Read every open PR into the trunk and judge it, and (with ops_api) the open PRs of the owner's private repo,
+    each of which waits for his merge tap. Raises GitHubError when the trunk's PR list itself can't be read."""
     now = now or dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
     summaries = api.pages(f'pulls?state=open&base={BASE}&sort=created&direction=asc')
     missing = []
@@ -590,7 +596,45 @@ def snapshot(api, now: dt.datetime | None = None, only: list[int] | None = None,
               'look': sum(bool(r['flags']) and not any(f['severity'] == RED for f in r['flags']) for r in rows),
               'armed': sum(r['armed'] for r in rows)}
     return {'as_of': stamp(now), 'repo': getattr(api, 'repo', REPO), 'base': BASE, 'base_tip': tip[:7], 'counts': counts,
-            'missing': missing, 'prs': rows}
+            'missing': missing, 'prs': rows, 'off_base': off_base(api) if not only else [],
+            'owner_taps': owner_taps(rows, ops_api, now) if not only else None}
+
+
+def owner_taps(rows: list[dict], ops_api, now: dt.datetime) -> dict:
+    """Every PR waiting for the owner's merge tap (#5696): {'native': [...], 'ops': [...] or None, 'ops_error': str}.
+    Native: a non-draft PR into the trunk that touches the owner-tap paths and lacks his `owner-tap` label. Ops: every
+    open non-draft PR in OPS_REPO, since only he merges there (owner, 2026-12-02: no agent merges an ops-private rule
+    PR on quoted owner words). `ops` is None when ops_api is None or its list can't be read. Seven ops-private PRs and
+    native #4441 waited up to 19 days because their only announcement was on GitHub, which he doesn't read."""
+    def age(created):
+        return (now - parse_time(created)).days if created else None
+    native = [{'repo': 'native', 'number': r['number'], 'title': r['title'], 'url': r['url'], 'age_days': age(r.get('created_at'))}
+              for r in rows if not r.get('draft') and not r.get('tapped')
+              and any(f['code'] == 'owner-tap' for f in r['flags'])]
+    found = {'native': native, 'ops': None, 'ops_error': ''}
+    if ops_api is None:
+        found['ops_error'] = 'not read'
+        return found
+    try:
+        pulls = ops_api.pages('pulls?state=open&per_page=100')
+    except GitHubError as error:
+        found['ops_error'] = str(error)[:200]
+        return found
+    found['ops'] = [{'repo': 'ops-private', 'number': p['number'], 'title': p.get('title') or '',
+                     'url': p.get('html_url') or '', 'age_days': age(p.get('created_at'))}
+                    for p in pulls if not p.get('draft')]
+    return found
+
+
+def off_base(api) -> list[dict] | None:
+    """Open PRs into a base other than the trunk, as {number, base, draft, title} (#5696), or None when the list can't
+    be read. A PR stacked on another branch has no merge path and is read by no other line of this snapshot."""
+    try:
+        pulls = api.pages('pulls?state=open&per_page=100')
+    except GitHubError:
+        return None
+    return [{'number': p['number'], 'base': (p.get('base') or {}).get('ref') or '?', 'draft': bool(p.get('draft')),
+             'title': p.get('title') or ''} for p in pulls if ((p.get('base') or {}).get('ref') or '?') != BASE]
 
 
 def lane_text(row: dict) -> str:
@@ -637,6 +681,25 @@ def render(snap: dict) -> str:
         lines.append(f'   #{number} is not an open PR into {snap["base"]} (merged, closed or another base)')
     if not snap['prs'] and not snap.get('missing'):
         lines.append('   (no open PRs)')
+    taps = snap.get('owner_taps')
+    if taps:
+        waiting = taps['native'] + (taps['ops'] or [])
+        if waiting:
+            lines.append(f'Waiting for the owner\'s merge tap ({len(waiting)}): he reads only the chat, so each is asked '
+                         'there as a Step for Cole (#5696).')
+            for row in waiting:
+                old = f', {row["age_days"]}d old' if row['age_days'] is not None else ''
+                lines.append(f'   {row["repo"]} #{row["number"]}{old} | {row["title"][:60]} | {row["url"]}')
+        if taps['ops'] is None:
+            lines.append(f'ops-private PRs: {taps["ops_error"] or "unreadable"}, so a PR waiting for his tap there may be missing.')
+    if snap.get('off_base') is None:
+        lines.append('Open PRs into other bases: unreadable, so a PR stacked on another branch may be missing here.')
+    elif snap['off_base']:
+        lines.append(f'Open PRs into other bases ({len(snap["off_base"])}): nothing merges these; the work reaches '
+                     f'{snap["base"]} in one PR into {snap["base"]}, or the PR is closed (#5696).')
+        for row in snap['off_base']:
+            title = row['title'] if len(row['title']) <= 60 else row['title'][:59] + '…'
+            lines.append(f'   #{row["number"]} into {row["base"]}{" (draft)" if row["draft"] else ""} | {title}')
     lines.append('Lane verdicts count only on the head shown; "none on head" means no runner report tests it yet.')
     return '\n'.join(lines)
 
@@ -648,7 +711,7 @@ def main(argv=None, api=None, now=None) -> int:
     parser.add_argument('--repo', default=REPO)
     args = parser.parse_args(argv)
     try:
-        snap = snapshot(api or GitHub(args.repo), now, args.pr)
+        snap = snapshot(api or GitHub(args.repo), now, args.pr, ops_api=None if api else GitHub(OPS_REPO))
     except GitHubError as error:
         print(f'ERROR: {error}', file=sys.stderr)
         return 2

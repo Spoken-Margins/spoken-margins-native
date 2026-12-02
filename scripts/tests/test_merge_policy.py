@@ -205,6 +205,32 @@ class BlockerTests(unittest.TestCase):
                 reasons, _ = self.check(files, FakeGitHub(body=body, issues=issues))
                 self.assertEqual(reasons, [])
 
+    def test_a_pr_naming_only_trackers_is_held_and_its_own_issue_lets_it_through(self):
+        # #5696: the Margins tab screens (#4496) said only `Part of #3216`, a tracker, and sat ten days unclaimed.
+        tracker = {'labels': [{'name': 'tracker'}, {'name': 'area: groundwork'}]}
+        own = {'labels': [{'name': 'area: groundwork'}, {'name': 'in-progress'}]}
+        issues = {3216: tracker, 2596: tracker, 5658: own, 4466: {'labels': [], 'pull_request': {}}}
+        files = {'scripts/tool.py': 'x\n'}
+        for body in ('Part of #3216', 'Part of #3216 and #2596', 'Part of #3216\n\nPart of #4466'):
+            with self.subTest(body=body):
+                reasons, _ = self.check(files, FakeGitHub(body=body, issues=issues))
+                self.assertEqual(len(reasons), 1, reasons)
+                self.assertIn('names only #3216', reasons[0])
+                self.assertIn('issue of its own', reasons[0])
+                self.assertFalse(policy.is_waiting(reasons[0]))
+        # The two-PR split and a proof still owed both say `Part of` their own issue; no issue at all is not held here.
+        for body in ('Part of #3216\n\nPart of #5658', 'Part of #5658', 'Closes #5658, part of #3216', 'No issue', ''):
+            with self.subTest(body=body):
+                reasons, _ = self.check(files, FakeGitHub(body=body, issues=issues))
+                self.assertEqual(reasons, [])
+
+    def test_an_unreadable_named_issue_holds_the_merge(self):
+        class Failing(FakeGitHub):
+            def issue(self, number):
+                raise policy.ReadFailed('HTTP 502')
+        with self.assertRaises(policy.ReadFailed):
+            self.check({'scripts/tool.py': 'x\n'}, Failing(body='Part of #3216'))
+
     def test_a_closing_keyword_in_a_commit_message_counts_like_one_in_the_body(self):
         issues = {4783: {'labels': [{'name': 'area: pass it on'}]}}
         reasons, _ = self.check({'web/share.js': 'x\n'}, FakeGitHub(body='Part of #4783', issues=issues),

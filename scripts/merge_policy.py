@@ -20,6 +20,12 @@ one check carries them, on the PR and again in the queue:
 6. A PR whose body says `Closes #N` for a listener-facing issue is held until a real-use proof (or a waiver) is recorded
    on the PR or the issue, and the proof still covers the PR's code (scripts/real_use_proof.py, #4979). `Part of #N`
    is never held: a fix that can't be run before the merge says so, and the issue closes later with its proof.
+7. A PR whose body names issues (`Closes #N` or `Part of #N`, as scripts/pr_issue_link.py reads them) and every one is a
+   `tracker` is held: it needs an issue of its own, which a thread can claim and which can hold it to a proof (#5696;
+   the Margins tab screens, #4496, named only tracker #3216 and sat ten days with nothing to claim). `Part of #N` on
+   the PR's own issue passes, so the two-PR split and a proof still owed are untouched. A PR naming no issue is not
+   held here; scripts/pr_issue_link.py flags it. One issue read per named issue. Stacked PRs (into another branch) are
+   outside this check, whose workflow runs only for `main`; scripts/sm_sweep.py rule 16 and scripts/sm_status.py show them.
 
 The rules themselves are not copied here: they are imported from lane_merge_rules.py, test-scope.py and signoff_check.py
 in the same checkout, which the workflow takes from main, never from the PR. The PR's commits are fetched as git data
@@ -416,6 +422,31 @@ def proof_blockers(github: GitHub, tree: Path, base_ref: str, number: int, head:
         return [f'the real-use proof check failed ({str(error)[:200]}), so it holds this PR']
 
 
+TRACKER_LABEL = 'tracker'
+NAMED_ISSUE_CAP = 10   # issue reads for rule 7; a body naming more is judged on the first ten
+
+
+def tracker_only(github: GitHub, number: int, pull: dict) -> str | None:
+    """Rule 7 (#5696): why a PR that names only tracker issues may not merge, or None. A PR naming no issue, or any
+    issue that isn't a tracker, passes. A named number that is a PR is skipped; an unreadable one raises ReadFailed."""
+    import pr_issue_link
+    named = pr_issue_link.named_issues(pull)[:NAMED_ISSUE_CAP]
+    trackers = []
+    for issue_number in named:
+        found = github.issue(issue_number)
+        if 'pull_request' in found:
+            continue
+        if TRACKER_LABEL not in {label.get('name') for label in found.get('labels') or []}:
+            return None
+        trackers.append(issue_number)
+    if not trackers:
+        return None
+    shown = ', '.join(f'#{n}' for n in trackers)
+    return (f'it names only {shown}, which {"is a tracker" if len(trackers) == 1 else "are trackers"}: a PR needs an '
+            'issue of its own that a thread can claim (#5696). File one (file-issue skill), add `Closes #M` or '
+            '`Part of #M` to the body, then push or remove and re-add `automerge` (a body edit does not re-run this check)')
+
+
 def blockers(github: GitHub, tree: Path, base: str, number: int, head: str, classify=None, inherited=None,
              reads: SharedReads | None = None) -> list[str]:
     """Why PR <number> at <head> may not merge into <base>, or [] when it may. classify and inherited are injected in
@@ -441,6 +472,14 @@ def blockers(github: GitHub, tree: Path, base: str, number: int, head: str, clas
     if rewrite:
         reasons.append(rewrite)
     reasons.extend(proof_blockers(github, tree, base_ref, number, head, pull, comments))
+    try:
+        tracker = tracker_only(github, number, pull)
+    except ReadFailed:
+        raise
+    except Exception as error:  # noqa: BLE001 - as the proof check: a bug in the rule holds this PR, never passes it
+        tracker = f'the own-issue check failed ({str(error)[:200]}), so it holds this PR'
+    if tracker:
+        reasons.append(tracker)
     bad = unsigned_commits(tree, base_ref, head, pull.get('author_association') or '',
                            (pull.get('user') or {}).get('login') or '')
     if bad:
@@ -454,7 +493,7 @@ def is_waiting(reason: str) -> bool:
     (lane_merge_rules.AUDIT_MISSING; an audit with blocking findings is not one), or the owner's tap (the `owner-tap`
     label or his approving review).
     Anything else (an inherited finding, an unsigned commit, a Package.resolved rewrite, a missing real-use proof,
-    a read that failed) is a defect for the author to fix or a fault, and stays a failure."""
+    a PR naming only a tracker, a read that failed) is a defect for the author to fix or a fault, and stays a failure."""
     return rules().AUDIT_MISSING in reason or OWNER_TAP_MARK in reason
 
 
