@@ -67,10 +67,41 @@ public enum SpotCheckAligner {
     /// The first pass: windows spread evenly from the start to the end of the episode.
     public static func firstPassStarts(durationMs: Int) -> [Int] {
         guard durationMs > 0 else { return [] }
-        guard durationMs > windowLengthMs else { return [0] }
+        // Windows never overlap: words heard twice would stop being unique and could pull the map backwards.
+        guard durationMs >= windowLengthMs * 2 else { return [0] }
         let usable = durationMs - windowLengthMs
         let count = max(2, Int((Double(durationMs) / Double(firstPassSpacingMs)).rounded(.up)) + 1)
         return (0..<count).map { usable * $0 / (count - 1) }
+    }
+
+    /// Transcribes the windows at `starts`, in order. A window that fails (silence, music, a start past the real end
+    /// of a file whose feed overstates its length) comes back as a window that found nothing, which is what the
+    /// aligner expects of an intro or an ad, so one bad window never costs the others. Only an error `stopsTheRun`
+    /// says is about the run itself (offline, cancelled) is thrown. `attempted` hears every start before it is tried,
+    /// so the caller can clean up after a stop.
+    public static func collectWindows(
+        isolation: isolated (any Actor)? = #isolation,
+        starts: [Int],
+        durationMs: Int,
+        stopsTheRun: (Error) -> Bool,
+        attempted: (Int) -> Void = { _ in },
+        transcribe: (_ startMs: Int, _ lengthMs: Int) async throws -> TranscriptTimeline
+    ) async throws -> [SpotCheckWindow] {
+        var windows: [SpotCheckWindow] = []
+        for start in starts where start >= 0 && start < durationMs {
+            try Task.checkCancellation()
+            let end = min(durationMs, start + windowLengthMs)
+            attempted(start)
+            let timeline: TranscriptTimeline
+            do {
+                timeline = try await transcribe(start, end - start)
+            } catch {
+                if stopsTheRun(error) || error is CancellationError { throw error }
+                timeline = TranscriptTimeline(segments: [], chapters: [], durationMs: durationMs)
+            }
+            windows.append(SpotCheckWindow(startMs: start, endMs: end, timeline: timeline))
+        }
+        return windows
     }
 
     public struct Result: Equatable, Sendable {
@@ -152,6 +183,7 @@ public enum SpotCheckAligner {
             let end = time(ofWord: sentence.wordRange.upperBound)
             guard start >= 0, end <= Double(durationMs) + msPerWord else { continue }
             let startMs = max(previousEndMs, Int(start.rounded()))
+            guard startMs < durationMs else { continue }
             let endMs = max(startMs + 1, min(durationMs, Int(end.rounded())))
             previousEndMs = endMs
             segments.append(MediaTimelineSegment(

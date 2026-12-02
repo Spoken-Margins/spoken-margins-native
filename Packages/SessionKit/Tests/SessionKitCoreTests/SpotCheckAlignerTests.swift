@@ -174,4 +174,56 @@ final class SpotCheckAlignerTests: XCTestCase {
         XCTAssertLessThanOrEqual(windows.count, max(SpotCheckAligner.maximumWindows,
                                                     SpotCheckAligner.firstPassStarts(durationMs: reading.durationMs).count))
     }
+
+    struct Silence: Error {}
+    struct Offline: Error {}
+
+    /// The real transcriber throws on a window with no words (intro music, an outro, a start past the real end of a
+    /// file whose feed overstates its length). Found in review: one such window used to end the whole run.
+    func testAWindowThatFailsIsKeptAsOneThatFoundNothing() async throws {
+        let reading = Self.reading(sentences: 500)
+        let starts = SpotCheckAligner.firstPassStarts(durationMs: reading.durationMs)
+        var attempted: [Int] = []
+        let windows = try await SpotCheckAligner.collectWindows(
+            starts: starts + [reading.durationMs + 5_000],
+            durationMs: reading.durationMs,
+            stopsTheRun: { $0 is Offline },
+            attempted: { attempted.append($0) }
+        ) { start, _ in
+            if start == 0 || start == starts.last { throw Silence() }
+            return Self.window(reading, start: start).timeline
+        }
+        XCTAssertEqual(windows.map(\.startMs), starts, "every window kept, in order; the one past the end is never tried")
+        XCTAssertEqual(attempted, starts)
+        XCTAssertTrue(windows.first!.timeline.segments.isEmpty)
+        let result = SpotCheckAligner.align(articleText: reading.article, windows: windows, durationMs: reading.durationMs)
+        XCTAssertNotNil(result.alignment.timeline, result.alignment.status)
+    }
+
+    func testLosingTheConnectionStopsTheRun() async {
+        let reading = Self.reading(sentences: 200)
+        var attempted: [Int] = []
+        do {
+            _ = try await SpotCheckAligner.collectWindows(
+                starts: SpotCheckAligner.firstPassStarts(durationMs: reading.durationMs),
+                durationMs: reading.durationMs,
+                stopsTheRun: { $0 is Offline },
+                attempted: { attempted.append($0) }
+            ) { start, _ in
+                if start > 0 { throw Offline() }
+                return Self.window(reading, start: start).timeline
+            }
+            XCTFail("expected the run to stop")
+        } catch {
+            XCTAssertTrue(error is Offline)
+            XCTAssertEqual(attempted.count, 2, "the caller hears each start before it is tried, so it can clean up")
+        }
+    }
+
+    func testShortEpisodesGetOneWindowAndNoSentencePastTheEnd() throws {
+        XCTAssertEqual(SpotCheckAligner.firstPassStarts(durationMs: 45_000), [0], "two windows would overlap")
+        let reading = Self.reading(sentences: 400)
+        let timeline = try XCTUnwrap(Self.run(reading).alignment.timeline)
+        XCTAssertTrue(timeline.segments.allSatisfy { $0.startMs < reading.durationMs && $0.endMs <= reading.durationMs })
+    }
 }

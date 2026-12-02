@@ -89,12 +89,24 @@ enum LinkedPageTranscriptMapper {
         guard !texts.isEmpty else { return Outcome(status: "skipped: no page could be read", isVerdict: true) }
 
         var windows: [SpotCheckWindow] = []
-        defer { removeWindowCaches(itemId: itemId, starts: windows.map(\.startMs)) }
+        let windowCaches = WindowCaches(itemId: itemId)
+        defer { windowCaches.removeTheOnesThisRunMade() }
+        let transcriber = services.transcriber
+        func collect(_ starts: [Int]) async throws -> [SpotCheckWindow] {
+            try await SpotCheckAligner.collectWindows(
+                starts: starts,
+                durationMs: durationMs,
+                stopsTheRun: { OfflineFailure.isConnectivity($0) },
+                attempted: { windowCaches.willTranscribe(start: $0) }
+            ) { start, lengthMs in
+                try await transcriber.transcribeSourceAudioWindow(
+                    url: audioURL, itemId: itemId, anchorMediaTimeMs: start, durationMs: durationMs,
+                    windowBeforeMs: 0, windowAfterMs: lengthMs, for: .sourceWindow
+                )
+            }
+        }
         do {
-            windows = try await transcribe(
-                starts: SpotCheckAligner.firstPassStarts(durationMs: durationMs),
-                audioURL: audioURL, itemId: itemId, durationMs: durationMs, transcriber: services.transcriber
-            )
+            windows = try await collect(SpotCheckAligner.firstPassStarts(durationMs: durationMs))
         } catch {
             if OfflineFailure.isConnectivity(error) { return Outcome(status: "waiting_for_network", isVerdict: false) }
             return Outcome(status: "failed: \(SafeErrorText.describe(error))", isVerdict: false)
@@ -118,12 +130,9 @@ enum LinkedPageTranscriptMapper {
         var result = chosen.result
         for _ in 0..<maximumRefinementPasses where !result.nextWindowStarts.isEmpty {
             do {
-                windows += try await transcribe(
-                    starts: result.nextWindowStarts,
-                    audioURL: audioURL, itemId: itemId, durationMs: durationMs, transcriber: services.transcriber
-                )
+                windows += try await collect(result.nextWindowStarts)
             } catch {
-                break // the first pass already lined up; keep it rather than lose it to one failed window
+                break // offline or cancelled: the first pass already lined up, so keep it
             }
             let current = windows
             let text = chosen.text
@@ -144,38 +153,27 @@ enum LinkedPageTranscriptMapper {
         return Outcome(status: "attached: \(result.alignment.status)", isVerdict: true)
     }
 
-    private nonisolated static func transcribe(
-        starts: [Int],
-        audioURL: URL,
-        itemId: String,
-        durationMs: Int,
-        transcriber: any SourceTranscriptionClient
-    ) async throws -> [SpotCheckWindow] {
-        var windows: [SpotCheckWindow] = []
-        for start in starts {
-            try Task.checkCancellation()
-            let end = min(durationMs, start + SpotCheckAligner.windowLengthMs)
-            let timeline = try await transcriber.transcribeSourceAudioWindow(
-                url: audioURL,
-                itemId: itemId,
-                anchorMediaTimeMs: start,
-                durationMs: durationMs,
-                windowBeforeMs: 0,
-                windowAfterMs: end - start,
-                for: .sourceWindow
-            )
-            windows.append(SpotCheckWindow(startMs: start, endMs: end, timeline: timeline))
-        }
-        return windows
-    }
+    /// The spot checks' audio is scratch, deleted once the map is made or abandoned. A window folder that was already
+    /// there (a Margin's anchor evidence at the same moment) is left alone.
+    @MainActor
+    final class WindowCaches {
+        private let directory: URL?
+        private var made: [URL] = []
 
-    /// The spot checks' audio is scratch: each window's folder goes once the map is made or abandoned. Other windows
-    /// of the same item (a Margin's anchor evidence) are left alone.
-    private static func removeWindowCaches(itemId: String, starts: [Int]) {
-        guard let caches = try? FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: false) else { return }
-        let directory = SourceTranscriptionCaches.directory(for: .windows, itemId: itemId, cachesDirectory: caches)
-        for start in starts {
-            try? FileManager.default.removeItem(at: directory.appending(path: "window-\(start)-v3", directoryHint: .isDirectory))
+        init(itemId: String) {
+            directory = (try? FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: false))
+                .map { SourceTranscriptionCaches.directory(for: .windows, itemId: itemId, cachesDirectory: $0) }
+        }
+
+        func willTranscribe(start: Int) {
+            guard let folder = directory?.appending(path: "window-\(start)-v3", directoryHint: .isDirectory),
+                  !FileManager.default.fileExists(atPath: folder.path) else { return }
+            made.append(folder)
+        }
+
+        func removeTheOnesThisRunMade() {
+            for folder in made { try? FileManager.default.removeItem(at: folder) }
+            made = []
         }
     }
 }
