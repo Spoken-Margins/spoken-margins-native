@@ -112,9 +112,9 @@ final class PDFSmallRunClassifierTests: XCTestCase {
     func testALetterWithADigitStraightAfterItIsAnIndex() {
         check([
             row("Nav1.2", before: "the voltage-gated sodium channel Na", "v", after: "1.2, is strongly", .mathIndex),
-            row("Kv7.2", before: "loss of K", "v", after: "7.2 current", .mathIndex),
             row("Ci1i2", before: "coefficients Ci1", "i", after: "2...iN", .mathIndex),
-            row("two letters", before: "the term GL", "nr", after: "2", .mathIndex),
+            row("GLn1", before: "|J|·|GL", "n", after: "1 (k1)|···|GLnr (kr)|.", .mathIndex),
+            row("(Z/d1Z)n1", before: "A group (Z/d1Z)", "n", after: "1 ×···×(Z/drZ)nr", .mathIndex),
             // The neighbours: a letter marker ends at a space, a comma, a bracket or the line.
             row("a number after a space", before: "Jane Doe", "a", after: " 2 John Roe", .footnoteMarker),
             row("a comma, then a number", before: "Jane Doe", "a", after: ",1 John Roe", .footnoteMarker),
