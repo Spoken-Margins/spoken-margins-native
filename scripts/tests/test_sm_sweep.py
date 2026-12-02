@@ -1118,12 +1118,13 @@ class StalledPrs(unittest.TestCase):
         self.assertEqual(len(filed), 1)
         self.assertNotIn('First read', filed[0]['body'])
 
-    def test_its_own_issue_named_in_a_commit_counts_as_merge_policy_counts_it(self):
-        router = self.margins_case(commits={4496: ['Margins tab views\n\nPart of #5658']},
+    def test_commit_messages_are_never_read_for_its_issue(self):
+        # A stacked PR's commit list carries main's commits, which name unrelated open issues (audit of #5703).
+        router = self.margins_case(commits={4496: ['Unrelated main commit\n\nPart of #5658']},
                                    issues=[gh_issue(3216, labels=('tracker',)), gh_issue(5658, labels=('in-progress',))])
-        self.assertIn('its own issue #5658', self.stalled(router)[0]['detail'])
         self.apply(router)
-        self.assertFalse([w for w in router.writes if w[:2] == ('POST', 'issues')])
+        self.assertEqual(len([w for w in router.writes if w[:2] == ('POST', 'issues')]), 1)
+        self.assertFalse([r for r in router.reads if '/commits' in r and r.startswith('pulls/')])
 
     def test_a_named_pr_number_is_not_mistaken_for_an_issue(self):
         pull = open_pull(12, body='Part of #4466')

@@ -429,12 +429,26 @@ NAMED_ISSUE_CAP = 10   # issue reads for rule 7; a body naming more is judged on
 
 def tracker_only(github: GitHub, number: int, pull: dict, messages: str = '') -> str | None:
     """Rule 7 (#5696): why a PR that names only tracker issues may not merge, or None. A PR naming no issue, or any
-    issue that isn't a tracker, passes. A named number that is a PR is skipped; an unreadable one raises ReadFailed."""
+    issue that isn't a tracker, passes. A named number that is a PR is skipped. An issue the body names that can't be
+    read raises ReadFailed (the merge is held). The commit messages are read only for an issue of the PR's own once the
+    body names only trackers, and one of theirs that can't be read is skipped: a typo in a commit can't be edited away,
+    so it never holds the merge as a read fault (audit of #5703); the PR is then judged on the body alone."""
     import real_use_proof
-    named = real_use_proof.named_issues((pull.get('body') or '') + '\n' + messages, number, github.repo)[:NAMED_ISSUE_CAP]
+    body = real_use_proof.named_issues(pull.get('body') or '', number, github.repo)[:NAMED_ISSUE_CAP]
+    commits = [n for n in real_use_proof.named_issues(messages, number, github.repo) if n not in body][:NAMED_ISSUE_CAP]
     trackers = []
-    for issue_number in named:
+    for issue_number in body:
         found = github.issue(issue_number)
+        if 'pull_request' in found:
+            continue
+        if TRACKER_LABEL not in {label.get('name') for label in found.get('labels') or []}:
+            return None
+        trackers.append(issue_number)
+    for issue_number in commits:
+        try:
+            found = github.issue(issue_number)
+        except ReadFailed:
+            continue
         if 'pull_request' in found:
             continue
         if TRACKER_LABEL not in {label.get('name') for label in found.get('labels') or []}:

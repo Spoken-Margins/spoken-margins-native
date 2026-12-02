@@ -57,7 +57,7 @@ It looks for twenty things:
      tracker #3216 in an owner session on 2026-11-17; the session was archived the next day, the Test Desk's FAIL
      report on #4496 went to "the author", and this rule's warning sat from 11-24 to 12-02 because there was no issue
      to hand a thread. So --apply files one (`ready`, one area, `where:mac` for an app sharing screen) for each such PR
-     whose body and commits name no open issue of its own, up to three a run, and adds `Part of #M` to the PR body; open
+     whose body names no open issue of its own, up to three a run, and adds `Part of #M` to the PR body; open
      issues that link to the PR are listed in it for the thread to check for a duplicate first. Not for an outside contributor's PR, and never a second time for one PR. An unarmed PR waiting on
      the owner (`owner-tap`, `needs-owner-tap`, `needs-owner`) is not stalled: rule 20 lists it
   17. an open issue with no queue state at all (2026-12-01: #4709, #5474 sat 9 days with `ready` left off and a
@@ -845,19 +845,9 @@ def stalled_prs(api, now, trunk=None):
                 closed.append(number)
             elif own is None:
                 own = number
-        if own is None and not unknown:
-            # Its commits count as merge policy counts them: GitHub links an issue a commit message names.
-            try:
-                text = '\n'.join((c.get('commit') or {}).get('message') or ''
-                                  for c in api.pages(f'pulls/{pull["number"]}/commits?per_page=100'))
-                for number in real_use_proof.named_issues(text, pull['number'], getattr(api, 'repo', '')):
-                    found = issue_of(number)
-                    if found is None:
-                        unknown = True
-                    elif found['state'] == 'open' and not found['pull'] and 'tracker' not in found['labels']:
-                        own = own or number
-            except sm_status.GitHubError:
-                unknown = True
+        # Only the body is read, never the PR's commits: for a PR into another base GitHub lists main's commits too,
+        # which name unrelated issues, and a typo in a commit can't be edited away (audit of #5703). A commit naming
+        # its own issue can mean one duplicate filing, which the filed issue's thread closes.
         # Open issues that link to the PR, listed for whoever takes the filed issue: one may already carry the work
         # (#5658 for #4496). Never a reason to skip filing: GitHub links every plain mention, and telling a follow-up
         # from a successor by its wording drew two audit findings on #5703, so a thread decides, not a regex.
@@ -1037,7 +1027,7 @@ Whatever the PR touches: the journeys in docs/journeys.md, packets, the database
 
 
 def fileable(row):
-    """Whether rule 16 may file an issue for this stalled PR: no open issue of its own (in its body or commits), nothing
+    """Whether rule 16 may file an issue for this stalled PR: no open issue of its own in its body, nothing
     unreadable, not already filed for (its body carries the mark even after that issue closed: a closed filing was a
     decision, not a gap), and opened by one of ours, since an outsider's text never becomes a `ready` issue (#1822)."""
     return (not row['own'] and not row['unknown'] and row['trusted']

@@ -231,6 +231,18 @@ class BlockerTests(unittest.TestCase):
                                 message=f'Finish the screens\n\nPart of #5658\n\n{SIGNED}')
         self.assertEqual(reasons, [])
 
+    def test_a_missing_issue_named_only_in_a_commit_never_holds_the_merge_as_a_read_fault(self):
+        class Missing(FakeGitHub):
+            def issue(self, number):
+                if number == 57021:
+                    raise policy.ReadFailed('HTTP 404')
+                return super().issue(number)
+        issues = {3216: {'labels': [{'name': 'tracker'}]}}
+        reasons, _ = self.check({'scripts/tool.py': 'x\n'}, Missing(body='Part of #3216', issues=issues),
+                                message=f'Typo\n\nPart of #57021\n\n{SIGNED}')
+        self.assertEqual(len(reasons), 1, reasons)
+        self.assertIn('names only #3216', reasons[0])
+
     def test_an_unreadable_named_issue_holds_the_merge(self):
         class Failing(FakeGitHub):
             def issue(self, number):
