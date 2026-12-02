@@ -99,6 +99,26 @@ final class QuietListenTests: XCTestCase {
         XCTAssertEqual(tick(quiet, &queue, all, from: 95, to: 105)?.id, "first")
     }
 
+    /// Margins crossed together and still waiting when Margins go off are not offered when they come back on
+    /// mid-episode, minutes later and far from them; a seek back over one offers it again.
+    func testMarginsWaitingWhenMarginsGoOffAreNotOfferedWhenTheyComeBackOn() {
+        var quiet = QuietListen()
+        var queue = SharedMarginOfferQueue()
+        let all = [prompt("first", media: 100), prompt("second", media: 110), prompt("later", media: 600_000)]
+        XCTAssertEqual(tick(quiet, &queue, all, from: 90, to: 200)?.id, "first", "first's card is up; second waits")
+        XCTAssertEqual(queue.waitingIDs, ["second"])
+
+        quiet.start(itemId: "item", at: start)
+        queue.clearWaiting() // what the app does as Margins go off
+        XCTAssertNil(tick(quiet, &queue, all, from: 200, to: 300_000))
+        quiet.end(itemId: "item", reason: .pill, now: start)
+
+        XCTAssertNil(tick(quiet, &queue, all, from: 300_000, to: 300_500), "a Margin crossed minutes ago is not offered now")
+        XCTAssertEqual(tick(quiet, &queue, all, from: 599_800, to: 600_200)?.id, "later")
+        XCTAssertEqual(tick(quiet, &queue, all, from: 105, to: 115)?.id, "second", "never heard, so a seek back offers it")
+        XCTAssertEqual(queue.announcedIDs, ["first", "second", "later"])
+    }
+
     // MARK: The pill
 
     func testThePillShowsOffBeforeAnythingElse() {

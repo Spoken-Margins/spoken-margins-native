@@ -33,6 +33,9 @@ extension Gate1AppModel {
         QuietListenStore.shared.update { $0.start(itemId: itemId, at: Date()); return true }
         // A friend's Margin waiting on its card, or already counting down to play, gives way: nothing rises while off.
         if pendingImportedCommentary.map({ $0.layer.itemId == itemId }) ?? false { dismissPendingImportedCommentary() }
+        // Margins crossed together behind that card stop waiting: no tick drains them while off, so turning Margins on
+        // later would offer one crossed minutes before.
+        sharedMarginOffers.clearWaiting()
         diagnostics["quietListen"] = "on"
         noteCompactTimelineChanged() // the Lock Screen's "Shared Margin" entries go
     }

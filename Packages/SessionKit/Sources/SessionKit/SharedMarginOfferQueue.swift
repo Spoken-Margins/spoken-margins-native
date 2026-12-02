@@ -114,6 +114,15 @@ public struct SharedMarginOfferQueue: Equatable {
         waitingIDs.removeAll { $0 == id }
     }
 
+    /// Margins off for this listen began (#5689): nothing that crossed before it waits to be offered. While quiet no
+    /// tick reaches `nextOffer`, so nothing else would drop them, and turning Margins on minutes later would offer a
+    /// Margin crossed long ago. They go back to unannounced, as a Margin crossed while quiet is: the listener never
+    /// heard them, so a seek back over one offers it again.
+    public mutating func clearWaiting() {
+        announcedIDs.subtract(waitingIDs)
+        waitingIDs.removeAll()
+    }
+
     /// A new session: nothing is announced and nothing waits.
     public mutating func removeAll() {
         announcedIDs.removeAll()
