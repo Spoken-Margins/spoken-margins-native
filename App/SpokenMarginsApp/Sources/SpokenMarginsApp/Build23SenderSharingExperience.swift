@@ -853,7 +853,7 @@ struct Build23SenderSharingExperience: View {
                 // height as their words are cleaned, so each guess corrected moved the list: the sheet jumped, drew a blank
                 // band above its heading, or lost the heading above a list that thought it was at its top, where a pull
                 // down closed the sheet instead of scrolling. A share holds tens of Margins, not thousands.
-                VStack(alignment: .leading, spacing: 12) {
+                LazyVStack(alignment: .leading, spacing: 12) {
                     ForEach(visibleMargins) { margin in
                         Build23MarginListCard(
                             margin: margin,
