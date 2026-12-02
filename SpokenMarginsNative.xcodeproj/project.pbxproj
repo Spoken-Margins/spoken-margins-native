@@ -21,6 +21,7 @@
 		344D0C91A3B1ECFB2EE6A882 /* WatchPlatePalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBFD987B0AAF2917B912987E /* WatchPlatePalette.swift */; };
 		3A296D8977ECA7A0803C5ADC /* SessionKit in Frameworks */ = {isa = PBXBuildFile; productRef = FE54D8343C9F4C1377709595 /* SessionKit */; };
 		3EB7A4EE3350ECA1902F69A8 /* SessionKitSupertonic in Frameworks */ = {isa = PBXBuildFile; productRef = BE679FFC0BC2A00A74297525 /* SessionKitSupertonic */; };
+		4107C26D658CC87B390521AA /* SharedAudioHandoffFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7320FFAE0B872D361CC2789 /* SharedAudioHandoffFolder.swift */; };
 		4CF539FBC54D635647751674 /* emoji-article-crash-regression.txt in Resources */ = {isa = PBXBuildFile; fileRef = 1EF39AB56D81B9CC450B08A2 /* emoji-article-crash-regression.txt */; };
 		4EB9C4988DDEA400406B44F5 /* popup.js in Resources */ = {isa = PBXBuildFile; fileRef = 9AC0CEE299A474FCA1DE58BE /* popup.js */; };
 		50CB2702E8C858DA64B35EBB /* WatchContract.swift in Sources */ = {isa = PBXBuildFile; fileRef = 319720F5D1C48499C77B9EE3 /* WatchContract.swift */; };
@@ -196,6 +197,7 @@
 		9FEFBCF337DFC7DB102DAD5B /* SpokenMarginsApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SpokenMarginsApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA3E54540069285190E19D1B /* substack-shared-text-post.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = "substack-shared-text-post.html"; sourceTree = "<group>"; };
 		B0E665415E1CA9540B3692BC /* icon-96.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icon-96.png"; sourceTree = "<group>"; };
+		B7320FFAE0B872D361CC2789 /* SharedAudioHandoffFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedAudioHandoffFolder.swift; sourceTree = "<group>"; };
 		BBFD987B0AAF2917B912987E /* WatchPlatePalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchPlatePalette.swift; sourceTree = "<group>"; };
 		BE41691E3B902A5C377AC70D /* SpokenMarginsShareExtension.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SpokenMarginsShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		BF9501739D9C1D8AAED60132 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
@@ -466,6 +468,7 @@
 				DCF082C6D01456C6743B188A /* ClipboardIntakeClassifier.swift */,
 				554AB90C8F67E25771B27AE9 /* ListenerErrorText.swift */,
 				4862005D70FCAAD37CE521AA /* LiveSessionMarkInbox.swift */,
+				B7320FFAE0B872D361CC2789 /* SharedAudioHandoffFolder.swift */,
 				45170E0354730F22BB2E258A /* SharedTextIntake.swift */,
 				D4496EC29B7D27207827F29D /* TranscriptHandoffFolder.swift */,
 				E5AD04B5CEC7D78CB0C182A5 /* TranscriptImportMessage.swift */,
@@ -982,6 +985,7 @@
 			files = (
 				76005D25F3CFA0070E96DA24 /* ClipboardIntakeClassifier.swift in Sources */,
 				EDDCF26F9D6C48C4A0082CFC /* ListenerErrorText.swift in Sources */,
+				4107C26D658CC87B390521AA /* SharedAudioHandoffFolder.swift in Sources */,
 				A2D0366161FA302E7139746D /* SharedTextIntake.swift in Sources */,
 				545D2DA552D87F91ECB94A97 /* TranscriptHandoffFolder.swift in Sources */,
 				826EF23535DB6538A03405DF /* TranscriptImportMessage.swift in Sources */,
