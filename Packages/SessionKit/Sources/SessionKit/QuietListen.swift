@@ -1,0 +1,146 @@
+import Foundation
+
+/// "Margins off for this listen" (#5689): one item heard on its own, then its Margins after. The owner asked for "a way
+/// to toggle it off so you can just try to listen and metabolize the content, and then be able to listen to it again
+/// with margins" (2026-12-02).
+///
+/// - Per item and per listen, never global: the standing Autoplay menu and the Now pane's switch are left alone and
+///   apply again once this clears.
+/// - Turned on by the arrival's "Episode first, Margins later" or the Next Margin pill's segment.
+/// - Turned off by the pill, any explicit Margin start (a row's jump, "Skip to …", "Hear them in order", "Play this
+///   moment"), the item reaching its end, Mark complete, or Replay. Seeks and the scrubber leave it on.
+/// - Ends by itself 14 days after it started, so a half-heard item never stays quiet for good.
+/// - Kept by the app in `UserDefaults` under `defaultsKey` (item id to start time), never in the database or a packet,
+///   so a previous build ignores it.
+///
+/// Every automatic path asks `allowsAutomaticMargin(itemId:now:)`: a friend's Margin playing by itself, the tone, the
+/// shared-Margin prompt and its card, the "New Margins to hear" offer on Continue, the playback screen opening on its
+/// Margins pane, and Skim's Margin stops. Pure: no storage, no clock of its own.
+public struct QuietListen: Equatable, Sendable {
+    /// The `UserDefaults` key: a dictionary of item id to the time the quiet listen started (seconds since 1970).
+    public static let defaultsKey = "marginsQuietItemIds"
+    /// How long a quiet listen lasts untouched before it ends by itself (Design, builder answer 1).
+    public static let expiry: TimeInterval = 14 * 24 * 60 * 60
+
+    /// Why a quiet listen ended.
+    public enum EndReason: String, CaseIterable, Equatable, Sendable {
+        /// The listener tapped "Margins off" on the pill.
+        case pill
+        /// The listener started a Margin themselves: a row, "Skip to …", "Hear them in order", "Play this moment".
+        case explicitMarginStart
+        /// The player reached the end of the item, playing or scrubbed there.
+        case endReached
+        /// Mark complete.
+        case markedComplete
+        /// "Replay" on the item screen: a new listen starts with Margins on.
+        case replay
+    }
+
+    /// When each quiet item's listen started.
+    public private(set) var startedAt: [String: Date]
+
+    public init(startedAt: [String: Date] = [:]) {
+        self.startedAt = startedAt.filter { !$0.key.isEmpty }
+    }
+
+    /// From what the app stored under `defaultsKey`. Anything that isn't a dictionary of id to number reads as empty;
+    /// a value that isn't a number is dropped.
+    public init(stored: Any?) {
+        var started: [String: Date] = [:]
+        if let dictionary = stored as? [String: Any] {
+            for (id, value) in dictionary where !id.isEmpty {
+                if let seconds = (value as? Double) ?? (value as? Int).map(Double.init) ?? (value as? NSNumber)?.doubleValue {
+                    started[id] = Date(timeIntervalSince1970: seconds)
+                }
+            }
+        }
+        self.init(startedAt: started)
+    }
+
+    /// What the app writes under `defaultsKey`.
+    public var stored: [String: Double] { startedAt.mapValues(\.timeIntervalSince1970) }
+
+    /// Whether `itemId` is in a quiet listen at `now`. One that started more than `expiry` ago has ended.
+    public func isQuiet(itemId: String, now: Date) -> Bool {
+        guard let started = startedAt[itemId] else { return false }
+        return now.timeIntervalSince(started) < Self.expiry
+    }
+
+    /// Whether an automatic path may put a Margin to the listener: false only while the item is quiet.
+    public func allowsAutomaticMargin(itemId: String, now: Date) -> Bool {
+        !isQuiet(itemId: itemId, now: now)
+    }
+
+    /// Starts a quiet listen of `itemId` (again, restarting its 14 days).
+    public mutating func start(itemId: String, at now: Date) {
+        guard !itemId.isEmpty else { return }
+        startedAt[itemId] = now
+        prune(now: now)
+    }
+
+    /// Ends the quiet listen of `itemId`, for any reason. True when it was quiet, so the app writes and redraws only
+    /// then.
+    @discardableResult
+    public mutating func end(itemId: String, reason: EndReason, now: Date) -> Bool {
+        let wasQuiet = isQuiet(itemId: itemId, now: now)
+        startedAt.removeValue(forKey: itemId) // an expired entry is tidied away too, without counting as an end
+        return wasQuiet
+    }
+
+    /// Drops every quiet listen older than `expiry`.
+    public mutating func prune(now: Date) {
+        startedAt = startedAt.filter { now.timeIntervalSince($0.value) < Self.expiry }
+    }
+
+    /// One playback tick of a friend's Margins (the shared-Margin prompt, its tone, its card and its auto-play): the
+    /// Margin `queue` offers, or nil. While the item is quiet nothing is offered and the queue is left untouched, so a
+    /// Margin crossed in a quiet listen is still new to cross once Margins are on again (after a seek back, or on the
+    /// next listen). Every tick goes through here, never straight to `queue.nextOffer`.
+    public func offer(
+        _ queue: inout SharedMarginOfferQueue, now: Date, previous: SessionSnapshot, current: SessionSnapshot,
+        selectedItemID: String, canOffer: Bool, canReplaceCard: Bool = false,
+        prompts: @autoclosure () -> [ImportedCommentaryPrompt]
+    ) -> ImportedCommentaryPrompt? {
+        guard allowsAutomaticMargin(itemId: selectedItemID, now: now) else { return nil }
+        return queue.nextOffer(
+            previous: previous, current: current, selectedItemID: selectedItemID, canOffer: canOffer,
+            canReplaceCard: canReplaceCard, prompts: prompts())
+    }
+
+    /// Whether the player's state ends the quiet listen: at the end of the item, whether it played there or was scrubbed
+    /// there (`ItemFinishedRule.atEndPercent`). Seeking back after the end changes nothing: the listen already ended.
+    public static func reachedEnd(progressPercent: Int) -> Bool {
+        progressPercent >= ItemFinishedRule.atEndPercent
+    }
+}
+
+/// The Next Margin pill's three states (#5689, #5637), by priority. The app reads the open item into this and draws it.
+public enum NextMarginPillState: Equatable, Sendable {
+    /// The item is quiet: "Margins off", one tap turns them on. Shown even on a text item and when no Margin has a time.
+    case off
+    /// Today's pill, with the leading segment that turns Margins off: "Next Margin in 1:18".
+    case next(NextMarginSkip)
+    /// Nothing ahead and a second listen is possible: "Skip to Sam's Margins · 2 min".
+    case secondListen(ItemListeningChoices.SecondListen)
+    /// Nothing to show.
+    case hidden
+
+    /// - Parameters:
+    ///   - isQuiet: the item is in a quiet listen (`QuietListen.isQuiet`).
+    ///   - nextSkip: the Margin ahead, from `NextMarginSkip.next`; nil when none is.
+    ///   - hasTimedMargins: some Margin that counts has a time, so "nothing ahead" means the playhead is past the last one.
+    ///   - reachedEnd: the player is at the end of the item. On a text item, whose Margins have no times, only this says
+    ///     the listen is over.
+    ///   - secondListen: what a second listen would be (`ItemListeningChoices.secondListen`); nil when there is none.
+    ///   - canStartSecondListen: some Margin of that second listen can start (placed and offered). Without one the pill
+    ///     hides rather than offer a press that does nothing.
+    public static func resolve(
+        isQuiet: Bool, nextSkip: NextMarginSkip?, hasTimedMargins: Bool, reachedEnd: Bool,
+        secondListen: ItemListeningChoices.SecondListen?, canStartSecondListen: Bool
+    ) -> NextMarginPillState {
+        if isQuiet { return .off }
+        if let nextSkip { return .next(nextSkip) }
+        if let secondListen, canStartSecondListen, hasTimedMargins || reachedEnd { return .secondListen(secondListen) }
+        return .hidden
+    }
+}
