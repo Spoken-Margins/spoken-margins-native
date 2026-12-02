@@ -24,7 +24,8 @@ The contract other tools read (#4575's release gate):
   like a tick, so it never loses a tick or a release cut it replaces in the queue.
 
 Subcommands:
-- decide --sha SHA: print and write `run=true|false` to $GITHUB_OUTPUT.
+- decide --sha SHA [--retry-of RUN]: print and write `run=true|false` to $GITHUB_OUTPUT. `--retry-of` comes from
+  main-t3.yml's `retry` job, which starts one more run after a runner fault (#5671); it only adds to the reason.
 - kick [--floor-minutes N] [--ref REF]: dispatch main-t3.yml unless a run did simulator work inside the floor. Reads
   this workflow's recent runs and jobs; reads and writes no commit status.
 - run --sha SHA --run-url URL: set `pending`, run both app plans (AppBehavior and AudioAdapters, every test in them)
@@ -111,6 +112,12 @@ def should_run(statuses: list, now: datetime.datetime, force: bool = False) -> t
             return True, f'its {CONTEXT} run hit a runner fault; one retry'
         return False, f'{errors} {CONTEXT} runner faults on this commit already; waiting for main to move'
     return False, f'already tested: {CONTEXT} {state}'
+
+
+def retry_note(retry_of: str) -> str:
+    """What a run started by main-t3.yml's `retry` job adds to its decision (#5671): which run's runner fault it
+    retries, so the evidence says this is the one self-retry and not a fresh tick."""
+    return f'; the one retry of run {retry_of} after its runner fault (#5671)' if retry_of else ''
 
 
 def recent_work_start(runs: list, now: datetime.datetime, floor: datetime.timedelta, current: str = ''):
@@ -521,6 +528,7 @@ def write_summary(text: str) -> None:
 def command_decide(args) -> int:
     now = datetime.datetime.now(datetime.timezone.utc)
     run, why = should_run(statuses(args.sha), now, args.force)
+    why += retry_note(args.retry_of)
     print(f'{CONTEXT} on {args.sha[:7]}: {"run" if run else "skip"} ({why})')
     write_outputs(run=str(run).lower())
     write_summary(f'{CONTEXT} on `{args.sha[:7]}`: {"run" if run else "skip"}, {why}.')
@@ -588,6 +596,7 @@ def main(argv=None) -> int:
     decide = sub.add_parser('decide')
     decide.add_argument('--sha', required=True)
     decide.add_argument('--force', action='store_true')
+    decide.add_argument('--retry-of', default='')
     kick = sub.add_parser('kick')
     kick.add_argument('--floor-minutes', type=int, default=FLOOR_MINUTES)
     kick.add_argument('--ref', default='main')

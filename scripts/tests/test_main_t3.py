@@ -441,7 +441,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn('push', self.load('main-t3.yml'))
         self.assertEqual(data['concurrency'], {'group': 'main-t3', 'cancel-in-progress': False})
         # The bisect job (#4574) runs in the same run, so the group holds every probe too; no job has a group of its own.
-        self.assertEqual(sorted(data['jobs']), ['bisect', 'decide', 't3'])
+        self.assertEqual(sorted(data['jobs']), ['bisect', 'decide', 'retry', 't3'])
         self.assertEqual([name for name, job in data['jobs'].items() if 'concurrency' in job], [])
         self.assertEqual(data['jobs']['decide']['permissions'], {'contents': 'read', 'statuses': 'read'})
 
@@ -476,6 +476,34 @@ class WorkflowTests(unittest.TestCase):
         # !cancelled(), not always(): a run the owner cancels must not hold a Mac and the concurrency group for
         # 4 hours or open a revert (audit on b0d3d2f). It still runs after the failed t3 job a red main makes.
         self.assertEqual(bisect['if'], "${{ !cancelled() && needs.t3.outputs.state == 'failure' }}")
+
+    def test_a_runner_fault_dispatches_one_retry_and_a_real_failure_never_does(self):
+        """#5671: two runner faults in a row on 12-02 left main unchecked for hours, each waiting for the next tick.
+        The retry job starts one more run at once after `error` or a dead setup step (state ''), never after a test
+        failure (that is the bisect job's) or a green suite, and never from a run that is itself the retry."""
+        retry = self.jobs()['retry']
+        self.assertEqual(retry['needs'], ['decide', 't3'])
+        condition = retry['if']
+        for part in ("!cancelled()", "!inputs.retry_of", "needs.decide.outputs.run == 'true'",
+                     "needs.t3.result == 'failure'", "needs.t3.outputs.state != 'failure'",
+                     "needs.t3.outputs.state != 'success'"):
+            self.assertIn(part, condition)
+        self.assertEqual(retry['runs-on'], 'ubuntu-latest')
+        self.assertEqual(retry['permissions'], {'actions': 'write'})  # dispatch only: no status, issue or content write
+        (step,) = retry['steps']
+        self.assertIn('gh workflow run main-t3.yml --ref "$TRUNK"', step['run'])
+        self.assertIn('-f retry_of="$GITHUB_RUN_ID"', step['run'])  # the mark that stops a second retry
+        self.assertEqual(retry['env']['WANTED'], '${{ needs.decide.outputs.sha }}')  # the faulted commit, not a newer head
+        self.assertIn('GITHUB_STEP_SUMMARY', step['run'])  # the faulted run says it retried
+
+    def test_the_retry_run_says_so_in_its_decision(self):
+        inputs = self.load('main-t3.yml')['workflow_dispatch']['inputs']
+        self.assertEqual(inputs['retry_of']['default'], '')
+        decide = self.jobs()['decide']['steps'][-1]
+        self.assertEqual(decide['env']['RETRY_OF'], '${{ inputs.retry_of }}')
+        self.assertIn('${RETRY_OF:+--retry-of "$RETRY_OF"}', decide['run'])
+        self.assertEqual(M.retry_note(''), '')
+        self.assertIn('the one retry of run 46850538209 after its runner fault', M.retry_note('46850538209'))
 
     def test_the_bisect_job_has_its_own_clock_history_and_the_rights_it_uses(self):
         jobs = self.jobs()
