@@ -225,6 +225,12 @@ class BlockerTests(unittest.TestCase):
                 reasons, _ = self.check(files, FakeGitHub(body=body, issues=issues))
                 self.assertEqual(reasons, [])
 
+    def test_its_own_issue_named_in_a_commit_message_counts(self):
+        issues = {3216: {'labels': [{'name': 'tracker'}]}, 5658: {'labels': [{'name': 'area: groundwork'}]}}
+        reasons, _ = self.check({'scripts/tool.py': 'x\n'}, FakeGitHub(body='Part of #3216', issues=issues),
+                                message=f'Finish the screens\n\nPart of #5658\n\n{SIGNED}')
+        self.assertEqual(reasons, [])
+
     def test_an_unreadable_named_issue_holds_the_merge(self):
         class Failing(FakeGitHub):
             def issue(self, number):

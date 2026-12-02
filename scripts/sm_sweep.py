@@ -785,6 +785,17 @@ def schedule_gaps(api, now, workflows=None, slots=None):
     return gaps
 
 
+def carries(issue, number):
+    """Whether an issue that links to PR <number> says it carries that PR's work: its title names the PR, or its body
+    names it next to a carrying word ("Finish ... from draft #4496", "replaces #N", "take over #N"). A plain mention, as
+    evidence or in a follow-up, does not count, so it never stops rule 16 from filing (audit of #5703)."""
+    ref = rf'#{number}\b'
+    if re.search(ref, issue.get('title') or ''):
+        return True
+    carrying = r'\b(?:finish\w*|from|replac\w*|supersed\w*|carr(?:y|ies|ied)|take[sn]? over|taking over|continu\w*|revive\w*)\b'
+    return bool(re.search(carrying + r'[^\n.]{0,60}?(?:draft|PR|pull request)?\s*' + ref, issue.get('body') or '', re.I))
+
+
 def stalled_prs(api, now, trunk=None):
     """Rule 16: open PRs nobody is moving, as rows {number, title, base, kind, committed_at, labels, named, own,
     trackers, closed, unknown}. Kinds, each by its head commit's age: `draft` (STALL_QUIET), `kept-draft` (a "do not
@@ -852,7 +863,8 @@ def stalled_prs(api, now, trunk=None):
                     source = (event.get('source') or {}).get('issue') or {}
                     if (event.get('event') == 'cross-referenced' and source.get('state') == 'open'
                             and 'pull_request' not in source
-                            and 'tracker' not in {label.get('name') for label in source.get('labels') or []}):
+                            and 'tracker' not in {label.get('name') for label in source.get('labels') or []}
+                            and carries(source, pull['number'])):
                         mentioned.append(source.get('number'))
             except sm_status.GitHubError:
                 unknown = True

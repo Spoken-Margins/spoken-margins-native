@@ -20,7 +20,8 @@ one check carries them, on the PR and again in the queue:
 6. A PR whose body says `Closes #N` for a listener-facing issue is held until a real-use proof (or a waiver) is recorded
    on the PR or the issue, and the proof still covers the PR's code (scripts/real_use_proof.py, #4979). `Part of #N`
    is never held: a fix that can't be run before the merge says so, and the issue closes later with its proof.
-7. A PR whose body names issues (`Closes #N` or `Part of #N`, outside code and quotes: real_use_proof.named_issues) and every one is a
+7. A PR whose body and commit messages name issues (`Closes #N` or `Part of #N`, outside code and quotes:
+   real_use_proof.named_issues) and every one is a
    `tracker` is held: it needs an issue of its own, which a thread can claim and which can hold it to a proof (#5696;
    the Margins tab screens, #4496, named only tracker #3216 and sat ten days with nothing to claim). `Part of #N` on
    the PR's own issue passes, so the two-PR split and a proof still owed are untouched. A PR naming no issue is not
@@ -426,11 +427,11 @@ TRACKER_LABEL = 'tracker'
 NAMED_ISSUE_CAP = 10   # issue reads for rule 7; a body naming more is judged on the first ten
 
 
-def tracker_only(github: GitHub, number: int, pull: dict) -> str | None:
+def tracker_only(github: GitHub, number: int, pull: dict, messages: str = '') -> str | None:
     """Rule 7 (#5696): why a PR that names only tracker issues may not merge, or None. A PR naming no issue, or any
     issue that isn't a tracker, passes. A named number that is a PR is skipped; an unreadable one raises ReadFailed."""
     import real_use_proof
-    named = real_use_proof.named_issues(pull.get('body') or '', number, github.repo)[:NAMED_ISSUE_CAP]
+    named = real_use_proof.named_issues((pull.get('body') or '') + '\n' + messages, number, github.repo)[:NAMED_ISSUE_CAP]
     trackers = []
     for issue_number in named:
         found = github.issue(issue_number)
@@ -473,7 +474,8 @@ def blockers(github: GitHub, tree: Path, base: str, number: int, head: str, clas
         reasons.append(rewrite)
     reasons.extend(proof_blockers(github, tree, base_ref, number, head, pull, comments))
     try:
-        tracker = tracker_only(github, number, pull)
+        # GitHub also links an issue a commit message names when the squash message carries it, so count those too.
+        tracker = tracker_only(github, number, pull, commit_messages(tree, base_ref, head))
     except ReadFailed:
         raise
     except Exception as error:  # noqa: BLE001 - as the proof check: a bug in the rule holds this PR, never passes it

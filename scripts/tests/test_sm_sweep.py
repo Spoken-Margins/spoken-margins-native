@@ -1093,18 +1093,26 @@ class StalledPrs(unittest.TestCase):
 
     def test_an_open_issue_linking_to_the_pr_stops_the_filing(self):
         # #5658 ("Finish ... from draft #4496") already carried #4496's work when this rule was built.
-        def xref(number, state='open', labels=(), pull=False):
-            source = {'number': number, 'state': state, 'labels': [{'name': n} for n in labels]}
+        def xref(number, state='open', labels=(), pull=False, title='Something', body=''):
+            source = {'number': number, 'state': state, 'labels': [{'name': n} for n in labels], 'title': title,
+                      'body': body}
             if pull:
                 source['pull_request'] = {}
             return {'event': 'cross-referenced', 'source': {'issue': source}}
-        links = [xref(5658, labels=('in-progress',)), xref(337, labels=('tracker',)), xref(4731, state='closed'),
-                 xref(5680, pull=True)]
+        links = [xref(5658, labels=('in-progress',), title='Finish the app Margins tab from draft #4496'),
+                 xref(5699, labels=('ready',), body='Evidence: #4496 sat ten days.'),      # a mention, not its work
+                 xref(5701, body='Revives the screens: carries the work of draft #4496 onto main.'),
+                 xref(337, labels=('tracker',), title='Tick #4496'), xref(4731, state='closed', title='#4496'),
+                 xref(5680, pull=True, title='from draft #4496')]
         router = self.margins_case(timeline={4496: links})
         detail = self.stalled(router)[0]['detail']
-        self.assertIn('open issue(s) #5658 link to it', detail)
+        self.assertIn('open issue(s) #5658, #5701 link to it', detail)
         self.apply(router)
         self.assertFalse([w for w in router.writes if w[:2] == ('POST', 'issues')])
+        # Issues that only mention it, as evidence or a follow-up, never stop the filing (audit of #5703).
+        router = self.margins_case(timeline={4496: [links[1]]})
+        self.apply(router)
+        self.assertEqual(len([w for w in router.writes if w[:2] == ('POST', 'issues')]), 1)
         router = self.margins_case()
         router.on(r'^issues/4496/timeline', sm_status.GitHubError('HTTP 502'))
         self.assertIn('could not be read', self.stalled(router)[0]['detail'])
