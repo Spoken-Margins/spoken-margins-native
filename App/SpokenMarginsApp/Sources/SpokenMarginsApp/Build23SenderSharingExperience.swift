@@ -120,6 +120,7 @@ struct Build23SenderSharingExperience: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
+                senderHeader(snapshot)
                 senderCaption
                 backToSelectionLink(snapshot)
                 if let error = shareError(snapshot) {
@@ -179,9 +180,6 @@ struct Build23SenderSharingExperience: View {
         .id(snapshot.stage)
         // The heading, Export and Cancel stay pinned at the top while the list scrolls (#5314). Outside `.id`, so the
         // bar is not re-created per stage.
-        .safeAreaInset(edge: .top, spacing: 0) {
-            senderHeader(snapshot)
-        }
         // Review and Share stay pinned at the bottom, within thumb reach, rather than scrolling away (#147).
         .safeAreaInset(edge: .bottom) {
             if snapshot.stage != .share {

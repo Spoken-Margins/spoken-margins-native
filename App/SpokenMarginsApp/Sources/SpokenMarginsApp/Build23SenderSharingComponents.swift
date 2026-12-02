@@ -449,7 +449,6 @@ struct Build23SenderHeaderBar: View {
         }
         .background(AppColors.bone)
         // Outside the `AdaptiveStack`, so the stack sees the capped size and keeps its fitting row.
-        .dynamicTypeSize(...Self.typeSizeCap(compactHeight: compactHeight))
     }
 
     /// The largest text size the bar's text grows to.
