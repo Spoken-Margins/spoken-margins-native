@@ -43,12 +43,15 @@ public final class HangTelemetry {
     private func uptime() -> TimeInterval { clock() }
 
     /// Starts the probe. `record` writes an event to Diagnostics; `context` gives the screen and playback status.
+    /// `onStuck` hears of a stall that has not ended yet, on the probe's own queue (#5611): it must not wait on the main
+    /// thread, which is the one stuck.
     public func start(
         record: @escaping @MainActor (_ kind: String, _ fields: [String: String]) -> Void,
-        context: @escaping @MainActor () -> [String: String]
+        context: @escaping @MainActor () -> [String: String],
+        onStuck: (@Sendable (MainThreadHangProbe.Stuck) -> Void)? = nil
     ) {
         guard probe == nil else { return }
-        let newProbe = MainThreadHangProbe { [weak self] hang in
+        let newProbe = MainThreadHangProbe(onStuck: onStuck) { [weak self] hang in
             // The probe watches the main queue, so this runs on the main thread, after the hang is over.
             MainActor.assumeIsolated {
                 guard let self else { return }
