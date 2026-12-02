@@ -67,7 +67,7 @@ public enum TimestampedDescriptionChapterParser {
 
     public static func parse(_ description: String) -> PublisherChapterCollection? {
         guard description.utf8.count <= Podcasting2ChapterJSONParser.maximumDocumentBytes else { return nil }
-        let lines = plainTextLines(from: description)
+        let lines = plainTextLines(from: description).flatMap(splitInlineTimestamps)
         var chapters: [PublisherChapter] = []
         for line in lines {
             let range = NSRange(line.startIndex..<line.endIndex, in: line)
@@ -85,6 +85,33 @@ public enum TimestampedDescriptionChapterParser {
         let normalized = deduplicatedAndSorted(chapters)
         guard normalized.count >= 2 else { return nil }
         return PublisherChapterCollection(source: .timestampedDescription, chapters: normalized)
+    }
+
+    // A timestamp that starts a chapter in the middle of a line: in brackets, in parentheses with a dash or bar after
+    // it, or bare with a spaced dash or bar and then a word (not a digit) after it. Times in prose ("Released at 12:30", "we met (10:30) and")
+    // don't qualify, and neither does the start of a time range ("9:30 - 11:00"), so prose is never cut into chapters.
+    private static let inlineTimestampRegex = try! NSRegularExpression(
+        pattern: #"(?<![\w:.])(?:\[(?:\d{1,3}:)?\d{1,3}:\d{2}(?:\.\d{1,3})?\]|\((?:\d{1,3}:)?\d{1,3}:\d{2}(?:\.\d{1,3})?\)(?=\s*[-–—|])(?!\s*[-–—]\s*\(?\d{1,3}:\d{2})|(?:\d{1,3}:)?\d{1,3}:\d{2}(?:\.\d{1,3})?(?=\s*[-–—|]\s+[^\d\s]))"#
+    )
+
+    /// Show notes flattened to one line (a followed feed's stored summary, #5715) put every chapter on that line:
+    /// "Read the essay here: … (00:00:00) – Intro (00:01:06) – Too dangerous…". The line is cut before each such
+    /// timestamp, so every chapter starts its own line; the line regex then reads each piece as before.
+    private static func splitInlineTimestamps(_ line: String) -> [String] {
+        let matches = inlineTimestampRegex.matches(in: line, range: NSRange(line.startIndex..<line.endIndex, in: line))
+        guard !matches.isEmpty else { return [line] }
+        var pieces: [String] = []
+        var cursor = line.startIndex
+        for match in matches {
+            guard let range = Range(match.range, in: line),
+                  // The end of a range ("9:30 - 11:00", "00:00 - 05:00 - Intro") stays with its start.
+                  line[cursor..<range.lowerBound].range(of: #"\d{1,3}:\d{2}\)?\s*[-–—]\s*$"#, options: .regularExpression) == nil
+            else { continue }
+            pieces.append(String(line[cursor..<range.lowerBound]))
+            cursor = range.lowerBound
+        }
+        pieces.append(String(line[cursor...]))
+        return pieces
     }
 
     private static func plainTextLines(from html: String) -> [String] {
