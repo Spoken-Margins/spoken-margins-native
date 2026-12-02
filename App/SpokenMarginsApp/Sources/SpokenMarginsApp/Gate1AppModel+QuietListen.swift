@@ -37,10 +37,13 @@ extension Gate1AppModel {
         // later would offer one crossed minutes before.
         sharedMarginOffers.clearWaiting()
         // A Margin moment under way on this item (a "Skip to …" review, Play this moment, the Margins after one of yours)
-        // stops too, or it would go on playing the next Margin it reaches while the pill says "Margins off". A voice
-        // sounding now is cut, and the item it was holding paused carries on.
-        if marginMomentConductor?.sequence.itemId == itemId {
-            if endMarginMomentVoiceIfPlaying() { resumePlayback(returningFromMargin: true) } else { endMarginMoment() }
+        // stops too, or it would go on playing the next Margin it reaches while the pill says "Margins off". The item
+        // stays where it is: a review is not sent back to where it started (which, from the end of the item, would end
+        // the quiet listen at once). A voice sounding now is cut, and the item it was holding paused carries on.
+        if let conductor = marginMomentConductor, conductor.sequence.itemId == itemId {
+            let voiceWasSounding = conductor.isPlayingVoice && !conductor.isVoicePaused
+            endMarginMoment(keepingSourcePlace: true)
+            if voiceWasSounding { resumePlayback(returningFromMargin: true) }
         }
         diagnostics["quietListen"] = "on"
         noteCompactTimelineChanged() // the Lock Screen's "Shared Margin" entries go
