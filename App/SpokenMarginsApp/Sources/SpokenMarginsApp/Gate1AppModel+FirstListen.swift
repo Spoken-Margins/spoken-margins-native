@@ -32,6 +32,21 @@ extension Gate1AppModel {
         startItem(id: Self.welcomeSampleItemId)
     }
 
+    /// The guided drawer's Listen (#5602): the newest episode of one show the listener just followed, through the same
+    /// path as ▶ on a Following row. False when the show has nothing to play, so the drawer can say so and stay.
+    func startGuidedListen(sourceId: String) async -> Bool {
+        var entry = await firstListenEntry(pickedSourceIds: [sourceId])
+        if entry == nil {
+            // As above: a follow whose refresh was skipped has no entries yet.
+            for _ in 0..<150 where isRefreshingFollowedSources { try? await Task.sleep(for: .milliseconds(100)) }
+            await performFollowedSourceRefresh(force: true, trigger: .afterFollow)
+            entry = await firstListenEntry(pickedSourceIds: [sourceId])
+        }
+        guard let entry else { return false }
+        importFollowedSourceEntry(entry, playWhenFinished: true)
+        return true
+    }
+
     /// A play the listener chose since Done: one waiting on the Terms sheet, or one already playing (#5547).
     private var listenerAlreadyChoseAPlay: Bool {
         FirstListenPickOrder.listenerAlreadyChose(

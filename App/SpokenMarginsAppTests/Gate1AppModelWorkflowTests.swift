@@ -2020,7 +2020,7 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         model.addSampleItem()
 
         XCTAssertEqual(model.selectedItem.title, "Welcome to Spoken Margins")
-        XCTAssertTrue(model.selectedItem.text.contains("structured listening workspace"))
+        XCTAssertTrue(model.selectedItem.text.contains("reads to you, and lets you talk back"))
         XCTAssertTrue(model.selectedItem.text.contains("Listening Map"))
         XCTAssertTrue(model.selectedItem.text.contains("Tap Add a Margin"))
         XCTAssertTrue(model.selectedItem.text.contains("backward and forward buttons"))

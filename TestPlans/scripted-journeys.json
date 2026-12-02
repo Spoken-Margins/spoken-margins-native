@@ -34,10 +34,6 @@
       "journey": "J10"
     },
     {
-      "test": "SpokenMarginsAppUITests/J11FirstMinuteJourneyUITests",
-      "journey": "J11"
-    },
-    {
       "test": "SpokenMarginsAppUITests/Gate1FlowUITests/testLiveSessionPencilOpensTheWritingSheetAndSaveAddsARow",
       "journey": "Live session: the pencil opens the writing sheet with the keyboard up, and Save adds a row (#3491)"
     },
@@ -171,6 +167,10 @@
       "test": "SpokenMarginsAppUITests/Gate1FlowUITests/testPlaybackPullsIntoTimelineAndReflectionControlsClearTheMiniPlayerAndKeyboard",
       "journey": "Timeline reflection: the editor and its Done button clear the mini-player and the keyboard",
       "batch": 2
+    },
+    {
+      "test": "SpokenMarginsAppUITests/J11FirstMinuteJourneyUITests",
+      "journey": "J11: a fresh install opens on \"What do you want to hear first?\" and How it works reaches the Welcome and a first Margin (#5602)"
     }
   ]
 }

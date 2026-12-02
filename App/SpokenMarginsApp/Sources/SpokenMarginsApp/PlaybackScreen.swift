@@ -43,6 +43,7 @@ struct PlaybackScreen: View {
     /// The chapter row's Next in queue follows the queue (#3914).
     @ObservedObject private var playQueue = PlayQueueState.shared
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.firstRunGuide) private var firstRunGuide
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selectedPane: PlaybackPane = .now
     @State private var timelineDock = TimelineEditingDock()
@@ -173,6 +174,12 @@ struct PlaybackScreen: View {
         model.isFirstMarginPromptShowing && selectedPane == .now
     }
 
+    /// The prompt sits under what is playing, before the tour coach (#5602), not at the top of the stack.
+    @ViewBuilder
+    private var firstMarginPrompt: some View {
+        if model.isFirstMarginPromptShowing { FirstMarginPromptCard() }
+    }
+
     private var leadingControlPane: PlaybackLeadingControl.Pane {
         switch selectedPane {
         case .now: .now
@@ -211,25 +218,28 @@ struct PlaybackScreen: View {
                     Text("Finished").font(.headline).foregroundStyle(AppColors.listeningAccent)
                     ArrivalFollowCard()
                 }
-                if model.isFirstMarginPromptShowing { FirstMarginPromptCard() }
                 playbackHeader
                 capturePermissionRecovery
                 importedCommentaryControl
                 switch nowLayout {
                 case .audio:
                     PlaybackNowView()
+                    firstMarginPrompt
                     guidedCoach
                 case .noteNoWords:
                     noteNoWordsCard
                     PlaybackNowView()
+                    firstMarginPrompt
                     guidedCoach
                 case .noteLoading:
                     // The note is being read: neither the card nor the words yet (#4780).
                     recentMarginPreview
+                    firstMarginPrompt
                     guidedCoach
                 case .noteWords:
                     if noteIsLoaded, case .partial = noteTranscript.availability { notePartialWordsLine }
                     recentMarginPreview
+                    firstMarginPrompt
                     guidedCoach
                     PlaybackLivePassageView(
                         scene: nowScene, proxy: proxy,
@@ -244,6 +254,7 @@ struct PlaybackScreen: View {
                 case .text:
                     // Below a long scene these would be out of reach, so they sit above the text (#4453).
                     recentMarginPreview
+                    firstMarginPrompt
                     guidedCoach
                     PlaybackLivePassageView(scene: nowScene, proxy: proxy) { offset in
                         sourceTextTarget = PlaybackTextReaderTarget.resolve(
@@ -405,6 +416,10 @@ struct PlaybackScreen: View {
                     pane: leadingControlPane, timelineEditorHasFocus: timelineDock.hidesDock,
                     returnToNow: { selectedPane = .now }
                 ) { libraryExitButton() }
+                // "Guided start · 2 of 3" while the guided start runs (#5602).
+                if let firstRunGuide {
+                    ToolbarItem(placement: .principal) { FirstRunGuideEyebrow(guide: firstRunGuide) }
+                }
                 if selectedPane == .timeline,
                    FindInTextPresentation.buttonState(isRecordedAudio: model.selectedItem.isNativeAudio, text: model.selectedItem.text) != .hidden {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -664,7 +679,8 @@ struct PlaybackScreen: View {
                          write: model.beginWrittenMargin,
                          recordIdentifier: "playback.interject.button",
                          writeIdentifier: "playback.write.button",
-                         isDisabled: !model.hasActiveSession)
+                         isDisabled: !model.hasActiveSession,
+                         ringsRecord: firstMarginPromptIsInView)
     }
 
     /// Share without opening More (#1507): the Share Margins sheet opens on its review, so Share here and Share
