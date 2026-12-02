@@ -960,6 +960,7 @@ final class Gate1AppModel: ObservableObject {
             if updated != snapshot {
                 snapshot = updated
             }
+            endQuietListenIfReachedEnd(updated) // the ticker may stop on this sync, so the end clears off here too (#5689)
             let playedPendingTurn = playPendingTurnIfReady(completedCurrentAudio: completedCurrentAudio)
             if completedCurrentAudio && !playedPendingTurn {
                 closeCompletedSessionIfReady()
