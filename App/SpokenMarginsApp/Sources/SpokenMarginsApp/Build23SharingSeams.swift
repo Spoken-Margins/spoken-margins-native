@@ -475,7 +475,9 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
                    model.$spokenMarginsPackageImportReview.map { _ in () },
                    model.$isImportingSpokenMarginsPackage.map { _ in () },
                    model.$spokenMarginsPackageImportError.map { _ in () },
-                   model.$sharedSpokenMarginsPackageURL.map { _ in () })
+                   model.$sharedSpokenMarginsPackageURL.map { _ in () },
+                   // The header's Export reads it; the sheet no longer watches the whole model (#5600).
+                   model.$exportSessionId.map { _ in () })
             .sink { [weak self] in self?.scheduleModelChange() }
             .store(in: &modelChangeCancellables)
         // Which words the moment step says depends on whether this item is playing. The model does not publish for a

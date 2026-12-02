@@ -1184,6 +1184,11 @@ struct Build23LeadInRow: View {
             }
         }
         .onDisappear { send(.stopLeadInPreview(id: marginID)) }
+        // The list is eager since #5600, so a card scrolled away no longer disappears: scrolling it out of view stops
+        // its preview, as the lazy list did.
+        .onScrollVisibilityChange(threshold: 0.01) { visible in
+            if !visible { send(.stopLeadInPreview(id: marginID)) }
+        }
     }
 }
 
@@ -1245,6 +1250,10 @@ struct Build23AudioPreviewControls: View {
             // Switching version stops whatever was playing, so "Stop" never sits on a button for the other version.
             .onCompatibleChange(of: representation) { _ in player.stop() }
             .onDisappear { player.stop() }
+            // Scrolled out of view stops it too, as the lazy list did before #5600.
+            .onScrollVisibilityChange(threshold: 0.01) { visible in
+                if !visible { player.stop() }
+            }
         }
     }
 }
