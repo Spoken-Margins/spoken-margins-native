@@ -31,21 +31,23 @@ struct StatusMessageText: View {
     }
 }
 
-/// Margin Output in Settings (#492): the listener's notes destinations, each opening to its own settings.
+/// Margin Output in Settings (#492): the listener's notes destinations, each opening to its own settings. Since #5609
+/// it is the "Margins go out to" section of Notes & Files, with the "Where your Margins go" row as its first row.
 ///
 /// It watches the coordinator only, never `Gate1AppModel`: a section that watched the model was drawn again on every
 /// playback tick, and each pass churned Settings' Form under the "Where your Margins go" row while its sheet was
 /// open (#5610: 239 rebuilds on the Test Desk while playing, none while idle). `scripts/tests/test_settings_form_observation.py`.
-struct MarginOutputSettingsSection: View {
+struct MarginOutputSettingsSection<Leading: View>: View {
     let model: Gate1AppModel
     /// Settings' open explanations, so the Notes Folder ⓘ follows the same rule as the rest (#5339).
     @Binding var info: SettingsInfoDisclosure
+    @ViewBuilder var leading: () -> Leading
     var body: some View {
-        MarginOutputDestinationsSection(coordinator: model.marginOutput, info: $info)
+        MarginOutputDestinationsSection(coordinator: model.marginOutput, info: $info, leading: leading)
     }
 }
 
-struct MarginOutputDestinationsSection: View {
+struct MarginOutputDestinationsSection<Leading: View>: View {
     private enum FolderPick: Equatable {
         case add
         case reselect(String)
@@ -53,11 +55,14 @@ struct MarginOutputDestinationsSection: View {
 
     @ObservedObject var coordinator: MarginOutputCoordinator
     @Binding var info: SettingsInfoDisclosure
+    /// Rows drawn above the folders, in the same section.
+    @ViewBuilder var leading: () -> Leading
     @State private var pick = FolderPick.add
     @State private var choosingFolder = false
 
     var body: some View {
-        Section("Notes Folder") {
+        Section {
+            leading()
             ForEach(coordinator.rows) { row in
                 NavigationLink {
                     MarginOutputDestinationScreen(coordinator: coordinator, id: row.id)
@@ -88,6 +93,8 @@ struct MarginOutputDestinationsSection: View {
             if coordinator.offersRetry {
                 Button("Retry Delivery") { Task { await coordinator.retry() } }
             }
+        } header: {
+            Label(SettingsNotesFlow.outLabel, systemImage: "tray.and.arrow.up")
         }
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
             switch result {
