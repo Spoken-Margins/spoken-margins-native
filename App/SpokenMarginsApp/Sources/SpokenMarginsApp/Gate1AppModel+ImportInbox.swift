@@ -23,8 +23,11 @@ extension Gate1AppModel {
 
     func refreshImportInbox() {
         var entries: [ImportInboxEntry] = []
+        // Why shares failed, as kinds and counts only, so an export can say why without any link or title (#5609).
+        var failures: [(kind: String, reason: String)] = []
         do {
             for failed in try resolvedSourceLinkHandoffStore().failedHandoffs() {
+                failures.append((kind: "link", reason: failed.reason))
                 entries.append(ImportInboxEntry(
                     id: "source:\(failed.id)",
                     payloadID: failed.id,
@@ -39,6 +42,7 @@ extension Gate1AppModel {
         }
         do {
             for failed in try resolvedBrowserTextHandoffStore().failedHandoffs() {
+                failures.append((kind: "article", reason: failed.reason))
                 entries.append(ImportInboxEntry(
                     id: "text:\(failed.id)",
                     payloadID: failed.id,
@@ -52,6 +56,7 @@ extension Gate1AppModel {
             diagnostics["browserTextImportInbox"] = "unavailable:\(SafeErrorText.describe(error))"
         }
         importInbox = entries
+        diagnostics["importInboxFailures"] = ImportInboxReason.diagnosticSummary(failures)
     }
 
     /// "See why" on a failure banner: the Settings tab, showing the Import Inbox page (#4781). It refuses while a
