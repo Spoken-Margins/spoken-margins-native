@@ -15,6 +15,8 @@ struct MarginsThreadListView: View {
 
     @State private var selectedMargin: MarginRow?
     @State private var selectedSharedMargin: SharedMarginRow?
+    /// Saved live-session photos on own rows (#4180), observed so they appear once the launch load finishes.
+    @ObservedObject private var photoIndex = SavedMarginPhotoIndex.shared
 
     var body: some View {
         ForEach(threads) { thread in
@@ -55,6 +57,8 @@ struct MarginsThreadListView: View {
             },
             star: source.ownRow(entry.row).flatMap { .ownMargin($0.interjection, place: .playerMargins, model: model) },
             goesTo: source.goesTo(entry.row), sourceNoun: model.sourceNoun,
+            hasNoPlace: source.ownRow(entry.row).map { !$0.interjection.hasPlace } ?? false,
+            thumbnail: source.ownRow(entry.row).flatMap { photoThumbnail(photoIndex, for: $0) },
             jump: {
                 source.jump(to: entry.row, model: model)
                 didStart()

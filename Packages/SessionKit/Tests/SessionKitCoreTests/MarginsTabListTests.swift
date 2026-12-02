@@ -15,6 +15,27 @@ final class MarginsTabListTests: XCTestCase {
             itemId: UITestingLaunchSeed.podcastItemId, localMargins: own, layers: layers, importedMargins: friends)
     }
 
+    /// A row id for one of your own seeded Margins: `.local` references carry the session-scoped id.
+    private func ownId(_ name: String) -> String {
+        let margin = MarginsTabUITestSeed.ownMargins(createdAt: t0) { "voice/\($0).m4a" }.first { $0.id == "own-ui-tab-\(name)" }!
+        return "local-\(MarginsControlCenter.localReferenceId(margin))"
+    }
+
+    // MARK: Own rows
+
+    /// The tab finds the Margin behind each own row by the row's reference. Keyed by the Margin's bare id it found none,
+    /// so every own row lost its star, details and jump (merge onto main, #5658).
+    func testEveryOwnRowFindsItsMarginByTheReferenceId() {
+        let own = MarginsTabUITestSeed.ownMargins(createdAt: t0) { "voice/\($0).m4a" }
+        let keyed = MarginsControlCenter.ownIndex(own) { $0 }
+        let references = seedRows().compactMap { row -> String? in
+            if case .local(let id) = row.reference { return id }
+            return nil
+        }
+        XCTAssertEqual(references.count, own.count)
+        for id in references { XCTAssertNotNil(keyed[id], "no own Margin for \(id)") }
+    }
+
     // MARK: Threads
 
     func testRepliesSitUnderTheirThreadAndOnlyDeepRepliesSayWhoTheyAnswer() {
@@ -22,7 +43,7 @@ final class MarginsTabListTests: XCTestCase {
         XCTAssertEqual(threads.count, 7)
         let conversation = threads[1]
         XCTAssertEqual(conversation.entries.map(\.id), [
-            "local-own-ui-tab-sleep", "imported-sam-ui-tab-reply", "local-own-ui-tab-answer", "imported-sam-ui-tab-tried",
+            ownId("sleep"), "imported-sam-ui-tab-reply", ownId("answer"), "imported-sam-ui-tab-tried",
         ])
         XCTAssertEqual(conversation.entries.map(\.isReply), [false, true, true, true])
         // Sam's reply sits right under your Margin; your answer is to Sam, Sam's answer to that is to You.
@@ -42,11 +63,11 @@ final class MarginsTabListTests: XCTestCase {
     func testFilterKeepsWholeThreads() {
         let threads = MarginsTabList.threads(seedRows())
         let mine = MarginsTabList.filter(threads, .mine)
-        XCTAssertEqual(mine.map(\.id), ["local-own-ui-tab-sleep", "local-own-ui-tab-walk"])
+        XCTAssertEqual(mine.map(\.id), [ownId("sleep"), ownId("walk")])
         XCTAssertEqual(mine[0].entries.count, 4, "Sam's replies stay with your Margin")
         let shared = MarginsTabList.filter(threads, .shared)
-        XCTAssertFalse(shared.map(\.id).contains("local-own-ui-tab-walk"))
-        XCTAssertTrue(shared.map(\.id).contains("local-own-ui-tab-sleep"), "a thread with a friend's reply is shared too")
+        XCTAssertFalse(shared.map(\.id).contains(ownId("walk")))
+        XCTAssertTrue(shared.map(\.id).contains(ownId("sleep")), "a thread with a friend's reply is shared too")
         XCTAssertEqual(MarginsTabList.filter(threads, .all), threads)
     }
 

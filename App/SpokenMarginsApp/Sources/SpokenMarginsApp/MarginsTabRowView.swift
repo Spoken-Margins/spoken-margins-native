@@ -5,6 +5,9 @@ import SwiftUI
 /// one-line lead-in, two lines of the words with "See more" only when they're cut, and the start control. A friend's
 /// unheard Margin has a blue bar and dot, never bold or bigger; a heard one is greyed and a little smaller; your own is
 /// neither and carries the star. Blue and the words "Unheard" and "Heard" carry the state, never red or green.
+///
+/// The star and the start control sit at the end of the row's first line, as on every Margin row of the playback screen
+/// (`MarginControlsInHeader`, owner 2026-12-01, #5643); the words take the full width under it.
 struct MarginsTabRowView: View {
     enum Mode { case arrival, playback }
 
@@ -21,6 +24,10 @@ struct MarginsTabRowView: View {
     /// The start control goes to the Margin's place with nothing read aloud (Silent Margins, #4934).
     var goesTo = false
     var sourceNoun: SourceNoun = .episode
+    /// One of your own Margins with no place (#4233): the line says so instead of a time.
+    var hasNoPlace = false
+    /// A live session's photo beside the words (#4180), on your own rows.
+    var thumbnail: AnyView? = nil
     let jump: () -> Void
 
     @State private var isExpanded = false
@@ -35,28 +42,22 @@ struct MarginsTabRowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Button(action: showDetails) {
-                VStack(alignment: .leading, spacing: 4) {
-                    header
-                    if !entry.isReply, let leadIn = row.leadIn { leadInLine(leadIn) }
-                    words
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, star != nil ? 34 : 0) // room for the star
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(accessibilityLabel)
-            .accessibilityHint("Opens this Margin")
-            .accessibilityIdentifier(identifier)
-            .overlay(alignment: .topTrailing) {
+            MarginControlsInHeader { inset in detailsButton(headerInset: inset) } controls: {
                 if let star {
                     MarginShareStarButton(
                         isStarred: star.isStarred, title: spokenWords, identifier: "\(identifier).star", action: star.action)
-                        .offset(x: 10, y: -12)
                 }
+                startButton
             }
-            actions
+            .buttonStyle(.plain)
+            if case .text = row.words, isTruncated || isExpanded {
+                Button(isExpanded ? "See less" : "See more") { isExpanded.toggle() }
+                    .font(.subheadline)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(AppColors.watchSecondary)
+                    .frame(minHeight: 40)
+                    .accessibilityIdentifier("\(identifier).more")
+            }
         }
         .padding(.leading, 14)
         .padding(.vertical, 8)
@@ -80,6 +81,26 @@ struct MarginsTabRowView: View {
         .foregroundStyle(.white)
     }
 
+    private func detailsButton(headerInset: CGFloat) -> some View {
+        Button(action: showDetails) {
+            HStack(alignment: .top, spacing: 10) {
+                if let thumbnail { thumbnail }
+                VStack(alignment: .leading, spacing: 4) {
+                    header.marginHeaderLine(trailingInset: headerInset)
+                    if !entry.isReply, let leadIn = row.leadIn { leadInLine(leadIn) }
+                    words
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityHint("Opens this Margin")
+        .modifier(OptionalAccessibilityValue(value: thumbnail == nil ? nil : LiveSessionPhotoMargin.rowAccessibilityValue))
+        .accessibilityIdentifier(identifier)
+    }
+
+    /// The header wraps at large text rather than cut the name or the time (#5643: the line never truncates).
     private var header: some View {
         HStack(spacing: 6) {
             if isUnheard {
@@ -90,6 +111,7 @@ struct MarginsTabRowView: View {
                 .foregroundStyle(isHeard ? AppColors.watchSecondary : .white)
             if let replyTo = entry.replyTo { Text("to \(replyTo)") }
             if let ms = row.timeMs { Text(MarginReplyWords.clock(milliseconds: ms)) }
+            if hasNoPlace { Text(MarginRowWording.noPlace) }
             if goesTo { Text(SilentMarginWords.notReadAloudSuffix.trimmingCharacters(in: CharacterSet(charactersIn: " ·"))) }
             if isPlaying {
                 Label("Playing", systemImage: "waveform").foregroundStyle(AppColors.listeningAccent).fontWeight(.semibold)
@@ -99,7 +121,6 @@ struct MarginsTabRowView: View {
         }
         .font(.footnote)
         .foregroundStyle(AppColors.watchSecondary)
-        .lineLimit(1)
         .labelStyle(.titleAndIcon)
     }
 
@@ -167,29 +188,23 @@ struct MarginsTabRowView: View {
         return row.shownName
     }
 
-    private var actions: some View {
-        HStack(spacing: 4) {
-            if case .text = row.words, isTruncated || isExpanded {
-                Button(isExpanded ? "See less" : "See more") { isExpanded.toggle() }
-                    .foregroundStyle(AppColors.watchSecondary)
-                    .frame(minHeight: 40)
-                    .accessibilityIdentifier("\(identifier).more")
+    /// "Jump to this Margin" (or "Start with this Margin" on arrival) as its icon on the first line, with the words for
+    /// VoiceOver. Hidden while this Margin plays: the row says "Playing" instead.
+    @ViewBuilder
+    private var startButton: some View {
+        if !isPlaying {
+            Button(action: jump) {
+                Image(systemName: startSymbol)
+                    .foregroundStyle(AppColors.listeningAccent)
+                    .minimumTapTarget()
             }
-            Spacer(minLength: 0)
-            if !isPlaying {
-                Button(action: jump) {
-                    Label(startLabel, systemImage: startSymbol).frame(minHeight: 40).contentShape(Rectangle())
-                }
-                .foregroundStyle(AppColors.listeningAccent)
-                .disabled(!canJump)
-                .accessibilityHint(
-                    !canJump ? "This Margin has no place in the \(sourceNoun.inSentence) to go to"
-                        : goesTo ? SilentMarginWords.hint(noun: sourceNoun) : "Plays the lead-in, then this Margin")
-                .accessibilityIdentifier("\(identifier).play")
-            }
+            .disabled(!canJump)
+            .accessibilityLabel(goesTo ? SilentMarginWords.goToLabel : startLabel)
+            .accessibilityHint(
+                !canJump ? "This Margin has no place in the \(sourceNoun.inSentence) to go to"
+                    : goesTo ? SilentMarginWords.hint(noun: sourceNoun) : "Plays the lead-in, then this Margin")
+            .accessibilityIdentifier("\(identifier).play")
         }
-        .font(.subheadline)
-        .buttonStyle(.plain)
     }
 
     private var startLabel: String {
@@ -206,6 +221,7 @@ struct MarginsTabRowView: View {
         var parts = ["\(row.shownName)'s Margin"]
         if let replyTo = entry.replyTo { parts.append("to \(replyTo)") }
         if let ms = row.timeMs { parts.append("at \(MarginReplyWords.clock(milliseconds: ms))") }
+        if hasNoPlace { parts.append(MarginRowWording.noPlace) }
         switch row.hearing {
         case .unheard: parts.append("Unheard")
         case .heard: parts.append("Heard")

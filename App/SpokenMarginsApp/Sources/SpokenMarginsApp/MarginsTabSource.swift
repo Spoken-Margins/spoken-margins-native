@@ -28,7 +28,7 @@ struct MarginsTabSource {
                 itemId: itemId, localMargins: ownRows.map(\.interjection), layers: layers,
                 importedMargins: sharedRows.map(\.interjection))
         }
-        own = Dictionary(ownRows.map { ($0.interjection.id, $0) }, uniquingKeysWith: { first, _ in first })
+        own = MarginsControlCenter.ownIndex(ownRows) { $0.interjection }
         shared = Dictionary(sharedRows.map { ($0.interjection.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
@@ -42,10 +42,12 @@ struct MarginsTabSource {
         return nil
     }
 
-    /// Whether the row's start control can do anything: a placed Margin whose voice (or reading) can be offered.
+    /// Whether the row's start control can do anything: a placed Margin whose voice (or reading) can be offered. Your
+    /// own Margin asks `MarginPlacePresentation.offersPlay`, as its row tap does: a Margin with no place has no moment
+    /// (#4233), and one on an article or PDF has a place but no time.
     func canJump(_ row: MarginsControlCenter.Row) -> Bool {
         if let shared = sharedRow(row) { return shared.canPlayFromMarginsList || shared.goesToFromList }
-        return ownRow(row) != nil && row.timeMs != nil
+        return ownRow(row).map { MarginPlacePresentation.offersPlay($0.interjection) } ?? false
     }
 
     /// Whether the start control goes to the place with nothing read aloud: a friend's Margin never read aloud, or your
