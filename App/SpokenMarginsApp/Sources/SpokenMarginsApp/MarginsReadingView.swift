@@ -132,6 +132,12 @@ struct MarginsReadingView: View {
         }
     }
 
+    /// The card's 3 pt bar: a fill with nothing drawn on it, so plain ochre is allowed here (#1920 limits ochre text and icons).
+    private static func barFill(isYours: Bool) -> Color {
+        if isYours { return AppColors.ochre }
+        return AppColors.plum
+    }
+
     /// One Margin, in full: a coloured bar (ochre yours, plum a friend's), where and when or who and where, then every word.
     private func card(_ row: MarginsControlCenter.Row, source: MarginsTabSource) -> some View {
         let own = source.ownRow(row)
@@ -141,7 +147,7 @@ struct MarginsReadingView: View {
         let photo = own.flatMap { photoIndex.photo(forMarginId: $0.interjection.id) }
         return HStack(alignment: .top, spacing: 0) {
             RoundedRectangle(cornerRadius: 1.5)
-                .fill(row.isYours ? AppColors.ochre : AppColors.plum)
+                .fill(Self.barFill(isYours: row.isYours))
                 .frame(width: 3)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {

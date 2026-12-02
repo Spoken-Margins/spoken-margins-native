@@ -304,6 +304,8 @@ final class AppColorUsageGuardTests: XCTestCase {
         "plum@0.4": .noText, "plum@0.08": .noText,
         // Strokes, stripes and dots.
         "evergreen@0.25": .noText, "bone@0.75": .noText, "border@0.75": .noText, "border@0.8": .noText,
+        // #5689: the arrival's fade above the pinned starts, from clear to the listening background; no text on it.
+        "listeningBackground@0": .noText,
         // Fills with text or an icon on them that no pair measures yet.
         // The empty track of the storage bar: the swatches on it carry the meaning. The artwork tile fills
         // (`SMExperienceTypeCover`) are drawn by a view nothing uses yet, so they are left out until it is.
