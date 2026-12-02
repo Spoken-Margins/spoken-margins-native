@@ -75,6 +75,10 @@ struct FirstRunTileArt: View {
         return value < 0 ? value + 1 : value
     }
 
+    /// 0 → 1 → 0 across one loop.
+    private static func triangle(_ x: Double) -> Double { 1 - abs(1 - 2 * x) }
+    /// A pulse that fades fast, then eases back.
+    private static func fade(_ x: Double) -> Double { 1 - 0.8 * (1 - pow(1 - x, 2)) }
     private static func easeInOut(_ x: Double) -> Double { x < 0.5 ? 2 * x * x : 1 - pow(-2 * x + 2, 2) / 2 }
 
     // MARK: Drawings
@@ -97,7 +101,7 @@ struct FirstRunTileArt: View {
         arcs.move(to: CGPoint(x: 62, y: 34)); arcs.addQuadCurve(to: CGPoint(x: 62, y: 56), control: CGPoint(x: 53.2, y: 45))
         arcs.move(to: CGPoint(x: 98, y: 34)); arcs.addQuadCurve(to: CGPoint(x: 98, y: 56), control: CGPoint(x: 106.8, y: 45))
         // The mockup's 2.4 s ease-out fade loop.
-        let opacity = phase(time, period: 2.4).map { 1 - 0.8 * (1 - pow(1 - $0, 2)) } ?? 1
+        let opacity: Double = phase(time, period: 2.4).map(fade) ?? 1
         canvas.stroke(arcs, with: .color(Ink.micLime.opacity(opacity)), style: round)
     }
 
@@ -143,14 +147,15 @@ struct FirstRunTileArt: View {
         line(&canvas, CGRect(x: 50, y: 74, width: 36, height: 4), AppColors.secondaryText, opacity: 0.4)
         canvas.fill(roundedRect(CGRect(x: 31, y: 42, width: 4.5, height: 19), 2.2), with: .color(AppColors.ochre))
         card(&canvas, roundedRect(CGRect(x: 104, y: 40, width: 44, height: 26), 13), fill: Ink.cream, stroke: Ink.marginMark)
-        for (x, y, height) in [(113.0, 49.0, 8.0), (119, 46, 14), (125, 50, 6), (131, 47, 12), (137, 50, 6)] {
+        let bars: [(x: Double, y: Double, height: Double)] = [(113, 49, 8), (119, 46, 14), (125, 50, 6), (131, 47, 12), (137, 50, 6)]
+        for (x, y, height) in bars {
             canvas.fill(roundedRect(CGRect(x: x, y: y, width: 3, height: height), 1.5), with: .color(Ink.ochreDeep))
         }
     }
 
     private static func drawTour(in canvas: inout GraphicsContext, time: TimeInterval?) {
         // The playhead slides 50 pt to the Margin and the played line grows with it; under Reduce Motion it rests there.
-        let slide = phase(time, period: 2.6).map { 1 - abs(1 - 2 * $0) }.map(easeInOut) ?? 1
+        let slide: Double = phase(time, period: 2.6).map(triangle).map(easeInOut) ?? 1
         let headX = 32 + 50 * slide
         var track = Path(); track.move(to: CGPoint(x: 22, y: 80)); track.addLine(to: CGPoint(x: 138, y: 80))
         canvas.stroke(track, with: .color(AppColors.border), style: StrokeStyle(lineWidth: 5, lineCap: .round))
@@ -171,8 +176,12 @@ struct FirstRunTileArt: View {
         shoulders.closeSubpath()
         canvas.fill(shoulders, with: .color(.white))
         // The Margin's waveform pulses, bars 0.15 s apart (1.1 s loop).
-        for (index, bar) in [(81.0, 10.0), (88, 20), (95, 14), (102, 24), (109, 12), (116, 18), (123, 8)].enumerated() {
-            let scale = phase(time, period: 1.1, delay: Double(index) * 0.15).map { 0.55 + 0.45 * (1 - abs(1 - 2 * $0)) } ?? 1
+        let bars: [(x: Double, height: Double)] = [(81, 10), (88, 20), (95, 14), (102, 24), (109, 12), (116, 18), (123, 8)]
+        for (index, bar) in bars.enumerated() {
+            // Separate steps keep the type checker fast (an inline closure here timed out the build).
+            let delay = Double(index) * 0.15
+            let rise: Double = phase(time, period: 1.1, delay: delay).map(triangle) ?? 1
+            let scale: Double = 0.55 + 0.45 * rise
             let height = bar.1 * scale
             canvas.fill(roundedRect(CGRect(x: bar.0, y: 38 - height / 2, width: 3.4, height: height), 1.7), with: .color(Ink.ink))
         }
