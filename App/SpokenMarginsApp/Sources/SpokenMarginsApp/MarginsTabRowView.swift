@@ -26,6 +26,10 @@ struct MarginsTabRowView: View {
     var sourceNoun: SourceNoun = .episode
     /// One of your own Margins with no place (#4233): the line says so instead of a time.
     var hasNoPlace = false
+    /// The place in words when there is no time to show (an article or PDF): `MarginsTabSource.placeText`.
+    var placeText: String? = nil
+    /// Why your own voice Margin has no words yet, in place of "No transcript yet." (#268).
+    var attention: String? = nil
     /// A live session's photo beside the words (#4180), on your own rows.
     var thumbnail: AnyView? = nil
     let jump: () -> Void
@@ -56,7 +60,8 @@ struct MarginsTabRowView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(AppColors.watchSecondary)
                     .frame(minHeight: 40)
-                    .accessibilityIdentifier("\(identifier).more")
+                    // Not under "margins.row.": J3 and J12 count a row's buttons by that prefix.
+                    .accessibilityIdentifier("margins.more.\(identifier)")
             }
         }
         .padding(.leading, 14)
@@ -112,6 +117,7 @@ struct MarginsTabRowView: View {
             if let replyTo = entry.replyTo { Text("to \(replyTo)") }
             if let ms = row.timeMs { Text(MarginReplyWords.clock(milliseconds: ms)) }
             if hasNoPlace { Text(MarginRowWording.noPlace) }
+            if let placeText { Text(placeText) }
             if goesTo { Text(SilentMarginWords.notReadAloudSuffix.trimmingCharacters(in: CharacterSet(charactersIn: " ·"))) }
             if isPlaying {
                 Label("Playing", systemImage: "waveform").foregroundStyle(AppColors.listeningAccent).fontWeight(.semibold)
@@ -163,7 +169,7 @@ struct MarginsTabRowView: View {
                 .onChange(of: shownHeight) { updateTruncation() }
         case .coming:
             // Honest about words that aren't here: never the placeholder as if the friend had said it (#3025).
-            Text("No transcript yet.")
+            Text(attention ?? "No transcript yet.")
                 .font(.subheadline)
                 .foregroundStyle(AppColors.watchSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -199,7 +205,7 @@ struct MarginsTabRowView: View {
                     .minimumTapTarget()
             }
             .disabled(!canJump)
-            .accessibilityLabel(goesTo ? SilentMarginWords.goToLabel : startLabel)
+            .accessibilityLabel("\(goesTo ? SilentMarginWords.goToLabel : startLabel): \(spokenWords)")
             .accessibilityHint(
                 !canJump ? "This Margin has no place in the \(sourceNoun.inSentence) to go to"
                     : goesTo ? SilentMarginWords.hint(noun: sourceNoun) : "Plays the lead-in, then this Margin")
@@ -222,6 +228,7 @@ struct MarginsTabRowView: View {
         if let replyTo = entry.replyTo { parts.append("to \(replyTo)") }
         if let ms = row.timeMs { parts.append("at \(MarginReplyWords.clock(milliseconds: ms))") }
         if hasNoPlace { parts.append(MarginRowWording.noPlace) }
+        if let placeText { parts.append(placeText) }
         switch row.hearing {
         case .unheard: parts.append("Unheard")
         case .heard: parts.append("Heard")
@@ -231,7 +238,7 @@ struct MarginsTabRowView: View {
         if isPlaying { parts.append("Playing") }
         switch row.words {
         case .text(let text): parts.append(text)
-        case .coming: parts.append("No transcript yet")
+        case .coming: parts.append(attention ?? "No transcript yet")
         }
         return parts.joined(separator: ", ")
     }

@@ -284,7 +284,7 @@ struct ExperienceItemDetailScreen: View {
                 showLessTarget = await model.showLessTarget(itemId: model.selectedItem.id)
             }
             .trackedFullScreenCover(isPresented: $showsArrivalPreview) {
-                MarginsArrivalPreviewView().environmentObject(model)
+                MarginsArrivalPreviewView(starting: sendingOpenedReceipt).environmentObject(model)
             }
             // Runs again when the item's Library row arrives, so the entry is not missed on a screen opened before the row.
             .task(id: "\(model.selectedItem.id)|\(model.libraryItems.contains { $0.id == model.selectedItem.id })") {
@@ -654,15 +654,24 @@ struct ExperienceItemDetailScreen: View {
 
     /// What a pinned button does. The choice is `ItemListeningChoices`'s; this only calls the model (#4125).
     private func perform(_ action: ItemListeningChoices.Action, behind: [SharedMarginReview.Entry]) {
+        sendingOpenedReceipt { run(action, behind: behind) }
+    }
+
+    /// Runs a start, then tells the friend whose link brought the item that it was opened. Every start from this screen
+    /// goes through here, the arrival preview's too. The links are read before the start changes what is waiting, and
+    /// the mark is sent after it, so it never delays audio (#5275).
+    private func sendingOpenedReceipt(_ start: () -> Void) {
         let itemId = model.selectedItem.id
-        // Read before the start changes what is waiting; sent after it, so the mark never delays audio (#5275).
         let openedLinkIDs = friendLinkArrival.linkIDs
-        defer {
-            if !openedLinkIDs.isEmpty {
-                linkNoticeSentItemID = itemId
-                FriendLinkSignaller.shared.signal(ids: openedLinkIDs)
-            }
+        start()
+        if !openedLinkIDs.isEmpty {
+            linkNoticeSentItemID = itemId
+            FriendLinkSignaller.shared.signal(ids: openedLinkIDs)
         }
+    }
+
+    private func run(_ action: ItemListeningChoices.Action, behind: [SharedMarginReview.Entry]) {
+        let itemId = model.selectedItem.id
         switch action {
         case .play:
             // Friend Margins ahead of the place play in place as the episode reaches them (#3219).

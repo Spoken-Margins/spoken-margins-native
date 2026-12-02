@@ -22,7 +22,7 @@ struct MarginsTabSource {
             // The Margins list reads an item after it opens, so on a just-opened item it can hold none yet. The item
             // screen's own state already has them; without this the arrival preview's gate saw no Margins at all
             // (lane T4 on 5bdcb06, step 1). The rows can't open or jump until the list arrives.
-            rows = MarginsControlCenter.rows(item: model.selectedItem)
+            rows = MarginsControlCenter.rows(item: model.selectedItem, hiddenSenders: model.hiddenSenders.current)
         } else {
             rows = MarginsControlCenter.rows(
                 itemId: itemId, localMargins: ownRows.map(\.interjection), layers: layers,
@@ -56,6 +56,26 @@ struct MarginsTabSource {
         if let shared = sharedRow(row) { return shared.goesToFromList }
         if let own = ownRow(row) { return SilentMarginWords.ownWrittenGoesTo(own.interjection) }
         return false
+    }
+
+    /// Where the Margin sits when the row has no m:ss time to show, as the old rows said it: your own Margin's place line
+    /// (chapter, paragraph or percent, and the day, #777) and a friend's position, on an article or PDF. Nil when the row
+    /// shows its time, or for your own Margin with no place, which says "No place" instead.
+    func placeText(_ row: MarginsControlCenter.Row) -> String? {
+        guard row.timeMs == nil else { return nil }
+        if let own = ownRow(row) { return own.interjection.hasPlace ? own.placeDescription() : nil }
+        if let shared = sharedRow(row) {
+            let position = shared.positionDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+            return position.isEmpty ? nil : position
+        }
+        return nil
+    }
+
+    /// Why your own voice Margin has no words yet (Speech Recognition off, transcription failed, the recording missing,
+    /// #268), said where a friend's row says "No transcript yet." Nil when nothing needs the listener.
+    func attention(_ row: MarginsControlCenter.Row) -> String? {
+        guard let own = ownRow(row), own.needsAttention else { return nil }
+        return own.attentionDescription
     }
 
     /// The identifier the old list gave this row, kept so journeys and UI tests still find it.

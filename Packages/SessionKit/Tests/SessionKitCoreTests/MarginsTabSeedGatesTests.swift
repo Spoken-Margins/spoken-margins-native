@@ -35,4 +35,27 @@ final class MarginsTabSeedGatesTests: XCTestCase {
         let atPlace = Position(charOffset: 0, mediaTimeMs: MarginsTabUITestSeed.placeSeconds * 1_000, chapterId: nil)
         XCTAssertFalse(MarginsArrivalPreview.shows(rows, resumePlace: atPlace, hasFinishedSession: false))
     }
+
+    /// The item's own state still holds a hidden sender's layer; the rows read from it leave the sender out, as the
+    /// Margins list does, so the arrival preview never opens for Margins the listener hid (#5658 review).
+    func testAHiddenSendersMarginsLeaveTheFallbackRows() {
+        let samSender = String(repeating: "5a", count: 16) // a sender id is 32 lowercase hex characters
+        var item = seededItem()
+        item.importedCommentaryLayers = item.importedCommentaryLayers.map { layer in
+            var layer = layer
+            if layer.id == MarginsTabUITestSeed.samLayerId { layer.senderId = samSender }
+            return layer
+        }
+        let samIds = Set((item.importedCommentaryInterjections[MarginsTabUITestSeed.samLayerId] ?? []).map(\.id))
+        XCTAssertFalse(samIds.isEmpty)
+        func importedIds(_ rows: [MarginsControlCenter.Row]) -> Set<String> {
+            Set(rows.compactMap { if case .imported(let id) = $0.reference { return id } else { return nil } })
+        }
+        XCTAssertTrue(samIds.isSubset(of: importedIds(MarginsControlCenter.rows(item: item))))
+        var hidden = HiddenSenders()
+        XCTAssertTrue(hidden.hide(samSender, displayLabel: "Sam"))
+        let rows = MarginsControlCenter.rows(item: item, hiddenSenders: hidden)
+        XCTAssertTrue(importedIds(rows).isDisjoint(with: samIds), "Sam is hidden")
+        XCTAssertFalse(importedIds(rows).isEmpty, "Rae is not")
+    }
 }

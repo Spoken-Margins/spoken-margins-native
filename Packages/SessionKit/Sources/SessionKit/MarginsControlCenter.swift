@@ -93,12 +93,13 @@ public enum MarginsControlCenter {
     }
 
     /// The rows for an open item, from the item's own state (its Margins, its friends' layers and their Margins): what the
-    /// item screen holds before the Margins list has read the item (#3216).
-    public static func rows(item: ItemDetailState) -> [Row] {
-        let layers = item.importedCommentaryLayers.filter { $0.deletedAt == nil }
+    /// item screen holds before the Margins list has read the item (#3216). A hidden sender's layer and a hidden Margin are
+    /// left out, as the Margins list leaves them out, so the arrival preview never opens for them.
+    public static func rows(item: ItemDetailState, hiddenSenders: HiddenSenders = HiddenSenders()) -> [Row] {
+        let layers = hiddenSenders.visible(item.importedCommentaryLayers.filter { $0.deletedAt == nil })
         return rows(
             itemId: item.id, localMargins: item.interjections.filter { $0.status == "active" }, layers: layers,
-            importedMargins: layers.flatMap { item.importedCommentaryInterjections[$0.id] ?? [] })
+            importedMargins: layers.flatMap { hiddenSenders.visible(item.importedCommentaryInterjections[$0.id] ?? []) })
     }
 
     /// The id a `.local` row reference carries for one of the listener's own Margins: its session-scoped id, because a

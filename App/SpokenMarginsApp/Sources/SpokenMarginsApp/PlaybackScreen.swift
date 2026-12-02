@@ -181,6 +181,12 @@ struct PlaybackScreen: View {
         }
     }
 
+    private var nowBandShowsBackToPlaying: Bool {
+        NowBackToPlayingBand.shows(
+            scene: nowScene, isText: nowLayout == .text, isNoteWords: nowLayout == .noteWords,
+            isThisItem: model.snapshot.itemId == model.selectedItem.id)
+    }
+
     /// The Now pane: the page scroll view, with Back to playing in its own band along the bottom (#5457). A function of
     /// its own so the body stays within what the compiler can type-check.
     @ViewBuilder
@@ -325,10 +331,11 @@ struct PlaybackScreen: View {
                         }
                     }
                     // Next Margin floats over the bottom right of every tab, and each tab's list scrolls under it
-                    // (owner's prototype v3, #3216). Not while the Timeline editor has the keyboard.
+                    // (owner's prototype v3, #3216). Not while the Timeline editor has the keyboard, and not on Now
+                    // while Back to playing holds the bottom band there (#5457), which it would cover.
                     .contentMargins(.bottom, timelineDock.hidesDock ? 0 : NextMarginPill.contentClearance, for: .scrollContent)
                     .overlay(alignment: .bottomTrailing) {
-                        if !timelineDock.hidesDock { NextMarginPill() }
+                        if !timelineDock.hidesDock, !(selectedPane == .now && nowBandShowsBackToPlaying) { NextMarginPill() }
                     }
                     // Pinned above every pane, not inside the Now pane's scrolling header: a failure about this
                     // listen hides the top banner, so the tag must stay in sight on Timeline and Margins too (#430).

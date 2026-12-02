@@ -10,6 +10,8 @@ struct MarginsThreadListView: View {
     let threads: [MarginsTabList.Thread]
     let mode: MarginsTabRowView.Mode
     let playheadMs: Int
+    /// Wraps a row's start (the arrival preview sends the friend's "Opened" around it, #5275).
+    var starting: (_ start: () -> Void) -> Void = { $0() }
     /// Called after a row's start control is used (the arrival preview closes itself).
     var didStart: () -> Void = {}
 
@@ -58,9 +60,11 @@ struct MarginsThreadListView: View {
             star: source.ownRow(entry.row).flatMap { .ownMargin($0.interjection, place: .playerMargins, model: model) },
             goesTo: source.goesTo(entry.row), sourceNoun: model.sourceNoun,
             hasNoPlace: source.ownRow(entry.row).map { !$0.interjection.hasPlace } ?? false,
+            placeText: source.placeText(entry.row),
+            attention: source.attention(entry.row),
             thumbnail: source.ownRow(entry.row).flatMap { photoThumbnail(photoIndex, for: $0) },
             jump: {
-                source.jump(to: entry.row, model: model)
+                starting { source.jump(to: entry.row, model: model) }
                 didStart()
             })
     }

@@ -761,7 +761,11 @@ struct NowBackToPlayingBand: View {
     /// target's height on the smallest phone.
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
-    private var shows: Bool {
+    private var shows: Bool { Self.shows(scene: scene, isText: isText, isNoteWords: isNoteWords, isThisItem: isThisItem) }
+
+    /// Whether the band holds Back to playing. The Next Margin pill steps aside while it does (#5658).
+    @MainActor
+    static func shows(scene: NowSceneController, isText: Bool, isNoteWords: Bool, isThisItem: Bool) -> Bool {
         guard isThisItem, isText || (isNoteWords && scene.showsLit), let state = scene.state else { return false }
         return state.offersBackToPlaying && state.playingSentenceID != nil
     }

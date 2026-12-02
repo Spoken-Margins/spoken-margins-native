@@ -9,6 +9,9 @@ struct MarginsArrivalPreviewView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var filter: PlaybackMarginsList.Filter = .all
+    /// Wraps every start here, as the item screen's own buttons are wrapped, so a friend's link still hears "Opened"
+    /// (#5275) when the listener starts from the preview.
+    var starting: (_ start: () -> Void) -> Void = { $0() }
 
     var body: some View {
         let source = MarginsTabSource(model: model)
@@ -28,12 +31,12 @@ struct MarginsArrivalPreviewView: View {
                     .padding(.bottom, 10)
                     .overlay(alignment: .bottom) { Rectangle().fill(AppColors.watchSecondary.opacity(0.24)).frame(height: 1) }
                     .padding(.bottom, 4)
-                    controlsLine
+                    controlsLine(hasFriendsMargins: source.rows.contains { !$0.isYours })
                     if threads.isEmpty {
                         Text("No Margins in this filter.").foregroundStyle(AppColors.watchSecondary)
                     }
                     MarginsThreadListView(
-                        source: source, threads: threads, mode: .arrival, playheadMs: 0, didStart: { dismiss() })
+                        source: source, threads: threads, mode: .arrival, playheadMs: 0, starting: starting, didStart: { dismiss() })
                 }
                 .padding(.horizontal, 22)
                 .padding(.vertical, 12)
@@ -59,14 +62,16 @@ struct MarginsArrivalPreviewView: View {
         .accessibilityIdentifier("arrival.screen")
     }
 
+    /// The filter and the Autoplay menu, on the same rule as the Margins tab: the menu shows when the list has a friend's
+    /// Margin, the rows drawn here.
     @ViewBuilder
-    private var controlsLine: some View {
+    private func controlsLine(hasFriendsMargins: Bool) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
         layout {
             PlaybackMarginsFilterView(selection: $filter)
                 .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
-            if model.hasEnabledImportedCommentary {
+            if hasFriendsMargins {
                 Spacer(minLength: 0)
                 MarginsAutoplayMenu()
             }
@@ -79,7 +84,7 @@ struct MarginsArrivalPreviewView: View {
         return VStack(spacing: 6) {
             Button {
                 guard let firstUnheard else { return }
-                source.jump(to: firstUnheard, model: model)
+                starting { source.jump(to: firstUnheard, model: model) }
                 dismiss()
             } label: {
                 Label(MarginsControlCenter.startWithUnheardLabel, systemImage: "play.fill")
@@ -92,7 +97,7 @@ struct MarginsArrivalPreviewView: View {
             .accessibilityIdentifier("arrival.startUnheard")
             Button {
                 // 0:00: the preview only shows before the listener has a place, so starting the item starts there.
-                model.startItem(id: model.selectedItem.id)
+                starting { model.startItem(id: model.selectedItem.id) }
                 dismiss()
             } label: {
                 Text(MarginsControlCenter.startFromBeginningLabel)
