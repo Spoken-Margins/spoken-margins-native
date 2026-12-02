@@ -209,13 +209,15 @@ extension Gate1AppModel {
         startingEarlier: StartEarlier.Plan? = nil, catchUp: Bool = false
     ) {
         guard !rejectNavigationOrSessionMutationWhileRecording("review_new_margins") else { return }
-        endQuietListenOnExplicitStart(itemId: itemId) // "Skip to …" and "Hear them in order" turn Margins on (#5689)
         if catchUp, catchUpRunIsPlaying(itemId: itemId) { return } // a second tap starts one run, not two
         let offeredEntries = offered ?? newSharedMargins(itemId: itemId)
         guard !offeredEntries.isEmpty else {
             reportWarning("There are no new Margins to review here.")
             return
         }
+        // "Skip to …" and "Hear them in order" turn Margins on (#5689), once there is a Margin to start: a review with
+        // nothing to play leaves the listen quiet.
+        endQuietListenOnExplicitStart(itemId: itemId)
         if reviewFriendMarginsOfDeadEpisode(itemId: itemId, entries: offeredEntries) { return } // the episode can't play (#3392)
         if WrittenMarginReadings.holdReview(itemId: itemId, thenContinue: thenContinue, entries: offeredEntries, catchUp: catchUp, model: self) { return } // readings not ready yet (#3365)
         endMarginMoment()

@@ -325,7 +325,6 @@ extension Gate1AppModel {
     }
 
     func jumpToImportedCommentary(interjectionID: String) -> Bool {
-        endQuietListenOnExplicitStart(itemId: selectedItem.id) // only a listener's go-to lands here (#5689)
         guard let prompt = importedCommentaryPrompts(includeAnnounced: true)
             .first(where: { $0.interjection.id == interjectionID }) else {
             reportFailure("The selected Shared Margin is no longer available.")
@@ -345,6 +344,8 @@ extension Gate1AppModel {
             reportFailure("The selected Shared Margin does not have a verified local position.")
             return false
         }
+        // Only a listener's go-to lands here (#5689), and only one that found its Margin turns Margins on.
+        endQuietListenOnExplicitStart(itemId: selectedItem.id)
         presentImportedCommentaryPrompt(prompt, sourceWasPlaying: sourceWasPlaying, arrival: .jumpedTo)
         screen = .playback
         diagnostics["lastSharedMarginNavigation"] = "opened:\(interjectionID)"
