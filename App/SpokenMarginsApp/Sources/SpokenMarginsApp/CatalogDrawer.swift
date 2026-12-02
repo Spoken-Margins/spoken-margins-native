@@ -67,6 +67,15 @@ enum CatalogEpisodeAddOutcome: Equatable {
     case failed(String)
 }
 
+/// A guided Listen tap (#5602), while it runs or after it found nothing to play.
+enum CatalogGuidedListenState: Equatable {
+    case starting
+    case noEpisodes
+    case failed(String)
+
+    static let noEpisodesLine = "No episodes to play yet"
+}
+
 /// An episode row's add, while it runs or after it failed (#5449).
 enum CatalogEpisodeAddState: Equatable {
     case adding
@@ -147,6 +156,11 @@ final class CatalogDrawerModel: ObservableObject {
     @Published private(set) var showsFriendLinkCard = false
     /// Under the card's Paste button when what was pasted holds no share link; cleared by the next paste.
     @Published private(set) var friendLinkNote: String?
+    /// The pick screen's podcast tile opened this drawer (#5602): "Pick a show", a Listen button per show, a close that
+    /// returns to the pick, and no Done, import or friend's-link card.
+    @Published private(set) var isGuided = false
+    /// Guided Listen taps by catalog entry id, while they run or after they found nothing to play.
+    @Published private(set) var guidedListens: [String: CatalogGuidedListenState] = [:]
 
     private let store: SourceCatalogStore?
     private let searcher: PodcastNameSearch?
@@ -194,6 +208,11 @@ final class CatalogDrawerModel: ObservableObject {
     private var pendingEpisodePlay: String?
     /// Moves on at each opening and each close, so an add that lands after its drawer closed knows it did.
     private var openingGeneration = 0
+    /// The guided start (#5602). With one, a fresh install opens on the pick screen instead of this drawer. Nil in tests
+    /// and previews: the drawer opens as before.
+    private weak var guide: FirstRunGuideModel?
+    /// Plays the newest episode of one followed show; false when it has none to play. Nil in tests and previews.
+    private let guidedListen: (@MainActor (String) async -> Bool)?
 
     init(
         store: SourceCatalogStore?,
@@ -207,8 +226,12 @@ final class CatalogDrawerModel: ObservableObject {
         openFriendLink: (@MainActor (URL) -> Void)? = nil,
         packetOpenFailures: PacketOpenFailurePresenter? = nil,
         packs: CatalogDrawerPackActions? = nil,
-        episodes: CatalogDrawerEpisodeActions? = nil
+        episodes: CatalogDrawerEpisodeActions? = nil,
+        guide: FirstRunGuideModel? = nil,
+        guidedListen: (@MainActor (String) async -> Bool)? = nil
     ) {
+        self.guide = guide
+        self.guidedListen = guidedListen
         self.packActions = packs
         self.episodeActions = episodes
         self.libraryHoldsFriendPacket = libraryHoldsFriendPacket
@@ -222,6 +245,8 @@ final class CatalogDrawerModel: ObservableObject {
         self.follow = follow
         self.makeOPMLImport = makeOPMLImport
         packetOpenFailures?.onFriendItemOpened = { [weak self] in self?.friendItemOpened($0) }
+        // The pick closing by Skip or by a tile reaching sound is the first-run opening closing (#5602).
+        guide?.onPickClosed = { [weak self] in self?.welcomeOrder.drawerClosed() }
     }
 
     /// The app's drawer: the bundled snapshot plus a cache in Application Support.
@@ -270,9 +295,26 @@ final class CatalogDrawerModel: ObservableObject {
         return CatalogFollowedSummary.text(followedKinds: followed.map(\.contentKind))
     }
 
-    /// `noteLaunch` with what the model knows once the Library has been bootstrapped.
+    /// `noteLaunch` with what the model knows once the Library has been bootstrapped. With the guided start, a fresh
+    /// install owes the pick screen instead of this drawer (#5602).
     func noteLaunch(of model: Gate1AppModel) {
-        noteLaunch(libraryWasEmptyAtLaunch: model.libraryWasEmptyAtLaunch, followedSourceCount: model.feedSubscriptions.count)
+        guard let guide else {
+            noteLaunch(libraryWasEmptyAtLaunch: model.libraryWasEmptyAtLaunch, followedSourceCount: model.feedSubscriptions.count)
+            return
+        }
+        let owedAfterFailure = defaults.bool(forKey: Self.owedAfterFriendFileFailedKey)
+        let owed = !UITestingHooks.suppressesFirstRun && FirstRunPickPolicy.owed(
+            libraryWasEmptyAtLaunch: model.libraryWasEmptyAtLaunch,
+            libraryItemIds: model.libraryItems.map(\.id),
+            seededItemIds: [Gate1AppModel.welcomeSampleItemId, Gate1AppModel.guidedOnboardingItemId],
+            followedSourceCount: model.feedSubscriptions.count,
+            pickSeen: guide.pickSeen,
+            drawerSeen: defaults.bool(forKey: Self.seenKey),
+            heldBackByFriendFile: defaults.bool(forKey: Self.deferredByFriendFileKey),
+            owedAfterFailure: owedAfterFailure
+        )
+        welcomeOrder = FirstLaunchWelcomeOrder(drawerOwed: owed, owedAfterEarlierFailure: owedAfterFailure, opening: .pick)
+        if hasFriendFileArrived { recordFriendFileArrival() }
     }
 
     /// The first-run opening at once, as for a launch with no friend's file that has settled on the Library.
@@ -318,6 +360,12 @@ final class CatalogDrawerModel: ObservableObject {
     func friendItemOpened(_ itemId: String) {
         let hadReached = welcomeOrder.reachedFriendItem
         welcomeOrder.friendItemOpened()
+        // The friend's item spends the pick: that listener has something to hear (#5602).
+        if welcomeOrder.opening == .pick, welcomeOrder.reachedFriendItem {
+            guide?.spendPick()
+            defaults.removeObject(forKey: Self.deferredByFriendFileKey)
+            defaults.removeObject(forKey: Self.owedAfterFriendFileFailedKey)
+        }
         // A file or link that arrives while the first-run drawer shows picks leaves the order where it was (the drawer
         // stays), so that case is the file having opened underneath it.
         let openedUnderPicks = isPresented && isFirstRunOpening && friendFileOpenedUnderneath
@@ -349,7 +397,10 @@ final class CatalogDrawerModel: ObservableObject {
 
     private func recordFriendFileArrival() {
         apply(welcomeOrder.friendFileArrived(drawerHasPicks: isFirstRunOpening && !picks.isEmpty))
-        if welcomeOrder.defersDrawer { defaults.set(true, forKey: Self.deferredByFriendFileKey) }
+        guard welcomeOrder.defersDrawer else { return }
+        // The pick is spent only once the friend's item is in the Library. Killed before then, the next launch owes the
+        // pick again while the Library still holds only the seeded items (`FirstRunPickPolicy`, #5602).
+        defaults.set(true, forKey: welcomeOrder.opening == .pick ? Self.owedAfterFriendFileFailedKey : Self.deferredByFriendFileKey)
     }
 
     private func apply(_ action: FirstLaunchWelcomeOrder.Action) {
@@ -359,6 +410,14 @@ final class CatalogDrawerModel: ObservableObject {
         case .playWelcome:
             // No call site yet: #4714 builds the order with `welcomeOwed` and plays the welcome (#4711 section 3).
             break
+        case .presentDrawer where welcomeOrder.opening == .pick:
+            guide?.presentPick()
+            defaults.removeObject(forKey: Self.deferredByFriendFileKey)
+            defaults.removeObject(forKey: Self.owedAfterFriendFileFailedKey)
+        case .withdrawDrawer where welcomeOrder.opening == .pick:
+            guide?.withdrawPick()
+            // The guided drawer belongs to the pick: it makes way for the friend's file too.
+            if isPresented, isGuided { pendingEpisodePlay = nil; isPresented = false }
         case .presentDrawer:
             // Opened from Following meanwhile, or already seen: the first-run opening has nothing left to do.
             guard !isPresented, !defaults.bool(forKey: Self.seenKey) else { return }
@@ -382,6 +441,8 @@ final class CatalogDrawerModel: ObservableObject {
         picks = []
         followTasks = []
         isFirstRunOpening = false
+        isGuided = false
+        guidedListens = [:]
         playsOnDismiss = false
         isWithdrawing = false
         friendFileOpenedUnderneath = false
@@ -481,10 +542,73 @@ final class CatalogDrawerModel: ObservableObject {
         isPresented = false
     }
 
+    /// The pick screen's podcast tile (#5602): the drawer opens guided, over the pick.
+    func presentGuided() {
+        present()
+        isGuided = true
+        startChipPending = false
+        selectedChip = .top
+    }
+
+    /// Listen on a guided row (#5602): follow the show, then play its newest episode and close, the pick going with it
+    /// once sound starts. A show with nothing to play is unfollowed again and says so on its row; the drawer stays.
+    func listen(to entry: SourceCatalogEntry) {
+        listen(key: entry.id, feedURL: entry.feedURL, entry: entry)
+    }
+
+    /// Listen on a show search found, as on a catalog row.
+    func listen(toSearchResult show: SourceCandidate) {
+        guard let feedURL = show.feed?.url else { return }
+        listen(key: show.id, feedURL: feedURL, entry: nil)
+    }
+
+    private func listen(key: String, feedURL: String, entry: SourceCatalogEntry?) {
+        // One at a time: a second show's episode must not replace the first's as it starts.
+        guard isGuided, let guidedListen, !guidedListens.values.contains(.starting) else { return }
+        guidedListens[key] = .starting
+        let opening = openingGeneration
+        let alreadyFollowed = followStates[key] == .followed
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let sourceId = try await self.follow(feedURL)
+                if let entry { self.recordFollowedSource(sourceId, for: entry) }
+                self.followStates[key] = .followed
+                let plays = await guidedListen(sourceId)
+                guard opening == self.openingGeneration else { return }
+                if plays {
+                    self.guidedListens[key] = nil
+                    self.isPresented = false
+                } else {
+                    // Nothing to play: the follow is undone, so the pick's "no follows" rule still holds.
+                    if !alreadyFollowed, let packActions = self.packActions,
+                       await packActions.unfollow(feedURL, sourceId) {
+                        self.followStates[key] = nil
+                    }
+                    self.guidedListens[key] = .noEpisodes
+                }
+            } catch {
+                guard opening == self.openingGeneration else { return }
+                self.guidedListens[key] = .failed(ListenerErrorText.message(for: error))
+            }
+        }
+    }
+
     /// The sheet closed, however it closed.
     func didDismiss() {
         openingGeneration += 1
         shortcutImport = nil
+        // The guided drawer belongs to the pick screen: closing it is no first-run opening seen (#5602).
+        if isGuided {
+            isGuided = false
+            guidedListens = [:]
+            // An episode tapped in the guided drawer's search still plays (#5449); the pick goes once it starts.
+            if let itemId = pendingEpisodePlay {
+                pendingEpisodePlay = nil
+                episodeActions?.play(itemId)
+            }
+            return
+        }
         // Withdrawn for a friend's file: it opens again once the friend's item has been opened (#3291).
         if isWithdrawing { isWithdrawing = false; pendingEpisodePlay = nil; return }
         welcomeOrder.drawerClosed()
@@ -738,7 +862,8 @@ final class CatalogDrawerModel: ObservableObject {
     }
 
     /// The chip bar: Packs first when a pack is visible, then Top, then the subjects.
-    var showsPacksChip: Bool { !visiblePacks.isEmpty }
+    /// The guided drawer has no packs (#5602): Follow all is no way to hear one show now.
+    var showsPacksChip: Bool { !isGuided && !visiblePacks.isEmpty }
 
     func pack(id: String) -> SourceCatalogPack? { catalog?.packs?.first { $0.id == id } }
 
@@ -901,7 +1026,7 @@ struct CatalogDrawerView: View {
     var body: some View {
         NavigationStack(path: $drawer.path) {
             VStack(spacing: 0) {
-                if drawer.showsFriendLinkCard, !drawer.showsSearchResults {
+                if drawer.showsFriendLinkCard, !drawer.showsSearchResults, !drawer.isGuided {
                     FirstLaunchFriendLinkCardView(drawer: drawer)
                 }
                 searchFailure
@@ -909,18 +1034,29 @@ struct CatalogDrawerView: View {
                     searchResults
                 } else {
                     subjectBar
-                    importLink
+                    if !drawer.isGuided { importLink }
                     list
                 }
             }
             .background(AppColors.bone)
             .modifier(DrawerSearchField())
-            .navigationTitle("Follow a few favourites")
+            .navigationTitle(drawer.isGuided ? "Pick a show" : "Follow a few favourites")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { drawer.finish() }
-                        .accessibilityIdentifier("catalog.drawer.done")
+                if drawer.isGuided {
+                    // Back to the pick screen underneath: a show's Listen is the way on (#5602).
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { drawer.isPresented = false } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .accessibilityLabel("Close")
+                        .accessibilityIdentifier("catalog.drawer.close")
+                    }
+                } else {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { drawer.finish() }
+                            .accessibilityIdentifier("catalog.drawer.done")
+                    }
                 }
             }
             .task { await drawer.load() }
@@ -971,7 +1107,17 @@ struct CatalogDrawerView: View {
                     ForEach(drawer.searchSections) { section in
                         Section {
                             ForEach(section.shows) { show in
-                                CatalogSearchResultRow(show: show, state: drawer.state(for: show)) { drawer.followSearchResult(show) }
+                                if drawer.isGuided {
+                                    CatalogGuidedRow(
+                                        id: show.id, title: show.title, detail: show.author,
+                                        artworkURL: show.artworkURL.flatMap(URL.init(string:)),
+                                        state: drawer.guidedListens[show.id],
+                                        isWaiting: drawer.guidedListens.values.contains(.starting),
+                                        canListen: show.feed != nil
+                                    ) { drawer.listen(toSearchResult: show) }
+                                } else {
+                                    CatalogSearchResultRow(show: show, state: drawer.state(for: show)) { drawer.followSearchResult(show) }
+                                }
                             }
                             ForEach(section.episodes) { episode in
                                 CatalogSearchEpisodeRow(
@@ -1077,15 +1223,28 @@ struct CatalogDrawerView: View {
                     }
                 } else {
                     let states = drawer.followStates(for: drawer.entries)
-                    Section {
+                    if drawer.isGuided {
+                        // No footnote: the guided rows say what they do (#5602).
+                        let isWaiting = drawer.guidedListens.values.contains(.starting)
                         ForEach(drawer.entries) { entry in
-                            CatalogDrawerRow(entry: entry, state: states[entry.id]) { drawer.toggleFollow(entry) }
-                                .equatable()
+                            CatalogGuidedRow(
+                                id: entry.id, title: entry.title, detail: entry.author,
+                                artworkURL: entry.artworkURL.flatMap(URL.init(string:)),
+                                state: drawer.guidedListens[entry.id], isWaiting: isWaiting, canListen: true
+                            ) { drawer.listen(to: entry) }
+                            .equatable()
                         }
-                    } header: {
-                        Text(CatalogPackWords.followingNote)
-                            .font(.footnote)
-                            .textCase(nil)
+                    } else {
+                        Section {
+                            ForEach(drawer.entries) { entry in
+                                CatalogDrawerRow(entry: entry, state: states[entry.id]) { drawer.toggleFollow(entry) }
+                                    .equatable()
+                            }
+                        } header: {
+                            Text(CatalogPackWords.followingNote)
+                                .font(.footnote)
+                                .textCase(nil)
+                        }
                     }
                 }
                 if drawer.hiddenCount > 0 {
@@ -1249,6 +1408,85 @@ struct CatalogDrawerRow: View, Equatable {
                 .accessibilityLabel("Follow \(entry.title)")
                 .accessibilityIdentifier("catalog.follow.\(entry.id)")
         }
+    }
+}
+
+/// One row of the guided drawer (#5602): Listen follows the show and plays its newest episode. It is tinted, not
+/// filled, so the drawer has no filled primary. A show with nothing to play says so and its button rests disabled.
+struct CatalogGuidedRow: View, Equatable {
+    let id: String
+    let title: String
+    let detail: String?
+    let artworkURL: URL?
+    let state: CatalogGuidedListenState?
+    /// Another row's Listen is starting.
+    let isWaiting: Bool
+    let canListen: Bool
+    let listen: () -> Void
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.title == rhs.title && lhs.detail == rhs.detail && lhs.artworkURL == rhs.artworkURL
+            && lhs.state == rhs.state && lhs.isWaiting == rhs.isWaiting && lhs.canListen == rhs.canListen
+    }
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var isDisabled: Bool { !canListen || state == .noEpisodes || (isWaiting && state != .starting) }
+
+    var body: some View {
+        CatalogShowRowLayout(artworkURL: artworkURL) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline).lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
+                if let detail {
+                    Text(detail).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                }
+                switch state {
+                case .noEpisodes:
+                    Label(CatalogGuidedListenState.noEpisodesLine, systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(AppColors.warningText)
+                        .accessibilityIdentifier("catalog.listen.none.\(id)")
+                case .failed(let message):
+                    Text(message).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(2)
+                case .starting, nil:
+                    EmptyView()
+                }
+            }
+        } control: {
+            if state == .starting {
+                ProgressView().frame(minWidth: 44, minHeight: 44)
+                    .accessibilityLabel("Starting \(title)")
+            } else if canListen {
+                Button(action: listen) {
+                    Label("Listen", systemImage: "play.fill")
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(GuidedListenButtonStyle())
+                .disabled(isDisabled)
+                .opacity(isDisabled ? 0.45 : 1)
+                .accessibilityLabel("Listen to \(title)")
+                .accessibilityIdentifier("catalog.listen.\(id)")
+            }
+        }
+        .padding(.vertical, 4)
+        .listRowBackground(Color.clear)
+    }
+}
+
+/// The guided drawer's Listen: a tinted capsule, `softGreen` with an `evergreen` label, like the Library row's play.
+struct GuidedListenButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(AppColors.evergreen)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(Capsule().fill(AppColors.softGreen))
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .frame(minWidth: TapTarget.minimum, minHeight: TapTarget.minimum)
+            .contentShape(Rectangle())
     }
 }
 

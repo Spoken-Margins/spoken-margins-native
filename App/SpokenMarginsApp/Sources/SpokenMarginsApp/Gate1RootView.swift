@@ -61,7 +61,7 @@ struct Gate1RootView: View {
             LaunchRecorder.shared?.markRootAppeared(); MainThreadOperationLabels.shared.scoped("launch.bootstrapLibrary") { model.bootstrapLibraryIfNeeded() }
             catalogDrawer.noteLaunch(of: model)
         }
-        .firstLaunchWelcomeOrder(model: model, drawer: catalogDrawer)
+        .firstLaunchWelcomeOrder(model: model, drawer: catalogDrawer).firstRunPick(model: model)
         .onChange(of: model.requestedExperienceRoot) { _, root in
             guard let root else { return }
             navigation.select(root, recordingIsLocked: model.recordingNavigationIsLocked)

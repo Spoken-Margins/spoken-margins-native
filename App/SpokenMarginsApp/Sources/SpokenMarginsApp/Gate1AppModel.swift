@@ -27,7 +27,7 @@ struct ObsidianImportRequest: Sendable {
 final class Gate1AppModel: ObservableObject {
     static let welcomeSampleItemId = "item-spoken-margins-overview"
     static let guidedOnboardingItemId = "guided-onboarding"
-    static let welcomeSampleSeedVersion = 2
+    static let welcomeSampleSeedVersion = 3
     static let welcomeSampleSeedVersionKey = "welcomeSampleSeedVersion"
     static let onboardingStepsKey = "onboardingCompletedStepsV1"
     static let guidedOnboardingStageKey = "guidedOnboardingStageV1"

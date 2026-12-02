@@ -1,0 +1,636 @@
+import SwiftUI
+import SessionKit
+import UniformTypeIdentifiers
+
+/// #5602: the pick screen a fresh install opens on, "What do you want to hear first?". It is an overlay at the top of the
+/// root view (`Gate1RootView`), not a cover, so the root's Terms sheet and the podcast drawer present over it. It goes
+/// once a tile reaches sound, on Skip, or when a friend's file arrives (which comes first, #3291).
+struct FirstRunPickOverlay: View {
+    @EnvironmentObject private var guide: FirstRunGuideModel
+    @EnvironmentObject private var model: Gate1AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The tapped tile's frame, so the move to sound grows from it.
+    @State private var tappedFrame: CGRect?
+    /// The grow to sound: a `listeningBackground` panel from the tapped tile to the whole screen, then a fade.
+    @State private var growth: CGFloat?
+    @State private var fades = false
+
+    var body: some View {
+        ZStack {
+            if guide.showsPick {
+                FirstRunPickScreen(connectivity: model.connectivity, tappedFrame: $tappedFrame)
+                    .transition(.opacity)
+            }
+            if let growth, let tappedFrame {
+                GeometryReader { proxy in
+                    let full = proxy.frame(in: .global)
+                    let frame = Self.interpolate(tappedFrame, full, growth)
+                    RoundedRectangle(cornerRadius: 18 * (1 - growth), style: .continuous)
+                        .fill(AppColors.listeningBackground)
+                        .frame(width: frame.width, height: frame.height)
+                        .position(x: frame.midX - full.minX, y: frame.midY - full.minY)
+                }
+                .ignoresSafeArea()
+                .opacity(fades ? 0 : 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+        .onChange(of: guide.showsPick) { _, shows in
+            guard !shows else { return }
+            growToSound()
+        }
+    }
+
+    /// Runs when the pick goes because sound started from a tile; a Skip or a friend's file only fades it.
+    private func growToSound() {
+        guard !reduceMotion, tappedFrame != nil, model.screen == .playback else { tappedFrame = nil; return }
+        growth = 0
+        withMotion(.easeInOut(duration: 0.35)) { growth = 1 }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            withMotion(.easeOut(duration: 0.2)) { fades = true }
+            try? await Task.sleep(for: .milliseconds(200))
+            growth = nil
+            fades = false
+            tappedFrame = nil
+        }
+    }
+
+    private static func interpolate(_ from: CGRect, _ to: CGRect, _ t: CGFloat) -> CGRect {
+        CGRect(
+            x: from.minX + (to.minX - from.minX) * t, y: from.minY + (to.minY - from.minY) * t,
+            width: from.width + (to.width - from.width) * t, height: from.height + (to.height - from.height) * t)
+    }
+}
+
+struct FirstRunPickScreen: View {
+    @EnvironmentObject private var guide: FirstRunGuideModel
+    @EnvironmentObject private var model: Gate1AppModel
+    @EnvironmentObject private var drawer: CatalogDrawerModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Watched here: the model doesn't redraw for a change of network.
+    @ObservedObject var connectivity: ConnectivityMonitor
+    @Binding var tappedFrame: CGRect?
+    @State private var risen = false
+    @State private var showsFileImporter = false
+    /// An item a tile's sheet added, played once that sheet has closed, so the Terms sheet the play may need has
+    /// nothing to collide with.
+    @State private var itemToPlay: String?
+    @State private var tileFrames: [FirstRunGuide.Tile: CGRect] = [:]
+
+    private var isOffline: Bool { connectivity.isOffline }
+    private var accessibilitySize: Bool { dynamicTypeSize.isAccessibilitySize }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                topRow
+                Text("What do you want to hear first?")
+                    .font(.system(.largeTitle, design: .serif).weight(.bold))
+                    .foregroundStyle(AppColors.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, 18)
+                if isOffline { offlineStrip.padding(.top, 16) }
+                tiles.padding(.top, isOffline ? 16 : 28)
+                if let progress = model.sourceImportProgressMessage {
+                    Label { Text(progress) } icon: { ProgressView() }
+                        .font(.subheadline)
+                        .foregroundStyle(AppColors.secondaryText)
+                        .padding(.top, 16)
+                        .accessibilityIdentifier("firstRun.importing")
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, accessibilitySize ? 34 : 20)
+            .frame(maxWidth: 620)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(AppColors.bone.ignoresSafeArea())
+        .onAppear { withMotion(.easeOut(duration: 0.45)) { risen = true } }
+        .trackedSheet(item: $guide.openSheet, onDismiss: playAddedItem) { tile in
+            switch tile {
+            case .article:
+                FirstRunArticleSheet(itemToPlay: $itemToPlay)
+                    .environmentObject(model)
+                    .environmentObject(guide)
+            default:
+                FirstRunDocumentSheet(itemToPlay: $itemToPlay)
+                    .environmentObject(model)
+                    .environmentObject(guide)
+            }
+        }
+        .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: ExperienceAddSourceFlow.documentContentTypes) { result in
+            guard case .success(let url) = result else { return }
+            FirstRunDocumentImport.start(url, model: model) { itemId in _ = model.startItem(id: itemId) }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("firstRun.pick")
+    }
+
+    private var topRow: some View {
+        HStack(alignment: .center) {
+            if let eyebrow = guide.guide.eyebrow(accessibilitySize: accessibilitySize) {
+                Text(eyebrow.uppercased())
+                    .font(.caption.weight(.bold))
+                    .tracking(1.15)
+                    .foregroundStyle(AppColors.evergreen)
+                    .accessibilityLabel(guide.guide.accessibilityLabel ?? eyebrow)
+            }
+            Spacer(minLength: 12)
+            Button(action: guide.skip) {
+                Text("Skip").frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.capsule)
+            .accessibilityLabel("Skip the guide")
+            .accessibilityIdentifier("firstRun.skip")
+        }
+    }
+
+    private var offlineStrip: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "icloud.slash")
+                .foregroundStyle(AppColors.warningText)
+                .accessibilityHidden(true)
+            Text("Offline. A PDF and the tour still work.")
+                .font(.subheadline)
+                .foregroundStyle(AppColors.text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(AppColors.border, lineWidth: 0.75) }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("firstRun.offline")
+    }
+
+    @ViewBuilder
+    private var tiles: some View {
+        let all = FirstRunGuide.Tile.allCases
+        if accessibilitySize {
+            VStack(spacing: 14) {
+                ForEach(Array(all.enumerated()), id: \.element) { index, tile in tileButton(tile, index: index) }
+            }
+        } else {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
+                ForEach(Array(all.enumerated()), id: \.element) { index, tile in tileButton(tile, index: index) }
+            }
+        }
+    }
+
+    private func tileButton(_ tile: FirstRunGuide.Tile, index: Int) -> some View {
+        let needsInternet = isOffline && (tile == .podcast || tile == .article)
+        return Button { open(tile) } label: {
+            FirstRunTile(tile: tile, compact: accessibilitySize, needsInternet: needsInternet)
+        }
+        .buttonStyle(FirstRunTilePressStyle())
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { tileFrames[tile] = $0 }
+        .opacity(risen ? 1 : 0)
+        .offset(y: risen || reduceMotion ? 0 : 12)
+        .motionAnimation(.easeOut(duration: 0.45).delay(Double(index) * 0.06), value: risen)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(FirstRunTileWords.accessibilityLabel(tile, needsInternet: needsInternet))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("firstRun.tile.\(tile.rawValue)")
+    }
+
+    private func open(_ tile: FirstRunGuide.Tile) {
+        tappedFrame = tileFrames[tile]
+        switch tile {
+        case .podcast:
+            drawer.presentGuided()
+        case .article:
+            guide.openSheet = .article
+        case .document:
+            if FirstRunSamplePaper.bundledURL != nil {
+                guide.openSheet = .document
+            } else {
+                showsFileImporter = true
+            }
+        case .howItWorks:
+            // The text Welcome until #4712's recorded piece replaces it; the Terms come first on text.
+            _ = model.startItem(id: Gate1AppModel.welcomeSampleItemId)
+        }
+    }
+
+    private func playAddedItem() {
+        guard let itemId = itemToPlay else { return }
+        itemToPlay = nil
+        _ = model.startItem(id: itemId)
+    }
+}
+
+/// The words on the four tiles (#5602 Design).
+enum FirstRunTileWords {
+    static func title(_ tile: FirstRunGuide.Tile) -> String {
+        switch tile {
+        case .podcast: "A podcast"
+        case .article: "An article"
+        case .document: "A PDF or doc"
+        case .howItWorks: "How it works"
+        }
+    }
+
+    static func footnote(_ tile: FirstRunGuide.Tile) -> String {
+        switch tile {
+        case .podcast: "Pick a show"
+        case .article: "Paste a link"
+        case .document: FirstRunSamplePaper.bundledURL == nil ? "From Files" : "Yours, or a sample"
+        case .howItWorks: "A short tour"
+        }
+    }
+
+    static func accessibilityLabel(_ tile: FirstRunGuide.Tile, needsInternet: Bool) -> String {
+        var parts = [title(tile), footnote(tile)]
+        if tile == .howItWorks { parts.append("Plays now") }
+        if needsInternet { parts.append("Needs internet") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// One tile: a picture band over a label band, as an `ExperienceSurface` (radius 18, `panel`, 0.75 pt `border`). At
+/// accessibility sizes it is a compact row, picture on the left and the title wrapping beside it.
+struct FirstRunTile: View {
+    let tile: FirstRunGuide.Tile
+    let compact: Bool
+    let needsInternet: Bool
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var isTour: Bool { tile == .howItWorks }
+    private var pictureGround: Color {
+        colorScheme == .dark ? Color(red: 0x2E / 255, green: 0x40 / 255, blue: 0x33 / 255) : AppColors.softGreen
+    }
+    private var labelGround: Color {
+        colorScheme == .dark ? Color(red: 0x21 / 255, green: 0x29 / 255, blue: 0x24 / 255) : AppColors.panel
+    }
+
+    var body: some View {
+        Group {
+            if compact {
+                HStack(spacing: 14) {
+                    picture.frame(width: 96).frame(minHeight: 72)
+                    Text(FirstRunTileWords.title(tile))
+                        .font(.system(.title3, design: .serif).weight(.bold))
+                        .foregroundStyle(AppColors.text.opacity(needsInternet ? 0.6 : 1))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 12)
+                        .padding(.trailing, 14)
+                }
+                .background(labelGround)
+            } else {
+                VStack(spacing: 0) {
+                    picture.frame(height: 168)
+                    Rectangle().fill(AppColors.border).frame(height: 0.5)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(FirstRunTileWords.title(tile))
+                            .font(.system(.title3, design: .serif).weight(.bold))
+                            .foregroundStyle(AppColors.text.opacity(needsInternet ? 0.6 : 1))
+                        Text(FirstRunTileWords.footnote(tile))
+                            .font(.footnote)
+                            .foregroundStyle(AppColors.secondaryText)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(EdgeInsets(top: 12, leading: 14, bottom: 14, trailing: 14))
+                    .background(labelGround)
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(AppColors.border, lineWidth: 0.75)
+            if isTour {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(AppColors.evergreen.opacity(0.45), lineWidth: 1)
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var picture: some View {
+        ZStack(alignment: .topTrailing) {
+            pictureGround
+            FirstRunTileArt(tile: tile, dimmed: needsInternet)
+                .frame(width: compact ? 88 : 172, height: compact ? 57 : 112)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if needsInternet {
+                badge(systemName: "icloud.slash", tint: AppColors.warningText)
+            } else if isTour && !compact {
+                badge(systemName: "play.fill", tint: AppColors.evergreen)
+            }
+        }
+    }
+
+    private func badge(systemName: String, tint: Color) -> some View {
+        Image(systemName: systemName)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(tint)
+            .frame(width: 28, height: 28)
+            .background(AppColors.panel, in: Circle())
+            .padding(8)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A tile's press: to 97% in 0.12 s with a 3 pt `evergreen` ring.
+struct FirstRunTilePressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .overlay {
+                if configuration.isPressed {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppColors.evergreen, lineWidth: 3)
+                }
+            }
+            .motionAnimation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+/// The article tile's sheet (#5602): one way in, the system Paste button. A link is added and plays once the sheet
+/// has closed; anything that isn't a link says so and leaves Paste under it.
+struct FirstRunArticleSheet: View {
+    @EnvironmentObject private var model: Gate1AppModel
+    @EnvironmentObject private var guide: FirstRunGuideModel
+    @Environment(\.dismiss) private var dismiss
+    @Binding var itemToPlay: String?
+    @State private var isAdding = false
+    @State private var host: String?
+    @State private var problem: (title: String, detail: String)?
+
+    var body: some View {
+        VStack(spacing: 16) {
+            HStack {
+                Spacer()
+                Button { dismiss() } label: { TapTargetIcon(systemName: "xmark") }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
+                    .accessibilityIdentifier("firstRun.article.close")
+            }
+            FirstRunArticlePicture()
+                .frame(height: 120)
+            if let problem {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(problem.title).font(.headline)
+                    Text(problem.detail).font(.subheadline)
+                }
+                .foregroundStyle(AppColors.dangerText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(AppColors.dangerBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("firstRun.article.problem")
+            }
+            if isAdding {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Getting the article…").font(.subheadline)
+                        if let host { Text(host).font(.caption).foregroundStyle(AppColors.secondaryText) }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: 50)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("firstRun.article.loading")
+            } else {
+                PasteButton(supportedContentTypes: PastedClipboardContent.supportedTypes) { providers in
+                    Task { @MainActor in paste(await PastedClipboardContent.text(from: providers)) }
+                }
+                .labelStyle(.titleAndIcon)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                .tint(AppColors.evergreen)
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("firstRun.article.paste")
+            }
+            Text("Or tap Share in your browser, then Spoken Margins.")
+                .font(.footnote)
+                .foregroundStyle(AppColors.secondaryText)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .background(AppColors.bone.ignoresSafeArea())
+        .presentationDetents([.height(340), .large])
+        .presentationDragIndicator(.visible)
+        // A link shared from Safari while the sheet is up arrives the usual way; the sheet makes room for it.
+        .onChange(of: model.sourceLinkImportState) { _, state in if state == "success" { dismiss() } }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("firstRun.article.sheet")
+    }
+
+    private func paste(_ content: String?) {
+        problem = nil
+        switch PasteIntake.classify(content) {
+        case .shareLink(let url):
+            // A friend's link opens its own import review, as a tapped link does (#3291 orders the rest).
+            dismiss()
+            model.openShareLink(url)
+        case .intake(.link(let url)):
+            guard !model.connectivity.isOffline else {
+                problem = ("You're offline", "Connect, then paste again.")
+                return
+            }
+            isAdding = true
+            host = url.host()
+            Task { @MainActor in
+                do {
+                    let itemId = try await model.importSourceLinkInBackground(SourceLinkHandoff(
+                        id: "first-run-article-\(UUID().uuidString)",
+                        inputURL: url.absoluteString,
+                        sourceSurface: "first_run_article",
+                        startSession: false
+                    ))
+                    isAdding = false
+                    guard let itemId else {
+                        problem = ("Couldn't get that page", "Try another link.")
+                        return
+                    }
+                    itemToPlay = itemId
+                    dismiss()
+                } catch {
+                    isAdding = false
+                    problem = ("Couldn't get that page", (error as? SourceLinkNotPlayableError)?.message ?? ListenerErrorText.message(for: error))
+                }
+            }
+        case .intake:
+            problem = ("That wasn't a link", "Copy the page's address, then paste again.")
+        }
+    }
+}
+
+/// A page, a dashed arrow whose dashes move, and a playing item: what pasting a link does.
+private struct FirstRunArticlePicture: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(AnimationTimelineSchedule(paused: reduceMotion)) { context in
+            let phase = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2) / 1.2
+            HStack(spacing: 14) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(AppColors.panel)
+                    .overlay {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Capsule().fill(AppColors.text).frame(width: 40, height: 6)
+                            Capsule().fill(AppColors.secondaryText.opacity(0.4)).frame(width: 48, height: 4)
+                            Capsule().fill(AppColors.secondaryText.opacity(0.4)).frame(width: 36, height: 4)
+                        }
+                    }
+                    .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(AppColors.border, lineWidth: 1.5) }
+                    .frame(width: 70, height: 88)
+                Path { path in
+                    path.move(to: CGPoint(x: 0, y: 6)); path.addLine(to: CGPoint(x: 52, y: 6))
+                    path.move(to: CGPoint(x: 44, y: 0)); path.addLine(to: CGPoint(x: 52, y: 6)); path.addLine(to: CGPoint(x: 44, y: 12))
+                }
+                .stroke(AppColors.evergreen, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [6, 5], dashPhase: -11 * phase))
+                .frame(width: 52, height: 12)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(AppColors.listeningBackground)
+                    .overlay {
+                        Image(systemName: "play.fill").font(.title2).foregroundStyle(AppColors.listeningAccent)
+                    }
+                    .frame(width: 70, height: 88)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The document tile's sheet once #5603's sample exists: choose a file, or try the short paper.
+struct FirstRunDocumentSheet: View {
+    @EnvironmentObject private var model: Gate1AppModel
+    @Environment(\.dismiss) private var dismiss
+    @Binding var itemToPlay: String?
+    @State private var showsFileImporter = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Button { showsFileImporter = true } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Choose a file").font(.headline).foregroundStyle(AppColors.text)
+                            Text("PDF or Word, from Files").font(.footnote).foregroundStyle(AppColors.secondaryText)
+                        }
+                    } icon: {
+                        Image(systemName: "folder.fill")
+                            .foregroundStyle(AppColors.onEvergreen)
+                            .frame(width: 30, height: 30)
+                            .background(AppColors.evergreen, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("firstRun.document.choose")
+                if let sample = FirstRunSamplePaper.bundledURL {
+                    Button { importAndClose(sample) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Try a short paper").font(.headline).foregroundStyle(AppColors.text)
+                            if let detail = FirstRunSamplePaper.detail {
+                                Text(detail).font(.footnote).foregroundStyle(AppColors.secondaryText)
+                            }
+                        }
+                        .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("firstRun.document.sample")
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(AppColors.bone)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel("Close")
+                }
+            }
+            .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: ExperienceAddSourceFlow.documentContentTypes) { result in
+                guard case .success(let url) = result else { return }
+                importAndClose(url)
+            }
+        }
+        .presentationDetents([.height(300)])
+        .accessibilityIdentifier("firstRun.document.sheet")
+    }
+
+    private func importAndClose(_ url: URL) {
+        FirstRunDocumentImport.start(url, model: model) { itemId in
+            itemToPlay = itemId
+            dismiss()
+        }
+    }
+}
+
+/// A picked PDF or Word file goes through the Files import (`importFilesWithTranscriptRule`, which `AddFromFilesPlan`
+/// sends documents to); the first item it saved is handed back to play.
+enum FirstRunDocumentImport {
+    @MainActor
+    static func start(_ url: URL, model: Gate1AppModel, play: @escaping @MainActor (String) -> Void) {
+        model.importFilesWithTranscriptRule(urls: [url], route: .init(
+            securityScopedURLs: [url],
+            navigatesWhenFinished: false,
+            onFinished: { outcome in
+                guard let itemId = outcome.itemIds.first else { return }
+                play(itemId)
+            }
+        ))
+    }
+}
+
+/// Puts the pick overlay at the top of the root view and tells the guide when a tile reached sound. A modifier, so the
+/// hot file `Gate1RootView.swift` takes one call and no lines.
+private struct FirstRunPickHost: ViewModifier {
+    @ObservedObject var model: Gate1AppModel
+    @EnvironmentObject private var guide: FirstRunGuideModel
+
+    func body(content: Content) -> some View {
+        content
+            .overlay { FirstRunPickOverlay() }
+            .onChange(of: model.screen == .playback && model.hasActiveSession) { _, playing in
+                if playing { guide.soundStarted() }
+            }
+            // Steps 3 and done live here, not on Now Playing, so a prompt that came up while the listener was on the
+            // Library, or a Margin saved hands-free or from the mini player, still moves the guide.
+            .onChange(of: guide.guide.step == .listen && model.isFirstMarginPromptShowing, initial: true) { _, shown in
+                if shown { guide.promptShown() }
+            }
+            .onChange(of: guide.guide.showsOnNowPlaying && model.isOnboardingStepComplete(.firstInterjection), initial: true) { _, saved in
+                if saved { guide.marginSaved() }
+            }
+            // The prompt was tapped (it doesn't come back) and the Margin was cancelled: the guide ends rather than sit
+            // at step 3. The wait leaves room for a save that is still landing, which ends it with the done line.
+            .task(id: promptLeftWithoutMargin) {
+                guard promptLeftWithoutMargin else { return }
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                if promptLeftWithoutMargin { guide.promptDismissed() }
+            }
+    }
+
+    private var promptLeftWithoutMargin: Bool {
+        guide.guide.step == .margin
+            && model.isOnboardingStepComplete(.sawFirstMarginPrompt)
+            && !model.snapshot.isRecording
+            && !model.isRequestingRecordingPermission
+            && model.writtenMarginDraft == nil
+            && !model.isOnboardingStepComplete(.firstInterjection)
+    }
+}
+
+extension View {
+    func firstRunPick(model: Gate1AppModel) -> some View {
+        modifier(FirstRunPickHost(model: model))
+    }
+}
