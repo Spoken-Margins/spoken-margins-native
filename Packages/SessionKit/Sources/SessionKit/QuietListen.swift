@@ -114,6 +114,27 @@ public struct QuietListen: Equatable, Sendable {
     }
 }
 
+extension MarginsArrivalPreview {
+    /// The arrival's third start (#5689): "Episode first, Margins later", "Article first, …", "PDF first, …". Any
+    /// other source reads "Episode" (Design, builder answer 8).
+    public static func quietStartLabel(noun: SourceNoun) -> String {
+        "\(quietStartNoun(noun)) first, Margins later"
+    }
+
+    /// What VoiceOver reads for it: "Episode first. Sam's Margins stay quiet for this listen." Every friend with an
+    /// unheard Margin is named when there is one; otherwise "The Margins".
+    public static func quietStartAccessibilityLabel(noun: SourceNoun, rows: [MarginsControlCenter.Row]) -> String {
+        var names: [String] = []
+        for row in rows where row.hearing == .unheard && !names.contains(row.shownName) { names.append(row.shownName) }
+        let whose = names.count == 1 && names[0] != MarginsControlCenter.Row.unnamedFriend ? "\(names[0])'s Margins" : "The Margins"
+        return "\(quietStartNoun(noun)) first. \(whose) stay quiet for this listen."
+    }
+
+    private static func quietStartNoun(_ noun: SourceNoun) -> String {
+        [SourceNoun.episode, .article, .pdf].contains(noun) ? noun.capitalized : SourceNoun.episode.capitalized
+    }
+}
+
 /// The Next Margin pill's three states (#5689, #5637), by priority. The app reads the open item into this and draws it.
 public enum NextMarginPillState: Equatable, Sendable {
     /// The item is quiet: "Margins off", one tap turns them on. Shown even on a text item and when no Margin has a time.

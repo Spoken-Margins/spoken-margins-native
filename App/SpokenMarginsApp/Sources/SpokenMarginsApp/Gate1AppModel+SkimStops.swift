@@ -15,6 +15,13 @@ extension Gate1AppModel {
         let usesText = source.usesTextPositions
         let unit: SkimStops.PositionUnit = usesText
             ? .characters(perSecond: ListeningTimeEstimator.defaultCharactersPerSecond) : .milliseconds
+        // Margins off for this listen (#5689): Skim keeps its chapters and scenes and leaves every Margin stop out.
+        guard allowsAutomaticMargin(itemId: itemId) else {
+            return SkimStopRouting.stops(
+                textChapters: selectedItem.chapters,
+                mediaChapters: selectedItem.mediaChapters.isEmpty ? selectedItem.listeningMapScenes : selectedItem.mediaChapters,
+                ownMargins: [], sharedMargins: [], silentSharedMargins: [], silentOwnMargins: [], unit: unit)
+        }
         let own = marginRows.map(\.interjection).filter { $0.itemId == itemId && $0.isSpokenItemMargin }
         var layerIsEligible: [String: Bool] = [:] // once per layer, not once per Margin
         // A friend's Margin that is never read aloud is a stop too: Skim goes to its place and plays on, with nothing spoken (#4934).

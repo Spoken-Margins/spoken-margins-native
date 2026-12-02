@@ -133,8 +133,9 @@ extension Gate1AppModel {
                 textOffset: reviewSourceClock.isNarratedText ? snapshot.currentTextStart : nil) } : nil,
             openItem: PlayRule.OpenItem(id: selectedItem.id, sessions: selectedItem.sessions, addedAgainAt: addedAgainAt(forItem: selectedItem.id)),
             libraryRow: libraryItems.first(where: { $0.id == itemId }),
-            // Only the Library row asks about Margins, so the item screen skips the read.
-            newMargins: surface == .libraryRow ? newSharedMargins(itemId: itemId) : [],
+            // Only the Library row asks about Margins, so the item screen skips the read. Not while Margins are off for
+            // this listen (#5689): Continue carries on with none.
+            newMargins: surface == .libraryRow && allowsAutomaticMargin(itemId: itemId) ? newSharedMargins(itemId: itemId) : [],
             declined: Self.declinedNewMargins)
         if offersCatchUp, surface == .libraryRow, let row = context.libraryRow {
             context.catchUp = ConversationCatchUp.make(isFinished: row.isCompleted, entries: context.newMargins)
@@ -208,6 +209,7 @@ extension Gate1AppModel {
         startingEarlier: StartEarlier.Plan? = nil, catchUp: Bool = false
     ) {
         guard !rejectNavigationOrSessionMutationWhileRecording("review_new_margins") else { return }
+        endQuietListenOnExplicitStart(itemId: itemId) // "Skip to …" and "Hear them in order" turn Margins on (#5689)
         if catchUp, catchUpRunIsPlaying(itemId: itemId) { return } // a second tap starts one run, not two
         let offeredEntries = offered ?? newSharedMargins(itemId: itemId)
         guard !offeredEntries.isEmpty else {

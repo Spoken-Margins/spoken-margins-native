@@ -125,6 +125,37 @@ final class QuietListenTests: XCTestCase {
         XCTAssertEqual(state(quiet: false, skip: nil, listen: nil), .hidden, "no Margins")
     }
 
+    // MARK: The arrival's third start
+
+    func testTheThirdStartNamesTheSource() {
+        XCTAssertEqual(MarginsArrivalPreview.quietStartLabel(noun: .episode), "Episode first, Margins later")
+        XCTAssertEqual(MarginsArrivalPreview.quietStartLabel(noun: .article), "Article first, Margins later")
+        XCTAssertEqual(MarginsArrivalPreview.quietStartLabel(noun: .pdf), "PDF first, Margins later")
+        for other in [SourceNoun.book, .audiobook, .text, .transcript] {
+            XCTAssertEqual(MarginsArrivalPreview.quietStartLabel(noun: other), "Episode first, Margins later", other.capitalized)
+        }
+    }
+
+    func testVoiceOverSaysWhoseMarginsStayQuiet() {
+        func row(_ id: String, _ name: String, _ hearing: MarginsControlCenter.Hearing = .unheard) -> MarginsControlCenter.Row {
+            MarginsControlCenter.Row(
+                reference: .imported(id), depth: 0, senderLabel: name, hearing: hearing, words: .coming, leadIn: nil,
+                timeMs: 1_000, isStarred: false, note: nil)
+        }
+        XCTAssertEqual(
+            MarginsArrivalPreview.quietStartAccessibilityLabel(noun: .episode, rows: [row("a", "Sam"), row("b", "Sam")]),
+            "Episode first. Sam's Margins stay quiet for this listen.")
+        XCTAssertEqual(
+            MarginsArrivalPreview.quietStartAccessibilityLabel(noun: .article, rows: [row("a", "Sam"), row("b", "Priya")]),
+            "Article first. The Margins stay quiet for this listen.")
+        XCTAssertEqual(
+            MarginsArrivalPreview.quietStartAccessibilityLabel(noun: .episode, rows: [row("a", "")]),
+            "Episode first. The Margins stay quiet for this listen.", "a file that names nobody")
+        XCTAssertEqual(
+            MarginsArrivalPreview.quietStartAccessibilityLabel(noun: .episode, rows: [row("a", "Sam"), row("b", "Priya", .heard)]),
+            "Episode first. Sam's Margins stay quiet for this listen.", "only the unheard count")
+    }
+
     // MARK: Helpers
 
     private func state(

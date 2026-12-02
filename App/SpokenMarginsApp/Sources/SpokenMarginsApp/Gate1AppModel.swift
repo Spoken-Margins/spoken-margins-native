@@ -925,6 +925,7 @@ final class Gate1AppModel: ObservableObject {
                 self.offerFollowSuggestionIfEligible(itemId: itemId, store: store)
             }
             self.reconcileImportedCommentary(previous: previousSnapshot, current: updated)
+            self.endQuietListenIfReachedEnd(updated) // after the gate above, so nothing sounds as it ends (#5689)
             self.observeMarginMoment(updated); self.observeFootnoteMediaChime(updated) // a prepared file's footnote chime (#3777)
             let playedPendingTurn = self.playPendingTurnIfReady(completedCurrentAudio: completedCurrentAudio)
             if completedCurrentAudio && !playedPendingTurn {

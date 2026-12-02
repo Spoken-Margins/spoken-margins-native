@@ -8,6 +8,8 @@ import SwiftUI
 /// a passage of an article or PDF and then the Margin (#4447), or goes there silently when it is never read aloud (#4934).
 @MainActor
 struct MarginsTabSource {
+    /// The item these rows belong to.
+    let itemId: String
     let rows: [MarginsControlCenter.Row]
     /// The rows that open the arrival preview or the Margins tab, that "Start with unheard Margins" and Next Margin go
     /// to: a turned-off or wrong-source friend's rows are shown in `rows` but left out here (`countedRows`).
@@ -16,12 +18,17 @@ struct MarginsTabSource {
     let shared: [String: SharedMarginRow]
 
     init(model: Gate1AppModel) {
-        let itemId = model.selectedItem.id
+        self.init(model: model, itemId: model.selectedItem.id)
+    }
+
+    /// The rows of any item in the Library, for the reading view opened from the Margins tab (#5685). Only the open item
+    /// falls back to its own state while the Margins list is still being read.
+    init(model: Gate1AppModel, itemId: String) {
         let ownRows = model.marginRows.filter { $0.interjection.itemId == itemId && $0.interjection.status == "active" }
         let sharedRows = model.sharedMarginRows.filter { $0.layer.itemId == itemId && $0.layer.deletedAt == nil }
         var layers: [ImportedCommentaryLayer] = []
         for row in sharedRows where !layers.contains(where: { $0.id == row.layer.id }) { layers.append(row.layer) }
-        if ownRows.isEmpty && sharedRows.isEmpty {
+        if ownRows.isEmpty && sharedRows.isEmpty && itemId == model.selectedItem.id {
             // The Margins list reads an item after it opens, so on a just-opened item it can hold none yet. The item
             // screen's own state already has them; without this the arrival preview's gate saw no Margins at all
             // (lane T4 on 5bdcb06, step 1). The rows can't open or jump until the list arrives.
@@ -35,8 +42,31 @@ struct MarginsTabSource {
                 importedMargins: sharedRows.map(\.interjection))
             countedRows = MarginsControlCenter.countedRows(rows, layers: layers, importedMargins: sharedRows.map(\.interjection))
         }
+        self.itemId = itemId
         own = MarginsControlCenter.ownIndex(ownRows) { $0.interjection }
         shared = Dictionary(sharedRows.map { ($0.interjection.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// How many Margins the reading view lists for each of `itemIds` (#5685): the same rows as `rows`, read in one pass
+    /// over the published lists, so the Margins tab's "Read all N" agrees with the reading view (hidden senders out).
+    static func readingCounts(model: Gate1AppModel, itemIds: Set<String>) -> [String: Int] {
+        guard !itemIds.isEmpty else { return [:] }
+        let own = Dictionary(grouping: model.marginRows.filter {
+            itemIds.contains($0.interjection.itemId) && $0.interjection.status == "active"
+        }, by: \.interjection.itemId)
+        let shared = Dictionary(grouping: model.sharedMarginRows.filter {
+            $0.layer.deletedAt == nil && itemIds.contains($0.layer.itemId ?? "")
+        }, by: { $0.layer.itemId ?? "" })
+        var counts: [String: Int] = [:]
+        for itemId in itemIds {
+            let sharedRows = shared[itemId] ?? []
+            var layers: [ImportedCommentaryLayer] = []
+            for row in sharedRows where !layers.contains(where: { $0.id == row.layer.id }) { layers.append(row.layer) }
+            counts[itemId] = MarginsControlCenter.rows(
+                itemId: itemId, localMargins: (own[itemId] ?? []).map(\.interjection), layers: layers,
+                importedMargins: sharedRows.map(\.interjection)).count
+        }
+        return counts
     }
 
     func ownRow(_ row: MarginsControlCenter.Row) -> MarginRow? {
@@ -158,5 +188,86 @@ struct MarginsTabSource {
             guard !model.rejectNavigationOrSessionMutationWhileRecording("next_margin_seek") else { return }
             model.seekMedia(toMediaTimeMs: ms)
         }
+    }
+
+    // MARK: The second listen (#5689, #5637)
+
+    /// The listener's own Margins a second listen plays: spoken, on the item, with a place that has a moment.
+    var ownVoicedRows: [MarginRow] {
+        rows.compactMap { ownRow($0) }.filter {
+            $0.interjection.isSpokenItemMargin && MarginPlacePresentation.offersPlay($0.interjection)
+        }
+    }
+
+    /// What a second listen of this item's Margins would be, by the Design's priority (`SecondListen.make`): friends'
+    /// unheard Margins that count, else the listener's own voiced ones, else friends' already heard. Read from the rows
+    /// already held, so it costs no store read while a view builds.
+    var secondListen: ItemListeningChoices.SecondListen? {
+        ItemListeningChoices.SecondListen.make(
+            unheardFriendMargins: countedRows.filter { $0.hearing == .unheard }.compactMap { sharedRow($0) }.map(Self.waiting),
+            ownMargins: ownVoicedRows.map(Self.ownWaiting),
+            heardFriendMargins: countedRows.filter { $0.hearing == .heard }.compactMap { sharedRow($0) }.map(Self.waiting))
+    }
+
+    /// One of the listener's own voiced Margins as "Skip to your Margins" counts it: its words at the voice's pace (the
+    /// row holds no recording length) and its moment's run-up.
+    static func ownWaiting(_ row: MarginRow) -> ItemListeningChoices.WaitingMargin {
+        .own(audioDurationMs: nil, transcript: row.fullText)
+    }
+
+    private static func waiting(_ row: SharedMarginRow) -> ItemListeningChoices.WaitingMargin {
+        ItemListeningChoices.WaitingMargin(
+            senderName: row.layer.displayLabel ?? "", audioDurationMs: row.interjection.audioDurationMs,
+            transcript: row.interjection.approvedTranscript, leadInMs: row.interjection.senderLeadInMs)
+    }
+
+    /// Whether `listen` has a Margin that can start: the pill and "Hear them in order" hide otherwise, so a press never
+    /// does nothing.
+    func canStart(_ listen: ItemListeningChoices.SecondListen) -> Bool {
+        switch listen.whose {
+        case .unheardFriends: return countedRows.contains { $0.hearing == .unheard && canJump($0) }
+        case .own, .heardFriends: return firstStart(listen.whose) != nil
+        }
+    }
+
+    /// Starts `listen`: today's review for a friend's unheard Margins (20 s before each), otherwise the first Margin's
+    /// moment, from which Next Margin or Skim goes on. Each start turns Margins back on (`endQuietListenOnExplicitStart`).
+    func start(_ listen: ItemListeningChoices.SecondListen, model: Gate1AppModel) {
+        start(listen.whose, model: model)
+    }
+
+    /// The same start by whose Margins: the item screen's "Skip to your Margins" passes `.own`.
+    func start(_ whose: ItemListeningChoices.SecondListen.Whose, model: Gate1AppModel) {
+        switch whose {
+        case .unheardFriends:
+            model.reviewNewMargins(itemId: itemId, thenContinue: false)
+        case .own, .heardFriends:
+            guard let row = firstStart(whose) else { return }
+            jump(to: row, model: model)
+        }
+    }
+
+    /// The row a second listen of your own or heard Margins starts from. Your own counts only when it is spoken, as
+    /// "Skip to your Margins" counts them (`ownVoicedRows`).
+    private func firstStart(_ whose: ItemListeningChoices.SecondListen.Whose) -> MarginsControlCenter.Row? {
+        ItemListeningChoices.SecondListen.firstStart(whose, rows: countedRows) { row in
+            guard canJump(row) else { return false }
+            return ownRow(row).map { $0.interjection.isSpokenItemMargin } ?? true
+        }
+    }
+
+    /// The Next Margin pill's state for this item (`NextMarginPillState`): off, the countdown, or the second listen.
+    func pillState(model: Gate1AppModel) -> NextMarginPillState {
+        if model.isQuietListen(itemId: itemId) { return .off }
+        if let skip = nextSkip(playheadMs: model.snapshot.currentMediaTimeMs ?? 0, autoplay: model.marginsAutoplay) {
+            return .next(skip)
+        }
+        // Worked out only once nothing is ahead.
+        let listen = secondListen
+        let atEnd = model.snapshot.itemId == itemId
+            && QuietListen.reachedEnd(progressPercent: model.snapshot.currentPlaybackProgressPercent)
+        return NextMarginPillState.resolve(
+            isQuiet: false, nextSkip: nil, hasTimedMargins: countedRows.contains { $0.timeMs != nil }, reachedEnd: atEnd,
+            secondListen: listen, canStartSecondListen: listen.map { canStart($0) } ?? false)
     }
 }

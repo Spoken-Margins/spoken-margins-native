@@ -273,8 +273,9 @@ extension Gate1AppModel {
         let canOffer = pendingImportedCommentary == nil && nothingElseIsGoing
         let canReplaceCard = cardWithNoTimerIsUp && nothingElseIsGoing
         if !canOffer, !canReplaceCard { noteSharedMarginsCrossedWhileSlotBusy(previous: previous, current: current) }
-        guard let prompt = sharedMarginOffers.nextOffer(
-            previous: previous, current: current, selectedItemID: selectedItem.id,
+        // Margins off for this listen (#5689): nothing is offered, so nothing plays, sounds or rises at a Margin.
+        guard let prompt = quietListen.offer(
+            &sharedMarginOffers, now: Date(), previous: previous, current: current, selectedItemID: selectedItem.id,
             canOffer: canOffer,
             canReplaceCard: canReplaceCard,
             prompts: importedCommentaryPrompts(includeAnnounced: true)
@@ -324,6 +325,7 @@ extension Gate1AppModel {
     }
 
     func jumpToImportedCommentary(interjectionID: String) -> Bool {
+        endQuietListenOnExplicitStart(itemId: selectedItem.id) // only a listener's go-to lands here (#5689)
         guard let prompt = importedCommentaryPrompts(includeAnnounced: true)
             .first(where: { $0.interjection.id == interjectionID }) else {
             reportFailure("The selected Shared Margin is no longer available.")
@@ -626,6 +628,7 @@ extension Gate1AppModel {
     /// Tapping a shared Margin in the Timeline plays its moment (#158): a lead-in, their voice, then the item.
     /// Position is the best the app has: a verified or interpolated match, else the sender's own time.
     func playSharedMarginMoment(_ row: SharedMarginRow) {
+        endQuietListenOnExplicitStart(itemId: row.layer.itemId) // a Margin the listener started turns Margins on (#5689)
         noteCatchUp(.play) // playing a Margin puts the caught-up card away (#4785)
         recordMarginTap(.shared, startSharedMarginMoment(row))
     }

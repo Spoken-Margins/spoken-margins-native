@@ -390,7 +390,9 @@ struct PlaybackScreen: View {
                 // asked for Now: a friend's silent Margin's card is only drawn there (#4934, `PlaybackOpeningPane`).
                 .task(id: model.selectedItem.id) {
                     let itemId = model.selectedItem.id
-                    if model.playbackOpening.opensOnMarginsTab(itemId: itemId, rows: MarginsTabSource(model: model).countedRows) {
+                    // The request is used up either way; with Margins off for this listen the screen stays on Now (#5689).
+                    let opensOnMargins = model.playbackOpening.opensOnMarginsTab(itemId: itemId, rows: MarginsTabSource(model: model).countedRows)
+                    if opensOnMargins, model.allowsAutomaticMargin(itemId: itemId) {
                         selectedPane = .margins
                     }
                 }

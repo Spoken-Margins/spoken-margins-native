@@ -44,6 +44,7 @@ enum MarginMomentTap {
             model.recordMarginTap(.own, .refused(.noPosition))
             return model.reportFailure(MarginPlaceError.noPlace, context: "Could not play this Margin's position")
         }
+        model.endQuietListenOnExplicitStart(itemId: row.interjection.itemId) // a Margin the listener started turns Margins on (#5689)
         let store: SQLiteSessionStore
         do { store = try model.requireStore() } catch {
             model.recordMarginTap(.own, .refused(.storeUnavailable))
