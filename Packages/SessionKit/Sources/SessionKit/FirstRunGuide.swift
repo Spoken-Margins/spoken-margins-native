@@ -9,9 +9,12 @@ import Foundation
 /// friend's item reached the Library, so the pick is spent; a drawer owed after a friend's file failed means the pick
 /// is owed, but only while the Library still holds nothing but the seeded items (the failed file added none) and
 /// nothing is followed. A seeded item list that is empty means the store wasn't read, so it never counts as new.
+/// `hasRunBefore` (a first Margin heard, which the first-run migration marks on every upgrade, or Terms accepted) means
+/// this install has been used: a listener who emptied their Library is not new (the audit on PR #5678).
 public enum FirstRunPickPolicy {
     public static func owed(
         libraryWasEmptyAtLaunch: Bool,
+        hasRunBefore: Bool,
         libraryItemIds: [String],
         seededItemIds: Set<String>,
         followedSourceCount: Int,
@@ -20,7 +23,7 @@ public enum FirstRunPickPolicy {
         heldBackByFriendFile: Bool,
         owedAfterFailure: Bool
     ) -> Bool {
-        guard !pickSeen, !drawerSeen, followedSourceCount == 0 else { return false }
+        guard !pickSeen, !drawerSeen, !hasRunBefore, followedSourceCount == 0 else { return false }
         if owedAfterFailure {
             return !libraryItemIds.isEmpty && libraryItemIds.allSatisfy(seededItemIds.contains)
         }

@@ -305,6 +305,8 @@ final class CatalogDrawerModel: ObservableObject {
         let owedAfterFailure = defaults.bool(forKey: Self.owedAfterFriendFileFailedKey)
         let owed = !UITestingHooks.suppressesFirstRun && FirstRunPickPolicy.owed(
             libraryWasEmptyAtLaunch: model.libraryWasEmptyAtLaunch,
+            hasRunBefore: (defaults.stringArray(forKey: Gate1AppModel.onboardingStepsKey) ?? [])
+                .contains(OnboardingStep.heardFirstMargin.rawValue) || SpokenMarginsTerms.acceptedVersion(in: defaults) != nil,
             libraryItemIds: model.libraryItems.map(\.id),
             seededItemIds: [Gate1AppModel.welcomeSampleItemId, Gate1AppModel.guidedOnboardingItemId],
             followedSourceCount: model.feedSubscriptions.count,
@@ -575,16 +577,18 @@ final class CatalogDrawerModel: ObservableObject {
                 if let entry { self.recordFollowedSource(sourceId, for: entry) }
                 self.followStates[key] = .followed
                 let plays = await guidedListen(sourceId)
+                // Nothing to play: the follow is undone even when the drawer closed meanwhile, so the show isn't left
+                // followed with nothing in it (the audit on PR #5678).
+                var unfollowed = false
+                if !plays, !alreadyFollowed, let packActions = self.packActions {
+                    unfollowed = await packActions.unfollow(feedURL, sourceId)
+                }
                 guard opening == self.openingGeneration else { return }
                 if plays {
                     self.guidedListens[key] = nil
                     self.isPresented = false
                 } else {
-                    // Nothing to play: the follow is undone, so the pick's "no follows" rule still holds.
-                    if !alreadyFollowed, let packActions = self.packActions,
-                       await packActions.unfollow(feedURL, sourceId) {
-                        self.followStates[key] = nil
-                    }
+                    if unfollowed { self.followStates[key] = nil }
                     self.guidedListens[key] = .noEpisodes
                 }
             } catch {

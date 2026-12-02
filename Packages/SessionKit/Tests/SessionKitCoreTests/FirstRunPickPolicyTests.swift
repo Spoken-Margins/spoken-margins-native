@@ -8,11 +8,11 @@ final class FirstRunPickPolicyTests: XCTestCase {
     private let seededItems = ["item-spoken-margins-overview", "guided-onboarding"]
 
     private func owed(
-        wasEmpty: Bool = true, items: [String]? = nil, follows: Int = 0, pickSeen: Bool = false,
+        wasEmpty: Bool = true, ranBefore: Bool = false, items: [String]? = nil, follows: Int = 0, pickSeen: Bool = false,
         drawerSeen: Bool = false, heldBack: Bool = false, owedAfterFailure: Bool = false
     ) -> Bool {
         FirstRunPickPolicy.owed(
-            libraryWasEmptyAtLaunch: wasEmpty, libraryItemIds: items ?? seededItems, seededItemIds: seeded,
+            libraryWasEmptyAtLaunch: wasEmpty, hasRunBefore: ranBefore, libraryItemIds: items ?? seededItems, seededItemIds: seeded,
             followedSourceCount: follows, pickSeen: pickSeen, drawerSeen: drawerSeen, heldBackByFriendFile: heldBack,
             owedAfterFailure: owedAfterFailure)
     }
@@ -32,6 +32,12 @@ final class FirstRunPickPolicyTests: XCTestCase {
         // Bootstrap failed: libraryWasEmptyAtLaunch stays false and no items were read.
         XCTAssertFalse(owed(wasEmpty: false, items: []))
         XCTAssertFalse(owed(wasEmpty: false, items: [], owedAfterFailure: true))
+    }
+
+    func testAListenerWhoEmptiedTheirLibraryIsNotNew() {
+        // Their store opens empty, like a fresh install's, but the install has been used.
+        XCTAssertFalse(owed(wasEmpty: true, ranBefore: true))
+        XCTAssertFalse(owed(wasEmpty: false, ranBefore: true, owedAfterFailure: true))
     }
 
     func testAFollowMeansNoPick() {

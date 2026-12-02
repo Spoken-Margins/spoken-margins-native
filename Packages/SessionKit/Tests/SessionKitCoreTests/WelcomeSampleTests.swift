@@ -2,7 +2,7 @@ import XCTest
 @testable import SessionKit
 
 /// #959: the welcome sample every new Library starts with. The text is pinned in full: a changed
-/// text with the same seed version (3) would never reach an existing Library, and a bumped
+/// text with the same seed version (2) would never reach an existing Library, and a bumped
 /// version would reseed it, so the text only changes together with that decision.
 final class WelcomeSampleTests: XCTestCase {
     private let itemId = "item-spoken-margins-overview"

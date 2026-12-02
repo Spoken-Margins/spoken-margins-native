@@ -79,6 +79,8 @@ struct FirstRunPickScreen: View {
     /// nothing to collide with.
     @State private var itemToPlay: String?
     @State private var tileFrames: [FirstRunGuide.Tile: CGRect] = [:]
+    /// A document that didn't import, in the import's own words.
+    @State private var documentProblem: String?
 
     private var isOffline: Bool { connectivity.isOffline }
     private var accessibilitySize: Bool { dynamicTypeSize.isAccessibilitySize }
@@ -95,6 +97,11 @@ struct FirstRunPickScreen: View {
                     .padding(.top, 18)
                 if isOffline { offlineStrip.padding(.top, 16) }
                 tiles.padding(.top, isOffline ? 16 : 28)
+                if let documentProblem {
+                    FirstRunProblemBox(title: "Couldn't open that file", detail: documentProblem)
+                        .padding(.top, 16)
+                        .accessibilityIdentifier("firstRun.document.problem")
+                }
                 if let progress = model.sourceImportProgressMessage {
                     Label { Text(progress) } icon: { ProgressView() }
                         .font(.subheadline)
@@ -126,9 +133,14 @@ struct FirstRunPickScreen: View {
         }
         .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: ExperienceAddSourceFlow.documentContentTypes) { result in
             guard case .success(let url) = result else { return }
-            FirstRunDocumentImport.start(url, model: model) { itemId in _ = model.startItem(id: itemId) }
+            documentProblem = nil
+            FirstRunDocumentImport.start(url, model: model, failed: { documentProblem = $0 }) { itemId in
+                _ = model.startItem(id: itemId)
+            }
         }
         .accessibilityElement(children: .contain)
+        // The Library under the pick is out of VoiceOver's reach while it shows (the audit on PR #5678).
+        .accessibilityAddTraits(.isModal)
         .accessibilityIdentifier("firstRun.pick")
     }
 
@@ -372,7 +384,13 @@ struct FirstRunArticleSheet: View {
     var body: some View {
         VStack(spacing: 16) {
             HStack {
-                Spacer()
+                Color.clear.frame(width: TapTarget.minimum, height: TapTarget.minimum)
+                Spacer(minLength: 0)
+                Text("An article")
+                    .font(.headline)
+                    .foregroundStyle(AppColors.text)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
                 Button { dismiss() } label: { TapTargetIcon(systemName: "xmark") }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close")
@@ -381,16 +399,8 @@ struct FirstRunArticleSheet: View {
             FirstRunArticlePicture()
                 .frame(height: 120)
             if let problem {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(problem.title).font(.headline)
-                    Text(problem.detail).font(.subheadline)
-                }
-                .foregroundStyle(AppColors.dangerText)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(AppColors.dangerBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("firstRun.article.problem")
+                FirstRunProblemBox(title: problem.title, detail: problem.detail)
+                    .accessibilityIdentifier("firstRun.article.problem")
             }
             if isAdding {
                 HStack(spacing: 10) {
@@ -519,10 +529,16 @@ struct FirstRunDocumentSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var itemToPlay: String?
     @State private var showsFileImporter = false
+    @State private var problem: String?
 
     var body: some View {
         NavigationStack {
             List {
+                if let problem {
+                    FirstRunProblemBox(title: "Couldn't open that file", detail: problem)
+                        .listRowInsets(EdgeInsets())
+                        .accessibilityIdentifier("firstRun.document.problem")
+                }
                 Button { showsFileImporter = true } label: {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
@@ -570,7 +586,8 @@ struct FirstRunDocumentSheet: View {
     }
 
     private func importAndClose(_ url: URL) {
-        FirstRunDocumentImport.start(url, model: model) { itemId in
+        problem = nil
+        FirstRunDocumentImport.start(url, model: model, failed: { problem = $0 }) { itemId in
             itemToPlay = itemId
             dismiss()
         }
@@ -581,15 +598,42 @@ struct FirstRunDocumentSheet: View {
 /// sends documents to); the first item it saved is handed back to play.
 enum FirstRunDocumentImport {
     @MainActor
-    static func start(_ url: URL, model: Gate1AppModel, play: @escaping @MainActor (String) -> Void) {
+    /// `failed` gets the import's own words (`model.lastError`): the pick covers the screens that would show them.
+    static func start(
+        _ url: URL,
+        model: Gate1AppModel,
+        failed: @escaping @MainActor (String) -> Void,
+        play: @escaping @MainActor (String) -> Void
+    ) {
         model.importFilesWithTranscriptRule(urls: [url], route: .init(
             securityScopedURLs: [url],
             navigatesWhenFinished: false,
-            onFinished: { outcome in
-                guard let itemId = outcome.itemIds.first else { return }
+            onFinished: { [weak model] outcome in
+                guard let itemId = outcome.itemIds.first else {
+                    failed(model?.lastError ?? "Spoken Margins couldn't open that file. Try another one.")
+                    return
+                }
                 play(itemId)
             }
         ))
+    }
+}
+
+/// The problem box the pick screen and its sheets share: a title, a line of what to do, in the danger colours.
+struct FirstRunProblemBox: View {
+    let title: String
+    let detail: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.headline)
+            Text(detail).font(.subheadline)
+        }
+        .foregroundStyle(AppColors.dangerText)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(AppColors.dangerBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 

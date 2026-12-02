@@ -2,8 +2,9 @@ import Foundation
 
 /// The welcome Item and Listening Map every new Library starts with (#959). Moved out of
 /// Gate1AppModel so the text and the stored fields are pinned by tests that run on Linux. The text
-/// must not change while ``Gate1AppModel``'s seed version stays 3: existing Libraries do not reseed. Version 3 (#5602)
-/// rewrote the first paragraph in plain words; seeding still needs an empty Library, so existing ones keep theirs.
+/// must not change while ``Gate1AppModel``'s seed version stays 2: existing Libraries do not reseed. #5602 rewrote the
+/// first paragraph in plain words for new installs only: the version stays 2, because a bump would put the Welcome back
+/// into an existing Library its listener emptied.
 public enum WelcomeSample {
     public static let fileName = "Welcome to Spoken Margins.md"
     public static let listeningMapOverview = "Take a guided tour of the Listening Map, playback navigation, spoken Margins, and the three ways to add your own sources."

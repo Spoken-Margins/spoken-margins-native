@@ -54,21 +54,21 @@ final class Gate1LibrarySeedingTests: XCTestCase {
         try store.saveItem(item)
     }
 
-    func testAnEmptyLibraryWithNoStoredVersionGetsTheWelcomeSampleAndStoresVersion3() throws {
+    func testAnEmptyLibraryWithNoStoredVersionGetsTheWelcomeSampleAndStoresVersion2() throws {
         UserDefaults.standard.set(true, forKey: Self.tourTombstoneKey)
 
         let model = bootstrappedModel()
 
         XCTAssertEqual(model.libraryItems.map(\.id), [Gate1AppModel.welcomeSampleItemId])
-        XCTAssertEqual(UserDefaults.standard.integer(forKey: Self.welcomeVersionKey), 3)
-        XCTAssertEqual(model.diagnostics["welcomeSample"], "seeded:v3")
+        XCTAssertEqual(UserDefaults.standard.integer(forKey: Self.welcomeVersionKey), 2)
+        XCTAssertEqual(model.diagnostics["welcomeSample"], "seeded:v2")
         XCTAssertEqual(model.diagnostics["libraryBootstrap"], "loaded:1")
         XCTAssertEqual(model.statusMessage, "Library ready.")
         XCTAssertNil(model.libraryAccessError)
     }
 
-    func testAStoredCurrentVersionDoesNotReseedTheWelcomeSample() throws {
-        UserDefaults.standard.set(Gate1AppModel.welcomeSampleSeedVersion, forKey: Self.welcomeVersionKey)
+    func testAStoredVersion2DoesNotReseedTheWelcomeSample() throws {
+        UserDefaults.standard.set(2, forKey: Self.welcomeVersionKey)
         UserDefaults.standard.set(true, forKey: Self.tourTombstoneKey)
 
         let model = bootstrappedModel()
@@ -79,7 +79,7 @@ final class Gate1LibrarySeedingTests: XCTestCase {
         XCTAssertEqual(model.statusMessage, "Add a source to begin.")
     }
 
-    func testALibraryWithItemsGetsNoWelcomeSampleButStillStoresVersion3() throws {
+    func testALibraryWithItemsGetsNoWelcomeSampleButStillStoresVersion2() throws {
         UserDefaults.standard.set(true, forKey: Self.tourTombstoneKey)
         try saveExistingItem()
 
@@ -87,12 +87,12 @@ final class Gate1LibrarySeedingTests: XCTestCase {
 
         XCTAssertEqual(model.libraryItems.map(\.id), ["item-existing"])
         XCTAssertNil(model.diagnostics["welcomeSample"])
-        XCTAssertEqual(UserDefaults.standard.integer(forKey: Self.welcomeVersionKey), 3,
+        XCTAssertEqual(UserDefaults.standard.integer(forKey: Self.welcomeVersionKey), 2,
                        "bootstrap advances the welcome version even when it adds no welcome item")
     }
 
     func testTheGuidedTourIsSeededWithItsBundledItemAndMapAndStoresVersion1() throws {
-        UserDefaults.standard.set(Gate1AppModel.welcomeSampleSeedVersion, forKey: Self.welcomeVersionKey)
+        UserDefaults.standard.set(2, forKey: Self.welcomeVersionKey)
 
         let model = bootstrappedModel()
 
@@ -122,7 +122,7 @@ final class Gate1LibrarySeedingTests: XCTestCase {
     }
 
     func testAStoredTourVersionOf1MeansTheTourIsNotSeededAgain() throws {
-        UserDefaults.standard.set(Gate1AppModel.welcomeSampleSeedVersion, forKey: Self.welcomeVersionKey)
+        UserDefaults.standard.set(2, forKey: Self.welcomeVersionKey)
         UserDefaults.standard.set(1, forKey: Self.tourVersionKey)
 
         let model = bootstrappedModel()
@@ -132,7 +132,7 @@ final class Gate1LibrarySeedingTests: XCTestCase {
     }
 
     func testATombstonedTourIsNotSeeded() throws {
-        UserDefaults.standard.set(Gate1AppModel.welcomeSampleSeedVersion, forKey: Self.welcomeVersionKey)
+        UserDefaults.standard.set(2, forKey: Self.welcomeVersionKey)
         UserDefaults.standard.set(true, forKey: Self.tourTombstoneKey)
 
         let model = bootstrappedModel()
@@ -143,7 +143,7 @@ final class Gate1LibrarySeedingTests: XCTestCase {
     }
 
     func testAnExistingTourItemIsNotSeededOverOrCounted() throws {
-        UserDefaults.standard.set(Gate1AppModel.welcomeSampleSeedVersion, forKey: Self.welcomeVersionKey)
+        UserDefaults.standard.set(2, forKey: Self.welcomeVersionKey)
         var existing = Gate1AppModel.makeBundledGuidedOnboardingItem()
         existing.title = "The tour the listener already has"
         try SQLiteSessionStore(path: databaseURL.path).saveItem(existing)
