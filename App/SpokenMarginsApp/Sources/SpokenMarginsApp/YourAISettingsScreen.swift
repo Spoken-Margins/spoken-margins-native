@@ -109,6 +109,7 @@ struct YourAISettingsScreen: View {
                 } label: {
                     HStack {
                         Label(YourAIWords.share, systemImage: "square.and.arrow.up")
+                            .fixedSize(horizontal: false, vertical: true)
                         if isPreparingShare {
                             Spacer(minLength: 8)
                             ProgressView()
@@ -133,6 +134,7 @@ struct YourAISettingsScreen: View {
                 model.reportConfirmation(YourAIWords.copiedConfirmation(signalsOn: includeSignals))
             } label: {
                 Label(YourAIWords.copyPrompt, systemImage: "doc.on.doc")
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityIdentifier("yourAI.copyPrompt")
         } header: {
@@ -196,6 +198,7 @@ struct YourAISettingsScreen: View {
                 isChoosingFile = true
             } label: {
                 Label(YourAIWords.chooseFile, systemImage: "doc")
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
@@ -245,7 +248,10 @@ struct YourAISettingsScreen: View {
                 pasteFromClipboard()
             } label: {
                 HStack {
+                    // At the largest text sizes the label wraps instead of ending in "…" (#5646); so does every
+                    // other row label on this screen.
                     Label(paste == .reading ? YourAIWords.readingList : YourAIWords.pasteReply, systemImage: "doc.on.clipboard")
+                        .fixedSize(horizontal: false, vertical: true)
                     if paste == .reading {
                         Spacer(minLength: 8)
                         ProgressView()
