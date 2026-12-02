@@ -120,7 +120,7 @@ struct SettingsNotesFlowCard: View {
     /// The line from the in badge down to the out badge.
     private var connector: some View {
         Rectangle()
-            .fill(AppColors.evergreen.opacity(0.35))
+            .fill(AppColors.evergreen.opacity(0.5))
             .frame(width: 2, height: 14)
             .padding(.leading, badge / 2 - 1)
             .padding(.vertical, 2)

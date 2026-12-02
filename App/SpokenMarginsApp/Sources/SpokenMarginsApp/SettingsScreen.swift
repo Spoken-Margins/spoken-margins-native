@@ -151,7 +151,7 @@ struct SettingsScreen: View, Equatable {
                     SettingsGroupRow(
                         page: .connectedApps, title: "Connected Apps", symbol: "link", tint: AppColors.plum)
                     SettingsGroupRow(
-                        page: .storage, title: "Storage", symbol: "internaldrive", tint: AppColors.ochre,
+                        page: .storage, title: "Storage", symbol: "internaldrive", tint: AppColors.swipeOchre,
                         value: "\(inputs.offlineStorageLimitGB) GB")
                 }
                 Section {
