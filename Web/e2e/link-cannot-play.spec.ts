@@ -104,6 +104,29 @@ test('a voice Margin shows its length, and the playing row is marked', async ({ 
   await expect(card.getByTestId('listen-row').first()).toContainText('Playing');
 });
 
+test('Hear them again plays the spoken Margin again, and so does its row’s own Hear after the run (#5688)', async ({ page }) => {
+  const card = await open(page, 'vectorpdf001');
+  await hearAll(page);
+  const status = card.getByTestId('listen-status');
+  const clipStarts = () => page.evaluate(() => (window as unknown as { __clipStarts: number }).__clipStarts);
+  await page.evaluate(() => {
+    const w = window as unknown as { __clipStarts: number };
+    w.__clipStarts = 0;
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+      if (this.src.startsWith('blob:')) w.__clipStarts += 1;
+      return play.call(this);
+    };
+  });
+  await card.getByRole('button', { name: 'Hear them again' }).click();
+  await expect(status).toContainText('Web fixture is speaking · 2 of 2', { timeout: 30_000 });
+  await expect(status).toContainText('That was Web fixture’s last Margin.', { timeout: 30_000 });
+  await expect.poll(clipStarts).toBe(1);
+  await card.getByTestId('listen-row').nth(1).getByRole('button', { name: /^Hear Web fixture’s/ }).click();
+  await expect(status).toContainText('Web fixture is speaking · 2 of 2', { timeout: 30_000 });
+  await expect.poll(clipStarts, { timeout: 10_000 }).toBe(2);
+});
+
 test('a double tap on Hear gives one run: the second tap stops the first', async ({ page }) => {
   const card = await open(page, 'vectortext01');
   const button = card.locator('.arrival-starts button');

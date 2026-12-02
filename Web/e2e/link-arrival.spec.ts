@@ -601,6 +601,48 @@ test('after the last Margin has been heard, the card stops saying the sender is 
   await context.close();
 });
 
+/** Plays the sender's spoken Margin (2:05) from just before it, and waits for its clip to end, so it is heard. */
+async function hearSpokenMargin(page: Page): Promise<void> {
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 124; });
+  const arrived = playing.getByTestId('arrived-margin');
+  await expect(arrived).toContainText('Web fixture is speaking · 2 of 2', { timeout: 30_000 });
+  await expect(arrived).toHaveCount(0, { timeout: 30_000 });
+}
+
+test('going back over the sender’s spoken Margin after hearing it plays it again, not just a tone (#5688)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const page = await friendPage(context);
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  await hearSpokenMargin(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  // Back 15 seconds lands before 2:05 again: playing on over it sounds the sender's voice again.
+  await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeGreaterThan(125.5);
+  await playing.getByRole('button', { name: 'Back 15 seconds' }).click();
+  expect(await audioTime(page)).toBeLessThan(125);
+  await expect(playing.getByTestId('arrived-margin')).toContainText('Web fixture is speaking · 2 of 2', { timeout: 30_000 });
+  await context.close();
+});
+
+test('Play after the episode ended starts it again with the sender’s spoken Margin (#5688)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const page = await friendPage(context);
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  await hearSpokenMargin(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  const audio = page.getByTestId('audio');
+  await audio.evaluate((a: HTMLAudioElement) => { a.currentTime = 178; });
+  await expect.poll(() => audio.evaluate((a: HTMLAudioElement) => a.ended), { timeout: 15_000 }).toBe(true);
+  await playing.getByRole('button', { name: /^Play/ }).first().click();
+  await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeLessThan(10);
+  // Straight to just before 2:05 on the new listen, rather than sitting through two minutes of playback.
+  await audio.evaluate((a: HTMLAudioElement) => { a.currentTime = 124; });
+  await expect(playing.getByTestId('arrived-margin')).toContainText('Web fixture is speaking · 2 of 2', { timeout: 30_000 });
+  await context.close();
+});
+
 test('on a laptop: the link opens on its page, Play starts the episode, Skip reaches Cole’s Margin', async ({ browser }, info) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
   const page = await friendPage(context);

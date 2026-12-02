@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Margin } from '../../shared/model.ts';
-import { CrossingClock, dueMargins, firesByItself, MAX_PLAYING_STEP_SECONDS } from './margin-autoplay.ts';
+import { CrossingClock, dueMargins, firesByItself, GoingBack, MAX_PLAYING_STEP_SECONDS } from './margin-autoplay.ts';
 import { cueFor } from './arrival.ts';
 
 const margin = (id: string, atSeconds: number, author: string | null = 'Sam'): Margin => ({
@@ -138,4 +138,70 @@ test('a friend’s Margin that appears mid-play still fires on its moment', () =
   clock.playing(10);
   assert.deepEqual(ids(clock.update([], 10.25, () => true)), []);
   assert.deepEqual(ids(clock.update([margin('placed', 10.3)], 10.5, () => true)), ['placed']);
+});
+
+test('going back over a friend’s Margin lets it play again, once per going back (#5688)', () => {
+  const friend = margin('f', 30);
+  const later = margin('g', 125);
+  const own = margin('o', 40, null);
+  const back = new GoingBack();
+  // Played straight through: nothing was gone back over.
+  assert.equal(back.replays(friend), false);
+  // The 15-second back, the scrubber, Play after the end: from 52 back to 27.
+  back.wentBack(52, 27);
+  assert.equal(back.replays(friend), true);
+  assert.equal(back.replays(later), false, 'a Margin past where playback had been is not gone back over');
+  assert.equal(back.replays(own), false, 'the listener’s own Margins still wait for a tap');
+  back.played(friend);
+  assert.equal(back.replays(friend), false, 'it played again once');
+  // Going back again lets it play again.
+  back.wentBack(60, 10);
+  assert.equal(back.replays(friend), true);
+  // A new episode starts with nothing gone back over.
+  back.clear();
+  assert.equal(back.replays(friend), false);
+});
+
+test('only a move to an earlier place is going back', () => {
+  const friend = margin('f', 30);
+  const back = new GoingBack();
+  back.wentBack(10, 50);
+  back.wentBack(undefined, 0);
+  back.wentBack(Number.NaN, 0);
+  back.wentBack(30, 30);
+  assert.equal(back.replays(friend), false);
+  // A finished episode opened again starts at 0: from its saved place, everything before it.
+  back.wentBack(178, 0);
+  assert.equal(back.replays(friend), true);
+});
+
+test('landing exactly on a friend’s Margin (Reply on its row) does not sound it again', () => {
+  const friend = margin('f', 30);
+  const back = new GoingBack();
+  back.wentBack(45, 30);
+  assert.equal(back.replays(friend), false);
+  // A browser may land a little short of the moment it was asked for.
+  back.wentBack(45, 29.7);
+  assert.equal(back.replays(friend), false);
+  // Further back than that is going back over it.
+  back.wentBack(45, 29);
+  assert.equal(back.replays(friend), true);
+});
+
+test('a start from 0:00 counts a friend’s Margin at 0:00 too', () => {
+  const atStart = margin('s', 0);
+  const back = new GoingBack();
+  back.wentBack(180, 0);
+  assert.equal(back.replays(atStart), true);
+});
+
+test('the clock says where playback last was', () => {
+  const clock = new CrossingClock();
+  assert.equal(clock.position, undefined);
+  clock.playing(4);
+  assert.equal(clock.position, 4);
+  clock.update([], 5.2);
+  assert.equal(clock.position, 5.2);
+  clock.seeking(1);
+  assert.equal(clock.position, 1);
 });
