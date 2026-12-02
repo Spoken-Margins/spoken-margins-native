@@ -1146,16 +1146,21 @@ struct CatalogDrawerBottomInset: View {
     }
 }
 
-/// Artwork, details and a Follow control for one show. At accessibility text sizes the control stacks under the
-/// artwork and text instead of growing beside them and crushing the title (#1934).
+/// Artwork, details and a Follow control for one show. From the largest standard text size up, the control stacks
+/// under the artwork and text instead of growing beside them and crushing the title (#1934). Stacking only at the
+/// accessibility sizes left the Pack screen's titles about 150 pt wide at the largest standard size, so a long word
+/// such as "Freakonomics" broke mid-word (#5652).
 struct CatalogShowRowLayout<Details: View, Control: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let artworkURL: URL?
     @ViewBuilder let details: Details
     @ViewBuilder let control: Control
 
+    /// The first text size at which the control goes under the text.
+    static var stackedFrom: DynamicTypeSize { .xxxLarge }
+
     var body: some View {
-        if dynamicTypeSize.isAccessibilitySize {
+        if dynamicTypeSize >= Self.stackedFrom {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
                     artwork

@@ -87,6 +87,9 @@ struct CatalogPackButton: View {
                 followButton(title: CatalogPackWords.buttonTitle(state))
             }
         }
+        // The button's label is centred, and a plain list starts a row's separator at its first text, so the line
+        // under Follow all N began mid-screen. Start it at the row's leading edge like the rows around it.
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("catalog.pack.\(pack.id).followAll")
     }
