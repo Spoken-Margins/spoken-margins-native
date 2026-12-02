@@ -167,8 +167,9 @@ INSTRUCTION = (
     "When a linked issue shows a Design (the design pass's comment, #3866), the PR builds that Design: report as "
     "blocking a PR that leaves a visible half (a screen, control, state or word the Design shows that this PR "
     "starts but a listener could meet unfinished) or that departs from the Design's flow, words, states or "
-    "errors without its description naming the departure and why. A PR that builds only hidden pieces, or that "
-    "says Part of the issue for a proof still owed, is not a visible half. "
+    "errors, unless a newer Design comment or the design pass's Default taken allows it. Builders take no design "
+    "calls: a departure the PR's own description argues for is still blocking. A PR that builds only hidden "
+    "pieces, or that says Part of the issue for a proof still owed, is not a visible half. "
     "No style notes. If you find nothing real, write "
     '"No blocking findings."'
 )
@@ -1483,7 +1484,14 @@ def audit_batch(batch: list[dict]) -> None:
                 issue = fetch_issue(inum)
                 if issue and not issue.get("pull_request"):
                     issue_texts[inum] = issue_sections(issue.get("body") or "")
-                    design = design_text(fetch_comments(inum))
+                    try:
+                        design = design_text(fetch_comments(inum))
+                    except Exception as exc:  # one unreadable issue must not drop the whole batch
+                        design = (f"(could not read the issue's comments: {str(exc)[:200]}. Do not read this as "
+                                  "'the issue has no Design'.)")
+                    if design and design_queue.LABEL in design_queue.labels_of(issue):
+                        design = ("The issue carries needs-design again: it waits on a new Design, and the text "
+                                  "below may predate this work. Do not block on a part it never covered.\n" + design)
                     if design:
                         issue_texts[inum]["Design"] = design
             delta = incremental_diffs(worktree, c['number'], head, c.get('comments') or [])

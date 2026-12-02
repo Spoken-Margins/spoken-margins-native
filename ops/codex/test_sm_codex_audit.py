@@ -645,6 +645,8 @@ class DesignComment(unittest.TestCase):
     def test_instruction_blocks_a_visible_half_or_a_departure(self):
         self.assertIn("visible half", A.INSTRUCTION)
         self.assertIn("departs from the Design", A.INSTRUCTION)
+        self.assertIn("still blocking", A.INSTRUCTION)
+        self.assertNotIn("without its description naming", A.INSTRUCTION)
         self.assertIn("report as blocking", A.INSTRUCTION.replace('\n', ' '))
 
 
