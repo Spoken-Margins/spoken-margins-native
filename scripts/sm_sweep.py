@@ -57,8 +57,8 @@ It looks for twenty things:
      tracker #3216 in an owner session on 2026-11-17; the session was archived the next day, the Test Desk's FAIL
      report on #4496 went to "the author", and this rule's warning sat from 11-24 to 12-02 because there was no issue
      to hand a thread. So --apply files one (`ready`, one area, `where:mac` for an app sharing screen) for each such PR
-     whose body names no open issue of its own and that no open issue links to, up to three a run, and adds `Part of #M`
-     to the PR body. Not for an outside contributor's PR, and never a second time for one PR. An unarmed PR waiting on
+     whose body and commits name no open issue of its own, up to three a run, and adds `Part of #M` to the PR body; open
+     issues that link to the PR are listed in it for the thread to check for a duplicate first. Not for an outside contributor's PR, and never a second time for one PR. An unarmed PR waiting on
      the owner (`owner-tap`, `needs-owner-tap`, `needs-owner`) is not stalled: rule 20 lists it
   17. an open issue with no queue state at all (2026-12-01: #4709, #5474 sat 9 days with `ready` left off and a
      comment saying why; rule 7 counted them among 60 and named only the oldest ten). Every open issue has one of:
@@ -785,17 +785,6 @@ def schedule_gaps(api, now, workflows=None, slots=None):
     return gaps
 
 
-def carries(issue, number):
-    """Whether an issue that links to PR <number> says it carries that PR's work: its title names the PR, or its body
-    names it next to a carrying word ("Finish ... from draft #4496", "replaces #N", "take over #N"). A plain mention, as
-    evidence or in a follow-up, does not count, so it never stops rule 16 from filing (audit of #5703)."""
-    ref = rf'#{number}\b'
-    if re.search(ref, issue.get('title') or ''):
-        return True
-    carrying = r'\b(?:finish\w*|from|replac\w*|supersed\w*|carr(?:y|ies|ied)|take[sn]? over|taking over|continu\w*|revive\w*)\b'
-    return bool(re.search(carrying + r'[^\n.]{0,60}?(?:draft|PR|pull request)?\s*' + ref, issue.get('body') or '', re.I))
-
-
 def stalled_prs(api, now, trunk=None):
     """Rule 16: open PRs nobody is moving, as rows {number, title, base, kind, committed_at, labels, named, own,
     trackers, closed, unknown}. Kinds, each by its head commit's age: `draft` (STALL_QUIET), `kept-draft` (a "do not
@@ -856,18 +845,33 @@ def stalled_prs(api, now, trunk=None):
                 closed.append(number)
             elif own is None:
                 own = number
-        mentioned = []      # open issues that link to the PR: one may already carry its work (#5658 for #4496)
+        if own is None and not unknown:
+            # Its commits count as merge policy counts them: GitHub links an issue a commit message names.
+            try:
+                text = '\n'.join((c.get('commit') or {}).get('message') or ''
+                                  for c in api.pages(f'pulls/{pull["number"]}/commits?per_page=100'))
+                for number in real_use_proof.named_issues(text, pull['number'], getattr(api, 'repo', '')):
+                    found = issue_of(number)
+                    if found is None:
+                        unknown = True
+                    elif found['state'] == 'open' and not found['pull'] and 'tracker' not in found['labels']:
+                        own = own or number
+            except sm_status.GitHubError:
+                unknown = True
+        # Open issues that link to the PR, listed for whoever takes the filed issue: one may already carry the work
+        # (#5658 for #4496). Never a reason to skip filing: GitHub links every plain mention, and telling a follow-up
+        # from a successor by its wording drew two audit findings on #5703, so a thread decides, not a regex.
+        mentioned = []
         if own is None and not unknown:
             try:
                 for event in api.pages(f'issues/{pull["number"]}/timeline?per_page=100'):
                     source = (event.get('source') or {}).get('issue') or {}
                     if (event.get('event') == 'cross-referenced' and source.get('state') == 'open'
                             and 'pull_request' not in source
-                            and 'tracker' not in {label.get('name') for label in source.get('labels') or []}
-                            and carries(source, pull['number'])):
+                            and 'tracker' not in {label.get('name') for label in source.get('labels') or []}):
                         mentioned.append(source.get('number'))
             except sm_status.GitHubError:
-                unknown = True
+                pass        # only a hint for the filed issue; its absence never stops or changes the filing
         rows.append({'number': pull['number'], 'title': title, 'base': base, 'kind': kind, 'committed_at': committed,
                      'mentioned': sorted(set(mentioned)),
                      'sha': sha, 'trusted': comment_trust.trusted(pull),
@@ -975,15 +979,14 @@ def stalled_detail(row, now):
         todo = 'it is an outside contributor\'s PR, so no issue is filed from its text: a collaborator reads it and decides'
     elif row['unknown']:
         todo = 'an issue it names, or its links, could not be read, so no issue is filed this run'
-    elif row.get('mentioned'):
-        todo = ('it names no open issue of its own, but open issue(s) ' + ', '.join(f'#{n}' for n in row['mentioned']) +
-                ' link to it: if one carries its work, add `Part of #<that issue>` to the PR body; if the work moved '
-                'elsewhere, close the PR with a line saying where. No issue is filed while an open issue links to it')
     else:
         names = ('it names only ' + ', '.join(f'#{n}' for n in row['trackers'] + row['closed']) +
                  (' (trackers or closed issues)') if row['trackers'] or row['closed'] else 'it names no issue')
         todo = (f'{names}, so no thread can claim it: --apply files an issue to finish or close it (up to '
                 f'{STALLED_FILE_CAP} a run)')
+        if row.get('mentioned'):
+            todo += ('; open issue(s) ' + ', '.join(f'#{n}' for n in row['mentioned']) + ' link to it, and the filed '
+                     'issue asks its thread to check them for a duplicate first')
     if row['base'] != trunk_branch():
         todo += '; the work reaches `main` in one PR into `main` (AGENTS.md, "Branches")'
     return f'{head}: {todo}.'
@@ -1005,6 +1008,11 @@ def stalled_issue(row, files):
                       for n in row['named']) or 'none'
     superseded = (f' Every issue it names is closed ({", ".join(f"#{n}" for n in row["closed"])}), so it may be '
                   'superseded: check that first.' if row['closed'] and not row['trackers'] else '')
+    linked = ''
+    if row.get('mentioned'):
+        refs = ', '.join(f'#{n}' for n in row['mentioned'])
+        linked = (f'\n0. First read {refs}, which link to the PR. If one already carries its work, add `Part of '
+                  '#<that issue>` to the PR body and close this issue as a duplicate, naming it.')
     proof = ('\n4. A `**Real-use proof**` of the real link, file or screen, run start to finish, is on this issue or '
              'the PR, unless the PR is closed unmerged (docs/workstreams/real-use-proof.md).'
              if area != 'area: groundwork' else '')
@@ -1016,7 +1024,7 @@ PR #{number} ("{row['title']}") either reaches `main` finished, tested and armed
 `scripts/sm_sweep.py` rule 16 found PR #{number} stalled: it {STALL_WHY[row['kind']]}. Into `{row['base']}`; last commit {quiet}; labels: {', '.join(row['labels']) or 'none'}. Issues its body names: {names}. Threads claim issues, not PRs, so until this issue existed nothing could pick the PR up (the Margins tab draft #4496 sat ten days this way, #5696).{superseded}
 Files it changes: {len(files)}{' (' + ', '.join(files[:8]) + ('…' if len(files) > 8 else '') + ')' if files else ''}.
 
-## Done when
+## Done when{linked}
 1. Decided from the PR and its comments, with the reason on this issue: finish it, or close it (superseded by a named PR or issue, abandoned, or a proof that ran).
 2. If finished: one PR into `main` carries its commits (branch from `main` and bring them over, or retarget the PR to `main`), says `Closes #<this issue>` (or `Part of` while proof is owed), passes its checks and is armed (thread-workflow skill). A failing report on the PR is fixed, not re-requested.
 3. If closed: the PR is closed with a comment naming why, and any part worth keeping has its own issue.{proof}
@@ -1029,10 +1037,10 @@ Whatever the PR touches: the journeys in docs/journeys.md, packets, the database
 
 
 def fileable(row):
-    """Whether rule 16 may file an issue for this stalled PR: no open issue of its own or linking to it, nothing
+    """Whether rule 16 may file an issue for this stalled PR: no open issue of its own (in its body or commits), nothing
     unreadable, not already filed for (its body carries the mark even after that issue closed: a closed filing was a
     decision, not a gap), and opened by one of ours, since an outsider's text never becomes a `ready` issue (#1822)."""
-    return (not row['own'] and not row['unknown'] and not row['mentioned'] and row['trusted']
+    return (not row['own'] and not row['unknown'] and row['trusted']
             and STALLED_PART_OF not in row['body'])
 
 

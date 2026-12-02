@@ -951,8 +951,10 @@ class StalledPrs(unittest.TestCase):
     (#4466, #4496, #4505) named only tracker #3216; #4496 sat ten days as a draft stacked on #4466's branch, and the
     warning this rule printed from 11-24 had no issue a thread could claim."""
 
-    def router(self, pulls, dates, issues=(), comments=None, files=None, timeline=None):
+    def router(self, pulls, dates, issues=(), comments=None, files=None, timeline=None, commits=None):
         router = world(refs={'dates': dates})
+        router.on(r'^pulls/(\d+)/commits', lambda path: [{'commit': {'message': m}} for m in (commits or {}).get(
+            int(re.search(r'pulls/(\d+)', path).group(1)), [])])
         router.on(r'^issues/(\d+)/timeline', lambda path: (timeline or {}).get(int(re.search(r'issues/(\d+)', path).group(1)), []))
         router.on(r'^pulls\?state=open&per_page', list(pulls))
         known = {i['number']: i for i in issues}
@@ -986,11 +988,11 @@ class StalledPrs(unittest.TestCase):
         finally:
             sm_status.snapshot = original
 
-    def margins_case(self, **kw):
+    def margins_case(self, issues=None, **kw):
         pull = open_pull(4496, 'Margins tab and arrival preview', base='margins-tab-logic', labels=('lane:queued',),
                          body='Builds prototype v3.\n\nPart of #3216')
         return self.router([pull], {f'{4496:040d}': at(days=10)},
-                           issues=[gh_issue(3216, labels=('tracker', 'priority', 'area: pass it on'))],
+                           issues=issues or [gh_issue(3216, labels=('tracker', 'priority', 'area: pass it on'))],
                            files={4496: ['App/SpokenMarginsApp/Sources/SpokenMarginsApp/MarginsTabView.swift',
                                          'Packages/SessionKit/Sources/SessionKit/MarginsTabList.swift']}, **kw)
 
@@ -1091,31 +1093,37 @@ class StalledPrs(unittest.TestCase):
         self.assertEqual(body['labels'], ['area: groundwork', 'ready'])
         self.assertNotIn('Real-use proof', body['body'])
 
-    def test_an_open_issue_linking_to_the_pr_stops_the_filing(self):
-        # #5658 ("Finish ... from draft #4496") already carried #4496's work when this rule was built.
-        def xref(number, state='open', labels=(), pull=False, title='Something', body=''):
-            source = {'number': number, 'state': state, 'labels': [{'name': n} for n in labels], 'title': title,
-                      'body': body}
+    def test_open_issues_linking_to_the_pr_are_listed_in_the_filed_issue_but_never_stop_it(self):
+        # #5658 already carried #4496's work; a follow-up such as #5699 only cites it. Telling the two apart by wording
+        # drew two audit findings on #5703, so the sweep files and the thread checks the listed issues first.
+        def xref(number, state='open', labels=(), pull=False):
+            source = {'number': number, 'state': state, 'labels': [{'name': n} for n in labels]}
             if pull:
                 source['pull_request'] = {}
             return {'event': 'cross-referenced', 'source': {'issue': source}}
-        links = [xref(5658, labels=('in-progress',), title='Finish the app Margins tab from draft #4496'),
-                 xref(5699, labels=('ready',), body='Evidence: #4496 sat ten days.'),      # a mention, not its work
-                 xref(5701, body='Revives the screens: carries the work of draft #4496 onto main.'),
-                 xref(337, labels=('tracker',), title='Tick #4496'), xref(4731, state='closed', title='#4496'),
-                 xref(5680, pull=True, title='from draft #4496')]
+        links = [xref(5658, labels=('in-progress',)), xref(5699), xref(337, labels=('tracker',)),
+                 xref(4731, state='closed'), xref(5680, pull=True)]
         router = self.margins_case(timeline={4496: links})
-        detail = self.stalled(router)[0]['detail']
-        self.assertIn('open issue(s) #5658, #5701 link to it', detail)
+        self.assertIn('open issue(s) #5658, #5699 link to it', self.stalled(router)[0]['detail'])
         self.apply(router)
-        self.assertFalse([w for w in router.writes if w[:2] == ('POST', 'issues')])
-        # Issues that only mention it, as evidence or a follow-up, never stop the filing (audit of #5703).
-        router = self.margins_case(timeline={4496: [links[1]]})
-        self.apply(router)
-        self.assertEqual(len([w for w in router.writes if w[:2] == ('POST', 'issues')]), 1)
+        filed = [w[2] for w in router.writes if w[:2] == ('POST', 'issues')]
+        self.assertEqual(len(filed), 1)
+        self.assertIn('First read #5658, #5699', filed[0]['body'])
+        self.assertIn('close this issue as a duplicate', filed[0]['body'])
+        # An unreadable timeline is only a missing hint: the filing goes ahead without the list.
         router = self.margins_case()
         router.on(r'^issues/4496/timeline', sm_status.GitHubError('HTTP 502'))
-        self.assertIn('could not be read', self.stalled(router)[0]['detail'])
+        self.apply(router)
+        filed = [w[2] for w in router.writes if w[:2] == ('POST', 'issues')]
+        self.assertEqual(len(filed), 1)
+        self.assertNotIn('First read', filed[0]['body'])
+
+    def test_its_own_issue_named_in_a_commit_counts_as_merge_policy_counts_it(self):
+        router = self.margins_case(commits={4496: ['Margins tab views\n\nPart of #5658']},
+                                   issues=[gh_issue(3216, labels=('tracker',)), gh_issue(5658, labels=('in-progress',))])
+        self.assertIn('its own issue #5658', self.stalled(router)[0]['detail'])
+        self.apply(router)
+        self.assertFalse([w for w in router.writes if w[:2] == ('POST', 'issues')])
 
     def test_a_named_pr_number_is_not_mistaken_for_an_issue(self):
         pull = open_pull(12, body='Part of #4466')
