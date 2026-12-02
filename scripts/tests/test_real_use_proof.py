@@ -543,3 +543,19 @@ class SweepTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+
+class SharingTestKitPacketTests(unittest.TestCase):
+    """Cole, 2026-12-02: a docs/sharing-test-kit packet counts as real input for an app sharing flow."""
+
+    def test_kit_packet_with_synthetic_sender_is_real_input(self):
+        real = 'A friend\'s Margins packet, `kit-1-episode-a.spokenmargins` from docs/sharing-test-kit: "Ada (synthetic test)", 4 Margins.'
+        self.assertFalse(proof._fixture_problem(real))
+
+    def test_other_fixture_words_still_count_beside_a_kit_packet(self):
+        real = 'kit-1-episode-a.spokenmargins and a fixture episode from Contracts/fixtures/'
+        self.assertTrue(proof._fixture_problem(real))
+
+    def test_synthetic_without_the_kit_still_counts(self):
+        self.assertTrue(proof._fixture_problem('A synthetic packet from "Ada (synthetic test)"'))

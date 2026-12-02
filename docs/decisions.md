@@ -825,3 +825,8 @@ These came in the project chat, so most have no comment of his to link. Each cit
 - **Cole chose: no standing permission.** "I don't trust that agents won't end up quoting each other as me instead. So I will not approve them to just do that. ... we're not going to build a system on sand." Merging ops-private PRs stays his tap.
 - **One-time action he approved.** "You can merge 7, 15, 17, and 18 now and close the stale ones." Done 2026-12-02: ops-private #7, #15, #17 and #18 merged; #6, #8 and #10 closed as stale, each with a line saying why.
 - **Follow-up he asked for.** A failure analysis of why owner-tap requests never reached him in the chat.
+
+## A sharing-test-kit packet counts as real input for sharing flows (2026-12-02)
+- **The question** (coordinator, in the project chat, after the Test Desk's PASS proof on #5658/#5680 was read as a fixture because its packet is the kit's "Ada (synthetic test)"): may a packet from `docs/sharing-test-kit` stand in for a real friend's export in a Real-use proof of an app sharing flow? The offered answer: "Yes, for sharing flows. Sharing fixes can be proven today, with no real friend's export needed. The risk is that the kit can miss quirks in real exports, so a real-friend check stays on the phone checks list."
+- **Cole's answer:** "yes".
+- **What changes:** `scripts/real_use_proof.py` no longer reads a named kit packet as a fixture, and `docs/workstreams/real-use-proof.md` says so. Each sharing issue proved with the kit keeps a real friend's packet on the phone checks list (#5658 first).

@@ -158,7 +158,21 @@ def _label(name: str) -> str:
     return 'Real input' if name == 'real input' else name.title()
 
 
+# A packet from docs/sharing-test-kit counts as a friend's packet for an app sharing flow (Cole, 2026-12-02): its file
+# name, its path and the quoted sender label inside it ("Ada (synthetic test)") are taken out before the fixture words
+# are looked for, so a proof that names the kit packet is not read as a fixture. Any other fixture word still counts.
+KIT_PACKET = re.compile(r'(?:docs/)?sharing-test-kit\b|\bkit-\d+[\w-]*\.spokenmargins\b', re.I)
+QUOTED = re.compile(r'"[^"\n]*"|“[^”\n]*”')
+
+
+def _without_kit_packet(value: str) -> str:
+    if not KIT_PACKET.search(value):
+        return value
+    return KIT_PACKET.sub(' ', QUOTED.sub(' ', value))
+
+
 def _fixture_problem(value: str) -> bool:
+    value = _without_kit_packet(value)
     for match in FIXTURE.finditer(value):
         if not NEGATION.search(value[:match.start()]):
             return True
