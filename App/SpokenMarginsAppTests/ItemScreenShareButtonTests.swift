@@ -126,9 +126,7 @@ final class ItemScreenShareButtonTests: XCTestCase {
     private func press(_ mounted: MountedTree, started: @escaping () -> Bool) async throws {
         let isShare: (AccessibilityNode) -> Bool = { $0.identifier == "item.share.button" }
         _ = try await mounted.waitForNode("the header Share", isShare)
-        if !mounted.activate(isShare) {
-            XCTAssertTrue(tapControl(mounted, isShare), "no control under the header Share")
-        }
+        XCTAssertTrue(mounted.press(isShare), "no control under the header Share")
         try await pollUntil(timeout: .seconds(20)) { started() }
     }
 }
@@ -157,18 +155,4 @@ private func alertController(in window: UIWindow) -> UIAlertController? {
         next = controller.presentedViewController
     }
     return nil
-}
-
-@MainActor
-private func tapControl(_ mounted: MountedTree, _ matches: (AccessibilityNode) -> Bool) -> Bool {
-    guard let node = mounted.nodes().first(where: matches) else { return false }
-    var view = mounted.window.hitTest(mounted.window.convert(CGPoint(x: node.frame.midX, y: node.frame.midY), from: nil), with: nil)
-    while let current = view {
-        if let control = current as? UIControl {
-            control.sendActions(for: .touchUpInside)
-            return true
-        }
-        view = current.superview
-    }
-    return false
 }
