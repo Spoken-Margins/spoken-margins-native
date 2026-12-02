@@ -47,26 +47,15 @@ struct MarginsTabSource {
         shared = Dictionary(sharedRows.map { ($0.interjection.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// How many Margins the reading view lists for each of `itemIds` (#5685): the same rows as `rows`, read in one pass
-    /// over the published lists, so the Margins tab's "Read all N" agrees with the reading view (hidden senders out).
+    /// How many Margins the reading view lists for each of `itemIds` (#5685), so the Margins tab's "Read all N" agrees with
+    /// it (hidden senders are already out of the published lists). Counted in one pass, with no threads built: the tab
+    /// asks on every model publish (`MarginsReadingSections.readingCounts`).
     static func readingCounts(model: Gate1AppModel, itemIds: Set<String>) -> [String: Int] {
         guard !itemIds.isEmpty else { return [:] }
-        let own = Dictionary(grouping: model.marginRows.filter {
-            itemIds.contains($0.interjection.itemId) && $0.interjection.status == "active"
-        }, by: \.interjection.itemId)
-        let shared = Dictionary(grouping: model.sharedMarginRows.filter {
-            $0.layer.deletedAt == nil && itemIds.contains($0.layer.itemId ?? "")
-        }, by: { $0.layer.itemId ?? "" })
-        var counts: [String: Int] = [:]
-        for itemId in itemIds {
-            let sharedRows = shared[itemId] ?? []
-            var layers: [ImportedCommentaryLayer] = []
-            for row in sharedRows where !layers.contains(where: { $0.id == row.layer.id }) { layers.append(row.layer) }
-            counts[itemId] = MarginsControlCenter.rows(
-                itemId: itemId, localMargins: (own[itemId] ?? []).map(\.interjection), layers: layers,
-                importedMargins: sharedRows.map(\.interjection)).count
-        }
-        return counts
+        return MarginsReadingSections.readingCounts(
+            itemIds: itemIds,
+            localMargins: model.marginRows.map(\.interjection),
+            shared: model.sharedMarginRows.map { (layer: $0.layer, margin: $0.interjection) })
     }
 
     func ownRow(_ row: MarginsControlCenter.Row) -> MarginRow? {

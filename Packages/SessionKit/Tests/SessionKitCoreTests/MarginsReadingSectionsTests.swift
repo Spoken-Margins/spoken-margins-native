@@ -132,4 +132,50 @@ final class MarginsReadingSectionsTests: XCTestCase {
         XCTAssertEqual(ItemNotebook.paragraphStarts(article.text), [0, 18, 26])
         XCTAssertEqual(ItemNotebook.build(item: article).sections, [], "no Margins, no sections")
     }
+
+    // MARK: "Read all N"
+
+    /// The Margins tab's "Read all N" is counted without building threads; it must equal the rows the reading view lists
+    /// for each item (`MarginsControlCenter.rows`, as `MarginsTabSource` builds them): replies, a deleted friend's layer,
+    /// a Margin no longer active, and the same Margin ids on another item all counted as the reading view counts them.
+    func testReadAllCountsEqualTheReadingViewsRows() {
+        let itemA = UITestingLaunchSeed.podcastItemId
+        let itemB = "item-other"
+        var own = MarginsControlCenterFixture.ownMargins(createdAt: base) { "voice/\($0).m4a" }
+        // The same Margins on another item, from another pass, one of them removed.
+        var copies = own.map { margin -> Interjection in
+            var copy = margin
+            copy.itemId = itemB
+            copy.sessionId = "session-\(itemB)"
+            return copy
+        }
+        copies[0].status = "deleted"
+        own[own.count - 1].status = "deleted"
+        let localMargins = own + copies + [own[0]] // a Margin read twice counts once
+        var layers = MarginsControlCenterFixture.layers(importedAt: base)
+        layers[1].deletedAt = base // Rae's layer is in Recently Deleted
+        var otherLayer = layers[0]
+        otherLayer.itemId = itemB // Sam's layer, as a copy imported onto the other item
+        let friends = layers.flatMap { MarginsControlCenterFixture.friendMargins(layerId: $0.id, createdAt: base) { "voice/\($0).m4a" } }
+        let byLayer = Dictionary(uniqueKeysWithValues: layers.map { ($0.id, $0) })
+        var shared = friends.map { (layer: byLayer[$0.layerId]!, margin: $0) }
+        shared += friends.filter { $0.layerId == otherLayer.id }.map { (layer: otherLayer, margin: $0) }
+
+        func readingViewRows(_ itemId: String) -> Int {
+            let ownRows = localMargins.filter { $0.itemId == itemId && $0.status == "active" }
+            let sharedRows = shared.filter { $0.layer.itemId == itemId && $0.layer.deletedAt == nil }
+            var itemLayers: [ImportedCommentaryLayer] = []
+            for row in sharedRows where !itemLayers.contains(where: { $0.id == row.layer.id }) { itemLayers.append(row.layer) }
+            return MarginsControlCenter.rows(
+                itemId: itemId, localMargins: ownRows, layers: itemLayers, importedMargins: sharedRows.map(\.margin)).count
+        }
+
+        let counts = MarginsReadingSections.readingCounts(itemIds: [itemA, itemB, "item-empty"], localMargins: localMargins, shared: shared)
+        XCTAssertEqual(counts[itemA], readingViewRows(itemA))
+        XCTAssertEqual(counts[itemB], readingViewRows(itemB))
+        XCTAssertEqual(counts["item-empty"], 0)
+        XCTAssertGreaterThan(readingViewRows(itemA), 0)
+        XCTAssertGreaterThan(readingViewRows(itemB), 0)
+        XCTAssertEqual(MarginsReadingSections.readingCounts(itemIds: [], localMargins: localMargins, shared: shared), [:])
+    }
 }

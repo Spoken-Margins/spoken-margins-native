@@ -109,6 +109,29 @@ public enum MarginsReadingSections {
         total > itemScreenRowCount ? "\(total - itemScreenRowCount) more · Read all \(total) ›" : "Read in full ›"
     }
 
+    /// How many Margins the reading view lists for each of `itemIds`: the Margins tab's "Read all N" (#5685). The reading
+    /// view lists one row per Margin (`MarginsControlCenter.rows`: threads only order and indent them), so this counts
+    /// the same Margins without building any threads: the listener's own active Margins, by the id their rows carry,
+    /// and each friend's Margin on a layer that isn't deleted, by its id. The tab asks on every model publish, for every
+    /// item it shows. Hidden senders are already out of the lists the app passes, as they are out of the reading view's.
+    public static func readingCounts(
+        itemIds: Set<String>,
+        localMargins: [Interjection],
+        shared: [(layer: ImportedCommentaryLayer, margin: ImportedCommentaryInterjection)]
+    ) -> [String: Int] {
+        guard !itemIds.isEmpty else { return [:] }
+        var margins: [String: Set<MarginReference>] = [:]
+        for margin in localMargins where margin.status == "active" && itemIds.contains(margin.itemId) {
+            margins[margin.itemId, default: []].insert(.local(MarginsControlCenter.localReferenceId(margin)))
+        }
+        for entry in shared {
+            guard entry.layer.deletedAt == nil, entry.margin.layerId == entry.layer.id,
+                  let itemId = entry.layer.itemId, itemIds.contains(itemId) else { continue }
+            margins[itemId, default: []].insert(.imported(entry.margin.id))
+        }
+        return Dictionary(uniqueKeysWithValues: itemIds.map { ($0, margins[$0]?.count ?? 0) })
+    }
+
     /// An item group's last row on the Margins tab: "Read all 9 ›".
     public static func tabReadAllTitle(total: Int) -> String { "Read all \(max(0, total)) ›" }
 
