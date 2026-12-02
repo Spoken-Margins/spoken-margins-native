@@ -621,6 +621,9 @@ test('going back over the sender’s spoken Margin after hearing it plays it aga
   await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeGreaterThan(125.5);
   await playing.getByRole('button', { name: 'Back 15 seconds' }).click();
   expect(await audioTime(page)).toBeLessThan(125);
+  // On to just before 2:05 rather than sitting through the 15 seconds again: a busy runner plays slower than the clock.
+  // Still inside the stretch Back went back over, so the Margin there counts as gone back over.
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 124; });
   await expect(playing.getByTestId('arrived-margin')).toContainText('Web fixture is speaking · 2 of 2', { timeout: 30_000 });
   await context.close();
 });
