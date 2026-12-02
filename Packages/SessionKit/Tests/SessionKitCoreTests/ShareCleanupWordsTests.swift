@@ -52,6 +52,10 @@ final class ShareCleanupWordsTests: XCTestCase {
             }
         }
         XCTAssertEqual(ShareCleanupWords.Failure.recordingMissing.message, "This Margin's recording is missing, so only its words can go.")
+        XCTAssertEqual(
+            ShareCleanupWords.Failure.pauseAnalysisUnavailable.message,
+            "Some long pauses may stay in this one. You can still edit the words.",
+            "#5462: the voice still cuts the pauses between words, so the line claims only that some may stay")
     }
 
     func testTheVersionNamesSayWhatTheFriendReceives() {

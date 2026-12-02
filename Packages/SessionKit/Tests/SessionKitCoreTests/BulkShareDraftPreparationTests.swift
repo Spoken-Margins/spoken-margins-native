@@ -120,10 +120,10 @@ final class BulkShareDraftPreparationTests: XCTestCase {
         }
     }
 
-    /// #5312: a pause analysis that fails leaves the word-timing pause struck in the edits, and the voice still goes
-    /// Without ums, but the card says no pause was shortened, right above "Couldn't find the long pauses". A later run
-    /// whose analysis works counts its pauses again.
-    func testAFailedPauseAnalysisLeavesTheCardNoPausesToClaim() async throws {
+    /// #5462: a pause analysis that fails leaves the word-timing pause struck in the edits, and the voice still goes
+    /// Without ums with it cut, so the card counts it above "Some long pauses may stay". A later run whose analysis works
+    /// counts its own pauses.
+    func testAFailedPauseAnalysisCountsTheWordGapPausesItCut() async throws {
         let analyses = Recorder()
         let host = Host(folder: folder, drafts: [draft("a")])
         host.preparation = BulkShareDraftPreparation(
@@ -148,9 +148,8 @@ final class BulkShareDraftPreparationTests: XCTestCase {
         XCTAssertEqual(result.preparationMessage, ShareCleanupWords.Failure.pauseAnalysisUnavailable.message)
         XCTAssertTrue(result.pauseAnalysisFailed)
         XCTAssertEqual(
-            ShareCardCleanupSummary.pausesShortened(
-                marked: struck, displayedVersion: result.representationChoice, pauseAnalysisFailed: result.pauseAnalysisFailed),
-            0, "a cleaned Margin whose pause analysis failed claims no shortened pause")
+            ShareCardCleanupSummary.pausesShortened(marked: struck, displayedVersion: result.representationChoice),
+            1, "a cleaned Margin whose pause analysis failed claims the word-gap pause its voice cut")
 
         host.run.start(ids: [a], host: host)
         try await waitUntil("the second run completes") { host.log.filter { $0 == .completed }.count == 2 }
@@ -159,8 +158,7 @@ final class BulkShareDraftPreparationTests: XCTestCase {
         let found = (result.cleanup?.decisions ?? []).filter { $0.kind == .longPause && $0.accepted }.count
         XCTAssertFalse(result.pauseAnalysisFailed, "a run whose analysis works clears the failure")
         XCTAssertEqual(
-            ShareCardCleanupSummary.pausesShortened(
-                marked: found, displayedVersion: result.representationChoice, pauseAnalysisFailed: result.pauseAnalysisFailed),
+            ShareCardCleanupSummary.pausesShortened(marked: found, displayedVersion: result.representationChoice),
             1)
     }
 
