@@ -131,6 +131,8 @@ final class ShareLinkSender: ObservableObject {
         // Before the new link replaces it: the screen's current link's verdict carries over until the new one's own
         // check says plays or cannot (#5264).
         message.newLink(replacingLinkID: playCheckLinkID)
+        // The previous link's card is for the previous link; the new one gets its own when it exists (#5625).
+        messageBox.card = nil
         state = .making
         let ticket = requests.begin()
         let bridge = self.bridge
@@ -143,9 +145,10 @@ final class ShareLinkSender: ObservableObject {
             let packet: Data
             let preview: ShareLinkPreview
             let packageDigest: String?
+            let card: ShareLinkCard
             switch prepared {
             case .success(let made):
-                (packet, preview, packageDigest) = (made.packet, made.preview, made.digest)
+                (packet, preview, packageDigest, card) = (made.packet, made.preview, made.digest, made.card)
                 message.prepared(facts: made.facts, isSpokenNote: isSpokenNote)
                 companionNote = preview.needsCompanionFile ? Self.companionLine : nil
             case .failure(let fallback):
@@ -188,6 +191,14 @@ final class ShareLinkSender: ObservableObject {
             guard requests.accepts(ticket) else { return }
             switch result {
             case .link(let url, let expiresAt):
+                // The item's picture link, from the Library's own record (a file read); the picture loads only when Messages asks (#5625).
+                var artworkURL: URL?
+                if let itemId {
+                    await ItemArtworkModel.shared.loadIfNeeded()
+                    artworkURL = ItemArtworkModel.shared.url(forItem: itemId)
+                }
+                guard requests.accepts(ticket) else { return }
+                messageBox.card = ShareLinkMessageCard(card: card, link: url, artworkURL: artworkURL)
                 pendingSentLink = itemId.flatMap { SentShareLink(link: url, serverExpiresAt: expiresAt, itemID: $0, createdAt: Date()) }
                 // The check starts first so its id is known, then the text is written, all before the sheet opens:
                 // the sheet never sees an empty or stale text. The check runs beside the sheet and never delays it (#4454).
@@ -299,6 +310,8 @@ final class ShareLinkSender: ObservableObject {
         let preview: ShareLinkPreview
         /// The facts the share sentence needs (#5264).
         let facts: ShareLinkMessage.Facts
+        /// The words on the card Messages draws for the link (#5625).
+        let card: ShareLinkCard
         /// The package's content digest, which an answer's parent must name (#4675). Nil when the manifest has none.
         let digest: String?
     }
@@ -314,6 +327,7 @@ final class ShareLinkSender: ObservableObject {
             let preview = try ShareLinkPacketPreview.preview(of: package)
             return .success(PreparedPacket(
                 packet: packet, preview: preview, facts: ShareLinkPacketPreview.facts(of: package, preview: preview),
+                card: ShareLinkPacketPreview.card(of: package, preview: preview),
                 digest: package.manifest.contentDigest))
         } catch ShareLinkPreviewBuilder.Failure.nothingToSay {
             return .failure(.nothingToSay)
@@ -1073,15 +1087,48 @@ struct ShareLinkPlayCheckLineView: View {
 /// The share text, readable from any thread (#5264). The sender writes it on the main actor; the share sheet's item
 /// source reads it when iOS asks, and reading waits on nothing but the lock.
 final class ShareLinkMessageBox: Sendable {
-    private let storage = OSAllocatedUnfairLock(initialState: "")
-
-    init(text: String = "") {
-        storage.withLock { $0 = text }
+    private struct Contents {
+        var text = ""
+        var sentence = ""
+        var card: ShareLinkMessageCard?
     }
 
+    private let storage = OSAllocatedUnfairLock(initialState: Contents())
+
+    init(text: String = "", sentence: String = "", card: ShareLinkMessageCard? = nil) {
+        storage.withLock { $0 = Contents(text: text, sentence: sentence, card: card) }
+    }
+
+    /// The sentence, a blank line, then the whole link: what every destination but Messages gets (#3787).
     var text: String {
-        get { storage.withLock { $0 } }
-        set { storage.withLock { $0 = newValue } }
+        get { storage.withLock { $0.text } }
+        set { storage.withLock { $0.text = newValue } }
+    }
+
+    /// The sentence alone, for Messages when the link goes beside it as its own item with a card (#5625).
+    var sentence: String {
+        get { storage.withLock { $0.sentence } }
+        set { storage.withLock { $0.sentence = newValue } }
+    }
+
+    /// The card Messages draws for the link, set when the link is made; nil while there is none (#5625).
+    var card: ShareLinkMessageCard? {
+        get { storage.withLock { $0.card } }
+        set { storage.withLock { $0.card = newValue } }
+    }
+
+    /// Messages is the one destination that takes the link apart from the sentence: it draws the URL item's card from
+    /// the phone's metadata (#5625). Everywhere else the two stay one text, so no app can keep one and drop the other.
+    static func splitsLink(for activityType: UIActivity.ActivityType?) -> Bool {
+        activityType == .message
+    }
+
+    /// What the text item hands a destination: the sentence alone when Messages gets the link as its own item.
+    func textItem(for activityType: UIActivity.ActivityType?) -> String {
+        storage.withLock { contents in
+            Self.splitsLink(for: activityType) && contents.card != nil && !contents.sentence.isEmpty
+                ? contents.sentence : contents.text
+        }
     }
 }
 
@@ -1140,6 +1187,9 @@ final class ShareLinkMessageWriter {
     private func write() {
         guard let link, let facts, let kind else { return }
         let playability = carried.playability(newest: linkID.flatMap { latest[$0] })
+        box.sentence = ShareLinkMessage.chooseSentence(
+            item: kind, notes: facts.notes, hasAudioOrPage: facts.hasAudioOrPage, playability: playability
+        )
         box.text = ShareLinkMessage.text(
             for: link, item: kind, notes: facts.notes, hasAudioOrPage: facts.hasAudioOrPage, playability: playability
         )
@@ -1161,7 +1211,7 @@ final class ShareLinkMessageItemSource: NSObject, UIActivityItemSource {
     }
 
     func activityViewController(_ activityViewController: UIActivityViewController, itemForActivityType activityType: UIActivity.ActivityType?) -> Any? {
-        box.text
+        box.textItem(for: activityType)
     }
 }
 
@@ -1178,6 +1228,8 @@ struct ShareLinkActivityView: UIViewControllerRepresentable {
     /// The sheet itself, apart from SwiftUI's context so a test can check what it carries and what it reports.
     func makeController() -> UIActivityViewController {
         let controller = UIActivityViewController(activityItems: Self.activityItems(message: message, companionFile: companionFile), applicationActivities: nil)
+        // The link item is there for Messages' card only; a reading list would get the sentence without the link.
+        if message.card != nil { controller.excludedActivityTypes = [.addToReadingList] }
         controller.completionWithItemsHandler = { _, completed, _, _ in
             if completed { onShared() }
         }
@@ -1189,8 +1241,11 @@ struct ShareLinkActivityView: UIViewControllerRepresentable {
     /// What the sheet carries (#3787): one text holding the sentence and the link, served by an item source that reads
     /// the sender's box when asked (#5264), then the companion file if there is one. A test reads this;
     /// `UIActivityViewController` doesn't give its items back.
+    /// With a card (#5625), the link also goes as its own item that only Messages takes, so Messages draws the episode's
+    /// card from the phone instead of our generic page.
     static func activityItems(message: ShareLinkMessageBox, companionFile: URL?) -> [Any] {
         var items: [Any] = [ShareLinkMessageItemSource(box: message)]
+        if let card = message.card { items.append(ShareLinkCardItemSource(box: message, card: card)) }
         if let companionFile { items.append(SpokenMarginsPackageActivityItem(packageURL: companionFile)) }
         return items
     }

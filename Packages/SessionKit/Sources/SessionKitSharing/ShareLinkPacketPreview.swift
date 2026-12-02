@@ -36,6 +36,16 @@ public enum ShareLinkPacketPreview {
         )
     }
 
+    /// The words on the card Messages draws for the link (#5625): from the same verified packet, so the card counts
+    /// every Margin going and names the sender the packet names.
+    public static func card(of package: VerifiedSpokenMarginsPackage, preview: ShareLinkPreview) -> ShareLinkCard {
+        ShareLinkCard.make(
+            preview: preview,
+            marginCount: package.commentaryLayers.flatMap(\.interjections).count,
+            senderName: package.manifest.senderDisplayLabel
+        )
+    }
+
     /// Reads the packet file once and builds its preview and the sentence's facts. The audio is extracted into
     /// `scratch` and left for the caller to delete.
     public static func read(ofPackageAt url: URL, scratch: URL) throws -> (preview: ShareLinkPreview, facts: ShareLinkMessage.Facts) {
