@@ -124,6 +124,8 @@ jobs:
     # `failure` only when a test failed (an `error` proves nothing about main); the `bisect` job reads it.
     outputs:
       state: ${{ steps.run.outputs.state }}
+      # `true` once scripts/main_t3.py run began the suite: the retry job never reruns a suite that timed out (#5671).
+      started: ${{ steps.run.outputs.started }}
     # The build, one simulator boot and both whole plans. hosted-integration.yml's app plan alone took about 80 min
     # with its reruns and journeys on this image; main_t3.py gives each verify-tests.py run 100 min.
     timeout-minutes: 180
@@ -263,35 +265,38 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # #5671: a run that ended in a runner fault (no test ran, or `error`: no simulator, a dead setup step) starts one
-  # more run now, on a fresh hosted Mac, instead of leaving main unchecked until the next tick up to 3 hours later. A
-  # real test failure (`failure`) never retries: it stops at the failing test and goes to the bisect job above.
-  # One retry only: the retry run carries `retry_of`, and this job never runs in it. The retry decides like any run
-  # (scripts/main_t3.py should_run), so it still respects the one-`error` rule on a commit that already has a status.
-  # Cost and catch (PR body): one extra hosted Mac run per fault, about 15 minutes of setup when the fault repeats.
+  # #5671: a run that ended in a runner fault starts one more run of the same commit now, on a fresh hosted Mac,
+  # instead of leaving main unchecked until the next tick up to 3 hours later. A fault is `error` (the suite ran and
+  # proved nothing: no simulator, XCTest never connected, a crash flood) or a setup step that died before the suite
+  # began (no state, `started` unset). A real test failure (`failure`) never retries: it goes to the bisect job above.
+  # A suite that began and was killed (a timeout) is not retried here; `lost` records `error` and the next tick retries.
+  # One retry only: the retry run carries `retry_of`, and this job never runs in it. And never a cancelled tick: GitHub
+  # keeps one pending run per concurrency group and a new one cancels it, so `main_t3.py retry` dispatches nothing when
+  # a main-t3 run is already waiting (it decides on head, and the one-`error` rule retries the commit there).
+  # Cost and catch (PR body): one extra hosted Mac run per fault.
   retry:
     name: 'retry: one more run after a runner fault'
     needs: [decide, t3]
-    if: ${{ !cancelled() && !inputs.retry_of && needs.decide.outputs.run == 'true' && needs.t3.result == 'failure' && needs.t3.outputs.state != 'failure' && needs.t3.outputs.state != 'success' }}
+    if: ${{ !cancelled() && !inputs.retry_of && needs.decide.outputs.run == 'true' && needs.t3.result == 'failure' && (needs.t3.outputs.state == 'error' || (needs.t3.outputs.state == '' && needs.t3.outputs.started != 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      actions: write  # dispatch main-t3.yml; a workflow_dispatch from GITHUB_TOKEN does start a run
+      contents: read
+      actions: write  # list main-t3's waiting runs and dispatch one; a workflow_dispatch from GITHUB_TOKEN starts a run
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TRUNK: ${{ vars.SM_TRUNK || 'main' }}
-      STATE: ${{ needs.t3.outputs.state }}
       # The faulted commit itself, not main's head at retry time: the retry re-tests what the fault left unproven.
-      WANTED: ${{ needs.decide.outputs.sha }}
-      FORCE: ${{ inputs.force && 'true' || 'false' }}
+      SHA: ${{ needs.decide.outputs.sha }}
+      FORCE: ${{ inputs.force && '--force' || '' }}
     steps:
-      - name: Dispatch one retry
-        run: |
-          why="${STATE:-a setup step died before the suite started}"
-          gh workflow run main-t3.yml --ref "$TRUNK" -f sha="$WANTED" -f force="$FORCE" -f retry_of="$GITHUB_RUN_ID"
-          echo "main-t3 runner fault ($why): dispatched one retry of run $GITHUB_RUN_ID on a fresh runner (#5671)."
-          echo "main-t3 runner fault ($why): dispatched one retry of this run on a fresh runner (#5671). A second fault waits for the next tick." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ vars.SM_TRUNK || 'main' }}
+          persist-credentials: false
+      - name: Dispatch one retry unless a run is already waiting
+        run: python3 scripts/main_t3.py retry --sha "$SHA" --run-id "$GITHUB_RUN_ID" --ref "$TRUNK" $FORCE
 
   # A red main-t3 names the merges since the last green; this job narrows them to one (#4574, plan on #2048). It runs
   # only after `state == failure` (never `error`, never a skipped run), once per red commit, and only the failing test
