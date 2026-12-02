@@ -88,7 +88,9 @@ struct MarginsReadingView: View {
             return MarginsReadingSections.build(
                 notebook: ItemNotebook.build(
                     item: item, hiddenSenders: model.hiddenSenders.current,
-                    ownMargins: source.rows.compactMap { source.ownRow($0)?.interjection }), // every listen's, as the rows
+                    // Every listen's, as the rows hold them; before the Margins list has read a just-opened item it
+                    // holds none, and the rows come from the item itself, so the item's own Margins stand.
+                    ownMargins: source.own.isEmpty ? nil : source.rows.compactMap { source.ownRow($0)?.interjection }),
                 threads: threads, unit: unit,
                 end: unit == .media ? item.mediaDurationMs : Optional(item.text.count),
                 paragraphStarts: unit == .text ? ItemNotebook.paragraphStarts(item.text) : [])
