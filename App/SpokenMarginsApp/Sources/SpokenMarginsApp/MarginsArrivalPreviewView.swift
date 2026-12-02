@@ -44,6 +44,7 @@ struct MarginsArrivalPreviewView: View {
             .background(AppColors.listeningBackground.ignoresSafeArea())
             .safeAreaInset(edge: .bottom, spacing: 0) { startBar(source) }
             .toolbarBackground(AppColors.listeningBackground, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .navigationTitle(model.selectedItem.title)
             .navigationBarTitleDisplayMode(.inline)
