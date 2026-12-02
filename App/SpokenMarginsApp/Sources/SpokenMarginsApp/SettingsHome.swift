@@ -180,5 +180,20 @@ extension View {
         scrollContentBackground(.hidden)
             .background(AppColors.bone)
             .tint(AppColors.evergreen)
+            .modifier(SettingsLabelsFitLargestText())
+    }
+}
+
+/// At the accessibility sizes a Settings label shows its words without its icon. The icon took the width the words
+/// needed, so "Choose Notes Folder" broke as "Choo / se" and "Quick Folder" as "Qui / ck" (Test Desk, AX5, #5609).
+private struct SettingsLabelsFitLargestText: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    func body(content: Content) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            content.labelStyle(.titleOnly)
+        } else {
+            content
+        }
     }
 }
