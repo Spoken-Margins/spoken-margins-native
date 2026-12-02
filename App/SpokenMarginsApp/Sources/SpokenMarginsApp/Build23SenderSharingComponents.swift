@@ -419,6 +419,99 @@ struct Build23SenderSendBar<Step: View, Status: View, Primary: View, Secondary: 
     }
 }
 
+/// The Share Margins sheet's pinned top bar (#5314): the heading, Export (#5306) and Cancel. With #4647 every card shows
+/// all its words, so the list can be long, and inside the scroll view the heading and Cancel scrolled away with it. The
+/// bar sits in the sheet's top inset, like a navigation bar, and stays while the list scrolls under it.
+///
+/// Its text stops growing at xxxLarge upright and at the default Large sideways, the iOS bar standard, so it stays at most
+/// two text lines (≤ 100 pt upright, ≤ 52 pt sideways) and leaves the list at least half the sheet beside #5335's send
+/// bar. Export and Cancel carry the Large Content Viewer, and the heading is the sheet's VoiceOver heading.
+/// - Upright with Export: one row while it fits, otherwise the heading above the Export and Cancel row.
+/// - Upright without Export (the reply sheet): the heading on up to two lines, Cancel trailing.
+/// - Sideways: one row, the heading truncated to one line.
+struct Build23SenderHeaderBar: View {
+    let heading: String
+    let offersExport: Bool
+    let exportEnabled: Bool
+    /// The vertical size class is compact (an iPhone turned sideways).
+    let compactHeight: Bool
+    let onExport: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            rows
+                .frame(maxWidth: 960, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
+            Divider()
+        }
+        .background(AppColors.bone)
+        // Outside the `AdaptiveStack`, so the stack sees the capped size and keeps its fitting row.
+        .dynamicTypeSize(...Self.typeSizeCap(compactHeight: compactHeight))
+    }
+
+    /// The largest text size the bar's text grows to.
+    static func typeSizeCap(compactHeight: Bool) -> DynamicTypeSize {
+        compactHeight ? .large : .xxxLarge
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        if compactHeight {
+            HStack(spacing: 16) {
+                headingText.lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 8)
+                buttons
+            }
+        } else if offersExport {
+            AdaptiveStack(spacing: 8) {
+                headingText.lineLimit(1)
+                AdaptiveSpacer()
+                buttons
+            }
+        } else {
+            HStack(alignment: .center) {
+                headingText.lineLimit(2)
+                Spacer()
+                cancel
+            }
+        }
+    }
+
+    private var headingText: some View {
+        Text(heading)
+            .font(.headline)
+            .foregroundStyle(AppColors.text)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityShowsLargeContentViewer()
+            .accessibilityIdentifier("build23.sender.heading")
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 16) {
+            if offersExport {
+                Button(ShareExportSwitch.exportButtonTitle, systemImage: "doc.text", action: onExport)
+                    .labelStyle(.titleAndIcon)
+                    .fixedSize()
+                    .disabled(!exportEnabled)
+                    .accessibilityShowsLargeContentViewer()
+                    .accessibilityHint(ShareExportSwitch.exportButtonHint)
+                    .accessibilityIdentifier("build23.sender.export")
+            }
+            cancel
+        }
+    }
+
+    private var cancel: some View {
+        Button("Cancel", role: .cancel, action: onCancel)
+            .fixedSize()
+            .accessibilityShowsLargeContentViewer()
+            .accessibilityIdentifier("build23.sender.cancel")
+    }
+}
+
 extension ShareSheetBarLayout.Mode {
     /// The largest text size the pinned bars' text grows to in each mode: the send bar's and, in Debug builds, the
     /// recipient test tool's under it (#5411).
