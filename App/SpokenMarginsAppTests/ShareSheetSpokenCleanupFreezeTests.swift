@@ -142,11 +142,11 @@ final class ShareSheetSpokenCleanupFreezeTests: XCTestCase {
         let gate = HeldShareVoices()
         let model = Gate1AppModel(
             audioPlaybackClient: NoopAudioPlaybackClient(),
-            databaseURLOverride: root.appending(path: "library.sqlite"),
             shareMarginSilenceAnalysisHandler: { _, _ in [] },
             shareMarginAudioCleanupHandler: { _, destinationURL, _ in
                 try await gate.render(destinationURL: destinationURL)
-            }
+            },
+            databaseURLOverride: root.appending(path: "library.sqlite")
         )
         var item = ItemDetailState(id: "share-freeze-episode", title: "An hour-long episode", text: "")
         item.isNativeAudio = true
