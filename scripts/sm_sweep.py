@@ -26,7 +26,11 @@ It looks for eighteen things:
      the daily triage looked only at issues filed since its last run, so 136 piled up unseen). Not the milestone: since
      2026-11-07 a milestone is only for a release on deck, so "no milestone" read 133 of 278 on every run (#3885)
   8. ready issues whose fix already merged (2026-10-22): a `Closes`, `Fixes` or `Resolves #N` PR is merged into the
-     trunk, no open PR touches the issue and no claim is recent
+     trunk, no open PR touches the issue and no claim is recent. Never one that still owes a check (#5657): an issue
+     with a validation label (`agent-verify`, `validate-by-use`, `needs-human-validation`), or a listener-facing one
+     that scripts/real_use_proof.py would not count as proved, since its proof sweep would reopen it within the hour.
+     A closing keyword counts only in the PR's own words, as GitHub reads it: not inside code, a quote or a comment
+     (#5461 quoted "`Closes #5312`" in prose and said `Part of #5312`)
   Drift between GitHub and the code (#3350, report only; the 2026-11-04 audit found each by hand):
   9. an open issue that a merged `Closes #N` PR into the trunk or `next` names, unless the issue was reopened after
      that merge or the PR was reverted (#3218 stayed open after #3315 merged; GitHub did not close it, and rule 8
@@ -63,8 +67,7 @@ It looks for eighteen things:
   Silent `in-progress` claims (#3247, #1507) are rule 3.
 
 --apply also closes those (rule 8), commenting once and removing only `ready` and `in-progress`. Every other label,
-including `found-on-phone`, `needs-human-validation`, `agent-verify`, `validate-by-use` and `priority`, stays on the
-closed issue, and a failed validation reopens it with `regression` (owner, 2026-10-22). Readers of validation work
+including `found-on-phone` and `priority`, stays on the closed issue, and a failed validation reopens it with `regression` (owner, 2026-10-22). Readers of validation work
 must therefore read closed issues too (#2448).
 
 --apply releases a stale claim by removing `in-progress`, adding `ready` (unless the issue is `blocked`,
@@ -101,6 +104,7 @@ sys.path.insert(0, str(HERE.parent / 'ops' / 'dial'))
 sys.path.insert(0, str(HERE.parent / 'ops' / 'dispatch-backstop'))
 import comment_trust  # noqa: E402  (#1822: only the owner's, collaborators' and the bot's comments are believed)
 import dial_gate  # noqa: E402  (the Dial's own reading of the tick boxes, claim notes and usage breaker)
+import real_use_proof  # noqa: E402  (rule 8: the proof sweep's own verdict and closing-keyword reading, #5657)
 import sm_dispatch_backstop as backstop  # noqa: E402  (rule 15: which workflows it keeps alive, and what counts as a run)
 import sm_status  # noqa: E402
 from trunk import trunk_branch  # noqa: E402
@@ -158,6 +162,8 @@ UNBLOCKED_MARK = '<!-- sm-sweep:unblocked -->'
 QUEUELESS_COMMENT_CAP = 10                     # rule 17: comments written per --apply run
 UNBLOCK_HOLD = HOLD_LABELS - {'blocked'}       # rule 18: `blocked` is the old hand label; the link replaces it
 PRIORITY_LABELS = ('priority', 'owner-asked', 'found-on-phone')
+CHECK_OWED_LABELS = {PROOF_LABEL, 'validate-by-use', 'needs-human-validation',
+                     'status: needs-human-validation'}   # rule 8 (#5657): the code merged but a check is still owed
 CODE_DONE_LABELS = {PROOF_LABEL, 'validate-by-use', 'needs-human-validation', 'status: needs-human-validation',
                     'needs-owner'}      # rule 18: with a merged Closes/Part-of PR, an open blocker's code has landed
 FRESH = dt.timedelta(days=30)               # rules 17, 18: older issues are listed for triage, never commented or labelled
@@ -340,10 +346,41 @@ def closed_pulls(api, base, pages):
     return [dict(pull, _base=base) for pull in found]
 
 
+def closed_by(pull):
+    """The issue numbers a PR's title and body close, read as the merge policy reads a body: a keyword inside
+    code, a quote or an HTML comment is someone's words being cited, not a claim (#5657: #5461 wrote "The worker's run
+    rules asked for `Closes #5312`" and said `Part of #5312`)."""
+    return set(real_use_proof.closing_issues(pull_text(pull), pull.get('number') or -1, ''))
+
+
+def owes_check(row):
+    """Rule 8 (#5657): a validation label says the code merged and a check is still owed, so closing would undo it."""
+    return bool(CHECK_OWED_LABELS & set(row['labels']))
+
+
+def proof_reader(api):
+    """proved(row, pull): whether scripts/real_use_proof.py counts listener-facing issue <row> as proved (or waived),
+    reading what its sweep reads (the issue's trusted comments and timeline, and the closing PR with its trusted
+    comments). An unreadable record counts as not proved, so rule 8 never closes on a guess."""
+    def proved(row, pull):
+        number = row['number']
+        try:
+            comments = comment_trust.trusted_only(api.pages(f'issues/{number}/comments'))
+            events = api.pages(f'issues/{number}/timeline')
+            pr_comments = comment_trust.trusted_only(api.pages(f'issues/{pull["number"]}/comments'))
+        except (sm_status.GitHubError, KeyError, TypeError):
+            return False
+        return real_use_proof.verdict_for(number, comments, [(pull, pr_comments, True)], events).ok
+    return proved
+
+
 def merged_fixes(pulls, ready, ctx):
-    """Ready issues a merged trunk PR says it closes, with no open PR on them and no recent claim: [{..issue, pr, merged_at}].
+    """Ready issues a merged trunk PR says it closes, with no open PR on them, no recent claim and no check still owed:
+    [{..issue, pr, merged_at}]. Issues left alone only because a check is owed are added to ctx['check_owed'], so rule 9
+    doesn't ask for the same close.
 
     `pulls` is the closed-PR read of the trunk; None when it couldn't be read, and then so is the answer.
+    ctx['proved'] is proof_reader's callable; without one, no listener-facing issue counts as proved.
     """
     if pulls is None:
         return None
@@ -353,10 +390,12 @@ def merged_fixes(pulls, ready, ctx):
     for pull in pulls:
         if not pull.get('merged_at'):
             continue
-        for number in {int(n) for n in sm_status.CLOSING.findall(f'{pull.get("title") or ""}\n{pull.get("body") or ""}')}:
+        for number in closed_by(pull):
             if number not in fixed or pull['merged_at'] > fixed[number]['merged_at']:
-                fixed[number] = {'pr': pull['number'], 'merged_at': pull['merged_at']}
+                fixed[number] = {'pr': pull['number'], 'merged_at': pull['merged_at'], '_pull': pull}
     found = []
+    owed = ctx.setdefault('check_owed', set())
+    proved = ctx.get('proved') or (lambda row, pull: False)
     for row in ready:
         fix = fixed.get(row['number'])
         if not fix or ctx['pr_for_issue'].get(row['number']):
@@ -365,7 +404,10 @@ def merged_fixes(pulls, ready, ctx):
                     'thread_active': ctx['thread_for_issue'].get(row['number'])}
         if claim_state(evidence, ctx['now'])[0] == 'active':
             continue
-        found.append(dict(row, **fix))
+        if owes_check(row) or (real_use_proof.listener_facing(row['labels']) and not proved(row, fix['_pull'])):
+            owed.add(row['number'])
+            continue
+        found.append(dict(row, pr=fix['pr'], merged_at=fix['merged_at']))
     return found
 
 
@@ -475,7 +517,7 @@ def merged_but_open(pulls, issues, skip=()):
     for pull in pulls:
         if not pull.get('merged_at') or pull['number'] in reverted:
             continue
-        for number in {int(n) for n in sm_status.CLOSING.findall(pull_text(pull))}:
+        for number in closed_by(pull):
             if number not in fixed or pull['merged_at'] > fixed[number]['merged_at']:
                 fixed[number] = {'pr': pull['number'], 'merged_at': pull['merged_at'], 'base': pull.get('_base')}
     found = []
@@ -859,6 +901,7 @@ def collect(api, now, snapshot=None):
                             for n in (row.get('issues') or ([row['issue']] if row.get('issue') else []))},
            'thread_for_issue': {n: t['title'] for t in active + codex_active for n in t['issues']}}
     ctx['now'] = now
+    ctx['proved'] = proof_reader(api)
     trunk_pulls, pulls = None, None
     try:
         trunk_pulls = closed_pulls(api, trunk_branch(), MERGED_PR_PAGES)
@@ -868,7 +911,7 @@ def collect(api, now, snapshot=None):
     except sm_status.GitHubError:
         pass    # trunk_pulls stays as read; pulls stays None, so rules 9 and 10 report unreadable
     merged = merged_fixes(trunk_pulls, ready, ctx)
-    drifted = drift(api, now, pulls, skip={row['number'] for row in merged or []},
+    drifted = drift(api, now, pulls, skip={row['number'] for row in merged or []} | ctx.get('check_owed', set()),
                     recent=comments if comments_complete else None)
     try:
         gaps = schedule_gaps(api, now)
@@ -998,7 +1041,7 @@ def decide(facts, window=STALE_AFTER):
 
     for fix in facts.get('merged_fixes') or []:
         act('fix-merged', LOOK, f'#{fix["number"]} {fix["title"][:60]}: fix merged in #{fix["pr"]} on '
-            f'{fix["merged_at"][:10]} and the issue is still `ready`; close it, keeping its validation labels', issues=[fix['number']], fix=fix)
+            f'{fix["merged_at"][:10]} and the issue is still `ready`; close it, keeping its other labels', issues=[fix['number']], fix=fix)
 
     gone = facts.get('drift') or {}
     for row in gone.get('merged_open') or []:

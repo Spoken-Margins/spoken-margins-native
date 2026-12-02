@@ -647,16 +647,33 @@ class ReleasingClaims(unittest.TestCase):
 
 
 def merged_pull(number, body, merged_at=None):
-    return {'number': number, 'title': f'PR {number}', 'body': body, 'merged_at': merged_at}
+    return {'number': number, 'title': f'PR {number}', 'body': body, 'merged_at': merged_at,
+            'author_association': 'OWNER', 'user': {'login': 'uncomposed'}, 'created_at': '2026-10-14T10:00:00Z'}
+
+
+PROOF_RECORD = """**Real-use proof**
+Real input: the real share link copied from the Podcasts app
+Path: Share sheet -> Spoken Margins -> Library -> Play from the shared moment
+Steps:
+1. Opened the link in Safari
+2. Tapped Open in Spoken Margins
+Result: PASS - the episode opened at 12:41 and played
+Commit: aaaaaaa0
+"""
 
 
 class MergedFixStillReady(unittest.TestCase):
-    """Rule 8: a ready issue whose `Closes #N` PR merged is closed by --apply, keeping its validation labels."""
+    """Rule 8: a ready issue whose `Closes #N` PR merged is closed by --apply, keeping its other labels; never one that
+    still owes a check or real-use proof (#5657)."""
     MERGED = '2026-10-14T12:00:00Z'
 
-    def build(self, labels=('ready', 'found-on-phone'), pulls=(), open_pr=None, comments=()):
+    def build(self, labels=('ready', 'found-on-phone', 'area: groundwork'), pulls=(), open_pr=None, comments=(),
+              issue_comments=(), pr_comments=()):
         router = world(ready=[issue(70, labels, title='Phone bug')], comments=list(comments))
         router.on(r'^pulls\?state=closed', list(pulls))
+        router.on(r'^issues/70/comments$', list(issue_comments))     # the proof reader's full read
+        router.on(r'^issues/70/timeline$', [])
+        router.on(r'^issues/800/comments$', list(pr_comments))
         router.on(r'^issues/70/comments\?since', [])
         router.on(r'^issues/70$', {'number': 70, 'state': 'open', 'labels': [{'name': n} for n in labels]})
         rows = [dict(pr(900, None, armed=False), issues=[70], issue=70)] if open_pr else []
@@ -674,7 +691,7 @@ class MergedFixStillReady(unittest.TestCase):
             sm_status.snapshot = original
 
     def test_a_merged_closes_pr_closes_the_issue_and_keeps_its_labels(self):
-        router, rows = self.build(labels=('ready', 'in-progress', 'found-on-phone', 'priority', 'agent-verify'),
+        router, rows = self.build(labels=('ready', 'in-progress', 'found-on-phone', 'priority', 'area: groundwork'),
                                   pulls=[merged_pull(800, 'Closes #70', self.MERGED)])
         text = self.apply(router, rows)
         self.assertIn('FIX-MERGED', text)
@@ -732,6 +749,51 @@ class MergedFixStillReady(unittest.TestCase):
         self.apply(router, rows)
         self.assertEqual(router.writes, [])
         self.assertIsNone(sweep.collect(router, NOW, snapshot(rows))['merged_fixes'])
+
+    def test_a_quoted_closes_beside_part_of_is_not_a_fix(self):
+        # #5461 (#5657): its body quoted the run rules' "`Closes #5312`" in prose and said `Part of #5312`
+        for body in ("The worker's run rules asked for `Closes #70`, but only the code landed.\n\nPart of #70",
+                     '> Closes #70\n\nPart of #70', '<!-- Closes #70 -->\nPart of #70', '```\nCloses #70\n```\nPart of #70'):
+            with self.subTest(body=body):
+                router, rows = self.build(pulls=[merged_pull(800, body, self.MERGED)])
+                self.apply(router, rows)
+                self.assertEqual(router.writes, [])
+
+    def test_an_issue_that_still_owes_a_check_is_never_closed(self):
+        for label in ('agent-verify', 'validate-by-use', 'needs-human-validation', 'status: needs-human-validation'):
+            with self.subTest(label=label):
+                router, rows = self.build(labels=('ready', label, 'area: groundwork'),
+                                          pulls=[merged_pull(800, 'Closes #70', self.MERGED)])
+                facts = sweep.collect(router, NOW, snapshot(rows))
+                self.assertEqual(facts['merged_fixes'], [])
+                self.apply(router, rows)
+                self.assertEqual(router.writes, [])
+
+    def test_a_listener_facing_issue_closes_only_once_the_proof_sweep_would_count_it(self):
+        listener = ('ready', 'bug', 'area: pass it on')
+        router, rows = self.build(labels=listener, pulls=[merged_pull(800, 'Closes #70', self.MERGED)])
+        self.apply(router, rows)
+        self.assertEqual(router.writes, [])     # no record anywhere: the proof sweep would reopen it
+        for where in ('issue', 'pr'):
+            with self.subTest(proof_on=where):
+                record = [note(70 if where == 'issue' else 800, PROOF_RECORD, '2026-10-14T13:00:00Z')]
+                router, rows = self.build(labels=listener, pulls=[merged_pull(800, 'Closes #70', self.MERGED)],
+                                          issue_comments=record if where == 'issue' else (),
+                                          pr_comments=record if where == 'pr' else ())
+                self.apply(router, rows)
+                self.assertIn(('PATCH', 'issues/70', {'state': 'closed', 'state_reason': 'completed'}), router.writes)
+        waived = merged_pull(800, 'Closes #70\n\nReal-use proof waived: only the build script changed, nothing a listener sees',
+                             self.MERGED)
+        router, rows = self.build(labels=listener, pulls=[waived])
+        self.apply(router, rows)
+        self.assertIn(('PATCH', 'issues/70', {'state': 'closed', 'state_reason': 'completed'}), router.writes)
+
+    def test_an_unreadable_proof_record_never_closes(self):
+        router, rows = self.build(labels=('ready', 'bug', 'area: pass it on'),
+                                  pulls=[merged_pull(800, 'Closes #70', self.MERGED)])
+        router.on(r'^issues/70/timeline$', sm_status.GitHubError('HTTP 502'))
+        self.apply(router, rows)
+        self.assertEqual(router.writes, [])
 
     def test_the_closed_pr_read_is_one_batched_call_not_one_per_issue(self):
         router, rows = self.build(pulls=[merged_pull(800, 'Closes #70', self.MERGED)])
@@ -1407,6 +1469,17 @@ class MergedStillOpen(unittest.TestCase):
     def test_an_issue_reopened_before_the_merge_is_still_drift(self):
         issue = gql_issue(3218, reopened='2026-11-01T00:00:00Z')
         self.assertEqual(len(drift_actions(self.router([self.PR_3315], [issue]), self.NOW)), 1)
+
+    def test_a_ready_issue_rule_8_holds_for_proof_is_not_asked_to_close_by_rule_9_either(self):
+        labels = ('ready', 'agent-verify', 'area: pass it on')
+        router = self.router([self.PR_3315], [gql_issue(3218, labels=labels)])
+        router.on(r'^issues\?state=open&labels=ready', [issue(3218, labels)])
+        actions, _ = sweep.decide(sweep.collect(router, self.NOW, snapshot()))
+        self.assertEqual([a['rule'] for a in actions if 3218 in a['issues'] and a['rule'] != 'free-slots'], [])
+
+    def test_a_quoted_closes_is_not_drift(self):
+        quoted = dict(self.PR_3315, body="The run rules asked for `Closes #3218`.\n\nPart of #3218")
+        self.assertEqual(drift_actions(self.router([quoted], [gql_issue(3218)]), self.NOW), [])
 
     def test_a_ready_issue_rule_8_reports_is_not_reported_twice(self):
         router = self.router([self.PR_3315], [gql_issue(3218, labels=('ready',))])
