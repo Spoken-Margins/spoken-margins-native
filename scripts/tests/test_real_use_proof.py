@@ -559,3 +559,17 @@ class SharingTestKitPacketTests(unittest.TestCase):
 
     def test_synthetic_without_the_kit_still_counts(self):
         self.assertTrue(proof._fixture_problem('A synthetic packet from "Ada (synthetic test)"'))
+
+    def test_a_quoted_fixture_phrase_beside_a_kit_packet_still_counts(self):
+        # #5709 audit on b425331: naming the kit must not hide every quoted phrase.
+        real = 'kit-1-episode-a.spokenmargins from docs/sharing-test-kit, played on "a mock episode from the fixture folder"'
+        self.assertTrue(proof._fixture_problem(real))
+        self.assertTrue(proof._fixture_problem('kit-2-episode-b.spokenmargins and the “sample feed”'))
+
+    def test_every_kit_sender_label_is_known_and_taken_out(self):
+        self.assertIn('Ada (synthetic test)', proof.KIT_SENDERS)
+        self.assertIn('Cy (synthetic test, wrong cut)', proof.KIT_SENDERS)
+        self.assertFalse(proof._fixture_problem('kit-3-wrong-cut.spokenmargins from Cy (synthetic test, wrong cut), unquoted'))
+
+    def test_a_lookalike_synthetic_sender_beside_a_kit_packet_still_counts(self):
+        self.assertTrue(proof._fixture_problem('kit-1-episode-a.spokenmargins and "Zed (synthetic test)"'))
