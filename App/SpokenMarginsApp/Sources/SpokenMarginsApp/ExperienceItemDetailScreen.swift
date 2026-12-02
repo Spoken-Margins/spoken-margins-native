@@ -40,6 +40,10 @@ struct ExperienceItemDetailScreen: View {
     @State private var showsArrivalPreview = false
     /// A Margin with no place, opened from Recent Margins (#4233): it has no moment to show in the Timeline.
     @State private var unplacedMargin: MarginRow?
+    /// A friend's Margin opened from the Margins section: its details, as on the Margins tab (#5685).
+    @State private var selectedSharedMargin: SharedMarginRow?
+    /// The reading view: every Margin here in full (#5685).
+    @State private var showsReadingView = false
     /// The friend help, from a friend's episode whose download failed (#5268).
     @State private var helpTopic: FriendHelpTopic?
     /// Whether the open item is a PDF, so the menu offers "Export PDF with Margins" (#4338). Looked up off the main thread
@@ -312,6 +316,12 @@ struct ExperienceItemDetailScreen: View {
             }
             .trackedSheet(item: $unplacedMargin) { row in
                 ExperienceMarginDetailView(row: row).environmentObject(model)
+            }
+            .trackedSheet(item: $selectedSharedMargin) { row in
+                SharedMarginDetailView(row: row).environmentObject(model)
+            }
+            .trackedSheet(isPresented: $showsReadingView) {
+                MarginsReadingView(itemId: model.selectedItem.id, itemTitle: model.selectedItem.title).environmentObject(model)
             }
             .trackedSheet(item: $helpTopic) { FriendHelpScreen(focus: $0) }
             .alert("Which episode is this?", isPresented: $asksForEpisodeLink) {
@@ -674,8 +684,13 @@ struct ExperienceItemDetailScreen: View {
         let itemId = model.selectedItem.id
         switch action {
         case .play:
+            // "Replay" is a new listen, with Margins on (#5689).
+            if hasFinishedSession { model.endQuietListen(itemId: itemId, reason: .replay) }
             // Friend Margins ahead of the place play in place as the episode reaches them (#3219).
             model.continueListening(itemId: itemId, surface: .itemScreen) { pendingNewMarginsOffer = $0 }
+        case .reviewOwnMargins:
+            // The first of the listener's own Margins, from its lead-in; Next Margin or Skim goes on from there (#5637).
+            MarginsTabSource(model: model).start(.own, model: model)
         case .reviewNewMargins(let thenContinue):
             // In catch-up the big button plays only what is new and pauses after it (#4785).
             model.reviewNewMargins(
@@ -703,7 +718,8 @@ struct ExperienceItemDetailScreen: View {
             isPreparingAudio: [.waiting, .preparing].contains(model.selectedItemStartupAudioState),
             catchUp: catchUp,
             resumesShortOfEnd: catchUp != nil && model.selectedItemCatchUpResumesARelisten(),
-            ownParentDurationsMs: catchUp.map { model.catchUpOwnParentLengthsMs($0) } ?? []
+            ownParentDurationsMs: catchUp.map { model.catchUpOwnParentLengthsMs($0) } ?? [],
+            ownMargins: MarginsTabSource(model: model).ownVoicedRows.map(MarginsTabSource.ownWaiting)
         )
     }
 
@@ -871,55 +887,117 @@ struct ExperienceItemDetailScreen: View {
         }
     }
 
+    /// The item's Margins (#5685): "9 Margins", the first three of the same list the reading view and the Margins tab
+    /// show (own and friends', hidden senders left out, so the counts agree, #5533), and a last row that opens the
+    /// reading view. Shown whenever that list has a Margin, a friend's alone included.
     @ViewBuilder
     private var recentMargins: some View {
-        if !model.selectedItem.interjections.isEmpty {
+        let source = MarginsTabSource(model: model)
+        let total = source.rows.count
+        if total > 0 {
+            // The open item's own rows, for a list read before the Margins screen's rows arrived.
+            let ownFallback = MarginsControlCenter.ownIndex(itemMargins) { $0.interjection }
             VStack(alignment: .leading, spacing: 12) {
-                sectionHeading("Recent Margins", detail: "Your thoughts on this \(model.selectedItem.sourceNoun.inSentence)")
+                Text(MarginCountText.count(total))
+                    .font(.system(.title3, design: .serif).weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("item.margins.heading")
                 ExperienceSurface(tint: AppColors.coral.opacity(0.34)) {
                     VStack(spacing: 0) {
-                        ForEach(Array(itemMargins.prefix(3).enumerated()), id: \.element.id) { index, row in
+                        ForEach(Array(source.rows.prefix(MarginsReadingSections.itemScreenRowCount).enumerated()), id: \.element.id) { index, row in
                             if index > 0 { Divider() }
-                            // A live-session photo sits on the right at standard sizes and under the words at
-                            // accessibility sizes, so the words keep the row's width (#4180). No photo, no slot.
-                            let photo = photoIndex.photo(forMarginId: row.interjection.id)
-                            Button { openRecentMargin(row) } label: {
-                                HStack(alignment: .top, spacing: 12) {
-                                    Image(systemName: "quote.bubble.fill")
-                                        .foregroundStyle(AppColors.coral)
-                                        .accessibilityHidden(true)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(row.preview)
-                                            .font(.headline)
-                                            .foregroundStyle(AppColors.text)
-                                            .multilineTextAlignment(.leading)
-                                            .lineLimit(2)
-                                        Text(MarginPlacePresentation.itemScreenLine(for: row.interjection))
-                                            .font(.caption.monospacedDigit())
-                                            .foregroundStyle(AppColors.secondaryText)
-                                        if let photo, dynamicTypeSize.isAccessibilitySize {
-                                            LiveSessionPhotoThumbnail(source: .kept(photo.photo), surface: .page)
-                                        }
-                                    }
-                                    Spacer()
-                                    if let photo, !dynamicTypeSize.isAccessibilitySize {
-                                        LiveSessionPhotoThumbnail(source: .kept(photo.photo), surface: .page)
-                                    }
-                                    Image(systemName: "chevron.right")
-                                        .foregroundStyle(AppColors.secondaryText)
-                                        .accessibilityHidden(true)
-                                }
-                                .padding(.vertical, 12)
+                            if row.isYours, let own = source.ownRow(row) ?? ownFallback[Self.localId(row)] {
+                                ownMarginRow(own)
+                            } else if !row.isYours {
+                                friendMarginRow(row, source: source)
                             }
-                            .buttonStyle(.plain)
-                            .modifier(OptionalAccessibilityValue(
-                                value: photo == nil ? nil : LiveSessionPhotoMargin.rowAccessibilityValue
-                            ))
                         }
+                        Divider()
+                        Button { showsReadingView = true } label: {
+                            Text(MarginsReadingSections.itemScreenReadAllTitle(total: total))
+                                .font(.headline)
+                                .foregroundStyle(AppColors.evergreen)
+                                .multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .padding(.vertical, 8)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens every Margin here in full.")
+                        .accessibilityIdentifier("item.margins.readAll")
                     }
                 }
             }
         }
+    }
+
+    /// One of the listener's own Margins: tap opens it in the Timeline at its place, or its details with no place.
+    private func ownMarginRow(_ row: MarginRow) -> some View {
+        // A live-session photo sits on the right at standard sizes and under the words at accessibility sizes, so the
+        // words keep the row's width (#4180). No photo, no slot.
+        let photo = photoIndex.photo(forMarginId: row.interjection.id)
+        return Button { openRecentMargin(row) } label: {
+            marginRowLabel(text: row.preview, line: MarginPlacePresentation.itemScreenLine(for: row.interjection), photo: photo)
+        }
+        .buttonStyle(.plain)
+        .modifier(OptionalAccessibilityValue(value: photo == nil ? nil : LiveSessionPhotoMargin.rowAccessibilityValue))
+    }
+
+    /// A friend's Margin: the friend's name in its place line ("Sam · 8:42"); tap opens its details, as the Margins tab
+    /// does. Before the Margins list has read the item there is no detail to open yet, and the row is plain words.
+    @ViewBuilder
+    private func friendMarginRow(_ row: MarginsControlCenter.Row, source: MarginsTabSource) -> some View {
+        let words = Self.wordsText(row)
+        let line = MarginsReadingSections.friendPlaceLine(name: row.shownName, timeMs: row.timeMs, placeText: source.placeText(row))
+        if let shared = source.sharedRow(row) {
+            Button { selectedSharedMargin = shared } label: { marginRowLabel(text: words, line: line, photo: nil) }
+                .buttonStyle(.plain)
+        } else {
+            marginRowLabel(text: words, line: line, photo: nil)
+        }
+    }
+
+    /// A row's words, or "Words still coming" for a voice Margin whose words haven't arrived.
+    private static func wordsText(_ row: MarginsControlCenter.Row) -> String {
+        switch row.words {
+        case .text(let text): return text
+        case .coming: return MarginsReadingView.wordsComing
+        }
+    }
+
+    /// The id a `.local` row reference carries (`MarginsControlCenter.localReferenceId`); empty for a friend's row.
+    private static func localId(_ row: MarginsControlCenter.Row) -> String {
+        if case .local(let id) = row.reference { return id }
+        return ""
+    }
+
+    private func marginRowLabel(text: String, line: String, photo: SavedMarginPhoto?) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "quote.bubble.fill")
+                .foregroundStyle(AppColors.coral)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(text)
+                    .font(.headline)
+                    .foregroundStyle(AppColors.text)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                Text(line)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(AppColors.secondaryText)
+                if let photo, dynamicTypeSize.isAccessibilitySize {
+                    LiveSessionPhotoThumbnail(source: .kept(photo.photo), surface: .page)
+                }
+            }
+            Spacer()
+            if let photo, !dynamicTypeSize.isAccessibilitySize {
+                LiveSessionPhotoThumbnail(source: .kept(photo.photo), surface: .page)
+            }
+            Image(systemName: "chevron.right")
+                .foregroundStyle(AppColors.secondaryText)
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, 12)
     }
 
     /// "Open Original Source" and "Open in Readwise" side by side above Advanced, one under the other

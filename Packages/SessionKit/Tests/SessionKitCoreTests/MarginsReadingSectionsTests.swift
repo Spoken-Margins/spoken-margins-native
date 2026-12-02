@@ -107,6 +107,21 @@ final class MarginsReadingSectionsTests: XCTestCase {
         }
     }
 
+    func testTheReadAllRowsSayHowManyMore() {
+        XCTAssertEqual(MarginsReadingSections.itemScreenReadAllTitle(total: 9), "6 more · Read all 9 ›")
+        XCTAssertEqual(MarginsReadingSections.itemScreenReadAllTitle(total: 4), "1 more · Read all 4 ›")
+        XCTAssertEqual(MarginsReadingSections.itemScreenReadAllTitle(total: 3), "Read in full ›")
+        XCTAssertEqual(MarginsReadingSections.itemScreenReadAllTitle(total: 1), "Read in full ›")
+        XCTAssertEqual(MarginsReadingSections.tabReadAllTitle(total: 9), "Read all 9 ›")
+    }
+
+    func testAFriendsRowSaysWhoAndWhere() {
+        XCTAssertEqual(MarginsReadingSections.friendPlaceLine(name: "Sam", timeMs: 522_000, placeText: nil), "Sam · 8:42")
+        XCTAssertEqual(MarginsReadingSections.friendPlaceLine(name: "Sam", timeMs: 3_725_000, placeText: nil), "Sam · 1:02:05")
+        XCTAssertEqual(MarginsReadingSections.friendPlaceLine(name: "Sam", timeMs: nil, placeText: "Paragraph 4"), "Sam · Paragraph 4")
+        XCTAssertEqual(MarginsReadingSections.friendPlaceLine(name: "Sam", timeMs: nil, placeText: ""), "Sam")
+    }
+
     func testAnItemsNotebookUsesItsUnitAndParagraphs() {
         var episode = ItemDetailState()
         episode.mediaDurationMs = 30 * minute

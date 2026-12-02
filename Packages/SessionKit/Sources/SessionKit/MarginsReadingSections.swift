@@ -94,10 +94,30 @@ public enum MarginsReadingSections {
     }
 
     /// m:ss, or h:mm:ss past an hour.
-    static func clock(_ ms: Int) -> String {
+    public static func clock(_ ms: Int) -> String {
         let seconds = max(0, ms / 1_000)
         if seconds >= 3_600 { return String(format: "%d:%02d:%02d", seconds / 3_600, (seconds % 3_600) / 60, seconds % 60) }
         return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+
+    /// How many Margins the item screen's section shows before its "Read all" row.
+    public static let itemScreenRowCount = 3
+
+    /// The item screen section's last row: "6 more · Read all 9 ›" when the section can't show them all, else
+    /// "Read in full ›" (the rows are cut to two lines).
+    public static func itemScreenReadAllTitle(total: Int) -> String {
+        total > itemScreenRowCount ? "\(total - itemScreenRowCount) more · Read all \(total) ›" : "Read in full ›"
+    }
+
+    /// An item group's last row on the Margins tab: "Read all 9 ›".
+    public static func tabReadAllTitle(total: Int) -> String { "Read all \(max(0, total)) ›" }
+
+    /// A friend's row on the item screen: "Sam · 8:42", or the friend's place in words on an article or PDF, or the
+    /// name alone when the Margin has no place yet.
+    public static func friendPlaceLine(name: String, timeMs: Int?, placeText: String?) -> String {
+        if let timeMs { return "\(name) · \(clock(timeMs))" }
+        if let placeText, !placeText.isEmpty { return "\(name) · \(placeText)" }
+        return name
     }
 
     /// The eyebrow over the title (Design, builder answer 12): "1 MARGIN" or "9 MARGINS", then who they are from:
