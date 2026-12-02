@@ -42,7 +42,7 @@ extension Gate1AppModel {
         // the quiet listen at once). A voice sounding now is cut, and the item it was holding paused carries on.
         if let conductor = marginMomentConductor, conductor.sequence.itemId == itemId {
             let voiceWasSounding = conductor.isPlayingVoice && !conductor.isVoicePaused
-            endMarginMoment(keepingSourcePlace: true)
+            endMarginMomentKeepingSourcePlace()
             if voiceWasSounding { resumePlayback(returningFromMargin: true) }
         }
         diagnostics["quietListen"] = "on"

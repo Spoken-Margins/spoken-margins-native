@@ -1176,8 +1176,13 @@ final class Gate1AppModel: ObservableObject {
     }
 
     /// Stops playing Margins inline. The item keeps its current play state.
-    /// `keepingSourcePlace`: the item stays where it is now, even mid-review (Margins off for this listen, #5689).
-    func endMarginMoment(keepingSourcePlace: Bool = false) {
+    func endMarginMoment() { closeMarginMoment(keepingSourcePlace: false) }
+
+    /// The same end, with the item left where it is now, even mid-review (Margins off for this listen, #5689). Its own
+    /// name, so `endMarginMoment` stays one function that passes as a `() -> Void` (`endSession(stoppingInlinePlayback:)`).
+    func endMarginMomentKeepingSourcePlace() { closeMarginMoment(keepingSourcePlace: true) }
+
+    private func closeMarginMoment(keepingSourcePlace: Bool) {
         giveBackUnfinishedReview(keepingSourcePlace: keepingSourcePlace)
         recordMarginMomentEnded()
         marginMomentConductor?.cancel()
