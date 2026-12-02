@@ -64,7 +64,10 @@ OWNER_CHECK = re.compile(r'^[ \t>#*_-]*owner check(?![ \t*_:]*(?:not|none|n/a)\b
 PLACEHOLDER = re.compile(r'^(?:tbd|todo|n/?a|none|nothing|-+|\.{2,}|…)$', re.I)
 ANGLE = re.compile(r'<[^<>\n]+>')   # an unfilled template slot such as <what you observed>
 FIXTURE = re.compile(r'\b(?:fixtures?|mocks?|mocked|stubs?|stubbed|fake|synthetic|simulated|canned|hand-?written|sample|test data)\b|\bfixtures?/', re.I)
-NEGATION = re.compile(r'\b(?:not|no|never|isn\'t|wasn\'t|instead of|rather than|without)\b[^.\n]{0,25}$', re.I)
+NEGATION = re.compile(
+    r'\b(?:not|no|never|neither|nor|none of|isn\'t|wasn\'t|aren\'t|weren\'t|instead of|rather than|without)\b[^.\n]{0,25}$', re.I)
+# Words the record quotes, such as the app's own text ("Sent <name> to Spoken Margins."), are not template slots (#5684).
+QUOTED = re.compile(r'"[^"\n]*"|\u201c[^\u201d\n]*\u201d|`[^`\n]*`')
 CONTRADICTION = re.compile(r'\b(?:but|however|except|fails?|failed|failing|broken|not working)\b', re.I)
 FENCE = re.compile(r'^[ \t]*(```|~~~).*?^[ \t]*\1[ \t]*$', re.M | re.S)
 COMMENT = re.compile(r'<!--.*?-->', re.S)
@@ -179,7 +182,7 @@ def problems_of(fields: dict, repeated: Optional[list] = None) -> list[str]:
             found.append(f'it has no `{_label(name)}:` line')
         elif _empty(fields[name]):
             found.append(f'its `{_label(name)}:` line is empty or a placeholder')
-        elif ANGLE.search(fields[name]):
+        elif ANGLE.search(QUOTED.sub('', fields[name])):
             found.append(f'its `{_label(name)}:` line still has a template slot like `<...>` to fill in')
     real = fields.get('real input', '')
     if real and _fixture_problem(real):
