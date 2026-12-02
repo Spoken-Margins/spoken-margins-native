@@ -16,7 +16,7 @@ import { keepingSharedAs, withSharedAs, type WrittenFacts } from './logic/shared
 import { keepingSentThrough, withSentThrough } from './logic/reply-send.ts';
 import { keepingFromIntro, withFromIntro } from './logic/intro-link.ts';
 import { keepingHeard, keepingStar, withStar } from './logic/star.ts';
-import { FailureGate, isBackgroundWrite, NotSavedError, notSavedMessage, shouldAskToPersist, type PersistState, type WriteKind } from './logic/storage.ts';
+import { FailureGate, isBackgroundWrite, isQuotaError, NotSavedError, notSavedMessage, shouldAskToPersist, type PersistState, type WriteKind } from './logic/storage.ts';
 import type { FeedRead } from './ports.ts';
 import { restoreReplyBoxes } from './reply-boxes.ts';
 import { DEFAULT_SETTINGS, loadAll, putMany, putMargin, putSetting, putShowWithEpisodes, remove, type Settings, type Snapshot } from './store/db.ts';
@@ -134,23 +134,26 @@ export function DataProvider({ children }: { children: ReactNode }) {
   persistRef.current = persist;
   const gate = useRef(new FailureGate());
   const asking = useRef(false);
-  /** The failures on the one storage card since the listener last closed it (#5648), and the one it names. */
-  const unsaved = useRef<{ count: number; named?: { lead: string; error: unknown; background: boolean } }>({ count: 0 });
+  /** The distinct failures on the one storage card since the listener last closed it (#5648), and the one it names. */
+  const unsaved = useRef<{ leads: Set<string>; named?: { lead: string; error: unknown; background: boolean } }>({ leads: new Set() });
 
   /**
    * Shows a storage failure on one card, not a card per write (#5648): a browser that stops storing fails every write
-   * after it, and a friend opening a first link saw three cards stacked. The card names one and counts the rest; what
-   * the listener asked for (a follow, a Margin) stays named over the app's own background writes (your place, a setting).
+   * after it, and a friend opening a first link saw three cards stacked. The card names one and counts the other
+   * distinct ones (a Margin saved three times is still one thing). What the listener asked for (a follow, a Margin)
+   * stays named over the app's own background writes (your place, a setting), unless the newer one says the disk is
+   * full, whose advice (back up, free space) the listener needs more than "reload".
    */
   const showNotSaved = useCallback(
     (lead: string, error: unknown, background = false) => {
       const card = unsaved.current;
-      if (!card.named || !background || card.named.background) card.named = { lead, error, background };
+      const fuller = isQuotaError(error) && !isQuotaError(card.named?.error);
+      if (!card.named || !background || card.named.background || fuller) card.named = { lead, error, background };
+      card.leads.add(lead);
       const hasOwnMargins = dataRef.current.margins.some((m) => !m.author);
-      notice(STORAGE_CARD, notSavedMessage(card.named.lead, card.named.error, { hasOwnMargins, others: card.count }), () => {
-        unsaved.current = { count: 0 };
+      notice(STORAGE_CARD, notSavedMessage(card.named.lead, card.named.error, { hasOwnMargins, others: card.leads.size - 1 }), () => {
+        unsaved.current = { leads: new Set() };
       });
-      card.count += 1;
     },
     [notice],
   );
