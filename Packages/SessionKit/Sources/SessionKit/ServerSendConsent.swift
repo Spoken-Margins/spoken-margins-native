@@ -85,6 +85,28 @@ public enum ShareLinkConsentCopy {
         """
     public static let accept = "Share as Link"
     public static let decline = "Not Now"
+    /// Opens `message` in full, with the same two answers under it.
+    public static let learnMore = "Learn More"
+    /// The heading over `message` when Learn More opens it.
+    public static let detailsTitle = "How share links work"
+
+    /// What the alert itself shows: one short line per fact a listener needs before agreeing, so the alert is read and
+    /// not scrolled past (the owner, 2026-12-01: "No one is going to read that, and it is only intimidating"). Each
+    /// line is a fact `message` states in full; Learn More opens `message`, so nothing is dropped, only moved one tap
+    /// away. The facts and what is sent are unchanged, so `ServerSendConsent.disclosureVersion` stays: a listener who
+    /// agreed to the long words is not asked again.
+    public static func summary(repliesOffered: Bool) -> String {
+        var lines = [
+            "Your Margins, a short excerpt of the source, its title and address, and your name if you typed one go to our server.",
+            "They're locked with a key only the link has. We can't read them. Anyone with the link can.",
+            "The link stops working after 30 days.",
+            "When your friend opens it, our server tells your app. Either of you can turn this off in Settings.",
+        ]
+        if repliesOffered { lines.append("Your friend can answer through the link.") }
+        lines.append("A random code with no name ties your links to this phone's copy of the app.")
+        lines.append("Or send the file. It never touches our server.")
+        return lines.joined(separator: "\n\n")
+    }
 
     /// The paragraph a build with reply boxes adds after the first one (#4675, screen A).
     public static let answersParagraph = """

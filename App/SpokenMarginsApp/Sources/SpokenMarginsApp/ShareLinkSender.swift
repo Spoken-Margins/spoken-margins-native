@@ -336,19 +336,18 @@ struct ShareLinkPresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert(ShareLinkConsentCopy.title, isPresented: Binding(
-                get: { sender.state == .needsConsent },
-                set: { if !$0, sender.state == .needsConsent { sender.reset() } }
-            )) {
-                Button(ShareLinkConsentCopy.accept) {
+            // Learn More closes the alert, which resets the sender; the agreeing tap in the full words still makes the
+            // link, because the sender keeps the item it was asked for.
+            .modifier(ShareLinkConsentPrompt(
+                isPresented: Binding(
+                    get: { sender.state == .needsConsent },
+                    set: { if !$0, sender.state == .needsConsent { sender.reset() } }
+                ),
+                onAgree: {
                     if let packageURL { sender.agreeAndMakeLink(packageURL: packageURL, isSpokenNote: isSpokenNote) } else { sender.reset() }
-                }
-                .accessibilityIdentifier("build23.sender.share.link.consent.agree")
-                Button(ShareLinkConsentCopy.decline, role: .cancel) { sender.reset() }
-                    .accessibilityIdentifier("build23.sender.share.link.consent.decline")
-            } message: {
-                Text(ShareLinkConsentCopy.message(repliesOffered: LinkReplies.offered))
-            }
+                },
+                onDecline: { sender.reset() }
+            ))
             .trackedSheet(isPresented: Binding(
                 get: { if case .ready = sender.state { return true } else { return false } },
                 set: { if !$0 { sender.closeSheet() } }
@@ -361,6 +360,77 @@ struct ShareLinkPresentation: ViewModifier {
                         .presentationDetents([.medium, .large])
                 }
             }
+    }
+}
+
+/// The question before a listener's first share link (#2842): a short alert with one line per fact, and Learn More
+/// for the full words (`ShareLinkConsentCopy.message`) with the same two answers. Both places that ask use it, so the
+/// words and buttons can't drift apart.
+struct ShareLinkConsentPrompt: ViewModifier {
+    @Binding var isPresented: Bool
+    let onAgree: () -> Void
+    let onDecline: () -> Void
+    @State private var showsDetails = false
+    /// Agreeing in the full words acts once that sheet has gone, so the link's own share sheet never meets it closing.
+    @State private var agreedInDetails = false
+
+    func body(content: Content) -> some View {
+        content
+            .alert(ShareLinkConsentCopy.title, isPresented: $isPresented) {
+                Button(ShareLinkConsentCopy.accept) { onAgree() }
+                    .accessibilityIdentifier("build23.sender.share.link.consent.agree")
+                Button(ShareLinkConsentCopy.learnMore) { showsDetails = true }
+                    .accessibilityIdentifier("build23.sender.share.link.consent.learnMore")
+                Button(ShareLinkConsentCopy.decline, role: .cancel) { onDecline() }
+                    .accessibilityIdentifier("build23.sender.share.link.consent.decline")
+            } message: {
+                Text(ShareLinkConsentCopy.summary(repliesOffered: LinkReplies.offered))
+            }
+            .trackedSheet(isPresented: $showsDetails, onDismiss: {
+                if agreedInDetails {
+                    agreedInDetails = false
+                    onAgree()
+                } else {
+                    onDecline()
+                }
+            }) {
+                ShareLinkConsentDetails(
+                    onAgree: { agreedInDetails = true; showsDetails = false },
+                    onDecline: { showsDetails = false }
+                )
+            }
+    }
+}
+
+/// The full share-link words behind Learn More, with the alert's two answers.
+private struct ShareLinkConsentDetails: View {
+    let onAgree: () -> Void
+    let onDecline: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(ShareLinkConsentCopy.message(repliesOffered: LinkReplies.offered))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                    .accessibilityIdentifier("build23.sender.share.link.consent.details")
+            }
+            .miniPlayerKeepOut()
+            .navigationTitle(ShareLinkConsentCopy.detailsTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 8) {
+                    Button(ShareLinkConsentCopy.accept, action: onAgree)
+                        .filledActionButton()
+                        .frame(maxWidth: .infinity)
+                        .accessibilityIdentifier("build23.sender.share.link.consent.details.agree")
+                    Button(ShareLinkConsentCopy.decline, action: onDecline)
+                        .accessibilityIdentifier("build23.sender.share.link.consent.details.decline")
+                }
+                .padding()
+                .background(.bar)
+            }
+        }
     }
 }
 

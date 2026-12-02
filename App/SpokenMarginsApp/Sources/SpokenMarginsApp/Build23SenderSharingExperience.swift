@@ -278,15 +278,14 @@ struct Build23SenderSharingExperience: View {
             Text(ShareReviewCardWords.failureMessage(count: snapshot.sendWaitFailedCount ?? 1))
         }
         // A first link while voices are made: the consent words, at the tap (#4647).
-        .alert(ShareLinkConsentCopy.title, isPresented: $isWaitConsentPresented) {
-            Button(ShareLinkConsentCopy.accept) {
+        .modifier(ShareLinkConsentPrompt(
+            isPresented: $isWaitConsentPresented,
+            onAgree: {
                 ServerSendConsent.record(.shareLinks, repliesOffered: LinkReplies.offered)
                 coordinator.send(.beginSendWait(.link))
-            }
-            Button(ShareLinkConsentCopy.decline, role: .cancel) {}
-        } message: {
-            Text(ShareLinkConsentCopy.message(repliesOffered: LinkReplies.offered))
-        }
+            },
+            onDecline: {}
+        ))
         .trackedSheet(isPresented: $isSystemSharePresented, onDismiss: finishSystemShare) {
             if let packageURL = verifiedShareURLForPresentation {
                 SharedSpokenMarginsPackageActivityView(
