@@ -130,8 +130,9 @@ public struct BulkShareDraftPreparation {
     ///
     /// - `.skipped`: it left the run (`leftTheRun`) before its turn's work began or before a result was written.
     /// - `.requeued`: a hand edit changed its words while the render was out, so the copy is stale; it goes again.
-    /// - `.prepared` / `.fellBack`: it got the cleaned copy, or fell back. A failed long-pause check alone still counts as
-    ///   prepared (#5462): the copy is made with the word-timing pauses cut, and its card says some long pauses may stay.
+    /// - `.prepared` / `.fellBack`: it got the cleaned copy (or had nothing to cut), or fell back. A failed long-pause
+    ///   check alone still counts as prepared (#5462): the copy is made with the word-timing pauses cut, or there was
+    ///   nothing to cut, as when the check works and finds nothing; its card says some long pauses may stay.
     public func prepare(
         _ id: String,
         ticket: BulkPreparationTicket,
