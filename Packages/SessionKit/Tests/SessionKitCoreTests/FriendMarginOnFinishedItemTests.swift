@@ -12,7 +12,7 @@ final class FriendMarginOnFinishedItemTests: XCTestCase {
     private func layer(status: ImportedSourceResolutionStatus) -> ImportedCommentaryLayer {
         ImportedCommentaryLayer(
             id: "layer", itemId: "item", packageDigest: "d", packageId: "p",
-            itemIdentity: SharedItemIdentity(itemType: .podcast, title: "Episode"), displayLabel: "Shanti",
+            itemIdentity: SharedItemIdentity(itemType: .podcast, title: "Episode"), displayLabel: "Sam",
             importedAt: Date(timeIntervalSince1970: 0), sourceResolutionStatus: status, isEnabled: true)
     }
 
