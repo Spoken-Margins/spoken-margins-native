@@ -43,7 +43,8 @@ public enum MarginRowWording {
 
     /// Where a Margin sits in its source, before it is put into words: a clock time, or words such as "paragraph 3".
     public enum Place: Equatable, Sendable {
-        /// `approximate` for a friend's Margin placed by a best guess (a map interpolation or the sender's own clock).
+        /// `approximate` for a friend's Margin placed by a best guess (a map interpolation or the sender's own clock). Only the
+        /// "Replying to" heading sets it; the listener's own Margins are never a guess.
         case clock(ms: Int, approximate: Bool)
         case words(String)
     }
