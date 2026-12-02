@@ -133,6 +133,28 @@ final class MarginsReadingSectionsTests: XCTestCase {
         XCTAssertEqual(ItemNotebook.build(item: article).sections, [], "no Margins, no sections")
     }
 
+    /// The item holds only the open session's Margins; a Margin from an earlier listen of the same episode is on the
+    /// Margins list, so the reading view passes the list's own Margins and it is placed by its time, not under
+    /// "Not placed yet" (Test Desk on #5717: own Margins at 1:12 and 3:20 showed there after "Episode first").
+    func testOwnMarginsFromAnEarlierListenArePlacedByTheirTime() {
+        var episode = ItemDetailState()
+        episode.mediaDurationMs = 30 * minute
+        episode.interjections = [] // a new listen began; the earlier session's Margin is not here
+        let earlier = Interjection(
+            id: "mine-1", itemId: "item", sessionId: "session-0", targetType: .item, targetId: "item",
+            createdAt: base, roughPercent: 4,
+            anchor: Anchor(anchorType: .media, startChar: 0, endChar: 0, anchorBefore: "", anchorAfter: "", mediaTimeMs: 72_000),
+            audioPath: nil, audioStatus: "none", transcriptionStatus: "complete", transcript: nil,
+            cleanedTranscript: nil, displayText: "A written Margin", status: "active")
+        let threads = MarginsTabList.threads([row("mine-1", own: true)])
+        let without = MarginsReadingSections.build(notebook: ItemNotebook.build(item: episode), threads: threads, end: 30 * minute)
+        XCTAssertEqual(without.map(\.title), ["Not placed yet"], "the item alone does not hold it")
+        let with = MarginsReadingSections.build(
+            notebook: ItemNotebook.build(item: episode, ownMargins: [earlier]), threads: threads, end: 30 * minute)
+        XCTAssertEqual(with.map(\.kind), [.span])
+        XCTAssertEqual(with.first?.threads.map(\.root.row.id), ["local-session-1::mine-1"])
+    }
+
     // MARK: "Read all N"
 
     /// The Margins tab's "Read all N" is counted without building threads; it must equal the rows the reading view lists

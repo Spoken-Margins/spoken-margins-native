@@ -170,7 +170,12 @@ extension ItemNotebook {
     /// The notebook for an open item: chapters (text or media), else the listening map's scenes, else spans; the
     /// item's own active Margins and its friends' visible ones. A hidden sender's layer and a hidden Margin are left out,
     /// as the Margins list leaves them out (`MarginsControlCenter.rows(item:)`).
-    public static func build(item: ItemDetailState, hiddenSenders: HiddenSenders = HiddenSenders()) -> ItemNotebook {
+    /// `ownMargins` replaces `item.interjections`, which holds only the open session's Margins: a Margin made in an
+    /// earlier listen of the item (before "Start from the beginning" or "Episode first" began a new one) is on the
+    /// Margins list but not there, and fell under "Not placed yet" with its time showing (Test Desk, #5717).
+    public static func build(
+        item: ItemDetailState, hiddenSenders: HiddenSenders = HiddenSenders(), ownMargins: [Interjection]? = nil
+    ) -> ItemNotebook {
         let layers = hiddenSenders.visible(item.importedCommentaryLayers.filter { $0.deletedAt == nil })
         let unit = readingUnit(item)
         let chapters: [Heading]
@@ -186,7 +191,7 @@ extension ItemNotebook {
         return build(
             unit: unit, chapters: chapters, scenes: scenes, paragraphStarts: paragraphStarts(item.text),
             end: unit == .media ? item.mediaDurationMs : (item.text.isEmpty ? nil : item.text.count),
-            ownMargins: item.interjections.filter { $0.status == "active" },
+            ownMargins: (ownMargins ?? item.interjections).filter { $0.status == "active" },
             sharedMargins: layers.flatMap { hiddenSenders.visible(item.importedCommentaryInterjections[$0.id] ?? []) },
             senderNames: senderNames(from: layers))
     }

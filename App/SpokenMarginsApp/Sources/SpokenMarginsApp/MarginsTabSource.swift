@@ -181,10 +181,12 @@ struct MarginsTabSource {
 
     // MARK: The second listen (#5689, #5637)
 
-    /// The listener's own Margins a second listen plays: spoken, on the item, with a place that has a moment.
+    /// The listener's own Margins a second listen goes through: on the item, with a place that has a moment, spoken or
+    /// written. A written one has no voice to play, but its lead-in is still the place to start, and Skim and Next Margin
+    /// stop at it, which is all #5637 asks ("skipping into the lead in of the first margin and then skim to the next").
     var ownVoicedRows: [MarginRow] {
         rows.compactMap { ownRow($0) }.filter {
-            $0.interjection.isSpokenItemMargin && MarginPlacePresentation.offersPlay($0.interjection)
+            $0.interjection.status == "active" && $0.interjection.targetType == .item && MarginPlacePresentation.offersPlay($0.interjection)
         }
     }
 
@@ -236,12 +238,12 @@ struct MarginsTabSource {
         }
     }
 
-    /// The row a second listen of your own or heard Margins starts from. Your own counts only when it is spoken, as
-    /// "Skip to your Margins" counts them (`ownVoicedRows`).
+    /// The row a second listen of your own or heard Margins starts from. Your own counts as "Skip to your Margins" counts
+    /// them (`ownVoicedRows`): on the item, spoken or written.
     private func firstStart(_ whose: ItemListeningChoices.SecondListen.Whose) -> MarginsControlCenter.Row? {
         ItemListeningChoices.SecondListen.firstStart(whose, rows: countedRows) { row in
             guard canJump(row) else { return false }
-            return ownRow(row).map { $0.interjection.isSpokenItemMargin } ?? true
+            return ownRow(row).map { $0.interjection.status == "active" && $0.interjection.targetType == .item } ?? true
         }
     }
 

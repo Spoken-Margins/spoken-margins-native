@@ -86,7 +86,10 @@ struct MarginsReadingView: View {
             let item = model.selectedItem
             let unit = ItemNotebook.readingUnit(item)
             return MarginsReadingSections.build(
-                notebook: ItemNotebook.build(item: item, hiddenSenders: model.hiddenSenders.current), threads: threads, unit: unit,
+                notebook: ItemNotebook.build(
+                    item: item, hiddenSenders: model.hiddenSenders.current,
+                    ownMargins: source.rows.compactMap { source.ownRow($0)?.interjection }), // every listen's, as the rows
+                threads: threads, unit: unit,
                 end: unit == .media ? item.mediaDurationMs : Optional(item.text.count),
                 paragraphStarts: unit == .text ? ItemNotebook.paragraphStarts(item.text) : [])
         }
