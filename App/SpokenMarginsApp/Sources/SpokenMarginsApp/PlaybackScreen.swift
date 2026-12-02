@@ -375,13 +375,24 @@ struct PlaybackScreen: View {
                     // A jump from the Margins tab stays there, where its row shows it playing (prototype v3, #3216).
                     if target != nil, selectedPane != .margins { selectedPane = .now }
                 }
-                // An item with a friend's Margins the listener hasn't heard opens on the Margins tab (#3216).
+                // An item with a friend's Margins the listener hasn't heard opens on the Margins tab (#3216), unless a go-to
+                // asked for Now: a friend's silent Margin's card is only drawn there (#4934, `PlaybackOpeningPane`).
                 .task(id: model.selectedItem.id) {
-                    if MarginsControlCenter.opensOnMarginsTab(MarginsTabSource(model: model).rows) { selectedPane = .margins }
+                    let itemId = model.selectedItem.id
+                    if model.playbackOpening.opensOnMarginsTab(itemId: itemId, rows: MarginsTabSource(model: model).countedRows) {
+                        selectedPane = .margins
+                    }
                 }
+                .onDisappear { model.playbackOpening.screenClosed() }
                 // "Go to this moment in the source" lands on Now for a written Margin too (#3961); a spoken one is also covered
                 // above, and both set the same pane. The first value is never acted on, so a later open never jumps panes.
-                .onChange(of: model.showNowRequests) { _, _ in selectedPane = .now }
+                .onChange(of: model.showNowRequests) { _, _ in
+                    let onMargins = selectedPane == .margins
+                    if PlaybackOpeningPane.nowRequestSwitchesPane(
+                        onMarginsTab: onMargins, landingCardShown: model.shownSilentMarginLanding != nil) {
+                        selectedPane = .now
+                    }
+                }
                 .onChange(of: PublisherAudioAttribution.PlayingVoice(itemId: model.snapshot.itemId, source: model.snapshot.publisherAudioSource)) { old, new in
                     // VoiceOver hears the automatic switches within one item; a tapped switch is announced by the row's
                     // redraw, and a new item or the end of playback is no switch (#4640).

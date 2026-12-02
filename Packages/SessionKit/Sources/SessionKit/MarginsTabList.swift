@@ -93,6 +93,86 @@ public enum MarginsArrivalPreview {
 
     /// The line under the welcome.
     public static let explanation = "A Margin is a note left at a moment in this episode. You'll hear each one there."
+
+    /// The Margin "Start with unheard Margins" goes to: the first unheard one that can start. Rows the list shows but
+    /// can't start yet (read before the Margins list arrives, or turned off) are passed over, and nil disables the
+    /// button, so a press never closes the preview with nothing playing.
+    public static func startWithUnheard(
+        _ rows: [MarginsControlCenter.Row], canStart: (MarginsControlCenter.Row) -> Bool
+    ) -> MarginsControlCenter.Row? {
+        rows.first { $0.hearing == .unheard && canStart($0) }
+    }
+}
+
+extension MarginsControlCenter {
+    /// The rows that count for the arrival preview, for opening on the Margins tab and for Next Margin: your own, and a
+    /// friend's only when its layer is on and the Margin has a place (`SharedMarginPrompts.isLayerPlaceEligible`). The
+    /// list itself still shows a turned-off friend's rows, dimmed; they just don't open anything or start anything.
+    public static func countedRows(
+        _ rows: [Row], layers: [ImportedCommentaryLayer], importedMargins: [ImportedCommentaryInterjection]
+    ) -> [Row] {
+        let layerById = Dictionary(layers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let eligible = Set(importedMargins.filter { margin in
+            layerById[margin.layerId].map { SharedMarginPrompts.isLayerPlaceEligible($0, records: [margin]) } ?? false
+        }.map(\.id))
+        return rows.filter { row in
+            if case .imported(let id) = row.reference { return eligible.contains(id) }
+            return true
+        }
+    }
+}
+
+/// Which pane the playback screen opens on. An item with friends' Margins the listener hasn't heard opens on its
+/// Margins tab (`MarginsControlCenter.opensOnMarginsTab`), unless the open came from a go-to that asked for Now: a
+/// friend's Margin never read aloud lands with its words on Now's card (#4934), and a Margin's moment started from
+/// outside the playback screen lands on Now (#3961). The screen is rebuilt on every open, after the go-to asked, so the
+/// request is kept here for that item; the open uses it up, and leaving the screen drops one no open used.
+public struct PlaybackOpeningPane: Equatable, Sendable {
+    private var nowRequestedItemId: String?
+
+    public init() {}
+
+    public mutating func requestNow(itemId: String) { nowRequestedItemId = itemId }
+
+    public mutating func opensOnMarginsTab(itemId: String, rows: [MarginsControlCenter.Row]) -> Bool {
+        if nowRequestedItemId == itemId {
+            nowRequestedItemId = nil
+            return false
+        }
+        return MarginsControlCenter.opensOnMarginsTab(rows)
+    }
+
+    public mutating func screenClosed() { nowRequestedItemId = nil }
+
+    /// Whether a go-to's Now request moves a playback screen already showing to Now. A jump from the Margins tab stays
+    /// there, where its row shows it playing (prototype v3), unless the go-to landed with a card to read, which only Now
+    /// draws: a friend's silent Margin, or your own written one (#4934, #4938).
+    public static func nowRequestSwitchesPane(onMarginsTab: Bool, landingCardShown: Bool) -> Bool {
+        !onMarginsTab || landingCardShown
+    }
+}
+
+extension NextMarginSkip {
+    /// What the Next Margin press does. It never moves the playhead back (`NextMarginSkip`).
+    public enum Press: Equatable, Sendable {
+        /// Before the lead-in: start the Margin's moment from its lead-in, as the row's jump does.
+        case startFromLeadIn
+        /// Inside a friend's lead-in: play the friend's Margin now.
+        case playFriendsMarginNow
+        /// Inside the lead-in of a Margin whose moment is already running: play it now (`playTargetNow`).
+        case playMomentNow
+        /// Inside the lead-in otherwise, as for your own Margin: seek to the Margin itself and play on.
+        case seek(toMs: Int)
+    }
+
+    /// The press for this skip. Starting your own Margin's moment begins at its lead-in, behind the playhead once inside
+    /// it, so inside the lead-in the press goes to the Margin itself instead (#5680 audit).
+    public func press(friendsMarginCanPlayNow: Bool, momentRunsForTarget: Bool) -> Press {
+        guard action == .playMargin else { return .startFromLeadIn }
+        if friendsMarginCanPlayNow { return .playFriendsMarginNow }
+        if momentRunsForTarget { return .playMomentNow }
+        return .seek(toMs: destinationMs)
+    }
 }
 
 /// The Margins tab's Autoplay menu wired through the existing auto-play path. Today's setting is per layer: `.guided`

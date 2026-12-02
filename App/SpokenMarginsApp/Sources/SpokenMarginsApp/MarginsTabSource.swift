@@ -9,6 +9,9 @@ import SwiftUI
 @MainActor
 struct MarginsTabSource {
     let rows: [MarginsControlCenter.Row]
+    /// The rows that open the arrival preview or the Margins tab, that "Start with unheard Margins" and Next Margin go
+    /// to: a turned-off or wrong-source friend's rows are shown in `rows` but left out here (`countedRows`).
+    let countedRows: [MarginsControlCenter.Row]
     let own: [String: MarginRow]
     let shared: [String: SharedMarginRow]
 
@@ -22,11 +25,15 @@ struct MarginsTabSource {
             // The Margins list reads an item after it opens, so on a just-opened item it can hold none yet. The item
             // screen's own state already has them; without this the arrival preview's gate saw no Margins at all
             // (lane T4 on 5bdcb06, step 1). The rows can't open or jump until the list arrives.
-            rows = MarginsControlCenter.rows(item: model.selectedItem, hiddenSenders: model.hiddenSenders.current)
+            let item = model.selectedItem
+            rows = MarginsControlCenter.rows(item: item, hiddenSenders: model.hiddenSenders.current)
+            countedRows = MarginsControlCenter.countedRows(
+                rows, layers: item.importedCommentaryLayers, importedMargins: item.importedCommentaryInterjections.values.flatMap { $0 })
         } else {
             rows = MarginsControlCenter.rows(
                 itemId: itemId, localMargins: ownRows.map(\.interjection), layers: layers,
                 importedMargins: sharedRows.map(\.interjection))
+            countedRows = MarginsControlCenter.countedRows(rows, layers: layers, importedMargins: sharedRows.map(\.interjection))
         }
         own = MarginsControlCenter.ownIndex(ownRows) { $0.interjection }
         shared = Dictionary(sharedRows.map { ($0.interjection.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -107,21 +114,30 @@ struct MarginsTabSource {
     /// Next Margin from the playhead, from `NextMarginSkip`: the next thread (the next one with something unheard
     /// under Autoplay Unheard), the countdown to its first Margin, and the Margin that plays first there.
     func nextSkip(playheadMs: Int, autoplay: MarginsControlCenter.Autoplay) -> NextMarginSkip? {
-        NextMarginSkip.next(playheadMs: playheadMs, rows: rows, autoplay: autoplay)
+        NextMarginSkip.next(playheadMs: playheadMs, rows: countedRows, autoplay: autoplay)
     }
 
-    /// The Next Margin press. Before the lead-in it jumps to the lead-in, as a row does. Inside a friend's lead-in it
-    /// plays the Margin straight away, never back to the lead-in's start. Your own Margin has no "play it now" path,
-    /// so inside its lead-in the press starts its moment, which begins at the lead-in.
+    /// The Next Margin press (`NextMarginSkip.press`). Before the lead-in it jumps to the lead-in, as a row does. Inside
+    /// the lead-in it never goes back to the lead-in's start: a friend's Margin plays straight away, a moment already
+    /// running for the Margin plays it now, and otherwise (your own Margin) the source goes to the Margin itself.
     func pressNext(_ skip: NextMarginSkip, model: Gate1AppModel) {
-        let target = skip.firstToPlay.flatMap { reference in rows.first { $0.reference == reference } }
-        guard let row = target ?? rows.first(where: { $0.depth == 0 && $0.timeMs == skip.marginTimeMs }) else { return }
-        if skip.action == .playMargin, let shared = sharedRow(row),
-           let prompt = model.importedCommentaryPrompts(includeAnnounced: true)
-               .first(where: { $0.interjection.id == shared.interjection.id }) {
-            model.playSharedMarginNow(prompt)
-            return
+        let target = skip.firstToPlay.flatMap { reference in countedRows.first { $0.reference == reference } }
+        guard let row = target ?? countedRows.first(where: { $0.depth == 0 && $0.timeMs == skip.marginTimeMs }) else { return }
+        let shared = sharedRow(row)
+        let prompt = shared.flatMap { shared in
+            model.importedCommentaryPrompts(includeAnnounced: true).first { $0.interjection.id == shared.interjection.id }
         }
-        jump(to: row, model: model)
+        let momentId = shared?.id ?? ownRow(row)?.id
+        switch skip.press(
+            friendsMarginCanPlayNow: prompt != nil,
+            momentRunsForTarget: momentId != nil && model.marginMoment?.target.marginId == momentId) {
+        case .startFromLeadIn: jump(to: row, model: model)
+        case .playFriendsMarginNow: if let prompt { model.playSharedMarginNow(prompt) }
+        case .playMomentNow: model.playMarginMomentNow()
+        case .seek(let ms):
+            // The jumps refuse while a Margin is being recorded; this seek does too.
+            guard !model.rejectNavigationOrSessionMutationWhileRecording("next_margin_seek") else { return }
+            model.seekMedia(toMediaTimeMs: ms)
+        }
     }
 }

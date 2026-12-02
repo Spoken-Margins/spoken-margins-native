@@ -20,7 +20,7 @@ struct MarginsArrivalPreviewView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(MarginsArrivalPreview.welcomeLine(source.rows))
+                        Text(MarginsArrivalPreview.welcomeLine(source.countedRows))
                             .font(.system(.title3, design: .serif).weight(.semibold))
                             .accessibilityAddTraits(.isHeader)
                             .accessibilityIdentifier("arrival.welcome")
@@ -80,7 +80,7 @@ struct MarginsArrivalPreviewView: View {
 
     /// The two start choices, pinned under the list.
     private func startBar(_ source: MarginsTabSource) -> some View {
-        let firstUnheard = source.rows.first { $0.hearing == .unheard }
+        let firstUnheard = MarginsArrivalPreview.startWithUnheard(source.countedRows, canStart: source.canJump)
         return VStack(spacing: 6) {
             Button {
                 guard let firstUnheard else { return }

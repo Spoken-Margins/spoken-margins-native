@@ -626,7 +626,7 @@ struct ExperienceItemDetailScreen: View {
     /// before, through the early-tap keeper (#3788).
     private func playTapped(holdsEarlyTap: Bool) {
         if MarginsArrivalPreview.shows(
-            MarginsTabSource(model: model).rows,
+            MarginsTabSource(model: model).countedRows,
             resumePlace: model.selectedItemPreferredContinuationSession?.position,
             hasFinishedSession: hasFinishedSession) {
             showsArrivalPreview = true

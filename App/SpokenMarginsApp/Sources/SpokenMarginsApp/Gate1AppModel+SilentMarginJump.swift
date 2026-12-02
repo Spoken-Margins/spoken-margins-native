@@ -62,7 +62,8 @@ extension Gate1AppModel {
             textUnit: .characters(perSecond: ListeningTimeEstimator.defaultCharactersPerSecond)) else { return }
         guard land(on: landing, friend: row) else { return } // the seek reported why; no card for a place the source didn't reach
         screen = .playback
-        showNowRequests += 1 // the playback screen switches to Now, where the card is
+        playbackOpening.requestNow(itemId: itemID) // a rebuilt playback screen opens on Now, where the card is
+        showNowRequests += 1 // one already showing switches to Now
     }
 
     /// A Skim press that went to a silent Margin stop (#4934): the source moves to the stop's place and plays on, nothing is

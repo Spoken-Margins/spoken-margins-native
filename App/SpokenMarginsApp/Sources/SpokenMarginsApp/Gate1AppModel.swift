@@ -283,6 +283,9 @@ final class Gate1AppModel: ObservableObject {
     /// this changes, so a written Margin lands on the source as a spoken one does. It holds no state beyond the count.
     /// Settable from other files so the go-to in `Gate1AppModel+SilentMarginJump.swift` can ask for Now (#4934).
     @Published var showNowRequests = 0
+    /// The same go-tos ask the playback screen to open on Now rather than the Margins tab: the screen is rebuilt after they
+    /// ask, so a count it never saw change can't tell it (#4934, #5680 audit).
+    var playbackOpening = PlaybackOpeningPane()
     @Published var silentMarginLanding: SilentMarginLanding? // a friend's silent Margin the listener went to; the pinned card shows it (#4934)
     @Published var catchUp: ActiveCatchUp? // a catch-up run on a finished item and its caught-up card (#4785, `Gate1AppModel+CatchUp.swift`)
     @Published private(set) var marginMomentVoiceIsPaused = false
@@ -1110,6 +1113,7 @@ final class Gate1AppModel: ObservableObject {
             if previousItemID != session.itemId { resetMixWithOtherAudioForNewSession() }
             startMarginMomentIfSpoken(interjection, store: store)
             screen = .playback
+            playbackOpening.requestNow(itemId: session.itemId)
             showNowRequests += 1
             lastError = nil
             return true
