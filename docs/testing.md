@@ -65,6 +65,8 @@ Trace expectations name distinct observations: navigation uses the runtime ancho
 
 ## Adding regression coverage
 
+A change to what the item screen offers after a friend's Margins arrive (`ItemListeningChoices`, its inputs, or the unheard-Margin list) updates the state matrix in [item-states.md](item-states.md): the row's words, and the test that covers it.
+
 Prefer the cheapest layer that exercises the failed boundary. Keep the production app model/router/archive/store in integration tests; inject costly resolution, rendering or OS lookup. Start from a populated library with distinct identities when testing imports. Exercise both completion and recovery, and inspect persisted results after reconstruction.
 
 For asynchronous bugs, explicitly control completion order: start A, start B, finish A late; seek then pause; cancel then deliver completion; mutate a reviewed package after preview. See [Waiting in tests](#waiting-in-tests) for how a test waits. Do not compute expected results by calling the production policy under test.

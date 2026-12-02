@@ -293,7 +293,7 @@ extension Gate1AppModel {
         arrival: SharedMarginPromptStyle.Arrival = .crossed
     ) {
         let style = SharedMarginPromptStyle.style(
-            revealMode: prompt.layer.revealMode, arrival: arrival, assistiveTechnologyRunning: AssistiveTechnology.isRunning)
+            revealMode: effectiveRevealMode(prompt), arrival: arrival, assistiveTechnologyRunning: AssistiveTechnology.isRunning)
         FeedbackBannerHold.marginCard.setTouched(false) // a touch on the card before can't carry over; focus stays where it is
         sharedMarginOffers.toneOnlyCardID = style.isToneOnly && style.expiresAfterMs == nil ? prompt.id : nil
         let pausesSource = sourceWasPlaying && style.pausesSource
@@ -542,6 +542,16 @@ extension Gate1AppModel {
             isApproximate: false,
             clock: clock
         )
+    }
+
+    /// "Play it now" on the coming-up cue, and Next Margin inside your own Margin's lead-in (moved here, hot-file ratchet).
+    func playMarginMomentNow() {
+        marginMomentConductor?.playTargetNow()
+    }
+
+    /// Stops the Margin that's playing and continues the item.
+    func skipMarginMomentVoice() {
+        marginMomentConductor?.skipVoice()
     }
 
     /// The text a narrated Margin moment plans its lead-in on. The item's detail on screen already holds it, and both

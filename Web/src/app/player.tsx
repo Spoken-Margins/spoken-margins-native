@@ -6,7 +6,7 @@ import type { Episode, Margin, PlaybackPosition } from '../shared/model.ts';
 import { useData, type DataApi } from './data.tsx';
 import { friendMargins, readingIntro, readsAloud } from './logic/arrival.ts';
 import { clipRejection, EPISODE_FAILED, failureNoticeShown, nextFailure, type FailureEvent } from './logic/episode-failure.ts';
-import { CrossingClock } from './logic/margin-autoplay.ts';
+import { CrossingClock, GoingBack } from './logic/margin-autoplay.ts';
 import { MarginTurns, endTurnWhenPlaying as endWhenPlaying, pauseUnderReading } from './logic/margin-turns.ts';
 import { arrival, hearingOf, pendingStart, startSurvivesSeek } from './logic/margins-control-center.ts';
 import { MESSAGES, plainError } from './logic/messages.ts';
@@ -197,6 +197,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const runId = useRef(0);
   // Where playback last was, for spotting a Margin's moment being crossed.
   const crossing = useRef(new CrossingClock());
+  // The stretches the listener went back over, whose friend's Margins play again though heard (#5688).
+  const goingBack = useRef(new GoingBack());
   // What to do after a blocked clip is played from the tap (the rest of a run of Margins without the episode).
   const blockedDone = useRef<(() => void) | undefined>(undefined);
   // `end` finishes the clip as if it had played out: what comes next (a queued Margin, the episode) follows.
@@ -722,6 +724,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const finished = target.durationSeconds && resume && resume >= target.durationSeconds - FINISHED_WITHIN_SECONDS;
       pendingSeek.current = options.at ?? (finished ? 0 : resume);
       crossing.current.reset();
+      // Opening it before where it was left (a finished episode starts again; "Start from the beginning") is going back.
+      goingBack.current.clear();
+      goingBack.current.wentBack(resume, pendingSeek.current ?? 0);
       loadedId.current = id;
       pendingStartRef.current = options.start && { ...options.start, episodeId: id, seekTo: pendingSeek.current ?? 0 };
       // Margins on the post's words are placed on the audio's own length, which only the audio can say (#4421).
@@ -999,6 +1004,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           stopReading();
           const asked = pendingStartRef.current;
           if (asked && !startSurvivesSeek(asked.seekTo, event.currentTarget.currentTime)) pendingStartRef.current = undefined;
+          goingBack.current.wentBack(crossing.current.position, event.currentTarget.currentTime);
           crossing.current.seeking(event.currentTarget.currentTime);
           comeUp.current.clear();
         }}
@@ -1043,7 +1049,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             const due = crossing.current.update(episodeMargins.filter((m) => !comeUp.current.has(m.id)), audio.currentTime, () => true);
             for (const m of due) comeUp.current.add(m.id);
             const autoplay = dataRef.current.settings.marginAutoplay;
-            const plays = due.filter((m) => arrival({ hearing: hearingOf(m) }, autoplay) === 'plays');
+            const again = goingBack.current;
+            const plays = due.filter((m) => arrival({ hearing: hearingOf(m) }, autoplay) === 'plays' || (autoplay === 'unheard' && again.replays(m)));
+            for (const m of plays) again.played(m);
             const queued = [...started, ...plays];
             if (queued.length > 0) fire(queued);
             else if (due.length > 0) void tone();

@@ -191,11 +191,13 @@ extension Gate1AppModel {
         var addedItemIds: [String] = []
         var failedSharedArticles = 0
         var transcriptRefusals: [TranscriptImportMessage] = []
+        var audioRefusals: [(fileName: String, error: Error)] = []
         // The failure goes last, so a success banner for another share in the same drain can't cover it.
         defer {
             reportPendingHandoffsAdded(itemIds: addedItemIds)
             announceFailedSharedArticles(count: failedSharedArticles)
             reportTranscriptHandoffRefusals(transcriptRefusals)
+            reportSharedAudioRefusals(audioRefusals)
         }
 
         do {
@@ -280,6 +282,11 @@ extension Gate1AppModel {
         let transcripts = await drainTranscriptHandoffs()
         addedItemIds.append(contentsOf: transcripts.addedItemIds)
         transcriptRefusals.append(contentsOf: transcripts.refusals)
+
+        // MP3, M4A and M4B files the share extension copied unread, imported as a pick from Files is (#5683).
+        let audio = await drainSharedAudioHandoffs()
+        addedItemIds.append(contentsOf: audio.addedItemIds)
+        audioRefusals.append(contentsOf: audio.refusals)
     }
 
     private nonisolated static func sourceLinkStoreOutcome(_ error: any Error) -> PendingHandoffOutcome? {
