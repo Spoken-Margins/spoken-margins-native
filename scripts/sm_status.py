@@ -9,8 +9,9 @@ This is that read, in one call:
   scripts/sm_status.py --json          the same facts for scripts (scripts/sm_sweep.py reads it)
   scripts/sm_status.py --pr 1575       only these PRs (repeatable)
 
-Open PRs into any other base are listed after the flags, one line each (#5696): nothing merges them, and the
-Margins tab screens (#4496) sat ten days stacked on another PR's branch without ever showing here.
+After the flags come every PR waiting for the owner's merge tap, in this repository or ops-private, and then the open PRs
+into any other base, one line each (#5696). Nothing merges a PR into another base: the Margins tab screens (#4496) sat
+ten days stacked on another PR's branch without ever showing here.
 
 A line is: number, head sha7, the lane's verdict on that head ("none on head" when the only reports are on older
 commits), the audit on that head, mergeable state, the labels that matter, the linked issue, then the title.
@@ -559,7 +560,8 @@ def analyse(bundle: dict, classify=None) -> dict:
 
     return {'number': pull.get('number'), 'title': pull.get('title') or '', 'url': pull.get('html_url') or '',
             'head': head, 'head7': head7, 'draft': bool(pull.get('draft')), 'mergeable': word,
-            'tapped': 'owner-tap' in labels, 'created_at': pull.get('created_at') or '',
+            'tapped': 'owner-tap' in labels, 'tap_listed': 'needs-owner-tap' in labels,
+            'created_at': pull.get('created_at') or '',
             'labels': [label for label in SHOWN_LABELS if label in labels], 'issue': linked_issue(pull),
             'issues': linked_issues(pull), 'closes': closing_issues(pull),
             'lane': short(lane), 't3': short(t3),
@@ -576,7 +578,7 @@ def analyse(bundle: dict, classify=None) -> dict:
 
 def snapshot(api, now: dt.datetime | None = None, only: list[int] | None = None, classify=None,
              workers: int = 6, sleep=time.sleep, ops_api=None) -> dict:
-    """Read every open PR into the trunk and judge it, and (with ops_api) the open PRs of the owner's private repo,
+    """Read every open PR into the trunk and judge it, list the PRs into other bases, and (with ops_api) the open PRs of the owner's private repo,
     each of which waits for his merge tap. Raises GitHubError when the trunk's PR list itself can't be read."""
     now = now or dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
     summaries = api.pages(f'pulls?state=open&base={BASE}&sort=created&direction=asc')
@@ -602,7 +604,9 @@ def snapshot(api, now: dt.datetime | None = None, only: list[int] | None = None,
 
 def owner_taps(rows: list[dict], ops_api, now: dt.datetime) -> dict:
     """Every PR waiting for the owner's merge tap (#5696): {'native': [...], 'ops': [...] or None, 'ops_error': str}.
-    Native: a non-draft PR into the trunk that touches the owner-tap paths and lacks his `owner-tap` label. Ops: every
+    Native: a non-draft PR into the trunk that touches the owner-tap paths (or carries owner_tap_alert.py's
+    `needs-owner-tap`, which also covers a diff this snapshot couldn't classify) and lacks his `owner-tap` label. A PR
+    he approved but that hasn't merged stays listed: it is resolved when it merges or closes. Ops: every
     open non-draft PR in OPS_REPO, since only he merges there (owner, 2026-12-02: no agent merges an ops-private rule
     PR on quoted owner words). `ops` is None when ops_api is None or its list can't be read. Seven ops-private PRs and
     native #4441 waited up to 19 days because their only announcement was on GitHub, which he doesn't read."""
@@ -610,7 +614,7 @@ def owner_taps(rows: list[dict], ops_api, now: dt.datetime) -> dict:
         return (now - parse_time(created)).days if created else None
     native = [{'repo': 'native', 'number': r['number'], 'title': r['title'], 'url': r['url'], 'age_days': age(r.get('created_at'))}
               for r in rows if not r.get('draft') and not r.get('tapped')
-              and any(f['code'] == 'owner-tap' for f in r['flags'])]
+              and (r.get('tap_listed') or any(f['code'] == 'owner-tap' for f in r['flags']))]
     found = {'native': native, 'ops': None, 'ops_error': ''}
     if ops_api is None:
         found['ops_error'] = 'not read'

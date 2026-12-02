@@ -434,6 +434,18 @@ def how_named(text: Optional[str], number: int, repo: str) -> Optional[str]:
     return None
 
 
+def named_issues(text: Optional[str], own_number: int, repo: str) -> list[int]:
+    """Every issue of <repo> the text names with a closing keyword or `Part of`, in order, not the PR's own number
+    (merge policy rule 7, #5696). Code, quotes and HTML comments are ignored, as in closing_issues."""
+    found = closing_issues(text, own_number, repo)
+    for match in PART_OF.finditer(CODE_SPAN.sub('', visible(text))):
+        slug = match.group('slug') or match.group('url') or ''
+        number = int(match.group('n') or match.group('sn') or match.group('un'))
+        if (not slug or slug.lower() == repo.lower()) and number != own_number:
+            found.append(number)
+    return list(dict.fromkeys(found))
+
+
 def pr_source(gh, pull: dict, number: int, message: str = '') -> Optional[tuple]:
     """(pull, trusted comments, closes) for one merged PR as a source for issue <number>, or None when the PR does not name
     the issue. Its body and the closing commit's <message> are what merge policy reads; a PR that merely mentions the

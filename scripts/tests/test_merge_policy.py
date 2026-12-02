@@ -219,7 +219,8 @@ class BlockerTests(unittest.TestCase):
                 self.assertIn('issue of its own', reasons[0])
                 self.assertFalse(policy.is_waiting(reasons[0]))
         # The two-PR split and a proof still owed both say `Part of` their own issue; no issue at all is not held here.
-        for body in ('Part of #3216\n\nPart of #5658', 'Part of #5658', 'Closes #5658, part of #3216', 'No issue', ''):
+        for body in ('Part of #3216\n\nPart of #5658', 'Part of #5658', 'Closes #5658, part of #3216', 'No issue', '',
+                     'Part of https://github.com/other/place/issues/3216', 'Not this: `Part of #3216`'):
             with self.subTest(body=body):
                 reasons, _ = self.check(files, FakeGitHub(body=body, issues=issues))
                 self.assertEqual(reasons, [])

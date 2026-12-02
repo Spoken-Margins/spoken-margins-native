@@ -50,14 +50,16 @@ It looks for twenty things:
   15. a workflow the VPS dispatch backstop keeps alive (ops/dispatch-backstop) with no run for twice its interval
      (#4937): GitHub's schedule dropped it and the backstop did not start it either. The backstop only logs to the
      VPS's journald, which nobody reads; a missing token, a 403 or a stopped timer showed nowhere else
-  16. a PR nobody is moving (#5696; drafts only from 2026-11-22): a draft, a PR the merge queue dropped (`needs-fix`)
+  16. a PR nobody is moving (#5696; until 2026-12-02 it read only drafts): a draft, a PR the merge queue dropped (`needs-fix`)
      or a PR into a base other than the trunk with no commit for 24 hours, or a "do not merge" draft or an unarmed PR
      into the trunk with none for 7 days. The PR status snapshot reads only armed work into the trunk, and threads
      claim issues, not PRs. The Margins tab redesign (#4466, #4496, #4505) was built as three drafts naming only
      tracker #3216 in an owner session on 2026-11-17; the session was archived the next day, the Test Desk's FAIL
      report on #4496 went to "the author", and this rule's warning sat from 11-24 to 12-02 because there was no issue
      to hand a thread. So --apply files one (`ready`, one area, `where:mac` for an app sharing screen) for each such PR
-     whose body names no open issue of its own, up to three a run, and adds `Part of #M` to the PR body
+     whose body names no open issue of its own and that no open issue links to, up to three a run, and adds `Part of #M`
+     to the PR body. Not for an outside contributor's PR, and never a second time for one PR. An unarmed PR waiting on
+     the owner (`owner-tap`, `needs-owner-tap`, `needs-owner`) is not stalled: rule 20 lists it
   17. an open issue with no queue state at all (2026-12-01: #4709, #5474 sat 9 days with `ready` left off and a
      comment saying why; rule 7 counted them among 60 and named only the oldest ten). Every open issue has one of:
      a queue/state label, the Later milestone, or a native GitHub "blocked by" link to an open issue. Each is listed
@@ -119,7 +121,6 @@ sys.path.insert(0, str(HERE.parent / 'ops' / 'dial'))
 sys.path.insert(0, str(HERE.parent / 'ops' / 'dispatch-backstop'))
 import comment_trust  # noqa: E402  (#1822: only the owner's, collaborators' and the bot's comments are believed)
 import dial_gate  # noqa: E402  (the Dial's own reading of the tick boxes, claim notes and usage breaker)
-import pr_issue_link  # noqa: E402  (rule 16: which issues a PR body names, as the issue-link check reads them)
 import real_use_proof  # noqa: E402  (rule 8: the proof sweep's own verdict and closing-keyword reading, #5657)
 import sm_dispatch_backstop as backstop  # noqa: E402  (rule 15: which workflows it keeps alive, and what counts as a run)
 import sm_status  # noqa: E402
@@ -164,6 +165,7 @@ SCHEDULE_GAP = 2                               # rule 15: no run for this many i
 STALL_QUIET = dt.timedelta(hours=24)           # rule 16: a draft, dropped or off-main PR with no commit this long is stalled
 KEPT_QUIET = dt.timedelta(days=7)              # rule 16: a "do not merge" draft or an unarmed trunk PR this quiet is stalled
 KEEP_DRAFT = re.compile(r'\bdo[\s-]*not[\s-]*merge\b', re.I)   # rule 16: drafts meant to stay drafts (mutation proofs)
+UNARMED_ON_PURPOSE = {'owner-tap', 'needs-owner-tap', 'needs-owner'}   # rule 16: unarmed while it waits on the owner (rule 20)
 DROPPED_LABEL = 'needs-fix'                    # rule 16: scripts/merge_queue_dequeued.py's mark on a PR the queue removed
 STALLED_FILE_CAP = 3                           # rule 16: issues filed per --apply run, so a backlog of old drafts trickles in
 STALLED_MARK = '<!-- sm-sweep:stalled-pr -->'
@@ -789,7 +791,7 @@ def stalled_prs(api, now, trunk=None):
     merge" draft, KEPT_QUIET: a proof someone has to run), `dropped` (`needs-fix`: the merge queue removed it,
     STALL_QUIET), `off-main` (into another base, which nothing merges, STALL_QUIET) and `unarmed` (into the trunk with no
     `automerge`, KEPT_QUIET). committed_at is None when the commit couldn't be read (unknown is not fresh).
-    `own` is the first issue the body names (scripts/pr_issue_link.py's reading) that is open and not a `tracker`;
+    `own` is the first issue the body names (real_use_proof.named_issues: Closes or Part of, outside code and quotes) that is open and not a `tracker`;
     `unknown` is True when an issue it names couldn't be read, so no issue is filed for it. Raises GitHubError when
     the PR list can't be read."""
     trunk = trunk or trunk_branch()
@@ -815,7 +817,7 @@ def stalled_prs(api, now, trunk=None):
             kind, quiet = 'off-main', STALL_QUIET
         elif DROPPED_LABEL in labels:
             kind, quiet = 'dropped', STALL_QUIET
-        elif 'automerge' not in labels:
+        elif 'automerge' not in labels and not set(labels) & UNARMED_ON_PURPOSE:
             kind, quiet = 'unarmed', KEPT_QUIET
         else:
             continue
@@ -829,7 +831,7 @@ def stalled_prs(api, now, trunk=None):
                 committed = None
         if committed and now - when(committed) < quiet:
             continue
-        named = pr_issue_link.named_issues(pull)
+        named = real_use_proof.named_issues(pull.get('body') or '', pull['number'], getattr(api, 'repo', ''))
         own, trackers, closed, unknown = None, [], [], False
         for number in named:
             found = issue_of(number)
@@ -856,7 +858,7 @@ def stalled_prs(api, now, trunk=None):
                 unknown = True
         rows.append({'number': pull['number'], 'title': title, 'base': base, 'kind': kind, 'committed_at': committed,
                      'mentioned': sorted(set(mentioned)),
-                     'sha': sha,
+                     'sha': sha, 'trusted': comment_trust.trusted(pull),
                      'labels': labels, 'body': pull.get('body') or '', 'named': named, 'own': own,
                      'trackers': trackers, 'closed': closed, 'unknown': unknown,
                      'named_labels': {n: issues[n]['labels'] for n in named if issues.get(n)}})
@@ -954,6 +956,11 @@ def stalled_detail(row, now):
     if row['own']:
         todo = (f'its own issue #{row["own"]} owns the work: make sure #{row["own"]} is `ready` (or claimed by a live '
                 'thread), not held on this PR')
+    elif STALLED_PART_OF in row['body']:
+        todo = ('rule 16 filed an issue for it earlier and that issue is closed: close the PR with a line saying why, '
+                'or name the issue that now carries its work')
+    elif not row['trusted']:
+        todo = 'it is an outside contributor\'s PR, so no issue is filed from its text: a collaborator reads it and decides'
     elif row['unknown']:
         todo = 'an issue it names, or its links, could not be read, so no issue is filed this run'
     elif row.get('mentioned'):
@@ -1009,6 +1016,14 @@ Whatever the PR touches: the journeys in docs/journeys.md, packets, the database
     return (title if len(title) <= 120 else title[:119] + '…'), labels, body
 
 
+def fileable(row):
+    """Whether rule 16 may file an issue for this stalled PR: no open issue of its own or linking to it, nothing
+    unreadable, not already filed for (its body carries the mark even after that issue closed: a closed filing was a
+    decision, not a gap), and opened by one of ours, since an outsider's text never becomes a `ready` issue (#1822)."""
+    return (not row['own'] and not row['unknown'] and not row['mentioned'] and row['trusted']
+            and STALLED_PART_OF not in row['body'])
+
+
 def file_stalled(api, row):
     """Rule 16's write (#5696): file the issue a stalled PR with no issue of its own needs, then name it in the PR's
     body (`Part of #M`) and comment on the PR. Re-reads the PR first and does nothing if it changed, already names an
@@ -1019,7 +1034,7 @@ def file_stalled(api, row):
         if current.get('state') != 'open' or (current.get('head') or {}).get('sha') != row['sha']:
             return 'skipped: the PR changed while the sweep ran'
         body = current.get('body') or ''
-        if STALLED_PART_OF in body or set(pr_issue_link.named_issues(current)) - set(row['named']):
+        if STALLED_PART_OF in body or set(real_use_proof.named_issues(body, number, getattr(api, 'repo', ''))) - set(row['named']):
             return 'skipped: the PR already names another issue'
         if any(STALLED_MARK in (c.get('body') or '') for c in api.pages(f'issues/{number}/comments')):
             return 'skipped: rule 16 already filed for it'
@@ -1429,10 +1444,13 @@ def main(argv=None, api=None, now=None):
                     action['applied'] = unblock(api, action['unblock'])
                 elif action['rule'] == 'queueless':
                     action['applied'] = flag_queueless(api, action['rows'], now)
-            orphans = [a for a in actions if a['rule'] == 'pr-stalled' and not a['stalled']['own']
-                       and not a['stalled']['unknown'] and not a['stalled']['mentioned']]
-            for action in sorted(orphans, key=lambda a: a['stalled']['committed_at'] or '')[:STALLED_FILE_CAP]:
+            filed = 0
+            for action in sorted((a for a in actions if a['rule'] == 'pr-stalled' and fileable(a['stalled'])),
+                                 key=lambda a: a['stalled']['committed_at'] or ''):
+                if filed >= STALLED_FILE_CAP:
+                    break
                 action['applied'] = file_stalled(api, action['stalled'])
+                filed += action['applied'].startswith('filed')
     except (sm_status.GitHubError, OSError, ValueError) as error:
         print(f'ERROR: {error}', file=sys.stderr)
         return 2

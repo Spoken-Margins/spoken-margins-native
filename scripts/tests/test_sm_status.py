@@ -519,16 +519,19 @@ class Snapshot(unittest.TestCase):
         tapped['pull'] = dict(tapped['pull'], number=3)
         plain = bundle(labels=())
         plain['pull'] = dict(plain['pull'], number=4)
+        listed = bundle(labels=('needs-owner-tap',))      # owner_tap_alert.py's label counts even when scope is unknown
+        listed['pull'] = dict(listed['pull'], number=5)
         ops = FakeAPI({'pulls?state=open&per_page=100': [
             {'number': 18, 'title': 'OWNER.md: queue state', 'html_url': 'https://x/18', 'draft': False,
              'created_at': status.stamp(NOW - dt.timedelta(days=1))},
             {'number': 19, 'title': 'draft note', 'html_url': 'https://x/19', 'draft': True, 'created_at': ''}]})
-        snap = status.snapshot(FakeAPI(routes_for(tap, tapped, plain)), NOW, sleep=lambda s: None, ops_api=ops)
+        snap = status.snapshot(FakeAPI(routes_for(tap, tapped, plain, listed)), NOW, sleep=lambda s: None, ops_api=ops)
         taps = snap['owner_taps']
-        self.assertEqual([(r['repo'], r['number'], r['age_days']) for r in taps['native'] + taps['ops']],
-                         [('native', 4441, 15), ('ops-private', 18, 1)])
+        self.assertEqual([(r['repo'], r['number']) for r in taps['native'] + taps['ops']],
+                         [('native', 4441), ('native', 5), ('ops-private', 18)])
+        self.assertEqual([taps['native'][0]['age_days'], taps['ops'][0]['age_days']], [15, 1])
         text = status.render(snap)
-        self.assertIn("Waiting for the owner's merge tap (2)", text)
+        self.assertIn("Waiting for the owner's merge tap (3)", text)
         self.assertIn('ops-private #18, 1d old | OWNER.md: queue state | https://x/18', text)
         unread = status.snapshot(FakeAPI(routes_for(tap)), NOW, sleep=lambda s: None,
                                  ops_api=FakeAPI({'pulls?state=open&per_page=100': status.GitHubError('HTTP 403')}))
