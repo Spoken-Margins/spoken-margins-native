@@ -217,17 +217,18 @@ final class ShareAsLinkRenderingTests: XCTestCase {
         XCTAssertEqual(metadata.originalURL, link)
         let provider = try XCTUnwrap(metadata.imageProvider)
         let loaded = expectation(description: "the card's picture loads")
+        nonisolated(unsafe) var picture: UIImage?
         provider.loadObject(ofClass: UIImage.self) { image, _ in
-            if let image = image as? UIImage {
-                XCTAssertEqual(image.size, CGSize(width: ShareLinkCardPicture.side, height: ShareLinkCardPicture.side))
-                let attachment = XCTAttachment(image: image)
-                attachment.name = "share-link-messages-card-no-artwork"
-                attachment.lifetime = .keepAlways
-                self.add(attachment)
-            }
+            picture = image as? UIImage
             loaded.fulfill()
         }
         wait(for: [loaded], timeout: 30)
+        let image = try XCTUnwrap(picture, "the card's picture provider gave no image")
+        XCTAssertEqual(image.size, CGSize(width: ShareLinkCardPicture.side, height: ShareLinkCardPicture.side))
+        let attachment = XCTAttachment(image: image)
+        attachment.name = "share-link-messages-card-no-artwork"
+        attachment.lifetime = .keepAlways
+        add(attachment)
 
         let sheet = ShareLinkActivityView(message: box, companionFile: nil).makeController()
         XCTAssertEqual(sheet.excludedActivityTypes, [.addToReadingList], "a reading list would get the sentence without the link")
@@ -244,7 +245,7 @@ final class ShareAsLinkRenderingTests: XCTestCase {
         XCTAssertEqual(text.activityViewController(controller, itemForActivityType: .message) as? String, full)
     }
 
-    /// #5625: the picture with artwork, attached for a look. The pill sits on the artwork at any shape.
+    /// #5625: the picture with artwork at three shapes, attached for a look; the check is that drawing doesn't fail.
     func testTheCardPictureDrawsOnWideAndTallArtwork() {
         let card = ShareLinkCard(itemTitle: "Episode", title: "Episode · Show", pill: "12 Margins from Bartholomew Wint…")
         for (name, size) in [("square", CGSize(width: 300, height: 300)), ("wide", CGSize(width: 640, height: 360)), ("tall", CGSize(width: 360, height: 640))] {

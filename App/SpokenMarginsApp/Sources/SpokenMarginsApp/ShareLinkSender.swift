@@ -191,7 +191,7 @@ final class ShareLinkSender: ObservableObject {
             guard requests.accepts(ticket) else { return }
             switch result {
             case .link(let url, let expiresAt):
-                // The item's picture link, from the Library's own record: a file read, nothing fetched (#5625).
+                // The item's picture link, from the Library's own record (a file read); the picture loads only when Messages asks (#5625).
                 var artworkURL: URL?
                 if let itemId {
                     await ItemArtworkModel.shared.loadIfNeeded()

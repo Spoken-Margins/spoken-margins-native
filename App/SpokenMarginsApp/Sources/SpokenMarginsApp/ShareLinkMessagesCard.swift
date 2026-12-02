@@ -38,9 +38,24 @@ struct ShareLinkMessageCard: Equatable, Sendable {
         return metadata
     }
 
-    /// The Library's loader, at the Now Playing card's size: usually already on disk, since the Library drew it.
+    /// How long Messages waits for the artwork before the card falls back to the plain tile.
+    static let artworkWait: Duration = .seconds(4)
+
+    /// The Library's loader at the Now Playing card's size. It is on disk when the item was played; otherwise it comes
+    /// from the publisher's image address now, on the sender's share tap, and the tile is used if it takes too long.
     @Sendable static func loadArtwork(_ url: URL) async -> UIImage? {
-        await ArtworkThumbnailLoader.shared.thumbnail(for: url, maxPixelSize: ArtworkThumbnailLoader.nowPlayingPixelSize)
+        await withTaskGroup(of: UIImage?.self) { group in
+            group.addTask {
+                await ArtworkThumbnailLoader.shared.thumbnail(for: url, maxPixelSize: ArtworkThumbnailLoader.nowPlayingPixelSize)
+            }
+            group.addTask {
+                try? await Task.sleep(for: artworkWait)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
     }
 }
 
