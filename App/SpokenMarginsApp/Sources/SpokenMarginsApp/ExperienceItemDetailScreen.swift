@@ -36,6 +36,8 @@ struct ExperienceItemDetailScreen: View {
     @State private var episodeLinkText = ""
     @State private var showsReactions = false
     @State private var collectionItem: LibraryItemRow?
+    /// The arrival preview (#3216): Play on an item a friend's unheard Margins arrived on, before the listener has a place.
+    @State private var showsArrivalPreview = false
     /// A Margin with no place, opened from Recent Margins (#4233): it has no moment to show in the Timeline.
     @State private var unplacedMargin: MarginRow?
     /// The friend help, from a friend's episode whose download failed (#5268).
@@ -280,6 +282,9 @@ struct ExperienceItemDetailScreen: View {
             .task(id: model.selectedItem.id) { await refreshEpisodeLinkStatus() }
             .task(id: "\(model.selectedItem.id)|\(model.feedSubscriptions.count)") {
                 showLessTarget = await model.showLessTarget(itemId: model.selectedItem.id)
+            }
+            .trackedFullScreenCover(isPresented: $showsArrivalPreview) {
+                MarginsArrivalPreviewView().environmentObject(model)
             }
             // Runs again when the item's Library row arrives, so the entry is not missed on a screen opened before the row.
             .task(id: "\(model.selectedItem.id)|\(model.libraryItems.contains { $0.id == model.selectedItem.id })") {
@@ -609,12 +614,25 @@ struct ExperienceItemDetailScreen: View {
                 : nil,
             arrivalLine: arrival.line,
             choices: choices,
-            onMainButton: { tapped(.play, holdsEarlyTap: holdsEarlyTap) },
+            onMainButton: { playTapped(holdsEarlyTap: holdsEarlyTap) },
             // Only "Skip to …" waits on a Margin's audio; "Listen without them" and "Play from the start" need none.
             onSecondChoice: {
                 tapped(.skip, holdsEarlyTap: holdsEarlyTap && choices.secondaryAction == .reviewNewMargins(thenContinue: false))
             }
         )
+    }
+
+    /// Play. The arrival preview comes first on a fresh item with friends' unheard Margins (#3216); otherwise Play runs as
+    /// before, through the early-tap keeper (#3788).
+    private func playTapped(holdsEarlyTap: Bool) {
+        if MarginsArrivalPreview.shows(
+            MarginsTabSource(model: model).rows,
+            resumePlace: model.selectedItemPreferredContinuationSession?.position,
+            hasFinishedSession: hasFinishedSession) {
+            showsArrivalPreview = true
+            return
+        }
+        tapped(.play, holdsEarlyTap: holdsEarlyTap)
     }
 
     /// A tap on a pinned button. With the friend's intro showing it goes through the keeper, which runs it now or keeps it
