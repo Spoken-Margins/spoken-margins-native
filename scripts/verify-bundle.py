@@ -25,7 +25,7 @@ def inspect_bundle(app):
     attributes = metadata['NSExtensionAttributes']
     rule = attributes['NSExtensionActivationRule']
     for identifier in ('com.spokenmargins.package', 'com.adobe.pdf', 'public.url', 'public.text',
-                       'org.openxmlformats.wordprocessingml.document', 'com.apple.property-list'):
+                       'org.openxmlformats.wordprocessingml.document', 'com.apple.property-list', 'public.audio'):
         if f'UTI-CONFORMS-TO "{identifier}"' not in rule:
             raise ValueError(f'Activation metadata omits {identifier}')
     resource = extension / (attributes['NSExtensionJavaScriptPreprocessingFile'] + '.js')

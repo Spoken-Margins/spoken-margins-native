@@ -382,6 +382,8 @@ targets:
       # Foundation-only and host-tested in SessionKit, where the app's drain reads the same folder.
       - path: Packages/SessionKit/Sources/SessionKit/TranscriptHandoffFolder.swift
       - path: Packages/SessionKit/Sources/SessionKit/TranscriptImportMessage.swift
+      # An MP3 or audiobook file is copied into the App Group unread (#5683), for the app's import from Files to add.
+      - path: Packages/SessionKit/Sources/SessionKit/SharedAudioHandoffFolder.swift
       - path: App/Gate2Shared/Sources
         type: syncedFolder
         excludes:
@@ -422,7 +424,8 @@ targets:
               ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" ||
               ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.text" ||
               ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "org.openxmlformats.wordprocessingml.document" ||
-              ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.apple.property-list"
+              ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.apple.property-list" ||
+              ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.audio"
               ).@count > 0
               ).@count > 0
   SpokenMarginsAppUITests:
