@@ -406,7 +406,10 @@ struct FirstRunArticleSheet: View {
                 .accessibilityIdentifier("firstRun.article.loading")
             } else {
                 PasteButton(supportedContentTypes: PastedClipboardContent.supportedTypes) { providers in
-                    Task { @MainActor in paste(await PastedClipboardContent.text(from: providers)) }
+                    Task { @MainActor in
+                        let text = await PastedClipboardContent.text(from: providers)
+                        model.hangTelemetry.labels.scoped("firstRun.articlePaste") { paste(text) }
+                    }
                 }
                 .labelStyle(.titleAndIcon)
                 .buttonBorderShape(.capsule)
