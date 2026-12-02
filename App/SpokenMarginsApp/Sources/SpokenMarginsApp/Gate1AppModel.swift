@@ -68,6 +68,8 @@ final class Gate1AppModel: ObservableObject {
                 return
             }
             presentedScreen = newValue
+            // Back in the Library or an item's screen: the next playback screen is an open, not a rebuild (#5680 audit).
+            if newValue == .home || newValue == .item { playbackOpening.leftPlayback() }
         }
     }
     /// Publishes to every screen except when only the playback position moved (`publishSnapshotChange`, #2074).
@@ -1169,16 +1171,6 @@ final class Gate1AppModel: ObservableObject {
             return
         }
         diagnostics["marginMoment"] = "started:lead_in_ms=\(sequence.target.mediaTimeMs - sequence.startMediaTimeMs);others=\(sequence.unplayed.count - 1);approximate=\(isApproximate);clock=\(clock.isNarratedText ? "narrated_text" : "media")"
-    }
-
-    /// "Play it now" on the coming-up cue.
-    func playMarginMomentNow() {
-        marginMomentConductor?.playTargetNow()
-    }
-
-    /// Stops the Margin that's playing and continues the item.
-    func skipMarginMomentVoice() {
-        marginMomentConductor?.skipVoice()
     }
 
     /// Stops playing Margins inline. The item keeps its current play state.

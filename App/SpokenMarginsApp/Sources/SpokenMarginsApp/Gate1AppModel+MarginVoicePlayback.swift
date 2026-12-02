@@ -544,6 +544,16 @@ extension Gate1AppModel {
         )
     }
 
+    /// "Play it now" on the coming-up cue, and Next Margin inside your own Margin's lead-in (moved here, hot-file ratchet).
+    func playMarginMomentNow() {
+        marginMomentConductor?.playTargetNow()
+    }
+
+    /// Stops the Margin that's playing and continues the item.
+    func skipMarginMomentVoice() {
+        marginMomentConductor?.skipVoice()
+    }
+
     /// The text a narrated Margin moment plans its lead-in on. The item's detail on screen already holds it, and both
     /// callers set `selectedItem` to this item first, so it is not read from the store on the main actor again (#2506).
     /// Another item's detail gives no text, which only loses the sentence-start snap, and is noted in Diagnostics.

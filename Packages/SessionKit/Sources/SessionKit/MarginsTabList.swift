@@ -127,22 +127,38 @@ extension MarginsControlCenter {
 /// friend's Margin never read aloud lands with its words on Now's card (#4934), and a Margin's moment started from
 /// outside the playback screen lands on Now (#3961). The screen is rebuilt on every open, after the go-to asked, so the
 /// request is kept here for that item; the open uses it up, and leaving the screen drops one no open used.
+///
+/// The screen is also rebuilt when it comes back from recording or writing a Margin, the permission prompt or the full
+/// Timeline. That is not an open, so only the first build for an item counts (#5680 audit on e3f9af2, finding 2): the item
+/// it opened on is kept until the listener leaves playback for the Library or the item's screen (`leftPlayback`).
 public struct PlaybackOpeningPane: Equatable, Sendable {
     private var nowRequestedItemId: String?
+    private var openedItemId: String?
 
     public init() {}
 
     public mutating func requestNow(itemId: String) { nowRequestedItemId = itemId }
 
     public mutating func opensOnMarginsTab(itemId: String, rows: [MarginsControlCenter.Row]) -> Bool {
+        let rebuilt = openedItemId == itemId
+        openedItemId = itemId
         if nowRequestedItemId == itemId {
             nowRequestedItemId = nil
             return false
         }
+        guard !rebuilt else { return false }
         return MarginsControlCenter.opensOnMarginsTab(rows)
     }
 
+    /// The playback screen went away. A Now request no open used is dropped; the item it opened on is kept, since a
+    /// rebuild after a recording or the full Timeline is not a new open.
     public mutating func screenClosed() { nowRequestedItemId = nil }
+
+    /// The listener left playback for the Library or an item's screen: the next build of the playback screen is an open.
+    public mutating func leftPlayback() {
+        openedItemId = nil
+        nowRequestedItemId = nil
+    }
 
     /// Whether a go-to's Now request moves a playback screen already showing to Now. A jump from the Margins tab stays
     /// there, where its row shows it playing (prototype v3), unless the go-to landed with a card to read, which only Now
@@ -161,17 +177,56 @@ extension NextMarginSkip {
         case playFriendsMarginNow
         /// Inside the lead-in of a Margin whose moment is already running: play it now (`playTargetNow`).
         case playMomentNow
-        /// Inside the lead-in otherwise, as for your own Margin: seek to the Margin itself and play on.
+        /// Inside the lead-in of a Margin whose go-to lands on the Margin itself (a friend's Margin never read aloud, your
+        /// own written one): the row's go-to, which shows the Margin's card and marks a friend's heard (#4934, #4938).
+        case goToMargin
+        /// Inside the lead-in of your own spoken Margin: start its moment and play the Margin now, so it is heard there.
+        case startMomentAtMargin
+        /// Inside the lead-in otherwise (a friend's voiced Margin that can't play now): seek to the Margin and play on.
         case seek(toMs: Int)
     }
 
-    /// The press for this skip. Starting your own Margin's moment begins at its lead-in, behind the playhead once inside
-    /// it, so inside the lead-in the press goes to the Margin itself instead (#5680 audit).
-    public func press(friendsMarginCanPlayNow: Bool, momentRunsForTarget: Bool) -> Press {
-        guard action == .playMargin else { return .startFromLeadIn }
-        if friendsMarginCanPlayNow { return .playFriendsMarginNow }
-        if momentRunsForTarget { return .playMomentNow }
-        return .seek(toMs: destinationMs)
+    /// The Margin the press lands on, as the app knows it.
+    public struct Target: Equatable, Sendable {
+        /// How the row's own go-to reaches the Margin.
+        public enum GoTo: Equatable, Sendable {
+            /// Straight to the Margin's place, with no lead-in: a friend's Margin never read aloud, your own written one.
+            case landsOnMargin
+            /// Your own spoken Margin's moment.
+            case yourMoment
+            /// A friend's voiced Margin's moment.
+            case friendsMoment
+        }
+
+        public let goTo: GoTo
+        /// The run-up the go-to's moment starts with (`MarginMomentSequence.effectiveLeadInMs`); 0 for `.landsOnMargin`.
+        public let momentLeadInMs: Int
+        public let friendsMarginCanPlayNow: Bool
+        public let momentRunsForTarget: Bool
+
+        public init(goTo: GoTo, momentLeadInMs: Int, friendsMarginCanPlayNow: Bool = false, momentRunsForTarget: Bool = false) {
+            self.goTo = goTo
+            self.momentLeadInMs = goTo == .landsOnMargin ? 0 : max(0, momentLeadInMs)
+            self.friendsMarginCanPlayNow = friendsMarginCanPlayNow
+            self.momentRunsForTarget = momentRunsForTarget
+        }
+    }
+
+    /// The press for this skip. A moment starts at its own lead-in, which can be longer than the pill's 20 s (a sender's
+    /// chosen length, up to 300 s, or a moment's 30 s). Starting it from behind the playhead would move the playhead back,
+    /// so once the playhead is inside that run-up the press goes into the Margin itself instead (#5680 audit on e3f9af2,
+    /// findings 1 and 3). Each way in does what the row's own go-to does there, so none of them drifts apart (#4934).
+    public func press(playheadMs: Int, target: Target) -> Press {
+        let momentStartMs = max(0, marginTimeMs - target.momentLeadInMs)
+        let startsBehindPlayhead = target.goTo != .landsOnMargin && momentStartMs < playheadMs
+        guard action == .playMargin || startsBehindPlayhead else { return .startFromLeadIn }
+        if target.friendsMarginCanPlayNow { return .playFriendsMarginNow }
+        if target.momentRunsForTarget { return .playMomentNow }
+        switch target.goTo {
+        case .landsOnMargin: return .goToMargin
+        case .yourMoment: return .startMomentAtMargin
+        case .friendsMoment: return .seek(toMs: marginTimeMs)
+        }
     }
 }
 

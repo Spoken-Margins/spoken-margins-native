@@ -112,15 +112,39 @@ final class MarginsTabSeedGatesTests: XCTestCase {
         let itemId = UITestingLaunchSeed.podcastItemId
         var opening = PlaybackOpeningPane()
         XCTAssertTrue(opening.opensOnMarginsTab(itemId: itemId, rows: rows))
+        opening.leftPlayback()
         opening.requestNow(itemId: itemId)
         XCTAssertFalse(opening.opensOnMarginsTab(itemId: itemId, rows: rows))
+        opening.leftPlayback()
         XCTAssertTrue(opening.opensOnMarginsTab(itemId: itemId, rows: rows), "the open used the request up")
 
+        opening.leftPlayback()
         opening.requestNow(itemId: "another-item")
         XCTAssertTrue(opening.opensOnMarginsTab(itemId: itemId, rows: rows), "a request is for its own item")
+        opening.leftPlayback()
         opening.requestNow(itemId: itemId)
         opening.screenClosed()
         XCTAssertTrue(opening.opensOnMarginsTab(itemId: itemId, rows: rows), "leaving the screen drops an unused request")
+    }
+
+    /// Coming back from recording or writing a Margin, the permission prompt or the full Timeline rebuilds the playback
+    /// screen with the same item. That is not an open: it stays on the pane the listener left, never switching to Margins
+    /// (#5680 audit on e3f9af2, finding 2). A new item, or a fresh open after the Library or the item's screen, still does.
+    func testARebuildWithTheSameItemIsNotAnOpen() {
+        let rows = countedRows(seededItem())
+        let itemId = UITestingLaunchSeed.podcastItemId
+        var opening = PlaybackOpeningPane()
+        XCTAssertTrue(opening.opensOnMarginsTab(itemId: itemId, rows: rows), "the first open of an item with unheard Margins")
+        opening.screenClosed() // a recording took the screen
+        XCTAssertFalse(opening.opensOnMarginsTab(itemId: itemId, rows: rows), "back from the recording: no switch")
+        opening.screenClosed()
+        XCTAssertFalse(opening.opensOnMarginsTab(itemId: itemId, rows: rows), "every rebuild after it too")
+
+        XCTAssertTrue(opening.opensOnMarginsTab(itemId: "another-item", rows: rows), "a new item is an open")
+        XCTAssertTrue(opening.opensOnMarginsTab(itemId: itemId, rows: rows), "and so is coming back to the first")
+
+        opening.leftPlayback()
+        XCTAssertTrue(opening.opensOnMarginsTab(itemId: itemId, rows: rows), "opening it again from the Library")
     }
 
     /// Your own voice Margin started from the Margins tab asks for Now too (`playMarginMoment`); the tab keeps it, where
@@ -131,9 +155,9 @@ final class MarginsTabSeedGatesTests: XCTestCase {
         XCTAssertTrue(PlaybackOpeningPane.nowRequestSwitchesPane(onMarginsTab: false, landingCardShown: false))
     }
 
-    /// Inside the lead-in of your own Margin the press goes to the Margin, never back to the lead-in's start (#5680
-    /// audit, finding 3). The fixture's walk Margin at 15:30 is a thread of yours alone.
-    func testNextMarginInsideYourOwnLeadInGoesForwardToTheMargin() throws {
+    /// Inside the lead-in, each Margin's press does what its go-to does there and never moves the playhead back (#5680
+    /// audit on e3f9af2, finding 1). The fixture's walk Margin at 15:30 is a thread of yours alone.
+    func testNextMarginInsideTheLeadInGoesIntoTheMarginTheWayItsGoToDoes() throws {
         let rows = countedRows(seededItem())
         let playheadMs = 915_000
         let skip = try XCTUnwrap(NextMarginSkip.next(playheadMs: playheadMs, rows: rows, autoplay: .all))
@@ -141,12 +165,41 @@ final class MarginsTabSeedGatesTests: XCTestCase {
         XCTAssertEqual(skip.action, .playMargin)
         let target = try XCTUnwrap(rows.first { $0.reference == skip.firstToPlay })
         XCTAssertTrue(target.isYours)
-        let press = skip.press(friendsMarginCanPlayNow: false, momentRunsForTarget: false)
-        XCTAssertEqual(press, .seek(toMs: 930_000))
-        XCTAssertEqual(skip.press(friendsMarginCanPlayNow: false, momentRunsForTarget: true), .playMomentNow)
-        XCTAssertEqual(skip.press(friendsMarginCanPlayNow: true, momentRunsForTarget: false), .playFriendsMarginNow)
+        let moment = MarginMomentSequence.defaultLeadInMs
+        func press(_ goTo: NextMarginSkip.Target.GoTo, canPlayNow: Bool = false, runs: Bool = false) -> NextMarginSkip.Press {
+            skip.press(playheadMs: playheadMs, target: .init(
+                goTo: goTo, momentLeadInMs: goTo == .landsOnMargin ? 0 : moment, friendsMarginCanPlayNow: canPlayNow,
+                momentRunsForTarget: runs))
+        }
+        XCTAssertEqual(press(.yourMoment), .startMomentAtMargin, "your spoken Margin is heard, not passed by a seek")
+        XCTAssertEqual(press(.landsOnMargin), .goToMargin, "a silent friend's or your written Margin gets its card")
+        XCTAssertEqual(press(.friendsMoment), .seek(toMs: 930_000))
+        XCTAssertEqual(press(.yourMoment, runs: true), .playMomentNow)
+        XCTAssertEqual(press(.friendsMoment, canPlayNow: true), .playFriendsMarginNow)
 
         let before = try XCTUnwrap(NextMarginSkip.next(playheadMs: 880_000, rows: rows, autoplay: .all))
-        XCTAssertEqual(before.press(friendsMarginCanPlayNow: false, momentRunsForTarget: false), .startFromLeadIn)
+        for goTo in [NextMarginSkip.Target.GoTo.yourMoment, .landsOnMargin, .friendsMoment] {
+            XCTAssertEqual(before.press(playheadMs: 880_000, target: .init(goTo: goTo, momentLeadInMs: 20_000)), .startFromLeadIn)
+        }
+    }
+
+    /// A moment's own run-up can be longer than the pill's 20 s: a sender's chosen length (up to 300 s) or a moment's
+    /// 30 s. When it would start behind the playhead, the press goes into the Margin instead of back (#5680 audit on
+    /// e3f9af2, finding 3). Sam's Margin at 10:00 with a 45 s lead-in, the playhead at 9:30.
+    func testNextMarginNeverStartsAMomentBehindThePlayhead() throws {
+        let skip = try XCTUnwrap(NextMarginSkip.next(playheadMs: 570_000, marginTimesMs: [600_000]))
+        XCTAssertEqual(skip.action, .seekToLeadIn, "30 s ahead is outside the pill's 20 s lead-in")
+        XCTAssertEqual(skip.press(playheadMs: 570_000, target: .init(goTo: .friendsMoment, momentLeadInMs: 45_000)),
+                       .seek(toMs: 600_000))
+        XCTAssertEqual(skip.press(playheadMs: 570_000, target: .init(goTo: .friendsMoment, momentLeadInMs: 45_000,
+                                                                     friendsMarginCanPlayNow: true)), .playFriendsMarginNow)
+        XCTAssertEqual(skip.press(playheadMs: 570_000, target: .init(goTo: .yourMoment, momentLeadInMs: 30_000)),
+                       .startFromLeadIn, "a run-up that starts right at the playhead moves nothing back")
+        XCTAssertEqual(skip.press(playheadMs: 575_000, target: .init(goTo: .yourMoment, momentLeadInMs: 30_000)),
+                       .startMomentAtMargin)
+        XCTAssertEqual(skip.press(playheadMs: 570_000, target: .init(goTo: .friendsMoment, momentLeadInMs: 25_000)),
+                       .startFromLeadIn, "a run-up that starts ahead of the playhead still goes to the lead-in")
+        XCTAssertEqual(skip.press(playheadMs: 570_000, target: .init(goTo: .landsOnMargin, momentLeadInMs: 45_000)),
+                       .startFromLeadIn, "a go-to that lands on the Margin never goes back, whatever the sender chose")
     }
 }

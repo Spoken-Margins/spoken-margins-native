@@ -117,23 +117,42 @@ struct MarginsTabSource {
         NextMarginSkip.next(playheadMs: playheadMs, rows: countedRows, autoplay: autoplay)
     }
 
-    /// The Next Margin press (`NextMarginSkip.press`). Before the lead-in it jumps to the lead-in, as a row does. Inside
-    /// the lead-in it never goes back to the lead-in's start: a friend's Margin plays straight away, a moment already
-    /// running for the Margin plays it now, and otherwise (your own Margin) the source goes to the Margin itself.
+    /// The Next Margin press (`NextMarginSkip.press`). Before the lead-in it jumps to the lead-in, as a row does. Once the
+    /// playhead is inside the lead-in its moment would start with, it never goes back: a friend's Margin plays straight away,
+    /// a moment already running plays its Margin now, a Margin whose go-to lands on it (a friend's never read aloud, your own
+    /// written one) takes that go-to, and your own spoken Margin's moment starts and plays it now.
     func pressNext(_ skip: NextMarginSkip, model: Gate1AppModel) {
         let target = skip.firstToPlay.flatMap { reference in countedRows.first { $0.reference == reference } }
         guard let row = target ?? countedRows.first(where: { $0.depth == 0 && $0.timeMs == skip.marginTimeMs }) else { return }
         let shared = sharedRow(row)
+        let own = ownRow(row)
         let prompt = shared.flatMap { shared in
             model.importedCommentaryPrompts(includeAnnounced: true).first { $0.interjection.id == shared.interjection.id }
         }
-        let momentId = shared?.id ?? ownRow(row)?.id
+        let momentId = shared?.id ?? own?.id
+        let goTo: NextMarginSkip.Target.GoTo
+        let momentLeadInMs: Int
+        if goesTo(row) || (own.map { !$0.interjection.isSpokenItemMargin } ?? false) {
+            goTo = .landsOnMargin // your own Margin that isn't spoken plays from its place, with no lead-in
+            momentLeadInMs = 0
+        } else if let shared {
+            goTo = .friendsMoment
+            momentLeadInMs = MarginMomentSequence.effectiveLeadInMs(
+                of: MarginMomentAnchor(marginId: shared.id, mediaTimeMs: skip.marginTimeMs, leadInMs: shared.interjection.senderLeadInMs),
+                momentLeadInMs: MarginMomentSequence.defaultLeadInMs)
+        } else {
+            goTo = .yourMoment
+            momentLeadInMs = MarginMomentSequence.defaultLeadInMs
+        }
         switch skip.press(
-            friendsMarginCanPlayNow: prompt != nil,
-            momentRunsForTarget: momentId != nil && model.marginMoment?.target.marginId == momentId) {
-        case .startFromLeadIn: jump(to: row, model: model)
+            playheadMs: model.snapshot.currentMediaTimeMs ?? 0,
+            target: NextMarginSkip.Target(
+                goTo: goTo, momentLeadInMs: momentLeadInMs, friendsMarginCanPlayNow: prompt != nil,
+                momentRunsForTarget: momentId != nil && model.marginMoment?.target.marginId == momentId)) {
+        case .startFromLeadIn, .goToMargin: jump(to: row, model: model)
         case .playFriendsMarginNow: if let prompt { model.playSharedMarginNow(prompt) }
         case .playMomentNow: model.playMarginMomentNow()
+        case .startMomentAtMargin: if let own { MarginMomentTap.start(own, model: model, playingTheMarginNow: true) }
         case .seek(let ms):
             // The jumps refuse while a Margin is being recorded; this seek does too.
             guard !model.rejectNavigationOrSessionMutationWhileRecording("next_margin_seek") else { return }

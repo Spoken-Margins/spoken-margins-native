@@ -35,7 +35,9 @@ enum MarginMomentTap {
         }
     }
 
-    static func start(_ row: MarginRow, model: Gate1AppModel) {
+    /// `playingTheMarginNow`: once the moment has started, play the Margin itself at once rather than after its lead-in
+    /// (Next Margin pressed inside the lead-in, which never moves the playhead back; #5680 audit on e3f9af2).
+    static func start(_ row: MarginRow, model: Gate1AppModel, playingTheMarginNow: Bool = false) {
         guard !model.rejectNavigationOrSessionMutationWhileRecording("play_margin_moment") else { return model.recordMarginTap(.own, .refused(.recordingInProgress)) }
         // A Margin with no place has no moment (#4233). The rows route it to its details; any other caller is told why.
         guard MarginRowTap.action(for: row.interjection) == .playMoment else {
@@ -74,6 +76,9 @@ enum MarginMomentTap {
                 model.recordMarginTap(.own, played ? .started : .refused(.playFailed)) // playMarginMoment told the listener why
                 // Your own written Margin: the card says "Your Margin is here", as after a Skim press to it (#4938).
                 if played { model.landOnOwnWrittenMargin(row) }
+                if played, playingTheMarginNow, model.marginMoment?.target.marginId == Gate1AppModel.marginIdentity(load.target.interjection) {
+                    model.playMarginMomentNow()
+                }
             case .failure(let error):
                 model.recordMarginTap(.own, .refused(.marginUnavailable))
                 model.reportFailure(error, context: "Could not play this Margin's position")
