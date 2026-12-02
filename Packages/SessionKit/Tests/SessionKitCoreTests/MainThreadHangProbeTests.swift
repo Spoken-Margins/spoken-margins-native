@@ -300,7 +300,7 @@ final class MainThreadHangProbeTests: XCTestCase {
     /// On Build 39 the owner's main thread never answered again after Share, and the watchdog killed the app 27 s
     /// later. A hang is reported only when it ends, so nothing was written. The stuck marks must be heard while the
     /// queue is still blocked, each once, off the blocked queue, with the label it is in.
-    func testAStallStillGoingOnIsReportedAtEachMarkWhileItLastsOffTheBlockedQueue() throws {
+    func testAStallStillGoingOnIsReportedAtEachMarkWhileItLastsOffTheBlockedQueue() {
         let hangs = Hangs()
         let stuck = StuckReports()
         let key = DispatchSpecificKey<Bool>()
@@ -348,7 +348,7 @@ final class MainThreadHangProbeTests: XCTestCase {
         XCTAssertEqual(stuck.value.map(\.report), [1, 2, 1], "the next stall starts its marks again")
     }
 
-    func testAShortHangReachesNoStuckMark() throws {
+    func testAShortHangReachesNoStuckMark() {
         let hangs = Hangs()
         let stuck = StuckReports()
         let probe = MainThreadHangProbe(

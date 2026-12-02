@@ -34,10 +34,16 @@ extension Gate1AppModel {
         : FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             .map { StuckMainThreadLog(fileURL: $0.appendingPathComponent("DeveloperDiagnostics/stuck-main-thread.json")) }
 
-    /// One `main.stuck` record per waiting report, from this run or one the watchdog ended (#5611).
+    /// One `main.stuck` record per waiting report, from this run or one the watchdog ended (#5611). The file is read off
+    /// the main thread; the records are written back on it.
     func recordStuckMainThreadReports() {
-        for report in Self.stuckMainThreadLog?.takeAll() ?? [] {
-            recordDeveloperDiagnostic("main.stuck", report.fields)
+        guard let log = Self.stuckMainThreadLog else { return }
+        Task.detached(priority: .utility) { [weak self] in
+            let reports = log.takeAll()
+            guard !reports.isEmpty else { return }
+            await MainActor.run {
+                for report in reports { self?.recordDeveloperDiagnostic("main.stuck", report.fields) }
+            }
         }
     }
 
