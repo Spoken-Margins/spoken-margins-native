@@ -8,7 +8,7 @@ import XCTest
 /// (Test Desk look on #5180, `2609bc3`). They now sit in a pinned bar at the top of the sheet.
 ///
 /// The sheet test opens the real sheet over a plain screen, scrolls its list to the bottom and checks the heading and
-/// Cancel are still on screen above the list, and that Cancel still closes the sheet. On the sheet before #5314 both
+/// Cancel are still on screen above the list, and that Cancel still cancels the share. On the sheet before #5314 both
 /// had scrolled off the top. The bar tests host the real bar in a window the width of the phone and hold it to the
 /// Design's budgets: ≤ 100 pt upright at every size, ≤ 52 pt sideways, and with #5335's send bar ≤ 400 pt upright at
 /// AX5 and ≤ 185 pt sideways, so the list keeps at least half the sheet.
@@ -87,7 +87,7 @@ final class ShareSheetHeaderBarLayoutTests: XCTestCase {
     // MARK: - The real sheet
 
     /// The desk's failure: with a long list scrolled to its end, the heading and Cancel are still on screen above the
-    /// list, and Cancel closes the sheet.
+    /// list, and Cancel cancels the share (the model's flag that presents the sheet goes false).
     func testHeadingAndCancelStayOnScreenWithTheListScrolledToItsEnd() async throws {
         let was = AccessibilityAutomation.enable()
         defer { if let was { AccessibilityAutomation.set(was) } }
@@ -126,7 +126,7 @@ final class ShareSheetHeaderBarLayoutTests: XCTestCase {
 
         XCTAssertTrue(mounted.press { $0.identifier == "build23.sender.cancel" }, "Cancel refused the tap")
         try await pollUntil(timeout: .seconds(10)) { !model.isSharingInterjectionsPresented }
-        XCTAssertFalse(model.isSharingInterjectionsPresented, "Cancel at the end of the list did not close the sheet")
+        XCTAssertFalse(model.isSharingInterjectionsPresented, "Cancel at the end of the list did not cancel the share")
     }
 
     // MARK: - Mounting
@@ -170,6 +170,9 @@ final class ShareSheetHeaderBarLayoutTests: XCTestCase {
         .environment(\.dynamicTypeSize, size)
         .environment(\.verticalSizeClass, compactHeight ? .compact : .regular)
 
+        // On before the window, so SwiftUI vends Cancel's element from the first layout.
+        let was = AccessibilityAutomation.enable()
+        defer { if let was { AccessibilityAutomation.set(was) } }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
@@ -185,8 +188,6 @@ final class ShareSheetHeaderBarLayoutTests: XCTestCase {
             previousKeyWindow?.makeKeyAndVisible()
         }
 
-        let was = AccessibilityAutomation.enable()
-        defer { if let was { AccessibilityAutomation.set(was) } }
         let mounted = MountedTree(window: window, previousKeyWindow: nil)
         var last: [CGRect] = []
         var steady = 0
