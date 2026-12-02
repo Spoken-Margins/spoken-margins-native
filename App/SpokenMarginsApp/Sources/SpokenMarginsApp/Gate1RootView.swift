@@ -101,7 +101,7 @@ struct Gate1RootView: View {
 
 @MainActor
 struct Build23SenderSharingHost: View {
-    @EnvironmentObject private var model: Gate1AppModel
+    /// Watches the coordinator only, never the whole model (#5600): see `Build23SenderSharingExperience.coordinator`.
     @ObservedObject var coordinator: Build23SharingCoordinator
     #if DEBUG
     private static let showsRecipientTestTool = true
@@ -115,7 +115,7 @@ struct Build23SenderSharingHost: View {
                 // QA tool only: TestFlight and App Store builds use the Release configuration.
                 if Self.showsRecipientTestTool, coordinator.verifiedShareFileURL != nil {
                     Build23RecipientTestToolBar {
-                        model.createRecipientTestSessionFromLastSharedPackage()
+                        coordinator.createRecipientTestSessionFromLastSharedPackage()
                     }
                 }
             }
