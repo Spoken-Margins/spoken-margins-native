@@ -31,6 +31,11 @@ struct MarginsArrivalPreviewView: View {
                     .padding(.bottom, 10)
                     .overlay(alignment: .bottom) { Rectangle().fill(AppColors.watchSecondary.opacity(0.24)).frame(height: 1) }
                     .padding(.bottom, 4)
+                    if dynamicTypeSize.isAccessibilitySize {
+                        // At accessibility sizes three pinned starts filled the screen and left a strip for the Margins
+                        // (Test Desk, #5717): there they sit here, above the list, and scroll with it.
+                        startButtons(source).buttonStyle(.plain).padding(.bottom, 10)
+                    }
                     controlsLine(hasFriendsMargins: source.rows.contains { !$0.isYours })
                     if threads.isEmpty {
                         Text("No Margins in this filter.").foregroundStyle(AppColors.watchSecondary)
@@ -45,7 +50,9 @@ struct MarginsArrivalPreviewView: View {
             }
             .foregroundStyle(.white)
             .background(AppColors.listeningBackground.ignoresSafeArea())
-            .safeAreaInset(edge: .bottom, spacing: 0) { startBar(source) }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !dynamicTypeSize.isAccessibilitySize { startBar(source) }
+            }
             .toolbarBackground(AppColors.listeningBackground, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
@@ -80,6 +87,28 @@ struct MarginsArrivalPreviewView: View {
 
     /// The three start choices, pinned under the list.
     private func startBar(_ source: MarginsTabSource) -> some View {
+        startButtons(source)
+        .buttonStyle(.plain)
+        .padding(.horizontal, 22)
+        .padding(.top, 10)
+        .padding(.bottom, 6)
+        .frame(maxWidth: 620)
+        .frame(maxWidth: .infinity)
+        .background(AppColors.listeningBackground)
+        // Rows read as scrolling under the pinned starts (#5689).
+        .background(alignment: .top) {
+            LinearGradient(colors: [AppColors.listeningBackground.opacity(0), AppColors.listeningBackground],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 40)
+                .offset(y: -40)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .overlay(alignment: .top) { Rectangle().fill(AppColors.watchSecondary.opacity(0.24)).frame(height: 1) }
+    }
+
+    /// The three starts, top to bottom: pinned under the list, or above it at accessibility sizes.
+    private func startButtons(_ source: MarginsTabSource) -> some View {
         let firstUnheard = MarginsArrivalPreview.startWithUnheard(source.countedRows, canStart: source.canJump)
         return VStack(spacing: 6) {
             Button {
@@ -110,23 +139,6 @@ struct MarginsArrivalPreviewView: View {
             .accessibilityIdentifier("arrival.startBeginning")
             quietStartButton(source)
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 22)
-        .padding(.top, 10)
-        .padding(.bottom, 6)
-        .frame(maxWidth: 620)
-        .frame(maxWidth: .infinity)
-        .background(AppColors.listeningBackground)
-        // Rows read as scrolling under the pinned starts (#5689).
-        .background(alignment: .top) {
-            LinearGradient(colors: [AppColors.listeningBackground.opacity(0), AppColors.listeningBackground],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: 40)
-                .offset(y: -40)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        .overlay(alignment: .top) { Rectangle().fill(AppColors.watchSecondary.opacity(0.24)).frame(height: 1) }
     }
 
     /// "Episode first, Margins later" (#5689): the same start as "Start from the beginning", at 0:00, with the item's

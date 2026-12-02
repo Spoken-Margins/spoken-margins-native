@@ -21,7 +21,6 @@ struct MarginsReadingView: View {
 
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject private var photoIndex = SavedMarginPhotoIndex.shared
     @State private var selectedMargin: MarginRow?
     @State private var selectedSharedMargin: SharedMarginRow?
@@ -45,10 +44,11 @@ struct MarginsReadingView: View {
                     Text(itemTitle)
                         .font(.system(.largeTitle, design: .serif).weight(.bold))
                         .foregroundStyle(AppColors.text)
+                        // At AX5 a full-size title filled half the sheet before the first Margin (Test Desk, #5717).
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                 }
-                .padding(.trailing, 44) // clear of the close button
                 ForEach(sections) { section in
                     sectionView(section, source: source)
                 }
@@ -60,7 +60,10 @@ struct MarginsReadingView: View {
             .frame(maxWidth: .infinity)
         }
         .background(AppColors.bone.ignoresSafeArea())
-        .overlay(alignment: .topTrailing) { closeButton }
+        // The close button sits in its own strip, so scrolled words never pass under it (Test Desk, #5717).
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack { Spacer(); closeButton }.background(AppColors.bone)
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let listen, canHear { hearBar(listen, source: source) }
         }
@@ -156,8 +159,8 @@ struct MarginsReadingView: View {
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(AppColors.ochreText)
                 } else {
-                    (Text(row.shownName).foregroundStyle(AppColors.plum)
-                        + Text(meta.dropFirst(row.shownName.count)).foregroundStyle(AppColors.ochreText))
+                    (Text(row.shownName).foregroundStyle(AppColors.text)
+                        + Text(meta.dropFirst(row.shownName.count)).foregroundStyle(AppColors.secondaryText))
                         .font(.footnote.weight(.semibold))
                 }
                 words(row, attention: attention)
@@ -170,7 +173,9 @@ struct MarginsReadingView: View {
             .padding(.trailing, 16)
             .padding(.vertical, 14)
         }
-        .background(AppColors.captureBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        // Panel, not the cream capture colour: cream stays cream in dark mode while the words turn light, and the Test
+        // Desk could not read them (#5717). Every colour on it has a measured pair on panel.
+        .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .contextMenu {
             if source.canJump(row) {
@@ -217,9 +222,14 @@ struct MarginsReadingView: View {
             source.start(listen, model: model)
             dismiss()
         } label: {
-            Label(dynamicTypeSize.isAccessibilitySize ? "Hear them" : "Hear them in order", systemImage: "play.fill")
+            // The whole label at every size, wrapping at the largest, never cut to "Hear them" (Test Desk, #5717).
+            Label("Hear them in order", systemImage: "play.fill")
                 .font(.headline)
                 .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 10)
+                .padding(.horizontal, 18)
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .background(AppColors.evergreen, in: Capsule())
         }
