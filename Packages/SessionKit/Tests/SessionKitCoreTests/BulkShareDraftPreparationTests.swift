@@ -60,7 +60,8 @@ final class BulkShareDraftPreparationTests: XCTestCase {
     }
 
     /// Each way one Margin falls back: what the row says, what goes instead, and what the support report keeps.
-    /// The reason never reaches the row (#3853).
+    /// The reason never reaches the row (#3853). A failed long-pause check alone still makes the voice without ums, so
+    /// the run counts it prepared (#5462).
     func testEachFallbackSaysOneThingOnTheRowAndKeepsItsReasonOffIt() async throws {
         struct Row {
             let name: String
@@ -71,13 +72,15 @@ final class BulkShareDraftPreparationTests: XCTestCase {
             let message: String
             let choice: ShareMarginRepresentationChoice
             let failure: String?
+            var prepared = false
         }
         let gone = ShareCleanupWords.Failure.recordingMissing.message
         let pause = ShareCleanupWords.Failure.pauseAnalysisUnavailable.message
         let voice = ShareCleanupWords.Failure.voiceNotPrepared.message
         let rows = [
             Row(name: "recording gone", recordingGone: true, message: gone, choice: .textOnly, failure: nil),
-            Row(name: "pause analysis fails", analysisFails: true, message: pause, choice: .cleaned, failure: "pause_analysis:"),
+            Row(name: "pause analysis fails", analysisFails: true, message: pause, choice: .cleaned, failure: "pause_analysis:",
+                prepared: true),
             Row(name: "render fails", renderFails: true, message: voice, choice: .original, failure: "render:"),
             Row(name: "analysis and render fail", analysisFails: true, renderFails: true,
                 message: "\(voice) \(pause)", choice: .original, failure: "render:"),
@@ -105,7 +108,7 @@ final class BulkShareDraftPreparationTests: XCTestCase {
             try await waitUntil(row.name) { host.log.contains(.completed) }
 
             let result = try XCTUnwrap(host.bulkShareDrafts.first, row.name)
-            XCTAssertEqual(host.log, [.finishedOne(prepared: false), .completed], row.name)
+            XCTAssertEqual(host.log, [.finishedOne(prepared: row.prepared), .completed], row.name)
             XCTAssertEqual(result.preparationMessage, row.message, row.name)
             XCTAssertFalse(result.preparationMessage?.contains("secret-reason") ?? false, row.name)
             XCTAssertEqual(result.representationChoice, row.choice, row.name)
@@ -147,6 +150,9 @@ final class BulkShareDraftPreparationTests: XCTestCase {
         XCTAssertEqual(result.representationChoice, .cleaned)
         XCTAssertEqual(result.preparationMessage, ShareCleanupWords.Failure.pauseAnalysisUnavailable.message)
         XCTAssertTrue(result.pauseAnalysisFailed)
+        XCTAssertTrue(
+            host.log.contains(.finishedOne(prepared: true)),
+            "the voice without ums was made, so the sheet's result line counts it changed, not \"goes as it is\"")
         XCTAssertEqual(
             ShareCardCleanupSummary.pausesShortened(marked: struck, displayedVersion: result.representationChoice),
             1, "a cleaned Margin whose pause analysis failed claims the word-gap pause its voice cut")
