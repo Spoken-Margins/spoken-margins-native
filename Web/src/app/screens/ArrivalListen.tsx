@@ -164,6 +164,10 @@ export function ArrivalListen(props: ArrivalListenProps) {
       } catch {
         storing.current = undefined;
       }
+      // A Hear the listener tapped is an explicit start (#5689): Margins kept quiet by "Article first, Margins later"
+      // come back on, for the whole card and for each row alike.
+      const storedEpisode = storing.current?.episodeId;
+      if (storedEpisode) player.setQuiet(storedEpisode, false);
       const onProgress = (p: MarginRunProgress) => {
         if (mine !== runId.current) return;
         const card = cards[p.index];
