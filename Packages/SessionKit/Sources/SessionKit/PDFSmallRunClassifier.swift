@@ -16,11 +16,14 @@ import Foundation
 /// A digit after a lone letter ("X0", "K1(R)", "W1,p") reads the same as a citation after a name ("Hepatitis
 /// B¹²"), so the document decides (#4254): where it doesn't cite with raised numbers (`PDFCitationStyle`), the
 /// digit is an index. On the C1 corpus 540 of 579 such runs were in papers that cite in brackets, and of about
-/// 80 read by hand 3 were citations.
+/// 80 read by hand 3 were citations. A letter run with a digit straight after it ("Nav1.2") is an index (#4257).
 ///
 /// Known gaps: a star after a math letter ("x*", an optimum) is still a marker, and so is a digit after a lone
 /// letter in a paper that cites with raised numbers ("T2, T3 and T4"). A one-element formula set level ("O₂")
-/// is a marker too.
+/// is a marker too. So is a single letter after a word, a number or a bracket ("Idn", "2n", "[0,1]m"), because
+/// "WHOᵃ" and a table's "12.5ᵃ" look the same: about 90 runs on C1, none of them a real footnote letter (#4257).
+/// The other way, a footnote letter is spoken when a digit follows it with no space: a byline's "Doeᵃ¹" set as
+/// two runs in two fonts, or table cells PDFKit joins with no gap ("12.5ᵃ13.1"). C1 has neither.
 public enum PDFSmallRunClassifier {
     public enum Kind: Equatable, Sendable {
         /// A citation or footnote marker: silenced.
@@ -111,6 +114,8 @@ public enum PDFSmallRunClassifier {
            next == "(" || text.first == "," && !next.isWhitespace && !",.;:".contains(next) {
             return .mathIndex
         }
+        // On C1 no footnote letter is followed straight by a digit; 12 index letters are: "Nav1.2", "Ci1i2" (#4257).
+        if text.allSatisfy(\.isLetter), run.after.first.map(isDecimalDigit) == true { return .mathIndex }
         let tokens = before.split(whereSeparator: \.isWhitespace)
         let word = String(before.reversed().prefix { $0.isLetter }.reversed())
         if operatorNames.contains(word) { return .mathIndex }
