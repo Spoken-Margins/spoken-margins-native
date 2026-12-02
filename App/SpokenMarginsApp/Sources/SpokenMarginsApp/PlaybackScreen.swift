@@ -1039,6 +1039,7 @@ struct PlaybackScreen: View {
                         mediaScrubState.finish() // slid off the bar and lifted: no seek (#1930)
                     },
                     barContent: mediaBarContent,
+                    marksDimmed: model.isQuietListen(itemId: model.selectedItem.id), // Margins off for this listen (#5689)
                     barPositionUnit: .seconds,
                     positionAccessibilityValue: TimelinePositionLabel.appendingSpokenPercent(
                         to: "\(formatPlaybackTime(Int(scrubberDisplaySeconds * 1_000))) of \(formatPlaybackTime(mediaDurationMs))",
@@ -1089,6 +1090,7 @@ struct PlaybackScreen: View {
                         textScrubState.finish() // slid off the bar and lifted: no seek (#1930)
                     },
                     barContent: textBarContent,
+                    marksDimmed: model.isQuietListen(itemId: model.selectedItem.id), // Margins off for this listen (#5689)
                     barPositionUnit: .characters,
                     positionAccessibilityValue: textTimeEstimate?.scrubberAccessibilityValue(percent: textScrubberPercent) ?? "\(textScrubberPercent) percent"
                 )
