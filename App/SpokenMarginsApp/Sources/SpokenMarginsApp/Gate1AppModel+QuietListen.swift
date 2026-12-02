@@ -36,6 +36,12 @@ extension Gate1AppModel {
         // Margins crossed together behind that card stop waiting: no tick drains them while off, so turning Margins on
         // later would offer one crossed minutes before.
         sharedMarginOffers.clearWaiting()
+        // A Margin moment under way on this item (a "Skip to …" review, Play this moment, the Margins after one of yours)
+        // stops too, or it would go on playing the next Margin it reaches while the pill says "Margins off". A voice
+        // sounding now is cut, and the item it was holding paused carries on.
+        if marginMomentConductor?.sequence.itemId == itemId {
+            if endMarginMomentVoiceIfPlaying() { resumePlayback(returningFromMargin: true) } else { endMarginMoment() }
+        }
         diagnostics["quietListen"] = "on"
         noteCompactTimelineChanged() // the Lock Screen's "Shared Margin" entries go
     }

@@ -474,11 +474,13 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
           <PlayIcon size={22} />
           Play
         </button>
-        {/* A whole first listen with the Margins off (#5689): from where Play starts. */}
-        <button type="button" className="button arrival-play arrival-quiet" disabled={busy} aria-label={quietStartSpoken(who)} onClick={() => play(read, undefined, undefined, true)}>
-          <BubbleOffIcon size={22} />
-          {QUIET_START.episode}
-        </button>
+        {/* A whole first listen with the Margins off (#5689): from where Play starts. Only when there are Margins to keep quiet. */}
+        {read.margins.length > 0 && (
+          <button type="button" className="button arrival-play arrival-quiet" disabled={busy} aria-label={quietStartSpoken(who)} onClick={() => play(read, undefined, undefined, true)}>
+            <BubbleOffIcon size={22} />
+            {QUIET_START.episode}
+          </button>
+        )}
         <p className="arrival-hint">{playHint(who, arrivalResumeAt(read, data.episodes, data.positions))}</p>
         {/* A post whose voice can't be found (a paid post, none offered) leaves the friend the article itself (#4421). */}
         {read.margins.length === 0 && articleAddress && (

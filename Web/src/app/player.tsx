@@ -242,6 +242,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const current = quietRef.current;
     const next = on ? startQuiet(current, id, Date.now()) : endQuiet(current, id);
     if (next === current) return;
+    // A start already under way (a Margin the listener asked to hear when playback reaches it) gives way too: off
+    // means nothing plays at a Margin (#5689).
+    if (on && pendingStartRef.current?.episodeId === id) pendingStartRef.current = undefined;
     quietRef.current = next;
     setQuietHere(next);
     void dataRef.current.setSetting('quietEpisodeIds', next);

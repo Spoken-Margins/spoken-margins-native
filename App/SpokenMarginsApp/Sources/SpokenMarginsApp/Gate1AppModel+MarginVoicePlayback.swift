@@ -131,6 +131,7 @@ extension Gate1AppModel {
     }
 
     func listenToImportedCommentary(layerID: String, interjectionID: String) {
+        endQuietListenOnExplicitStart(itemId: selectedItem.id) // a tapped Shared Margin row turns Margins back on (#5689)
         guard let layer = selectedItem.importedCommentaryLayers.first(where: { $0.id == layerID }),
               let records = selectedItem.importedCommentaryInterjections[layerID],
               let offset = records.firstIndex(where: { $0.id == interjectionID }) else { return }
@@ -460,7 +461,7 @@ extension Gate1AppModel: MarginVoicePlayerHost {
     private func continueWithLaterMargins(afterOwnMarginID id: String, sessionID: String, skipping recordedOver: Set<String>) {
         guard let store, let itemID = snapshot.itemId, let position = snapshot.currentMediaTimeMs,
               let saved = (try? store.loadInterjections(sessionId: sessionID))?.first(where: { $0.id == id }),
-              saved.itemId == itemID else { return }
+              saved.itemId == itemID, allowsAutomaticMargin(itemId: itemID) else { return } // nothing follows while off (#5689)
         // Compared with `position`, so on the clock of the file playing: a note's Shorter pauses version runs on its own (#4779).
         let onClock = SpokenNoteCleanClock.onPlayingClock([saved] + inlineSpokenMargins(itemId: itemID, store: store), mediaURL: openSessionMediaURL)
         let played = onClock[0], spoken = Array(onClock.dropFirst())
