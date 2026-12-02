@@ -2,7 +2,8 @@ import Foundation
 
 /// The welcome Item and Listening Map every new Library starts with (#959). Moved out of
 /// Gate1AppModel so the text and the stored fields are pinned by tests that run on Linux. The text
-/// must not change while ``Gate1AppModel``'s seed version stays 2: existing Libraries do not reseed.
+/// must not change while ``Gate1AppModel``'s seed version stays 3: existing Libraries do not reseed. Version 3 (#5602)
+/// rewrote the first paragraph in plain words; seeding still needs an empty Library, so existing ones keep theirs.
 public enum WelcomeSample {
     public static let fileName = "Welcome to Spoken Margins.md"
     public static let listeningMapOverview = "Take a guided tour of the Listening Map, playback navigation, spoken Margins, and the three ways to add your own sources."
@@ -13,7 +14,7 @@ public enum WelcomeSample {
         return """
         # Welcome to Spoken Margins
 
-        Spoken Margins is a structured listening workspace. It restores the headings, progress, margin notes, and easy navigation that ordinary audio loses, so reading can become an active listening session.
+        Spoken Margins reads to you, and lets you talk back. Say a thought out loud, and it stays pinned to the moment you heard it.
 
         ## Start with the Listening Map
 
