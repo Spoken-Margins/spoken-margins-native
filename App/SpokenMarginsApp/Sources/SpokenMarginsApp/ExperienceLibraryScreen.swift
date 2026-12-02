@@ -623,7 +623,7 @@ struct ExperienceLibraryScreen: View {
 
     private func itemRow(_ row: LibraryItemRow, isCurrent: Bool) -> some View {
         rowFlows.row(
-            row, in: .library, model: model, artworkURL: itemArtwork.url(forItem: row.id), queuedItemIds: playQueue.itemIds,
+            row, in: .library, model: model, artworkURL: itemArtwork.url(forItem: row.id, includingSiteIcon: true), queuedItemIds: playQueue.itemIds,
             mayShowLoaded: isCurrent,
             showsFinishedCheck: model.libraryQuery.listeningState != .unfinished,
             matchedSender: LibraryQueryEngine.matchedSenderLine(row, query: model.libraryQuery),

@@ -272,13 +272,32 @@ public struct ItemArtworkStore: Codable, Equatable, Sendable {
         return host.isEmpty ? nil : host
     }
 
-    /// Which followed show each site belongs to, for `reconcile`: every host a show's feed or entry pages are on.
-    /// A host two shows share (a podcast host, a blog platform's main domain) names neither, so nothing guesses.
+    /// The hosts a show's own site is on: its feed's host, and any host holding at least half of its entries' pages.
+    /// A host only a few entries link to (a link blog's sources, a show's YouTube links) is not the show's site.
+    public static func ownSites(feedURL: String?, entryPages: [String]) -> Set<String> {
+        var own = Set([siteHost(feedURL)].compactMap { $0 })
+        let hosts = entryPages.compactMap(siteHost)
+        guard !hosts.isEmpty else { return own }
+        let counts = Dictionary(hosts.map { ($0, 1) }, uniquingKeysWith: +)
+        for (host, count) in counts where count * 2 >= hosts.count { own.insert(host) }
+        return own
+    }
+
+    /// Hosts many unrelated publishers share. An article there is never given one followed show's artwork.
+    static let platformHosts: Set<String> = [
+        "medium.com", "substack.com", "youtube.com", "m.youtube.com", "youtu.be", "open.spotify.com", "spotify.com",
+        "podcasts.apple.com", "apple.com", "soundcloud.com", "x.com", "twitter.com", "github.com", "wordpress.com",
+        "blogspot.com", "tumblr.com", "buzzsprout.com", "anchor.fm", "libsyn.com", "megaphone.fm", "feeds.megaphone.fm",
+        "simplecast.com", "transistor.fm", "podbean.com", "feedburner.com", "feeds.feedburner.com", "patreon.com",
+    ]
+
+    /// Which followed show each site belongs to, for `reconcile`, from `ownSites` per show. A host two shows share
+    /// names neither, and a platform host (`platformHosts`) names nobody, so nothing guesses.
     public static func sites(_ hostsBySubscription: [String: Set<String>]) -> [String: String] {
         var owner: [String: String] = [:]
-        var shared: Set<String> = []
+        var shared: Set<String> = platformHosts
         for (subscription, hosts) in hostsBySubscription {
-            for host in hosts {
+            for host in hosts where !platformHosts.contains(host) {
                 if let other = owner[host], other != subscription { shared.insert(host) } else { owner[host] = subscription }
             }
         }

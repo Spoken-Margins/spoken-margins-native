@@ -230,3 +230,23 @@ private final class SubstackFeedURLProtocol: URLProtocol, @unchecked Sendable {
 
     override func stopLoading() {}
 }
+
+extension LibraryArticleArtworkTests {
+    /// Review finding: every host an entry links to was claimed, so a link blog or a show linking to YouTube gave its
+    /// artwork to unrelated articles. Only the feed's host and a host most entries are on name the show.
+    func testOnlyAShowsOwnSiteNamesItNotEveryHostItsEntriesLinkTo() {
+        let linkBlog = ItemArtworkStore.ownSites(feedURL: "https://links.example/feed", entryPages: [
+            "https://nytimes.com/a", "https://www.theverge.com/b", "https://example.org/c", "https://another.example/d"])
+        XCTAssertEqual(linkBlog, ["links.example"])
+        let podcast = ItemArtworkStore.ownSites(feedURL: "https://feeds.megaphone.fm/abc", entryPages: [
+            "https://show.example/ep1", "https://show.example/ep2", "https://www.youtube.com/watch?v=1"])
+        XCTAssertEqual(podcast, ["feeds.megaphone.fm", "show.example"])
+        let substack = ItemArtworkStore.ownSites(feedURL: "https://www.writingruxandrabio.com/feed", entryPages: [
+            "https://www.writingruxandrabio.com/p/a", "https://www.writingruxandrabio.com/p/b"])
+        XCTAssertEqual(substack, ["writingruxandrabio.com"])
+        XCTAssertEqual(ItemArtworkStore.ownSites(feedURL: nil, entryPages: []), [])
+
+        let sites = ItemArtworkStore.sites(["pod": podcast, "medium-author": ["medium.com"]])
+        XCTAssertEqual(sites, ["show.example": "pod"], "platform hosts name nobody")
+    }
+}

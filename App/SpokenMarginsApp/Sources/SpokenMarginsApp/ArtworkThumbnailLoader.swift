@@ -26,6 +26,10 @@ final class ArtworkThumbnailLoader: @unchecked Sendable {
     private let diskDirectory: URL?
     private let fetch: @Sendable (URL) async throws -> Data
     private let inFlight = InFlight()
+    /// Links that failed lately, so a row scrolled back into view doesn't ask again: a site with no `/favicon.ico`
+    /// would otherwise be asked at every draw (#5651). Kept in memory for `failureLifetime`.
+    private let failures = NSCache<NSString, NSDate>()
+    static let failureLifetime: TimeInterval = 60 * 60
 
     init(diskDirectory: URL?, fetch: @escaping @Sendable (URL) async throws -> Data) {
         self.diskDirectory = diskDirectory
@@ -60,9 +64,15 @@ final class ArtworkThumbnailLoader: @unchecked Sendable {
             memory.setObject(image, forKey: memoryKey)
             return image
         }
-        guard let data = try? await fetch(url), let image = Self.downsample(data, maxPixelSize: maxPixelSize) else { return nil }
+        if let failed = failures.object(forKey: memoryKey), Date().timeIntervalSince(failed as Date) < Self.failureLifetime { return nil }
+        guard let data = try? await fetch(url), let image = Self.downsample(data, maxPixelSize: maxPixelSize) else {
+            failures.setObject(NSDate(), forKey: memoryKey)
+            return nil
+        }
         memory.setObject(image, forKey: memoryKey)
-        if let diskURL, let small = image.jpegData(compressionQuality: 0.85) {
+        // A site icon is usually see-through: kept as PNG, so the next launch doesn't draw it on black (#5651).
+        let small = Self.isSiteIcon(url) ? image.pngData() : image.jpegData(compressionQuality: 0.85)
+        if let diskURL, let small {
             try? FileManager.default.createDirectory(at: diskURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? small.write(to: diskURL, options: .atomic)
         }
@@ -106,9 +116,11 @@ final class ArtworkThumbnailLoader: @unchecked Sendable {
         return properties?[kCGImagePropertyPixelWidth] as? Int ?? 0
     }
 
-    /// Below this many pixels wide an image is an icon (a site's favicon), not a picture: a row draws it smaller,
-    /// centred on a tile, instead of blowing it up to blur (#5651).
-    static let iconPixelWidth: CGFloat = 96
+    /// A site's icon (`/favicon.ico`, what `ItemArtworkStore` records as the last resort), not a picture: a row draws
+    /// it smaller, centred on a tile, instead of blowing it up to blur (#5651).
+    static func isSiteIcon(_ url: URL?) -> Bool {
+        url?.path.lowercased() == "/favicon.ico"
+    }
 
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.default
@@ -198,7 +210,7 @@ struct ArtworkThumbnail: View {
     var body: some View {
         Group {
             if let image = state.image(for: url) {
-                if image.size.width * image.scale < ArtworkThumbnailLoader.iconPixelWidth {
+                if ArtworkThumbnailLoader.isSiteIcon(url) {
                     // A site icon: drawn at about half the square, centred on a tile, so it stays sharp.
                     GeometryReader { proxy in
                         Image(uiImage: image).resizable().interpolation(.high).scaledToFit()

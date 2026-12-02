@@ -23,9 +23,16 @@ final class ItemArtworkModel: ObservableObject {
 
     /// The link to draw for a Library row, or nil for today's icon. Only what the file recorded: no parsing, so a long
     /// Library draws without work on the main thread.
-    /// `includingSiteIcon: false` for the Lock Screen card, which would blow a small site icon up to blur (#5651).
-    func url(forItem id: String, includingSiteIcon: Bool = true) -> URL? {
+    /// Only the Library rows pass `includingSiteIcon: true`: they draw a site icon small on a tile. The Lock Screen
+    /// card and the share-link card draw the picture large, which would blow a small site icon up to blur (#5651).
+    func url(forItem id: String, includingSiteIcon: Bool = false) -> URL? {
         store.recordedArtworkURL(forItem: id, includingSiteIcon: includingSiteIcon)
+    }
+
+    /// Whether the file holds anything for the item, even only its site's icon: a caller that found no picture then
+    /// knows a refresh would find none either.
+    func hasRecord(forItem id: String) -> Bool {
+        store.items[id] != nil
     }
 
     /// A page read for import named its own picture. Kept until the next refresh, which runs when the item lands.

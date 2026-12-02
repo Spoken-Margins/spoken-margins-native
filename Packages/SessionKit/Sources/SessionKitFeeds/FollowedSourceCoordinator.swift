@@ -613,17 +613,15 @@ public actor FollowedSourceCoordinator {
         itemArtworkRecord.update { $0.reconcile(items: items, following: following, sites: sites) }
     }
 
-    /// The site each followed show is on (its feed's host and its entries' page hosts), for an article from that site
-    /// that isn't one of the feed's entries (#5651). Hosts two shows share are left out by `ItemArtworkStore.sites`.
+    /// The site each followed show is on, for an article from that site that isn't one of the feed's entries (#5651):
+    /// its feed's host, and a host that holds at least half its entries' pages (`ItemArtworkStore.ownSites`), so a
+    /// link blog or a show linking to YouTube claims nothing. Shared and platform hosts go in `ItemArtworkStore.sites`.
     private func followedSites() -> [String: String] {
         guard let subscriptions = try? repository.loadFeedSubscriptions() else { return [:] }
         var hosts: [String: Set<String>] = [:]
         for subscription in subscriptions {
-            var own = Set([ItemArtworkStore.siteHost(subscription.source.canonicalURL)].compactMap { $0 })
-            for entry in (try? repository.loadFeedEntries(subscriptionId: subscription.id)) ?? [] {
-                if let host = ItemArtworkStore.siteHost(entry.canonicalURL) { own.insert(host) }
-            }
-            hosts[subscription.id] = own
+            let pages = ((try? repository.loadFeedEntries(subscriptionId: subscription.id)) ?? []).map(\.canonicalURL)
+            hosts[subscription.id] = ItemArtworkStore.ownSites(feedURL: subscription.source.canonicalURL, entryPages: pages)
         }
         return ItemArtworkStore.sites(hosts)
     }
