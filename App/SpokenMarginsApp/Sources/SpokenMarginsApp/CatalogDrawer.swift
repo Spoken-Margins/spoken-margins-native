@@ -1216,21 +1216,23 @@ struct CatalogDrawerRow: View, Equatable {
     private var followButton: some View {
         switch state {
         case .following:
-            ProgressView().frame(minWidth: 96, minHeight: 44)
+            ProgressView().frame(minWidth: 44, minHeight: 44)
                 .accessibilityLabel("Following \(entry.title)")
         case .followed:
             Label("Following", systemImage: "checkmark")
                 .font(.subheadline.weight(.semibold))
-                .frame(minWidth: 96, minHeight: 44)
+                .labelStyle(.titleAndIcon)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minHeight: 44)
                 .accessibilityIdentifier("catalog.followed.\(entry.id)")
         case .failed:
-            Button(action: toggleFollow) { Text("Retry").frame(minWidth: 96, minHeight: 44).contentShape(Rectangle()) }
-                .buttonStyle(.bordered)
+            Button(action: toggleFollow) { Text("Retry") }
+                .buttonStyle(RowFollowButtonStyle())
                 .accessibilityLabel("Retry following \(entry.title)")
                 .accessibilityIdentifier("catalog.follow.\(entry.id)")
         case nil:
-            Button(action: toggleFollow) { Text("Follow").frame(minWidth: 96, minHeight: 44).contentShape(Rectangle()) }
-                .filledActionButton()
+            Button(action: toggleFollow) { Text("Follow") }
+                .buttonStyle(RowFollowButtonStyle())
                 .accessibilityLabel("Follow \(entry.title)")
                 .accessibilityIdentifier("catalog.follow.\(entry.id)")
         }
@@ -1285,21 +1287,23 @@ private struct CatalogSearchResultRow: View {
     private var followButton: some View {
         switch state {
         case .following:
-            ProgressView().frame(minWidth: 96, minHeight: 44)
+            ProgressView().frame(minWidth: 44, minHeight: 44)
                 .accessibilityLabel("Following \(show.title)")
         case .followed:
             Label("Following", systemImage: "checkmark")
                 .font(.subheadline.weight(.semibold))
-                .frame(minWidth: 96, minHeight: 44)
+                .labelStyle(.titleAndIcon)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minHeight: 44)
                 .accessibilityIdentifier("catalog.search.followed.\(show.id)")
         case .failed:
-            Button(action: toggleFollow) { Text("Retry").frame(minWidth: 96, minHeight: 44).contentShape(Rectangle()) }
-                .buttonStyle(.bordered)
+            Button(action: toggleFollow) { Text("Retry") }
+                .buttonStyle(RowFollowButtonStyle())
                 .accessibilityLabel("Retry following \(show.title)")
                 .accessibilityIdentifier("catalog.search.follow.\(show.id)")
         case nil:
-            Button(action: toggleFollow) { Text("Follow").frame(minWidth: 96, minHeight: 44).contentShape(Rectangle()) }
-                .filledActionButton()
+            Button(action: toggleFollow) { Text("Follow") }
+                .buttonStyle(RowFollowButtonStyle())
                 .accessibilityLabel("Follow \(show.title)")
                 .accessibilityIdentifier("catalog.search.follow.\(show.id)")
         }

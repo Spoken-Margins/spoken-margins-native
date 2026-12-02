@@ -197,25 +197,27 @@ private struct CatalogPackSourceRow: View {
     private var followControl: some View {
         switch state {
         case .following:
-            ProgressView().frame(minWidth: 96, minHeight: 44)
+            ProgressView().frame(minWidth: 44, minHeight: 44)
                 .accessibilityLabel("Following \(entry.title)")
         case .followed:
             Label("Following", systemImage: "checkmark")
                 .font(.subheadline.weight(.semibold))
-                .frame(minWidth: 96, minHeight: 44)
+                .labelStyle(.titleAndIcon)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minHeight: 44)
                 .accessibilityIdentifier("catalog.followed.\(entry.id)")
         case .failed:
             Button { drawer.toggleFollow(entry) } label: {
-                Text("Retry").frame(minWidth: 96, minHeight: 44).contentShape(Rectangle())
+                Text("Retry")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(RowFollowButtonStyle())
             .accessibilityLabel("Retry following \(entry.title)")
             .accessibilityIdentifier("catalog.follow.\(entry.id)")
         case nil:
             Button { drawer.toggleFollow(entry) } label: {
-                Text("Follow").frame(minWidth: 96, minHeight: 44).contentShape(Rectangle())
+                Text("Follow")
             }
-            .filledActionButton()
+            .buttonStyle(RowFollowButtonStyle())
             .accessibilityLabel("Follow \(entry.title)")
             .accessibilityIdentifier("catalog.follow.\(entry.id)")
         }
