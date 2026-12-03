@@ -13,6 +13,8 @@ struct RulesScreen: View {
     let subscriptions: [FeedSubscription]
     /// Rules for this list: only rules scoped to it, and New rule starts with it chosen.
     var onlyListID: String? = nil
+    /// Following's show artwork, for the Send my listening sheet's show rows.
+    var artwork = FollowingArtworkCache()
 
     @ObservedObject private var rulesState = ListeningRulesState.shared
     @ObservedObject private var listsState = FollowListsState.shared
@@ -88,12 +90,20 @@ struct RulesScreen: View {
             if onlyListID == nil {
                 await model.reloadRuleSuggestions()
                 await model.reloadAIRuleProposals()
-                // The Talk card needs to know there is something to talk about; while a group shows, it doesn't.
-                if aiState.group == nil { _ = await model.buildListeningReview(includeMarginWords: false) }
+                // A summary from an earlier visit is brought up to date; a missing one is built by the task below.
+                if aiState.group == nil, aiState.summary != nil { _ = await model.buildListeningReview(includeMarginWords: false) }
             }
         }
+        // Whether there is anything to talk about, whenever no group shows and it isn't known: after a relaunch, a group
+        // pasted from another route and then answered, or one that resolves to nothing (#4050 audit).
+        .task(id: onlyListID == nil && aiTop == .summaryNeeded) {
+            guard onlyListID == nil, aiTop == .summaryNeeded else { return }
+            _ = await model.buildListeningReview(includeMarginWords: false)
+        }
         .task(id: AIKey(group: aiState.group, rules: rulesState.rules, lists: listsState.lists, revision: rulesState.entriesRevision)) {
-            aiCheck = await checkAIRules()
+            // A check started before an answer was saved must not land after the one that follows it.
+            let check = await checkAIRules()
+            if !Task.isCancelled { aiCheck = check }
         }
         .background {
             // Paste reply follows its own read, as Your AI's paste row does (#5472).
@@ -109,10 +119,11 @@ struct RulesScreen: View {
             }
         }
         .trackedSheet(isPresented: $isSendingListening) {
-            SendMyListeningSheet(model: model)
+            SendMyListeningSheet(model: model, artwork: artwork)
         }
         .task(id: PausedKey(rules: rulesState.rules, revision: rulesState.entriesRevision)) {
-            pausedShowTitles = await pausedTitles()
+            let titles = await pausedTitles()
+            if !Task.isCancelled { pausedShowTitles = titles }
         }
         .alert(
             refusal?.title ?? "",
@@ -163,9 +174,15 @@ struct RulesScreen: View {
     private struct AICheck {
         var result: AIRuleProposalCheck.Result
         var previews: [String: AIRulePreview]
-        var worthSending: [(row: MarginRow, why: String?)] = []
+        var worthSending: [WorthSendingPick] = []
         /// False when nothing in the group resolves (only picks of Margins no longer here): the Talk card shows instead.
         var drawsSomething: Bool { !result.usable.isEmpty || !result.leftOut.isEmpty || !worthSending.isEmpty }
+    }
+
+    struct WorthSendingPick {
+        let row: MarginRow
+        let why: String?
+        var durationMs: Int? = nil
     }
 
     private struct AIKey: Equatable {
@@ -177,54 +194,67 @@ struct RulesScreen: View {
 
     /// Exactly one of: the From your AI group, the waiting card, the full Talk card (until a rules reply has been read
     /// once), or Talk it over again. No Talk card when nothing was played or added in the last 30 days.
+    private var aiTop: AIRulesTopSection {
+        AIRulesTopSection.choose(
+            hasGroup: aiState.group != nil, groupDrawsSomething: aiCheck.map(\.drawsSomething), isWaiting: aiState.isWaiting(),
+            summaryIsEmpty: aiState.summary?.isEmpty, hasReadReply: aiState.lastReplyAt != nil
+        )
+    }
+
     @ViewBuilder private var aiSections: some View {
-        if let group = aiState.group, aiCheck.map(\.drawsSomething) ?? true {
-            if let aiCheck, !aiCheck.result.usable.isEmpty || !aiCheck.result.leftOut.isEmpty {
-                Section {
-                    if aiCheck.result.usable.isEmpty {
-                        AIRulesNoneUsableCard(leftOut: aiCheck.result.leftOut) { Task { await model.dismissAIRuleProposals() } }
-                            .listRowBackground(Color.clear)
-                    } else {
-                        ForEach(aiCheck.result.usable) { usable in
-                            AIRuleProposalCard(usable: usable, preview: aiCheck.previews[usable.id], isBusy: aiBusyID != nil) {
-                                turnOnAI(usable)
-                            } noThanks: {
-                                Task { await model.answerAIRule(usable.id, usableAfter: usableCount) }
-                            }
-                            .listRowBackground(Color.clear)
+        switch aiTop {
+        case .group: if let group = aiState.group { aiGroupSections(group) }
+        case .waiting: talkSection(.waiting)
+        case .talk: talkSection(.talk)
+        case .again: talkSection(.again)
+        case .none, .summaryNeeded: EmptyView()
+        }
+    }
+
+    @ViewBuilder private func aiGroupSections(_ group: AIRuleProposalGroup) -> some View {
+        if let aiCheck, !aiCheck.result.usable.isEmpty || !aiCheck.result.leftOut.isEmpty {
+            Section {
+                if aiCheck.result.usable.isEmpty {
+                    AIRulesNoneUsableCard(leftOut: aiCheck.result.leftOut) { Task { await model.dismissAIRuleProposals() } }
+                        .listRowBackground(Color.clear)
+                } else {
+                    // The cards rise in 0.1 s apart (Design, From your AI).
+                    ForEach(Array(aiCheck.result.usable.enumerated()), id: \.element.id) { index, usable in
+                        AIRuleProposalCard(usable: usable, preview: aiCheck.previews[usable.id], isBusy: aiBusyID != nil) {
+                            turnOnAI(usable)
+                        } noThanks: {
+                            Task { await model.answerAIRule(usable.id, usableAfter: usableCount) }
                         }
-                        if !aiCheck.result.leftOut.isEmpty {
-                            AIRulesLeftOutRows(leftOut: aiCheck.result.leftOut)
-                        }
-                    }
-                } header: {
-                    Text(AIRulesWords.groupHeader(receivedAt: group.receivedAt))
-                }
-            }
-            if let worthSending = aiCheck?.worthSending, !worthSending.isEmpty {
-                Section {
-                    ForEach(worthSending, id: \.row.id) { pick in
-                        WorthSendingRow(row: pick.row, why: pick.why) {
-                            model.openMargin(MarginDeepLink(sessionId: pick.row.interjection.sessionId, marginId: pick.row.interjection.id))
-                        }
+                        .riseIn(delay: 0.1 * Double(index))
                         .listRowBackground(Color.clear)
                     }
-                } header: {
-                    HStack {
-                        Text(AIRulesWords.worthSendingHeader)
-                        Spacer()
-                        Button(AIRulesWords.done) { Task { await model.finishWorthSending() } }
-                            .buttonStyle(.borderless)
-                            .foregroundStyle(AppColors.evergreen)
-                            .textCase(nil)
-                            .accessibilityIdentifier("rules.ai.worthSending.done")
+                    if !aiCheck.result.leftOut.isEmpty {
+                        AIRulesLeftOutRows(leftOut: aiCheck.result.leftOut)
                     }
                 }
+            } header: {
+                Text(AIRulesWords.groupHeader(receivedAt: group.receivedAt))
             }
-        } else if aiState.isWaiting() {
-            talkSection(.waiting)
-        } else if aiState.summary?.isEmpty == false {
-            talkSection(aiState.lastReplyAt == nil ? .talk : .again)
+        }
+        if let worthSending = aiCheck?.worthSending, !worthSending.isEmpty {
+            Section {
+                ForEach(worthSending, id: \.row.id) { pick in
+                    WorthSendingRow(row: pick.row, why: pick.why, durationMs: pick.durationMs) {
+                        model.openMargin(MarginDeepLink(sessionId: pick.row.interjection.sessionId, marginId: pick.row.interjection.id))
+                    }
+                    .listRowBackground(Color.clear)
+                }
+            } header: {
+                HStack {
+                    Text(AIRulesWords.worthSendingHeader)
+                    Spacer()
+                    Button(AIRulesWords.done) { Task { await model.finishWorthSending() } }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(AppColors.evergreen)
+                        .textCase(nil)
+                        .accessibilityIdentifier("rules.ai.worthSending.done")
+                }
+            }
         }
     }
 
@@ -294,7 +324,7 @@ struct RulesScreen: View {
         let rules = rulesState.rules, lists = listsState.lists
         // Worth sending names the listener's own Margins; read them first when the Margins tab hasn't yet.
         if !group.worthSending.isEmpty, model.marginRows.isEmpty { await model.refreshMarginRowsAsync() }
-        let worthSending = worthSendingRows(group)
+        let worthSending = await withSpokenLengths(worthSendingRows(group))
         var check = await Task.detached(priority: .userInitiated) {
             let shows = ListeningRuleScreens.shows(subscriptions: subscriptions, entries: entries)
             let result = AIRuleProposalCheck.check(group, subscriptions: subscriptions, lists: lists, rules: rules, shows: shows)
@@ -310,13 +340,34 @@ struct RulesScreen: View {
     }
 
     /// Up to three of the AI's picks that are still the listener's own Margins, in the AI's order.
-    private func worthSendingRows(_ group: AIRuleProposalGroup) -> [(row: MarginRow, why: String?)] {
+    private func worthSendingRows(_ group: AIRuleProposalGroup) -> [WorthSendingPick] {
         let rows = model.marginRows
         return group.worthSending.compactMap { pick in
-            rows.first { $0.interjection.sessionId == pick.sessionId && $0.interjection.id == pick.marginId }.map { ($0, pick.why) }
+            rows.first { $0.interjection.sessionId == pick.sessionId && $0.interjection.id == pick.marginId }
+                .map { WorthSendingPick(row: $0, why: pick.why) }
         }
         .prefix(3)
         .map { $0 }
+    }
+
+    /// A spoken Margin with no words reads "Spoken Margin · <duration>": its audio header is opened off the main thread.
+    private func withSpokenLengths(_ picks: [WorthSendingPick]) async -> [WorthSendingPick] {
+        let paths = picks.compactMap { pick -> String? in
+            ListeningReviewFile.marginWords(pick.row.interjection) == nil ? pick.row.interjection.audioPath : nil
+        }
+        guard !paths.isEmpty else { return picks }
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        let urls = await Task.detached(priority: .userInitiated) {
+            Dictionary(paths.compactMap { path in
+                Gate1AppModel.resolvedInterjectionAudioURL(for: path, applicationSupportDirectory: support).map { (path, $0) }
+            }, uniquingKeysWith: { first, _ in first })
+        }.value
+        let lengths = await Gate1AppModel.audioDurationsMs(of: Array(urls.values))
+        return picks.map { pick in
+            var pick = pick
+            pick.durationMs = pick.row.interjection.audioPath.flatMap { urls[$0] }.flatMap { lengths[$0] }
+            return pick
+        }
     }
 
     private func turnOn(_ suggestion: RuleSuggestion) {

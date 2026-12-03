@@ -36,6 +36,26 @@ final class AIRuleProposalsTests: XCTestCase {
         AIRuleProposalGroup(receivedAt: received, proposals: drafts.enumerated().map { AIRuleProposal(id: "p\($0.offset)", draft: $0.element) }, worthSending: [])
     }
 
+    /// The audit on 661554f: a group pasted from another route after a relaunch, then answered, left the top of Rules blank,
+    /// because the summary was only built when Rules opened with no group. Every empty group must land on a section.
+    func testTheTopOfRulesNeverGoesBlankWhileTheSummaryIsUnknown() {
+        func top(group: Bool = false, draws: Bool? = nil, waiting: Bool = false, summaryEmpty: Bool?, read: Bool = true) -> AIRulesTopSection {
+            AIRulesTopSection.choose(hasGroup: group, groupDrawsSomething: draws, isWaiting: waiting, summaryIsEmpty: summaryEmpty, hasReadReply: read)
+        }
+        // Everything answered, dismissed or done after a relaunch: no summary yet, so it is built, then Talk it over again.
+        XCTAssertEqual(top(summaryEmpty: nil), .summaryNeeded)
+        XCTAssertEqual(top(summaryEmpty: false), .again)
+        // A group whose only picks no longer resolve draws nothing: the same.
+        XCTAssertEqual(top(group: true, draws: false, summaryEmpty: nil), .summaryNeeded)
+        XCTAssertEqual(top(group: true, draws: false, summaryEmpty: false), .again)
+        // The rest of the table.
+        XCTAssertEqual(top(group: true, draws: nil, summaryEmpty: nil), .group)
+        XCTAssertEqual(top(group: true, draws: true, summaryEmpty: false), .group)
+        XCTAssertEqual(top(waiting: true, summaryEmpty: nil), .waiting)
+        XCTAssertEqual(top(summaryEmpty: false, read: false), .talk)
+        XCTAssertEqual(top(summaryEmpty: true), .none)
+    }
+
     private func check(_ drafts: [AIRuleDraft], rules: [ListeningRule] = []) -> AIRuleProposalCheck.Result {
         AIRuleProposalCheck.check(group(drafts), subscriptions: [subscription], lists: [commute], rules: rules, shows: shows)
     }

@@ -131,7 +131,7 @@ struct FollowListsScreen: View {
         .background(AppColors.bone)
         .navigationTitle(FollowListWords.listsTitle)
         .navigationDestination(isPresented: $showsRules) {
-            RulesScreen(model: model, subscriptions: subscriptions)
+            RulesScreen(model: model, subscriptions: subscriptions, artwork: artwork)
                 .miniPlayerKeepOut()
         }
         .navigationBarTitleDisplayMode(.inline)
