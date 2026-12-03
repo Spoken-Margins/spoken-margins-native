@@ -392,7 +392,7 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
         XCTAssertEqual(model.snapshot.status, .paused, "A stopped Margin must not retain a source-resume intent")
     }
 
-    /// #469: a shared Margin is new until its voice first plays, by any route. This route is
+    /// #469: a shared Margin is new until its voice has played 5 s, or to its end if shorter (#5701), by any route. This route is
     /// Listen in the Margins list or the Timeline's shared Margin sheet.
     func testListeningToASharedMarginMarksItHeardOnce() throws {
         let fixture = try SharedMarginHearingFixture(itemID: "item-pill", makeWAV: makeTestWAV)

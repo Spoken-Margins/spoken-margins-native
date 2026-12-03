@@ -282,10 +282,13 @@ extension Gate1AppModel {
         startMarginMoment(sequence: sequence, voiceURLs: voiceURLs, title: "New Margins", isApproximate: false, clock: clock)
         if catchUp { beginCatchUpRun(itemId: itemId, entries: entries) }
         let earlier = marginMomentConductor?.onVoiceStarted // the reply window's hook (#5238)
-        marginMomentConductor?.onVoiceStarted = { [weak self] in
-            earlier?($0)
+        marginMomentConductor?.onVoiceStarted = { earlier?($0) }
+        // Heard after 5 s of each voice, or all of a shorter one, not at its first sound (#5701).
+        let earlierHeard = marginMomentConductor?.onVoiceHeard
+        marginMomentConductor?.onVoiceHeard = { [weak self] in
+            earlierHeard?($0)
             if let margin = heard[$0] { self?.markSharedMarginHeard(margin) }
-            self?.noteCatchUpVoiceStarted($0)
+            self?.noteCatchUpVoiceHeard($0)
         }
         settleReviewPlaceAsTheReviewProgresses(itemId: itemId)
         // Their voices get the same chime as the automatic prompt, except for a muted layer's (#932).
