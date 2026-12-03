@@ -26,6 +26,8 @@ public enum MarginDestinationSetup: Equatable, Sendable {
     /// "Your AI": the listener's own assistant, set up on the same screen as Settings › Your AI. Never a one-off export
     /// (#5610: An AI used to open Export, which set nothing up).
     case yourAIStep
+    /// "A book club" (#1799): the New book club sheet, or Following when the listener is already in a club.
+    case clubStep
 }
 
 /// Rows under "More to try". They record no answer.
@@ -160,8 +162,10 @@ public final class MarginDestinationQuestion {
         answeredThisSheet = true
         defaults.set(destination.rawValue, forKey: Self.answerKey)
         switch destination {
-        case .keepHere, .club:
+        case .keepHere:
             return .none
+        case .club:
+            return .clubStep
         case .notes:
             return .notesStep
         case .ai:
@@ -207,7 +211,8 @@ public final class MarginDestinationQuestion {
         case .notes: return "My notes"
         case .person: return "A person"
         case .ai: return "An AI"
-        case .club, nil: return "Not chosen"
+        case .club: return "A book club"
+        case nil: return "Not chosen"
         }
     }
 

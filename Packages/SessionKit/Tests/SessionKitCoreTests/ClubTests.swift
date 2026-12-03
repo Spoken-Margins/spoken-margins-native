@@ -1,0 +1,514 @@
+#if canImport(CryptoKit)
+import CryptoKit
+#else
+import Crypto
+#endif
+import Foundation
+import XCTest
+@testable import SessionKit
+import SessionKitPersistence
+
+/// The phone's side of a book club (#1799, Design on the issue, "Host tests" 1 to 9): the record on real SQLite, the
+/// check that brings posts in, starting, joining and posting, the screen rules, links and sender ids. The server is
+/// `FakeClubServer` (ClubClientTests), which follows the design note's table.
+final class ClubTests: XCTestCase {
+    // MARK: Stand-ins
+
+    /// One phone's importer: a packet becomes a layer named by its digest, once. A packet already in comes back as the
+    /// same layer with nothing new, as the real importer does (#468).
+    final class Library: ClubImporting, @unchecked Sendable {
+        private let lock = NSLock()
+        private var layers: [String: String] = [:]
+        private(set) var imports: [Data] = []
+        var answerNotNowTimes = 0
+
+        var layerCount: Int { lock.withLock { layers.count } }
+        var packets: Set<Data> { lock.withLock { Set(imports) } }
+
+        func importPost(_ post: ClubIncomingPost) async -> ClubImportOutcome {
+            lock.withLock {
+                if answerNotNowTimes > 0 { answerNotNowTimes -= 1; return .notNow }
+                let digest = ClubTests.digest(post.packet)
+                let isNew = layers[digest] == nil
+                layers[digest] = "layer-\(digest.prefix(8))"
+                imports.append(post.packet)
+                let body = try? JSONDecoder().decode(TestPacket.self, from: post.packet)
+                return .imported(ClubImported(
+                    layerId: layers[digest], packageDigest: digest, itemId: body?.item ?? "item-1",
+                    senderId: body?.senderId, senderLabel: body?.label, newMarginCount: isNew ? 1 : 0
+                ))
+            }
+        }
+    }
+
+    struct TestPacket: Codable {
+        var label: String
+        var senderId: String
+        var item: String
+        var words: String
+    }
+
+    static func digest(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    final class Clock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = Date(timeIntervalSince1970: 1_800_000_000)
+        var now: Date { lock.withLock { value } }
+        func advance(_ seconds: TimeInterval) { lock.withLock { value = value.addingTimeInterval(seconds) } }
+    }
+
+    /// One member's phone: its own store, Library, actions and pickup, on the shared server.
+    struct Phone {
+        let name: String
+        let senderId: String
+        let store: InMemoryClubStore
+        let library: Library
+        let actions: ClubActions
+        let pickup: ClubPickup
+
+        init(name: String, server: FakeClubServer, clock: Clock, allowed: Bool = true) {
+            self.name = name
+            senderId = SenderID.generate()
+            let store = InMemoryClubStore()
+            let library = Library()
+            self.store = store
+            self.library = library
+            actions = ClubActions(client: server.client, store: { store }, now: { clock.now })
+            pickup = ClubPickup(
+                client: server.client, store: { store }, importer: library, isAllowed: { allowed }, now: { clock.now }
+            )
+        }
+
+        func packet(_ words: String, item: String = "item-1") -> ClubOutgoingPacket {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            let data = try! encoder.encode(TestPacket(label: name, senderId: senderId, item: item, words: words))
+            return ClubOutgoingPacket(itemId: item, packageDigest: ClubTests.digest(data), marginIds: ["\(name)-\(words)"], packet: data)
+        }
+
+        func club() throws -> ClubRecord { try XCTUnwrap(store.loadClubs().first) }
+    }
+
+    private var clock: Clock!
+    private var server: FakeClubServer!
+
+    override func setUp() {
+        clock = Clock()
+        server = FakeClubServer()
+    }
+
+    // MARK: 6. Ten members
+
+    func testTenMembersPostThreeEachAndAllEndWithTheSameThirtyPostsOnceEach() async throws {
+        let phones = (0..<10).map { Phone(name: "Member \($0)", server: server, clock: clock) }
+        let started = try await phones[0].actions.start(name: "Thursday Readers", creatorLabel: "Member 0")
+        let invite = try XCTUnwrap(started.invite)
+        for phone in phones.dropFirst() {
+            let joined = try await phone.actions.join(ClubInvite.parse(invite.url()).invite!)
+            XCTAssertEqual(joined.name, "Thursday Readers")
+        }
+        for round in 0..<3 {
+            for phone in phones {
+                let result = await phone.actions.post([phone.packet("round \(round)")], to: invite.id)
+                XCTAssertNil(result.failure)
+                clock.advance(60)
+                // Members check at odd times, so posts arrive in every order relative to their own.
+                if round == 1 { _ = await phones.randomElement()!.pickup.check(.pullToRefresh) }
+            }
+        }
+        for phone in phones { _ = await phone.pickup.check(.pullToRefresh) }
+        // A second pass finds nothing new and imports nothing twice.
+        for phone in phones {
+            let again = await phone.pickup.check(.pullToRefresh)
+            XCTAssertEqual(again.newMarginsByClub, [:])
+        }
+
+        let everyPacket = Set(phones.flatMap { phone in (0..<3).map { phone.packet("round \($0)").packet } })
+        XCTAssertEqual(everyPacket.count, 30)
+        for phone in phones {
+            let record = try phone.club()
+            XCTAssertEqual(record.posts.count, 30, "\(phone.name) knows every post")
+            XCTAssertEqual(Set(record.posts.map(\.seq)).count, 30)
+            XCTAssertEqual(record.ownPostNumbers.count, 3)
+            XCTAssertEqual(record.cursor, 30)
+            XCTAssertEqual(phone.library.imports.count, 27, "\(phone.name) imported each friend's post once and skipped its own")
+            let own = Set((0..<3).map { phone.packet("round \($0)").packet })
+            XCTAssertEqual(phone.library.packets.union(own), everyPacket)
+            XCTAssertTrue(phone.library.packets.isDisjoint(with: own), "a phone never fetches its own post back")
+        }
+    }
+
+    // MARK: Pickup rules
+
+    func testNothingIsSentWithoutConsent() async throws {
+        let creator = Phone(name: "Ana", server: server, clock: clock)
+        let club = try await creator.actions.start(name: "Readers", creatorLabel: "Ana")
+        let shy = Phone(name: "Ben", server: server, clock: clock, allowed: false)
+        try shy.store.saveClub(club)
+        let before = server.requests.count
+        let result = await shy.pickup.check(.pullToRefresh)
+        XCTAssertEqual(result.status, .notAllowed)
+        XCTAssertEqual(server.requests.count, before, "no request without club consent")
+    }
+
+    func testComingToTheFrontChecksAtMostEveryTwoMinutesButAPullAlwaysChecks() async throws {
+        let ana = Phone(name: "Ana", server: server, clock: clock)
+        _ = try await ana.actions.start(name: "Readers", creatorLabel: "Ana")
+        var status = await ana.pickup.check(.becameActive).status
+        XCTAssertEqual(status, .checked)
+        clock.advance(60)
+        status = await ana.pickup.check(.becameActive).status
+        XCTAssertEqual(status, .throttled)
+        status = await ana.pickup.check(.pullToRefresh).status
+        XCTAssertEqual(status, .checked)
+        // The pull counts as the latest check.
+        clock.advance(61)
+        status = await ana.pickup.check(.becameActive).status
+        XCTAssertEqual(status, .throttled)
+        clock.advance(60)
+        status = await ana.pickup.check(.becameActive).status
+        XCTAssertEqual(status, .checked)
+    }
+
+    func testAnEndedClubIsMarkedWithTheReasonThePhoneCanTellAndNeverAskedAgain() async throws {
+        let ana = Phone(name: "Ana", server: server, clock: clock)
+        let club = try await ana.actions.start(name: "Readers", creatorLabel: "Ana")
+        clock.advance(ClubRecord.firstPostWindow + 60)
+        server.end(club.invite!)
+        let result = await ana.pickup.check(.pullToRefresh)
+        XCTAssertEqual(result.endedClubIds, [club.clubId])
+        XCTAssertEqual(try ana.club().endedReason, .noFirstPost)
+        let before = server.requests.count
+        _ = await ana.pickup.check(.pullToRefresh)
+        XCTAssertEqual(server.requests.count, before, "an ended club is never asked again")
+    }
+
+    func testEndedReasons() {
+        let start = Date(timeIntervalSince1970: 0)
+        var record = ClubRecord(invite: .random(), name: "R", creatorLabel: nil, role: .started, joinedAt: start)
+        XCTAssertEqual(ClubRecord.endedReason(for: record, at: start.addingTimeInterval(3600)), .takenDown)
+        XCTAssertEqual(ClubRecord.endedReason(for: record, at: start.addingTimeInterval(8 * 86_400)), .noFirstPost)
+        record = record.adding(.init(seq: 1, packageDigest: "d", layerId: "l", senderId: nil, senderLabel: "Ana", itemId: "i", receivedAt: start))
+        XCTAssertEqual(ClubRecord.endedReason(for: record, at: start.addingTimeInterval(8 * 86_400)), .takenDown)
+        XCTAssertEqual(ClubRecord.endedReason(for: record, at: start.addingTimeInterval(91 * 86_400)), .idle)
+        record.lastChecked = start.addingTimeInterval(60 * 86_400)
+        XCTAssertEqual(ClubRecord.endedReason(for: record, at: start.addingTimeInterval(91 * 86_400)), .takenDown)
+    }
+
+    func testClubsSwitchedOffStopTheCheckAsPausedAndKeepTheCursor() async throws {
+        let ana = Phone(name: "Ana", server: server, clock: clock)
+        _ = try await ana.actions.start(name: "Readers", creatorLabel: "Ana")
+        server.failOnPath = ("after=0", .answer(503, Data(#"{"error":"disabled"}"#.utf8)))
+        let result = await ana.pickup.check(.pullToRefresh)
+        XCTAssertEqual(result.stoppedBy, .disabled)
+        XCTAssertEqual(ClubFeed.connection(after: result.stoppedBy), .paused)
+        XCTAssertEqual(try ana.club().cursor, 0)
+        XCTAssertNil(try ana.club().endedReason)
+    }
+
+    func testStatusToFailureMapping() {
+        func failure(_ status: Int, _ code: String) -> ClubClient.Failure {
+            .forStatus(status, body: Data(#"{"error":"\#(code)"}"#.utf8))
+        }
+        XCTAssertEqual(failure(503, "disabled"), .disabled)
+        XCTAssertEqual(failure(503, "busy"), .serverProblem)
+        XCTAssertEqual(failure(503, "full"), .serverProblem)
+        XCTAssertEqual(failure(429, "rate_limited"), .serverProblem)
+        XCTAssertEqual(failure(410, "expired_or_removed"), .gone)
+        XCTAssertEqual(failure(409, "club_full"), .clubFull)
+        XCTAssertEqual(ClubFeed.connection(after: .offline), .offline)
+        XCTAssertEqual(ClubFeed.connection(after: .serverProblem), .unreachable)
+        XCTAssertEqual(ClubFeed.connection(after: nil), .ok)
+    }
+
+    func testTheImporterSayingNotNowLeavesThatPostForTheNextCheck() async throws {
+        let ana = Phone(name: "Ana", server: server, clock: clock)
+        let ben = Phone(name: "Ben", server: server, clock: clock)
+        let club = try await ana.actions.start(name: "Readers", creatorLabel: "Ana")
+        _ = try await ben.actions.join(club.invite!)
+        _ = await ana.actions.post([ana.packet("one"), ana.packet("two")], to: club.clubId)
+        ben.library.answerNotNowTimes = 1
+        let first = await ben.pickup.check(.pullToRefresh)
+        XCTAssertTrue(first.interrupted)
+        XCTAssertEqual(try ben.club().cursor, 0)
+        _ = await ben.pickup.check(.pullToRefresh)
+        XCTAssertEqual(try ben.club().posts.map(\.seq), [1, 2])
+        XCTAssertEqual(ben.library.imports.count, 2)
+    }
+
+    func testOnlyChecksTheOneClubAskedFor() async throws {
+        let ana = Phone(name: "Ana", server: server, clock: clock)
+        let first = try await ana.actions.start(name: "One", creatorLabel: "Ana")
+        clock.advance(1)
+        let second = try await ana.actions.start(name: "Two", creatorLabel: "Ana")
+        let before = server.requests.count
+        _ = await ana.pickup.check(.pullToRefresh, only: second.clubId)
+        XCTAssertEqual(server.requests.dropFirst(before).map(\.path), ["/api/v1/clubs/\(second.clubId)/posts?after=0"])
+        XCTAssertNotEqual(first.clubId, second.clubId)
+    }
+
+    // MARK: Starting, joining, posting
+
+    func testJoiningAClubAlreadyJoinedSendsNothing() async throws {
+        let ana = Phone(name: "Ana", server: server, clock: clock)
+        let club = try await ana.actions.start(name: "Readers", creatorLabel: "Ana")
+        let before = server.requests.count
+        let again = try await ana.actions.join(club.invite!)
+        XCTAssertEqual(again, club)
+        XCTAssertEqual(server.requests.count, before)
+    }
+
+    func testAJoinThatFailsSavesNoClub() async throws {
+        let ben = Phone(name: "Ben", server: server, clock: clock)
+        do {
+            _ = try await ben.actions.join(.random())
+            XCTFail("an unknown club should not join")
+        } catch {
+            XCTAssertEqual(error, .client(.notFound))
+            XCTAssertEqual(ClubWords.joinFailure(.notFound), ClubWords.damagedLink)
+        }
+        XCTAssertEqual(try ben.store.loadClubs(), [])
+    }
+
+    func testANameWithNoLetterStartsNothing() async throws {
+        let ana = Phone(name: "Ana", server: server, clock: clock)
+        do {
+            _ = try await ana.actions.start(name: " 42 ", creatorLabel: nil)
+            XCTFail("expected badName")
+        } catch {
+            XCTAssertEqual(error, .badName)
+        }
+        XCTAssertTrue(server.requests.isEmpty)
+    }
+
+    func testAPostMarksItsMarginsPostedOnlyAfterTheServerTookItAndIsNeverSentTwice() async throws {
+        let ana = Phone(name: "Ana", server: server, clock: clock)
+        let club = try await ana.actions.start(name: "Readers", creatorLabel: "Ana")
+        server.failOnPath = ("/posts", .failure(URLError(.notConnectedToInternet)))
+        let offline = await ana.actions.post([ana.packet("one")], to: club.clubId)
+        XCTAssertEqual(offline.failure, .offline)
+        XCTAssertEqual(try ana.club().postedMarginIds, [])
+        server.failOnPath = nil
+        let posted = await ana.actions.post([ana.packet("one")], to: club.clubId)
+        XCTAssertEqual(posted.postedItemIds, ["item-1"])
+        XCTAssertEqual(try ana.club().postedMarginIds, ["Ana-one"])
+        XCTAssertEqual(try ana.club().ownPostNumbers, [1])
+        let before = server.requests.count
+        _ = await ana.actions.post([ana.packet("one")], to: club.clubId)
+        XCTAssertEqual(server.requests.count, before, "the same packet is not posted twice")
+    }
+
+    func testAFullClubIsKeptAsFull() async throws {
+        server = FakeClubServer(postCap: 1)
+        let ana = Phone(name: "Ana", server: server, clock: clock)
+        let club = try await ana.actions.start(name: "Readers", creatorLabel: "Ana")
+        _ = await ana.actions.post([ana.packet("one")], to: club.clubId)
+        let result = await ana.actions.post([ana.packet("two")], to: club.clubId)
+        XCTAssertEqual(result.failure, .clubFull)
+        XCTAssertTrue(try ana.club().isFull)
+        XCTAssertEqual(ClubFeed.pinnedAction(record: try ana.club(), postableCount: 1, hasOfferable: true, connection: .ok), .full)
+    }
+
+    // MARK: 1. The record on real SQLite
+
+    func testTheRecordRoundTripsOnRealSQLiteAndLeaveKeepsTheLibrary() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try SQLiteSessionStore(path: folder.appendingPathComponent("library.sqlite").path)
+        let invite = ClubInvite.random()
+        var record = ClubRecord(invite: invite, name: "Thursday Readers", creatorLabel: "Ana", role: .joined, joinedAt: Date(timeIntervalSince1970: 1_000))
+        record = record.adding(.init(seq: 2, packageDigest: "d2", layerId: "layer-2", senderId: SenderID.generate(), senderLabel: "Ben", itemId: "item-1", receivedAt: Date(timeIntervalSince1970: 2_000)))
+        record = record.adding(.init(seq: 3, packageDigest: "d3", layerId: nil, senderId: nil, senderLabel: nil, itemId: "item-1", receivedAt: Date(timeIntervalSince1970: 3_000), isOwn: true, marginIds: ["m1"]))
+        record.cursor = 3
+        record.muted = true
+        try store.saveClub(record)
+
+        let loaded = try XCTUnwrap(try store.loadClubs().first)
+        XCTAssertEqual(loaded, record)
+        XCTAssertEqual(loaded.invite, invite, "K survives the round trip")
+        XCTAssertEqual(loaded.ownPostNumbers, [3])
+        XCTAssertEqual(loaded.postedMarginIds, ["m1"])
+        XCTAssertEqual(loaded.ownedLayerIds, ["layer-2"])
+        XCTAssertFalse(String(describing: loaded).contains(invite.key.fragment))
+        XCTAssertFalse(String(describing: loaded).contains("Thursday"))
+
+        try store.updateClub(id: invite.id) { $0.cursor = 9 }
+        XCTAssertEqual(try store.loadClubs().first?.cursor, 9)
+        try store.deleteClub(id: invite.id)
+        XCTAssertEqual(try store.loadClubs(), [])
+        XCTAssertEqual(ClubRecord.recordKind, "club")
+    }
+
+    func testARecordFromALaterBuildWithUnknownFieldsStillReads() throws {
+        let invite = ClubInvite.random()
+        let json = """
+        {"clubId":"\(invite.id)","key":"\(invite.key.fragment)","name":"R","joinedAt":0,"cursor":-4,"role":"admin",
+         "posts":[{"seq":1,"packageDigest":"d","itemId":"i","receivedAt":0,"layerId":"l"},{"broken":true}],"future":1}
+        """
+        let record = try JSONDecoder().decode(ClubRecord.self, from: Data(json.utf8))
+        XCTAssertEqual(record.cursor, 0)
+        XCTAssertEqual(record.role, .joined)
+        XCTAssertEqual(record.posts.map(\.seq), [1])
+        XCTAssertEqual(record.invite, invite)
+    }
+
+    // MARK: 2. N, the ticked rule and the bar
+
+    private func margin(_ id: String, item: String, at seconds: TimeInterval, canShare: Bool = true) -> ClubFeed.OwnMargin {
+        .init(marginId: id, itemId: item, createdAt: Date(timeIntervalSince1970: seconds), canShare: canShare)
+    }
+
+    func testNCountsUnpostedMarginsOnClubItemsOrMadeSinceJoining() {
+        var record = ClubRecord(invite: .random(), name: "R", creatorLabel: nil, role: .joined, joinedAt: Date(timeIntervalSince1970: 1_000))
+        record = record.adding(.init(seq: 1, packageDigest: "d", layerId: "l", senderId: nil, senderLabel: "Ana", itemId: "club-item", receivedAt: .init(timeIntervalSince1970: 1_100)))
+        record.postedMarginIds = ["posted"]
+        let own = [
+            margin("old-on-club-item", item: "club-item", at: 10),
+            margin("old-elsewhere", item: "other", at: 10),
+            margin("new-elsewhere", item: "other", at: 2_000),
+            margin("welcome", item: "welcome", at: 2_000, canShare: false),
+            margin("posted", item: "club-item", at: 2_000),
+        ]
+        XCTAssertEqual(ClubFeed.postable(own, in: record).map(\.marginId), ["old-on-club-item", "new-elsewhere"])
+        XCTAssertEqual(ClubFeed.tickedItemIds(own, in: record), ["club-item", "other"])
+        XCTAssertEqual(ClubFeed.pinnedAction(record: record, postableCount: 2, hasOfferable: true, connection: .ok), .postNew(count: 2, enabled: true))
+        XCTAssertEqual(ClubFeed.pinnedAction(record: record, postableCount: 2, hasOfferable: true, connection: .offline), .postNew(count: 2, enabled: false))
+        XCTAssertEqual(ClubFeed.pinnedAction(record: record, postableCount: 0, hasOfferable: true, connection: .ok), .invite)
+        XCTAssertEqual(ClubFeed.pinnedAction(record: record, postableCount: 2, hasOfferable: true, connection: .paused), .none)
+        XCTAssertEqual(ClubWords.postNew(2), "Post 2 new Margins")
+        XCTAssertEqual(ClubWords.postNew(1), "Post 1 new Margin")
+    }
+
+    func testAnEmptyClubTicksTheItemOfYourNewestMarginAndOffersPostYours() {
+        let record = ClubRecord(invite: .random(), name: "R", creatorLabel: nil, role: .started, joinedAt: Date(timeIntervalSince1970: 5_000))
+        let own = [margin("a", item: "older", at: 10), margin("b", item: "newest", at: 20), margin("w", item: "welcome", at: 30, canShare: false)]
+        XCTAssertEqual(ClubFeed.postable(own, in: record), [])
+        XCTAssertEqual(ClubFeed.tickedItemIds(own, in: record), ["newest"])
+        XCTAssertEqual(ClubFeed.pinnedAction(record: record, postableCount: 0, hasOfferable: true, connection: .ok), .postYours(enabled: true))
+        XCTAssertEqual(ClubFeed.pinnedAction(record: record, postableCount: 0, hasOfferable: false, connection: .ok), .invite)
+        var ended = record
+        ended.endedReason = .idle
+        XCTAssertEqual(ClubFeed.pinnedAction(record: ended, postableCount: 3, hasOfferable: true, connection: .ok), .startNew)
+    }
+
+    // MARK: 3. Faces and the row's second line
+
+    func testFacesLeaveOutHiddenSendersAndOwnPostsAndKeepOneTonePerPerson() {
+        let ana = SenderID.generate(), ben = SenderID.generate(), sam = SenderID.generate(), dee = SenderID.generate()
+        var record = ClubRecord(invite: .random(), name: "R", creatorLabel: "Ana", role: .joined, joinedAt: .init(timeIntervalSince1970: 0))
+        for (seq, sender, label) in [(1, ana, "Ana"), (2, ben, "Ben"), (3, sam, "Sam"), (4, dee, "Dee"), (5, ana, "Ana")] {
+            record = record.adding(.init(seq: seq, packageDigest: "d\(seq)", layerId: "l\(seq)", senderId: sender, senderLabel: label, itemId: "i", receivedAt: .init(timeIntervalSince1970: Double(seq))))
+        }
+        record = record.adding(.init(seq: 6, packageDigest: "d6", layerId: nil, senderId: nil, senderLabel: nil, itemId: "i", receivedAt: .init(timeIntervalSince1970: 6), isOwn: true))
+        record = record.adding(.init(seq: 7, packageDigest: "d7", layerId: "l7", senderId: SenderID.generate(), senderLabel: "Someone", itemId: "i", receivedAt: .init(timeIntervalSince1970: 7)))
+        var hidden = HiddenSenders()
+        hidden.hide(sam, displayLabel: "Sam")
+
+        let faces = ClubFeed.faces(of: record, hidden: hidden)
+        XCTAssertEqual(faces.map(\.name), ["A friend", "Ana", "Dee"])
+        XCTAssertEqual(faces.map(\.initial), ["?", "A", "D"])
+        XCTAssertFalse(faces.contains { $0.tone == .you })
+        XCTAssertEqual(ClubFeed.face(senderId: ana, label: "Ana").tone, ClubFeed.face(senderId: ana, label: "Ana").tone)
+
+        let people = ClubFeed.people(of: record, hidden: hidden)
+        XCTAssertEqual(people.map(\.name), ["Ana", "Ben", "Dee", "A friend"], "the creator once, hidden Sam left out")
+        XCTAssertEqual(ClubFeed.peopleLine(people), "Ana, Ben, Dee, A friend and you")
+        XCTAssertEqual(ClubFeed.peopleLine([]), "Just you so far")
+    }
+
+    func testTheRowsSecondLine() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        var record = ClubRecord(invite: .random(), name: "R", creatorLabel: nil, role: .started, joinedAt: now.addingTimeInterval(-30 * 86_400))
+        XCTAssertEqual(ClubFeed.rowSubtitle(record: record, newCount: 0, newSenders: [], newestTitle: nil, lastTitle: nil, now: now, calendar: calendar), "Just you so far")
+        record = record.adding(.init(seq: 1, packageDigest: "d", layerId: "l", senderId: nil, senderLabel: "Ana", itemId: "i", receivedAt: now.addingTimeInterval(-20 * 86_400)))
+        XCTAssertEqual(
+            ClubFeed.rowSubtitle(record: record, newCount: 3, newSenders: ["Ana", "Ben"], newestTitle: "The Salt Road", lastTitle: nil, now: now, calendar: calendar),
+            "Ana and Ben · The Salt Road"
+        )
+        XCTAssertEqual(ClubFeed.namesLine(["Ana", "Ben", "Sam", "Dee"]), "Ana, Ben and 2 others")
+        XCTAssertEqual(ClubFeed.namesLine(["Ana", "ana ", "Ben", "Sam"]), "Ana, Ben and 1 other")
+        let line = ClubFeed.rowSubtitle(record: record, newCount: 0, newSenders: [], newestTitle: nil, lastTitle: "Ch. 3", now: now, calendar: calendar)
+        XCTAssertTrue(line.hasPrefix("Last post "), line)
+        XCTAssertTrue(line.hasSuffix(" · Ch. 3"), line)
+        XCTAssertEqual(ClubFeed.dateWords(now, now: now, calendar: calendar), "today")
+        XCTAssertEqual(ClubFeed.dateWords(now.addingTimeInterval(-86_400), now: now, calendar: calendar), "yesterday")
+        XCTAssertEqual(
+            ClubWords.rowAccessibility(clubName: "Thursday Readers", subtitle: "Ana and Ben · The Salt Road chapter 4", newCount: 3),
+            "Thursday Readers, book club, Ana and Ben, The Salt Road chapter 4, 3 new"
+        )
+    }
+
+    // MARK: 5. Friend rows
+
+    func testFriendRowsLeaveOutLayersAClubOwnsAndGetThemBackAfterLeave() {
+        func entry(_ layerId: String, _ id: String) -> MarginCollection.SharedEntry {
+            let identity = SharedItemIdentity(itemType: .text, canonicalURL: "https://example.com/salt", title: "The Salt Road")
+            let layer = ImportedCommentaryLayer(
+                id: layerId, itemId: "item-1", packageDigest: "d-\(layerId)", packageId: "p", itemIdentity: identity,
+                displayLabel: "Ana", importedAt: Date(timeIntervalSince1970: 0), isEnabled: true
+            )
+            let margin = ImportedCommentaryInterjection(
+                id: id, layerId: layerId, packageScopedId: id, createdAt: Date(timeIntervalSince1970: 0),
+                anchorEvidence: PortableAnchorEvidence(anchorType: .media, mediaTimeMs: 1_000), approvedTranscript: id
+            )
+            return .init(interjection: margin, layer: layer, itemTitle: "The Salt Road")
+        }
+        let entries = [entry("direct", "m1"), entry("club", "m2")]
+        XCTAssertEqual(FollowingFriends.friends(from: entries).first?.marginCount, 2)
+        XCTAssertEqual(FollowingFriends.friends(from: entries, excludingLayerIds: ["club"]).first?.marginCount, 1)
+        XCTAssertEqual(FollowingFriends.friends(from: [entry("club", "m2")], excludingLayerIds: ["club"]), [])
+    }
+
+    // MARK: 8. Links
+
+    func testInviteLinksOnBothHostsAndTheHandOffAreClubLinksAndShareLinksAreNot() {
+        let invite = ClubInvite.random()
+        for host in ShareLinkURL.shareHosts {
+            XCTAssertEqual(ClubIncomingLink.parse(invite.url(host: host)), .invite(invite), host)
+        }
+        XCTAssertEqual(ClubIncomingLink.parse(ClubInviteHandoff.url(carrying: invite)), .invite(invite))
+        XCTAssertEqual(ClubIncomingLink.parse(pasted: "  \(invite.url().absoluteString)\n"), .invite(invite))
+        XCTAssertEqual(ClubIncomingLink.parse(pasted: "join \(invite.url().absoluteString)"), .notAClubLink)
+        XCTAssertEqual(ClubIncomingLink.parse(URL(string: "https://spokenmargins.com/c/\(invite.id)")!), .incompleteOrDamaged)
+        XCTAssertEqual(ClubIncomingLink.parse(URL(string: "https://spokenmargins.com/l/\(invite.id)#abc")!), .notAClubLink)
+        XCTAssertEqual(ClubIncomingLink.parse(URL(string: "https://example.com/c/\(invite.id)#\(invite.key.fragment)")!), .notAClubLink)
+        XCTAssertEqual(ClubIncomingLink.parse(URL(string: "spokenmargins://listening-edition?x=1")!), .notAClubLink)
+    }
+
+    // MARK: 9. Sender ids
+
+    func testClubSenderIdsDifferBetweenClubsAndFromThePhonesShareId() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let ledger = SenderIdentityFileStore<SenderIDLedger>.ledger(in: folder)
+        let phone = try XCTUnwrap(ledger.phoneSenderID())
+        let one = try XCTUnwrap(ledger.clubSenderID(clubId: "a"))
+        let two = try XCTUnwrap(ledger.clubSenderID(clubId: "b"))
+        XCTAssertEqual(Set([phone, one, two]).count, 3)
+        XCTAssertEqual(ledger.clubSenderID(clubId: "a"), one, "kept after the first use")
+        XCTAssertEqual(ledger.phoneSenderID(), phone)
+    }
+
+    // MARK: Words
+
+    func testEndedWordsAndTheDestinationStep() {
+        XCTAssertEqual(ClubWords.ended(.idle), "Nobody posted or opened it for 90 days, so it was deleted. The Margins you got are still in your Library.")
+        XCTAssertEqual(ClubWords.ended(.noFirstPost), "Nobody posted in its first week, so it was deleted. The Margins you got are still in your Library.")
+        XCTAssertEqual(ClubWords.ended(.takenDown), "It was taken down. The Margins you got are still in your Library.")
+        XCTAssertTrue(ClubWords.isUsableClubName("Thursday Readers"))
+        XCTAssertFalse(ClubWords.isUsableClubName("  "))
+        XCTAssertFalse(ClubWords.isUsableClubName(String(repeating: "a", count: 101)))
+    }
+}
+
+private extension ClubInvite.Parsed {
+    var invite: ClubInvite? {
+        if case .invite(let invite) = self { return invite }
+        return nil
+    }
+}

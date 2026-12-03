@@ -269,11 +269,22 @@ extension SenderIdentityFileStore where Value == SenderIDLedger {
     /// held back for it. A file that exists but cannot be read right now (a locked or busy file) is left alone and gives
     /// nil, so a good id is not overwritten; a file that reads but is damaged is replaced.
     public func phoneSenderID(makeID: () -> String = { SenderID.generate() }) -> String? {
+        senderID(forGroup: Self.phoneGroup, makeID: makeID)
+    }
+
+    /// The id this phone puts in the packets it posts to one club (#1799, design note section 7): one per club per
+    /// install, never the phone's share id, so members of two clubs can't link the two. Kept the same way as
+    /// ``phoneSenderID(makeID:)``, with the same nil cases.
+    public func clubSenderID(clubId: String, makeID: () -> String = { SenderID.generate() }) -> String? {
+        senderID(forGroup: ClubRecord.senderGroup(clubId: clubId), makeID: makeID)
+    }
+
+    func senderID(forGroup group: String, makeID: () -> String) -> String? {
         let present = FileManager.default.fileExists(atPath: fileURL.path)
         if present, (try? Data(contentsOf: fileURL)) == nil { return nil }
         var ledger = load()
-        if let existing = ledger.idsByGroup[Self.phoneGroup] { return existing }
-        let id = ledger.senderID(forGroup: Self.phoneGroup, makeID: makeID)
+        if let existing = ledger.idsByGroup[group] { return existing }
+        let id = ledger.senderID(forGroup: group, makeID: makeID)
         do { try save(ledger) } catch { return nil }
         return id
     }

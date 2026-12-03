@@ -49,6 +49,9 @@ public enum ServerService {
     /// Share links (#487). Only a kill switch: a build makes links only if it was built to (`SM_SHARE_LINK_CREATION`),
     /// and this service being on never enables anything the build left off.
     public static let links = "links"
+    /// Book clubs (#1799). Only a kill switch, as for links: a build offers clubs only if it was built to
+    /// (`SM_CLUB_CREATION`), and this service being on never enables anything the build left off.
+    public static let clubs = "clubs"
 }
 
 /// Why a server feature is off. Shown in diagnostics; the listener sees "not updating".

@@ -340,7 +340,7 @@ final class MarginDestinationQuestionTests: XCTestCase {
             ("notes", "My notes"),
             ("person", "A person"),
             ("ai", "An AI"),
-            ("club", "Not chosen"),
+            ("club", "A book club"),
             ("", "Not chosen"),
             ("AI", "Not chosen"),
             ("somethingFromALaterBuild", "Not chosen"),

@@ -31,6 +31,11 @@ public struct HiddenSendersKeeper {
         defaultDirectory().flatMap { SenderIdentityFileStore<SenderIDLedger>.ledger(in: $0).phoneSenderID() }
     }
 
+    /// The random id this phone puts in the packets it posts to one club (#1799): one per club, never the share id.
+    public static func clubSenderID(clubId: String) -> String? {
+        defaultDirectory().flatMap { SenderIdentityFileStore<SenderIDLedger>.ledger(in: $0).clubSenderID(clubId: clubId) }
+    }
+
     public var isEmpty: Bool { current.isEmpty }
 
     public func isHidden(_ senderId: String?) -> Bool { current.isHidden(senderId) }

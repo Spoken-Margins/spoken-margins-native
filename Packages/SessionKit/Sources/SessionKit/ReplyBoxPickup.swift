@@ -268,7 +268,7 @@ public actor ReplyBoxPickup {
         guard let failure = error as? ClubClient.Failure else { return .nextBox }
         switch failure {
         case .gone: return .ended
-        case .offline, .serverProblem: return .stopCheck(failure)
+        case .offline, .serverProblem, .disabled: return .stopCheck(failure)
         case .notFound, .clubFull, .tooLarge, .unexpected, .incompleteOrDamaged: return .nextBox
         }
     }

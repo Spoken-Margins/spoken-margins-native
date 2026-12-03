@@ -661,6 +661,42 @@ final class ImportedMarginResendsTests: XCTestCase {
     private let linkB = "fedcba9876543210fedcba9876543210"
     private let sender = "00112233445566778899aabbccddeeff"
 
+    // MARK: Book clubs (#1799)
+
+    private func words(inLayer digest: String) throws -> [String] {
+        try store.loadImportedCommentaryInterjections(layerId: "layer-\(digest)").map(\.approvedTranscript).sorted()
+    }
+
+    /// Design, "Imports": a club post from Ana must not fold into the layer she sent directly, a direct packet must
+    /// not fold into the club's layer, and a later club post folds into the club's own layer only.
+    func testAClubPostAndADirectPacketEachKeepTheirOwnLayer() throws {
+        try send(packet("A", from: "Ana", [("salt tax", 10_000)]))
+        try send(packet("B", from: "Ana", [("salt tax", 10_000), ("trade route", 20_000)]), scope: .club(ownedLayerIds: []))
+        XCTAssertEqual(try words(inLayer: "A"), ["salt tax"])
+        XCTAssertEqual(try words(inLayer: "B"), ["salt tax", "trade route"], "the club's first post is a layer of its own")
+
+        try send(
+            packet("C", from: "Ana", [("salt tax", 10_000), ("trade route", 20_000), ("ports", 30_000)]),
+            scope: .direct(clubOwnedLayerIds: ["layer-B"])
+        )
+        XCTAssertEqual(try words(inLayer: "A"), ["salt tax"])
+        XCTAssertEqual(try words(inLayer: "C"), ["ports", "trade route"], "a direct packet never folds into the club's layer")
+
+        try send(
+            packet("D", from: "Ana", [("salt tax", 10_000), ("trade route", 20_000), ("ports", 30_000), ("silt", 40_000)]),
+            scope: .club(ownedLayerIds: ["layer-B"])
+        )
+        XCTAssertEqual(try words(inLayer: "B"), ["salt tax", "trade route"])
+        XCTAssertEqual(try words(inLayer: "D"), ["ports", "silt"], "a club post folds only into that club's layer")
+    }
+
+    /// A post in one club never folds into another club's layer.
+    func testAClubPostDoesNotFoldIntoAnotherClubsLayer() throws {
+        try send(packet("A", from: "Ana", [("salt tax", 10_000)]), scope: .club(ownedLayerIds: []))
+        try send(packet("B", from: "Ana", [("salt tax", 10_000), ("silt", 20_000)]), scope: .club(ownedLayerIds: []))
+        XCTAssertEqual(try words(inLayer: "B"), ["salt tax", "silt"])
+    }
+
     private func linkIds() throws -> [String: String] {
         Dictionary(uniqueKeysWithValues: try layers().map { ($0.packageDigest, $0.shareLinkId ?? "-") })
     }
@@ -1034,7 +1070,9 @@ final class ImportedMarginResendsTests: XCTestCase {
     }
 
     @discardableResult
-    private func send(_ packet: Packet, linkId: String? = nil, senderId: String? = nil) throws -> ImportedCommentaryImportDisposition {
+    private func send(
+        _ packet: Packet, linkId: String? = nil, senderId: String? = nil, scope: ImportedMarginResends.MergeScope = .anyDirect
+    ) throws -> ImportedCommentaryImportDisposition {
         let layer = ImportedCommentaryLayer(
             id: "layer-\(packet.digest)", itemId: packet.itemId, packageDigest: packet.digest, packageId: "package-\(packet.digest)",
             itemIdentity: item, displayLabel: packet.label, importedAt: clock, isEnabled: true,
@@ -1042,7 +1080,7 @@ final class ImportedMarginResendsTests: XCTestCase {
         )
         clock = clock.addingTimeInterval(1)
         // The app asks the store first; a packet with a layer is a duplicate there.
-        return try ImportedMarginResends.importLayer(layer, interjections: packet.margins, repository: store)
+        return try ImportedMarginResends.importLayer(layer, interjections: packet.margins, repository: store, scope: scope)
     }
 
     private func layers() throws -> [ImportedCommentaryLayer] {

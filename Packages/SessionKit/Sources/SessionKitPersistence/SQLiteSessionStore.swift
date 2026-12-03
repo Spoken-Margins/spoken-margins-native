@@ -332,6 +332,7 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         case "show_less_mark": return columns(ShowLessMark.self, item: { _ in nil })
         case TranscriptTimes.recordKind: return columns(TranscriptTimes.self, item: { $0.itemId })
         case ReplyBoxRecord.recordKind: return columns(ReplyBoxRecord.self, item: { _ in nil })
+        case ClubRecord.recordKind: return columns(ClubRecord.self, item: { _ in nil })
         default: return nil
         }
     }
@@ -1672,6 +1673,41 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
             guard var record = try loadReplyBox(id: id) else { return nil }
             try change(&record)
             try saveReplyBox(record)
+            return record
+        }
+    }
+
+    /// A book club this phone started or joined (#1799): its own record kind with no item_id, as a reply box is, so no
+    /// table or index changes and schema 5 stays, an older build never queries the kind, and deleting an item never
+    /// deletes one. The record id is the club id.
+    public func saveClub(_ record: ClubRecord) throws {
+        try save(kind: ClubRecord.recordKind, id: record.clubId, sessionId: nil, itemId: nil, value: record)
+    }
+
+    /// Oldest first, then by id, so the order is the same on every read.
+    public func loadClubs() throws -> [ClubRecord] {
+        let records: [ClubRecord] = try query(
+            "SELECT kind, id, payload FROM records WHERE kind = ? ORDER BY id;",
+            [ClubRecord.recordKind]
+        )
+        return records.sorted { ($0.joinedAt, $0.clubId) < ($1.joinedAt, $1.clubId) }
+    }
+
+    public func loadClub(id: String) throws -> ClubRecord? {
+        try loadOptional(kind: ClubRecord.recordKind, id: id)
+    }
+
+    public func deleteClub(id: String) throws {
+        try deleteRecord(kind: ClubRecord.recordKind, id: id)
+    }
+
+    /// The read and the save in one transaction, so a check's cursor and a post's number never undo each other.
+    @discardableResult
+    public func updateClub(id: String, _ change: (inout ClubRecord) throws -> Void) throws -> ClubRecord? {
+        try withTransaction {
+            guard var record = try loadClub(id: id) else { return nil }
+            try change(&record)
+            try saveClub(record)
             return record
         }
     }
@@ -3209,3 +3245,4 @@ extension SQLiteSessionStore: ConcurrentSessionRepository {}
 
 extension SQLiteSessionStore: PaperSourceStoring {}
 extension SQLiteSessionStore: ReplyBoxStoring {}
+extension SQLiteSessionStore: ClubStoring {}

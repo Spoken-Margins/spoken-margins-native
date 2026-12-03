@@ -280,7 +280,7 @@ final class ClubClientTests: XCTestCase {
             (413, error("too_large"), .tooLarge),
             (429, error("rate_limited"), .serverProblem),
             (500, error("internal"), .serverProblem),
-            (503, error("disabled"), .serverProblem),
+            (503, error("disabled"), .disabled),
             (503, error("busy"), .serverProblem),
             (503, error("full"), .serverProblem),
             (409, error("id_in_use"), .unexpected),

@@ -465,7 +465,8 @@ public enum SpokenMarginsPackageImporter {
         importedAt: Date = Date(),
         shareLinkId: String? = nil,
         repository: SessionRepository,
-        makeLocalID: LocalIDProvider = defaultLocalID
+        makeLocalID: LocalIDProvider = defaultLocalID,
+        mergeScope: ImportedMarginResends.MergeScope = .anyDirect
     ) throws -> ImportedCommentaryImportDisposition {
         let manifest = contents.manifest
         guard let digest = manifest.contentDigest else {
@@ -572,7 +573,9 @@ public enum SpokenMarginsPackageImporter {
             senderId: SenderID.valid(contents.senderIdentities.first?.senderId)
         )
         // A sender who shares again sends their earlier Margins too; the listener keeps one copy of each (#858).
-        return try ImportedMarginResends.importLayer(layer, interjections: importedInterjections, repository: repository)
+        return try ImportedMarginResends.importLayer(
+            layer, interjections: importedInterjections, repository: repository, scope: mergeScope
+        )
     }
 
     public static func repairAssociation(

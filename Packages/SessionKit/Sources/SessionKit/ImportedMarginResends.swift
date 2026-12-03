@@ -208,25 +208,46 @@ public enum ImportedMarginResends {
             || !(layer.episodeMapEvidencePaths ?? [:]).isEmpty
     }
 
+    /// Which held layers a packet may merge into (#1799, Design "Imports"). A club post from Ana must not fold into
+    /// the layer she sent the listener directly, or into another club's, and a direct packet must not fold into a
+    /// club's: each keeps its own Margins, so leaving a club or hiding one sender there touches only that club.
+    public enum MergeScope: Equatable, Sendable {
+        /// A file or a share link: any of the sender's layers except those a club owns.
+        case direct(clubOwnedLayerIds: Set<String>)
+        /// A club post: only the layers this club owns.
+        case club(ownedLayerIds: Set<String>)
+
+        public static let anyDirect = MergeScope.direct(clubOwnedLayerIds: [])
+
+        func admits(_ layerId: String) -> Bool {
+            switch self {
+            case .direct(let clubOwned): !clubOwned.contains(layerId)
+            case .club(let owned): owned.contains(layerId)
+            }
+        }
+    }
+
     /// Imports a packet's layer, leaving out the Margins this sender already gave the listener on this item.
     /// Call it where the layer would otherwise go to `importCommentaryLayer`.
     public static func importLayer(
         _ layer: ImportedCommentaryLayer,
         interjections: [ImportedCommentaryInterjection],
-        repository: ListeningSessionRepository
+        repository: ListeningSessionRepository,
+        scope: MergeScope = .anyDirect
     ) throws -> ImportedCommentaryImportDisposition {
         // One transaction from the first read: the held layers and Margins below are read after the write lock is taken,
         // so a switch or repair that commits meanwhile is not saved over with an older copy (#3601). It also means a
         // failure partway leaves no back-filled id behind.
         try ImportedLayerChange.underWriteLock(on: repository) {
-            try importLayerUnderWriteLock(layer, interjections: interjections, repository: repository)
+            try importLayerUnderWriteLock(layer, interjections: interjections, repository: repository, scope: scope)
         }
     }
 
     private static func importLayerUnderWriteLock(
         _ layer: ImportedCommentaryLayer,
         interjections: [ImportedCommentaryInterjection],
-        repository: ListeningSessionRepository
+        repository: ListeningSessionRepository,
+        scope: MergeScope
     ) throws -> ImportedCommentaryImportDisposition {
         let sender = layer.displayLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let incomingSenderId = SenderID.valid(layer.senderId)
@@ -241,7 +262,7 @@ public enum ImportedMarginResends {
         // didn't match: its Margins never play. The rest are this sender's when the label or the sender id is the
         // same. Neither alone merges a Margin: `plan` still needs the same share token, words and place.
         let layers = try repository.loadImportedCommentaryLayers(itemId: itemId).filter {
-            guard $0.deletedAt == nil, $0.sourceResolutionStatus != .wrongSource else { return false }
+            guard $0.deletedAt == nil, $0.sourceResolutionStatus != .wrongSource, scope.admits($0.id) else { return false }
             let sameLabel = !sender.isEmpty && $0.displayLabel?.trimmingCharacters(in: .whitespacesAndNewlines) == sender
             let sameSenderId = incomingSenderId != nil && SenderID.valid($0.senderId) == incomingSenderId
             return sameLabel || sameSenderId

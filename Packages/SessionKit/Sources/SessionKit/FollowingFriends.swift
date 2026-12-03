@@ -49,7 +49,11 @@ public enum FollowingFriends {
     /// The grouping key of that row: empty, which no real name produces, so a sender literally named "A friend" stays apart.
     static let unnamedKey = ""
 
-    public static func friends(from entries: [MarginCollection.SharedEntry]) -> [Friend] {
+    /// `excludingLayerIds` are layers a book club owns (#1799): their Margins count on the club's row, never on a friend
+    /// row too. After the listener leaves the club they fall back here.
+    public static func friends(
+        from entries: [MarginCollection.SharedEntry], excludingLayerIds: Set<String> = []
+    ) -> [Friend] {
         struct Group {
             var name: String
             var newest: Date
@@ -58,7 +62,7 @@ public enum FollowingFriends {
             var items: [String: (title: String, newest: Date, marginIds: Set<String>, newIds: Set<String>, kind: SharedItemType)] = [:]
         }
         var groups: [String: Group] = [:]
-        for entry in entries {
+        for entry in entries where !excludingLayerIds.contains(entry.layer.id) {
             guard let itemId = entry.layer.itemId else { continue }
             let name: String
             let key: String

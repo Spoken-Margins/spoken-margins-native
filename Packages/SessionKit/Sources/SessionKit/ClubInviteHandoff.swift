@@ -31,3 +31,23 @@ public enum ClubInviteHandoff {
         return URL(string: "\(scheme)://\(host)?link=\(encoded)")!
     }
 }
+
+/// Every way a club invite reaches the app (#1799, Design "Join", "URL"): the `/c/<id>#<key>` link on either product
+/// host (a universal link, or pasted into the Follow sheet), and the invitation page's `spokenmargins://club?link=`
+/// hand-off. The app asks this before it tries a share link, because `/c/` sits on the share hosts too.
+public enum ClubIncomingLink {
+    public static func parse(_ url: URL) -> ClubInvite.Parsed {
+        if url.scheme?.lowercased() == ClubInviteHandoff.scheme { return ClubInviteHandoff.parse(url) }
+        return ClubInvite.parse(url)
+    }
+
+    /// Pasted text: the first word that reads as a URL and is a club link. Surrounding spaces and a trailing newline
+    /// from a message don't count.
+    public static func parse(pasted text: String) -> ClubInvite.Parsed {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains(where: \.isWhitespace), let url = URL(string: trimmed) else {
+            return .notAClubLink
+        }
+        return parse(url)
+    }
+}
