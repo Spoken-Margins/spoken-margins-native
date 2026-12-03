@@ -64,10 +64,12 @@ public enum AIRulesReply {
         case refused(String)
     }
 
-    /// A plain substring check, cheap enough for the main thread: the text names `"format"` and the rules format. Paste
-    /// routes check this before the link list marker.
+    /// A plain substring check, cheap enough for the main thread: the text names `"format"` and the rules format, or the
+    /// review file's (its JSON block copied from View › alone, which `read` names). Paste routes check this before the
+    /// link list marker.
     public static func mightContain(_ text: String) -> Bool {
-        text.contains(format) && (text.contains("\"format\"") || text.contains("“format”"))
+        (text.contains(format) || text.contains(ListeningReviewFile.format))
+            && (text.contains("\"format\"") || text.contains("“format”"))
     }
 
     public static func read(_ text: String) -> Reading {

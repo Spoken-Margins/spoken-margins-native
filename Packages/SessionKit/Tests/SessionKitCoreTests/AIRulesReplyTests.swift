@@ -96,6 +96,22 @@ final class AIRulesReplyTests: XCTestCase {
         XCTAssertEqual(content.rules.count, 2)
     }
 
+    /// The JSON block copied from View ›, without the instructions around it, which never name the rules format.
+    func testTheReviewFilesJSONPastedAloneIsNamedOnEveryRoute() throws {
+        let file = ListeningReviewFile.make(ListeningReviewInput(now: Date(timeIntervalSince1970: 1_800_000_000)))
+        // The last fenced block; the first is the rules template inside the instructions.
+        let opening = try XCTUnwrap(file.markdown.range(of: "```json\n", options: .backwards))
+        let closing = try XCTUnwrap(file.markdown.range(of: "\n```", range: opening.upperBound..<file.markdown.endIndex))
+        let json = String(file.markdown[opening.upperBound..<closing.lowerBound])
+        XCTAssertTrue(json.contains(ListeningReviewFile.format))
+        XCTAssertFalse(json.contains(AIRulesReply.format))
+        XCTAssertEqual(refusal(json), AIRulesWords.reviewFile)
+        XCTAssertEqual(LinkListArrivalPlan.classifyPaste(json), .aiRules)
+        for surface in [ClipboardLinkOffer.Surface.rules, .yourAI, .card] {
+            XCTAssertEqual(ClipboardLinkOffer.pasteResult(for: json, surface: surface), .aiRules(json), "\(surface)")
+        }
+    }
+
     func testOddRulesAreKeptAsWrittenForTheCheck() throws {
         let text = #"""
         {"format": "spokenmargins.rules", "version": 1, "rules": [
@@ -143,10 +159,12 @@ final class AIRulesReplyTests: XCTestCase {
 
     func testTheRulesSurfaceTakesRulesOnly() {
         XCTAssertEqual(ClipboardLinkOffer.pasteResult(for: "", surface: .rules).message(on: .rules), AIRulesWords.nothingCopied)
-        XCTAssertEqual(ClipboardLinkOffer.pasteResult(for: "https://example.com/a", surface: .rules).message(on: .rules), AIRulesWords.noRules)
-        XCTAssertEqual(ClipboardLinkOffer.pasteResult(for: "just words", surface: .rules).message(on: .rules), AIRulesWords.noRules)
+        // Anything else goes to the rules reader, which says why it holds no rules.
         let list = #"{"schemaVersion": "spoken-margins.link-list.v1", "entries": [{"url": "https://example.com/a"}]}"#
-        XCTAssertEqual(ClipboardLinkOffer.pasteResult(for: list, surface: .rules), .notALink)
+        for text in ["https://example.com/a", "just words", list] {
+            XCTAssertEqual(ClipboardLinkOffer.pasteResult(for: text, surface: .rules), .aiRules(text))
+            XCTAssertEqual(refusal(text), AIRulesWords.noRules)
+        }
         XCTAssertEqual(ClipboardLinkOffer.readReply("plain", surface: .rules), .refused(AIRulesWords.noRules))
     }
 

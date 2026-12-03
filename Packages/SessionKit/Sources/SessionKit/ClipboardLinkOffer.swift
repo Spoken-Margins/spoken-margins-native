@@ -116,10 +116,11 @@ public struct ClipboardLinkOffer: Equatable, Sendable {
         let text = content ?? ""
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .nothingPasted }
         if afterParse, surface == .rules { return .notALink }
+        // Rules takes nothing else, so its reader names every refusal there (the review file, a cut-off block).
+        if !afterParse, surface == .rules { return .aiRules(text) }
         if !afterParse {
             switch LinkListArrivalPlan.classifyPaste(text) {
             case .aiRules: return .aiRules(text)
-            case _ where surface == .rules: return .notALink
             case .assistantPrompt: return .assistantPrompt
             case .mightBeLinkList: return .linkList(text)
             case .mightBeUnmarkedList: return .maybeUnmarkedList(text)
