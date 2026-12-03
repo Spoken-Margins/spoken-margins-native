@@ -94,6 +94,16 @@ struct ExperienceSourcesScreen: View, Equatable {
         /// What `FollowingByList` needs to tell which rows are in a list.
         var subscriptions: [FeedSubscription]
         var isRefreshingFollowedSources: Bool
+        /// What each club row draws from the model's shared rows (#1799): its new count, second line and faces. Hearing a
+        /// club Margin changes no friend row (club layers are left out of them), so without this the row kept its count.
+        var clubRows: [ClubRowDrawn]
+
+        struct ClubRowDrawn: Equatable {
+            var clubId: String
+            var newCount: Int
+            var subtitle: String
+            var faces: [ClubFeed.Face]
+        }
 
         /// One Quick Folder's row on Following.
         struct QuickFolderRow: Equatable, Identifiable {
@@ -123,6 +133,10 @@ struct ExperienceSourcesScreen: View, Equatable {
                 QuickFolderRow(id: entry.id, name: entry.name, path: entry.path, problem: entry.problem, fileCount: counts[entry.id] ?? 0)
             }
             entryImports = model.followedEntryImports
+            clubRows = ClubsFeature.built ? model.clubs.records.map { record in
+                let drawn = model.clubPresentation(record)
+                return ClubRowDrawn(clubId: record.clubId, newCount: drawn.newCount, subtitle: drawn.subtitle(), faces: drawn.faces)
+            } : []
             subscriptionIDs = model.feedSubscriptions.map(\.id)
             subscriptions = model.feedSubscriptions
             isRefreshingFollowedSources = model.isRefreshingFollowedSources

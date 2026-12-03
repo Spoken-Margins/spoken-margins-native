@@ -21,6 +21,8 @@ final class ClubTests: XCTestCase {
         private var layers: [String: String] = [:]
         private(set) var imports: [Data] = []
         var answerNotNowTimes = 0
+        /// This phone's club sender id: a packet carrying it is the phone's own post, imported as nothing.
+        var ownSenderId: String?
 
         var layerCount: Int { lock.withLock { layers.count } }
         var packets: Set<Data> { lock.withLock { Set(imports) } }
@@ -33,6 +35,10 @@ final class ClubTests: XCTestCase {
                 layers[digest] = "layer-\(digest.prefix(8))"
                 imports.append(post.packet)
                 let body = try? JSONDecoder().decode(TestPacket.self, from: post.packet)
+                if let own = ownSenderId, body?.senderId == own {
+                    return .imported(ClubImported(layerId: nil, packageDigest: digest, itemId: body?.item ?? "item-1",
+                                                  senderId: own, senderLabel: body?.label, newMarginCount: 0, isOwn: true))
+                }
                 return .imported(ClubImported(
                     layerId: layers[digest], packageDigest: digest, itemId: body?.item ?? "item-1",
                     senderId: body?.senderId, senderLabel: body?.label, newMarginCount: isNew ? 1 : 0
@@ -308,6 +314,29 @@ final class ClubTests: XCTestCase {
         XCTAssertNotEqual(built.message, ClubClient.Failure.unexpected.message)
         XCTAssertEqual(ClubPostResult.notBuilt(ClubClient.Failure.tooLarge), ClubPostResult(failure: .tooLarge))
         XCTAssertNil(ClubPostResult(postedItemIds: ["i"]).message)
+    }
+
+    /// Leave drops the record with its own post numbers and posted ids. Joined again, the phone's own old post comes
+    /// back from the box: it is the listener's own (no friend face, no layer), and its Margins still count as posted.
+    func testAfterLeaveAndJoiningAgainTheListenersOwnPostIsTheirsAndStillPosted() async throws {
+        let ana = Phone(name: "Ana", server: server, clock: clock)
+        ana.library.ownSenderId = ana.senderId
+        let club = try await ana.actions.start(name: "Readers", creatorLabel: "Ana")
+        let sent = ana.packet("one")
+        _ = await ana.actions.post([sent], to: club.clubId)
+        try await ana.actions.leave(club.clubId)
+        _ = try await ana.actions.join(try XCTUnwrap(club.invite))
+        _ = await ana.pickup.check(.pullToRefresh)
+
+        let again = try ana.club()
+        XCTAssertEqual(again.posts.map(\.isOwn), [true])
+        XCTAssertEqual(again.ownPostNumbers, [1])
+        XCTAssertEqual(again.ownedLayerIds, [])
+        XCTAssertEqual(ClubFeed.faces(of: again, hidden: HiddenSenders()), [], "never a friend's face")
+        let margin = ClubFeed.OwnMargin(marginId: "Ana-one", itemId: "item-1", createdAt: clock.now, canShare: true,
+                                        sharedDigests: [sent.packageDigest])
+        XCTAssertTrue(again.hasPosted(margin), "its packet is one of this phone's own posts")
+        XCTAssertEqual(ClubFeed.postable([margin], in: again), [])
     }
 
     func testAFullClubIsKeptAsFull() async throws {

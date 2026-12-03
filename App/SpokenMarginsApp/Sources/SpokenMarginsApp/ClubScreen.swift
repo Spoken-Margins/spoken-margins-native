@@ -253,7 +253,11 @@ struct ClubScreen: View {
     /// first. An item with nothing left to show (deleted from the Library, or every sender hidden) drops out.
     private func clubThreads(_ record: ClubRecord, presentation: ClubPresentation) -> [ClubThread] {
         let posted = Set(record.postedMarginIds)
-        let ownRows = model.marginRows.filter { posted.contains($0.interjection.id) && $0.interjection.status == "active" }
+        let ownDigests = Set(record.posts.filter(\.isOwn).map(\.packageDigest))
+        let ownRows = model.marginRows.filter { row in
+            row.interjection.status == "active" && (posted.contains(row.interjection.id)
+                || (row.interjection.sharedAs ?? []).contains { ownDigests.contains($0.packageDigest) })
+        }
         return ClubFeed.itemsInOrder(of: record).compactMap { item in
             let friendRows = presentation.rows.filter { $0.layer.itemId == item.itemId }
             let mine = ownRows.filter { $0.interjection.itemId == item.itemId }

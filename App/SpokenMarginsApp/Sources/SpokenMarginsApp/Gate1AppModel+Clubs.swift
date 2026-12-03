@@ -11,7 +11,8 @@ extension Gate1AppModel {
                 marginId: row.interjection.id,
                 itemId: row.interjection.itemId,
                 createdAt: row.interjection.createdAt,
-                canShare: MarginPlacePresentation.offersShare(row.interjection)
+                canShare: MarginPlacePresentation.offersShare(row.interjection),
+                sharedDigests: Set((row.interjection.sharedAs ?? []).map(\.packageDigest))
             )
         }
     }

@@ -39,11 +39,15 @@ public struct ClubImported: Equatable, Sendable {
     public let senderLabel: String?
     /// How many Margins this import added that the listener hasn't heard. 0 for a packet already in.
     public let newMarginCount: Int
+    /// The packet carries this phone's own club sender id: one of the listener's own posts, met again after Leave and
+    /// joining again. Nothing is imported; the post is recorded as theirs.
+    public let isOwn: Bool
 
     public init(
         layerId: String?, packageDigest: String, itemId: String, senderId: String?, senderLabel: String?,
-        newMarginCount: Int
+        newMarginCount: Int, isOwn: Bool = false
     ) {
+        self.isOwn = isOwn
         self.layerId = layerId
         self.packageDigest = packageDigest
         self.itemId = itemId
@@ -229,8 +233,10 @@ public actor ClubPickup {
             .filter { $0.isOpenForChecks && (clubId == nil || $0.clubId == clubId) }
             .sorted { ($0.lastChecked ?? .distantPast, $0.clubId) < ($1.lastChecked ?? .distantPast, $1.clubId) }
 
-        clubs: for record in due {
+        clubs: for listedRecord in due {
             if Task.isCancelled { result.interrupted = true; break }
+            // Read again: a post made while this check worked through an earlier club adds its number to the own list.
+            let record = (try? store.loadClubs())?.first { $0.clubId == listedRecord.clubId } ?? listedRecord
             guard let invite = record.invite else { continue }
             let listed: [Int]
             do {
@@ -295,9 +301,9 @@ public actor ClubPickup {
                     current = saved
                 case .imported(let imported):
                     let post = ClubRecord.Post(
-                        seq: number, packageDigest: imported.packageDigest, layerId: imported.layerId,
+                        seq: number, packageDigest: imported.packageDigest, layerId: imported.isOwn ? nil : imported.layerId,
                         senderId: imported.senderId, senderLabel: imported.senderLabel, itemId: imported.itemId,
-                        receivedAt: now()
+                        receivedAt: now(), isOwn: imported.isOwn
                     )
                     guard let saved = save(number, post: post, for: current.clubId, own: own, in: store) else { continue clubs }
                     current = saved

@@ -408,6 +408,14 @@ final class SpokenMarginsPackageImportCoordinator {
                 ))
             }
             let matchingItemId = try await lookUpSourceMatch(for: contents, store: store).itemId
+            if let senderId, senderId == HiddenSendersKeeper.clubSenderID(clubId: record.clubId) {
+                // The listener's own post, met again after Leave and joining again: theirs, never a friend's.
+                await removeFolderIfNothingNamesIt(root)
+                return .imported(ClubImported(
+                    layerId: nil, packageDigest: digest, itemId: matchingItemId ?? "", senderId: senderId,
+                    senderLabel: senderLabel, newMarginCount: 0, isOwn: true
+                ))
+            }
             let review = SpokenMarginsPackageImportReview(
                 packageURL: root.appending(path: "package.spokenmargins"), extractionDirectory: root,
                 contents: contents, matchingItemId: matchingItemId

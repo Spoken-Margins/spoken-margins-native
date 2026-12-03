@@ -30,12 +30,16 @@ public enum ClubFeed {
         public let createdAt: Date
         /// Share can send its item (`MarginPlacePresentation.offersShare`; never the welcome item).
         public let canShare: Bool
+        /// The packets this Margin went out in (its `sharedAs` digests), so a post found again after Leave and joining
+        /// again still counts it as posted.
+        public let sharedDigests: Set<String>
 
-        public init(marginId: String, itemId: String, createdAt: Date, canShare: Bool) {
+        public init(marginId: String, itemId: String, createdAt: Date, canShare: Bool, sharedDigests: Set<String> = []) {
             self.marginId = marginId
             self.itemId = itemId
             self.createdAt = createdAt
             self.canShare = canShare
+            self.sharedDigests = sharedDigests
         }
     }
 
@@ -201,18 +205,16 @@ public enum ClubFeed {
     /// "N": the listener's Margins not yet posted here that are on one of the club's items, or made since joining or
     /// starting it. Margins on items Share can't send never count.
     public static func postable(_ own: [OwnMargin], in record: ClubRecord) -> [OwnMargin] {
-        let posted = Set(record.postedMarginIds)
         let items = record.itemIds
         return own.filter { margin in
-            margin.canShare && !posted.contains(margin.marginId)
+            margin.canShare && !record.hasPosted(margin)
                 && (items.contains(margin.itemId) || margin.createdAt >= record.joinedAt)
         }
     }
 
     /// Every one of the listener's Margins the Post sheet may offer: shareable and not posted here yet.
     public static func offerable(_ own: [OwnMargin], in record: ClubRecord) -> [OwnMargin] {
-        let posted = Set(record.postedMarginIds)
-        return own.filter { $0.canShare && !posted.contains($0.marginId) }
+        return own.filter { $0.canShare && !record.hasPosted($0) }
     }
 
     /// The items the Post sheet ticks: those holding N's Margins, and in a club with no posts, the item of the

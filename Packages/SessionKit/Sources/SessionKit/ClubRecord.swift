@@ -169,6 +169,14 @@ public struct ClubRecord: Codable, Equatable, Identifiable, Sendable, CustomStri
         return posts.contains { reported.contains($0.seq) && $0.layerId == layer.id && $0.packageDigest == layer.packageDigest }
     }
 
+    /// Whether this listener's Margin is already posted here: by id, or because it went out in a packet that is one of
+    /// this phone's own posts (found again after Leave and joining again, when the ids were lost with the old record).
+    public func hasPosted(_ margin: ClubFeed.OwnMargin) -> Bool {
+        if postedMarginIds.contains(margin.marginId) { return true }
+        guard !margin.sharedDigests.isEmpty else { return false }
+        return posts.contains { $0.isOwn && margin.sharedDigests.contains($0.packageDigest) }
+    }
+
     /// The newest post received or made, or nil when there are none.
     public var lastPostAt: Date? { posts.map(\.receivedAt).max() }
 
