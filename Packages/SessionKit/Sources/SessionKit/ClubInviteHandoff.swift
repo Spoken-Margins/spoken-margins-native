@@ -41,13 +41,16 @@ public enum ClubIncomingLink {
         return ClubInvite.parse(url)
     }
 
-    /// Pasted text: the first word that reads as a URL and is a club link. Surrounding spaces and a trailing newline
-    /// from a message don't count.
+    /// Pasted text: the first word that is a club link, damaged or not, so a whole invite message pasted into the
+    /// Follow field is still an invite and never reaches a feed or list lookup. Brackets, quotes and a sentence's
+    /// closing mark around the link don't count; none of them is in a club id or key.
     public static func parse(pasted text: String) -> ClubInvite.Parsed {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.contains(where: \.isWhitespace), let url = URL(string: trimmed) else {
-            return .notAClubLink
+        for word in text.split(whereSeparator: \.isWhitespace) {
+            let trimmed = word.trimmingCharacters(in: CharacterSet(charactersIn: "<>\"'()[],;.!?"))
+            guard let url = URL(string: trimmed) else { continue }
+            let parsed = parse(url)
+            if parsed != .notAClubLink { return parsed }
         }
-        return parse(url)
+        return .notAClubLink
     }
 }

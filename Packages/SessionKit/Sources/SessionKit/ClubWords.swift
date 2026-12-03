@@ -133,6 +133,10 @@ public enum ClubWords {
         total <= 1 ? "Posting…" : "Posting \(index) of \(total)…"
     }
     public static func posted(clubName: String) -> String { "Posted to \(clubName)" }
+    /// None of the ticked Margins can go in a packet (gone, or with neither words nor a voice).
+    public static let nothingToPost = "These Margins can't be posted. Nothing was sent."
+    /// A packet this phone couldn't make, with the error's own plain sentence.
+    public static func postNotBuilt(_ reason: String) -> String { "Nothing was sent. \(reason)" }
     /// "2 of 2 Margins", or "1 Margin · not in the club yet" for an item no post here is on.
     public static func itemCount(selected: Int, of total: Int, inClub: Bool) -> String {
         let margins = total == 1 ? "Margin" : "Margins"

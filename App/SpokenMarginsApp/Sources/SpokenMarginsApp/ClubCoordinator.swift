@@ -124,12 +124,18 @@ final class ClubCoordinator: ObservableObject {
     }
 
     /// Reads the server's switch, fetching the config once when there is none or it's stale (as Share as Link does).
+    /// A config that still can't be read (offline) leaves the switch unread rather than off: nothing is offered, and
+    /// the check's own answer from the server says "offline", not "paused".
     func refreshSwitch() async {
         guard ClubsFeature.built, let bridge else { switchedOn = false; return }
         var state = await bridge.state(of: ServerService.clubs)
         if case .off(let reason) = state, reason == .noConfig || reason == .staleConfig {
             await bridge.refreshConfigOnly()
             state = await bridge.state(of: ServerService.clubs)
+            if case .off(let reason) = state, reason == .noConfig || reason == .staleConfig {
+                switchedOn = nil
+                return
+            }
         }
         switchedOn = state.isOn
         if case .off(.buildTooOld) = state { connection = .buildTooOld }
@@ -170,9 +176,15 @@ final class ClubCoordinator: ObservableObject {
             Task { @MainActor in self?.progress[update.clubId] = update.done < update.total ? update : nil }
         }
         let task = Task { [weak self] in
-            await self?.refreshSwitch()
-            let result = await pickup.check(trigger, only: clubId, progress: report)
+            // A listener with no club still open (they left, or every club ended) sends nothing, not even the config read.
+            await self?.reloadRecords()
             guard let self else { return }
+            guard self.records.contains(where: { $0.isOpenForChecks && (clubId == nil || $0.clubId == clubId) }) else {
+                if self.check?.id == id { self.check = nil }
+                return
+            }
+            await self.refreshSwitch()
+            let result = await pickup.check(trigger, only: clubId, progress: report)
             if self.check?.id == id { self.check = nil }
             self.progress = [:]
             if result.status == .checked {
@@ -330,10 +342,10 @@ final class ClubCoordinator: ObservableObject {
         for item in items {
             do {
                 packets.append(try await build(item.itemId, item.marginIds, clubId))
-            } catch let failure as ClubClient.Failure {
-                return ClubPostResult(failure: failure)
+            } catch ClubPacketError.nothingToPost {
+                return ClubPostResult(notBuiltMessage: ClubWords.nothingToPost)
             } catch {
-                return ClubPostResult(failure: .unexpected)
+                return ClubPostResult.notBuilt(error)
             }
         }
         let result = await makeActions().post(packets, to: clubId)
@@ -343,7 +355,7 @@ final class ClubCoordinator: ObservableObject {
             model.recordClubPostShared(packet)
         }
         await reloadRecords()
-        if result.failure == nil, !posted.isEmpty, let name = record(clubId)?.name {
+        if result.message == nil, !posted.isEmpty, let name = record(clubId)?.name {
             postedMessage = ClubWords.posted(clubName: name)
         }
         return result

@@ -300,6 +300,16 @@ final class ClubTests: XCTestCase {
         XCTAssertEqual(server.requests.count, before, "the same packet is not posted twice")
     }
 
+    func testAPacketThePhoneCouldNotBuildSaysNothingWasSentNotTheServersWords() {
+        struct Plain: Error, LocalizedError { var errorDescription: String? { "The recording is missing." } }
+        let built = ClubPostResult.notBuilt(Plain())
+        XCTAssertNil(built.failure)
+        XCTAssertEqual(built.message, "Nothing was sent. The recording is missing.")
+        XCTAssertNotEqual(built.message, ClubClient.Failure.unexpected.message)
+        XCTAssertEqual(ClubPostResult.notBuilt(ClubClient.Failure.tooLarge), ClubPostResult(failure: .tooLarge))
+        XCTAssertNil(ClubPostResult(postedItemIds: ["i"]).message)
+    }
+
     func testAFullClubIsKeptAsFull() async throws {
         server = FakeClubServer(postCap: 1)
         let ana = Phone(name: "Ana", server: server, clock: clock)
@@ -489,7 +499,11 @@ final class ClubTests: XCTestCase {
         }
         XCTAssertEqual(ClubIncomingLink.parse(ClubInviteHandoff.url(carrying: invite)), .invite(invite))
         XCTAssertEqual(ClubIncomingLink.parse(pasted: "  \(invite.url().absoluteString)\n"), .invite(invite))
-        XCTAssertEqual(ClubIncomingLink.parse(pasted: "join \(invite.url().absoluteString)"), .notAClubLink)
+        XCTAssertEqual(ClubIncomingLink.parse(pasted: "Join my book club: \(invite.url().absoluteString)."), .invite(invite),
+                       "a whole invite message pasted is still the invite, never a list lookup")
+        XCTAssertEqual(ClubIncomingLink.parse(pasted: "see https://example.com/feed and <\(invite.url().absoluteString)>"), .invite(invite))
+        XCTAssertEqual(ClubIncomingLink.parse(pasted: "join https://spokenmargins.com/c/\(invite.id)"), .incompleteOrDamaged)
+        XCTAssertEqual(ClubIncomingLink.parse(pasted: "a show: https://example.com/feed.xml"), .notAClubLink)
         XCTAssertEqual(ClubIncomingLink.parse(URL(string: "https://spokenmargins.com/c/\(invite.id)")!), .incompleteOrDamaged)
         XCTAssertEqual(ClubIncomingLink.parse(URL(string: "https://spokenmargins.com/l/\(invite.id)#abc")!), .notAClubLink)
         XCTAssertEqual(ClubIncomingLink.parse(URL(string: "https://example.com/c/\(invite.id)#\(invite.key.fragment)")!), .notAClubLink)

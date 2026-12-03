@@ -298,9 +298,9 @@ struct ClubPostSheet: View {
         Task {
             let result = await clubs.post(items: request, to: clubId)
             isPosting = false
-            if let failure = result.failure {
+            if let message = result.message {
                 // The items that went are now posted in the record and leave the list; the rest stay ticked.
-                failureMessage = failure.message
+                failureMessage = message
             } else {
                 dismiss()
             }

@@ -21,11 +21,24 @@ public struct ClubPostResult: Equatable, Sendable {
     public var postedItemIds: [String] = []
     /// The failure that stopped the post, or nil when every packet went. Items after it were not sent.
     public var failure: ClubClient.Failure?
+    /// Set when this phone couldn't make a packet, so nothing was sent: the sheet says that, not the server's words.
+    public var notBuiltMessage: String?
 
-    public init(postedItemIds: [String] = [], failure: ClubClient.Failure? = nil) {
+    public init(postedItemIds: [String] = [], failure: ClubClient.Failure? = nil, notBuiltMessage: String? = nil) {
         self.postedItemIds = postedItemIds
         self.failure = failure
+        self.notBuiltMessage = notBuiltMessage
     }
+
+    /// A packet build that threw before anything was sent: its own sentence when it has one, never the generic
+    /// "the server gave an answer" words.
+    public static func notBuilt(_ error: Error) -> ClubPostResult {
+        if let failure = error as? ClubClient.Failure { return ClubPostResult(failure: failure) }
+        return ClubPostResult(notBuiltMessage: ClubWords.postNotBuilt(ListenerErrorText.message(for: error)))
+    }
+
+    /// What the Post sheet says when the post stopped, or nil when every packet went.
+    public var message: String? { notBuiltMessage ?? failure?.message }
 }
 
 /// Starting, joining and posting (#1799, Design "Flow"). Each call is the listener's own tap, after club consent; the
