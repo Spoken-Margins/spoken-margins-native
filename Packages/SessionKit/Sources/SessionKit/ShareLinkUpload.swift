@@ -353,6 +353,8 @@ public struct ShareLinkClient: Sendable {
     private let post: ShareLinkPostWithHeaders
     private let senderCheck: (@Sendable () async -> ShareLinkSenderCheckOutcome)?
     private let takedownNoticeSeen: @Sendable () -> Void
+    /// Where the sender's last standing is kept for the bar (#1728). Nil keeps nothing.
+    private let standingMemory: ShareLinkStandingMemory?
     private let makeKey: @Sendable () -> ShareLinkSealing.Key
     private let hasConsent: @Sendable () -> Bool
 
@@ -361,13 +363,16 @@ public struct ShareLinkClient: Sendable {
     ///
     /// `senderCheck` asks the server for the install's standing and a permit before anything is sealed (#2239). With
     /// none, the link is made as it always was, with no identity attached. `takedownNotice` is called when the
-    /// server says a link this install made was taken down, so the screen can say so once.
+    /// server says a link this install made was taken down, so the screen can say so once. Every standing the check
+    /// answers is written to `standingMemory` (allowed clears it), and so is a 403 `sharing_paused` at upload; a fault
+    /// that gives no standing leaves it as it was (#1728).
     public init(
         server: @escaping @Sendable (String) -> URL = { ProductServer.url(path: $0) },
         key: @escaping @Sendable () -> ShareLinkSealing.Key = { ShareLinkSealing.Key.random() },
         consent: @escaping @Sendable () -> Bool,
         senderCheck: (@Sendable () async -> ShareLinkSenderCheckOutcome)? = nil,
         takedownNotice: @escaping @Sendable () -> Void = {},
+        standingMemory: ShareLinkStandingMemory? = nil,
         post: @escaping ShareLinkPostWithHeaders
     ) {
         self.server = server
@@ -375,6 +380,7 @@ public struct ShareLinkClient: Sendable {
         self.hasConsent = consent
         self.senderCheck = senderCheck
         self.takedownNoticeSeen = takedownNotice
+        self.standingMemory = standingMemory
         self.post = post
     }
 
@@ -476,7 +482,9 @@ public struct ShareLinkClient: Sendable {
         case 403:
             // The permit from the sender check: spent, expired (ten minutes, or a server restart) or paused in between.
             switch AttestedServerClient.errorCode(response.body) {
-            case "sharing_paused": return file(.useFile(.sharingPaused))
+            case "sharing_paused":
+                standingMemory?.recordUploadPaused()
+                return file(.useFile(.sharingPaused))
             // `permit_required` comes only once the server requires permits; a retry won't bring one (#4134).
             case "bad_permit", "permit_required": return file(.useFile(.cantVerify))
             default: return file(.useFile(.failed))
@@ -503,10 +511,23 @@ public struct ShareLinkClient: Sendable {
         case .failed(let fallback): return .stop(fallback)
         case .standing(let standing):
             if standing.hasTakedownNotice { takedownNoticeSeen() }
+            standingMemory?.record(standing)
             if standing.sharingEnded { return .stop(.sharingEnded) }
             guard let granted = standing.permit else { return .stop(.sharingPaused) }
             return .proceed(permit: granted)
         }
+    }
+
+    /// The quiet check (#1728 Design, flow 6): the same sender check, notice and memory write as a Share tap, with no
+    /// upload, so a pause or end cleared on the server reaches the bar without the sender doing anything. Nothing is
+    /// asked without consent or with the server's switch off. Returns whether a standing came back.
+    @discardableResult
+    public func refreshStanding(linksState: ServerFeatureState) async -> Bool {
+        guard hasConsent(), linksState.isOn, let senderCheck else { return false }
+        guard case .standing(let standing) = await senderCheck() else { return false }
+        if standing.hasTakedownNotice { takedownNoticeSeen() }
+        standingMemory?.record(standing)
+        return true
     }
 
     private struct Created: Decodable {

@@ -68,39 +68,125 @@ public enum ShareLinkUncheckedReason: Equatable, Sendable, CaseIterable {
     case serverError
 }
 
+/// Apple's DeviceCheck token for this phone (#1728): the app's `DCDevice.current`, a fake in tests. The token is short
+/// lived and names no one; the server passes it to Apple to read or set the two bits that keep the strike ladder's step
+/// across a reinstall, and keeps nothing.
+public protocol DeviceCheckTokenProviding: Sendable {
+    var isSupported: Bool { get }
+    func generateToken() async throws -> Data
+}
+
 public enum ShareLinkSenderCheck {
     public static let path = "/api/v1/links/sender"
+    /// How long the check waits for Apple's DeviceCheck token before giving up on the link (#1728 Design).
+    public static let deviceCheckTokenTimeout: Duration = .seconds(10)
 
     /// Asks the server for the install's standing. Never throws: every failure is an outcome the screen handles.
-    public static func check(using client: AttestedServerClient) async -> ShareLinkSenderCheckOutcome {
+    ///
+    /// With a `deviceCheck` provider the phone supports, the body says the app can send a token
+    /// (`{"deviceCheck": true}`); once the strike ladder is active the server answers `deviceCheckWanted`, and the check
+    /// is sent once more with the token. Only then is a token made (#1728 Done when: "only when the server asks"). With
+    /// none, the body is empty, as every build before the flag sent it, and the server answers from its own record.
+    public static func check(
+        using client: AttestedServerClient, deviceCheck: DeviceCheckTokenProviding? = nil,
+        tokenTimeout: Duration = deviceCheckTokenTimeout
+    ) async -> ShareLinkSenderCheckOutcome {
+        let offersToken = deviceCheck?.isSupported == true
+        let first = await send(offersToken ? body(token: nil) : Data(), using: client)
+        guard case .answered(.deviceCheckWanted) = first else { return first.outcome }
+        // No token means no link: the attest-fault path would let a paused phone skip its pause (Design, default 4).
+        guard offersToken, let deviceCheck,
+              let token = await token(from: deviceCheck, timeout: tokenTimeout) else { return .failed(.unavailable) }
+        let second = await send(body(token: token), using: client)
+        // Asked twice is not an answer this app can act on.
+        if case .answered(.deviceCheckWanted) = second { return .failed(.unavailable) }
+        return second.outcome
+    }
+
+    /// One attested send and what it came to.
+    private enum Sent {
+        case answered(SenderAnswer)
+        case ended(ShareLinkSenderCheckOutcome)
+
+        var outcome: ShareLinkSenderCheckOutcome {
+            switch self {
+            case .answered(.standing(let standing)): .standing(standing)
+            // Only reached by a check that sent no flag: an older answer this build can't act on.
+            case .answered(.deviceCheckWanted): .failed(.failed)
+            case .ended(let outcome): outcome
+            }
+        }
+    }
+
+    private static func send(_ body: Data, using client: AttestedServerClient) async -> Sent {
         let answer: (status: Int, body: Data)
         do {
-            answer = try await client.send(path: path, body: Data())
+            answer = try await client.send(path: path, body: body)
         } catch AppAttestFailure.unsupported {
-            return .notChecked(.cannotAttest)
+            return .ended(.notChecked(.cannotAttest))
         } catch AppAttestFailure.offline {
-            return .failed(.offline)
+            return .ended(.failed(.offline))
         } catch AppAttestFailure.needsConsent {
-            return .failed(.unavailable)
+            return .ended(.failed(.unavailable))
         } catch AppAttestFailure.refused {
             // This install is blocked. The server says nothing more, and neither does the app.
-            return .failed(.unavailable)
+            return .ended(.failed(.unavailable))
         } catch AppAttestFailure.registrationWaiting {
-            return .notChecked(.registrationWaiting)
+            return .ended(.notChecked(.registrationWaiting))
         } catch {
             // Apple's call or the registration failed: no standing could be established, and none is assumed.
-            return .notChecked(.attestFailed)
+            return .ended(.notChecked(.attestFailed))
         }
         switch answer.status {
         case 200:
-            guard let standing = decode(answer.body) else { return .failed(.failed) }
-            return .standing(standing)
-        case 429: return .failed(.busy)
+            guard let decoded = decodeAnswer(answer.body) else { return .ended(.failed(.failed)) }
+            return .answered(decoded)
+        case 429: return .ended(.failed(.busy))
+        // Apple refused the token (sender.go `deviceCheckFailed`): no standing, and no link without one.
+        case 400 where AttestedServerClient.errorCode(answer.body) == "bad_device_token": return .ended(.failed(.unavailable))
         default:
             let reason = uncheckedReason(status: answer.status, body: answer.body)
             // One refusal of the key is not yet past the bounded re-attest: the next tap replaces it (#4134).
-            if reason == .invalidAssertion, client.nextInvalidAssertionReplacesKey { return .notChecked(.invalidAssertionOnce) }
-            return .notChecked(reason)
+            if reason == .invalidAssertion, client.nextInvalidAssertionReplacesKey { return .ended(.notChecked(.invalidAssertionOnce)) }
+            return .ended(.notChecked(reason))
+        }
+    }
+
+    /// The signed body: the flag, and the token when the server asked for it.
+    static func body(token: Data?) -> Data {
+        var fields: [String: Any] = ["deviceCheck": true]
+        if let token { fields["deviceCheckToken"] = token.base64EncodedString() }
+        return (try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])) ?? Data()
+    }
+
+    /// Apple's token, or nil when it fails or takes longer than `timeout`. A provider that never answers is left behind,
+    /// not waited on.
+    static func token(from provider: DeviceCheckTokenProviding, timeout: Duration) async -> Data? {
+        let once = ResumeOnce()
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Data?, Never>) in
+            once.set(continuation)
+            let timer = Task {
+                try? await Task.sleep(for: timeout)
+                once.resume(nil)
+            }
+            Task {
+                let token = try? await provider.generateToken()
+                timer.cancel()
+                once.resume(token.flatMap { $0.isEmpty ? nil : $0 })
+            }
+        }
+    }
+
+    private final class ResumeOnce: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Data?, Never>?
+        func set(_ continuation: CheckedContinuation<Data?, Never>) { lock.withLock { self.continuation = continuation } }
+        func resume(_ value: Data?) {
+            let waiting = lock.withLock { () -> CheckedContinuation<Data?, Never>? in
+                defer { continuation = nil }
+                return continuation
+            }
+            waiting?.resume(returning: value)
         }
     }
 
@@ -122,6 +208,18 @@ public enum ShareLinkSenderCheck {
         case 500...599: return .serverError
         default: return .rejected
         }
+    }
+
+    /// A 200 from the sender check: a standing, or the server asking for the DeviceCheck token (#1728).
+    enum SenderAnswer: Equatable {
+        case standing(ShareLinkSenderStanding)
+        case deviceCheckWanted
+    }
+
+    static func decodeAnswer(_ body: Data) -> SenderAnswer? {
+        struct Wanted: Decodable { var deviceCheckWanted: Bool }
+        if let wanted = try? JSONDecoder().decode(Wanted.self, from: body), wanted.deviceCheckWanted { return .deviceCheckWanted }
+        return decode(body).map(SenderAnswer.standing)
     }
 
     static func decode(_ body: Data) -> ShareLinkSenderStanding? {

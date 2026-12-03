@@ -40,13 +40,29 @@ final class ServerSendConsentTests: XCTestCase {
     /// Version 2's alert never said a friend's open leaves a mark on the server, so whoever agreed to it reads the
     /// alert once more (#5275).
     func testAnAgreementBeforeOpenedMarksDoesNotCoverThem() {
-        XCTAssertEqual(ServerSendConsent.disclosureVersion, 3)
+        XCTAssertGreaterThanOrEqual(ServerSendConsent.disclosureVersion, 3)
         let defaults = freshDefaults()
         defaults.set(2, forKey: "serverSendConsent.share-links.version")
         XCTAssertFalse(ServerSendConsent.hasConsented(to: .shareLinks, in: defaults))
         let text = ShareLinkConsentCopy.message
         for phrase in ["their browser or app tells our server the link was opened", "your app shows \"Opened\"", "Nothing else is kept, and it is deleted with the link", "Either of you can turn this off in Settings"] {
             XCTAssertTrue(text.contains(phrase), "the consent text should say: \(phrase)")
+        }
+    }
+
+    /// Versions 3 and 4 never said Apple keeps a mark for a phone whose links were reported, which outlives the app
+    /// (#1728). Whoever agreed to them reads the words once more, and no number already shipped is reused.
+    func testAnAgreementBeforeTheDeviceCheckMarkDoesNotCoverIt() {
+        XCTAssertEqual(ServerSendConsent.disclosureVersion(repliesOffered: false), 5)
+        XCTAssertEqual(ServerSendConsent.disclosureVersion(repliesOffered: true), 6)
+        for replies in [false, true] {
+            for old in [1, 2, 3, 4] {
+                let defaults = freshDefaults()
+                defaults.set(old, forKey: "serverSendConsent.share-links.version")
+                XCTAssertFalse(ServerSendConsent.hasConsented(to: .shareLinks, repliesOffered: replies, in: defaults), "v\(old), replies \(replies)")
+            }
+            XCTAssertTrue(ShareLinkConsentCopy.message(repliesOffered: replies).contains("our server asks Apple to keep a mark for this iPhone"))
+            XCTAssertTrue(ShareLinkConsentCopy.summary(repliesOffered: replies).contains("Apple keeps a mark on this iPhone"))
         }
     }
 
@@ -95,6 +111,8 @@ final class ServerSendConsentTests: XCTestCase {
                 "A random code with no name ties your links to this phone's copy of the app.":
                     ["random code for this app", "holds no name", "tie each link to this install"],
                 "Or send the file. It never touches our server.": ["send the file instead", "never touches our server"],
+                "If your links are reported, Apple keeps a mark on this iPhone for us, even after you delete the app.":
+                    ["reported, our server asks Apple to keep a mark for this iPhone", "stays after the app is deleted"],
             ]
             if replies { covered["Your friend can answer through the link."] = ["Your friend can answer through the link"] }
             XCTAssertEqual(Set(lines), Set(covered.keys), "each alert line needs its matching phrases in the full words")
