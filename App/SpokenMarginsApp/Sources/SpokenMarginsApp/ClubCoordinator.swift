@@ -191,7 +191,7 @@ final class ClubCoordinator: ObservableObject {
             return outcome
         }
         return ClubPickup(
-            client: ClubClient(send: send),
+            client: ClubClient(send: consentedSend),
             store: { [weak self] in
                 guard let self else { throw CancellationError() }
                 return try await self.openStore()
@@ -212,9 +212,20 @@ final class ClubCoordinator: ObservableObject {
         return ClubsFeature.built && hasConsent && !model.isTermsOfUsePresented && switchedOn != false
     }
 
+    /// Every club request goes through here: none leaves the phone without the club consent record at its current
+    /// version. Start and Join record it first, on the listener's tap; a disclosure bump stops checks and posts until
+    /// they agree again.
+    private var consentedSend: ClubClient.Send {
+        let send = self.send
+        return { request, maximumBytes in
+            guard ServerSendConsent.hasConsented(to: .clubs) else { throw URLError(.userAuthenticationRequired) }
+            return try await send(request, maximumBytes)
+        }
+    }
+
     private func makeActions() -> ClubActions {
         if let actions { return actions }
-        let made = ClubActions(client: ClubClient(send: send), store: { [weak self] in
+        let made = ClubActions(client: ClubClient(send: consentedSend), store: { [weak self] in
             guard let self else { throw CancellationError() }
             return try await self.openStore()
         })

@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 XCCONFIG = ROOT / 'Config' / 'PhoneBuild.xcconfig'
 # The Info.plist key each setting writes (project.yml, the app target's info properties).
-PLIST_KEYS = {'SM_PHONE_BUILD': 'SMPhoneBuild', 'SM_SHARE_LINK_CREATION': 'SMShareLinkCreation'}
+PLIST_KEYS = {'SM_PHONE_BUILD': 'SMPhoneBuild', 'SM_SHARE_LINK_CREATION': 'SMShareLinkCreation', 'SM_CLUB_CREATION': 'SMClubCreation'}
 _LINE = re.compile(r'^\s*([A-Z][A-Z0-9_]*)\s*=\s*(\S.*?)\s*;?\s*$')
 
 
