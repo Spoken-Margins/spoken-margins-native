@@ -17,7 +17,7 @@ final class ListeningReviewFileTests: XCTestCase {
             state: .active, createdAt: ago(days: 100))
     }
 
-    private func item(_ id: String, added: Date, mediaType: String = "podcast_episode", sourceURL: String? = nil) -> Item {
+    private func item(_ id: String, added: Date, mediaType: String = "podcast", sourceURL: String? = nil) -> Item {
         Item(id: id, title: "Title \(id)", mediaType: mediaType, text: nil, externalReference: nil, status: "ready",
              sourceURL: sourceURL, createdAt: added)
     }
@@ -133,12 +133,9 @@ final class ListeningReviewFileTests: XCTestCase {
     }
 
     func testKindForEveryMediaType() {
-        for (mediaType, kind) in [("podcast_episode", "episode"), ("pdf", "pdf"), ("text", "note"), ("article", "article")] {
+        for (mediaType, kind) in [("podcast", "episode"), ("pdf", "pdf"), ("text", "note"), ("article", "article"), ("epub", "other"), ("audiobook", "other")] {
             let built = ListeningReviewFile.make(ListeningReviewInput(now: now, items: [item("x", added: ago(days: 1), mediaType: mediaType)]))
-            let expected = ListeningReviewFile.kind(of: item("x", added: now, mediaType: mediaType))
-            XCTAssertTrue(built.markdown.contains("\"kind\" : \"\(expected)\""), mediaType)
-            XCTAssertTrue(["episode", "article", "pdf", "note", "other"].contains(expected))
-            _ = kind
+            XCTAssertTrue(built.markdown.contains("\"kind\" : \"\(kind)\""), mediaType)
         }
     }
 
@@ -174,6 +171,31 @@ final class ListeningReviewFileTests: XCTestCase {
         let built = ListeningReviewFile.make(ListeningReviewInput(now: now, items: many))
         XCTAssertEqual(try items(built.markdown).count, ListeningReviewFile.maxItems)
         XCTAssertLessThan(built.markdown.utf8.count, 1_000_000)
+    }
+
+    /// The fixture `scripts/validate-contracts.py` checks against `listening-review.schema.json` is this builder's
+    /// output, so the schema checks what the app really writes. `SM_WRITE_REVIEW_FIXTURE=1` rewrites it.
+    func testTheSchemaFixtureIsTheBuildersOutput() throws {
+        let member = FollowListEditing.member(for: subscription)
+        var episode = item("ep", added: ago(days: 3), sourceURL: feedURL + "/")
+        episode.showTitle = "Daily Dispatch"
+        let input = ListeningReviewInput(
+            now: now, items: [episode, item("story", added: ago(days: 5), mediaType: "article", sourceURL: "https://example.com/s")],
+            sessions: [session("ep", percent: 99, updated: ago(days: 2))],
+            margins: [margin("m1", itemId: "ep", written: true, words: "A thought worth keeping", shared: true)],
+            friendMarginCounts: ["ep": 2], subscriptions: [subscription],
+            lists: [FollowList(id: "L", name: "Commute", createdAt: ago(days: 9), members: [member])],
+            rules: [ListeningRule(id: "r", action: .skip, words: ["crypto"], scope: .show(member), origin: .ai(ago(days: 1)), isOn: true)],
+            marks: [], includeMarginWords: true)
+        let built = try json(ListeningReviewFile.make(input).markdown)
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Contracts/fixtures/ai-rules/listening-review-sample.json")
+        if ProcessInfo.processInfo.environment["SM_WRITE_REVIEW_FIXTURE"] == "1" {
+            try JSONSerialization.data(withJSONObject: built, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]).write(to: fixture)
+        }
+        let stored = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as? NSDictionary)
+        XCTAssertEqual(stored, built as NSDictionary)
     }
 
     /// The store-backed build (`returning`): items with no sessions, Margins and a follow, from a real SQLite file.
