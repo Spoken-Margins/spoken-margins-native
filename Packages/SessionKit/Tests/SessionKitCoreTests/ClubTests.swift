@@ -557,7 +557,8 @@ final class ClubTests: XCTestCase {
 
     func testEndedWordsAndTheDestinationStep() {
         XCTAssertEqual(ClubWords.ended(.idle), "Nobody posted or opened it for 90 days, so it was deleted. The Margins you got are still in your Library.")
-        XCTAssertEqual(ClubWords.ended(.noFirstPost), "Nobody posted in its first week, so it was deleted. The Margins you got are still in your Library.")
+        XCTAssertEqual(ClubWords.ended(.noFirstPost), "Nobody posted in its first week, so it was deleted.",
+                       "a club nobody posted to never gave the listener any Margins")
         XCTAssertEqual(ClubWords.ended(.takenDown), "It was taken down. The Margins you got are still in your Library.")
         XCTAssertTrue(ClubWords.isUsableClubName("Thursday Readers"))
         XCTAssertFalse(ClubWords.isUsableClubName("  "))
