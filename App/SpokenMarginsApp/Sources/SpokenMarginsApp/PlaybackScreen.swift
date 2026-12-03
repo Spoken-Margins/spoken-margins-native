@@ -341,13 +341,12 @@ struct PlaybackScreen: View {
                             PlaybackMarginsView()
                         }
                     }
-                    // Next Margin floats over the bottom right of every tab, and each tab's list scrolls under it
-                    // (owner's prototype v3, #3216). Not while the Timeline editor has the keyboard, and not on Now
-                    // while Back to playing holds the bottom band there (#5457), which it would cover. The room left
-                    // for it goes with it: on Now the band ends the page instead (#5728).
+                    // Next Margin floats over the bottom right of every tab (owner's prototype v3, #3216). Not while the
+                    // Timeline editor has the keyboard, and not on Now while Back to playing holds the bottom band there
+                    // (#5457), which it would cover. Timeline's and Margins' lists leave room to scroll their last row
+                    // clear of it; Now leaves none, since a margin on its page broke its layout (`NextMarginPillClearance`, #5728).
                     .contentMargins(.bottom, CGFloat(NextMarginPillClearance.bottom(
-                        dockHidden: timelineDock.hidesDock, onNow: selectedPane == .now,
-                        backToPlayingShows: nowBandShowsBackToPlaying)), for: .scrollContent)
+                        dockHidden: timelineDock.hidesDock, onNow: selectedPane == .now)), for: .scrollContent)
                     .overlay(alignment: .bottomTrailing) {
                         if !timelineDock.hidesDock, !(selectedPane == .now && nowBandShowsBackToPlaying) { NextMarginPill() }
                     }

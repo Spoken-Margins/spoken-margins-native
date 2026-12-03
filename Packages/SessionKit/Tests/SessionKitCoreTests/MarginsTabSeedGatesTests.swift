@@ -157,19 +157,16 @@ final class MarginsTabSeedGatesTests: XCTestCase {
         }
     }
 
-    /// The bottom room for the Next Margin pill is never stacked on Back to playing's band: on Now while the band shows
-    /// there is no pill, and the band ends the page (#5728). It stood on top of the band and left a landscape SE at
-    /// accessibility sizes no page above the button.
-    func testThePillsRoomIsNeverAddedToTheBackToPlayingBand() {
-        XCTAssertEqual(NextMarginPillClearance.bottom(dockHidden: false, onNow: true, backToPlayingShows: true), 0)
-        XCTAssertEqual(NextMarginPillClearance.bottom(dockHidden: false, onNow: true, backToPlayingShows: false), 60)
-        XCTAssertEqual(NextMarginPillClearance.bottom(dockHidden: false, onNow: false, backToPlayingShows: true), 60,
-                       "the band is Now's alone; Timeline and Margins keep the room")
-        XCTAssertEqual(NextMarginPillClearance.bottom(dockHidden: true, onNow: false, backToPlayingShows: false), 0)
-        // With the room gone while the band shows, the reserve still holds the band and a tap target (#5514).
+    /// The Next Margin pill's bottom room is left on Timeline and Margins, never on Now: there it stacked on Back to
+    /// playing's band and made the dock and the page re-divide the screen on hosted runs (#5728).
+    func testThePillsRoomIsNeverLeftOnNow() {
+        XCTAssertEqual(NextMarginPillClearance.bottom(dockHidden: false, onNow: true), 0)
+        XCTAssertEqual(NextMarginPillClearance.bottom(dockHidden: false, onNow: false), 60)
+        XCTAssertEqual(NextMarginPillClearance.bottom(dockHidden: true, onNow: false), 0)
+        // With no room taken on Now, the reserve still holds the band and a tap target (#5514).
         XCTAssertGreaterThanOrEqual(BoundedDockHeight.nowPaneReserve,
                                     BoundedDockHeight.backToPlayingBandMost + BoundedDockHeight.tapTarget
-                                        + NextMarginPillClearance.bottom(dockHidden: false, onNow: true, backToPlayingShows: true))
+                                        + NextMarginPillClearance.bottom(dockHidden: false, onNow: true))
     }
 
     /// Coming back from recording or writing a Margin, the permission prompt or the full Timeline rebuilds the playback

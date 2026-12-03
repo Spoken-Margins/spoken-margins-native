@@ -184,13 +184,15 @@ public struct PlaybackOpeningPane: Equatable, Sendable {
 public enum NextMarginPillClearance {
     public static let points: Double = 60
 
-    /// The bottom content margin for the pane showing. None while the Timeline editor has the keyboard (the dock and the
-    /// pill are hidden), and none on Now while Back to playing holds its band there: the pill is hidden then, and the band
-    /// already ends the page above itself. Kept there, the margin stacked on the band and left the page 60 pt shorter, down
-    /// to nothing in landscape at accessibility sizes on a small phone (#5728, #5457).
-    public static func bottom(dockHidden: Bool, onNow: Bool, backToPlayingShows: Bool) -> Double {
-        if dockHidden || (onNow && backToPlayingShows) { return 0 }
-        return points
+    /// The bottom content margin for the pane showing: none while the Timeline editor has the keyboard (the dock and the
+    /// pill are hidden), and none on Now. Now's page ends in the passage's own bottom padding and, once the listener
+    /// scrolls away, in Back to playing's band; the margin there stacked on the band (0 pt of page above it in landscape
+    /// on a small phone at accessibility sizes), and on hosted runs its mere presence on Now's scroll view made the dock
+    /// and the page re-divide the screen: the text area moved 116 to 126 pt as the band came and went, and with a friend's
+    /// card play/pause ended past the window (#5728; branch-t3 on main d742dfb failed, the same tree without this margin on
+    /// Now passed). Timeline and Margins keep it.
+    public static func bottom(dockHidden: Bool, onNow: Bool) -> Double {
+        dockHidden || onNow ? 0 : points
     }
 }
 
