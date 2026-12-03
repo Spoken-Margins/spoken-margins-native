@@ -12,6 +12,7 @@ extension Gate1AppModel {
     static func makeApplicationModel() -> Gate1AppModel {
         UITestingHooks.prepareFirstRunIfRequested()
         UITestingHooks.clearLiveSessionsIfRequested()
+        UITestingHooks.seedLinkStandingIfRequested()
         guard UITestingHooks.usesStandInAudioServices, let support = try? FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
         ) else { return Gate1AppModel() }

@@ -25,6 +25,13 @@ public struct ShareLinkSenderStanding: Equatable, Sendable {
     public var hasTakedownNotice: Bool
 
     public var sharingAllowed: Bool { permit != nil }
+
+    public init(permit: String?, sharingPausedUntil: Date?, sharingEnded: Bool, hasTakedownNotice: Bool) {
+        self.permit = permit
+        self.sharingPausedUntil = sharingPausedUntil
+        self.sharingEnded = sharingEnded
+        self.hasTakedownNotice = hasTakedownNotice
+    }
 }
 
 public enum ShareLinkSenderCheckOutcome: Equatable, Sendable {
