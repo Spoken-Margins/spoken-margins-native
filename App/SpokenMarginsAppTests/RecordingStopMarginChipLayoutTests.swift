@@ -2,6 +2,7 @@ import SessionKit
 import SwiftUI
 import UIKit
 import XCTest
+@testable import SpokenMarginsApp
 
 /// The "stop margin" chip on the recording screen (#5729), drawn and measured in the app. A simulator has no on-device
 /// SpeechTranscriber, so listening never starts there and the chip can't be seen in a journey; this test sets the hint
