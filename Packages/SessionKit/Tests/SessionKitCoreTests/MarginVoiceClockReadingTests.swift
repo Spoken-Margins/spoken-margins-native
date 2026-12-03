@@ -35,6 +35,25 @@ final class MarginVoiceClockReadingTests: XCTestCase {
         }
     }
 
+    /// #5701: the owner's friend's Margin (79 s) was marked heard by a voice he never heard. Heard means 5 s of the
+    /// voice, or all of a shorter one; a start that is cut off leaves it new.
+    func testAVoiceIsHeardAfterFiveSecondsOrAtTheEndOfAShorterOne() {
+        for current in [0.0001, 0.2, 1, 4.9] {
+            XCTAssertFalse(MarginVoiceClockReading(duration: 79, current: current).hasBeenHeard, "79 s voice at \(current)")
+        }
+        for current in [5.0, 5.1, 40, 79] {
+            XCTAssertTrue(MarginVoiceClockReading(duration: 79, current: current).hasBeenHeard, "79 s voice at \(current)")
+        }
+        XCTAssertFalse(MarginVoiceClockReading(duration: 2, current: 1.5).hasBeenHeard, "a 2 s voice part-way")
+        XCTAssertTrue(MarginVoiceClockReading(duration: 2, current: 1.99).hasBeenHeard, "a 2 s voice at its end")
+        XCTAssertFalse(MarginVoiceClockReading(duration: .nan, current: 4).hasBeenHeard, "an unknown length needs the full 5 s")
+        XCTAssertTrue(MarginVoiceClockReading(duration: .nan, current: 5).hasBeenHeard)
+        for current in [Double.nan, .infinity, 0, -1] {
+            XCTAssertFalse(MarginVoiceClockReading(duration: 79, current: current).hasBeenHeard, "unreadable clock \(current)")
+        }
+        XCTAssertEqual(MarginVoiceClockReading.heardAfterSeconds, 5)
+    }
+
     func testTheToleranceIsFiftyMilliseconds() {
         XCTAssertEqual(MarginVoiceClockReading.endTolerance, 0.05)
     }

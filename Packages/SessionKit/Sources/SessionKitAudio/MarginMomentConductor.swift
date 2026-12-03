@@ -37,8 +37,11 @@ public final class MarginMomentConductor {
     public var onChange: (@MainActor () -> Void)?
     /// Called when a Margin's voice can't be played; the source continues without it.
     public var onVoiceUnavailable: (@MainActor (_ marginId: String, _ reason: String) -> Void)?
-    /// Called once a Margin's voice has started playing (#469: a shared Margin is no longer new).
+    /// Called once a Margin's voice has started playing (the reply window, #5238).
     public var onVoiceStarted: (@MainActor (_ marginId: String) -> Void)?
+    /// Called once a Margin's voice has played `MarginVoiceClockReading.heardAfterSeconds`, or to its end if it is
+    /// shorter: a friend's Margin is no longer new (#469, #5701). A voice cut off sooner never calls it.
+    public var onVoiceHeard: (@MainActor (_ marginId: String) -> Void)?
     /// Called when a Margin's voice stops for any reason but `cancel()` or `stopReview()` (#4711). `reachedEnd` is true
     /// only when the recording played to its end; a skip, a decode error, a missing file and a voice that would not
     /// start report false. The conductor doesn't know whose Margin it played.
@@ -67,6 +70,8 @@ public final class MarginMomentConductor {
     #endif
     /// Waiting out the chime. The Margin whose voice is loaded but not yet started, and the task that starts it.
     private var voiceAwaitingChime: (marginId: String, task: Task<Void, Never>)?
+    /// The playing voice not yet heard long enough, and the task that watches its clock (#5701).
+    private var heardWatch: (marginId: String, task: Task<Void, Never>)?
 
     public init(sequence: MarginMomentSequence, source: Source, voiceURL: @escaping (String) -> URL?) {
         self.sequence = sequence
@@ -258,6 +263,31 @@ public final class MarginMomentConductor {
             return finishVoice()
         }
         onVoiceStarted?(marginId)
+        watchUntilHeard(player, marginId: marginId)
+    }
+
+    /// Reads the voice's own clock until it has played long enough to count as heard (#5701). A paused voice's clock
+    /// stands still, so pausing doesn't count.
+    private func watchUntilHeard(_ player: AVAudioPlayer, marginId: String) {
+        heardWatch?.task.cancel()
+        let playerID = ObjectIdentifier(player)
+        heardWatch = (marginId, Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, let voice = self.voice, ObjectIdentifier(voice) == playerID else { return }
+                if MarginVoiceClockReading(duration: voice.duration, current: voice.currentTime).hasBeenHeard {
+                    return self.voiceWasHeard()
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        })
+    }
+
+    /// Reports the watched voice as heard, once.
+    private func voiceWasHeard() {
+        guard let watch = heardWatch else { return }
+        heardWatch = nil
+        watch.task.cancel()
+        onVoiceHeard?(watch.marginId)
     }
 
     /// Plays the shared-Margin chime and returns how long it runs. A chime that can't play is skipped: the
@@ -283,6 +313,8 @@ public final class MarginMomentConductor {
     }
 
     private func finishVoice(reachedEnd: Bool = false) {
+        // A short voice can end between two clock reads; playing to its end is heard (#5701).
+        if reachedEnd { voiceWasHeard() }
         let ended = sequence.playing
         stopVoice()
         if let ended { onVoiceEnded?(ended, reachedEnd) }
@@ -312,6 +344,8 @@ public final class MarginMomentConductor {
         #endif
         voiceAwaitingChime?.task.cancel()
         voiceAwaitingChime = nil
+        heardWatch?.task.cancel()
+        heardWatch = nil
         chime?.stop()
         chime = nil
         voice?.stop()

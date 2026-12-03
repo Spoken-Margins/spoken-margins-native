@@ -23,7 +23,7 @@ struct NewMarginsOfferRequest: Equatable {
 /// "Review new Margins" (#474): plays an item's shared Margins that the listener hasn't heard, one after another,
 /// each with a short lead-in, through the same conductor as "Play this moment". Which Margins, in what order, and
 /// where the source hops between them is decided in SessionKit (`SharedMarginReview`, `MarginMomentSequence`).
-/// This file starts the review and marks each Margin heard when its voice starts.
+/// This file starts the review and marks each Margin heard once its voice has played 5 s, or to its end if shorter (#5701).
 extension Gate1AppModel {
     /// What the listener turned down on the offer, for the life of the app. See `NewMarginsOfferMemory`.
     private static var declinedNewMargins = NewMarginsOfferMemory()
@@ -282,10 +282,13 @@ extension Gate1AppModel {
         startMarginMoment(sequence: sequence, voiceURLs: voiceURLs, title: "New Margins", isApproximate: false, clock: clock)
         if catchUp { beginCatchUpRun(itemId: itemId, entries: entries) }
         let earlier = marginMomentConductor?.onVoiceStarted // the reply window's hook (#5238)
-        marginMomentConductor?.onVoiceStarted = { [weak self] in
-            earlier?($0)
+        marginMomentConductor?.onVoiceStarted = { earlier?($0) }
+        // Heard after 5 s of each voice, or all of a shorter one, not at its first sound (#5701).
+        let earlierHeard = marginMomentConductor?.onVoiceHeard
+        marginMomentConductor?.onVoiceHeard = { [weak self] in
+            earlierHeard?($0)
             if let margin = heard[$0] { self?.markSharedMarginHeard(margin) }
-            self?.noteCatchUpVoiceStarted($0)
+            self?.noteCatchUpVoiceHeard($0)
         }
         settleReviewPlaceAsTheReviewProgresses(itemId: itemId)
         // Their voices get the same chime as the automatic prompt, except for a muted layer's (#932).

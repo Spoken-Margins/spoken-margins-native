@@ -87,7 +87,7 @@ public struct CatchUpRun: Equatable, Sendable {
         /// The run is playing.
         case running
         /// The last Margin's natural end came. `stillNew` is how many of the run's friend Margins are still unheard (they
-        /// couldn't play, or were skipped before their voice started); the listener's own parent steps never count.
+        /// couldn't play, or were skipped or cut off before their voice counted as heard, #5701); the listener's own parent steps never count.
         case ended(stillNew: Int)
         /// It ended early (Stop Margins, a Timeline jump, another item): no card, and the rest stay new.
         case stopped

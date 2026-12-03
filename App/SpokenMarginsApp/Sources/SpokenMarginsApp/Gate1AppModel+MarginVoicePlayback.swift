@@ -200,7 +200,7 @@ extension Gate1AppModel {
         #endif
     }
 
-    /// Its voice started playing, so the shared Margin is no longer new to this listener (#469). The screen shows it as
+    /// Its voice has played 5 s, or to its end if shorter (#5701), so the shared Margin is no longer new to this listener (#469). The screen shows it as
     /// heard at once; the row is written off the main thread (#2509), and the screen takes the stored copy when the
     /// write lands. A failed write is read back, so the screen never keeps a mark the store doesn't have.
     /// The write runs at the listener's priority, not `.utility`: it follows their own playback, and on the test lane a
@@ -664,7 +664,10 @@ extension Gate1AppModel {
             isApproximate: position.isApproximate
         )
         let earlier = marginMomentConductor?.onVoiceStarted // the reply window's hook (#5238)
-        marginMomentConductor?.onVoiceStarted = { [weak self] in earlier?($0); if $0 == targetID { self?.markSharedMarginHeard(row.interjection) } }
+        marginMomentConductor?.onVoiceStarted = { earlier?($0) }
+        // Heard after 5 s of the voice, or all of a shorter one, not at its first sound (#5701).
+        let earlierHeard = marginMomentConductor?.onVoiceHeard
+        marginMomentConductor?.onVoiceHeard = { [weak self] in earlierHeard?($0); if $0 == targetID { self?.markSharedMarginHeard(row.interjection) } }
         // Their voice gets the same chime as the automatic prompt, unless the layer is muted (#932).
         marginMomentConductor?.chimedMarginIds = row.layer.isMuted ? [] : [targetID]
         marginMomentConductor?.onChimeStarted = { [weak self] in self?.diagnostics["marginMoment.chime"] = "played:\($0)" }
