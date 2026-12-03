@@ -235,7 +235,10 @@ final class AppColorContrastCoverageTests: XCTestCase {
     func testNoTextOrIconIsDrawnInOchreOrTheSystemOrange() throws {
         let allowedBecauseTheyAreAlwaysDark: Set<String> = [
             "PlaybackScreen.swift", "PlaybackFeedbackTagView.swift", "PlaybackMarginTranscriptionStatusView.swift",
-            "LiveActivityTourPreview.swift"
+            "LiveActivityTourPreview.swift",
+            // Play over music (#4677): the playback card's hint, chip and sheets, all on listeningBackground or the
+            // fixed dark softGreen, carry the voice level slider PlaybackScreen.swift drew in ochre before.
+            "PlaybackMusicMix.swift"
         ]
         let directory = try TestInputs.directory(.appSources)
         let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil))
