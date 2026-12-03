@@ -338,9 +338,6 @@ struct MarginDestinationSheet: View {
         .presentationDragIndicator(.visible)
         // A rules reply pasted on Your AI here opens Rules on the tab under this sheet; close it, so the listener lands
         // there instead of on a paste row that says nothing (#4050 audit).
-        .onReceive(CollectionLinkRouter.shared.$pending.dropFirst()) { target in
-            if target == .rules { dismiss() }
-        }
         .accessibilityIdentifier("marginDestination.sheet")
     }
 
