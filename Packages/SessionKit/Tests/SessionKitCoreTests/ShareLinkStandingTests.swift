@@ -276,6 +276,9 @@ final class ShareLinkStandingTests: XCTestCase {
         XCTAssertTrue(memory.needsQuietCheck(now: dayLater, hasConsent: true))
         memory.record(standing(permit: "p"), now: now)
         XCTAssertFalse(memory.needsQuietCheck(now: dayLater, hasConsent: true), "open phones don't check")
+        memory.recordUploadPaused(now: now)
+        XCTAssertTrue(memory.needsQuietCheck(now: now.addingTimeInterval(1), hasConsent: true), "a pause with no date checks at once")
+        XCTAssertFalse(memory.needsQuietCheck(now: now.addingTimeInterval(1), hasConsent: false), "still never without consent")
     }
 
     // MARK: The client writes it

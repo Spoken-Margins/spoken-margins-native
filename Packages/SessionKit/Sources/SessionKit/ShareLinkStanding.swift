@@ -92,9 +92,11 @@ public final class ShareLinkStandingMemory: @unchecked Sendable {
     }
 
     /// Whether the sheet should run one quiet check as it opens: only for a paused or ended phone, only once the last
-    /// check is a day old, and only with the current link consent.
+    /// check is a day old, and only with the current link consent. A pause with no date yet (a 403 at upload) checks at
+    /// the next opening: Share link is disabled while paused, so no tap would ever fill the date in.
     public func needsQuietCheck(now: Date = Date(), hasConsent: Bool) -> Bool {
         guard hasConsent, current(now: now) != .open, let record else { return false }
+        if current(now: now) == .paused(nil) { return true }
         return now.timeIntervalSince(record.checkedAt) >= Self.quietCheckEvery
     }
 
