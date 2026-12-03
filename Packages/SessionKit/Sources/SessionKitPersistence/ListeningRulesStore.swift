@@ -163,6 +163,23 @@ public actor ListeningRulesStore {
         return Change(rules: try store.loadListeningRules(), refusal: refusal, changedRuleID: id)
     }
 
+    /// **Turn on** on a rule card from the listener's AI (#4050): saves `rule` with the proposal's id, the AI origin and
+    /// switched on. Unlike a suggestion, a rule the guard refuses or one past the most allowed is not saved at all, so the
+    /// card stays and says why. A second tap with the same proposal id finds its rule already there.
+    public func addAIRule(_ rule: ListeningRule, proposalID: String, receivedAt: Date, now: Date = Date()) throws -> Change {
+        let existing = try store.loadListeningRules()
+        if existing.contains(where: { $0.id == proposalID }) { return Change(rules: existing, changedRuleID: proposalID) }
+        guard ListeningRuleWords.hasRoom(forRulesAlreadyKept: existing.count) else {
+            return Change(rules: existing, isFull: true)
+        }
+        let saved = ListeningRule(
+            id: proposalID, action: rule.action, words: rule.words, scope: rule.scope, origin: .ai(receivedAt), isOn: true,
+            createdAt: now)
+        if let refusal = try refusal(for: saved) { return Change(rules: existing, refusal: refusal) }
+        try store.saveListeningRule(saved)
+        return Change(rules: try store.loadListeningRules(), changedRuleID: proposalID)
+    }
+
     /// Rules that arrived in a list file (#4046 PR 13), already switched off and deduplicated by the importer. Saved up to
     /// the most rules allowed; answers with the rules saved.
     public func importRules(_ incoming: [ListeningRule]) throws -> [ListeningRule] {
