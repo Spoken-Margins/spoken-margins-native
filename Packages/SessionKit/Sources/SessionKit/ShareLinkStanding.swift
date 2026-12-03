@@ -15,6 +15,13 @@ public enum ShareLinkLinkStanding: Equatable, Sendable {
 
     /// Whether a Share tap may make a link.
     public var allowsLinks: Bool { self == .open }
+
+    /// Whether any Share tap may make a link now: links `offered` by the server and this build, no refusal on show that
+    /// took "Share link" away (#4134), and a sender who is neither paused nor ended. Every other tap sends the file,
+    /// which no standing ever stops (#1728: "they can still share .spokenmargins").
+    public func makesLink(offered: Bool, afterwards: ShareLinkButtonAfterFallback) -> Bool {
+        afterwards.makesLink(offered: offered) && allowsLinks
+    }
 }
 
 /// The last standing the server gave, kept across launches (`shareLinkStanding.v1`).

@@ -174,12 +174,15 @@ public enum ShareLinkSenderCheck {
             once.set(continuation)
             let timer = Task {
                 try? await Task.sleep(for: timeout)
+                // Cancelled means the token came first; a cancelled sleep returns at once and must not answer nil.
+                guard !Task.isCancelled else { return }
                 once.resume(nil)
             }
             Task {
                 let token = try? await provider.generateToken()
-                timer.cancel()
+                // Answer before cancelling the timer, so its wake-up can't win the race and drop a good token.
                 once.resume(token.flatMap { $0.isEmpty ? nil : $0 })
+                timer.cancel()
             }
         }
     }

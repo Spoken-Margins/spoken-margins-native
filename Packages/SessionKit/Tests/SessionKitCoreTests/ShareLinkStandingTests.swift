@@ -340,6 +340,22 @@ final class ShareLinkStandingTests: XCTestCase {
         XCTAssertTrue(ShareLinkLinkStanding.open.allowsLinks)
     }
 
+    /// A paused or ended sender's every Share route sends the file; nothing stops the file (#1728 Done when: "file
+    /// sharing unaffected"). The app's link sender and every Share button read this one rule.
+    func testAStoppedSenderNeverMakesALinkAndTheFileIsLeft() {
+        let afterwards: [ShareLinkButtonAfterFallback] = [.enabled, .disabledUntilReopened, .disabled, .hidden]
+        for standing in [ShareLinkLinkStanding.paused(now), .paused(nil), .ended] {
+            for after in afterwards {
+                for offered in [true, false] {
+                    XCTAssertFalse(standing.makesLink(offered: offered, afterwards: after), "\(standing) \(after) \(offered)")
+                }
+            }
+        }
+        XCTAssertTrue(ShareLinkLinkStanding.open.makesLink(offered: true, afterwards: .enabled))
+        XCTAssertFalse(ShareLinkLinkStanding.open.makesLink(offered: false, afterwards: .enabled))
+        XCTAssertFalse(ShareLinkLinkStanding.open.makesLink(offered: true, afterwards: .disabled))
+    }
+
     // MARK: Words
 
     private func date(_ text: String) -> Date { ShareLinkSenderCheck.parseDate(text)! }

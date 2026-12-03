@@ -52,7 +52,7 @@ final class ShareLinkSender: ObservableObject {
     /// Whether a Share tap may make a link now, with links `offered` by the server and this build. Every route that would
     /// make one reads this (#4134 audit), so a paused or ended sender's taps send the file instead (#1728).
     func makesLink(offered: Bool) -> Bool {
-        shareLinkAfterwards.makesLink(offered: offered) && standing.allowsLinks
+        standing.makesLink(offered: offered, afterwards: shareLinkAfterwards)
     }
 
     /// Which pinned bar Share Margins draws (#1728 Design).
@@ -279,6 +279,8 @@ final class ShareLinkSender: ObservableObject {
     /// The takedown line was drawn on the sender screen. Only then may it be cleared: a screen that never drew it
     /// (links not offered, or left before the switch was read) leaves it for the next one.
     func takedownNoticeWasDrawn() {
+        // Only a notice on show can be drawn: the paused row reports itself drawn whether or not one is pending.
+        guard showsTakedownNotice else { return }
         noticeDrawn = true
     }
 

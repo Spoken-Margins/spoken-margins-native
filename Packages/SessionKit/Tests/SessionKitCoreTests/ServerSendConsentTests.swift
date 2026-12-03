@@ -62,6 +62,8 @@ final class ServerSendConsentTests: XCTestCase {
                 XCTAssertFalse(ServerSendConsent.hasConsented(to: .shareLinks, repliesOffered: replies, in: defaults), "v\(old), replies \(replies)")
             }
             XCTAssertTrue(ShareLinkConsentCopy.message(repliesOffered: replies).contains("our server asks Apple to keep a mark for this iPhone"))
+            XCTAssertTrue(ShareLinkConsentCopy.message(repliesOffered: replies).contains("a short-lived code from Apple when you make a link"),
+                          "once any link is reported, every link check sends a token: the words say so")
             XCTAssertTrue(ShareLinkConsentCopy.summary(repliesOffered: replies).contains("Apple keeps a mark on this iPhone"))
         }
     }
