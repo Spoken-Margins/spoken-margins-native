@@ -200,10 +200,23 @@ public enum MarginThreadPresentation {
                 senderLabel: MarginLayerSynthesis.label(layer.displayLabel),
                 text: margin.approvedTranscript,
                 createdAt: margin.createdAt,
-                timeMs: MarginLayerSynthesis.placedTime(margin.resolution)
+                timeMs: playsAtMs(margin, in: layer)
             )
         }
         return result
+    }
+
+    /// Where a friend's Margin sits in the thread order: where it plays. A placed Margin keeps its placed time. A podcast
+    /// Margin the placement pass couldn't place still plays at the sender's own time, "Placed roughly here"
+    /// (`SharedMarginPrompts.plan`), so it takes that time here too. Without it the row had no time, sorted after every
+    /// timed Margin, and "Start with unheard Margins" and Next Margin passed over a Margin the playhead would cross
+    /// first (#5705). A Margin that plays after the others, or isn't offered, still has no time and goes last.
+    private static func playsAtMs(_ margin: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer) -> Int? {
+        if let placed = MarginLayerSynthesis.placedTime(margin.resolution) { return placed }
+        guard !SharedMarginPlacementStatus.isPlaced(margin.resolution),
+              case .roughly(let senderMs?) = SharedMarginPrompts.plan(margin, in: layer, durationMs: nil),
+              senderMs >= 0 else { return nil }
+        return senderMs
     }
 }
 
