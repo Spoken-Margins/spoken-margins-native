@@ -93,8 +93,8 @@ public enum ShareLinkConsentCopy {
         counted. The code holds no name. Deleting the app deletes your phone's copy. If links from this iPhone are \
         reported, our server asks Apple to keep a mark for this iPhone, which stays after the app is deleted and \
         holds no name. To read that mark, the app may give our server a short-lived code from Apple when you make a \
-        link; the server passes it to Apple and keeps nothing. Our server deletes the code \
-        after 90 days without use, unless links made with it were reported: then it keeps a note of that, which \
+        link, or when Share Margins checks whether a pause has ended; the server passes it to Apple and keeps \
+        nothing. Our server deletes the app's random code after 90 days without use, unless links made with it were reported: then it keeps a note of that, which \
         also holds no name.
 
         You can send the file instead. It goes straight to your friend and never touches our server.

@@ -63,8 +63,20 @@ final class ServerSendConsentTests: XCTestCase {
             }
             XCTAssertTrue(ShareLinkConsentCopy.message(repliesOffered: replies).contains("our server asks Apple to keep a mark for this iPhone"))
             XCTAssertTrue(ShareLinkConsentCopy.message(repliesOffered: replies).contains("a short-lived code from Apple when you make a link"),
-                          "once any link is reported, every link check sends a token: the words say so")
+                          "a check that carries the flag may be asked for a token: the words say so")
             XCTAssertTrue(ShareLinkConsentCopy.summary(repliesOffered: replies).contains("Apple keeps a mark for this iPhone"))
+        }
+    }
+
+    /// A paused or ended phone checks once, quietly, when Share Margins opens (`ShareLinkSender.refreshStandingIfDue`),
+    /// and that check can send the Apple code with no link made: the words name it. The 90-day sentence names the
+    /// app's random code, so it can't be read as the Apple code the server "keeps nothing" of (#1728 audit).
+    func testTheWordsNameTheQuietCheckAndWhichCodeTheServerDeletes() {
+        for replies in [false, true] {
+            let text = ShareLinkConsentCopy.message(repliesOffered: replies)
+            XCTAssertTrue(text.contains("when you make a link, or when Share Margins checks whether a pause has ended"), "replies \(replies)")
+            XCTAssertTrue(text.contains("Our server deletes the app's random code after 90 days without use"), "replies \(replies)")
+            XCTAssertFalse(text.contains("keeps nothing. Our server deletes the code"), "replies \(replies)")
         }
     }
 
