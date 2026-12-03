@@ -22,6 +22,8 @@ struct LiveSessionView: View, Equatable {
     /// Opened by a Live Activity link (the root's cover with no session id): it closes when it finds no running session
     /// rather than offer a new one (#5465).
     private let openedByLink: Bool
+    /// Opened by the meetings door on "Where should this go?" (#4678): setup offers Try It for 30 Seconds.
+    private let offersPractice: Bool
     @Environment(\.dismiss) private var dismiss
     @StateObject private var controller: LiveSessionController
     @StateObject private var feed: ScreenInputsFeed<ModelInputs>
@@ -29,10 +31,11 @@ struct LiveSessionView: View, Equatable {
     @ObservedObject private var capture = LiveSessionSpokenCapture.shared
 
     /// `sessionId` opens that session (from the Library's Live row); nil opens the running one, or the setup card.
-    init(model: Gate1AppModel, sessionId: String? = nil, openedByLink: Bool = false) {
+    init(model: Gate1AppModel, sessionId: String? = nil, openedByLink: Bool = false, offersPractice: Bool = false) {
         self.model = model
         self.sessionId = sessionId
         self.openedByLink = openedByLink
+        self.offersPractice = offersPractice
         _controller = StateObject(wrappedValue: LiveSessionController(sessionId: sessionId))
         _feed = StateObject(wrappedValue: ScreenInputsFeed(model: model, read: ModelInputs.init))
     }
@@ -42,6 +45,7 @@ struct LiveSessionView: View, Equatable {
         ScreenRedrawProbe.recordEqualityCheck("liveSession")
         #endif
         return lhs.model === rhs.model && lhs.sessionId == rhs.sessionId && lhs.openedByLink == rhs.openedByLink
+            && lhs.offersPractice == rhs.offersPractice
     }
 
     /// Everything this screen's body shows from the model. Buttons still read the model when they run.
@@ -73,6 +77,12 @@ struct LiveSessionView: View, Equatable {
     @State private var title = ""
     @State private var startPosition = ""
     @State private var startWhere = ""
+    /// "Joined late? Set the meeting clock" was tapped: the meeting clock field shows (#4678).
+    @State private var showsMeetingClock = false
+    @FocusState private var meetingClockFocused: Bool
+    /// The session on screen is the door's 30-second practice (#4678 Design, section 3). In memory only: a practice left
+    /// by a kill opens later as a normal session titled "Practice".
+    @State private var isPractice = false
     // Running
     @State private var pane: LiveSessionPane = .margins
     @State private var cover: Cover?
@@ -123,7 +133,7 @@ struct LiveSessionView: View, Equatable {
         NavigationStack {
             Group {
                 if let session = controller.session {
-                    LiveSessionStage(pane: paneContent(session), pill: pill, dock: dock(session))
+                    LiveSessionStage(pane: paneContent(session), pill: pill, dock: stageDock(session))
                 } else if finish.showsSetup && linkLanding == .show {
                     setupScreen
                 } else {
@@ -239,6 +249,20 @@ struct LiveSessionView: View, Equatable {
         .onChange(of: controller.isRecordingSpoken) { _, recording in
             if !recording && cover == .liveRecording { cover = nil }
         }
+        // The practice ends itself at 30 seconds, or as soon as a Margin still being spoken or written then is filed.
+        .task(id: practiceWatchId) {
+            guard isPractice else { return }
+            while !Task.isCancelled, isPractice, controller.isRunning {
+                if LiveSessionPractice.shouldEnd(
+                    elapsedMs: controller.elapsedMs(at: Date()),
+                    isRecording: controller.isRecordingSpoken || cover == .liveWriting
+                ) {
+                    endPractice()
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
         .trackedFullScreenCover(item: $cover) { cover in
             switch cover {
             case .liveRecording: recordingScreen
@@ -301,6 +325,8 @@ struct LiveSessionView: View, Equatable {
     /// dropped (#3489).
     private func leave() {
         dismissKeyboard() // a field the listener was still typing in is kept first
+        // Back from a practice discards it: it was never kept (#4678 Design, section 3).
+        if isPractice && controller.session != nil { return closePractice() }
         controller.stopSpokenMargin()
         dismiss()
     }
@@ -378,50 +404,194 @@ struct LiveSessionView: View, Equatable {
     }
 
     private var setupCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Take Margins on something outside the app: a meeting, an audiobook in another app, or a paper book. Nothing is recorded.")
-                .font(.subheadline)
-                .foregroundStyle(AppColors.secondaryText)
+        let fields = LiveSessionSetupFields.setup(for: kind)
+        // On bone with no panel of its own: the picture is the only card, so there is no card in a card (#4678 Design).
+        return VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                LiveSessionSetupPicture()
+                Text("Only your Margins are kept. Nothing around you is recorded.")
+                    .font(.footnote)
+                    .foregroundStyle(AppColors.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Picker("Kind", selection: $kind) {
-                ForEach(ElsewhereKind.allCases, id: \.self) { Text($0.label).tag($0) }
+                ForEach(ElsewhereKind.allCases, id: \.self) { Text($0.pickerLabel).tag($0) }
             }
             .segmentedUnlessLargeText()
             AppTextField(kind == .meeting ? "Meeting name" : "Title", text: $title)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("liveSession.setup.title")
-            if kind != .paper {
+            switch fields.clock {
+            case .shown:
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Where are you now?").font(.headline) // a field label, not a section title
-                    AppTextField(kind == .meeting ? "Meeting clock, like 2:00" : "Time in the book, like 0:00", text: $startPosition)
+                    AppTextField("Time in the book, like 0:00", text: $startPosition)
                         .textFieldStyle(.roundedBorder)
                         .keyboardType(.numbersAndPunctuation)
-                    Text(kind == .meeting ? "Leave blank if you don't know. You can set it later in Session." : "The time your audiobook app shows.")
+                    Text("The time your audiobook app shows.")
                         .font(.caption).foregroundStyle(AppColors.secondaryText)
                 }
+            case .behindTap:
+                meetingClock
+            case .hidden:
+                EmptyView()
             }
-            LiveSessionPlaceField(
-                prompt: kind == .paper ? "Page, chapter or percent" : "Page, chapter or percent (optional)",
-                defaultUnit: LiveSessionPlace.defaultUnit(for: kind), text: $startWhere
-            )
+            if fields.place == .shown {
+                LiveSessionPlaceField(
+                    prompt: kind == .paper ? "Page, chapter or percent" : "Page, chapter or percent (optional)",
+                    defaultUnit: LiveSessionPlace.defaultUnit(for: kind), text: $startWhere
+                )
+            }
         }
-        .padding(16)
-        .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    /// Pinned under the setup card, above the keyboard (#3547).
-    private var startButton: some View {
-        Button {
-            let read = LiveSessionWhere.interpret(clockText: startPosition, whereText: startWhere, kind: kind)
-            controller.start(
-                kind: kind, title: title,
-                startPositionMs: read.positionMs, // blank stays unknown, never a guessed 0:00 (#3241)
-                startWhere: read.text, startPlace: read.place
-            )
-        } label: {
-            Label("Start Session", systemImage: "record.circle").frame(maxWidth: .infinity, minHeight: 44)
+    /// A meeting's clock behind "Joined late? Set the meeting clock" (#4678 Design, Default 11). Blank still means unknown
+    /// (#3241). Once shown it stays, and it shows by itself when a clock was already typed.
+    @ViewBuilder
+    private var meetingClock: some View {
+        if showsMeetingClock || !startPosition.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Meeting clock").font(.subheadline.weight(.semibold))
+                AppTextField("Meeting clock, like 2:00", text: $startPosition)
+                    .textFieldStyle(.roundedBorder)
+                    .keyboardType(.numbersAndPunctuation)
+                    .focused($meetingClockFocused)
+                    .accessibilityIdentifier("liveSession.setup.meetingClock")
+            }
+        } else {
+            Button {
+                showsMeetingClock = true
+                Task {
+                    try? await Task.sleep(for: .milliseconds(100)) // after the field is in the hierarchy
+                    meetingClockFocused = true
+                }
+            } label: {
+                Label("Joined late? Set the meeting clock", systemImage: "clock")
+                    .font(.callout.weight(.medium))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .tint(AppColors.evergreen)
+            .accessibilityIdentifier("liveSession.setup.joinedLate")
         }
-        .filledActionButton()
-        .accessibilityIdentifier("liveSession.start")
+    }
+
+    /// Pinned under the setup card, above the keyboard (#3547). From the meetings door, Try It for 30 Seconds sits above
+    /// Start Session (#4678).
+    private var startButton: some View {
+        VStack(spacing: 8) {
+            if offersPractice {
+                Button(action: startPractice) {
+                    Label("Try It for 30 Seconds", systemImage: "timer").frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .tint(AppColors.evergreen)
+                .background(AppColors.softGreen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityIdentifier("liveSession.tryPractice")
+            }
+            Button {
+                // A meeting has no page field, so a page typed under another kind is not sent with it.
+                let whereText = LiveSessionSetupFields.setup(for: kind).place == .shown ? startWhere : ""
+                let read = LiveSessionWhere.interpret(clockText: startPosition, whereText: whereText, kind: kind)
+                isPractice = false
+                controller.start(
+                    kind: kind, title: title,
+                    startPositionMs: read.positionMs, // blank stays unknown, never a guessed 0:00 (#3241)
+                    startWhere: read.text, startPlace: read.place
+                )
+            } label: {
+                Label("Start Session", systemImage: "record.circle").frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .filledActionButton()
+            .accessibilityIdentifier("liveSession.start")
+        }
+    }
+
+    // MARK: Practice (#4678)
+
+    /// Changes whenever a practice starts or ends, so its watch restarts with it.
+    private var practiceWatchId: String {
+        "\(isPractice)-\(controller.session?.id ?? "none")-\(controller.isRunning)"
+    }
+
+    private func startPractice() {
+        dismissKeyboard()
+        guard controller.session == nil else { return } // a double tap starts one practice
+        isPractice = true
+        controller.start(kind: .meeting, title: LiveSessionPractice.title, startPositionMs: nil, startWhere: nil)
+    }
+
+    /// Ends the practice with no End Session sheet: "Remind me in 15 minutes" means nothing for one.
+    private func endPractice() {
+        guard isPractice, controller.isRunning else { return }
+        _ = controller.end(when: .now, endPositionMs: nil, endWhere: nil)
+    }
+
+    /// Deletes the practice and shows setup again.
+    private func discardPracticeForSetup() {
+        controller.discard()
+        isPractice = false
+    }
+
+    /// Deletes the practice and closes the screen. "Not saved" said so, so nothing asks to confirm.
+    private func closePractice() {
+        controller.discard()
+        isPractice = false
+        finish.discarded()
+        dismiss()
+    }
+
+    private func practiceAgain() {
+        controller.discard()
+        isPractice = true
+        controller.start(kind: .meeting, title: LiveSessionPractice.title, startPositionMs: nil, startWhere: nil)
+    }
+
+    private var showsPracticeDone: Bool { isPractice && controller.hasEnded }
+
+    /// The practice's ending, in place of the ended session's choices: the listener's own Margin on a transcript line,
+    /// then on to a real session or done. While it shows, the dock is hidden, so nothing acts on a session about to go.
+    private func practiceDoneCard(_ session: LiveSession) -> some View {
+        let chip = LiveSessionLineUpPreview.chip(for: session.margins)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Practice done")
+                    .font(.system(.title3, design: .serif).weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Text("Not saved").font(.subheadline).foregroundStyle(AppColors.watchSecondary)
+            }
+            if let chip {
+                LiveSessionLineUpPicture(chip: chip, isPractice: true)
+                Text("After a real meeting, add its transcript, and each Margin lands on what was said.")
+                    .font(.footnote).foregroundStyle(AppColors.watchSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(action: discardPracticeForSetup) {
+                    Label("Start a Real Session", systemImage: "record.circle").frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .filledActionButton()
+                .accessibilityIdentifier("liveSession.practice.startReal")
+            } else {
+                Text("No Margin this time. Tap Add a Margin and say anything, and it lands on the clock.")
+                    .font(.footnote).foregroundStyle(AppColors.watchSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(action: practiceAgain) {
+                    Label("Try Again", systemImage: "arrow.counterclockwise").frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .filledActionButton()
+                .accessibilityIdentifier("liveSession.practice.again")
+            }
+            Button(action: closePractice) {
+                Text("Done").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .tint(.white)
+            .accessibilityIdentifier("liveSession.practice.done")
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppColors.watchControl, in: RoundedRectangle(cornerRadius: 14))
     }
 
     // MARK: Running
@@ -440,8 +610,16 @@ struct LiveSessionView: View, Equatable {
                 setStartWhere: controller.setStartWhere, setStatedStart: { controller.setStatedStart($0) },
                 setSourceClock: { controller.setSourceClock(positionMs: $0) },
                 showError: { controller.errorMessage = $0 },
-                header: { if controller.hasEnded { finishCard(session) } })
+                header: {
+                    if showsPracticeDone { practiceDoneCard(session) } else if controller.hasEnded { finishCard(session) }
+                })
         }
+    }
+
+    /// The dock, or nothing once a practice is done: its card's two buttons are the only way on.
+    @ViewBuilder
+    private func stageDock(_ session: LiveSession) -> some View {
+        if !showsPracticeDone { dock(session) }
     }
 
     private func dock(_ session: LiveSession) -> LiveSessionDock {
@@ -457,7 +635,11 @@ struct LiveSessionView: View, Equatable {
             pane: $pane, marginCount: session.margins.count, isRunning: controller.isRunning,
             resumeUntil: controller.resumeUntil,
             clock: { dockClock($0, session: session) },
-            end: { dismissKeyboard(); showsEndCard = true },
+            end: {
+                dismissKeyboard()
+                // A practice ends with no End Session sheet (#4678).
+                if isPractice { endPractice() } else { showsEndCard = true }
+            },
             resume: { controller.resume() },
             record: beginRecording, write: { beginWriting() },
             photo: photoAction,
@@ -485,6 +667,14 @@ struct LiveSessionView: View, Equatable {
     /// While it runs, the big clock is the source's own (the meeting's elapsed time) and the session counter is the
     /// small line beside it (#2834). Without a clock, or once it has ended, the session counter is the big one.
     private func dockClock(_ date: Date, session: LiveSession) -> LiveSessionDockClock {
+        // A practice counts down from 0:30 with a filling ring (#4678).
+        if isPractice && controller.isRunning {
+            let elapsed = controller.elapsedMs(at: date)
+            return LiveSessionDockClock(
+                main: LiveSessionPractice.clock(elapsedMs: elapsed), caption: "left in practice",
+                accessibility: LiveSessionPractice.accessibility(elapsedMs: elapsed),
+                progress: LiveSessionPractice.progress(elapsedMs: elapsed))
+        }
         let sessionTime = LiveSessionPositionMap.clock(controller.elapsedMs(at: date))
         let position = controller.predictedPosition(at: date)
         if controller.isRunning, let title = LiveSessionClock.title(for: session.kind), let position {
@@ -854,7 +1044,14 @@ struct LiveSessionView: View, Equatable {
     /// The ended session's choices, at the top of the Session pane. Resume is in the dock, where End was.
     private func finishCard(_ session: LiveSession) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(session.isQuick == true ? "Quick session" : "Session ended").font(.headline).accessibilityAddTraits(.isHeader)
+            HStack(alignment: .firstTextBaseline) {
+                Text(session.isQuick == true ? "Quick session" : "Session ended")
+                    .font(.system(.title3, design: .serif).weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Text(LiveSessionLineUpPreview.countLabel(session.margins.count))
+                    .font(.subheadline).foregroundStyle(AppColors.watchSecondary)
+            }
             ForEach(Array(LiveSessionPlaceMap.conflicts(in: session).enumerated()), id: \.offset) { _, conflict in
                 Text(conflict.description()).font(.caption).foregroundStyle(AppColors.watchSecondary)
             }
@@ -864,9 +1061,13 @@ struct LiveSessionView: View, Equatable {
                     .buttonStyle(.bordered)
                     .tint(.white)
             }
-            if session.kind == .meeting {
-                Text("Line it up with the meeting's transcript (.vtt, .srt, .docx or .txt) to place your Margins on what was said. You can add the recording too.")
-                    .font(.caption).foregroundStyle(AppColors.watchSecondary)
+            // The afterwards step, introduced when the meeting ends (#4678): the listener's own Margin settling onto a line.
+            if session.kind == .meeting, let chip = LiveSessionLineUpPreview.chip(for: session.margins) {
+                VStack(alignment: .leading, spacing: 8) {
+                    LiveSessionLineUpPicture(chip: chip, isPractice: false)
+                    Text("Zoom, Teams, Meet and Webex transcripts work.")
+                        .font(.footnote).foregroundStyle(AppColors.watchSecondary)
+                }
             }
             Button { showsLineUp = true } label: {
                 Label("Line Up with a Transcript", systemImage: "text.alignleft").frame(maxWidth: .infinity, minHeight: 44)
@@ -1004,7 +1205,7 @@ private struct LiveSessionEndCard: View {
                 Text("If you stopped a while ago, say so: it keeps your Margins' places close.")
                     .font(.caption).foregroundStyle(AppColors.secondaryText)
             }
-            if kind != .paper {
+            if LiveSessionSetupFields.end(for: kind).clock != .hidden {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Where are you now?").font(.subheadline.weight(.semibold))
                     AppTextField(kind == .meeting ? "Meeting clock, like 47:30" : "Time in the book, like 1:23:10", text: $endPosition)
@@ -1016,7 +1217,10 @@ private struct LiveSessionEndCard: View {
                         .font(.caption).foregroundStyle(AppColors.secondaryText)
                 }
             }
-            LiveSessionPlaceField(prompt: "Where did you stop? Page, chapter or percent (optional)", defaultUnit: placeUnit, text: $endWhere)
+            // A meeting has no page (#4678).
+            if LiveSessionSetupFields.end(for: kind).place == .shown {
+                LiveSessionPlaceField(prompt: "Where did you stop? Page, chapter or percent (optional)", defaultUnit: placeUnit, text: $endWhere)
+            }
             Button {
                 onEnd(when, LiveSessionWhere.interpret(clockText: endPosition, whereText: endWhere, kind: kind, defaultUnit: placeUnit))
             } label: {

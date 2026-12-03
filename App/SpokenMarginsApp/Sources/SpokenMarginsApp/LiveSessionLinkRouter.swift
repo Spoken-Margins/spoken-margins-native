@@ -22,6 +22,9 @@ final class LiveSessionLinkRouter: ObservableObject {
         var window: UUID?
         /// Shows the recording screen for Record a Margin with nothing running (#4927), not a live session.
         var quickRecording = false
+        /// Opened by the meetings door on "Where should this go?" (#4678): setup with the 30-second practice, and the
+        /// screen stays up with no session running, as it does from the Add tile.
+        var fromDoor = false
     }
 
     /// How long a link waits for a screen to load before it is dropped.
@@ -107,6 +110,15 @@ final class LiveSessionLinkRouter: ObservableObject {
         }
     }
 
+    /// Opens Live session for the meetings door (#4678), over the root and in every window: the first-run sheet sits
+    /// outside any window's Live row, so it has no window to pass (Design, Default 16). No link waits on it, so nothing
+    /// closes it but the screen. A cover already up (a double tap, a link) is left as it is.
+    func openSetup() {
+        guard cover == nil else { return }
+        pendingAction = nil
+        cover = Cover(sessionId: nil, window: nil, fromDoor: true)
+    }
+
     func quickScreenAppeared() { quickScreenShowing = true }
 
     func quickScreenDisappeared() { quickScreenShowing = false }
@@ -115,6 +127,11 @@ final class LiveSessionLinkRouter: ObservableObject {
     func runningScreenAppeared() { screensOpen += 1 }
 
     func runningScreenDisappeared() { screensOpen = max(0, screensOpen - 1) }
+
+    /// Whether the cover's screen is a Live Activity link's, which closes when it finds no running session.
+    static func opensAsLink(_ cover: Cover) -> Bool {
+        cover.sessionId == nil && !cover.fromDoor && !cover.quickRecording
+    }
 
     /// Hands over the waiting action once, unless it has waited too long.
     func takeAction(now: Date = Date()) -> LiveSessionDeepLink.Action? {
@@ -143,7 +160,13 @@ private struct LiveSessionLinkCover: ViewModifier {
                     QuickMarginRecordingView().environmentObject(model)
                 } else {
                     // `.equatable()` so the root's redraw on each model publish stops here (#4091).
-                    LiveSessionView(model: model, sessionId: cover.sessionId, openedByLink: cover.sessionId == nil).equatable()
+                    // The door's cover is not a link's: a link's screen closes when no session runs (#5465), which is
+                    // exactly the door's case.
+                    LiveSessionView(
+                        model: model, sessionId: cover.sessionId,
+                        openedByLink: LiveSessionLinkRouter.opensAsLink(cover),
+                        offersPractice: cover.fromDoor
+                    ).equatable()
                 }
             }
     }
