@@ -232,7 +232,11 @@ struct MarginsTabSource {
         switch whose {
         case .unheardFriends:
             model.reviewNewMargins(itemId: itemId, thenContinue: false)
-        case .own, .heardFriends:
+        case .own:
+            // From the first Margin's lead-in, written or spoken (#5637), not from the Margin itself.
+            guard let row = firstStart(whose), let own = ownRow(row) else { return }
+            MarginMomentTap.start(own, model: model, fromLeadIn: true)
+        case .heardFriends:
             guard let row = firstStart(whose) else { return }
             jump(to: row, model: model)
         }
