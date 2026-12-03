@@ -108,8 +108,9 @@ final class ClubCoordinator: ObservableObject {
 
     // MARK: Gates
 
-    /// Whether club screens show at all: built in, and the server hasn't switched clubs off.
-    var isOffered: Bool { ClubsFeature.built && switchedOn != false }
+    /// Whether Start shows (the Follow card, "A book club"): built in, and the server's switch read as on. Nil (not
+    /// read yet) counts as off, so a switched-off server never offers clubs.
+    var isOffered: Bool { ClubsFeature.built && switchedOn == true }
 
     /// Whether the listener agreed to the club words at the current version.
     var hasConsent: Bool { ServerSendConsent.hasConsented(to: .clubs) }
@@ -262,7 +263,18 @@ final class ClubCoordinator: ObservableObject {
     func loadRecordsIfNeeded() {
         guard !recordsRequested else { return }
         recordsRequested = true
-        Task { await reloadRecords() }
+        Task {
+            await reloadRecords()
+            // The switch, from the config every listener reads the same way (no club data, no identifier).
+            if switchedOn == nil { await refreshSwitch() }
+        }
+    }
+
+    /// Start, Join and Post: the build, the Terms and a fresh read of the server's switch, as Share as Link does.
+    private func isOpenForActions() async -> Bool {
+        await refreshSwitch()
+        guard let model else { return false }
+        return ClubsFeature.built && !model.isTermsOfUsePresented && switchedOn == true
     }
 
     func reloadRecords() async {
@@ -282,6 +294,7 @@ final class ClubCoordinator: ObservableObject {
     func start(name: String, yourName: String?) async throws -> ClubRecord {
         recordConsent()
         let label = yourName.flatMap(FriendName.usable)
+        guard await isOpenForActions() else { throw ClubActionError(ClubActions.Failure.client(.disabled)) }
         do {
             let record = try await makeActions().start(name: name, creatorLabel: label)
             await reloadRecords()
@@ -294,6 +307,7 @@ final class ClubCoordinator: ObservableObject {
     /// Join: consent, then the header, then the record and a first read of the club's posts.
     func join(_ invite: ClubInvite) async throws -> ClubRecord {
         recordConsent()
+        guard await isOpenForActions() else { throw ClubActionError(ClubActions.Failure.client(.disabled)) }
         do {
             let record = try await makeActions().join(invite)
             await reloadRecords()
@@ -307,6 +321,7 @@ final class ClubCoordinator: ObservableObject {
     /// Post: each ticked item's packet in turn. Returns what went and the failure that stopped the rest.
     func post(items: [(itemId: String, marginIds: [String])], to clubId: String) async -> ClubPostResult {
         guard let model else { return ClubPostResult(failure: .unexpected) }
+        guard await isOpenForActions() else { return ClubPostResult(failure: .disabled) }
         let build = buildPacket ?? { [weak model] itemId, marginIds, clubId in
             guard let model else { throw CancellationError() }
             return try await model.buildClubPacket(itemId: itemId, marginIds: marginIds, clubId: clubId)

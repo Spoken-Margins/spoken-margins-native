@@ -26,8 +26,6 @@ extension Gate1AppModel {
         // The post tap is a share tap: look at the source's public copy first, so a public source's map goes with the
         // post as it would with Share (#3449). A short wait; offline or slower means no mark, and the next post tries again.
         await PublicSourceChecks.ensureMark(itemId: itemId, store: store, timeout: PublicSourceChecks.shareTimeout)
-        // Share's tap checks the source's public copy first (#3449); a post doesn't start that check (it is allowed only
-        // from the callers `scripts/tests/test_public_source_check_callers.py` lists), so the map goes as the last check left it.
         let read = try await StoreReader(store).read(priority: .userInitiated) { store -> ClubPacketRead in
             var margins: [Interjection] = []
             for id in sessionIds { margins += try store.loadInterjections(sessionId: id).filter { keys.contains($0.sessionScopedId) } }
