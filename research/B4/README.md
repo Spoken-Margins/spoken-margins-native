@@ -150,7 +150,7 @@ token Apple refuses is 400 `bad_device_token`. A check without the flag (every b
 reinstalled struck phone on such a build starts clean until `minimumBuild` moves past it.
 The 11 bits end link sharing only; the
 reporter rule in #1728's 2026-11-05 comment (turn off *receiving*, not reporting) has no
-bit and is not built. Known limits: the bits are written at the struck install's next check (the server has no token when a report arrives), so a struck listener who reinstalls before that install checks again starts clean; once any sender is struck, every sender check is asked for a token and read at Apple (one call each); Apple's reply for a bad token is taken as a 400, and a plain-text 200 that is neither bits nor "Failed to find bit state" fails open (not checked against Apple's live error table). A pause is a second record here, not in the bits, so a reinstall
+bit and is not built. Known limits: the bits are written at the struck install's next check (the server has no token when a report arrives), so a struck listener who reinstalls before that install checks again starts clean; once any sender is struck, every sender check that carries the `deviceCheck` flag is asked for a token and read at Apple (one call each), while a check without it (every build shipped before #1728) is answered from the server's own record; Apple's reply for a bad token is taken as a 400, and a plain-text 200 that is neither bits nor "Failed to find bit state" fails open (not checked against Apple's live error table). A pause is a second record here, not in the bits, so a reinstall
 clears a running pause but not the strike.
 
 What this does not do: there is no server-signed "sharing paused until" token; the
