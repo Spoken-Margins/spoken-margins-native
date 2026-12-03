@@ -7,25 +7,35 @@ import SessionKit
 /// listener scrolled past it to reach Share Diagnostics. The row shows the count instead, and opening it is a tap.
 struct ImportInboxRow: View {
     let summary: ImportInboxSummary
+    /// The reason most failed shares give, shown under the row so it says why without a tap (#5609).
+    var reason: String?
 
     var body: some View {
         NavigationLink(value: SettingsPage.importInbox) {
-            LabeledContent {
-                if let text = summary.trailingText {
-                    HStack(spacing: 4) {
-                        if let symbol = summary.symbolName {
-                            Image(systemName: symbol).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                LabeledContent {
+                    if let text = summary.trailingText {
+                        HStack(spacing: 4) {
+                            if let symbol = summary.symbolName {
+                                Image(systemName: symbol).accessibilityHidden(true)
+                            }
+                            Text(text)
                         }
-                        Text(text)
+                        // Amber, never red or green alone, and always with its icon and words.
+                        .foregroundStyle(AppColors.warningText)
                     }
-                    // Amber, never red or green alone, and always with its icon and words.
-                    .foregroundStyle(AppColors.warningText)
+                } label: {
+                    Label("Import Inbox", systemImage: "tray")
                 }
-            } label: {
-                Label("Import Inbox", systemImage: "tray")
+                if summary.needsAttention, let reason {
+                    Text(reason)
+                        .font(.footnote)
+                        .lineLimit(2)
+                        .foregroundStyle(AppColors.secondaryText)
+                }
             }
         }
-        .accessibilityValue(summary.accessibilityValue)
+        .accessibilityValue(summary.accessibilityValue + (summary.needsAttention ? reason.map { ". \($0)" } ?? "" : ""))
         .accessibilityIdentifier("settings.importInbox.link")
     }
 }

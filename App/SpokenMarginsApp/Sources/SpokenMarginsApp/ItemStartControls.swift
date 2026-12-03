@@ -72,7 +72,8 @@ struct ItemStartControls: View {
             .tint(AppColors.evergreen)
             .accessibilityLabel(choices.secondaryAccessibilityLabel ?? secondaryTitle)
             .accessibilityIdentifier(
-                secondaryAction == .reviewNewMargins(thenContinue: false) ? "item.reviewNewMargins.button" : "item.listenWithout.button")
+                secondaryAction == .reviewNewMargins(thenContinue: false) ? "item.reviewNewMargins.button"
+                    : secondaryAction == .reviewOwnMargins ? "item.reviewOwnMargins.button" : "item.listenWithout.button")
         }
     }
 

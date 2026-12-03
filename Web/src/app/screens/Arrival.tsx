@@ -3,10 +3,11 @@
 // that tap also starts the episode, so the browser allows sound. Then Now Playing takes over with the countdown to
 // the sender's first Margin and a Skip. Every failure says what happened and one thing to do.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PlayIcon } from '../icons.tsx';
+import { BubbleOffIcon, PlayIcon } from '../icons.tsx';
 import { LABELS, marginRows, playQueue, startFor, startWithUnheardMs, threads, firstToPlay, type Row } from '../logic/margins-control-center.ts';
 import type { MarginStart } from '../player.tsx';
 import { MarginsControlList } from './MarginsTab.tsx';
+import { QUIET_START, quietStartSpoken } from '../logic/quiet-listen.ts';
 import { arrivalResumeAt, playHint, playableArticleMargins, ARRIVAL_WORDS, GET_APP_LINK, arrivalFacts, type ArrivalFacts } from '../logic/arrival.ts';
 import { showIphoneStep } from '../logic/arrival-card.ts';
 import { isMigrated, libraryEpisodes } from '../logic/library-membership.ts';
@@ -238,7 +239,7 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
   }, [sendOpened]);
 
   const play = useCallback(
-    (read: PacketRead, at?: number, start?: MarginStart) => {
+    (read: PacketRead, at?: number, start?: MarginStart, quiet?: boolean) => {
       setBusy(true);
       try {
         primeSpeech();
@@ -253,6 +254,7 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
           episode: placed.episode,
           ...(placeMargins && { placeMargins }),
           ...(start && { start }),
+          ...(quiet && { quiet }),
         });
         void finish(saved, true);
         opened();
@@ -351,7 +353,7 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
           store: () => {
             const { placed, saved } = store(read);
             // `held` lines up with the packet's timed Margins: each one, or the copy already stored for it.
-            return { saved, storedIds: new Map(read.margins.map((m, i) => [m.id, placed.held[i]?.id ?? m.id])) };
+            return { saved, storedIds: new Map(read.margins.map((m, i) => [m.id, placed.held[i]?.id ?? m.id])), episodeId: placed.episode.id };
           },
         })}
         onLibrary={(saved) => void finish(saved ?? Promise.resolve(), false)}
@@ -442,6 +444,11 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
           >
             {LABELS.startFromBeginning}
           </button>
+          {/* A whole first listen with the Margins off (#5689): from the beginning, as the start above. */}
+          <button type="button" className="button arrival-play" disabled={busy} aria-label={quietStartSpoken(who)} onClick={() => play(read, 0, undefined, true)}>
+            <BubbleOffIcon size={22} />
+            {QUIET_START.episode}
+          </button>
         </div>
       </div>
     );
@@ -467,6 +474,13 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
           <PlayIcon size={22} />
           Play
         </button>
+        {/* A whole first listen with the Margins off (#5689): from where Play starts. Only when there are Margins to keep quiet. */}
+        {read.margins.length > 0 && (
+          <button type="button" className="button arrival-play arrival-quiet" disabled={busy} aria-label={quietStartSpoken(who)} onClick={() => play(read, undefined, undefined, true)}>
+            <BubbleOffIcon size={22} />
+            {QUIET_START.episode}
+          </button>
+        )}
         <p className="arrival-hint">{playHint(who, arrivalResumeAt(read, data.episodes, data.positions))}</p>
         {/* A post whose voice can't be found (a paid post, none offered) leaves the friend the article itself (#4421). */}
         {read.margins.length === 0 && articleAddress && (

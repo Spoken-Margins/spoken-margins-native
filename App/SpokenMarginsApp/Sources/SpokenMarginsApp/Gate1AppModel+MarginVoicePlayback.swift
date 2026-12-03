@@ -131,6 +131,7 @@ extension Gate1AppModel {
     }
 
     func listenToImportedCommentary(layerID: String, interjectionID: String) {
+        endQuietListenOnExplicitStart(itemId: selectedItem.id) // a tapped Shared Margin row turns Margins back on (#5689)
         guard let layer = selectedItem.importedCommentaryLayers.first(where: { $0.id == layerID }),
               let records = selectedItem.importedCommentaryInterjections[layerID],
               let offset = records.firstIndex(where: { $0.id == interjectionID }) else { return }
@@ -273,8 +274,9 @@ extension Gate1AppModel {
         let canOffer = pendingImportedCommentary == nil && nothingElseIsGoing
         let canReplaceCard = cardWithNoTimerIsUp && nothingElseIsGoing
         if !canOffer, !canReplaceCard { noteSharedMarginsCrossedWhileSlotBusy(previous: previous, current: current) }
-        guard let prompt = sharedMarginOffers.nextOffer(
-            previous: previous, current: current, selectedItemID: selectedItem.id,
+        // Margins off for this listen (#5689): nothing is offered, so nothing plays, sounds or rises at a Margin.
+        guard let prompt = quietListen.offer(
+            &sharedMarginOffers, now: Date(), previous: previous, current: current, selectedItemID: selectedItem.id,
             canOffer: canOffer,
             canReplaceCard: canReplaceCard,
             prompts: importedCommentaryPrompts(includeAnnounced: true)
@@ -293,7 +295,7 @@ extension Gate1AppModel {
         arrival: SharedMarginPromptStyle.Arrival = .crossed
     ) {
         let style = SharedMarginPromptStyle.style(
-            revealMode: prompt.layer.revealMode, arrival: arrival, assistiveTechnologyRunning: AssistiveTechnology.isRunning)
+            revealMode: effectiveRevealMode(prompt), arrival: arrival, assistiveTechnologyRunning: AssistiveTechnology.isRunning)
         FeedbackBannerHold.marginCard.setTouched(false) // a touch on the card before can't carry over; focus stays where it is
         sharedMarginOffers.toneOnlyCardID = style.isToneOnly && style.expiresAfterMs == nil ? prompt.id : nil
         let pausesSource = sourceWasPlaying && style.pausesSource
@@ -343,6 +345,8 @@ extension Gate1AppModel {
             reportFailure("The selected Shared Margin does not have a verified local position.")
             return false
         }
+        // Only a listener's go-to lands here (#5689), and only one that found its Margin turns Margins on.
+        endQuietListenOnExplicitStart(itemId: selectedItem.id)
         presentImportedCommentaryPrompt(prompt, sourceWasPlaying: sourceWasPlaying, arrival: .jumpedTo)
         screen = .playback
         diagnostics["lastSharedMarginNavigation"] = "opened:\(interjectionID)"
@@ -457,7 +461,7 @@ extension Gate1AppModel: MarginVoicePlayerHost {
     private func continueWithLaterMargins(afterOwnMarginID id: String, sessionID: String, skipping recordedOver: Set<String>) {
         guard let store, let itemID = snapshot.itemId, let position = snapshot.currentMediaTimeMs,
               let saved = (try? store.loadInterjections(sessionId: sessionID))?.first(where: { $0.id == id }),
-              saved.itemId == itemID else { return }
+              saved.itemId == itemID, allowsAutomaticMargin(itemId: itemID) else { return } // nothing follows while off (#5689)
         // Compared with `position`, so on the clock of the file playing: a note's Shorter pauses version runs on its own (#4779).
         let onClock = SpokenNoteCleanClock.onPlayingClock([saved] + inlineSpokenMargins(itemId: itemID, store: store), mediaURL: openSessionMediaURL)
         let played = onClock[0], spoken = Array(onClock.dropFirst())
@@ -544,6 +548,16 @@ extension Gate1AppModel {
         )
     }
 
+    /// "Play it now" on the coming-up cue, and Next Margin inside your own Margin's lead-in (moved here, hot-file ratchet).
+    func playMarginMomentNow() {
+        marginMomentConductor?.playTargetNow()
+    }
+
+    /// Stops the Margin that's playing and continues the item.
+    func skipMarginMomentVoice() {
+        marginMomentConductor?.skipVoice()
+    }
+
     /// The text a narrated Margin moment plans its lead-in on. The item's detail on screen already holds it, and both
     /// callers set `selectedItem` to this item first, so it is not read from the store on the main actor again (#2506).
     /// Another item's detail gives no text, which only loses the sentence-start snap, and is noted in Diagnostics.
@@ -616,6 +630,7 @@ extension Gate1AppModel {
     /// Tapping a shared Margin in the Timeline plays its moment (#158): a lead-in, their voice, then the item.
     /// Position is the best the app has: a verified or interpolated match, else the sender's own time.
     func playSharedMarginMoment(_ row: SharedMarginRow) {
+        endQuietListenOnExplicitStart(itemId: row.layer.itemId) // a Margin the listener started turns Margins on (#5689)
         noteCatchUp(.play) // playing a Margin puts the caught-up card away (#4785)
         recordMarginTap(.shared, startSharedMarginMoment(row))
     }

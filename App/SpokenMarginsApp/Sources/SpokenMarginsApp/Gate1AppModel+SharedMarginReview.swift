@@ -133,8 +133,9 @@ extension Gate1AppModel {
                 textOffset: reviewSourceClock.isNarratedText ? snapshot.currentTextStart : nil) } : nil,
             openItem: PlayRule.OpenItem(id: selectedItem.id, sessions: selectedItem.sessions, addedAgainAt: addedAgainAt(forItem: selectedItem.id)),
             libraryRow: libraryItems.first(where: { $0.id == itemId }),
-            // Only the Library row asks about Margins, so the item screen skips the read.
-            newMargins: surface == .libraryRow ? newSharedMargins(itemId: itemId) : [],
+            // Only the Library row asks about Margins, so the item screen skips the read. Not while Margins are off for
+            // this listen (#5689): Continue carries on with none.
+            newMargins: surface == .libraryRow && allowsAutomaticMargin(itemId: itemId) ? newSharedMargins(itemId: itemId) : [],
             declined: Self.declinedNewMargins)
         if offersCatchUp, surface == .libraryRow, let row = context.libraryRow {
             context.catchUp = ConversationCatchUp.make(isFinished: row.isCompleted, entries: context.newMargins)
@@ -214,6 +215,9 @@ extension Gate1AppModel {
             reportWarning("There are no new Margins to review here.")
             return
         }
+        // "Skip to …" and "Hear them in order" turn Margins on (#5689), once there is a Margin to start: a review with
+        // nothing to play leaves the listen quiet.
+        endQuietListenOnExplicitStart(itemId: itemId)
         if reviewFriendMarginsOfDeadEpisode(itemId: itemId, entries: offeredEntries) { return } // the episode can't play (#3392)
         if WrittenMarginReadings.holdReview(itemId: itemId, thenContinue: thenContinue, entries: offeredEntries, catchUp: catchUp, model: self) { return } // readings not ready yet (#3365)
         endMarginMoment()
@@ -329,7 +333,7 @@ extension Gate1AppModel {
     /// saved wherever the review had got to and the next Continue lands there. Called first whenever a moment ends.
     /// The source only moves while it is still on the review's item: once another item has taken the player, the
     /// place belongs to the item that was left, not to the new one.
-    func giveBackUnfinishedReview() {
+    func giveBackUnfinishedReview(keepingSourcePlace: Bool = false) {
         if marginMomentConductor?.isPlayingVoice == true { closeMomentReplyWindow() } // a cut voice never reaches `onVoiceEnded` (#5238)
         guard let conductor = marginMomentConductor, conductor.sequence.isReview else { return }
         let itemId = conductor.sequence.itemId
@@ -340,7 +344,8 @@ extension Gate1AppModel {
         }
         noteCatchUp(.stopped) // a catch-up run that ends early shows no card; the rest stay new (#4785)
         releaseUnplayedReviewMargins()
-        if snapshot.itemId == itemId { conductor.stopReview() }
+        // Turning Margins off mid-review keeps the listener where they are; the review's hop is not undone (#5689).
+        if snapshot.itemId == itemId, !keepingSourcePlace { conductor.stopReview() }
         reviewPlaces.clear(itemId: itemId)
     }
 

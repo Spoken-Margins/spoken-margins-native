@@ -1,0 +1,175 @@
+import SessionKit
+import SwiftUI
+
+/// The small floating pill in the bottom right of whichever playback tab is showing (owner's prototype v3). It holds the
+/// Margins' state for this listen (#5689, #5637), in one of three shapes (`NextMarginPillState`):
+/// 1. "Margins off": the item is in a quiet listen; one tap turns Margins on.
+/// 2. Today's "Next Margin in 1:18", led by a 44 pt segment with the Margin bubble that turns Margins off for this
+///    listen. Where the press goes is `NextMarginSkip`; it only moves the player when pressed, never by itself.
+/// 3. Nothing ahead and a second listen is possible: "Skip to Sam's Margins · 2 min", filled, the item screen's own
+///    words and action.
+/// The tab's content scrolls under it.
+struct NextMarginPill: View {
+    @EnvironmentObject private var model: Gate1AppModel
+    @State private var playbackTick = 0 // the countdown follows the playhead (#2074)
+
+    /// Room the tabs leave at the bottom of their scrolling content so the last row can scroll clear of the pill.
+    static let contentClearance: CGFloat = 60
+    /// The morph between the shapes: 0.25 s, instant under Reduce Motion (`withMotion`, `motionAnimation`).
+    private static let morph = Animation.easeInOut(duration: 0.25)
+
+    var body: some View {
+        let _ = playbackTick
+        let source = MarginsTabSource(model: model)
+        let state: NextMarginPillState = model.recordingNavigationIsLocked ? .hidden : source.pillState(model: model)
+        Group {
+            switch state {
+            case .off: offPill(source)
+            case .next(let skip): onPill(skip, source: source)
+            case .secondListen(let listen): secondListenPill(listen, source: source)
+            case .hidden: EmptyView()
+            }
+        }
+        .motionAnimation(Self.morph, value: Self.shape(state))
+        .padding(.trailing, 16)
+        .padding(.bottom, 6)
+        .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
+    }
+
+    /// Which shape, for the morph: the countdown ticking is not a change of shape.
+    private static func shape(_ state: NextMarginPillState) -> Int {
+        switch state {
+        case .off: 1
+        case .next: 2
+        case .secondListen: 3
+        case .hidden: 0
+        }
+    }
+
+    // MARK: 1. Off for this listen
+
+    private func offPill(_ source: MarginsTabSource) -> some View {
+        Button {
+            withMotion(Self.morph) { model.endQuietListen(itemId: source.itemId, reason: .pill) }
+        } label: {
+            HStack(spacing: 8) {
+                StruckMarginBubble()
+                    .frame(width: 28)
+                Text("Margins off")
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.leading, 8)
+            .padding(.trailing, 14)
+            .frame(minHeight: 36)
+            .background(AppColors.watchControl.opacity(0.8), in: Capsule())
+            .overlay(Capsule().strokeBorder(AppColors.watchSecondary.opacity(0.24)))
+            .shadow(radius: 7, y: 4)
+            .frame(minHeight: 44) // a 44 pt target around the 36 pt pill
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Margins off for this listen")
+        .accessibilityHint("Double-tap to turn them on.")
+        .accessibilityIdentifier("playback.marginsOff.pill")
+        .motionTransition(.opacity)
+    }
+
+    // MARK: 2. On, a Margin ahead
+
+    private func onPill(_ skip: NextMarginSkip, source: MarginsTabSource) -> some View {
+        HStack(spacing: 0) {
+            Button {
+                withMotion(Self.morph) { model.startQuietListen(itemId: source.itemId) }
+            } label: {
+                Image(systemName: "bubble.left")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 44, height: 36)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Turn Margins off for this listen")
+            .accessibilityIdentifier("playback.marginsOff.segment")
+            Rectangle()
+                .fill(AppColors.watchSecondary.opacity(0.24))
+                .frame(width: 1, height: 24)
+                .accessibilityHidden(true)
+            Button { source.pressNext(skip, model: model) } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "forward.fill")
+                    Text("Next Margin")
+                    Text("in \(skip.countdown)")
+                        .monospacedDigit()
+                        .foregroundStyle(AppColors.listeningAccent)
+                        .numericTextTransition()
+                }
+                .padding(.leading, 10)
+                .padding(.trailing, 12)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Skip to next Margin, in \(skip.countdown)")
+            .accessibilityIdentifier("playback.nextMargin.pill")
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(.white)
+        .background(
+            Capsule()
+                .fill(AppColors.watchControl.opacity(0.8))
+                .overlay(Capsule().strokeBorder(AppColors.watchSecondary.opacity(0.24)))
+                .frame(minHeight: 36)
+                .padding(.vertical, 4)
+                .shadow(radius: 7, y: 4)
+        )
+        .accessibilityElement(children: .contain)
+        .motionTransition(.opacity)
+    }
+
+    // MARK: 3. Nothing ahead: the second listen
+
+    private func secondListenPill(_ listen: ItemListeningChoices.SecondListen, source: MarginsTabSource) -> some View {
+        Button { source.start(listen, model: model) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "bubble.left")
+                    .accessibilityHidden(true)
+                Text(listen.title)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(AppColors.interjectText)
+            .padding(.leading, 12)
+            .padding(.trailing, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 36)
+            .background(AppColors.listeningAccent, in: Capsule())
+            .shadow(radius: 7, y: 4)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(listen.accessibilityLabel)
+        .accessibilityIdentifier("playback.secondListen.pill")
+        .motionTransition(.move(edge: .bottom).combined(with: .opacity)) // rises in
+    }
+}
+
+/// The Margin bubble struck through: Margins off for this listen (Design, Default 6). The same glyph on the pill and the
+/// arrival's "Episode first, Margins later".
+struct StruckMarginBubble: View {
+    var body: some View {
+        Image(systemName: "bubble.left")
+            .overlay {
+                GeometryReader { proxy in
+                    Path { path in
+                        path.move(to: CGPoint(x: proxy.size.width * 0.1, y: proxy.size.height * 0.1))
+                        path.addLine(to: CGPoint(x: proxy.size.width * 0.9, y: proxy.size.height * 0.9))
+                    }
+                    .stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                }
+            }
+            .accessibilityHidden(true)
+    }
+}

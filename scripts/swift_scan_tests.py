@@ -37,7 +37,7 @@ SCANS = (
     'test_article_entry_followups', 'test_baseline_build_34', 'test_beat_kindle_job_table', 'test_building_md',
     'test_camera_wording', 'test_collection_word', 'test_container_identifiers', 'test_dark_environment_sheets', 'test_dark_toolbar_background_visible', 'test_designated_agent_links',
     'test_dock_dynamic_type', 'test_dynamic_type_add_and_browse', 'test_dynamic_type_clock_and_titles', 'test_dynamic_type_following_rows',
-    'test_dynamic_type_library_rows', 'test_dynamic_type_live_activity', 'test_filled_button_contrast', 'test_filled_button_labels', 'test_flow_map',
+    'test_dynamic_type_library_rows', 'test_dynamic_type_live_activity', 'test_dynamic_type_your_ai', 'test_filled_button_contrast', 'test_filled_button_labels', 'test_flow_map',
     'test_following_row_more_menu', 'test_friend_help', 'test_friend_path_words', 'test_hosted_app_paths', 'test_import_navigation_gate',
     'test_increase_contrast_wiring', 'test_interjection_writes', 'test_item_screen_nested_lazy_stacks', 'test_listener_error_text_guard',
     'test_listener_tap_opens_off_main', 'test_listener_words', 'test_live_activity_colors', 'test_main_thread_labels',
@@ -115,6 +115,7 @@ NOT_SCANS = {
     'test_slow_tier': PIPELINE,
     'test_sm_project_sync': PIPELINE,
     'test_sm_status': PIPELINE,
+    'test_sm_sweep': PIPELINE,  # rule 16 names App/ paths only to tell a sharing screen from a PR's file list (#5696)
     'test_split_move': PIPELINE,
     'test_starter_catalog': CONTRACTS,
     'test_test_scope': PIPELINE,

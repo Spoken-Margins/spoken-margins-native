@@ -59,6 +59,7 @@ struct SpokenMarginsApp: App {
     @StateObject private var model: Gate1AppModel
     @StateObject private var sharingCoordinator: Build23SharingCoordinator
     @StateObject private var catalogDrawer: CatalogDrawerModel
+    @StateObject private var firstRunGuide: FirstRunGuideModel
     @StateObject private var playbackStartCue: PlaybackStartCue
     @StateObject private var bridge: BridgeService
     @Environment(\.scenePhase) private var scenePhase
@@ -143,6 +144,8 @@ struct SpokenMarginsApp: App {
         _sharingCoordinator = StateObject(
             wrappedValue: Build23SharingCoordinator(model: model)
         )
+        let guide = FirstRunGuideModel()
+        _firstRunGuide = StateObject(wrappedValue: guide)
         let drawer = CatalogDrawerModel(
             store: CatalogDrawerModel.makeStore(),
             subscriptions: { [weak model] in model?.feedSubscriptions ?? [] },
@@ -194,7 +197,9 @@ struct SpokenMarginsApp: App {
                 showAgain: { [weak model] feedURL in await model?.showNotForMeSourceAgain(feedURL: feedURL) },
                 unfollow: { [weak model] feedURL, sourceId in await model?.unfollowCatalogFeed(feedURL, sourceId: sourceId) ?? false }
             ),
-            episodes: .live(model)
+            episodes: .live(model),
+            guide: guide,
+            guidedListen: { [weak model] sourceId in await model?.startGuidedListen(sourceId: sourceId) ?? false }
         )
         model.notForMe.catalog = { [weak drawer] in drawer?.catalog }
         // A closed "Suggested by your AI" preview drops what it settled: what it followed, and what it couldn't offer.
@@ -249,6 +254,8 @@ struct SpokenMarginsApp: App {
                 .environmentObject(model)
                 .environmentObject(sharingCoordinator)
                 .environmentObject(catalogDrawer)
+                .environmentObject(firstRunGuide)
+                .environment(\.firstRunGuide, firstRunGuide)
                 .environmentObject(bridge)
                 // Nil outside a UI test that names an appearance: the app follows the device (#4017).
                 .preferredColorScheme(UITestingHooks.appearanceRequest.flatMap { $0 == "dark" ? ColorScheme.dark : ($0 == "light" ? .light : nil) })

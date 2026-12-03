@@ -86,7 +86,7 @@ public struct MarginPlaceIndex: Equatable, Sendable {
         return max(1, low)
     }
 
-    fileprivate static func computeParagraphStarts(in text: String, upTo limit: Int) -> [Int] {
+    static func computeParagraphStarts(in text: String, upTo limit: Int) -> [Int] {
         var starts: [Int] = []
         var afterBreak = true
         for (offset, character) in text.enumerated() {

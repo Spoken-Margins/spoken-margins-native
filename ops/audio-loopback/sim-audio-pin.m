@@ -2,14 +2,22 @@
 //
 // A Simulator's output starts as "follow the Mac's default", so test runs play through the speakers whenever the
 // owner chooses them. This does what the Simulator's I/O > Audio Output menu does, for each booted device, and never
-// reads or sets the Mac's default devices (that was #1568, reverted: it made AirPods flip every second). Only the
-// Simulator's output changes. Its microphone setting stays as it is.
+// reads or sets the Mac's default devices (that was #1568, reverted: it made AirPods flip every second). Running for
+// good, only the Simulator's output changes; its microphone stays as it is.
+//
+// The microphone is pinned only on request, one named Simulator at a time (#5731): a Simulator's input starts as
+// "follow the Mac's default input", which is the owner's own microphone, so a recording screen on a test Simulator
+// would hear the room. `--pin-input` points that Simulator's input at BlackHole instead, the same call with the input
+// scope, and `--input` is the live read the desk's guard (sim_input_guard.py) runs before any recording screen opens.
+// The Mac's own default input is never read or set.
 //
 // It uses CoreSimulator's private audio routing call, because there is no simctl command for this. An Xcode update
 // could change that call: `--status` then shows the Simulators back on "follows the Mac", and the log says why.
 //
 //   sim-audio-pin            run for good (launchd starts it; see install-sim-audio-pin.sh)
-//   sim-audio-pin --status   print each booted Simulator's output; exit 1 when one is not on BlackHole
+//   sim-audio-pin --status   print each booted Simulator's output and input; exit 1 when an output is not on BlackHole
+//   sim-audio-pin --pin-input <udid>  point that booted Simulator's microphone at BlackHole; exit 0 once it reads back
+//   sim-audio-pin --input <udid>      exit 0 only when that booted Simulator's microphone is BlackHole right now
 //   sim-audio-pin --blackhole  exit 0 when this Mac has BlackHole 2ch, 1 when not (the host test uses it)
 //
 // A failure it can't fix (BlackHole missing, the route call refused) also shows a Mac notification, at most once every
@@ -22,7 +30,8 @@
 #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
 
 static NSString *const kBlackHole = @"BlackHole2ch_UID";
-static const unsigned long long kScopeOutput = 2;  // 1 is the microphone; read from a live Simulator, 2026-11-08
+static const unsigned long long kScopeOutput = 2;  // read from a live Simulator, 2026-11-08
+static const unsigned long long kScopeInput = 1;   // the microphone; the same reading, 2026-11-08
 static const int kStateBooted = 3;
 static const NSTimeInterval kScanSeconds = 2;      // no audio starts this soon after a Simulator reports booted
 static const NSTimeInterval kRecheckSeconds = 15;  // catches someone changing the Simulator's menu
@@ -103,6 +112,15 @@ static NSString *currentOutput(id router) {
     return [router performSelector:NSSelectorFromString(@"guestOutputHostDeviceUID")];
 }
 
+// The Simulator's own input choice, never the Mac's default input. The selector sits beside guestOutputHostDeviceUID
+// in CoreSimDeviceIO (Xcode 27.2, read 2026-12-03); an Xcode that drops it answers "unknown", which no guard accepts.
+static NSString *currentInput(id router) {
+    SEL input = NSSelectorFromString(@"guestInputHostDeviceUID");
+    if (![router respondsToSelector:input]) return @"unknown";
+    NSString *uid = [router performSelector:input];
+    return uid ?: @"unknown";
+}
+
 // Asks the Mac's own audio system. The router's availableHostDevices can't answer this: it returns remote proxies
 // whose description is only "ROCKImmutableProxy", so a check against it said "no BlackHole" every time and the pin
 // never pinned anything (2026-11-08 to 11-10). The check still matters: routing to a UID the Mac lacks reports no
@@ -118,7 +136,7 @@ static BOOL blackHoleExists(void) {
     return status == noErr && device != kAudioObjectUnknown;
 }
 
-static NSError *routeToBlackHole(id router) {
+static NSError *routeToBlackHole(id router, unsigned long long scope) {
     SEL route = NSSelectorFromString(@"routeGuestDeviceScope:toHostDeviceUID:completionQueue:completionHandler:");
     dispatch_semaphore_t finished = dispatch_semaphore_create(0);
     __block NSError *failure = nil;
@@ -127,7 +145,7 @@ static NSError *routeToBlackHole(id router) {
         dispatch_semaphore_signal(finished);
     };
     ((void (*)(id, SEL, unsigned long long, NSString *, dispatch_queue_t, id))objc_msgSend)(
-        router, route, kScopeOutput, kBlackHole, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), done);
+        router, route, scope, kBlackHole, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), done);
     if (dispatch_semaphore_wait(finished, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) != 0) {
         return [NSError errorWithDomain:@"sim-audio-pin" code:1
                                userInfo:@{NSLocalizedDescriptionKey: @"the route call did not answer in 10 s"}];
@@ -151,7 +169,7 @@ static void pinDevice(id device) {
         return;
     }
     NSString *before = currentOutput(router);
-    NSError *error = routeToBlackHole(router);
+    NSError *error = routeToBlackHole(router, kScopeOutput);
     if (error) {
         complainOnce([NSString stringWithFormat:@"could not pin %@: %@", name, error.localizedDescription]);
         return;
@@ -208,7 +226,9 @@ static int status(NSArray *sets) {
             if ([[device valueForKey:@"state"] intValue] != kStateBooted) continue;
             id router = audioRouter(device);
             NSString *output = router ? currentOutput(router) : @"still starting";
-            printf("%s: %s\n", [[device valueForKey:@"name"] UTF8String], output.UTF8String);
+            NSString *input = router ? currentInput(router) : @"still starting";
+            printf("%s (%s): output %s, input %s\n", [[device valueForKey:@"name"] UTF8String],
+                   [[[device valueForKey:@"UDID"] UUIDString] UTF8String], output.UTF8String, input.UTF8String);
             if (![output isEqual:kBlackHole]) loose++;
             shown++;
         }
@@ -216,6 +236,39 @@ static int status(NSArray *sets) {
     if (!shown) printf("no Simulator is booted\n");
     if (!blackHoleExists()) { printf("BlackHole 2ch is not an audio device on this Mac\n"); return 1; }
     return loose ? 1 : 0;
+}
+
+static id bootedDevice(NSArray *sets, NSString *udid) {
+    for (id set in sets) {
+        for (id device in [set valueForKey:@"devices"]) {
+            if ([[[device valueForKey:@"UDID"] UUIDString] caseInsensitiveCompare:udid] != NSOrderedSame) continue;
+            if ([[device valueForKey:@"state"] intValue] == kStateBooted) return device;
+        }
+    }
+    return nil;
+}
+
+// `--input <udid>` (pin == NO) and `--pin-input <udid>` (pin == YES). Both end on a fresh read of the Simulator's own
+// input, so a route call that answers without taking effect still exits 1.
+static int microphone(NSArray *sets, NSString *udid, BOOL pin) {
+    id device = bootedDevice(sets, udid);
+    if (!device) { printf("%s: not a booted Simulator\n", udid.UTF8String); return 1; }
+    NSString *name = [device valueForKey:@"name"];
+    id router = audioRouter(device);
+    if (!router) { printf("%s: still starting; try again in a few seconds\n", name.UTF8String); return 1; }
+    if (!blackHoleExists()) { printf("BlackHole 2ch is not an audio device on this Mac\n"); return 1; }
+    NSString *before = currentInput(router);
+    if (pin && ![before isEqual:kBlackHole]) {
+        NSError *error = routeToBlackHole(router, kScopeInput);
+        if (error) {
+            printf("could not pin %s's input: %s\n", name.UTF8String, error.localizedDescription.UTF8String);
+            return 1;
+        }
+    }
+    NSString *now = currentInput(router);
+    if (pin) say([NSString stringWithFormat:@"input of %@ (%@): was %@, now %@", name, udid, before, now]);
+    printf("%s (%s): input %s\n", name.UTF8String, udid.UTF8String, now.UTF8String);
+    return [now isEqual:kBlackHole] ? 0 : 1;
 }
 
 int main(int argc, char **argv) {
@@ -238,6 +291,11 @@ int main(int argc, char **argv) {
         }
         NSArray *sets = deviceSets(context);
         if (argc > 1 && !strcmp(argv[1], "--status")) return status(sets);
+        BOOL pin = argc > 1 && !strcmp(argv[1], "--pin-input");
+        if (pin || (argc > 1 && !strcmp(argv[1], "--input"))) {
+            if (argc != 3) { say(@"usage: sim-audio-pin --input|--pin-input <udid>"); return 2; }
+            return microphone(sets, @(argv[2]), pin);
+        }
         say(@"started");
         dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
         dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, (uint64_t)(kScanSeconds * NSEC_PER_SEC), NSEC_PER_SEC / 2);

@@ -130,3 +130,58 @@ test('arrival preview, Margins tab, Next Margin and Autoplay at 375×812 (part o
   await expect(playing.getByRole('button', { name: 'Autoplay: All Margins' })).toBeVisible();
   await context.close();
 });
+
+test('Episode first, Margins later: crossing a Margin plays nothing, and the pill turns them on and off (#5689)', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await serveFixtures(page);
+  await serveAudio(page, 'https://example.com/podcast/**');
+  await page.goto(LINK);
+
+  // 1. The third start sits under "Start from the beginning", with the two starts unchanged above it.
+  const arrival = page.getByTestId('arrival');
+  await expect(arrival.getByRole('button', { name: 'Start with unheard Margins' })).toBeVisible();
+  await expect(arrival.getByRole('button', { name: 'Start from the beginning' })).toBeVisible();
+  const quietStart = arrival.getByRole('button', { name: /^Episode first, Margins later\. .+ Margins stay quiet for this listen\.$/ });
+  await expect(quietStart).toBeVisible();
+  await expect(quietStart).toHaveText('Episode first, Margins later');
+  const starts = await page.locator('.arrival-starts .arrival-play').allTextContents();
+  expect(starts.map((s) => s.trim())).toEqual(['Start with unheard Margins', 'Start from the beginning', 'Episode first, Margins later']);
+  await shot(page, 'quiet-1-arrival');
+
+  // 2. It starts at the beginning, on Now (not the Margins tab), and the pill says the Margins are off.
+  await quietStart.click();
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await expect(playing).toBeVisible();
+  await expect(playing.getByRole('tab', { name: 'Now' })).toHaveAttribute('aria-selected', 'true');
+  const off = page.getByTestId('margins-off');
+  await expect(off).toHaveText('Margins off');
+  await expect(off).toHaveAccessibleName('Margins off for this listen. Tap to turn them on.');
+  await expect(page.getByTestId('next-margin')).toHaveCount(0);
+  await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeGreaterThan(0.3);
+  expect(await audioTime(page)).toBeLessThan(10);
+  await expect(playing.getByTestId('margin-cue')).toHaveCount(0);
+  await shot(page, 'quiet-2-margins-off');
+
+  // 3. Playback crosses the friend's written Margin at 0:30: nothing plays and no card comes up.
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => {
+    a.currentTime = 27;
+  });
+  await expect.poll(() => audioTime(page), { timeout: 15_000 }).toBeGreaterThan(31.5);
+  await expect(playing.getByTestId('arrived-margin')).toHaveCount(0);
+  await expect(playing.getByTestId('margin-cue')).toHaveCount(0);
+  await expect(off).toBeVisible();
+
+  // 4. One tap turns them on: the bubble segment, then Next Margin with its countdown. The segment turns them off again.
+  await off.click();
+  const quietSwitch = page.getByTestId('margins-quiet');
+  await expect(quietSwitch).toHaveAccessibleName('Turn Margins off for this listen');
+  await expect(page.getByTestId('next-margin')).toContainText('Next Margin in');
+  await shot(page, 'quiet-3-margins-on');
+  await quietSwitch.click();
+  await expect(page.getByTestId('margins-off')).toBeVisible();
+  await expect(page.getByTestId('next-margin')).toHaveCount(0);
+  expect(await page.locator('.now-playing').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await context.close();
+});

@@ -1940,6 +1940,12 @@ body:not(:has(.mini-player)) .toasts {
   font-size: 1.125rem;
 }
 
+/* The Play card's "Episode first, Margins later" (#5689): a secondary start under Play. */
+.arrival-play.arrival-quiet {
+  min-height: 48px;
+  margin-top: 8px;
+}
+
 .arrival-foot {
   margin-top: auto;
   padding-top: 16px;
@@ -2230,32 +2236,105 @@ body:not(:has(.mini-player)) .toasts {
   color: #141a14;
 }
 
-/* Next Margin: a small pill floating just above the dock, on whichever tab shows. */
-.mc-next {
+/* Next Margin: a small pill floating just above the dock, on whichever tab shows. It also says the Margins' state
+   (#5689): a leading bubble segment turns them off for this listen; off, it reads "Margins off"; with nothing ahead,
+   a filled "Skip to Sam's Margins" rises in. */
+.mc-pill {
   position: absolute;
   right: var(--gutter);
   bottom: calc(100% + 10px);
   min-height: 44px;
-  padding: 0 14px 0 10px;
-  border-radius: 20px;
+  border-radius: 22px;
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  align-items: stretch;
+  overflow: hidden;
   font-weight: 650;
   background: rgb(46 61 54 / 0.94);
   color: #fff;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22), 0 4px 14px rgb(0 0 0 / 0.35);
   backdrop-filter: blur(8px);
+  transition: background-color 0.25s ease, color 0.25s ease, transform 0.25s ease, opacity 0.25s ease;
 }
 
-.mc-next .icon {
+.mc-pill > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: inherit;
+}
+
+.mc-pill .icon {
   width: 18px;
   height: 18px;
+  flex: none;
+}
+
+.mc-pill-switch {
+  justify-content: center;
+  width: 44px;
+}
+
+.mc-pill-switch .icon,
+.mc-pill-main .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.mc-pill-rule {
+  width: 1px;
+  margin: 8px 0;
+  background: rgb(255 255 255 / 0.28);
+}
+
+.mc-next {
+  padding: 0 14px 0 10px;
+}
+
+.mc-pill-main {
+  padding: 0 16px 0 12px;
 }
 
 .mc-next-clock {
   font-variant-numeric: tabular-nums;
-  color: #dbed8d;
+  color: var(--listening-accent, #dbed8d);
+}
+
+.mc-pill-off {
+  color: var(--listening-secondary, #b0bfb3);
+}
+
+.mc-pill-again {
+  background: var(--listening-accent, #dbed8d);
+  color: #141a14;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
+  animation: mc-pill-rise 0.25s ease-out;
+}
+
+@keyframes mc-pill-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* Off for this listen (#5689): the Margins' marks and rows stay, dimmed, so where they sit still shows. */
+.np-quiet .timeline-ticks {
+  opacity: 0.4;
+}
+
+.np-quiet .np-margins .margin-list {
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-pill {
+    transition: none;
+  }
+
+  .mc-pill-again {
+    animation: none;
+  }
 }
 
 /* The list: filters and Autoplay on one line, then threads. */

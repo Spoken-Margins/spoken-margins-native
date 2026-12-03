@@ -95,6 +95,7 @@ import sm_paths
 from trunk import trunk_branch  # #1492: the branch whose PRs it audits
 sys.path.insert(0, str(sm_paths.repo(__file__) / "scripts"))  # the public checkout's lane modules (SM_REPO)
 import comment_trust
+import design_queue  # #3866: what counts as an issue's Design comment (one definition)
 import owner_tap_alert
 from lane_dedupe import GitHubApi, automerge_holds_a_slot
 from lane_audit_policy import PERSISTENCE_PATTERNS, NEVER_RISKY_RE
@@ -141,6 +142,9 @@ SOLO_OVER_LINES = 400  # a PR with more changed lines than this is audited alone
 BATCH_MAX_PRS = 5
 BATCH_MAX_LINES = 600
 BODY_CHARS = 6000  # cap on each issue section and audit comment passed to the model
+# A Design comment (#3866) carries the flow, every screen's words and states, and often a mockup source block, so it
+# runs longer than a Done when. Past this cap it ends in a marker, as the PR description does.
+DESIGN_CHARS = 16_000
 # The PR description gets its own, larger cap. At 6,000 the model was shown about two thirds of a long description
 # and blocked on the "Cost and catch" section it never saw, which sits near the end (#5274's ran 9,324 characters;
 # about ten PRs since 2026-11-10 drew a "cut off" finding). A description past this cap ends in a marker, so the model
@@ -160,6 +164,12 @@ INSTRUCTION = (
     "or tier rule, a scheduled or launchd job, an agent loop or worker, a per-PR check, a CI workflow) and "
     'whose description has no "Cost and catch" section (cost per run, how often, what it catches with '
     "evidence, the signal that would show it's waste) violates AGENTS.md: report that as blocking. "
+    "When a linked issue shows a Design (the design pass's comment, #3866), the PR builds that Design: report as "
+    "blocking a PR that leaves a visible half (a screen, control, state or word the Design shows that this PR "
+    "starts but a listener could meet unfinished) or that departs from the Design's flow, words, states or "
+    "errors, unless a newer Design comment or the design pass's Default taken allows it. Builders take no design "
+    "calls: a departure the PR's own description argues for is still blocking. A PR that builds only hidden "
+    "pieces, or that says Part of the issue for a proof still owed, is not a visible half. "
     "No style notes. If you find nothing real, write "
     '"No blocking findings."'
 )
@@ -647,6 +657,20 @@ def issue_sections(body: str) -> dict[str, str]:
         if text and key not in out:
             out[key] = text[:BODY_CHARS]
     return out
+
+
+def design_text(comments: list[dict]) -> str | None:
+    """The issue's newest Design comment (design_queue.is_design_comment: trusted, headed **Design**), capped, with
+    when it was posted. None when the issue has none. The audit holds the PR to it (#3866, Done when 4)."""
+    designs = [c for c in comments or [] if design_queue.is_design_comment(c)]
+    if not designs:
+        return None
+    newest = max(designs, key=design_queue.comment_time)
+    body = (newest.get("body") or "").strip()
+    if len(body) > DESIGN_CHARS:
+        body = (body[:DESIGN_CHARS] + f"\n[Design truncated at {DESIGN_CHARS} of {len(body)} characters. A part may be "
+                "in the text not shown: say so rather than calling it missing from the Design.]")
+    return f"(posted {design_queue.comment_time(newest) or 'at an unknown time'})\n{body}"
 
 
 _PR_HEADING_RE = re.compile(r"(?im)^\s*#{1,6}\s*\**\s*PR\s*#(\d+)\b.*$")
@@ -1199,7 +1223,7 @@ def pr_context_block(c: dict, issue_texts: dict[int, dict[str, str]], diff_rel: 
             continue
         parts.append("")
         parts.append(f"Linked issue #{inum}:")
-        for key in ("Done when", "Must not break"):
+        for key in ("Done when", "Must not break", "Design"):
             if key in secs:
                 parts.append(f"{key}:\n{secs[key]}")
     parts.extend(['', review_history(c.get('comments') or []), '', delta_context or
@@ -1460,6 +1484,16 @@ def audit_batch(batch: list[dict]) -> None:
                 issue = fetch_issue(inum)
                 if issue and not issue.get("pull_request"):
                     issue_texts[inum] = issue_sections(issue.get("body") or "")
+                    try:
+                        design = design_text(fetch_comments(inum))
+                    except Exception as exc:  # one unreadable issue must not drop the whole batch
+                        design = (f"(could not read the issue's comments: {str(exc)[:200]}. Do not read this as "
+                                  "'the issue has no Design'.)")
+                    if design and design_queue.LABEL in design_queue.labels_of(issue):
+                        design = ("The issue carries needs-design again: it waits on a new Design, and the text "
+                                  "below may predate this work. Do not block on a part it never covered.\n" + design)
+                    if design:
+                        issue_texts[inum]["Design"] = design
             delta = incremental_diffs(worktree, c['number'], head, c.get('comments') or [])
             export_head_files(worktree, c["number"], head, c.get("files") or [])
             holds, lookup_error = head_holds(c['number'], head)

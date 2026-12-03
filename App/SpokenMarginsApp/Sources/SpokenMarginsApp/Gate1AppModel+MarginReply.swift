@@ -74,7 +74,10 @@ extension Gate1AppModel {
     func playMarginParent(_ context: MarginThreadPresentation.ParentContext) {
         switch context.parent {
         case .local:
-            if let row = marginRows.first(where: { context.parent.isOwnMargin($0.interjection) }) { _ = playMarginMoment(row) }
+            if let row = marginRows.first(where: { context.parent.isOwnMargin($0.interjection) }) {
+                endQuietListenOnExplicitStart(itemId: row.interjection.itemId) // a Margin the listener started turns Margins on (#5689)
+                _ = playMarginMoment(row)
+            }
         case .imported(let id):
             if let row = sharedMarginRows.first(where: { $0.interjection.id == id }) { playSharedMarginMoment(row) }
         }

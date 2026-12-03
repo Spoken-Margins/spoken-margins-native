@@ -57,58 +57,30 @@ struct Build23SenderSharingExperience: View {
         #endif
     }
 
-    /// The heading with Cancel, and Export for the same item (#5306). With Export the row is an `AdaptiveStack`: side by
-    /// side while all three fit on one line each, otherwise the heading above Export and Cancel, and at accessibility
-    /// sizes each on its own line, so no label breaks mid-word and Cancel stays on screen. A reply sheet offers no
-    /// Export and keeps its row as it was.
-    @ViewBuilder
+    /// The heading with Cancel, and Export for the same item (#5306), pinned at the top of the sheet so they stay in
+    /// reach while a long list scrolls (#5314). A reply sheet offers no Export.
     private func senderHeader(_ snapshot: Build23SharingSnapshot) -> some View {
-        if ShareExportSwitch.offersExport(isReplyBack: snapshot.isReplyBack) {
-            AdaptiveStack(spacing: 12) {
-                senderHeading
-                AdaptiveSpacer()
-                AdaptiveStack(spacing: 16) {
-                    Button(ShareExportSwitch.exportButtonTitle, systemImage: "doc.text") {
-                        switchToExport()
-                    }
-                    .labelStyle(.titleAndIcon)
-                    .disabled(coordinator.exportSessionForShareSwitch == nil)
-                    .accessibilityHint(ShareExportSwitch.exportButtonHint)
-                    .accessibilityIdentifier("build23.sender.export")
-                    senderCancel
-                }
-            }
-        } else {
-            HStack(alignment: .center) {
-                senderHeading
-                Spacer()
-                senderCancel
-            }
-        }
+        Build23SenderHeaderBar(
+            heading: coordinator.senderHeading,
+            offersExport: ShareExportSwitch.offersExport(isReplyBack: snapshot.isReplyBack),
+            exportEnabled: coordinator.exportSessionForShareSwitch != nil,
+            compactHeight: verticalSizeClass == .compact,
+            onExport: switchToExport,
+            onCancel: { coordinator.send(.cancel) }
+        )
     }
 
-    private var senderHeading: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(coordinator.senderHeading)
-                .font(.headline)
-                .foregroundStyle(AppColors.text)
-                .accessibilityIdentifier("build23.sender.heading")
-            // Replies arrive marked new, so the friend can hear just them (#4785).
-            if let caption = coordinator.senderCaption {
-                Text(caption)
-                    .font(.footnote)
-                    .foregroundStyle(AppColors.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("build23.sender.caption")
-            }
+    /// Replies arrive marked new, so the friend can hear just them (#4785). A sentence to read, not a control, so it
+    /// opens the scrolling content at full size rather than growing the pinned bar (#5314).
+    @ViewBuilder
+    private var senderCaption: some View {
+        if let caption = coordinator.senderCaption {
+            Text(caption)
+                .font(.footnote)
+                .foregroundStyle(AppColors.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("build23.sender.caption")
         }
-    }
-
-    private var senderCancel: some View {
-        Button("Cancel", role: .cancel) {
-            coordinator.send(.cancel)
-        }
-        .accessibilityIdentifier("build23.sender.cancel")
     }
 
     private func switchToExport() {
@@ -148,7 +120,7 @@ struct Build23SenderSharingExperience: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                senderHeader(snapshot)
+                senderCaption
                 backToSelectionLink(snapshot)
                 if let error = shareError(snapshot) {
                     FailureMessageLabel(error)
@@ -205,6 +177,11 @@ struct Build23SenderSharingExperience: View {
         // last stage's offset and insets: back from the system share sheet, which drops the pinned bar while it is up,
         // the list drew a blank band above its heading and no cards until the next drag.
         .id(snapshot.stage)
+        // The heading, Export and Cancel stay pinned at the top while the list scrolls (#5314). Outside `.id`, so the
+        // bar is not re-created per stage.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            senderHeader(snapshot)
+        }
         // Review and Share stay pinned at the bottom, within thumb reach, rather than scrolling away (#147).
         .safeAreaInset(edge: .bottom) {
             if snapshot.stage != .share {

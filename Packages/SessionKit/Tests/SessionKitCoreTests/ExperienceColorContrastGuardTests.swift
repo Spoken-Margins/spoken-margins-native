@@ -293,6 +293,8 @@ final class AppColorUsageGuardTests: XCTestCase {
 
     private static let tints: [String: TintKind] = [
         "evergreen@0.12": .noText,
+        // #5602: the pick screen's tile border and placeholder lines, and the first-Margin prompt's hairline.
+        "evergreen@0.45": .noText, "secondaryText@0.4": .noText, "listeningAccent@0.35": .noText,
         // #3739 slice 2: `tintedFillPairs`.
         "ochre@0.12": .audited, "evergreen@0.16": .audited,
         "listeningAccent@0.18": .audited, "softGreen@0.85": .audited, "softGreen@0.55": .audited,
@@ -302,6 +304,8 @@ final class AppColorUsageGuardTests: XCTestCase {
         "plum@0.4": .noText, "plum@0.08": .noText,
         // Strokes, stripes and dots.
         "evergreen@0.25": .noText, "bone@0.75": .noText, "border@0.75": .noText, "border@0.8": .noText,
+        // #5689: the arrival's fade above the pinned starts, from clear to the listening background; no text on it.
+        "listeningBackground@0": .noText,
         // Fills with text or an icon on them that no pair measures yet.
         // The empty track of the storage bar: the swatches on it carry the meaning. The artwork tile fills
         // (`SMExperienceTypeCover`) are drawn by a view nothing uses yet, so they are left out until it is.

@@ -28,6 +28,11 @@ final class PlaybackBarRenderer {
         let frame: CGRect
     }
 
+    /// Margins off for this listen (#5689): the diamonds keep their shapes and fills at 40% opacity, so the bar still
+    /// shows where the Margins are while saying nothing will rise at them.
+    var marksDimmed = false { didSet { marksLayer.opacity = marksDimmed ? Self.dimmedMarksOpacity : 1 } }
+    static let dimmedMarksOpacity: Float = 0.4
+
     /// The actual drawn stacks and diamond bounds, reused by VoiceOver without a second layout calculation.
     private(set) var renderedStacks: [RenderedStack] = []
 

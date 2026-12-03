@@ -200,28 +200,36 @@ struct MarginRecordingScreen: View {
                         .accessibilityLabel("Recording duration \(elapsedDescription(at: timeline.date))")
                         .accessibilityIdentifier("recording.duration.label")
                 }
-                endPhraseHint
             }
         }
     }
 
-    /// Under the timer, only while listening for the phrase is on (#3940). The words carry the state, never colour alone.
-    @ViewBuilder
-    private var endPhraseHint: some View {
-        if let words = endPhraseHintWords {
-            Text(words)
-                .font(.footnote)
-                .foregroundStyle(.white.opacity(0.75))
-                .accessibilityIdentifier("recording.endPhrase.hint")
+    /// The spoken way to finish, as a small chip just above Save & resume, so the tap and the words that end a Margin
+    /// are in one place (#5729; it was a footnote under the timer, #3940). Outside the button, so the button keeps one
+    /// line at every text size and the chip is never mistaken for a second control. The dock shows it only while
+    /// listening for the phrase is on, so its absence still says the phrase won't work now. The waveform turns into a
+    /// checkmark while the phrase is confirmed: a shape, never colour alone. It holds still while listening, because
+    /// nothing here follows the microphone's level.
+    private var endPhraseChip: some View {
+        HStack(spacing: 6) {
+            Image(systemName: state.endPhraseHint == .finishing ? "checkmark" : "waveform")
+                .contentTransition(.symbolEffect(.replace))
+                .accessibilityHidden(true)
+            Text("\u{201C}stop margin\u{201D}")
+                .fontWeight(.semibold)
         }
+        .font(.subheadline)
+        .foregroundStyle(AppColors.listeningAccent)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .overlay(Capsule().strokeBorder(AppColors.listeningAccent, lineWidth: 1))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(endPhraseChipSpokenWords)
+        .accessibilityIdentifier("recording.endPhrase.hint")
     }
 
-    private var endPhraseHintWords: String? {
-        switch state.endPhraseHint {
-        case .none: nil
-        case .listening: "Say \u{201C}stop margin\u{201D} to finish"
-        case .finishing: "Finishing\u{2026}"
-        }
+    private var endPhraseChipSpokenWords: String {
+        state.endPhraseHint == .finishing ? "Heard stop margin. Finishing" : "Say stop margin to finish"
     }
 
     private var anchor: some View {
@@ -352,12 +360,20 @@ struct MarginRecordingScreen: View {
                         Text("The recording has not been saved. Writing starts at the same listening position, without it.")
                     }
             }
+            // Just above Save & resume, over its trailing end: the spoken way to finish beside the tap that finishes.
+            if state.endPhraseHint != .none, !state.isFinishing {
+                endPhraseChip
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, 12)
+                    .motionTransition(.move(edge: .bottom).combined(with: .opacity))
+            }
             HStack(spacing: 12) {
                 cancelControl
                 finishControl
             }
             .accessibilityElement(children: .contain)
         }
+        .motionAnimation(.easeOut(duration: 0.3), value: state.endPhraseHint)
         .padding(.horizontal, 24)
         .padding(.top, 12)
         .padding(.bottom, 12)
