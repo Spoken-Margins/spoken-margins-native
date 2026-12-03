@@ -95,6 +95,8 @@ extension Gate1AppModel {
     }
 
     private func liveActivitySharedMarginNavigationEntries() -> [Gate2LiveActivityNavigationEntry] {
+        // No "Shared Margin" entry on the Lock Screen while Margins are off for this listen (#5689).
+        guard allowsAutomaticMargin(itemId: selectedItem.id) else { return [] }
         // Every snapshot change lands here. Counting the text walks all of it, so only a shared Margin pays for it (#2256).
         let prompts = importedCommentaryPrompts(includeAnnounced: false)
         guard !prompts.isEmpty else { return [] }

@@ -85,6 +85,8 @@ struct PlaybackNowView: View {
                         play: { row.goesToFromList ? model.goToSharedMargin(row) : model.playSharedMarginMoment(row) }) // a voiced Margin keeps its moment
                 }
             }
+            // Margins off for this listen (#5689): the rows stay, dimmed, and a tap on one still starts it (and turns them on).
+            .opacity(model.isQuietListen(itemId: model.selectedItem.id) ? 0.55 : 1)
         }
         // The player paints its own dark green whatever the system appearance,
         // so text that sets no style must default to white here, not `.primary`.

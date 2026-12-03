@@ -925,6 +925,7 @@ final class Gate1AppModel: ObservableObject {
                 self.offerFollowSuggestionIfEligible(itemId: itemId, store: store)
             }
             self.reconcileImportedCommentary(previous: previousSnapshot, current: updated)
+            self.endQuietListenIfReachedEnd(updated) // after the gate above, so nothing sounds as it ends (#5689)
             self.observeMarginMoment(updated); self.observeFootnoteMediaChime(updated) // a prepared file's footnote chime (#3777)
             let playedPendingTurn = self.playPendingTurnIfReady(completedCurrentAudio: completedCurrentAudio)
             if completedCurrentAudio && !playedPendingTurn {
@@ -959,6 +960,7 @@ final class Gate1AppModel: ObservableObject {
             if updated != snapshot {
                 snapshot = updated
             }
+            endQuietListenIfReachedEnd(updated) // the ticker may stop on this sync, so the end clears off here too (#5689)
             let playedPendingTurn = playPendingTurnIfReady(completedCurrentAudio: completedCurrentAudio)
             if completedCurrentAudio && !playedPendingTurn {
                 closeCompletedSessionIfReady()
@@ -1174,8 +1176,14 @@ final class Gate1AppModel: ObservableObject {
     }
 
     /// Stops playing Margins inline. The item keeps its current play state.
-    func endMarginMoment() {
-        giveBackUnfinishedReview()
+    func endMarginMoment() { closeMarginMoment(keepingSourcePlace: false) }
+
+    /// The same end, with the item left where it is now, even mid-review (Margins off for this listen, #5689). Its own
+    /// name, so `endMarginMoment` stays one function that passes as a `() -> Void` (`endSession(stoppingInlinePlayback:)`).
+    func endMarginMomentKeepingSourcePlace() { closeMarginMoment(keepingSourcePlace: true) }
+
+    private func closeMarginMoment(keepingSourcePlace: Bool) {
+        giveBackUnfinishedReview(keepingSourcePlace: keepingSourcePlace)
         recordMarginMomentEnded()
         marginMomentConductor?.cancel()
         marginMomentConductor = nil

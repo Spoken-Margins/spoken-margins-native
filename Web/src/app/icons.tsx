@@ -32,6 +32,19 @@ export const MarginsIcon = () => (
     <path d="M9.6 8.6l-1 3.2M13.4 8.6l-1 3.2" strokeWidth="2.2" />
   </Icon>
 );
+/** The Margin bubble (#5689): the Next Margin pill's switch segment and its "Skip to …" state. */
+export const BubbleIcon = ({ size }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M5 4.5h14a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-7.5L7 20.5V17H5a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2z" />
+  </Icon>
+);
+/** The Margin bubble struck through: Margins off for this listen (#5689). */
+export const BubbleOffIcon = ({ size }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M8 4.5h11a2 2 0 0 1 2 2v8.5a2 2 0 0 1-.6 1.4M15.5 17h-4L7 20.5V17H5a2 2 0 0 1-2-2V6.5a2 2 0 0 1 1-1.7" />
+    <path d="M3 3l18 18" />
+  </Icon>
+);
 export const SettingsIcon = () => (
   <Icon>
     <circle cx="12" cy="12" r="6.4" />

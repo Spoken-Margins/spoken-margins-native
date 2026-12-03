@@ -2,7 +2,7 @@ import SessionKit
 import SwiftUI
 
 /// The arrival preview (owner's prototype v3, part of #3216): its own screen before listening starts. A welcome line,
-/// then the same Margin list as the Margins tab with "Start with this Margin" on each row, and the two start choices
+/// then the same Margin list as the Margins tab with "Start with this Margin" on each row, and the start choices
 /// pinned at the bottom while the list scrolls above them. Nothing plays until the listener picks one.
 struct MarginsArrivalPreviewView: View {
     @EnvironmentObject private var model: Gate1AppModel
@@ -31,6 +31,11 @@ struct MarginsArrivalPreviewView: View {
                     .padding(.bottom, 10)
                     .overlay(alignment: .bottom) { Rectangle().fill(AppColors.watchSecondary.opacity(0.24)).frame(height: 1) }
                     .padding(.bottom, 4)
+                    if dynamicTypeSize.isAccessibilitySize {
+                        // At accessibility sizes three pinned starts filled the screen and left a strip for the Margins
+                        // (Test Desk, #5717): there they sit here, above the list, and scroll with it.
+                        startButtons(source).buttonStyle(.plain).padding(.bottom, 10)
+                    }
                     controlsLine(hasFriendsMargins: source.rows.contains { !$0.isYours })
                     if threads.isEmpty {
                         Text("No Margins in this filter.").foregroundStyle(AppColors.watchSecondary)
@@ -45,7 +50,9 @@ struct MarginsArrivalPreviewView: View {
             }
             .foregroundStyle(.white)
             .background(AppColors.listeningBackground.ignoresSafeArea())
-            .safeAreaInset(edge: .bottom, spacing: 0) { startBar(source) }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !dynamicTypeSize.isAccessibilitySize { startBar(source) }
+            }
             .toolbarBackground(AppColors.listeningBackground, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
@@ -78,8 +85,30 @@ struct MarginsArrivalPreviewView: View {
         }
     }
 
-    /// The two start choices, pinned under the list.
+    /// The three start choices, pinned under the list.
     private func startBar(_ source: MarginsTabSource) -> some View {
+        startButtons(source)
+        .buttonStyle(.plain)
+        .padding(.horizontal, 22)
+        .padding(.top, 10)
+        .padding(.bottom, 6)
+        .frame(maxWidth: 620)
+        .frame(maxWidth: .infinity)
+        .background(AppColors.listeningBackground)
+        // Rows read as scrolling under the pinned starts (#5689).
+        .background(alignment: .top) {
+            LinearGradient(colors: [AppColors.listeningBackground.opacity(0), AppColors.listeningBackground],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 40)
+                .offset(y: -40)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .overlay(alignment: .top) { Rectangle().fill(AppColors.watchSecondary.opacity(0.24)).frame(height: 1) }
+    }
+
+    /// The three starts, top to bottom: pinned under the list, or above it at accessibility sizes.
+    private func startButtons(_ source: MarginsTabSource) -> some View {
         let firstUnheard = MarginsArrivalPreview.startWithUnheard(source.countedRows, canStart: source.canJump)
         return VStack(spacing: 6) {
             Button {
@@ -108,14 +137,37 @@ struct MarginsArrivalPreviewView: View {
                     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(AppColors.watchSecondary.opacity(0.24)))
             }
             .accessibilityIdentifier("arrival.startBeginning")
+            quietStartButton(source)
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 22)
-        .padding(.top, 10)
-        .padding(.bottom, 6)
-        .frame(maxWidth: 620)
-        .frame(maxWidth: .infinity)
-        .background(AppColors.listeningBackground)
-        .overlay(alignment: .top) { Rectangle().fill(AppColors.watchSecondary.opacity(0.24)).frame(height: 1) }
+    }
+
+    /// "Episode first, Margins later" (#5689): the same start as "Start from the beginning", at 0:00, with the item's
+    /// Margins off for this listen. Nothing is marked heard and the senders are told nothing more than the other starts tell
+    /// them; the pill's "Margins off" turns them back on, and the end of the item does too.
+    private func quietStartButton(_ source: MarginsTabSource) -> some View {
+        let noun = model.selectedItem.sourceNoun
+        return Button {
+            let itemId = model.selectedItem.id
+            starting {
+                // Quiet first, so the playback screen opens on Now and nothing rises at the first Margin.
+                model.startQuietListen(itemId: itemId)
+                model.startItem(id: itemId)
+            }
+            dismiss()
+        } label: {
+            HStack(spacing: 8) {
+                StruckMarginBubble()
+                Text(MarginsArrivalPreview.quietStartLabel(noun: noun))
+                    .multilineTextAlignment(.center)
+            }
+            .font(.body.weight(.semibold))
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 6 : 0)
+            .foregroundStyle(.white)
+            .background(AppColors.watchControl, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(AppColors.watchSecondary.opacity(0.24)))
+        }
+        .accessibilityLabel(MarginsArrivalPreview.quietStartAccessibilityLabel(noun: noun, rows: source.countedRows))
+        .accessibilityIdentifier("arrival.startQuiet")
     }
 }

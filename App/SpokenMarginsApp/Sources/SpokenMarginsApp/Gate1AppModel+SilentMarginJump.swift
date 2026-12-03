@@ -11,6 +11,7 @@ extension Gate1AppModel {
     /// passage of the open item's text, the passage and then the Margin (`playSharedMarginFromMarginsList`). A Margin that
     /// is never read aloud moves the source to its place and plays on.
     func goToSharedMargin(_ row: SharedMarginRow) {
+        endQuietListenOnExplicitStart(itemId: row.layer.itemId) // a Margin the listener went to turns Margins on (#5689)
         guard !SharedMarginAudio.canOffer(row.interjection) else { return playSharedMarginFromMarginsList(row) }
         goToSilentSharedMargin(row)
     }

@@ -9,11 +9,12 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { formatClock } from '../../shared/clock.ts';
 import type { Margin } from '../../shared/model.ts';
 import { useData } from '../data.tsx';
-import { CheckIcon, DownIcon, PlayIcon, SkipBackIcon, SkipIcon, StarIcon } from '../icons.tsx';
+import { BubbleIcon, BubbleOffIcon, CheckIcon, DownIcon, PlayIcon, SkipBackIcon, SkipIcon, StarIcon } from '../icons.tsx';
 import {
   AUTOPLAY_CHOICES, CONSTANTS, LABELS, autoplayTitle, threads, type Autoplay, type NextMargin, type Row,
 } from '../logic/margins-control-center.ts';
 import { plainError } from '../logic/messages.ts';
+import type { SecondListen } from '../logic/quiet-listen.ts';
 import { shownStar, starTapWrites } from '../logic/star.ts';
 import { NotSavedError } from '../logic/storage.ts';
 import { useUi } from '../ui.tsx';
@@ -234,13 +235,61 @@ export function MarginsControlList(props: ListProps) {
   );
 }
 
-/** The floating Next Margin pill: double-forward and the m:ss countdown. Hidden when there is no next Margin. */
-export function NextMarginPill({ next, onPress }: { next: NextMargin | null; onPress: (next: NextMargin) => void }) {
-  if (!next) return null;
-  return (
-    <button type="button" className="mc-next" aria-label={`Next Margin, in ${next.countdown}`} onClick={() => onPress(next)} data-testid="next-margin">
-      <SkipIcon />
-      Next Margin <span className="mc-next-clock">{next.countdown}</span>
-    </button>
-  );
+/**
+ * The floating Next Margin pill, which also says the Margins' state (#5689). By priority:
+ * 1. Off for this listen: "Margins off" with the struck bubble; a tap turns them on. Shown whatever is ahead.
+ * 2. A Margin ahead: a leading bubble segment that turns them off for this listen, then Next Margin and the countdown.
+ * 3. Nothing ahead and a second listen can start: "Skip to Sam's Margins · 2 min", filled; it rises in.
+ * Otherwise hidden.
+ */
+export function NextMarginPill({
+  next,
+  quiet = false,
+  again = null,
+  onPress,
+  onQuiet = () => undefined,
+  onAgain = () => undefined,
+}: {
+  next: NextMargin | null;
+  quiet?: boolean;
+  again?: SecondListen | null;
+  onPress: (next: NextMargin) => void;
+  onQuiet?: (on: boolean) => void;
+  onAgain?: (again: SecondListen) => void;
+}) {
+  if (quiet) {
+    return (
+      <div className="mc-pill mc-pill-off" data-testid="margins-pill">
+        <button type="button" className="mc-pill-main" aria-label="Margins off for this listen. Tap to turn them on." onClick={() => onQuiet(false)} data-testid="margins-off">
+          <BubbleOffIcon size={20} />
+          Margins off
+        </button>
+      </div>
+    );
+  }
+  if (next) {
+    return (
+      <div className="mc-pill" data-testid="margins-pill">
+        <button type="button" className="mc-pill-switch" aria-label="Turn Margins off for this listen" onClick={() => onQuiet(true)} data-testid="margins-quiet">
+          <BubbleIcon size={20} />
+        </button>
+        <span className="mc-pill-rule" aria-hidden="true" />
+        <button type="button" className="mc-next" aria-label={`Next Margin, in ${next.countdown}`} onClick={() => onPress(next)} data-testid="next-margin">
+          <SkipIcon />
+          Next Margin in <span className="mc-next-clock">{next.countdown}</span>
+        </button>
+      </div>
+    );
+  }
+  if (again) {
+    return (
+      <div className="mc-pill mc-pill-again" data-testid="margins-pill">
+        <button type="button" className="mc-pill-main" onClick={() => onAgain(again)} data-testid="skip-to-margins">
+          <BubbleIcon size={20} />
+          {again.label}
+        </button>
+      </div>
+    );
+  }
+  return null;
 }

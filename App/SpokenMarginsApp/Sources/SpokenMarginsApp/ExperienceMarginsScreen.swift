@@ -36,6 +36,8 @@ struct ExperienceMarginsScreen: View, Equatable {
 
     @State private var selectedMargin: MarginRow?
     @State private var selectedSharedMargin: SharedMarginRow?
+    /// The item whose reading view is open, from a group's "Read all" (#5685).
+    @State private var readingItem: MarginsReadingTarget?
     @State private var markdownFileURL: URL?
     @State private var isPreparingExportAll = false
     @State private var choosingPaperTableFormat = false
@@ -78,6 +80,8 @@ struct ExperienceMarginsScreen: View, Equatable {
         fileprivate var sharedGroups: [SharedListGroup]
         /// Friends' unheard Margins in the current scope; search text does not change it (#4105).
         var newFromFriends: SharedMarginGroups.NewFromFriends?
+        /// "Read all N" under each item group: how many Margins its reading view lists, own and friends' (#5685).
+        var readAllCounts: [String: Int]
 
         @MainActor init(_ model: Gate1AppModel) {
             query = model.marginCollectionQuery
@@ -116,6 +120,8 @@ struct ExperienceMarginsScreen: View, Equatable {
                 scoped.map { MarginCollection.SharedEntry(interjection: $0.interjection, layer: $0.layer, itemTitle: $0.itemTitle) },
                 libraryItemIDs: Set(scoped.compactMap(\.layer.itemId)))
             sharedGroups = query.filter == .shared ? ExperienceMarginsScreen.sharedGroups(visibleShared, model: model) : []
+            let shownItemIDs = query.filter == .shared ? Set(sharedGroups.compactMap(\.itemID)) : Set(groups.map(\.itemID))
+            readAllCounts = MarginsTabSource.readingCounts(model: model, itemIds: shownItemIDs)
         }
     }
 
@@ -211,6 +217,9 @@ struct ExperienceMarginsScreen: View, Equatable {
             }
             .trackedSheet(item: $selectedSharedMargin) { row in
                 SharedMarginDetailView(row: row).environmentObject(model)
+            }
+            .trackedSheet(item: $readingItem) { target in
+                MarginsReadingView(itemId: target.itemId, itemTitle: target.itemTitle).environmentObject(model)
             }
             .miniPlayerKeepOut()
         }
@@ -472,8 +481,27 @@ struct ExperienceMarginsScreen: View, Equatable {
                     ForEach(group.rows) { row in
                         marginRow(row, itemTitle: group.itemTitle, repair: inputs.rowRepairs[row.id] ?? .none)
                     }
+                    readAllRow(itemID: group.itemID, title: group.itemTitle, count: inputs.readAllCounts[group.itemID] ?? 0)
                 }
             }
+        }
+    }
+
+    /// An item group's last row (#5685): "Read all 9 ›" opens the reading view, every Margin of the item in full, own and
+    /// friends'. No row when the reading view would be empty.
+    @ViewBuilder
+    private func readAllRow(itemID: String, title: String, count: Int) -> some View {
+        if count > 0 {
+            Button { readingItem = MarginsReadingTarget(itemId: itemID, itemTitle: title) } label: {
+                Text(MarginsReadingSections.tabReadAllTitle(total: count))
+                    .font(.headline)
+                    .foregroundStyle(AppColors.evergreen)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Read all \(MarginCountText.count(count)) from \(title)")
+            .accessibilityIdentifier("margins.readAll.\(itemID)")
         }
     }
 
@@ -671,6 +699,9 @@ struct ExperienceMarginsScreen: View, Equatable {
                     } else if let own = entry.own {
                         ownReplyRowButton(own, depth: entry.depth, note: entry.note)
                     }
+                }
+                if let itemID = group.itemID, group.inLibrary {
+                    readAllRow(itemID: itemID, title: group.title ?? "From a friend", count: inputs.readAllCounts[itemID] ?? 0)
                 }
             }
         }
