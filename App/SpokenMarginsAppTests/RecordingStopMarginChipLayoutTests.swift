@@ -35,7 +35,7 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
             let shown = try await show(.listening, style: style, size: .large, name: "listening")
             defer { shown.close() }
             let chip = try XCTUnwrap(shown.element(Self.chip), "the chip should show while listening (\(style.name))")
-            XCTAssertEqual(chip.accessibilityLabel, "Say stop margin to finish")
+            XCTAssertEqual(chip.label, "Say stop margin to finish")
             try assertPlacement(of: chip, in: shown, style: style.name)
         }
     }
@@ -45,7 +45,7 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
             let shown = try await show(.finishing, style: style, size: .large, name: "finishing")
             defer { shown.close() }
             let chip = try XCTUnwrap(shown.element(Self.chip), "the chip should stay while the phrase is confirmed (\(style.name))")
-            XCTAssertEqual(chip.accessibilityLabel, "Heard stop margin. Finishing")
+            XCTAssertEqual(chip.label, "Heard stop margin. Finishing")
             try assertPlacement(of: chip, in: shown, style: style.name)
         }
     }
@@ -74,7 +74,7 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
 
     // MARK: - Placement
 
-    private func assertPlacement(of chip: NSObject, in shown: Shown, style: String,
+    private func assertPlacement(of chip: AccessibilityNode, in shown: Shown, style: String,
                                  file: StaticString = #filePath, line: UInt = #line) throws {
         let save = try XCTUnwrap(shown.element(Self.save), file: file, line: line)
         let chipFrame = shown.frame(of: chip)
@@ -120,7 +120,7 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
         window.rootViewController = UIHostingController(
             rootView: MarginRecordingScreen(state: state, actions: actions).environment(\.dynamicTypeSize, size))
         window.makeKeyAndVisible()
-        let shown = Shown(window: window, previousKeyWindow: previousKeyWindow)
+        let shown = Shown(mounted: MountedTree(window: window, previousKeyWindow: previousKeyWindow))
         // Wait on the screen, not the clock: Save is laid out and, when the chip is due, the chip too, at the same place
         // on three looks running (its rise-in has ended).
         let chipDue = hint != .none && !isFinishing
@@ -168,45 +168,22 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
         }
     }
 
+    /// The mounted screen, looked at through the shared `MountedTree`, which reads SwiftUI's vended elements by
+    /// selector (a protocol cast reads no identifier from them).
     private struct Shown {
-        let window: UIWindow
-        let previousKeyWindow: UIWindow?
+        let mounted: MountedTree
+        var window: UIWindow { mounted.window }
 
-        func element(_ identifier: String) -> NSObject? {
-            var visited = Set<ObjectIdentifier>()
-            return Self.find(identifier, in: window, visited: &visited)
+        func element(_ identifier: String) -> AccessibilityNode? {
+            mounted.nodes().first { $0.identifier == identifier }
         }
 
-        /// An element's frame in the window's coordinates.
-        func frame(of element: NSObject) -> CGRect {
-            window.convert(element.accessibilityFrame, from: nil)
+        /// A node's frame in the window's coordinates (the window sits at the screen's origin).
+        func frame(of node: AccessibilityNode) -> CGRect {
+            window.convert(node.frame, from: nil)
         }
 
-        func close() {
-            window.isHidden = true
-            window.rootViewController = nil
-            previousKeyWindow?.makeKeyAndVisible()
-        }
-
-        /// The first element at or under `root` with this accessibility identifier, through views and accessibility
-        /// containers, the way a UI test looks.
-        private static func find(_ identifier: String, in root: NSObject, visited: inout Set<ObjectIdentifier>) -> NSObject? {
-            guard visited.insert(ObjectIdentifier(root)).inserted else { return nil }
-            if (root as? UIAccessibilityIdentification)?.accessibilityIdentifier == identifier { return root }
-            var children: [NSObject] = []
-            if let view = root as? UIView {
-                children += (view.accessibilityElements ?? []).compactMap { $0 as? NSObject }
-                children += view.subviews
-            }
-            let count = root.accessibilityElementCount()
-            if count != NSNotFound, count > 0 {
-                children += (0..<count).compactMap { root.accessibilityElement(at: $0) as? NSObject }
-            }
-            for child in children {
-                if let found = find(identifier, in: child, visited: &visited) { return found }
-            }
-            return nil
-        }
+        func close() { mounted.close() }
     }
 }
 
