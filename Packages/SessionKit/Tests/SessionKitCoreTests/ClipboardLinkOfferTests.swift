@@ -134,7 +134,7 @@ final class ClipboardLinkOfferTests: XCTestCase {
     func testEveryPasteResultHasALinkOrAMessage() {
         for content in [nil, "", "words", "https://example.com/a", "ftp://x.com/y"] {
             switch ClipboardLinkOffer.pasteResult(for: content) {
-            case .link, .linkList, .maybeUnmarkedList: continue
+            case .link, .linkList, .maybeUnmarkedList, .aiRules: continue
             case .nothingPasted, .notALink, .assistantPrompt:
                 XCTAssertFalse(ClipboardLinkOffer.pasteResult(for: content).message?.isEmpty ?? true, "\(String(describing: content))")
             }

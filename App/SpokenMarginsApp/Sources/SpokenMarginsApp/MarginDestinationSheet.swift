@@ -335,6 +335,11 @@ struct MarginDestinationSheet: View {
         // 0.62, not medium: both More to try tiles are in view when it opens, and the saved card still shows above it.
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.fraction(0.62), .large])
         .presentationDragIndicator(.visible)
+        // A rules reply pasted on Your AI here opens Rules on the tab under this sheet; close it, so the listener lands
+        // there instead of on a paste row that says nothing (#4050 audit).
+        .onReceive(CollectionLinkRouter.shared.$pending.dropFirst()) { target in
+            if target == .rules { dismiss() }
+        }
         .accessibilityIdentifier("marginDestination.sheet")
     }
 

@@ -35,6 +35,8 @@ PATH_SCHEMA_RULES = [
     ("fixtures/sharing/commentary-layer.json", "shared-commentary-layer.schema.json"),
     ("fixtures/sharing/listening-map-proposal*.json", "portable-listening-map-proposal.schema.json"),
     ("fixtures/sharing/margin-conversation.json", "margin-conversation.schema.json"),
+    ("fixtures/ai-rules/listening-review-sample.json", "listening-review.schema.json"),
+    ("fixtures/ai-rules/listening-rules-*.json", "listening-rules.schema.json"),
     ("fixtures/margins-control-center/cases.json", "margins-control-center-cases.schema.json"),
     ("fixtures/turns/*.json", "conversation-turn.schema.json", "array"),
     ("fixtures/exports/*.json", "session-export.schema.json"),
