@@ -68,12 +68,19 @@ def live_input(udid, pin=False, tool=PIN_TOOL, run=subprocess.run):
     if not Path(tool).exists():
         return False, f'{tool} is missing; {INSTALL_HINT}'
     try:
+        knows_input = b'--pin-input' in Path(tool).read_bytes()
+    except OSError as error:
+        return False, f'could not read {tool}: {error}'
+    if not knows_input:
+        # A pin from before #5731 takes any flag it doesn't know as "run for good", so asking it would hang.
+        return False, f'{tool} is older than --input; {INSTALL_HINT}'
+    try:
         answer = run([str(tool), '--pin-input' if pin else '--input', udid], capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError) as error:
-        return False, f'sim-audio-pin could not run ({error}); an old one has no --input, so {INSTALL_HINT}'
+        return False, f'sim-audio-pin could not run: {error}'
     said = (answer.stdout or '').strip() or (answer.stderr or '').strip()
     if answer.returncode == 2:
-        return False, f'sim-audio-pin is older than --input; {INSTALL_HINT} ({said})'
+        return False, f'sim-audio-pin refused the request: {said}'
     if answer.returncode != 0:
         return False, f'sim-audio-pin says: {said or "exit " + str(answer.returncode)}'
     return True, said

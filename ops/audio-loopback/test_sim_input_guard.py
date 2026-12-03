@@ -17,6 +17,7 @@ PINNED = {'useHostDefaultInputDevice': False, 'sim_input_device_uid': 'BlackHole
           'useHostDefaultOutputDevice': False, 'sim_output_device_uid': 'BlackHole2ch_UID'}
 AS_FOUND = {'useHostDefaultInputDevice': True, 'sim_input_device_uid': 'BuiltInMicrophoneDevice',
             'useHostDefaultOutputDevice': False, 'sim_output_device_uid': 'BlackHole2ch_UID'}
+NEW_PIN = b'\x00usage: sim-audio-pin --input|--pin-input <udid>\x00'
 FOLLOWS_MAC_NAMING_BLACKHOLE = dict(PINNED, useHostDefaultInputDevice=True)
 OTHER_MIC = dict(PINNED, sim_input_device_uid='BuiltInMicrophoneDevice')
 OUTPUT_ONLY = dict(AS_FOUND)
@@ -44,7 +45,7 @@ class GuardTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         self.tool = self.root / 'sim-audio-pin'
-        self.tool.write_text('')
+        self.tool.write_bytes(NEW_PIN)
 
     def device(self, state=BOOTED, audio=None, udid=UDID):
         path = self.root / udid
@@ -92,6 +93,15 @@ class GuardTests(unittest.TestCase):
         code, lines = self.run_guard()
         self.assertEqual(code, 1)
         self.assertIn('install-sim-audio-pin.sh', '\n'.join(lines))
+
+    def test_a_pin_from_before_input_fails_without_running_it(self):
+        # An old pin takes --input as "run for good" and hangs until killed (seen on the owner's Mac, 2026-12-03).
+        self.device(audio=PINNED)
+        self.tool.write_bytes(b'\x00--status\x00--blackhole\x00')
+        code, lines = self.run_guard()
+        self.assertEqual(code, 1)
+        self.assertEqual(self.runner.calls, [])
+        self.assertIn('older than --input', '\n'.join(lines))
 
     def test_a_pin_tool_that_cannot_run_fails(self):
         self.device(audio=PINNED)
@@ -162,7 +172,7 @@ class MacDefaultsUntouchedTests(unittest.TestCase):
     def test_the_guard_runs_only_sim_audio_pin_on_the_simulators_own_input(self):
         with tempfile.TemporaryDirectory() as folder:
             tool = Path(folder) / 'sim-audio-pin'
-            tool.write_text('')
+            tool.write_bytes(NEW_PIN)
             for pin in (False, True):
                 runner = Runner(1, 'no')
                 guard_module.guard(UDID, pin=pin, roots=(Path(folder),), tool=tool, run=runner, wait=0)
