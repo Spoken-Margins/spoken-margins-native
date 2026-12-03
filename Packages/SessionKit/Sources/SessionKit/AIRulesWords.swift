@@ -102,6 +102,8 @@ public enum AIRulesWords {
     public static let preparing = "Preparing…"
     public static let preparingSpoken = "Preparing your listening"
     public static let makeFailed = "Couldn’t make the file. Try again."
+    /// Saving the waiting rules from a pasted reply failed.
+    public static let couldNotKeep = "Couldn’t keep those rules. Paste again."
     public static let howToWrite = "How to write rules for Spoken Margins"
 
     /// "Last 30 days · Nov 3 – Dec 3".

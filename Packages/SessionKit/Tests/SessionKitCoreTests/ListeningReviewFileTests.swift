@@ -90,6 +90,7 @@ final class ListeningReviewFileTests: XCTestCase {
         XCTAssertEqual(byTitle["Title at99"]?["finished"] as? Bool, true)
         XCTAssertEqual(byTitle["Title completed"]?["finished"] as? Bool, true)
         XCTAssertEqual(byTitle["Title marked"]?["finished"] as? Bool, true)
+        XCTAssertEqual(byTitle["Title marked"]?["neverPlayed"] as? Bool, false, "marked complete is finished, not never played")
         XCTAssertEqual(byTitle["Title stopped"]?["stoppedEarly"] as? Bool, true)
         XCTAssertEqual(byTitle["Title stopped"]?["percentHeard"] as? Int, 50)
         XCTAssertEqual(byTitle["Title recent"]?["stoppedEarly"] as? Bool, false)

@@ -570,6 +570,7 @@ struct ExperienceSourcesScreen: View, Equatable {
         guard listsState.lists.contains(where: { $0.id == listID }) else { return }
         path = []
         isShowingLists = false
+        isShowingRules = false
         openFriend = nil
         openPapers = nil
         shownQuickFolderID = nil

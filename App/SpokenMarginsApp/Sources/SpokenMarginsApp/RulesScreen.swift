@@ -88,7 +88,8 @@ struct RulesScreen: View {
             if onlyListID == nil {
                 await model.reloadRuleSuggestions()
                 await model.reloadAIRuleProposals()
-                _ = await model.buildListeningReview(includeMarginWords: false)
+                // The Talk card needs to know there is something to talk about; while a group shows, it doesn't.
+                if aiState.group == nil { _ = await model.buildListeningReview(includeMarginWords: false) }
             }
         }
         .task(id: AIKey(group: aiState.group, rules: rulesState.rules, lists: listsState.lists, revision: rulesState.entriesRevision)) {
@@ -163,6 +164,8 @@ struct RulesScreen: View {
         var result: AIRuleProposalCheck.Result
         var previews: [String: AIRulePreview]
         var worthSending: [(row: MarginRow, why: String?)] = []
+        /// False when nothing in the group resolves (only picks of Margins no longer here): the Talk card shows instead.
+        var drawsSomething: Bool { !result.usable.isEmpty || !result.leftOut.isEmpty || !worthSending.isEmpty }
     }
 
     private struct AIKey: Equatable {
@@ -175,7 +178,7 @@ struct RulesScreen: View {
     /// Exactly one of: the From your AI group, the waiting card, the full Talk card (until a rules reply has been read
     /// once), or Talk it over again. No Talk card when nothing was played or added in the last 30 days.
     @ViewBuilder private var aiSections: some View {
-        if let group = aiState.group {
+        if let group = aiState.group, aiCheck.map(\.drawsSomething) ?? true {
             if let aiCheck, !aiCheck.result.usable.isEmpty || !aiCheck.result.leftOut.isEmpty {
                 Section {
                     if aiCheck.result.usable.isEmpty {
@@ -279,12 +282,10 @@ struct RulesScreen: View {
         }
     }
 
-    /// How many cards a group would still show, with the rules as they are now.
+    /// How many cards a group would still show: the last check's cards still in it. No check runs on the main actor.
     private func usableCount(_ group: AIRuleProposalGroup) -> Int {
-        AIRuleProposalCheck.check(
-            group, subscriptions: subscriptions, lists: listsState.lists, rules: rulesState.rules,
-            shows: ListeningRuleScreens.shows(subscriptions: subscriptions, entries: model.followingShowEntries)
-        ).usable.count
+        let waiting = Set(group.proposals.map(\.id))
+        return aiCheck?.result.usable.filter { waiting.contains($0.id) }.count ?? 0
     }
 
     private func checkAIRules() async -> AICheck? {

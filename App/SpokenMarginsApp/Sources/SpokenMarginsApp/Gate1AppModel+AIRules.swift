@@ -20,6 +20,8 @@ final class AIRulesState: ObservableObject {
     @Published private(set) var lastReplyAt: Date?
     /// The last build of the review file, for the Talk card's "anything to talk about" and the sheet's picture.
     @Published private(set) var summary: ListeningReviewSummary?
+    /// The latest write of the waiting file; the next one waits for it.
+    var lastWrite: Task<Bool, Never>?
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -109,22 +111,24 @@ extension Gate1AppModel {
             switch reading {
             case .rules(let content):
                 let saved = await self.receiveAIRules(content, opensRules: surface != .rules)
-                self.linkListArrival.finishRead(readID, saved ? .added : .refused(AIRulesWords.makeFailed))
+                self.linkListArrival.finishRead(readID, saved ? Self.aiRulesArrived(on: surface) : .refused(AIRulesWords.couldNotKeep))
             case .refused(let message):
                 self.linkListArrival.finishRead(readID, .refused(message))
             }
         }
     }
 
+    /// How a read that found rules ends for its surface. Paste & go's sheet and the Library card close on `.added`; Your
+    /// AI's row goes back to idle, since its "added" line describes the last link list, not these rules.
+    static func aiRulesArrived(on surface: LinkListPasteRead.Surface) -> LinkListPasteRead.Phase {
+        surface == .yourAI ? .idle : .added
+    }
+
     /// The rules a reply held become the waiting group, replacing any earlier one.
     @discardableResult
     func receiveAIRules(_ content: AIRulesReply.Content, opensRules: Bool) async -> Bool {
         let group = AIRuleProposalGroup(reply: content, receivedAt: Date())
-        let saved = await Task.detached(priority: .userInitiated) { () -> Bool in
-            guard let file = Self.aiRuleProposalsFile() else { return false }
-            return (try? file.save(group)) != nil
-        }.value
-        guard saved else { return false }
+        guard await writeAIRuleProposals(group) else { return false }
         AIRulesState.shared.publish(group)
         AIRulesState.shared.noteReply(at: group.receivedAt)
         if opensRules { CollectionLinkRouter.shared.open(.rules, model: self) }
@@ -168,9 +172,19 @@ extension Gate1AppModel {
 
     private func saveAIRuleProposals(_ group: AIRuleProposalGroup) async {
         AIRulesState.shared.publish(group)
-        let failed = await Task.detached(priority: .userInitiated) { () -> Bool in
-            (try? Self.aiRuleProposalsFile()?.save(group)) == nil
-        }.value
-        if failed { reportFailure("Saving your answer failed.") }
+        if await !writeAIRuleProposals(group) { reportFailure("Saving your answer failed.") }
+    }
+
+    /// Writes the waiting file off the main actor, each write after the one before, so two quick answers can't land in
+    /// the wrong order and bring an answered card back after a relaunch.
+    private func writeAIRuleProposals(_ group: AIRuleProposalGroup) async -> Bool {
+        let previous = AIRulesState.shared.lastWrite
+        let write = Task.detached(priority: .userInitiated) { () -> Bool in
+            _ = await previous?.value
+            guard let file = Self.aiRuleProposalsFile() else { return false }
+            return (try? file.save(group)) != nil
+        }
+        AIRulesState.shared.lastWrite = write
+        return await write.value
     }
 }

@@ -30,6 +30,7 @@ extension Gate1AppModel {
                 break
             case .aiRules:
                 // A reply from the listener's AI with its rules block (#4050): never added as text, read for Rules.
+                guard !linkListArrivalIsBusy else { return .notAdded(Self.collectionImportBusyMessage) }
                 beginAIRulesReply(content, surface: .pasteAndGo)
                 return .readingLinkList
             case .assistantPrompt:

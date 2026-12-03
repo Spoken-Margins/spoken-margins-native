@@ -103,7 +103,8 @@ public enum ListeningReviewFile {
             guard addedInPeriod || playedInPeriod else { continue }
             let percent = sessions.map(\.completionPercent).max() ?? 0
             let finished = ItemFinishedRule.isFinished(item, sessions: sessions)
-            let neverPlayed = !sessions.contains { $0.completionPercent > 0 }
+            // Marked complete with no listening is finished, not "never played".
+            let neverPlayed = !finished && !sessions.contains { $0.completionPercent > 0 }
             let stoppedEarly = !neverPlayed && !finished
                 && (lastPlayed.map { to.timeIntervalSince($0) > Double(stoppedEarlyDays) * 86_400 } ?? false)
             let follow = FollowedShowMatch.subscription(for: item, subscriptions: input.subscriptions)
@@ -136,7 +137,7 @@ public enum ListeningReviewFile {
                         text: words.map { String($0.prefix(maxMarginCharacters)) })
                 }
             )
-            reviewItems.append((max(addedAt ?? .distantPast, lastPlayed ?? .distantPast), reviewItem, follow?.id, finished, playedInPeriod))
+            reviewItems.append((max(addedAt ?? .distantPast, lastPlayed ?? .distantPast), reviewItem, follow?.id, finished, playedInPeriod && !neverPlayed))
         }
         reviewItems.sort { $0.sort > $1.sort }
         let kept = Array(reviewItems.prefix(maxItems))
@@ -259,6 +260,8 @@ public enum ListeningReviewFile {
 
     /// "0:12:05" for a place in a recording, "40%" for one in text.
     public static func place(of margin: Interjection) -> String {
+        // A Margin moved from a live session may have no real place.
+        guard margin.hasPlace else { return "no place" }
         if let ms = margin.anchor.mediaTimeMs {
             let seconds = max(0, ms) / 1000
             return String(format: "%d:%02d:%02d", seconds / 3600, (seconds % 3600) / 60, seconds % 60)
