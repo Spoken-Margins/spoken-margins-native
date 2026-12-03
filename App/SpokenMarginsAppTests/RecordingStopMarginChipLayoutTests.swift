@@ -170,6 +170,7 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
 
     /// The mounted screen, looked at through the shared `MountedTree`, which reads SwiftUI's vended elements by
     /// selector (a protocol cast reads no identifier from them).
+    @MainActor
     private struct Shown {
         let mounted: MountedTree
         var window: UIWindow { mounted.window }
