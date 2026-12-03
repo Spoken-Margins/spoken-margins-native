@@ -17,6 +17,18 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
     private static let chip = "recording.endPhrase.hint"
     private static let save = "recording.finish.button"
     private static let timer = "recording.duration.label"
+    /// SwiftUI vends its accessibility tree in-process only with the automation flag on (`AccessibilityAutomation`).
+    private var automationWasEnabled: Int32?
+
+    override func setUp() async throws {
+        try await super.setUp()
+        automationWasEnabled = AccessibilityAutomation.enable()
+    }
+
+    override func tearDown() async throws {
+        if let automationWasEnabled { AccessibilityAutomation.set(automationWasEnabled) }
+        try await super.tearDown()
+    }
 
     func testListeningShowsTheChipJustAboveSaveAndBelowTheTimer() async throws {
         for style in [UIUserInterfaceStyle.light, .dark] {
