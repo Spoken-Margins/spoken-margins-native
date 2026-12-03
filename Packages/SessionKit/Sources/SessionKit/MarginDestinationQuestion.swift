@@ -141,10 +141,12 @@ public final class MarginDestinationQuestion {
         MarginDestination.allCases.filter { isVisible($0, context: context) }
     }
 
+    /// The doors under "More to try", two to a row of tiles. Meetings comes before Find something, so a third door
+    /// wraps and Meetings stays in view when the sheet opens (#4678 Design, Default 4).
     public func moreToTry(quizAvailable: Bool, meetingsAvailable: Bool) -> [MoreToTryRow] {
         var rows: [MoreToTryRow] = [.bringMyShows]
-        if quizAvailable { rows.append(.findSomething) }
         if meetingsAvailable { rows.append(.meetings) }
+        if quizAvailable { rows.append(.findSomething) }
         return rows
     }
 

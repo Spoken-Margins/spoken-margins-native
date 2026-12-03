@@ -306,6 +306,9 @@ final class AppColorUsageGuardTests: XCTestCase {
         "evergreen@0.25": .noText, "bone@0.75": .noText, "border@0.75": .noText, "border@0.8": .noText,
         // #5689: the arrival's fade above the pinned starts, from clear to the listening background; no text on it.
         "listeningBackground@0": .noText,
+        // #4678: Live session's pictures. The line-up's tinted transcript line has its time on it (`tintedFillPairs`); the
+        // transcript bars and the setup chip's two placeholder lines carry no text.
+        "listeningAccent@0.14": .audited, "watchSecondary@0.28": .noText, "interjectText@0.35": .noText,
         // Fills with text or an icon on them that no pair measures yet.
         // The empty track of the storage bar: the swatches on it carry the meaning. The artwork tile fills
         // (`SMExperienceTypeCover`) are drawn by a view nothing uses yet, so they are left out until it is.
@@ -546,10 +549,13 @@ final class AppColorUsageGuardTests: XCTestCase {
     /// mixed audio card beside it in PlaybackScreen (#4779).
     /// ListeningOptionsLayout: the Details / Timeline / Export row's black 18% plate, moved out of PlaybackScreen (#5333).
     /// Gate2LiveActivityWidget: the Margin circle's ring, white at 86% on its 16% fill (#4764), measured by its pair.
+    /// LiveSessionLineUpPicture: the speaker circle, white at 16%, behind a white letter (#4678); LiveSessionDock: the
+    /// practice ring's empty track, white at 14%, with no text on it (#4678).
     private static let systemColorBaseline: [String: Int] = [
         "AppTopBanners.swift": 1, "EdgeSwipeBackTransition.swift": 1, "MarginRecordingScreen.swift": 2,
         "FirstMarginPromptCard.swift": 2, "FootnoteCardView.swift": 2, "Gate1RootView.swift": 1, "Gate2LiveActivityWidget.swift": 14,
-        "ListeningOptionsLayout.swift": 1, "LiveActivityTourPreview.swift": 1, "LiveSessionActivityWidget.swift": 8, "MiniPlayer.swift": 1,
+        "ListeningOptionsLayout.swift": 1, "LiveActivityTourPreview.swift": 1, "LiveSessionActivityWidget.swift": 8,
+        "LiveSessionDock.swift": 1, "LiveSessionLineUpPicture.swift": 1, "MiniPlayer.swift": 1,
         "PinnedMarginCardView.swift": 4, "PlaybackFeedbackTagView.swift": 3, "PlaybackLivePassageView.swift": 1,
         "PlaybackMarginRowView.swift": 1, "PlaybackMarginTranscriptionStatusView.swift": 1, "PlaybackPositionSlider.swift": 1,
         "PlaybackScreen.swift": 5, "PlaybackSpokenNoteAudioVersion.swift": 1, "SpeechAskCardView.swift": 3, "WatchUntetheredView.swift": 28

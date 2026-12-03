@@ -52,6 +52,9 @@ extension Gate1AppModel {
             drawer.present()
         case .sendMargin(let margin):
             openMarginShare(margin)
+        case .meetings:
+            // The meetings door (#4678): Live session's setup, with the 30-second practice. A running session opens instead.
+            LiveSessionLinkRouter.shared.openSetup()
         }
     }
 }
@@ -61,4 +64,6 @@ enum MarginDestinationAction: Equatable {
     case keepHere
     case bringMyShows
     case sendMargin(Interjection)
+    /// "Meetings and calls" (#4678).
+    case meetings
 }

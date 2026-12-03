@@ -42,7 +42,7 @@ struct LiveSessionSessionPane<Header: View>: View {
                 header()
                 card {
                     Picker("Kind", selection: Binding(get: { session.kind }, set: setKind)) {
-                        ForEach(ElsewhereKind.allCases, id: \.self) { Text($0.label).tag($0) }
+                        ForEach(ElsewhereKind.allCases, id: \.self) { Text($0.pickerLabel).tag($0) }
                     }
                     .segmentedUnlessLargeText()
                     .disabled(!isRunning)
@@ -80,7 +80,7 @@ struct LiveSessionSessionPane<Header: View>: View {
                 card {
                     if session.kind != .paper && isRunning {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Where are you now?").font(.subheadline.weight(.semibold))
+                            Text(LiveSessionSetupFields.sessionPaneClockHeading(kind: session.kind)).font(.subheadline.weight(.semibold))
                             // The field keeps focus while it is typed in, so the row doesn't go through `ViewThatFits`; it is a column at the accessibility sizes (#3721).
                             AdaptiveStack(spacing: 8, wrapsText: true) {
                                 AppTextField(
@@ -99,13 +99,16 @@ struct LiveSessionSessionPane<Header: View>: View {
                                 .font(.caption).foregroundStyle(AppColors.watchSecondary)
                         }
                     }
-                    LiveSessionPlaceField(
-                        prompt: session.kind == .paper ? "Page, chapter or percent" : "Page, chapter or percent (optional)",
-                        defaultUnit: LiveSessionPlace.defaultUnit(for: session.kind), text: $whereDraft
-                    )
-                    .focused($focus, equals: .place)
-                    .disabled(!isRunning)
-                    .onSubmit(commit)
+                    // A meeting has no page, unless it already has one, so a listener's own words stay editable (#4678).
+                    if LiveSessionSetupFields.sessionPaneShowsPlace(kind: session.kind, startWhere: session.startWhere) {
+                        LiveSessionPlaceField(
+                            prompt: session.kind == .paper ? "Page, chapter or percent" : "Page, chapter or percent (optional)",
+                            defaultUnit: LiveSessionPlace.defaultUnit(for: session.kind), text: $whereDraft
+                        )
+                        .focused($focus, equals: .place)
+                        .disabled(!isRunning)
+                        .onSubmit(commit)
+                    }
                     if let bracket = session.bracket {
                         Text(bracket).font(.caption).foregroundStyle(AppColors.watchSecondary)
                     }
