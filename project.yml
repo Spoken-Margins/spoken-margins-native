@@ -38,13 +38,21 @@ settings:
     SM_LINK_REPLIES: $(SM_SHARE_LINK_CREATION)
     SM_LINK_REPLIES_CONDITIONS_YES: SM_LINK_REPLIES
     SM_LINK_REPLIES_CONDITIONS_NO: ""
+    # Book clubs (#1799), set when the app is built and independent of share links. It writes the Info.plist key
+    # SMClubCreation and the Swift condition SM_CLUB_CREATION, which turns on the club row, screens and checks. Debug
+    # turns it on so the lane compiles and tests that code, and Config/PhoneBuild.xcconfig turns it on in the owner's
+    # phone builds; a Release archive leaves it off. The server's `clubs` switch can only turn clubs off.
+    SM_CLUB_CREATION_CONDITIONS_YES: SM_CLUB_CREATION
+    SM_CLUB_CREATION_CONDITIONS_NO: ""
   configs:
     Debug:
       SM_PHONE_BUILD: YES
       SM_SHARE_LINK_CREATION: YES
+      SM_CLUB_CREATION: YES
     Release:
       SM_PHONE_BUILD: NO
       SM_SHARE_LINK_CREATION: NO
+      SM_CLUB_CREATION: NO
 packages:
   SessionKit:
     path: Packages/SessionKit
@@ -162,7 +170,7 @@ targets:
         REMOVE_STATIC_EXECUTABLES_FROM_EMBEDDED_BUNDLES: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES))
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES)) $(SM_CLUB_CREATION_CONDITIONS_$(SM_CLUB_CREATION))
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
     postBuildScripts:
@@ -181,6 +189,7 @@ targets:
         SMBuildCommit: $(SM_BUILD_COMMIT)
         SMShareLinkCreation: $(SM_SHARE_LINK_CREATION)
         SMLinkReplies: $(SM_LINK_REPLIES)
+        SMClubCreation: $(SM_CLUB_CREATION)
         SMPhoneBuild: $(SM_PHONE_BUILD)
         CFBundleURLTypes:
           - CFBundleURLName: SpokenMarginsCompactControls
@@ -472,7 +481,7 @@ targets:
         # Names the file-descriptor guard (OpenDescriptorGuard.swift) as the bundle's NSPrincipalClass (#2818).
         INFOPLIST_FILE: Config/SpokenMarginsAppTestsInfo.plist
         PRODUCT_BUNDLE_IDENTIFIER: com.spokenmargins.native.tests
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES))
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES)) $(SM_CLUB_CREATION_CONDITIONS_$(SM_CLUB_CREATION))
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/SpokenMarginsApp.app/SpokenMarginsApp"
         BUNDLE_LOADER: "$(TEST_HOST)"
 schemes:

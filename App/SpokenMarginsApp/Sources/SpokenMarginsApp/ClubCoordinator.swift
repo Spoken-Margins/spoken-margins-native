@@ -1,0 +1,341 @@
+import Combine
+import Foundation
+import SessionKit
+import SessionKitPersistence
+
+/// Whether this build offers book clubs (#1799). `SM_CLUB_CREATION` is set in project.yml (Debug) and the phone-build
+/// config, when the app is built and never at run time; the server's `clubs` switch can only turn clubs off.
+enum ClubsFeature {
+    static var built: Bool {
+        #if SM_CLUB_CREATION
+        return true
+        #else
+        return false
+        #endif
+    }
+}
+
+/// A member's side of book clubs on the phone (#1799, Design on the issue): the check when the app comes to the front
+/// or Following or the club screen is pulled, and Start, Join, Post, Mute, Leave and Report. The rules live in SessionKit
+/// (`ClubPickup`, `ClubActions`, `ClubFeed`, `ClubWords`); this type wires them to the model, the import coordinator's
+/// club path and the server switch. The model calls it with one line from each lifecycle hook.
+@MainActor
+final class ClubCoordinator: ObservableObject {
+    /// The phone's club records, newest activity first. Loaded once the Library is open, and again after each check and
+    /// action.
+    @Published private(set) var records: [ClubRecord] = []
+    /// What the last check said about the server, for the club screen's banner.
+    @Published private(set) var connection: ClubFeed.Connection = .ok
+    /// "Getting the club's Margins · 4 of 9" while a first read after joining runs, by club id.
+    @Published private(set) var progress: [String: ClubCheckProgress] = [:]
+    /// The server's switch, read with the config. Nil until the first read.
+    @Published private(set) var switchedOn: Bool?
+
+    /// An invite waiting for the Join sheet. The sheet shows once the Terms are out of the way, so a cold install holds
+    /// the invite through them.
+    @Published var pendingInvite: ClubInvite?
+    /// A club link that can't open, for an alert.
+    @Published var linkProblem: String?
+    /// The club screen to push on Following.
+    @Published var openClubId: String?
+    /// The New book club sheet (from the Follow sheet or "Where should this go?").
+    @Published var isStartSheetPresented = false
+
+    private weak var model: Gate1AppModel?
+    private var pickup: ClubPickup?
+    private var actions: ClubActions?
+    private var check: (id: Int, task: Task<Void, Never>)?
+    private var checkCount = 0
+    private var recordsRequested = false
+    private let bridge = BridgeService.makeStore()
+    /// The club transport. Tests set a stand-in before the first check or tap.
+    var send: ClubClient.Send = ClubTransport.send
+    /// Builds one item's packet for a post. The model's share export provides it; tests set a stand-in.
+    var buildPacket: (@MainActor (_ itemId: String, _ marginIds: [String], _ clubId: String) async throws -> ClubOutgoingPacket)?
+
+    init(model: Gate1AppModel) {
+        self.model = model
+    }
+
+    // MARK: Links
+
+    /// A club invite the app was opened with: a `/c/` link on either host, or the invitation page's hand-off. Returns
+    /// false for anything else, so the share-link and other handlers still get it. Asked before share links, because
+    /// `/c/` sits on the share hosts. Nothing is sent: Join does that.
+    func open(_ url: URL) -> Bool {
+        guard ClubsFeature.built else { return false }
+        switch ClubIncomingLink.parse(url) {
+        case .notAClubLink:
+            return false
+        case .incompleteOrDamaged:
+            linkProblem = ClubWords.damagedLink
+            return true
+        case .invite(let invite):
+            receive(invite)
+            return true
+        }
+    }
+
+    /// An invite from a link or the Follow sheet's paste card: the club if this phone is in it, else Join.
+    func receive(_ invite: ClubInvite) {
+        if records.contains(where: { $0.clubId == invite.id }) {
+            openClub(invite.id)
+        } else {
+            pendingInvite = invite
+            Task {
+                // The records may not be loaded yet on a cold open: a club this phone is in opens rather than joining.
+                await reloadRecords()
+                if pendingInvite == invite, records.contains(where: { $0.clubId == invite.id }) {
+                    pendingInvite = nil
+                    openClub(invite.id)
+                }
+            }
+        }
+    }
+
+    func openClub(_ clubId: String) {
+        model?.requestedExperienceRoot = .sources
+        openClubId = clubId
+    }
+
+    // MARK: Gates
+
+    /// Whether club screens show at all: built in, and the server hasn't switched clubs off.
+    var isOffered: Bool { ClubsFeature.built && switchedOn != false }
+
+    /// Whether the listener agreed to the club words at the current version.
+    var hasConsent: Bool { ServerSendConsent.hasConsented(to: .clubs) }
+
+    /// Club consent is missing but the listener has clubs (a disclosure bump): "Clubs need your OK again."
+    var needsConsentAgain: Bool { !hasConsent && !records.isEmpty }
+
+    func recordConsent() {
+        ServerSendConsent.record(.clubs)
+        objectWillChange.send()
+    }
+
+    /// Reads the server's switch, fetching the config once when there is none or it's stale (as Share as Link does).
+    func refreshSwitch() async {
+        guard ClubsFeature.built, let bridge else { switchedOn = false; return }
+        var state = await bridge.state(of: ServerService.clubs)
+        if case .off(let reason) = state, reason == .noConfig || reason == .staleConfig {
+            await bridge.refreshConfigOnly()
+            state = await bridge.state(of: ServerService.clubs)
+        }
+        switchedOn = state.isOn
+        if case .off(.buildTooOld) = state { connection = .buildTooOld }
+        else if !state.isOn { connection = .paused }
+    }
+
+    // MARK: Checks
+
+    /// The app came to the front. At most every two minutes (the pickup's own throttle).
+    func appBecameActive() { startCheck(.becameActive) }
+
+    /// Following's pull-to-refresh: always checks.
+    func pullToRefresh() { startCheck(.pullToRefresh) }
+
+    /// The club screen's pull, or the first read after joining: that club only. Awaitable for `.refreshable`.
+    func refresh(clubId: String) async {
+        await runningCheck()?.value
+        startCheck(.pullToRefresh, only: clubId)
+        await runningCheck()?.value
+    }
+
+    /// The app left the front: the check stops, every cursor where the last finished import left it.
+    func appLeftFront() {
+        check?.task.cancel()
+        check = nil
+        progress = [:]
+    }
+
+    private func runningCheck() -> Task<Void, Never>? { check?.task }
+
+    private func startCheck(_ trigger: ClubPickup.Trigger, only clubId: String? = nil) {
+        guard check == nil, let model, ClubsFeature.built, !model.isTermsOfUsePresented, hasConsent else { return }
+        let pickup = self.pickup ?? makePickup()
+        self.pickup = pickup
+        checkCount += 1
+        let id = checkCount
+        let report: @Sendable (ClubCheckProgress) -> Void = { [weak self] update in
+            Task { @MainActor in self?.progress[update.clubId] = update.done < update.total ? update : nil }
+        }
+        let task = Task { [weak self] in
+            await self?.refreshSwitch()
+            let result = await pickup.check(trigger, only: clubId, progress: report)
+            guard let self else { return }
+            if self.check?.id == id { self.check = nil }
+            self.progress = [:]
+            if result.status == .checked {
+                if self.switchedOn != false { self.connection = ClubFeed.connection(after: result.stoppedBy) }
+                await self.reloadRecords()
+                if !result.newMarginsByClub.isEmpty { self.model?.refreshMarginRows() }
+            }
+        }
+        check = (id, task)
+    }
+
+    private func makePickup() -> ClubPickup {
+        let importer = ClubAppImporter { [weak self] post in
+            // The importer reads a file: the packet goes to Caches for the length of one import, then away, off the
+            // main thread (up to 20 MB).
+            let packet = post.packet
+            let written = Task.detached(priority: .utility) { try ReplyBoxAnswerFile.write(packet) }
+            guard let file = try? await written.value else { return .notNow }
+            guard let self else {
+                Task.detached(priority: .utility) { ReplyBoxAnswerFile.remove(file) }
+                return .notNow
+            }
+            let outcome = await self.importPost(file, record: post.record)
+            Task.detached(priority: .utility) { ReplyBoxAnswerFile.remove(file) }
+            return outcome
+        }
+        return ClubPickup(
+            client: ClubClient(send: send),
+            store: { [weak self] in
+                guard let self else { throw CancellationError() }
+                return try await self.openStore()
+            },
+            importer: importer,
+            isAllowed: { [weak self] in
+                await MainActor.run { self?.mayContactServer ?? false }
+            },
+            diagnostics: { [weak self] line in
+                Task { @MainActor in self?.model?.diagnostics["lastClubPickup"] = line }
+            }
+        )
+    }
+
+    /// Club consent, the Terms, the build and the switch: nothing is sent without all four.
+    private var mayContactServer: Bool {
+        guard let model else { return false }
+        return ClubsFeature.built && hasConsent && !model.isTermsOfUsePresented && switchedOn != false
+    }
+
+    private func makeActions() -> ClubActions {
+        if let actions { return actions }
+        let made = ClubActions(client: ClubClient(send: send), store: { [weak self] in
+            guard let self else { throw CancellationError() }
+            return try await self.openStore()
+        })
+        actions = made
+        return made
+    }
+
+    private func openStore() throws -> SQLiteSessionStore {
+        guard let model else { throw CancellationError() }
+        model.bootstrapLibraryIfNeeded()
+        return try model.requireStore()
+    }
+
+    private func importPost(_ file: URL, record: ClubRecord) async -> ClubImportOutcome {
+        guard let model else { return .notNow }
+        return await model.packageImport.stageClubPost(from: file, for: record)
+    }
+
+    // MARK: Records
+
+    func loadRecordsIfNeeded() {
+        guard !recordsRequested else { return }
+        recordsRequested = true
+        Task { await reloadRecords() }
+    }
+
+    func reloadRecords() async {
+        guard let store = try? openStore() else { return }
+        let loaded = (try? await StoreReader(store).read { try $0.loadClubs() }) ?? []
+        records = loaded.sorted { ClubFeed.sortDate(of: $0) > ClubFeed.sortDate(of: $1) }
+    }
+
+    func record(_ clubId: String) -> ClubRecord? { records.first { $0.clubId == clubId } }
+
+    /// Layers the clubs own: their Margins count on the club rows, never on a friend row too.
+    var ownedLayerIds: Set<String> { records.reduce(into: Set<String>()) { $0.formUnion($1.ownedLayerIds) } }
+
+    // MARK: Actions
+
+    /// Start: consent, the club on the server, the record. The caller then presents the system share sheet.
+    func start(name: String, yourName: String?) async throws -> ClubRecord {
+        recordConsent()
+        let label = yourName.flatMap(FriendName.usable)
+        do {
+            let record = try await makeActions().start(name: name, creatorLabel: label)
+            await reloadRecords()
+            return record
+        } catch {
+            throw ClubActionError(error)
+        }
+    }
+
+    /// Join: consent, then the header, then the record and a first read of the club's posts.
+    func join(_ invite: ClubInvite) async throws -> ClubRecord {
+        recordConsent()
+        do {
+            let record = try await makeActions().join(invite)
+            await reloadRecords()
+            Task { await refresh(clubId: record.clubId) }
+            return record
+        } catch {
+            throw ClubActionError(error)
+        }
+    }
+
+    /// Post: each ticked item's packet in turn. Returns what went and the failure that stopped the rest.
+    func post(items: [(itemId: String, marginIds: [String])], to clubId: String) async -> ClubPostResult {
+        guard let buildPacket else { return ClubPostResult(failure: .unexpected) }
+        var packets: [ClubOutgoingPacket] = []
+        for item in items {
+            do {
+                packets.append(try await buildPacket(item.itemId, item.marginIds, clubId))
+            } catch {
+                return ClubPostResult(failure: .unexpected)
+            }
+        }
+        let result = await makeActions().post(packets, to: clubId)
+        await reloadRecords()
+        return result
+    }
+
+    func leave(_ clubId: String) async {
+        try? await makeActions().leave(clubId)
+        await reloadRecords()
+        model?.refreshMarginRows()
+    }
+
+    func setMuted(_ muted: Bool, clubId: String) async {
+        try? await makeActions().setMuted(muted, clubId: clubId)
+        await reloadRecords()
+    }
+
+    func markReported(post number: Int, clubId: String) async {
+        try? await makeActions().markReported(post: number, clubId: clubId)
+        await reloadRecords()
+    }
+}
+
+/// A Start or Join that failed, with the words to show.
+struct ClubActionError: Error, Equatable {
+    let message: String
+    let failure: ClubClient.Failure?
+
+    init(_ error: Error) {
+        switch error as? ClubActions.Failure {
+        case .client(let failure):
+            self.failure = failure
+            message = ClubWords.joinFailure(failure)
+        case .badName:
+            failure = nil
+            message = "Give the club a name with at least one letter."
+        case .busy, .store, nil:
+            failure = nil
+            message = ClubClient.Failure.unexpected.message
+        }
+    }
+}
+
+/// The pickup's importer, handed in as a closure so the pickup's actor holds no reference to the main-actor types.
+private struct ClubAppImporter: ClubImporting {
+    let importing: @Sendable (ClubIncomingPost) async -> ClubImportOutcome
+
+    func importPost(_ post: ClubIncomingPost) async -> ClubImportOutcome { await importing(post) }
+}

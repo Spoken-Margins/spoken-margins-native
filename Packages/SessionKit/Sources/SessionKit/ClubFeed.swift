@@ -18,6 +18,9 @@ public enum ClubFeed {
         /// One letter, or "?" for a sender with no usable name. Identity is the letter, never the colour alone.
         public let initial: String
         public let tone: Tone
+
+        /// The listener, on an empty club's avatar.
+        public static let you = Face(key: "you", name: ClubWords.you, initial: "", tone: .you)
     }
 
     /// One of the listener's own Margins, as the Post rules see it.

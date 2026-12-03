@@ -39,7 +39,7 @@ extension Gate1AppModel {
             isWelcomeItem: margin?.itemId == Self.welcomeSampleItemId,
             quizAvailable: false, // #4709 PR 1 adds the quiz
             fromSettings: fromSettings,
-            clubScreenExists: false // #1799
+            clubScreenExists: clubs.isOffered // #1799: the build has clubs and the server hasn't switched them off
         )
     }
 
@@ -52,6 +52,9 @@ extension Gate1AppModel {
             drawer.present()
         case .sendMargin(let margin):
             openMarginShare(margin)
+        case .club:
+            // With a club already, Following; else the New book club sheet (#1799).
+            if clubs.records.isEmpty { clubs.isStartSheetPresented = true } else { requestedExperienceRoot = .sources }
         }
     }
 }
@@ -61,4 +64,5 @@ enum MarginDestinationAction: Equatable {
     case keepHere
     case bringMyShows
     case sendMargin(Interjection)
+    case club
 }
