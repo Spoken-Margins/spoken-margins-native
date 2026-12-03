@@ -995,6 +995,7 @@ struct ShowArtworkView: View {
     let url: URL?
     let title: String
     let size: CGFloat
+    var cornerRadius: CGFloat = 13
 
     var body: some View {
         Group {
@@ -1005,13 +1006,13 @@ struct ShowArtworkView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .accessibilityHidden(true)
     }
 
     private var initial: some View {
         Text(title.first.map { String($0).uppercased() } ?? "?")
-            .font(.title2.weight(.semibold))
+            .font(size < 40 ? .caption2.weight(.semibold) : .title2.weight(.semibold))
             .foregroundStyle(AppColors.evergreen)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppColors.softGreen)

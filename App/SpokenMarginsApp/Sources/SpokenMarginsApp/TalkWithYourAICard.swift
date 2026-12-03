@@ -128,7 +128,15 @@ struct TalkWithYourAICard: View {
 }
 
 /// The loop strip: your listening, your AI, rules here, three tiles joined by dotted lines. One element for VoiceOver.
+/// The first time it appears after launch, an 8 pt dot runs along each line once, 1 s each, one after the other; none
+/// under Reduce Motion.
 private struct LoopStrip: View {
+    @MainActor private static var dotHasRun = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Where each line's dot is, 0 to 1, and which line shows one.
+    @State private var dotAt: [CGFloat] = [0, 0]
+    @State private var dotLine: Int?
+
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             tile(caption: AIRulesWords.stripListening) {
@@ -138,24 +146,47 @@ private struct LoopStrip: View {
                     }
                 }
             }
-            dots
+            dots(0)
             tile(caption: AIRulesWords.stripAI) {
                 Image(systemName: "bubble.left.and.text.bubble.right").foregroundStyle(AppColors.text)
             }
-            dots
+            dots(1)
             tile(caption: AIRulesWords.stripRules, stroked: true) {
                 Image(systemName: "line.3.horizontal.decrease").foregroundStyle(AppColors.evergreen)
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(AIRulesWords.stripSpoken)
+        .onAppear(perform: runDot)
     }
 
-    private var dots: some View {
+    private func runDot() {
+        guard !Self.dotHasRun, !reduceMotion else { return }
+        Self.dotHasRun = true
+        run(line: 0) { run(line: 1) { dotLine = nil } }
+    }
+
+    private func run(line: Int, then next: @escaping () -> Void) {
+        dotLine = line
+        withMotion(.linear(duration: 1)) { dotAt[line] = 1 } completion: { next() }
+    }
+
+    private func dots(_ line: Int) -> some View {
         Line()
             .stroke(AppColors.border, style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.1, 5]))
             .frame(height: 2)
             .frame(maxWidth: .infinity)
+            .overlay {
+                // Always drawn, hidden when its line has no run, so the move animates from the start of the line.
+                GeometryReader { proxy in
+                    Circle()
+                        .fill(AppColors.evergreen)
+                        .frame(width: 8, height: 8)
+                        .position(x: 4 + max(0, proxy.size.width - 8) * dotAt[line], y: proxy.size.height / 2)
+                        .opacity(dotLine == line ? 1 : 0)
+                }
+                .allowsHitTesting(false)
+            }
             .padding(.top, 19)
     }
 
@@ -341,6 +372,8 @@ struct AIRulesNoneUsableCard: View {
 struct WorthSendingRow: View {
     let row: MarginRow
     let why: String?
+    /// The length of a spoken Margin's audio, for one with no words; nil when it couldn't be read.
+    var durationMs: Int? = nil
     let open: () -> Void
 
     var body: some View {
@@ -372,6 +405,6 @@ struct WorthSendingRow: View {
     }
 
     private var words: String {
-        ListeningReviewFile.marginWords(row.interjection).map { "“\($0)”" } ?? AIRulesWords.spokenMarginNoWords
+        ListeningReviewFile.marginWords(row.interjection).map { "“\($0)”" } ?? AIRulesWords.spokenMarginNoWords(durationMs: durationMs)
     }
 }

@@ -6,6 +6,7 @@ import SwiftUI
 /// starts waiting for a reply; a cancelled one leaves the sheet open.
 struct SendMyListeningSheet: View {
     let model: Gate1AppModel
+    var artwork = FollowingArtworkCache()
 
     @AppStorage(AIRulesState.includeMarginWordsKey) private var includeMarginWords = false
     @Environment(\.dismiss) private var dismiss
@@ -15,6 +16,8 @@ struct SendMyListeningSheet: View {
     @State private var isPreparing = false
     @State private var failed = false
     @State private var isViewingFile = false
+    /// The height the sheet needs to show everything without scrolling, measured from the scroll view.
+    @State private var neededHeight: CGFloat = 0
 
     var body: some View {
         NavigationStack {
@@ -25,7 +28,7 @@ struct SendMyListeningSheet: View {
                         .foregroundStyle(AppColors.text)
                         .accessibilityAddTraits(.isHeader)
                     if let summary = built?.file.summary {
-                        ListeningFilePicture(summary: summary, includesMarginWords: includeMarginWords) { isViewingFile = true }
+                        ListeningFilePicture(summary: summary, includesMarginWords: includeMarginWords, artwork: artwork) { isViewingFile = true }
                     } else {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                     }
@@ -41,6 +44,11 @@ struct SendMyListeningSheet: View {
                     if !dynamicTypeSize.isAccessibilitySize { sendButton }
                 }
                 .padding(20)
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
+            } action: { _, height in
+                neededHeight = height.rounded(.up)
             }
             .miniPlayerKeepOut()
             .safeAreaInset(edge: .bottom) {
@@ -63,7 +71,7 @@ struct SendMyListeningSheet: View {
             }
         }
         .presentationDragIndicator(.visible)
-        .presentationDetents([.large])
+        .presentationDetents(detents)
         .task(id: includeMarginWords) {
             let words = includeMarginWords
             if let file = await model.buildListeningReview(includeMarginWords: words), words == includeMarginWords {
@@ -71,6 +79,13 @@ struct SendMyListeningSheet: View {
             }
         }
         .accessibilityIdentifier("sendListening.sheet")
+    }
+
+    /// On iPhone the sheet is as tall as what it holds (a height above the screen's is held to the largest the system
+    /// allows, which then scrolls); the file screen uses the full height. On iPad it is a form sheet, which ignores these.
+    private var detents: Set<PresentationDetent> {
+        guard neededHeight > 0, !isViewingFile else { return [.large] }
+        return [.height(neededHeight)]
     }
 
     private var sendButton: some View {
@@ -121,6 +136,7 @@ struct SendMyListeningSheet: View {
 private struct ListeningFilePicture: View {
     let summary: ListeningReviewSummary
     let includesMarginWords: Bool
+    let artwork: FollowingArtworkCache
     let view: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -139,18 +155,16 @@ private struct ListeningFilePicture: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("sendListening.view")
             }
+            .riseIn(delay: rowDelay(0))
             HStack(spacing: 14) {
                 count(summary.played, "played")
                 count(summary.shows, summary.shows == 1 ? "show" : "shows")
                 count(summary.margins, summary.margins == 1 ? "Margin" : "Margins")
             }
-            ForEach(summary.topShows, id: \.id) { show in
+            .riseIn(delay: rowDelay(1))
+            ForEach(Array(summary.topShows.enumerated()), id: \.element.id) { index, show in
                 HStack(spacing: 8) {
-                    Image(systemName: "dot.radiowaves.left.and.right")
-                        .font(.system(size: 10))
-                        .foregroundStyle(AppColors.secondaryText)
-                        .frame(width: 22, height: 22)
-                        .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    ShowArtworkView(url: artwork.artworkURL(for: show.id), title: show.title, size: 22, cornerRadius: 5)
                     Text(show.title).font(.subheadline).foregroundStyle(AppColors.text).lineLimit(1)
                     Spacer(minLength: 6)
                     GeometryReader { proxy in
@@ -166,12 +180,14 @@ private struct ListeningFilePicture: View {
                         .foregroundStyle(AppColors.secondaryText)
                         .fixedSize()
                 }
+                .riseIn(delay: rowDelay(2 + index))
             }
             if summary.margins > 0 {
                 HStack(alignment: .top, spacing: 6) {
                     ForEach(Array(chipTexts.enumerated()), id: \.offset) { _, words in chip(words) }
                 }
                 .motionAnimation(.easeInOut(duration: 0.3), value: includesMarginWords)
+                .riseIn(delay: rowDelay(2 + summary.topShows.count))
             }
             VStack(alignment: .leading, spacing: 6) {
                 Line().stroke(AppColors.border, style: StrokeStyle(lineWidth: 1, dash: [4, 3])).frame(height: 1)
@@ -179,6 +195,7 @@ private struct ListeningFilePicture: View {
                     .font(.caption)
                     .foregroundStyle(AppColors.secondaryText)
             }
+            .riseIn(delay: rowDelay(3 + summary.topShows.count))
         }
         .padding(14)
         .background(AppColors.bone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -188,6 +205,9 @@ private struct ListeningFilePicture: View {
         .accessibilityAction(named: AIRulesWords.view, view)
         .accessibilityIdentifier("sendListening.picture")
     }
+
+    /// The rows rise in 0.12 s apart when the sheet opens (Design, Send my listening).
+    private func rowDelay(_ row: Int) -> Double { 0.12 * Double(row) }
 
     /// Up to three chips: the newest Margins' first words when the switch is on, redacted bars when it is off.
     private var chipTexts: [String?] {

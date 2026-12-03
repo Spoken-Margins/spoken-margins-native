@@ -160,6 +160,16 @@ final class ListeningReviewFileTests: XCTestCase {
         XCTAssertEqual(object["includesMarginWords"] as? Bool, false)
     }
 
+    /// The audit on 661554f: Worth sending drew an untranscribed spoken Margin as "Spoken Margin", where the Design says
+    /// "Spoken Margin · <duration>". The duration is read from the Margin's audio; when that fails the line stays short.
+    func testASpokenMarginWithNoWordsNamesItsLength() {
+        XCTAssertEqual(AIRulesWords.spokenMarginNoWords(durationMs: 42_400), "Spoken Margin · 0:42")
+        XCTAssertEqual(AIRulesWords.spokenMarginNoWords(durationMs: 3_725_000), "Spoken Margin · 1:02:05")
+        XCTAssertEqual(AIRulesWords.spokenMarginNoWords(durationMs: 300), "Spoken Margin · 0:01")
+        XCTAssertEqual(AIRulesWords.spokenMarginNoWords(durationMs: nil), "Spoken Margin")
+        XCTAssertEqual(AIRulesWords.spokenMarginNoWords(durationMs: 0), "Spoken Margin")
+    }
+
     func testTheInstructionsTemplateIsNeverReadAsRules() {
         let built = ListeningReviewFile.make(ListeningReviewInput(now: now))
         XCTAssertTrue(built.markdown.contains("## For your AI"))

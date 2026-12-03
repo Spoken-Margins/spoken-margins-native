@@ -58,8 +58,12 @@ public enum AIRulesWords {
 
     public static let worthSendingHeader = "Worth sending to a friend"
     public static let done = "Done"
-    /// A spoken Margin with no transcript.
-    public static let spokenMarginNoWords = "Spoken Margin"
+    /// A spoken Margin with no transcript: "Spoken Margin · 0:42", or "Spoken Margin" when its audio can't be read.
+    public static func spokenMarginNoWords(durationMs: Int?) -> String {
+        guard let durationMs, durationMs > 0 else { return "Spoken Margin" }
+        // A recording under a second still reads as one, never 0:00.
+        return "Spoken Margin · \(MarginReplyWords.clock(milliseconds: max(1_000, durationMs)))"
+    }
     /// A Worth sending row's footnote: "Planet Money · 0:12:05".
     public static func worthSendingPlace(itemTitle: String, place: String) -> String { "\(itemTitle) · \(place)" }
 
