@@ -140,6 +140,23 @@ final class MarginsTabSeedGatesTests: XCTestCase {
         XCTAssertTrue(opening.opensOnMarginsTab(itemId: itemId, rows: rows), "with the card gone, the next open goes to Margins")
     }
 
+    /// Only a card the listener must answer or is hearing holds the open on Now. A friend's item with an unheard Margin
+    /// ahead always has the slot's countdown card up, and it still opens on Margins (#5738 audit, blocking 1).
+    func testOnlyAWaitingOrPlayingMarginHoldsTheOpenOnNow() {
+        let rows = countedRows(seededItem())
+        let itemId = UITestingLaunchSeed.podcastItemId
+        let standing = PlaybackOpeningPane.cardHoldsNow(
+            friendsMarginWaiting: false, friendsMarginPlaying: false, silentLandingShown: false)
+        XCTAssertFalse(standing, "an up-next, last, caught-up or saved card")
+        var opening = PlaybackOpeningPane()
+        XCTAssertTrue(opening.opensOnMarginsTab(itemId: itemId, rows: rows, cardShown: standing),
+                      "a friend's item with a Margin ahead and no card to answer opens on Margins")
+        for (waiting, playing, landing) in [(true, false, false), (false, true, false), (false, false, true)] {
+            XCTAssertTrue(PlaybackOpeningPane.cardHoldsNow(
+                friendsMarginWaiting: waiting, friendsMarginPlaying: playing, silentLandingShown: landing))
+        }
+    }
+
     /// The bottom room for the Next Margin pill is never stacked on Back to playing's band: on Now while the band shows
     /// there is no pill, and the band ends the page (#5728). It stood on top of the band and left a landscape SE at
     /// accessibility sizes no page above the button.

@@ -139,9 +139,9 @@ public struct PlaybackOpeningPane: Equatable, Sendable {
 
     public mutating func requestNow(itemId: String) { nowRequestedItemId = itemId }
 
-    /// - Parameter cardShown: a Margin's card is pinned at the top of Now as the screen opens (a friend's Margin waiting for
-    ///   Listen or Dismiss). Only Now draws it, so the open stays there: switching to Margins would hide the card the
-    ///   listener has to answer (#5728; the same reason a go-to that lands with a card switches to Now, #4934).
+    /// - Parameter cardShown: a card the listener has to answer or is hearing is pinned at the top of Now as the screen
+    ///   opens (`cardHoldsNow`). Only Now draws it, so the open stays there: switching to Margins would hide it (#5728; the
+    ///   same reason a go-to that lands with a card switches to Now, #4934).
     public mutating func opensOnMarginsTab(itemId: String, rows: [MarginsControlCenter.Row], cardShown: Bool = false) -> Bool {
         let rebuilt = openedItemId == itemId
         openedItemId = itemId
@@ -168,6 +168,14 @@ public struct PlaybackOpeningPane: Equatable, Sendable {
     /// draws: a friend's silent Margin, or your own written one (#4934, #4938).
     public static func nowRequestSwitchesPane(onMarginsTab: Bool, landingCardShown: Bool) -> Bool {
         !onMarginsTab || landingCardShown
+    }
+
+    /// Whether the card pinned on Now keeps an open there: a friend's Margin waiting for Listen or Dismiss, one playing, or
+    /// a silent Margin's words the listener landed on. Not the slot's standing cards (a friend's next Margin counting down,
+    /// their last one, caught up, saved): those are up for nearly every friend's item, and counting them would end the open
+    /// on Margins that item exists for (owner, 2026-11-17; #5738 audit).
+    public static func cardHoldsNow(friendsMarginWaiting: Bool, friendsMarginPlaying: Bool, silentLandingShown: Bool) -> Bool {
+        friendsMarginWaiting || friendsMarginPlaying || silentLandingShown
     }
 }
 

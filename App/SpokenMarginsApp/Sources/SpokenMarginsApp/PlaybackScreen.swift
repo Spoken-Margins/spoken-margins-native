@@ -394,10 +394,14 @@ struct PlaybackScreen: View {
                 .task(id: model.selectedItem.id) {
                     let itemId = model.selectedItem.id
                     // The request is used up either way; with Margins off for this listen the screen stays on Now (#5689).
-                    // A friend's card already up keeps the screen on Now, the only pane that draws it (#5728).
+                    // A friend's Margin already waiting or playing keeps the screen on Now, the only pane that draws its
+                    // card (#5728). The slot's standing cards (up next, last, caught up) don't (#5738 audit).
+                    let cardHoldsNow = PlaybackOpeningPane.cardHoldsNow(
+                        friendsMarginWaiting: model.pendingImportedCommentary != nil,
+                        friendsMarginPlaying: model.playingImportedCommentary != nil,
+                        silentLandingShown: model.shownSilentMarginLanding != nil)
                     let opensOnMargins = model.playbackOpening.opensOnMarginsTab(
-                        itemId: itemId, rows: MarginsTabSource(model: model).countedRows,
-                        cardShown: model.pinnedMarginCard != nil)
+                        itemId: itemId, rows: MarginsTabSource(model: model).countedRows, cardShown: cardHoldsNow)
                     if opensOnMargins, model.allowsAutomaticMargin(itemId: itemId) {
                         selectedPane = .margins
                     }
