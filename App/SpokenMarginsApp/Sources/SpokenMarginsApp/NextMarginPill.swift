@@ -13,8 +13,6 @@ struct NextMarginPill: View {
     @EnvironmentObject private var model: Gate1AppModel
     @State private var playbackTick = 0 // the countdown follows the playhead (#2074)
 
-    /// Room the tabs leave at the bottom of their scrolling content so the last row can scroll clear of the pill.
-    static let contentClearance: CGFloat = 60
     /// The morph between the shapes: 0.25 s, instant under Reduce Motion (`withMotion`, `motionAnimation`).
     private static let morph = Animation.easeInOut(duration: 0.25)
 

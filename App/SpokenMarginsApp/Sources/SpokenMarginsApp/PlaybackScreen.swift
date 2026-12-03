@@ -343,8 +343,11 @@ struct PlaybackScreen: View {
                     }
                     // Next Margin floats over the bottom right of every tab, and each tab's list scrolls under it
                     // (owner's prototype v3, #3216). Not while the Timeline editor has the keyboard, and not on Now
-                    // while Back to playing holds the bottom band there (#5457), which it would cover.
-                    .contentMargins(.bottom, timelineDock.hidesDock ? 0 : NextMarginPill.contentClearance, for: .scrollContent)
+                    // while Back to playing holds the bottom band there (#5457), which it would cover. The room left
+                    // for it goes with it: on Now the band ends the page instead (#5728).
+                    .contentMargins(.bottom, CGFloat(NextMarginPillClearance.bottom(
+                        dockHidden: timelineDock.hidesDock, onNow: selectedPane == .now,
+                        backToPlayingShows: nowBandShowsBackToPlaying)), for: .scrollContent)
                     .overlay(alignment: .bottomTrailing) {
                         if !timelineDock.hidesDock, !(selectedPane == .now && nowBandShowsBackToPlaying) { NextMarginPill() }
                     }
@@ -391,7 +394,14 @@ struct PlaybackScreen: View {
                 .task(id: model.selectedItem.id) {
                     let itemId = model.selectedItem.id
                     // The request is used up either way; with Margins off for this listen the screen stays on Now (#5689).
-                    let opensOnMargins = model.playbackOpening.opensOnMarginsTab(itemId: itemId, rows: MarginsTabSource(model: model).countedRows)
+                    // A friend's Margin already waiting or playing keeps the screen on Now, the only pane that draws its
+                    // card (#5728). The slot's standing cards (up next, last, caught up) don't (#5738 audit).
+                    let cardHoldsNow = PlaybackOpeningPane.cardHoldsNow(
+                        friendsMarginWaiting: model.pendingImportedCommentary != nil,
+                        friendsMarginPlaying: model.playingImportedCommentary != nil,
+                        silentLandingShown: model.shownSilentMarginLanding != nil)
+                    let opensOnMargins = model.playbackOpening.opensOnMarginsTab(
+                        itemId: itemId, rows: MarginsTabSource(model: model).countedRows, cardShown: cardHoldsNow)
                     if opensOnMargins, model.allowsAutomaticMargin(itemId: itemId) {
                         selectedPane = .margins
                     }
