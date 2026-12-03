@@ -745,6 +745,9 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
             // The plain projection until a play of an article with notes silences their citations (#3777).
             projectionHasAsides = false
         }
+        // The iOS voice is this client's fallback, in the background too: load its engine now, off the main thread,
+        // so a hand-over never waits on that load (#5620). Once per launch; a fallback that is not the iOS voice skips.
+        (fallback as? SystemSpeechPlaybackClient)?.warmEngine()
         return projection.text
     }
 
@@ -1436,7 +1439,9 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
     /// (the same condition that lets that deadline fall back to the iOS voice), so the engine's
     /// start watchdog doesn't fail a start that is only waiting on Supertonic (#235).
     public func isAwaitingRenderedAudio(targetId: String) -> Bool {
-        lock.withLock {
+        // The iOS voice may still be loading its engine before its first word (#5620): that start is waiting, not stalled.
+        if lock.withLock({ fallbackIsActive }) { return fallback.isAwaitingRenderedAudio(targetId: targetId) }
+        return lock.withLock {
             guard !fallbackIsActive, currentTargetId == targetId, pendingStartTargetId == targetId,
                   transportIntent == .playing, playbackFailure == nil, !inFlightKeys.isEmpty else { return false }
             if startedTargetId == nil { return true }
@@ -3216,6 +3221,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
     private func settleHandOver(timedOut: Bool) -> Bool {
         guard let looked = lock.withLock({ handOverAwaitingStart }) else { return true }
         let startStatus = fallback.playbackStartStatus(targetId: looked.targetId)
+        let fallbackAwaitingEngine = fallback.isAwaitingRenderedAudio(targetId: looked.targetId)
         let settled = lock.withLock { () -> (awaiting: HandOverAwaitingStart, verdict: HandOverVerdict, stopReason: String)? in
             guard let awaiting = handOverAwaitingStart, awaiting.playback == looked.playback else { return nil }
             let speaking = fallbackIsActive && currentTargetId == awaiting.targetId
@@ -3231,7 +3237,8 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
                 switch startStatus {
                 case .confirmed: verdict = .spoke
                 case .failed: verdict = .gaveUp
-                case .pending: verdict = timedOut ? .gaveUp : .waiting
+                // A voice still loading its engine (#5620) has not stalled; its warm-up has its own cap.
+                case .pending: verdict = timedOut && !fallbackAwaitingEngine ? .gaveUp : .waiting
                 }
             }
             let stopReason = generationDisabledReasons[awaiting.targetId] ?? awaiting.stopReason

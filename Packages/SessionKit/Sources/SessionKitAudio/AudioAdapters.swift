@@ -875,8 +875,19 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
     private var chunksByUtteranceId: [ObjectIdentifier: SpeechPlaybackChunk] = [:]
     private var finalUtteranceId: ObjectIdentifier?
     /// Hands a narration utterance to the synthesizer. Tests replace it to keep the synthesizer and
-    /// the utterance, then deliver the delegate callbacks themselves (#1129).
-    var speakNarration: (AVSpeechSynthesizer, AVSpeechUtterance) -> Void = { $0.speak($1) }
+    /// the utterance, then deliver the delegate callbacks themselves (#1129). Such a test loads no speech
+    /// engine, so its utterances are handed over at once, as before the warm-up (#5620).
+    var speakNarration: (AVSpeechSynthesizer, AVSpeechUtterance) -> Void = { $0.speak($1) } {
+        didSet { engineWarmUp = .alreadyWarm() }
+    }
+    /// Holds the first `speak` until the system speech engine has loaded off the main thread (#5620). Tests
+    /// that check the hold set their own.
+    var engineWarmUp: SpeechEngineWarmUp = SystemSpeechEngineWarmUp.shared
+    /// Utterances made by the latest `play` or preview that wait for the engine to load. Cleared when the
+    /// synthesizer is replaced (a pause, a stop or another start), so a late warm-up speaks nothing stale.
+    private var unspokenUtterances: [(utterance: AVSpeechUtterance, isNarration: Bool)] = []
+    /// Counts handovers; a warm-up that answers after a newer start or a stop finds a different number.
+    private var handOverGeneration = 0
     #endif
 
     public override init() {
@@ -934,7 +945,16 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
         preparedSourceText = text
         let normalized = SpeechTextNormalizer.projectForSystemSpeech(text).text
         preparedSpeechText = normalized
+        warmEngine() // starts loading while the start is still being set up; never blocks (#5620)
         return normalized
+    }
+
+    /// Starts loading the system speech engine off the main thread if nothing has yet; returns at once (#5620). The
+    /// on-device voices call it when they prepare an item, so a hand-over to this voice doesn't wait on the load.
+    public func warmEngine() {
+        #if canImport(AVFoundation)
+        engineWarmUp.warm()
+        #endif
     }
 
     public func configureSpeechSettings(voiceIdentifier: String?, rate: Float) throws {
@@ -949,7 +969,8 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
         guard speechRate != updatedRate else { return }
         speechRate = updatedRate
         #if canImport(AVFoundation)
-        guard synthesizer.isSpeaking,
+        // A start still waiting for the engine (#5620) is rebuilt too, so it speaks with the new setting.
+        guard synthesizer.isSpeaking || unspokenUtterances.contains(where: \.isNarration),
               !paused,
               let targetId = lastTargetId else { return }
         let restartOffset = currentOffset ?? lastStartOffset
@@ -993,13 +1014,15 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
         paused = false
         chunksByUtteranceId.removeAll(keepingCapacity: true)
         let mode = try narrationMode()
+        var utterances: [(utterance: AVSpeechUtterance, isNarration: Bool)] = []
         for chunk in chunks {
             let utterance = makeUtterance(chunk.spokenText, mode: mode)
             let identifier = ObjectIdentifier(utterance)
             chunksByUtteranceId[identifier] = chunk
             finalUtteranceId = identifier
-            speakNarration(synthesizer, utterance)
+            utterances.append((utterance, true))
         }
+        handOverWhenEngineIsWarm(utterances)
         #else
         if preparedSpeechText.isEmpty {
             throw SessionKitError.invalidCommandForState("playback_text_empty")
@@ -1037,7 +1060,7 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
         try PlaybackAudioSessionPolicy.ensurePlaybackCategory(options: [.duckOthers])
         try AVAudioSession.sharedInstance().setActive(true)
         #endif
-        synthesizer.speak(makeUtterance(textToSpeak, mode: mode))
+        handOverWhenEngineIsWarm([(makeUtterance(textToSpeak, mode: mode), false)])
         #else
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw SessionKitError.invalidCommandForState("preview_text_empty")
@@ -1059,7 +1082,7 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
 
     public func pause() throws {
         #if canImport(AVFoundation)
-        if synthesizer.isSpeaking || !chunksByUtteranceId.isEmpty {
+        if synthesizer.isSpeaking || !chunksByUtteranceId.isEmpty || !unspokenUtterances.isEmpty {
             paused = true
             replaceSynthesizer()
             #if os(iOS)
@@ -1090,7 +1113,8 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
         guard playbackVolume != clamped else { return }
         playbackVolume = clamped
         #if canImport(AVFoundation)
-        guard synthesizer.isSpeaking,
+        // A start still waiting for the engine (#5620) is rebuilt too, so it speaks with the new setting.
+        guard synthesizer.isSpeaking || unspokenUtterances.contains(where: \.isNarration),
               !paused,
               let targetId = lastTargetId else { return }
         let restartOffset = currentOffset ?? lastStartOffset
@@ -1134,6 +1158,17 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
         playbackComplete && completedTargetId == targetId
     }
 
+    /// True while this target's start waits for the system speech engine to load (#5620), so the engine's start
+    /// watchdog extends its deadline up to its cap instead of failing a start that is only waiting on the load.
+    public func isAwaitingRenderedAudio(targetId: String) -> Bool {
+        #if canImport(AVFoundation)
+        return pendingStartTargetId == targetId && lastTargetId == targetId
+            && unspokenUtterances.contains(where: \.isNarration)
+        #else
+        return false
+        #endif
+    }
+
     public func stop() throws {
         #if canImport(AVFoundation)
         replaceSynthesizer()
@@ -1170,10 +1205,36 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
         synthesizer.delegate = self
     }
 
+    /// Speaks now when the engine is loaded; otherwise starts loading it off the main thread and speaks once it
+    /// has, on the main queue, unless a pause, stop or newer start replaced the synthesizer meanwhile (#5620). The
+    /// first `speak` after launch waited on the engine's load inside TextToSpeech, on the main thread, for ~25 s.
+    /// Until then the start reads as pending and `isAwaitingRenderedAudio` keeps the start watchdog waiting.
+    private func handOverWhenEngineIsWarm(_ utterances: [(utterance: AVSpeechUtterance, isNarration: Bool)]) {
+        handOverGeneration &+= 1
+        let generation = handOverGeneration
+        unspokenUtterances = utterances
+        engineWarmUp.whenWarm { [weak self] in self?.handOverUnspoken(generation: generation) }
+    }
+
+    private func handOverUnspoken(generation: Int) {
+        guard generation == handOverGeneration else { return }
+        let utterances = unspokenUtterances
+        unspokenUtterances.removeAll()
+        for entry in utterances {
+            if entry.isNarration {
+                speakNarration(synthesizer, entry.utterance)
+            } else {
+                synthesizer.speak(entry.utterance)
+            }
+        }
+    }
+
     private func replaceSynthesizer() {
         synthesizer.delegate = nil
         synthesizer.stopSpeaking(at: .immediate)
         synthesizer = AVSpeechSynthesizer()
+        handOverGeneration &+= 1
+        unspokenUtterances.removeAll()
         activeUtterance = nil
         chunksByUtteranceId.removeAll(keepingCapacity: true)
         finalUtteranceId = nil
@@ -1234,6 +1295,35 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
     #endif
 
 }
+
+#if canImport(AVFoundation)
+/// The system speech engine's warm-up (#5620): one short `write` of "Ready." on the warm-up's own queue, the way the
+/// app-hosted voice tests load the speech service before they start (`SystemVoiceRuntime.requireAnsweringVoice`).
+/// `write` goes through the same TextToSpeech load that `speak` waited on, and it plays nothing. The engine has answered
+/// at its first buffer. The synthesizer is kept for the rest of the process: TextToSpeech goes on calling into it after
+/// its end of stream, and releasing one then is the #1230 crash. It runs once per launch, on the first narration or
+/// preview with the iOS voice, never at launch, so a listener who never uses the iOS voice loads nothing.
+public enum SystemSpeechEngineWarmUp {
+    public static let shared = SpeechEngineWarmUp(work: { done in load(done) })
+
+    nonisolated(unsafe) private static var keptSynthesizer: AVSpeechSynthesizer?
+
+    static func load(_ done: @escaping @Sendable () -> Void) {
+        let synthesizer = AVSpeechSynthesizer()
+        #if os(iOS) || os(watchOS) || os(tvOS)
+        synthesizer.usesApplicationAudioSession = false // stays off the app's audio session (#288)
+        #endif
+        keptSynthesizer = synthesizer
+        let utterance = AVSpeechUtterance(string: "Ready.")
+        let storedVoice = UserDefaults.standard.string(forKey: "speechVoiceIdentifier")
+        let voiceIdentifier = storedVoice?.isEmpty == false ? storedVoice : SystemSpeechVoiceChoice.preferredInstalledVoiceIdentifier()
+        if let voiceIdentifier, let voice = AVSpeechSynthesisVoice(identifier: voiceIdentifier) {
+            utterance.voice = voice
+        }
+        synthesizer.write(utterance) { _ in done() }
+    }
+}
+#endif
 
 /// Picks the system voice narration uses when the listener hasn't chosen one: the best quality
 /// installed for their language. Novelty and Personal Voices are never picked.
