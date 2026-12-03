@@ -139,14 +139,17 @@ public struct PlaybackOpeningPane: Equatable, Sendable {
 
     public mutating func requestNow(itemId: String) { nowRequestedItemId = itemId }
 
-    public mutating func opensOnMarginsTab(itemId: String, rows: [MarginsControlCenter.Row]) -> Bool {
+    /// - Parameter cardShown: a Margin's card is pinned at the top of Now as the screen opens (a friend's Margin waiting for
+    ///   Listen or Dismiss). Only Now draws it, so the open stays there: switching to Margins would hide the card the
+    ///   listener has to answer (#5728; the same reason a go-to that lands with a card switches to Now, #4934).
+    public mutating func opensOnMarginsTab(itemId: String, rows: [MarginsControlCenter.Row], cardShown: Bool = false) -> Bool {
         let rebuilt = openedItemId == itemId
         openedItemId = itemId
         if nowRequestedItemId == itemId {
             nowRequestedItemId = nil
             return false
         }
-        guard !rebuilt else { return false }
+        guard !rebuilt, !cardShown else { return false }
         return MarginsControlCenter.opensOnMarginsTab(rows)
     }
 
@@ -165,6 +168,21 @@ public struct PlaybackOpeningPane: Equatable, Sendable {
     /// draws: a friend's silent Margin, or your own written one (#4934, #4938).
     public static func nowRequestSwitchesPane(onMarginsTab: Bool, landingCardShown: Bool) -> Bool {
         !onMarginsTab || landingCardShown
+    }
+}
+
+/// Room the playback tabs leave at the bottom of their scrolling content so the last row can scroll clear of the
+/// floating Next Margin pill (owner's prototype v3, #3216).
+public enum NextMarginPillClearance {
+    public static let points: Double = 60
+
+    /// The bottom content margin for the pane showing. None while the Timeline editor has the keyboard (the dock and the
+    /// pill are hidden), and none on Now while Back to playing holds its band there: the pill is hidden then, and the band
+    /// already ends the page above itself. Kept there, the margin stacked on the band and left the page 60 pt shorter, down
+    /// to nothing in landscape at accessibility sizes on a small phone (#5728, #5457).
+    public static func bottom(dockHidden: Bool, onNow: Bool, backToPlayingShows: Bool) -> Double {
+        if dockHidden || (onNow && backToPlayingShows) { return 0 }
+        return points
     }
 }
 

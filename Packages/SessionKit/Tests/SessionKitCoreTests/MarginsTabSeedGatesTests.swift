@@ -127,6 +127,34 @@ final class MarginsTabSeedGatesTests: XCTestCase {
         XCTAssertTrue(opening.opensOnMarginsTab(itemId: itemId, rows: rows), "leaving the screen drops an unused request")
     }
 
+    /// A friend's card pinned at the top of Now as the screen opens keeps it on Now, the only pane that draws the card:
+    /// the open on Margins hid it, and the card's Listen and Dismiss with it (#5728, `PlaybackPaneSwitchReachTests`).
+    func testACardAlreadyUpKeepsTheOpenOnNow() {
+        let rows = countedRows(seededItem())
+        let itemId = UITestingLaunchSeed.podcastItemId
+        var opening = PlaybackOpeningPane()
+        XCTAssertFalse(opening.opensOnMarginsTab(itemId: itemId, rows: rows, cardShown: true))
+        opening.screenClosed()
+        XCTAssertFalse(opening.opensOnMarginsTab(itemId: itemId, rows: rows), "the open happened on Now; a rebuild keeps it")
+        opening.leftPlayback()
+        XCTAssertTrue(opening.opensOnMarginsTab(itemId: itemId, rows: rows), "with the card gone, the next open goes to Margins")
+    }
+
+    /// The bottom room for the Next Margin pill is never stacked on Back to playing's band: on Now while the band shows
+    /// there is no pill, and the band ends the page (#5728). It stood on top of the band and left a landscape SE at
+    /// accessibility sizes no page above the button.
+    func testThePillsRoomIsNeverAddedToTheBackToPlayingBand() {
+        XCTAssertEqual(NextMarginPillClearance.bottom(dockHidden: false, onNow: true, backToPlayingShows: true), 0)
+        XCTAssertEqual(NextMarginPillClearance.bottom(dockHidden: false, onNow: true, backToPlayingShows: false), 60)
+        XCTAssertEqual(NextMarginPillClearance.bottom(dockHidden: false, onNow: false, backToPlayingShows: true), 60,
+                       "the band is Now's alone; Timeline and Margins keep the room")
+        XCTAssertEqual(NextMarginPillClearance.bottom(dockHidden: true, onNow: false, backToPlayingShows: false), 0)
+        // With the room gone while the band shows, the reserve still holds the band and a tap target (#5514).
+        XCTAssertGreaterThanOrEqual(BoundedDockHeight.nowPaneReserve,
+                                    BoundedDockHeight.backToPlayingBandMost + BoundedDockHeight.tapTarget
+                                        + NextMarginPillClearance.bottom(dockHidden: false, onNow: true, backToPlayingShows: true))
+    }
+
     /// Coming back from recording or writing a Margin, the permission prompt or the full Timeline rebuilds the playback
     /// screen with the same item. That is not an open: it stays on the pane the listener left, never switching to Margins
     /// (#5680 audit on e3f9af2, finding 2). A new item, or a fresh open after the Library or the item's screen, still does.
