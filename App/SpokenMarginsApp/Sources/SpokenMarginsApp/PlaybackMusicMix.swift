@@ -17,7 +17,7 @@ struct PlaybackMusicLine: ViewModifier {
     func body(content: Content) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             content
-            if model.mixesWithOtherAudio, !model.snapshot.isRecording {
+            if model.mixesWithOtherAudio, !model.snapshot.isRecording, model.snapshot.itemId == model.selectedItem.id {
                 PlaybackMusicChip(
                     lowered: model.lowersBackgroundAudio,
                     isPlaying: model.snapshot.status.isPlaybackActive,
@@ -45,6 +45,12 @@ struct PlaybackMusicLine: ViewModifier {
             if status.isPlaybackActive { hide() } else { checkHint() }
         }
         .onChange(of: model.selectedItem.id) { _, _ in hide() }
+        // iOS can report the other app's music a moment after it paused the item, so look once more shortly after.
+        .task(id: model.snapshot.status) {
+            guard !model.snapshot.status.isPlaybackActive, !hintSeen else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { checkHint() }
+        }
         .trackedSheet(isPresented: $isShowMePresented) {
             PlaybackMusicShowMeSheet(isPresented: $isShowMePresented).environmentObject(model)
         }

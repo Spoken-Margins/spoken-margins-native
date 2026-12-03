@@ -214,11 +214,8 @@ extension Gate1AppModel {
         guard mixesWithOtherAudio else { return }
         setLowersBackgroundAudio(lowers)
         recordDeveloperDiagnostic(MusicTakeoverWatch.eventKind, ["decision": MusicMixDecision.overMusic(lowers: lowers).diagnostic, "at": "show_me"])
-        if snapshot.sessionId == nil || snapshot.itemId != activeItemId {
-            start()
-        } else {
-            startSourceAgainOverMusic()
-        }
+        // Through the usual Play, so the Terms, a held recording and a paused Margin's voice are handled as on any Play.
+        if snapshot.sessionId == nil || snapshot.itemId != activeItemId { start() } else { resumePlayback() }
     }
 
     /// The Your music sheet's tiles: store the choice and apply it now.
@@ -236,13 +233,6 @@ extension Gate1AppModel {
         guard !mixesWithOtherAudio else { return }
         musicMix.aloneItemId = snapshot.itemId
         recordDeveloperDiagnostic(MusicTakeoverWatch.eventKind, ["decision": "alone", "at": "stop_the_music"])
-    }
-
-    private func startSourceAgainOverMusic() {
-        if let itemId = snapshot.itemId, blockOfflineEpisodeStart(itemId: itemId) { return }
-        stopSpeechPreviews()
-        streamingSpeechQueue.relinquishToCanonicalPlayback()
-        startSourceAgain(returningFromMargin: false)
     }
 
     func recordMusicHint(_ event: String) {
