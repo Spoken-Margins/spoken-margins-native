@@ -69,6 +69,15 @@ final class AIRulesReplyTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(rules(text)).rules.first?.why, "You said “never golf”")
     }
 
+    /// The audit on 661554f (suspected): a block whose keys came back curly and whose `why` quotes something in curly
+    /// quotes too. Straightening every curly quote broke the `why`, and the block read as cut off.
+    func testCurlyKeysAndACurlyQuoteInsideAWhyBothSurvive() throws {
+        let curly = "{“format”: “spokenmargins.rules”, “version”: 1, “rules”: [{“action”: “skip”, “words”: [“golf”], “why”: “You said “never golf” twice”}]}"
+        let content = try XCTUnwrap(rules(curly))
+        XCTAssertEqual(content.rules.first?.words, ["golf"])
+        XCTAssertEqual(content.rules.first?.why, "You said “never golf” twice")
+    }
+
     func testTrailingCommaIsForgiven() throws {
         let text = #"{"format": "spokenmargins.rules", "version": 1, "rules": [{"action": "skip", "words": ["golf",],},],}"#
         XCTAssertEqual(try XCTUnwrap(rules(text)).rules.first?.words, ["golf"])

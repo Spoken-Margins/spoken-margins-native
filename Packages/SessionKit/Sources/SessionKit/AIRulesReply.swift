@@ -112,8 +112,8 @@ public enum AIRulesReply {
         return found
     }
 
-    /// The raw text first; only if that fails, with curly quotes straightened and trailing commas dropped. So a `why`
-    /// that holds “quotes” survives in a block that is otherwise plain JSON.
+    /// The raw text first; only if that fails, with the curly quotes around strings straightened and trailing commas
+    /// dropped. So a `why` that holds “quotes” survives, in a block that is otherwise plain JSON or curly throughout.
     static func parse(_ candidate: String) -> [String: Any]? {
         if let object = jsonObject(candidate) { return object }
         return jsonObject(cleaned(candidate))
@@ -124,8 +124,12 @@ public enum AIRulesReply {
     }
 
     static func cleaned(_ text: String) -> String {
+        // A curly double quote is straightened only where it opens a string (after `{ [ , :` or at the start) or closes
+        // one (before `: , } ]` or at the end), so curly quotes inside a value stay as written.
         var straightened = text
-        for (curly, plain) in [("“", "\""), ("”", "\""), ("„", "\""), ("‘", "'"), ("’", "'")] {
+            .replacingOccurrences(of: #"(^|[\{\[,:])(\s*)[“”„]"#, with: "$1$2\"", options: .regularExpression)
+            .replacingOccurrences(of: #"[“”](\s*(?:[:,\}\]]|$))"#, with: "\"$1", options: .regularExpression)
+        for (curly, plain) in [("‘", "'"), ("’", "'")] {
             straightened = straightened.replacingOccurrences(of: curly, with: plain)
         }
         return straightened.replacingOccurrences(of: #",(\s*[}\]])"#, with: "$1", options: .regularExpression)
