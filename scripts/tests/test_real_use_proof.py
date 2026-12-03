@@ -80,6 +80,43 @@ class ParseTests(unittest.TestCase):
         text = re.sub(r'Real input: .*', 'Real input: my own link, not a fixture, from the Podcasts app', GOOD)
         self.assertEqual(entries_verdict(text).status, 'proved')
 
+    def test_the_test_desk_proof_on_5684_counts(self):
+        """The Test Desk's PASS on #5684 read invalid twice: the app text it quoted, "Sent <name> to Spoken Margins.", was
+        taken for an unfilled slot, and "Neither is a repo fixture" for a fixture input."""
+        text = GOOD
+        text = re.sub(r'Real input: .*', 'Real input: two real Hacker Public Radio podcast MP3s (CC BY-SA). Neither is a repo '
+                      'fixture. This ran on the Test Desk on a test simulator with a fresh install, not on a real Library.', text)
+        text = re.sub(r'Result: .*', 'Result: PASS. Both MP3s arrived as Library items. The share sheet confirms with '
+                      '"Sent <name> to Spoken Margins." and the app announces the addition.', text)
+        self.assertEqual(entries_verdict(text).status, 'proved', entries_verdict(text).problems)
+
+    def test_negation_and_quotes_have_neighbours_that_still_fail(self):
+        good = {
+            'neither': 'Real input: neither file is a fixture',
+            'nor': 'Real input: my own MP3, nor is it a sample',
+            'none of': 'Real input: none of these are fixtures; real downloads',
+            "aren't": "Real input: real episodes, they aren't fixtures",
+            'curly quotes': 'Result: PASS - the sheet read \u201cSent <name> to Spoken Margins.\u201d',
+            'backticks': 'Result: PASS - the banner read `Added <title>`',
+        }
+        bad = {
+            'bare fixture': 'Real input: a fixture MP3',
+            'negation too far back': 'Real input: neither of the two real phones I own was used; a fixture MP3 instead',
+            'slot outside quotes': 'Result: PASS - "Sent it" then <what you observed>',
+            'unclosed quote': 'Result: PASS - "<what you observed>',
+            'slot in path': 'Path: <every hop>',
+        }
+        for name, line in good.items():
+            field = line.split(':', 1)[0]
+            with self.subTest(name):
+                text = re.sub(rf'^{field}:.*$', line, GOOD, flags=re.M)
+                self.assertEqual(entries_verdict(text).status, 'proved', (name, entries_verdict(text).problems))
+        for name, line in bad.items():
+            field = line.split(':', 1)[0]
+            with self.subTest(name):
+                text = re.sub(rf'^{field}:.*$', line, GOOD, flags=re.M)
+                self.assertEqual(entries_verdict(text).status, 'invalid', name)
+
     def test_the_newest_record_decides(self):
         fail = GOOD.replace('PASS - the episode opened at 12:41 and played', 'FAIL - opened nothing')
         waiver = 'Real-use proof waived: internal tooling with no listener surface'
