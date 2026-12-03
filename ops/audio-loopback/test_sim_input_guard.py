@@ -155,6 +155,57 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(self.run_guard(pin=True, wait=3)[0], 1)
 
 
+class PinToolTests(unittest.TestCase):
+    """A desk may not replace the launchd pin (refused 2026-12-03), so the guard builds its own copy when it must."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.installed = self.root / 'installed'
+        self.source = self.root / 'sim-audio-pin.m'
+        self.source.write_text('// source')
+        self.built = self.root / 'cache'
+        self.calls = []
+
+    def clang(self, writes=NEW_PIN, code=0):
+        def run(command, **_):
+            self.calls.append(command)
+            if code == 0:
+                Path(command[-1]).write_bytes(writes)
+            return Answer(code)
+        return run
+
+    def tool(self, run):
+        return guard_module.pin_tool(installed=self.installed, source=self.source, built=self.built, run=run)
+
+    def test_a_current_installed_pin_is_used_and_nothing_is_built(self):
+        self.installed.write_bytes(NEW_PIN)
+        self.assertEqual(self.tool(self.clang()), self.installed)
+        self.assertEqual(self.calls, [])
+
+    def test_an_old_installed_pin_gets_a_built_copy(self):
+        self.installed.write_bytes(b'--status --blackhole')
+        tool = self.tool(self.clang())
+        self.assertTrue(str(tool).startswith(str(self.built)))
+        self.assertEqual(self.calls[0][0], 'clang')
+        self.assertIn(str(self.source), self.calls[0])
+
+    def test_the_built_copy_is_reused_until_the_source_changes(self):
+        first = self.tool(self.clang())
+        self.assertEqual(self.tool(self.clang()), first)
+        self.assertEqual(len(self.calls), 1)
+        self.source.write_text('// changed source')
+        self.assertNotEqual(self.tool(self.clang()), first)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_a_failed_build_gives_no_tool(self):
+        self.assertIsNone(self.tool(self.clang(code=1)))
+
+    def test_a_build_without_the_input_commands_gives_no_tool(self):
+        self.assertIsNone(self.tool(self.clang(writes=b'old')))
+
+
 # Anything that reads or sets the Mac's own default devices. CoreSimulator's effectiveDefaultInputDeviceUID is the
 # Mac's default input as a Simulator sees it, so it is on the list too.
 MAC_DEFAULTS = re.compile(
