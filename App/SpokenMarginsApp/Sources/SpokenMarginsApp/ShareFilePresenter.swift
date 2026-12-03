@@ -20,9 +20,15 @@ enum ShareFilePresenter {
     /// shared or was cancelled. Your AI's "Share with Your AI" hands it the prompt and, when the listener chose it, the
     /// listening signals file (#5472, Design 2a). Calls `completion` at once without a foreground window.
     static func present(items: [Any], completion: @escaping () -> Void) {
-        guard let top = topViewController() else { return completion() }
+        present(items: items) { (_: Bool) in completion() }
+    }
+
+    /// The same, telling `completion` whether the listener finished sharing (true) or cancelled (false). Send my listening
+    /// (#4050) waits for a reply only after a finished share. False at once without a foreground window.
+    static func present(items: [Any], completion: @escaping (_ completed: Bool) -> Void) {
+        guard let top = topViewController() else { return completion(false) }
         let controller = makeController(items: items, anchoredIn: top.view)
-        controller.completionWithItemsHandler = { _, _, _, _ in completion() }
+        controller.completionWithItemsHandler = { _, completed, _, _ in completion(completed) }
         top.present(controller, animated: true)
     }
 

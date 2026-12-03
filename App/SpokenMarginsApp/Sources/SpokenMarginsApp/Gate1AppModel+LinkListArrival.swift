@@ -272,6 +272,9 @@ extension Gate1AppModel {
             guard !linkListArrivalIsBusy else { return .notAdded(Self.collectionImportBusyMessage) }
             beginAIReply(text, surface: surface)
             return .readingLinkList
+        case .aiRules(let text):
+            beginAIRulesReply(text, surface: LinkListPasteRead.Surface(surface))
+            return .readingLinkList
         case .link(let url):
             return pasteAndGoWithoutLinkList(url.absoluteString)
         case .assistantPrompt, .notALink, .nothingPasted:
@@ -328,6 +331,11 @@ extension Gate1AppModel {
             switch reading {
             case .list(let list):
                 await self.runPastedLinkList(list, readID: readID)
+            case .aiRules(let content):
+                // A saved reply with the rules block (#4050): its rules wait on the Rules screen.
+                self.sourceImportTask = nil
+                let saved = await self.receiveAIRules(content, opensRules: true)
+                self.linkListArrival.finishRead(readID, saved ? .added : .refused(AIRulesWords.makeFailed))
             case .refused(let message):
                 self.sourceImportTask = nil
                 self.linkListArrival.finishRead(readID, .refused(message))

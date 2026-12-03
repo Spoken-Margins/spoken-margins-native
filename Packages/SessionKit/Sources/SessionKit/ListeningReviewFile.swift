@@ -249,7 +249,8 @@ public enum ListeningReviewFile {
         margin.sessionId.hasSuffix("-live-session") || margin.movedOrigin != nil
     }
 
-    static func marginWords(_ margin: Interjection) -> String? {
+    /// A Margin's own words: the written text, or the transcript.
+    public static func marginWords(_ margin: Interjection) -> String? {
         for candidate in [margin.displayText, margin.cleanedTranscript, margin.transcript] {
             if let text = candidate?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty { return text }
         }
@@ -257,7 +258,7 @@ public enum ListeningReviewFile {
     }
 
     /// "0:12:05" for a place in a recording, "40%" for one in text.
-    static func place(of margin: Interjection) -> String {
+    public static func place(of margin: Interjection) -> String {
         if let ms = margin.anchor.mediaTimeMs {
             let seconds = max(0, ms) / 1000
             return String(format: "%d:%02d:%02d", seconds / 3600, (seconds % 3600) / 60, seconds % 60)

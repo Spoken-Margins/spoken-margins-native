@@ -28,6 +28,10 @@ extension Gate1AppModel {
             switch LinkListArrivalPlan.classifyPaste(content) {
             case .notALinkList:
                 break
+            case .aiRules:
+                // A reply from the listener's AI with its rules block (#4050): never added as text, read for Rules.
+                beginAIRulesReply(content, surface: .pasteAndGo)
+                return .readingLinkList
             case .assistantPrompt:
                 // The prompt the app gave the listener holds an example list; it must never be added as a brief.
                 return .notAdded(LinkListArrivalPlan.assistantPromptMessage)

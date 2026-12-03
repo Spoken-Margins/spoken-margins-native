@@ -8,6 +8,8 @@ struct FollowListsScreen: View {
     let model: Gate1AppModel
     let subscriptions: [FeedSubscription]
     let artwork: FollowingArtworkCache
+    /// Whether Rules is pushed. A binding, so a reply from the listener's AI can open Rules from Following (#4050).
+    @Binding var showsRules: Bool
 
     @ObservedObject private var listsState = FollowListsState.shared
     @ObservedObject private var rulesState = ListeningRulesState.shared
@@ -110,12 +112,17 @@ struct FollowListsScreen: View {
             }
             // Rules apply to any show, not only to shows in a list, so the row is here with no lists too.
             Section {
-                NavigationLink {
-                    RulesScreen(model: model, subscriptions: subscriptions)
-                        .miniPlayerKeepOut()
-                } label: {
-                    LabeledContent(ListeningRuleScreens.title, value: ListeningRuleScreens.rowValue(rules: rulesState.rules))
-                        .frame(minHeight: 44)
+                Button { showsRules = true } label: {
+                    HStack {
+                        LabeledContent(ListeningRuleScreens.title, value: ListeningRuleScreens.rowValue(rules: rulesState.rules))
+                            .foregroundStyle(AppColors.text)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(AppColors.secondaryText)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("followLists.rules")
             }
@@ -123,6 +130,10 @@ struct FollowListsScreen: View {
         .scrollContentBackground(.hidden)
         .background(AppColors.bone)
         .navigationTitle(FollowListWords.listsTitle)
+        .navigationDestination(isPresented: $showsRules) {
+            RulesScreen(model: model, subscriptions: subscriptions)
+                .miniPlayerKeepOut()
+        }
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await model.reloadFollowLists()

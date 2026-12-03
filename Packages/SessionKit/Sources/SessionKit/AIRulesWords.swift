@@ -58,8 +58,10 @@ public enum AIRulesWords {
 
     public static let worthSendingHeader = "Worth sending to a friend"
     public static let done = "Done"
-    /// A spoken Margin with no transcript: "Spoken Margin · 0:42".
-    public static func spokenMargin(duration: String) -> String { "Spoken Margin · \(duration)" }
+    /// A spoken Margin with no transcript.
+    public static let spokenMarginNoWords = "Spoken Margin"
+    /// A Worth sending row's footnote: "Planet Money · 0:12:05".
+    public static func worthSendingPlace(itemTitle: String, place: String) -> String { "\(itemTitle) · \(place)" }
 
     // MARK: Why a rule couldn't be used
 
