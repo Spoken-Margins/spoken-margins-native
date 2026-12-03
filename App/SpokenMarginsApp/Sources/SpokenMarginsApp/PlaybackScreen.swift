@@ -274,6 +274,9 @@ struct PlaybackScreen: View {
             }
             .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
             .padding(.vertical, 18)
+            // Room for the last row to scroll clear of Next Margin, as content: a margin on this scroll view broke the
+            // pane's layout (`NextMarginPillClearance.pageEnd`, #5728).
+            .padding(.bottom, CGFloat(NextMarginPillClearance.pageEnd(dockHidden: timelineDock.hidesDock, onNow: true)))
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity, alignment: .top)
         }
@@ -344,7 +347,8 @@ struct PlaybackScreen: View {
                     // Next Margin floats over the bottom right of every tab (owner's prototype v3, #3216). Not while the
                     // Timeline editor has the keyboard, and not on Now while Back to playing holds the bottom band there
                     // (#5457), which it would cover. Timeline's and Margins' lists leave room to scroll their last row
-                    // clear of it; Now leaves none, since a margin on its page broke its layout (`NextMarginPillClearance`, #5728).
+                    // clear of it by a margin; Now by room at the end of its page, since a margin there broke its layout
+                    // (`NextMarginPillClearance`, #5728).
                     .contentMargins(.bottom, CGFloat(NextMarginPillClearance.bottom(
                         dockHidden: timelineDock.hidesDock, onNow: selectedPane == .now)), for: .scrollContent)
                     .overlay(alignment: .bottomTrailing) {

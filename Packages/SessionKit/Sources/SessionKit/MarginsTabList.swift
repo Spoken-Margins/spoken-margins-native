@@ -185,14 +185,23 @@ public enum NextMarginPillClearance {
     public static let points: Double = 60
 
     /// The bottom content margin for the pane showing: none while the Timeline editor has the keyboard (the dock and the
-    /// pill are hidden), and none on Now. Now's page ends in the passage's own bottom padding and, once the listener
-    /// scrolls away, in Back to playing's band; the margin there stacked on the band (0 pt of page above it in landscape
-    /// on a small phone at accessibility sizes), and on hosted runs its mere presence on Now's scroll view made the dock
-    /// and the page re-divide the screen: the text area moved 116 to 126 pt as the band came and went, and with a friend's
-    /// card play/pause ended past the window (#5728; branch-t3 on main d742dfb failed, the same tree without this margin on
-    /// Now passed). Timeline and Margins keep it.
+    /// pill are hidden), and none on Now, which leaves its room at the end of its page instead (`pageEnd`). As a margin on
+    /// Now's scroll view it stacked on Back to playing's band (0 pt of page above it in landscape on a small phone at
+    /// accessibility sizes), and on hosted runs its mere presence made the dock and the page re-divide the screen: the text
+    /// area moved 116 to 126 pt as the band came and went, and with a friend's card play/pause ended past the window
+    /// (#5728; branch-t3 on main d742dfb failed, the same tree without this margin on Now passed). Timeline and Margins
+    /// keep it.
     public static func bottom(dockHidden: Bool, onNow: Bool) -> Double {
         dockHidden || onNow ? 0 : points
+    }
+
+    /// The room Now's page leaves at its own end, below its last row, so that row scrolls clear of the pill: a podcast's
+    /// last Nearby Margins row, the first-Margin card's Dismiss, or the end of a scene while its lit sentence shows (#5728
+    /// audit). It only lengthens the page, never shrinks the scroll view, and stays the same whether Back to playing
+    /// shows or not, so neither the band nor the pill coming and going moves the page. Other panes leave theirs as a
+    /// margin (`bottom`).
+    public static func pageEnd(dockHidden: Bool, onNow: Bool) -> Double {
+        onNow && !dockHidden ? points : 0
     }
 }
 

@@ -169,6 +169,21 @@ final class MarginsTabSeedGatesTests: XCTestCase {
                                         + NextMarginPillClearance.bottom(dockHidden: false, onNow: true))
     }
 
+    /// Wherever the pill can show, the end of the list can scroll clear of it: Timeline and Margins by the scroll view's
+    /// margin, Now by room at the end of its own page, which only lengthens the page and never shrinks the scroll view
+    /// (#5728 audit). With neither on Now, a podcast's last Nearby Margins row or the first-Margin card's Dismiss sat
+    /// under the pill at the bottom of the page, out of reach.
+    func testTheEndOfEveryPaneScrollsClearOfThePill() {
+        for onNow in [true, false] {
+            XCTAssertEqual(NextMarginPillClearance.bottom(dockHidden: false, onNow: onNow)
+                               + NextMarginPillClearance.pageEnd(dockHidden: false, onNow: onNow),
+                           NextMarginPillClearance.points, "onNow: \(onNow)")
+        }
+        XCTAssertEqual(NextMarginPillClearance.pageEnd(dockHidden: false, onNow: false), 0,
+                       "Timeline and Margins already leave the room as a margin; not twice")
+        XCTAssertEqual(NextMarginPillClearance.pageEnd(dockHidden: true, onNow: true), 0, "no dock, no pill")
+    }
+
     /// Coming back from recording or writing a Margin, the permission prompt or the full Timeline rebuilds the playback
     /// screen with the same item. That is not an open: it stays on the pane the listener left, never switching to Margins
     /// (#5680 audit on e3f9af2, finding 2). A new item, or a fresh open after the Library or the item's screen, still does.
