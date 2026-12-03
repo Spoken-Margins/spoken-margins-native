@@ -45,6 +45,17 @@ public enum ServerSendConsent {
         defaults.object(forKey: key(for: feature)) as? Int == disclosureVersion(repliesOffered: repliesOffered)
     }
 
+    /// Every version whose words include the answers paragraph (#4675).
+    static let answersDisclosureVersions: Set<Int> = [4, repliesDisclosureVersion]
+
+    /// Whether the listener once agreed to links that take answers, under any wording that said so. Collecting the
+    /// answers to links already sent asks only this: a later bump for something else (5 and 6 add DeviceCheck, #1728)
+    /// must not stop a friend's answers arriving, since they wait on the server only until the link ends.
+    public static func hasAgreedToAnswers(in defaults: UserDefaults = .standard) -> Bool {
+        guard let stored = defaults.object(forKey: key(for: .shareLinks)) as? Int else { return false }
+        return answersDisclosureVersions.contains(stored)
+    }
+
     public static func record(_ feature: ServerSendFeature, repliesOffered: Bool = false, in defaults: UserDefaults = .standard) {
         defaults.set(disclosureVersion(repliesOffered: repliesOffered), forKey: key(for: feature))
     }
@@ -109,7 +120,7 @@ public enum ShareLinkConsentCopy {
         ]
         if repliesOffered { lines.append("Your friend can answer through the link.") }
         lines.append("A random code with no name ties your links to this phone's copy of the app.")
-        lines.append("If your links are reported, Apple keeps a mark on this iPhone for us, even after you delete the app.")
+        lines.append("If your links are reported, Apple keeps a mark for this iPhone for us, even after you delete the app.")
         lines.append("Or send the file. It never touches our server.")
         return lines.joined(separator: "\n\n")
     }
