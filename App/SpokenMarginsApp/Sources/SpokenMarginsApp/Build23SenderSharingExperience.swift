@@ -51,7 +51,7 @@ struct Build23SenderSharingExperience: View {
                 if case .ready = state { coordinator.recordSystemShareShown() }
             }
             .task {
-                isLinkOffered = await linkSender.isOffered()
+                isLinkOffered = true // throwaway look (#1728): draw the bar as a links-on build does
                 // Only once links are offered: at `onAppear` the switch is still unread (#1728 Design, flow 6).
                 if isLinkOffered { await linkSender.refreshStandingIfDue() }
             }
