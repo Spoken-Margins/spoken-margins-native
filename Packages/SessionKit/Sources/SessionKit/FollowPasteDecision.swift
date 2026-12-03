@@ -13,6 +13,9 @@ public enum FollowPasteDecision: Equatable {
 
     public static let notALinkMessage = "The clipboard doesn’t hold a link. Copy a show’s link, then tap Paste."
     public static let sheetTitle = "Follow a show"
+    /// The sheet's title, and the plus button's label, in a build with book clubs, where the sheet also starts a club
+    /// (#1799, Design "Follow sheet"). The web listener has no clubs and keeps "Follow a show".
+    public static func sheetTitle(clubs: Bool) -> String { clubs ? "Add to Following" : sheetTitle }
     /// The Follow sheet's footer under the link field (#4176). A paid show's private RSS link follows like any other
     /// feed, and members find it on the creator's or membership page, not in a podcast app. #5094 puts the same words on
     /// the web Follow sheet; keep the two alike by hand. No privacy promise here: see the #4176 Design, Default 3.

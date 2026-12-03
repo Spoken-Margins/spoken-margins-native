@@ -1,0 +1,174 @@
+import Foundation
+import XCTest
+@testable import SessionKit
+
+/// A book club's Report sheet (#1799, Design on the issue, "Report sheet"): the request for one friend's post and for the
+/// whole club on the reply box's report route, the answers, the post a Margin's row reports, and the sheet's banners. The
+/// shapes are the server's (`research/B4/server/internal/api/club_reports.go`, `docs/design/club-mailbox.md` section 7).
+final class ClubReportTests: XCTestCase {
+    private let host = "spokenmargins.com"
+
+    private func fields(_ request: ClubClient.Request) -> [String: String] {
+        var result: [String: String] = [:]
+        for pair in String(decoding: request.body ?? Data(), as: UTF8.self).split(separator: "&") {
+            let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
+            result[parts[0].removingPercentEncoding!] = (parts.count > 1 ? parts[1] : "").removingPercentEncoding!
+        }
+        return result
+    }
+
+    // MARK: Requests
+
+    func testAMarginReportNamesItsPostAndCarriesTheReadProof() throws {
+        let invite = ClubInvite.random()
+        let request = try ReplyBoxRequests.report(invite: invite, post: 4, category: .harassment, reason: " Rude ", host: host)
+        XCTAssertEqual(request.method, "POST")
+        XCTAssertEqual(request.path, "/api/v1/clubs/\(invite.id)/report")
+        XCTAssertEqual(request.bearer, invite.credentials.readProof, "the server disables a post only with the read proof")
+        XCTAssertEqual(request.contentType, "application/x-www-form-urlencoded")
+        XCTAssertEqual(fields(request), ["category": "harassment", "post": "4", "reason": "Rude"])
+        XCTAssertFalse(String(decoding: request.body!, as: UTF8.self).contains(invite.key.fragment), "K stays home")
+        XCTAssertThrowsError(try ReplyBoxRequests.report(invite: invite, post: 0, category: .other, reason: nil, host: host)) {
+            XCTAssertEqual($0 as? ReplyBoxRequests.Failure, .badPost)
+        }
+    }
+
+    func testAClubReportNamesNoPostAndSendsNoBearer() throws {
+        let invite = ClubInvite.random()
+        let request = try ReplyBoxRequests.report(invite: invite, post: nil, category: .hatefulConduct, reason: "   ", host: host)
+        XCTAssertEqual(request.path, "/api/v1/clubs/\(invite.id)/report")
+        XCTAssertNil(request.bearer, "a whole-club report needs only the id, as a link report does")
+        XCTAssertEqual(fields(request), ["category": "hateful_conduct"])
+    }
+
+    func testAbuseMaterialCarriesTheInviteLinkOnTheHostEitherWay() throws {
+        let invite = ClubInvite.random()
+        let link = "https://\(host)/c/\(invite.id)#\(invite.key.fragment)"
+        let post = try ReplyBoxRequests.report(invite: invite, post: 2, category: .abuseMaterial, reason: nil, host: host)
+        XCTAssertEqual(fields(post), ["category": "abuse_material", "post": "2", "link": link])
+        XCTAssertEqual(post.bearer, invite.credentials.readProof)
+        let club = try ReplyBoxRequests.report(invite: invite, post: nil, category: .abuseMaterial, reason: nil, host: host)
+        XCTAssertEqual(fields(club), ["category": "abuse_material", "link": link])
+        XCTAssertNil(club.bearer)
+        for category in ReplyReportCategory.allCases where category != .abuseMaterial {
+            let other = try ReplyBoxRequests.report(invite: invite, post: nil, category: category, reason: nil, host: host)
+            XCTAssertNil(fields(other)["link"], "\(category) never carries the key")
+        }
+    }
+
+    func testTheReasonSendsTheProofOnlyAfterAPostReport() {
+        let invite = ClubInvite.random()
+        let afterPost = ReplyBoxRequests.reportReason(invite: invite, reference: "R-1", reason: " Spam. ", sendsReadProof: true)
+        XCTAssertEqual(afterPost.path, "/api/v1/clubs/\(invite.id)/report/reason")
+        XCTAssertEqual(afterPost.bearer, invite.credentials.readProof)
+        XCTAssertEqual(fields(afterPost), ["ref": "R-1", "reason": "Spam."])
+        XCTAssertNil(ReplyBoxRequests.reportReason(invite: invite, reference: "R-1", reason: "x", sendsReadProof: false).bearer)
+    }
+
+    // MARK: Sends and answers
+
+    func testClubReportAnswers() async {
+        let invite = ClubInvite.random()
+        func outcome(_ status: Int, _ body: String = "{}", offline: Bool = false) async -> ReplyBoxActions.ReportResult {
+            let actions = ClubReportActions(send: { _, _ in
+                if offline { throw URLError(.notConnectedToInternet) }
+                return (status, Data(body.utf8))
+            }, host: host)
+            return await actions.report(invite, post: nil, category: .other, reason: nil)
+        }
+        let filed = await outcome(200, #"{"filed":true,"reasonOutstanding":false,"ref":"R-9"}"#)
+        XCTAssertEqual(filed, .filed(reference: "R-9", reasonOutstanding: false, closeFailed: false))
+        let owed = await outcome(200, #"{"filed":true,"reasonOutstanding":true,"ref":"R-9"}"#)
+        XCTAssertEqual(owed, .filed(reference: "R-9", reasonOutstanding: true, closeFailed: false))
+        let gone = await outcome(404)
+        XCTAssertEqual(gone, .boxEnded)
+        let takenDown = await outcome(410)
+        XCTAssertEqual(takenDown, .boxEnded, "a club already taken down has nothing left to report")
+        let limited = await outcome(429)
+        XCTAssertEqual(limited, .failed)
+        let offline = await outcome(200, offline: true)
+        XCTAssertEqual(offline, .failed)
+        XCTAssertEqual(ReplyBoxRequests.reportOutcome(status: 410, body: Data()), .failed, "a reply box's 410 stays a failure")
+    }
+
+    func testTheSendsGoOutAsBuilt() async {
+        let invite = ClubInvite.random()
+        let sent = Sent()
+        let actions = ClubReportActions(send: { request, _ in sent.append(request); return (200, Data(#"{"ok":true}"#.utf8)) }, host: host)
+        _ = await actions.report(invite, post: 7, category: .copyright, reason: nil)
+        let reasonWent = await actions.sendReason(invite, post: nil, reference: "R-2", reason: "Mine.")
+        XCTAssertTrue(reasonWent)
+        XCTAssertEqual(sent.requests.map(\.path), ["/api/v1/clubs/\(invite.id)/report", "/api/v1/clubs/\(invite.id)/report/reason"])
+        XCTAssertEqual(sent.requests.map(\.bearer), [invite.credentials.readProof, nil])
+    }
+
+    private final class Sent: @unchecked Sendable {
+        private let lock = NSLock()
+        private var list: [ClubClient.Request] = []
+        var requests: [ClubClient.Request] { lock.withLock { list } }
+        func append(_ request: ClubClient.Request) { lock.withLock { list.append(request) } }
+    }
+
+    // MARK: The post a Margin reports
+
+    func testAMarginReportsTheFirstUnreportedFriendPostOnItsLayer() {
+        func post(_ seq: Int, layer: String?, own: Bool = false) -> ClubRecord.Post {
+            ClubRecord.Post(seq: seq, packageDigest: "d\(seq)", layerId: layer, senderId: nil, senderLabel: nil, itemId: "i",
+                            receivedAt: Date(timeIntervalSince1970: Double(seq)), isOwn: own)
+        }
+        var record = ClubRecord(invite: .random(), name: "Thursday Readers", creatorLabel: nil, role: .joined,
+                                joinedAt: Date(timeIntervalSince1970: 0),
+                                posts: [post(1, layer: nil, own: true), post(2, layer: "a"), post(3, layer: "b"), post(5, layer: "b")])
+        XCTAssertEqual(ClubReportActions.post(carrying: "a", in: record), 2)
+        XCTAssertEqual(ClubReportActions.post(carrying: "b", in: record), 3)
+        XCTAssertNil(ClubReportActions.post(carrying: "zzz", in: record))
+        record.reportedPostNumbers = [3]
+        XCTAssertEqual(ClubReportActions.post(carrying: "b", in: record), 5, "a merged layer's next post, not the reported one")
+        record.reportedPostNumbers = [3, 5]
+        XCTAssertNil(ClubReportActions.post(carrying: "b", in: record))
+    }
+
+    // MARK: Sheet
+
+    func testTheClubSheetHasNoToggleAndSaysReported() {
+        XCTAssertTrue(ReplyReportForm().alsoStop, "a reply box keeps its toggle on by default")
+        var margin = ReplyReportForm(purpose: .clubMargin)
+        XCTAssertFalse(margin.alsoStop)
+        margin.category = .harassment
+        _ = margin.beginSending()
+        XCTAssertEqual(margin.finishReport(.filed(reference: " R-3 ", reasonOutstanding: false, closeFailed: false)),
+                       .init(banner: "Reported. Reference R-3.", hidesAnswer: true))
+
+        var club = ReplyReportForm(purpose: .club)
+        club.category = .other
+        _ = club.beginSending()
+        XCTAssertEqual(club.finishReport(.filed(reference: nil, reasonOutstanding: false, closeFailed: false))?.banner, "Reported.")
+        _ = club.beginSending()
+        XCTAssertEqual(club.finishReport(.boxEnded)?.banner, "This club has already ended.")
+
+        var ended = ReplyReportForm(purpose: .clubMargin)
+        ended.category = .other
+        _ = ended.beginSending()
+        XCTAssertEqual(ended.finishReport(.boxEnded)?.banner, ReplyReportForm.clubMarginEnded)
+
+        var owed = ReplyReportForm(purpose: .club)
+        owed.category = .other
+        _ = owed.beginSending()
+        XCTAssertNil(owed.finishReport(.filed(reference: "R-4", reasonOutstanding: true, closeFailed: false)))
+        XCTAssertEqual(owed.cancelled()?.banner, "Reported. Reference R-4.")
+        owed.reason = "Spam"
+        _ = owed.beginSending()
+        XCTAssertEqual(owed.finishReason(succeeded: true, reference: "R-4", closeFailed: false)?.banner, "Reported. Reference R-4.")
+
+        var reply = ReplyReportForm()
+        reply.category = .other
+        _ = reply.beginSending()
+        XCTAssertEqual(reply.finishReport(.filed(reference: "R-5", reasonOutstanding: false, closeFailed: false))?.banner,
+                       "Report sent. Reference R-5.", "a reply box's words are unchanged")
+
+        XCTAssertEqual(ClubWords.reportMarginTitle, "Report this Margin")
+        XCTAssertEqual(ClubWords.reportClubTitle, "Report this club")
+        XCTAssertEqual(ClubWords.reportMarginFootnote, "This Margin is removed for everyone in the club at once.")
+        XCTAssertEqual(ClubWords.reportClubFootnote, "Reporting ends this club for everyone in it.")
+    }
+}

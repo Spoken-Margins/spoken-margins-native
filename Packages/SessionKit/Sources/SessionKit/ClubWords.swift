@@ -52,6 +52,7 @@ public enum ClubWords {
         }
     }
 
+    public static let linkProblemTitle = "Can't open this club"
     public static let damagedLink = "This club link doesn't open a club. Ask your friend to send it again."
 
     // MARK: The club screen
@@ -150,6 +151,8 @@ public enum ClubWords {
 
     public static let followRowTitle = "Start a book club"
     public static let followRowFootnote = "Hear friends' Margins on what you're all reading"
+    public static let followPasteLabel = "Paste a link to a show, a list or a club"
+    public static let followFieldPlaceholder = "Paste a feed or invite link"
     public static let destinationTitle = "A book club"
 
     // MARK: VoiceOver
