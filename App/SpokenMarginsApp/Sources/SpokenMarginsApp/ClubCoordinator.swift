@@ -38,8 +38,16 @@ final class ClubCoordinator: ObservableObject {
     @Published var linkProblem: String?
     /// The club screen to push on Following.
     @Published var openClubId: String?
-    /// The New book club sheet (from the Follow sheet or "Where should this go?").
+    /// The New book club sheet (from the Follow sheet, "Where should this go?" or an ended club's Start a new club).
     @Published var isStartSheetPresented = false
+    /// The "Continue" form of the sheet, from the club screen's "Clubs need your OK again." banner.
+    @Published var isAgreeAgainPresented = false
+    /// A club whose invite goes to the system share sheet: right after Start, or from Invite friends.
+    @Published var inviteToShare: ClubInvite?
+    /// "Posted to Thursday Readers", shown once on the club screen after a post.
+    @Published var postedMessage: String?
+    /// A sheet that hands off to a club sheet (Follow) is still up: the club sheet waits for it to close.
+    @Published var holdsSheets = false
 
     private weak var model: Gate1AppModel?
     private var pickup: ClubPickup?
@@ -50,7 +58,7 @@ final class ClubCoordinator: ObservableObject {
     private let bridge = BridgeService.makeStore()
     /// The club transport. Tests set a stand-in before the first check or tap.
     var send: ClubClient.Send = ClubTransport.send
-    /// Builds one item's packet for a post. The model's share export provides it; tests set a stand-in.
+    /// Builds one item's packet for a post. Nil uses the model's share packet builder; tests set a stand-in.
     var buildPacket: (@MainActor (_ itemId: String, _ marginIds: [String], _ clubId: String) async throws -> ClubOutgoingPacket)?
 
     init(model: Gate1AppModel) {
@@ -223,6 +231,11 @@ final class ClubCoordinator: ObservableObject {
         }
     }
 
+    /// Report this Margin and Report this club go through the same consented send (#1799, Design "Report sheet").
+    func makeReportActions() -> ClubReportActions {
+        ClubReportActions(send: consentedSend, host: ProductServer.host)
+    }
+
     private func makeActions() -> ClubActions {
         if let actions { return actions }
         let made = ClubActions(client: ClubClient(send: consentedSend), store: { [weak self] in
@@ -293,17 +306,31 @@ final class ClubCoordinator: ObservableObject {
 
     /// Post: each ticked item's packet in turn. Returns what went and the failure that stopped the rest.
     func post(items: [(itemId: String, marginIds: [String])], to clubId: String) async -> ClubPostResult {
-        guard let buildPacket else { return ClubPostResult(failure: .unexpected) }
+        guard let model else { return ClubPostResult(failure: .unexpected) }
+        let build = buildPacket ?? { [weak model] itemId, marginIds, clubId in
+            guard let model else { throw CancellationError() }
+            return try await model.buildClubPacket(itemId: itemId, marginIds: marginIds, clubId: clubId)
+        }
         var packets: [ClubOutgoingPacket] = []
         for item in items {
             do {
-                packets.append(try await buildPacket(item.itemId, item.marginIds, clubId))
+                packets.append(try await build(item.itemId, item.marginIds, clubId))
+            } catch let failure as ClubClient.Failure {
+                return ClubPostResult(failure: failure)
             } catch {
                 return ClubPostResult(failure: .unexpected)
             }
         }
         let result = await makeActions().post(packets, to: clubId)
+        // Each posted Margin is marked shared only once the server took its packet, so OwnMarginEchoes knows it.
+        let posted = Set(result.postedItemIds)
+        for packet in packets where posted.contains(packet.itemId) {
+            model.recordClubPostShared(packet)
+        }
         await reloadRecords()
+        if result.failure == nil, !posted.isEmpty, let name = record(clubId)?.name {
+            postedMessage = ClubWords.posted(clubName: name)
+        }
         return result
     }
 
@@ -330,6 +357,10 @@ struct ClubActionError: Error, Equatable {
     let failure: ClubClient.Failure?
 
     init(_ error: Error) {
+        if let already = error as? ClubActionError {
+            self = already
+            return
+        }
         switch error as? ClubActions.Failure {
         case .client(let failure):
             self.failure = failure

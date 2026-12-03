@@ -92,8 +92,66 @@ struct ReplyReportSheet: View {
     let seq: Int
     let layerID: String
 
+    var body: some View {
+        let replyBoxes = replyBoxes, boxId = boxId, seq = seq, layerID = layerID
+        ReportFormSheet(
+            title: ReplyArrivalWords.reportTitle,
+            purpose: .replyBoxAnswer,
+            identifierPrefix: "replyBox.report",
+            footnote: nil,
+            top: { EmptyView() },
+            sendReport: { category, reason, alsoStop in
+                await replyBoxes.report(boxId: boxId, seq: seq, category: category, reason: reason, alsoStop: alsoStop)
+            },
+            sendReason: { reference, reason in
+                await replyBoxes.sendReportReason(boxId: boxId, reference: reference, reason: reason)
+            },
+            // The sheet goes first; the answer is hidden and the banner shown after, so nothing on the card moves under it.
+            finish: { completion in
+                Task { await replyBoxes.finishReport(completion, layerId: layerID) }
+            }
+        )
+    }
+}
+
+/// The report form a sheet draws: a reply box's "Report this answer" (screen E), or a book club's "Report this Margin"
+/// and "Report this club" (#1799, `ClubReportSheet`). The rules are `ReplyReportForm`; the sends and what a closing
+/// result does are the caller's. Only a reply box shows the "Also stop answers" toggle.
+struct ReportFormSheet<Top: View>: View {
+    let title: String
+    let identifierPrefix: String
+    /// The line over Report, or nil.
+    let footnote: String?
+    let top: Top
+    /// The category, the written reason (nil when none) and the toggle.
+    let sendReport: @MainActor (ReplyReportCategory, String?, Bool) async -> ReplyBoxActions.ReportResult
+    /// The filed report's reference and the reason.
+    let sendReason: @MainActor (String, String) async -> Bool
+    /// Called after the sheet is dismissed, with what it closed with.
+    let finish: @MainActor (ReplyReportForm.Completion) -> Void
+
     @Environment(\.dismiss) private var dismiss
-    @State private var form = ReplyReportForm()
+    @State private var form: ReplyReportForm
+
+    init(
+        title: String,
+        purpose: ReplyReportForm.Purpose,
+        identifierPrefix: String,
+        footnote: String?,
+        @ViewBuilder top: () -> Top,
+        sendReport: @escaping @MainActor (ReplyReportCategory, String?, Bool) async -> ReplyBoxActions.ReportResult,
+        sendReason: @escaping @MainActor (String, String) async -> Bool,
+        finish: @escaping @MainActor (ReplyReportForm.Completion) -> Void
+    ) {
+        self.title = title
+        self.identifierPrefix = identifierPrefix
+        self.footnote = footnote
+        self.top = top()
+        self.sendReport = sendReport
+        self.sendReason = sendReason
+        self.finish = finish
+        _form = State(initialValue: ReplyReportForm(purpose: purpose))
+    }
 
     /// Once the report is filed and a reason is owed, the category and the toggle are what was sent: they no longer change.
     private var isFiled: Bool {
@@ -104,6 +162,8 @@ struct ReplyReportSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                top
+
                 Section(ReplyArrivalWords.reportCategorySection) {
                     ForEach(ReplyReportCategory.allCases) { category in
                         Button {
@@ -122,7 +182,7 @@ struct ReplyReportSheet: View {
                             .contentShape(Rectangle())
                         }
                         .accessibilityAddTraits(form.category == category ? .isSelected : [])
-                        .accessibilityIdentifier("replyBox.report.category.\(category.rawValue)")
+                        .accessibilityIdentifier("\(identifierPrefix).category.\(category.rawValue)")
                     }
                 }
                 .disabled(isFiled || form.isSending)
@@ -130,25 +190,35 @@ struct ReplyReportSheet: View {
                 Section {
                     AppTextField(ReplyArrivalWords.reportReasonPlaceholder, text: $form.reason, axis: .vertical)
                         .lineLimit(3...8)
-                        .accessibilityIdentifier("replyBox.report.reason")
+                        .accessibilityIdentifier("\(identifierPrefix).reason")
                 } header: {
                     Text(ReplyArrivalWords.reportReasonSection)
                 } footer: {
                     if let footer = form.footer {
                         Text(footer)
-                            .accessibilityIdentifier("replyBox.report.footer")
+                            .accessibilityIdentifier("\(identifierPrefix).footer")
                     }
                 }
 
-                Section {
-                    Toggle(ReplyArrivalWords.reportAlsoStop, isOn: $form.alsoStop)
-                        .tint(AppColors.evergreen)
-                        .accessibilityIdentifier("replyBox.report.alsoStop")
+                if form.purpose == .replyBoxAnswer {
+                    Section {
+                        Toggle(ReplyArrivalWords.reportAlsoStop, isOn: $form.alsoStop)
+                            .tint(AppColors.evergreen)
+                            .accessibilityIdentifier("\(identifierPrefix).alsoStop")
+                    }
+                    .disabled(isFiled || form.isSending)
                 }
-                .disabled(isFiled || form.isSending)
+
+                if let footnote {
+                    Section {
+                    } footer: {
+                        Text(footnote)
+                            .accessibilityIdentifier("\(identifierPrefix).footnote")
+                    }
+                }
             }
             .miniPlayerKeepOut()
-            .navigationTitle(ReplyArrivalWords.reportTitle)
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -161,7 +231,7 @@ struct ReplyReportSheet: View {
                     } else {
                         Button(ReplyArrivalWords.reportSend, action: send)
                             .disabled(!form.canSend)
-                            .accessibilityIdentifier("replyBox.report.send")
+                            .accessibilityIdentifier("\(identifierPrefix).send")
                     }
                 }
             }
@@ -176,11 +246,10 @@ struct ReplyReportSheet: View {
         Task {
             let completion: ReplyReportForm.Completion?
             if case .reasonOwed(let reference, let closeFailed) = from {
-                let succeeded = await replyBoxes.sendReportReason(boxId: boxId, reference: reference, reason: form.reason)
+                let succeeded = await sendReason(reference, form.reason)
                 completion = form.finishReason(succeeded: succeeded, reference: reference, closeFailed: closeFailed)
             } else if let category {
-                let result = await replyBoxes.report(
-                    boxId: boxId, seq: seq, category: category, reason: form.trimmedReason, alsoStop: form.alsoStop)
+                let result = await sendReport(category, form.trimmedReason, form.alsoStop)
                 completion = form.finishReport(result)
             } else {
                 completion = form.finishReport(.failed)
@@ -193,10 +262,9 @@ struct ReplyReportSheet: View {
         if let completion = form.cancelled() { close(with: completion) } else { dismiss() }
     }
 
-    /// The sheet goes first; the answer is hidden and the banner shown after, so nothing on the card moves under it.
+    /// The sheet goes first; what the result does comes after.
     private func close(with completion: ReplyReportForm.Completion) {
         dismiss()
-        let replyBoxes = replyBoxes, layerID = layerID
-        Task { await replyBoxes.finishReport(completion, layerId: layerID) }
+        finish(completion)
     }
 }

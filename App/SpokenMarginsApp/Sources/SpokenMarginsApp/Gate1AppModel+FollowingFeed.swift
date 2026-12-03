@@ -9,7 +9,7 @@ extension Gate1AppModel {
     var followingFriends: [FollowingFriends.Friend] {
         FollowingFriends.friends(from: sharedMarginRows.map {
             MarginCollection.SharedEntry(interjection: $0.interjection, layer: $0.layer, itemTitle: $0.itemTitle)
-        }) // a packet with no usable name is still a row, "A friend" (#4104)
+        }, excludingLayerIds: clubs.ownedLayerIds) // a packet with no usable name is still a row, "A friend" (#4104); a club's Margins count on its row (#1799)
     }
 
     /// Friends and the shows that are not Quiet, newest first. Quiet shows stay in `followingShowListCache.quiet`.

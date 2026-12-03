@@ -57,6 +57,8 @@ struct ExperienceSourcesScreen: View, Equatable {
     @ObservedObject private var papers = PaperSourcesState.shared
     /// The reading list whose screen is open.
     @State private var openPapers: String?
+    /// Book clubs (#1799): their own object, so a check or a mute redraws the club rows.
+    @ObservedObject private var clubs: ClubCoordinator
 
     /// The shows are pushed inside this stack, so the list is not destroyed when one opens and keeps its own place
     /// (#2395). It takes no scroll binding from the root: the tab bar redraws on every model publish, and a fresh binding
@@ -65,6 +67,7 @@ struct ExperienceSourcesScreen: View, Equatable {
         self.model = model
         _feed = StateObject(wrappedValue: ScreenInputsFeed(model: model, read: Inputs.init))
         _aiSuggestions = ObservedObject(wrappedValue: model.aiFollowSuggestionsModel)
+        _clubs = ObservedObject(wrappedValue: model.clubs)
     }
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
@@ -131,17 +134,24 @@ struct ExperienceSourcesScreen: View, Equatable {
         let _ = ScreenRedrawProbe.record("following")
         #endif
         let inputs = feed.inputs
-        // A followed reading list is following something (#4341), so the empty state waits for none.
-        let showsEmptyState = FollowingFeed.showsEmptyState(showsEmpty: inputs.showsEmptyState, papersLoaded: papers.loaded, followsPapers: !papers.records.isEmpty)
+        // Book clubs sit among friends and shows; a muted one goes to Quiet (#1799). None in a build without clubs.
+        let clubRows = ClubsFeature.built ? clubs.records.map(FollowingClubRow.init) : []
+        // A followed reading list is following something (#4341), and so is a club, so the empty state waits for none.
+        let showsEmptyState = FollowingFeed.showsEmptyState(
+            FollowingFeed.showsEmptyState(showsEmpty: inputs.showsEmptyState, papersLoaded: papers.loaded, followsPapers: !papers.records.isEmpty),
+            clubCount: clubRows.count)
         let selectedList = showsEmptyState ? nil : FollowingByList.resolvedSelection(selectedListID, in: listsState.lists)
         // Under a list chip only that list's shows are drawn; under All nothing changes (J13). Reading lists sit among
         // friends and shows under All, by the newest date a paper joined them, and are hidden under a chip like friends.
         let byList = FollowingByList.screen(
             selected: selectedList, lists: listsState.lists,
-            feedRows: FollowingFeed.rows(inputs.feedRows, splicingPapers: papers.visibleRows, showsLoaded: inputs.showsLoaded && papers.loaded), shows: inputs.list,
+            feedRows: FollowingFeed.rows(
+                FollowingFeed.rows(inputs.feedRows, splicingPapers: papers.visibleRows, showsLoaded: inputs.showsLoaded && papers.loaded),
+                splicingClubs: clubRows, showsLoaded: inputs.showsLoaded && papers.loaded), shows: inputs.list,
             subscriptions: inputs.subscriptions
         )
         let quietPapers = selectedList == nil ? papers.quietRows : []
+        let quietClubs = selectedList == nil ? FollowingFeed.quietClubs(clubRows) : []
         NavigationStack(path: $path) {
             let list = FollowingShowList(rows: inputs.list.rows, quiet: byList.quiet)
             List {
@@ -197,7 +207,7 @@ struct ExperienceSourcesScreen: View, Equatable {
                                 case .list(let url):
                                     followSheetListURL = url
                                     isShowingFollowSheet = true
-                                case .followed, .stopped: break
+                                case .followed, .stopped, .club: break
                                 }
                             }
                         } else {
@@ -232,16 +242,18 @@ struct ExperienceSourcesScreen: View, Equatable {
                     case .friend(let friend): friendRow(friend)
                     case .show(let show): showRow(show)
                     case .papers(let row): paperSourceRow(row)
+                    case .club(let row): clubRow(row.id)
                     }
                 }
-                if !list.quiet.isEmpty || !quietPapers.isEmpty {
+                if !list.quiet.isEmpty || !quietPapers.isEmpty || !quietClubs.isEmpty {
                     Section {
                         if isQuietExpanded {
                             ForEach(list.quiet) { row in showRow(row) }
                             ForEach(quietPapers) { row in paperSourceRow(row) }
+                            ForEach(quietClubs) { row in clubRow(row.id) }
                         }
                     } header: {
-                        quietHeader(title: "Quiet (\(list.quiet.count + quietPapers.count))")
+                        quietHeader(title: "Quiet (\(list.quiet.count + quietPapers.count + quietClubs.count))")
                     }
                 }
             }
@@ -293,10 +305,12 @@ struct ExperienceSourcesScreen: View, Equatable {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: { isShowingFollowSheet = true }) {
-                        Label("Follow a show", systemImage: "plus").labelStyle(.iconOnly)
+                        Label(FollowPasteDecision.sheetTitle(clubs: ClubsFeature.built), systemImage: "plus").labelStyle(.iconOnly)
                     }
-                    .accessibilityLabel("Follow a show")
-                    .accessibilityHint("Follow a feed, browse podcasts and writers, or import from another app.")
+                    .accessibilityLabel(FollowPasteDecision.sheetTitle(clubs: ClubsFeature.built))
+                    .accessibilityHint(ClubsFeature.built
+                        ? "Follow a feed, browse podcasts and writers, start a book club, or import from another app."
+                        : "Follow a feed, browse podcasts and writers, or import from another app.")
                     .accessibilityIdentifier("sources.manageFeeds")
                 }
             }
@@ -340,6 +354,11 @@ struct ExperienceSourcesScreen: View, Equatable {
                 FollowingFriendItemsScreen(friend: friend)
                     .miniPlayerKeepOut()
             }
+            .navigationDestination(item: $clubs.openClubId) { clubId in
+                ClubScreen(model: model, clubId: clubId)
+                    .miniPlayerKeepOut()
+            }
+            .task { if !isEdgeSwipePreview { clubs.loadRecordsIfNeeded() } }
             .navigationDestination(item: $openPapers) { sourceID in
                 FollowedPapersScreen(sourceID: sourceID)
                     .miniPlayerKeepOut()
@@ -368,6 +387,22 @@ struct ExperienceSourcesScreen: View, Equatable {
     }
 
     // MARK: Rows
+
+    /// A book club's row (#1799): opens its club screen.
+    @ViewBuilder
+    private func clubRow(_ clubId: String) -> some View {
+        if let record = clubs.record(clubId) {
+            FollowingClubRowView(presentation: model.clubPresentation(record)) { clubs.openClubId = clubId }
+                .listRowInsets(EdgeInsets(
+                    top: 0,
+                    leading: horizontalSizeClass == .regular ? 28 : 16,
+                    bottom: 0,
+                    trailing: horizontalSizeClass == .regular ? 28 : 16
+                ))
+                .listRowSeparator(.hidden)
+                .listRowBackground(AppColors.bone)
+        }
+    }
 
     private func friendRow(_ friend: FollowingFriends.Friend) -> some View {
         FollowingFriendRowView(friend: friend) {
