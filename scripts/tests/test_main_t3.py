@@ -441,7 +441,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn('push', self.load('main-t3.yml'))
         self.assertEqual(data['concurrency'], {'group': 'main-t3', 'cancel-in-progress': False})
         # The bisect job (#4574) runs in the same run, so the group holds every probe too; no job has a group of its own.
-        self.assertEqual(sorted(data['jobs']), ['bisect', 'decide', 't3'])
+        self.assertEqual(sorted(data['jobs']), ['bisect', 'decide', 'retry', 't3'])
         self.assertEqual([name for name, job in data['jobs'].items() if 'concurrency' in job], [])
         self.assertEqual(data['jobs']['decide']['permissions'], {'contents': 'read', 'statuses': 'read'})
 
@@ -470,12 +470,77 @@ class WorkflowTests(unittest.TestCase):
     def test_the_bisect_job_runs_only_after_a_red_t3_and_never_after_an_error(self):
         """#4574: `error` and `success` prove nothing about a culprit; only `failure` names merges to bisect."""
         jobs = self.jobs()
-        self.assertEqual(jobs['t3']['outputs'], {'state': '${{ steps.run.outputs.state }}'})
+        self.assertEqual(jobs['t3']['outputs']['state'], '${{ steps.run.outputs.state }}')
         bisect = jobs['bisect']
         self.assertEqual(bisect['needs'], ['decide', 't3'])  # t3 needs decide, so the trunk gate still holds
         # !cancelled(), not always(): a run the owner cancels must not hold a Mac and the concurrency group for
         # 4 hours or open a revert (audit on b0d3d2f). It still runs after the failed t3 job a red main makes.
         self.assertEqual(bisect['if'], "${{ !cancelled() && needs.t3.outputs.state == 'failure' }}")
+
+    def test_a_runner_fault_dispatches_one_retry_and_a_real_failure_never_does(self):
+        """#5671: two runner faults in a row on 12-02 left main unchecked for hours, each waiting for the next tick.
+        The retry job starts one more run after `error` or a setup step that died before the suite (no state, not
+        started), never after a test failure (that is the bisect job's), a green suite, a suite that began and was
+        killed (a timeout), or from a run that is itself the retry."""
+        jobs = self.jobs()
+        self.assertEqual(jobs['t3']['outputs']['started'], '${{ steps.run.outputs.started }}')
+        retry = jobs['retry']
+        self.assertEqual(retry['needs'], ['decide', 't3'])
+        self.assertEqual(retry['if'], "${{ !cancelled() && !inputs.retry_of && needs.decide.outputs.run == 'true' && "
+                         "needs.t3.result == 'failure' && (needs.t3.outputs.state == 'error' || "
+                         "(needs.t3.outputs.state == '' && needs.t3.outputs.started != 'true')) }}")
+        self.assertEqual(retry['runs-on'], 'ubuntu-latest')
+        self.assertEqual(retry['permissions'], {'contents': 'read', 'actions': 'write'})  # no status or issue write
+        self.assertEqual(retry['env']['SHA'], '${{ needs.decide.outputs.sha }}')  # the faulted commit, not a newer head
+        self.assertIn('scripts/main_t3.py retry --sha "$SHA" --run-id "$GITHUB_RUN_ID"', retry['steps'][-1]['run'])
+
+    def retry(self, runs, force=False):
+        import argparse
+        from unittest import mock
+        dispatched, summary = [], []
+
+        def fake_gh(*args, **kw):
+            if args[0] == 'api':
+                return json.dumps({'workflow_runs': runs})
+            dispatched.append(args)
+            return ''
+        with mock.patch.object(M, 'gh', fake_gh), mock.patch.object(M, 'repo', lambda: 'o/r'), \
+                mock.patch.object(M, 'write_summary', summary.append):
+            M.command_retry(argparse.Namespace(sha='a' * 40, run_id='9', force=force, ref='main'))
+        return dispatched, ' '.join(summary)
+
+    def test_the_retry_dispatches_the_faulted_commit_marked_as_the_retry(self):
+        dispatched, summary = self.retry([{'id': 9, 'status': 'in_progress', 'event': 'schedule'},
+                                          {'id': 8, 'status': 'completed', 'event': 'schedule'}])
+        self.assertEqual(dispatched, [('workflow', 'run', 'main-t3.yml', '-R', 'o/r', '--ref', 'main', '-f', 'sha=' + 'a' * 40,
+                                       '-f', 'force=false', '-f', 'retry_of=9')])
+        self.assertIn('dispatched one retry of run 9', summary)
+
+    def test_the_retry_never_cancels_a_waiting_run(self):
+        """Audit on 640e3d6: GitHub keeps one pending run per concurrency group and a new one cancels it, so a retry
+        dispatched while the 13:30 tick waits would push out the run before the owner's phone build."""
+        for status in M.WAITING_STATES:
+            dispatched, summary = self.retry([{'id': 9, 'status': 'in_progress'},
+                                              {'id': 10, 'status': status, 'event': 'schedule'}])
+            self.assertEqual(dispatched, [], status)
+            self.assertIn('10 (schedule) is already waiting', summary)
+
+    def test_the_retry_is_not_held_by_its_own_run(self):
+        self.assertEqual(M.waiting_runs([{'id': 9, 'status': 'queued'}], '9'), [])
+
+    def test_the_suite_marks_itself_started(self):
+        import inspect
+        source = inspect.getsource(M.command_run)
+        self.assertLess(source.index("write_outputs(started='true')"), source.index('set_status('))
+
+    def test_the_retry_run_says_so_in_its_decision(self):
+        inputs = self.load('main-t3.yml')['workflow_dispatch']['inputs']
+        self.assertEqual(inputs['retry_of']['default'], '')
+        decide = self.jobs()['decide']['steps'][-1]
+        self.assertEqual(decide['env']['RETRY_OF'], '${{ inputs.retry_of }}')
+        self.assertIn('${RETRY_OF:+--retry-of "$RETRY_OF"}', decide['run'])
+        self.assertEqual(M.retry_note(''), '')
+        self.assertIn('the one retry of run 46850538209 after its runner fault', M.retry_note('46850538209'))
 
     def test_the_bisect_job_has_its_own_clock_history_and_the_rights_it_uses(self):
         jobs = self.jobs()
