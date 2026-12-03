@@ -523,7 +523,8 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
         }
     }
 
-    /// #469: the Timeline's Margin moment for a shared podcast Margin (#158) marks it heard when its voice starts.
+    /// #469: the Timeline's Margin moment for a shared podcast Margin (#158) marks it heard once its voice has played 5 s,
+    /// or to its end if shorter (#5701); the fixture's voice is 2 s, so at its end.
     func testPlayingASharedMarginsMomentMarksItHeard() throws {
         let fixture = try SharedMarginHearingFixture(itemID: "real-source", makeWAV: makeTestWAV)
         defer { fixture.cleanUp() }
@@ -536,8 +537,12 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
         defer { model.endMarginMoment(); model.pause() }
         XCTAssertNil(try fixture.storedRecord()?.firstHeardAt, "the lead-in alone isn't hearing it")
         model.playMarginMomentNow()
-        XCTAssertEqual(model.sharedMarginRows.first { $0.interjection.id == fixture.record.id }?.isNew, false, "shown as heard at once")
-        try waitUntil("its voice started and the mark is stored; \(fixture.heardWriteNote())") { try fixture.storedRecord()?.firstHeardAt != nil } // written off the main thread (#2509)
+        XCTAssertEqual(model.sharedMarginRows.first { $0.interjection.id == fixture.record.id }?.isNew, true, "its first sound isn't hearing it (#5701)")
+        XCTAssertNil(try fixture.storedRecord()?.firstHeardAt, "its first sound isn't hearing it (#5701)")
+        try waitUntil("its voice played to its end and it shows as heard", timeout: 10) {
+            model.sharedMarginRows.first { $0.interjection.id == fixture.record.id }?.isNew == false
+        }
+        try waitUntil("the mark is stored; \(fixture.heardWriteNote())") { try fixture.storedRecord()?.firstHeardAt != nil } // written off the main thread (#2509)
         XCTAssertNil(model.diagnostics["marginMoment.chime"], "a muted layer's Margin plays with no chime (#932)")
     }
 
@@ -1275,7 +1280,7 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
         model.playMarginMomentNow()
         XCTAssertEqual(model.diagnostics["marginMoment.chime"], "played:shared::received::note", "the chime plays first")
         XCTAssertNil(try fixture.storedRecord()?.firstHeardAt, "their voice waits for the chime")
-        try waitUntil("their voice follows the chime; \(fixture.heardWriteNote())") { try fixture.storedRecord()?.firstHeardAt != nil }
+        try waitUntil("their voice follows the chime and plays to its end; \(fixture.heardWriteNote())", timeout: 10) { try fixture.storedRecord()?.firstHeardAt != nil }
         XCTAssertNil(model.pendingImportedCommentary, "the automatic prompt adds no second cue for the same Margin")
     }
 

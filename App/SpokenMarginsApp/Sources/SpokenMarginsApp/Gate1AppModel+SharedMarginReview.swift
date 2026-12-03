@@ -23,7 +23,7 @@ struct NewMarginsOfferRequest: Equatable {
 /// "Review new Margins" (#474): plays an item's shared Margins that the listener hasn't heard, one after another,
 /// each with a short lead-in, through the same conductor as "Play this moment". Which Margins, in what order, and
 /// where the source hops between them is decided in SessionKit (`SharedMarginReview`, `MarginMomentSequence`).
-/// This file starts the review and marks each Margin heard when its voice starts.
+/// This file starts the review and marks each Margin heard once its voice has played 5 s, or to its end if shorter (#5701).
 extension Gate1AppModel {
     /// What the listener turned down on the offer, for the life of the app. See `NewMarginsOfferMemory`.
     private static var declinedNewMargins = NewMarginsOfferMemory()
