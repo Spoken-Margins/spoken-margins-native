@@ -285,26 +285,42 @@ struct Build23BackToSelectionButton: View {
 /// "Send as a file" in the pinned bar, under the filled "Share link" (#3896): a plain full-width text button, so the
 /// bar still holds one main action. In the compact bars (#5335) its text is smaller and capped with the bar, with the
 /// Large Content Viewer for a long press, and the same name, icon and identifier; sideways the bar sizes it to its label.
+///
+/// `prominent` makes it the bar's filled main action, for a sender whose links are paused or ended (#1728 Design): the
+/// same name, icon, hint and identifier. `isPreparing` shows "Getting ready…" while the preview builds, as the links-off
+/// Share button does.
 struct Build23SendFileButton: View {
     let isEnabled: Bool
     let identifier: String
     var compact = false
+    var prominent = false
+    var isPreparing = false
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            if compact {
-                label.font(.subheadline.weight(.semibold))
-            } else {
-                label
+        if prominent {
+            Button(action: action) {
+                Label(isPreparing ? "Getting ready…" : "Send as a file", systemImage: isPreparing ? "hourglass" : "doc")
             }
+            .filledActionButton()
+            .disabled(!isEnabled || isPreparing)
+            .accessibilityHint("Opens the share sheet with your Margins as a file")
+            .accessibilityIdentifier(identifier)
+        } else {
+            Button(action: action) {
+                if compact {
+                    label.font(.subheadline.weight(.semibold))
+                } else {
+                    label
+                }
+            }
+            .buttonStyle(.borderless)
+            .tint(AppColors.evergreen)
+            .disabled(!isEnabled)
+            .modifier(CompactBarLargeContentViewer(isOn: compact))
+            .accessibilityHint("Opens the share sheet with your Margins as a file")
+            .accessibilityIdentifier(identifier)
         }
-        .buttonStyle(.borderless)
-        .tint(AppColors.evergreen)
-        .disabled(!isEnabled)
-        .modifier(CompactBarLargeContentViewer(isOn: compact))
-        .accessibilityHint("Opens the share sheet with your Margins as a file")
-        .accessibilityIdentifier(identifier)
     }
 
     private var label: some View {

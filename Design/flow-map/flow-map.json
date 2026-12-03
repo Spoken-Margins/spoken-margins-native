@@ -3905,7 +3905,7 @@
    "control_kind": "button",
    "presentation": "system",
    "file": "Build23SenderSharingExperience.swift",
-   "line": 417,
+   "line": 514,
    "anchor": "share(.file)",
    "present_line": 172,
    "condition": "Links on: the file is the second choice under Share link.",
@@ -3923,11 +3923,47 @@
    "control_kind": "button",
    "presentation": "system",
    "file": "Build23SenderSharingExperience.swift",
-   "line": 423,
+   "line": 520,
    "anchor": "identifier: \"build23.sender.share.present\"",
    "present_line": 172,
    "condition": "Links on, on the recipient preview once the packet is ready.",
    "notes": "id build23.sender.share.present.",
+   "sharing": true,
+   "rulings": [
+    "r04"
+   ]
+  },
+  {
+   "id": "s087",
+   "from": "Build23SenderSharingExperience",
+   "to": "SHARE_SHEET",
+   "control": "Send as a file, filled (review, links paused or ended)",
+   "control_kind": "button",
+   "presentation": "system",
+   "file": "Build23SenderSharingExperience.swift",
+   "line": 354,
+   "anchor": "share(.file)",
+   "present_line": 172,
+   "condition": "Links on but paused or ended for this phone (#1728): Send as a file is the filled main action and Share link stays, dimmed, under it.",
+   "notes": "id build23.sender.review.share.file, prominent. Same file share sheet as s005.",
+   "sharing": true,
+   "rulings": [
+    "r04"
+   ]
+  },
+  {
+   "id": "s088",
+   "from": "Build23SenderSharingExperience",
+   "to": "SHARE_SHEET",
+   "control": "Send as a file, filled (recipient preview, links paused or ended)",
+   "control_kind": "button",
+   "presentation": "system",
+   "file": "Build23SenderSharingExperience.swift",
+   "line": 372,
+   "anchor": "identifier: \"build23.sender.share.present\"",
+   "present_line": 172,
+   "condition": "Links paused or ended for this phone (#1728), on the recipient preview; reads Getting ready… while the packet builds.",
+   "notes": "id build23.sender.share.present, prominent.",
    "sharing": true,
    "rulings": [
     "r04"
