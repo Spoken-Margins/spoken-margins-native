@@ -70,8 +70,33 @@ final class ShareLinkDeviceCheckTests: XCTestCase {
         return await ShareLinkSenderCheck.check(using: client, deviceCheck: tokens, tokenTimeout: timeout)
     }
 
-    private func json(_ data: Data) -> [String: AnyHashable] {
-        (try? JSONSerialization.jsonObject(with: data)) as? [String: AnyHashable] ?? [:]
+    /// A check body as its keys and typed values. `JSONDecoder` rather than `JSONSerialization`, which on Linux reads
+    /// a JSON `true` back as the number 1.
+    private struct Body: Decodable, Equatable {
+        var deviceCheck: Bool?
+        var deviceCheckToken: String?
+        var keys: Set<String> = []
+        private struct Key: CodingKey {
+            var stringValue: String
+            var intValue: Int? { nil }
+            init(stringValue: String) { self.stringValue = stringValue }
+            init?(intValue: Int) { nil }
+        }
+        init(deviceCheck: Bool? = nil, deviceCheckToken: String? = nil) {
+            self.deviceCheck = deviceCheck
+            self.deviceCheckToken = deviceCheckToken
+            keys = Set([deviceCheck.map { _ in "deviceCheck" }, deviceCheckToken.map { _ in "deviceCheckToken" }].compactMap { $0 })
+        }
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: Key.self)
+            deviceCheck = try container.decodeIfPresent(Bool.self, forKey: Key(stringValue: "deviceCheck"))
+            deviceCheckToken = try container.decodeIfPresent(String.self, forKey: Key(stringValue: "deviceCheckToken"))
+            keys = Set(container.allKeys.map(\.stringValue))
+        }
+    }
+
+    private func json(_ data: Data) -> Body? {
+        try? JSONDecoder().decode(Body.self, from: data)
     }
 
     func testTheFirstCheckOffersATokenAndMakesNone() async {
@@ -79,7 +104,7 @@ final class ShareLinkDeviceCheckTests: XCTestCase {
         let bodies = Bodies()
         let result = await check(tokens: tokens, answers: [(200, Self.allowed)], bodies: bodies)
         XCTAssertEqual(result, .standing(ShareLinkSenderStanding(permit: "p", sharingPausedUntil: nil, sharingEnded: false, hasTakedownNotice: false)))
-        XCTAssertEqual(bodies.values.map(json), [["deviceCheck": true]])
+        XCTAssertEqual(bodies.values.map(json), [Body(deviceCheck: true)])
         XCTAssertEqual(tokens.requests, 0, "no token until the server asks for one")
     }
 
@@ -92,8 +117,8 @@ final class ShareLinkDeviceCheckTests: XCTestCase {
             permit: nil, sharingPausedUntil: ShareLinkSenderCheck.parseDate("2026-12-09T15:40:00Z"), sharingEnded: false, hasTakedownNotice: false)))
         XCTAssertEqual(tokens.requests, 1)
         XCTAssertEqual(bodies.values.map(json), [
-            ["deviceCheck": true],
-            ["deviceCheck": true, "deviceCheckToken": Data("dc-token".utf8).base64EncodedString()],
+            Body(deviceCheck: true),
+            Body(deviceCheck: true, deviceCheckToken: Data("dc-token".utf8).base64EncodedString()),
         ])
     }
 
