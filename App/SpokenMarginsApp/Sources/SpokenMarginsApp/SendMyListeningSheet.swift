@@ -77,7 +77,7 @@ struct SendMyListeningSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Button(action: send) {
                 HStack(spacing: 8) {
-                    if isPreparing { ProgressView().tint(.white).accessibilityHidden(true) } else { Image(systemName: "arrow.up") }
+                    if isPreparing { ProgressView().tint(AppColors.onEvergreen).accessibilityHidden(true) } else { Image(systemName: "arrow.up") }
                     Text(isPreparing ? AIRulesWords.preparing : AIRulesWords.send)
                 }
                 .frame(maxWidth: .infinity)
@@ -183,7 +183,6 @@ private struct ListeningFilePicture: View {
         .padding(14)
         .background(AppColors.bone, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 14).stroke(AppColors.border) }
-        .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(AIRulesWords.pictureSpoken(summary, includesMarginWords: includesMarginWords))
         .accessibilityAction(named: AIRulesWords.view, view)
@@ -212,8 +211,9 @@ private struct ListeningFilePicture: View {
                 Text("“\(words)”").font(.caption).foregroundStyle(AppColors.interjectText).lineLimit(2)
             } else {
                 VStack(alignment: .leading, spacing: 4) {
-                    Capsule().fill(AppColors.interjectText.opacity(0.18)).frame(height: 5)
-                    Capsule().fill(AppColors.interjectText.opacity(0.18)).frame(width: 30, height: 5)
+                    // Redacted words: neutral bars, not text.
+                    Capsule().fill(AppColors.border).frame(height: 5)
+                    Capsule().fill(AppColors.border).frame(width: 30, height: 5)
                 }
                 .padding(.vertical, 3)
             }
