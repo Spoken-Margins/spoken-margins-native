@@ -225,6 +225,7 @@ struct PlaybackScreen: View {
                     ArrivalFollowCard()
                 }
                 playbackHeader
+                    .playbackMusicLine() // Play over music: the one-time hint, or the chip while mixing (#4677)
                 capturePermissionRecovery
                 importedCommentaryControl
                 switch nowLayout {
@@ -499,7 +500,6 @@ struct PlaybackScreen: View {
                             SpokenNoteAudioVersionControl(clean: model.spokenNoteClean, noteId: noteId, placement: .listeningOptions)
                         }
                         playbackRateControl
-                        mixedAudioControl
                         PlaybackFollowOptionsView()
                         PlaybackPreparedAudioView(
                             fraction: model.renderedFractionForPlayback,
@@ -1252,25 +1252,6 @@ struct PlaybackScreen: View {
             .accessibilityIdentifier("playback.sourceText.button")
         }
 
-        if model.showsMixWithOtherAudioOption {
-            Toggle(isOn: Binding(
-                get: { model.mixesWithOtherAudio },
-                set: { model.setMixesWithOtherAudio($0) }
-            )) {
-                PlaybackControlLabel(
-                    title: "Mix",
-                    systemImage: model.mixesWithOtherAudio ? "checkmark.circle.fill" : "circle"
-                )
-                .frame(minHeight: 32)
-                .expandedHitArea(vertical: 6)
-            }
-            .toggleStyle(.button)
-            .disabled(model.snapshot.isRecording)
-            .accessibilityLabel("Mix with Other Audio")
-            .accessibilityValue(model.mixesWithOtherAudio ? "On" : "Off")
-            .accessibilityIdentifier("playback.mixWithOtherAudio.toggle")
-        }
-
         Button {
             isSleepTimerPresented = true
         } label: {
@@ -1317,96 +1298,6 @@ struct PlaybackScreen: View {
                     }
                 }
             }
-        }
-    }
-
-    private var mixedAudioVolumeSlider: some View {
-        VStack(spacing: 4) {
-            Slider(
-                value: $model.mixedPlaybackVolume,
-                in: 0...Gate1AppModel.mixedPlaybackVolumeMaximum,
-                step: 0.05,
-                onEditingChanged: { isEditing in
-                    if !isEditing {
-                        model.mixedPlaybackVolumeChanged()
-                    }
-                }
-            )
-            .tint(AppColors.ochre)
-            .accessibilityLabel("Spoken Margins level")
-            .accessibilityValue(
-                Text(model.mixedPlaybackVolume, format: .percent.precision(.fractionLength(0)))
-            )
-            .accessibilityIdentifier("playback.mixedAudioVolume.slider")
-            HStack {
-                Text("Muted")
-                Spacer()
-                Text("100%")
-            }
-            .font(.caption2)
-            .foregroundStyle(AppColors.watchSecondary)
-        }
-    }
-
-    private var lowerBackgroundAudioToggle: some View {
-        // The icon swaps between a filled check and an empty circle, as the Mix toggle's does, so "on" doesn't
-        // rest on the tint alone (#1923).
-        Toggle(
-            isOn: Binding(
-                get: { model.lowersBackgroundAudio },
-                set: { model.setLowersBackgroundAudio($0) }
-            )
-        ) {
-            Label(
-                "Lower Background Audio",
-                systemImage: model.lowersBackgroundAudio ? "checkmark.circle.fill" : "circle"
-            )
-        }
-        .font(.subheadline.weight(.semibold))
-        .tint(AppColors.ochre)
-        .accessibilityIdentifier("playback.lowerBackgroundAudio.toggle")
-        .accessibilityHint("Lowers other apps’ audio while Spoken Margins plays. Starts off for each session.")
-        .toggleStyle(.button)
-    }
-
-    @ViewBuilder
-    private var mixedAudioControl: some View {
-        if model.showsMixWithOtherAudioOption && model.mixesWithOtherAudio {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Label("Spoken Margins level", systemImage: "speaker.wave.2")
-                    Spacer()
-                    Text(model.mixedPlaybackVolume, format: .percent.precision(.fractionLength(0)))
-                        .monospacedDigit()
-                }
-                .font(.caption.weight(.semibold))
-
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
-                        mixedAudioVolumeSlider.frame(minWidth: 120)
-                        lowerBackgroundAudioToggle.fixedSize(horizontal: true, vertical: false)
-                    }
-                    VStack(alignment: .leading, spacing: 10) {
-                        mixedAudioVolumeSlider
-                        lowerBackgroundAudioToggle
-                    }
-                }
-
-                Text("Make Spoken Margins easier to hear by lowering other apps while listening. Their volume returns when you pause or turn this off.")
-                    .font(.footnote)
-                    .foregroundStyle(AppColors.watchSecondary)
-
-                Text("Other audio can continue. Control Spoken Margins here; Lock Screen and headphone controls may control the other app.")
-                    .font(.footnote)
-                    .foregroundStyle(AppColors.watchSecondary)
-            }
-            .padding(14)
-            .foregroundStyle(.white)
-            .background(AppColors.watchControl.opacity(0.72))
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .disabled(model.snapshot.isRecording)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("playback.mixedAudio.control")
         }
     }
 

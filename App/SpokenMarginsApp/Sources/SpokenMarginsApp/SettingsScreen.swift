@@ -236,7 +236,7 @@ struct SettingsScreen: View, Equatable {
     @ViewBuilder
     private func destination(_ page: SettingsPage) -> some View {
         switch page {
-        case .listening: settingsPage("Listening", id: page) { voiceSection; controlsSection }
+        case .listening: settingsPage("Listening", id: page) { musicSection; voiceSection; controlsSection }
         case .notesAndFiles: settingsPage("Notes & Files", id: page) { notesAndFilesSections }
         case .connectedApps: settingsPage("Connected Apps", id: page) { connectedAppsSection }
         case .storage: settingsPage("Storage", id: page) { storageSection }
@@ -369,26 +369,31 @@ struct SettingsScreen: View, Equatable {
         }
     }
 
+    /// Play over music (#4677): one remembered switch, first on the Listening page. Off while mixing stops mixing at once.
+    private var musicSection: some View {
+        Section {
+            Toggle(
+                "Play over music",
+                isOn: Binding(
+                    get: { model.showsMixWithOtherAudioOption },
+                    set: { enabled in
+                        model.showsMixWithOtherAudioOption = enabled
+                        model.mixWithOtherAudioAvailabilityChanged()
+                    }
+                )
+            )
+            .accessibilityIdentifier("settings.mixWithOtherAudio.toggle")
+        } header: {
+            Text("Music")
+        } footer: {
+            Text("Headphone buttons and the Lock Screen player then control the music.")
+        }
+    }
+
     /// The listening controls, shown in place on their own page instead of folded into Voice (#5609).
     @ViewBuilder
     private var controlsSection: some View {
         Section("Controls") {
-                SettingsExplained(
-                    topic: .mixWithOtherAudio, info: $info,
-                    explanation: "Adds a per-session option to the listening screen. It lets music or other audio continue, but Lock Screen and headphone controls may control the other app. Each listening session starts with this option off."
-                ) {
-                    Toggle(
-                        "Show “Mix with Other Audio”",
-                        isOn: Binding(
-                            get: { model.showsMixWithOtherAudioOption },
-                            set: { enabled in
-                                model.showsMixWithOtherAudioOption = enabled
-                                model.mixWithOtherAudioAvailabilityChanged()
-                            }
-                        )
-                    )
-                    .accessibilityIdentifier("settings.mixWithOtherAudio.toggle")
-                }
                 Picker("Text Navigation", selection: model.screenBinding(\.skipUnit)) {
                     Text("Sentence").tag("sentence")
                     Text("Paragraph").tag("paragraph")
