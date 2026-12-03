@@ -83,6 +83,9 @@ struct LiveSessionView: View, Equatable {
     /// The session on screen is the door's 30-second practice (#4678 Design, section 3). In memory only: a practice left
     /// by a kill opens later as a normal session titled "Practice".
     @State private var isPractice = false
+    /// Spoken Margins this practice finished recording. A finished one is filed in the background and reaches the session a
+    /// moment later, so the practice waits for it before it ends, or Practice done would say "No Margin this time".
+    @State private var practiceSpokenFinished = 0
     // Running
     @State private var pane: LiveSessionPane = .margins
     @State private var cover: Cover?
@@ -158,7 +161,9 @@ struct LiveSessionView: View, Equatable {
                     // Lime on the dark plate, evergreen on the bone setup screen (#3733). Set on the button, not the stack, so a sheet it presents stays evergreen.
                     .tint(isRunningScreen ? AppColors.listeningAccent : AppColors.evergreen)
                     .accessibilityLabel("Back")
-                    .accessibilityHint("Leaves this screen. The session keeps running.")
+                    .accessibilityHint(isPractice && controller.session != nil
+                                       ? "Ends the practice. It isn't saved."
+                                       : "Leaves this screen. The session keeps running.")
                     .accessibilityIdentifier("liveSession.back.button")
                 }
                 // Return is a new line in a field, so Done closes the keyboard whichever field has it: the setup and
@@ -197,6 +202,8 @@ struct LiveSessionView: View, Equatable {
         }
         .onChange(of: controller.session?.id) { _, _ in
             showsEndCard = false
+            // A session started on this screen after a practice ended opens on Margins, as any new session does (#4678).
+            if controller.isRunning { pane = .margins }
             closeIfTheLinkFoundNoSession()
         }
         // Any cover opening or closing clears a refusal, so the next writing screen starts clean.
@@ -248,17 +255,26 @@ struct LiveSessionView: View, Equatable {
         }
         .onChange(of: controller.isRecordingSpoken) { _, recording in
             if !recording && cover == .liveRecording { cover = nil }
+            if !recording && isPractice { practiceSpokenFinished += 1 }
         }
         // The practice ends itself at 30 seconds, or as soon as a Margin still being spoken or written then is filed.
         .task(id: practiceWatchId) {
             guard isPractice else { return }
+            var dueSince: Date?
             while !Task.isCancelled, isPractice, controller.isRunning {
                 if LiveSessionPractice.shouldEnd(
                     elapsedMs: controller.elapsedMs(at: Date()),
                     isRecording: controller.isRecordingSpoken || cover == .liveWriting
                 ) {
-                    endPractice()
-                    return
+                    // A spoken Margin just finished may still be on its way in: wait for it, at most 3 seconds (a
+                    // cancelled one never arrives).
+                    let due = dueSince ?? Date()
+                    dueSince = due
+                    let spokenIn = controller.session?.margins.filter(\.isSpoken).count ?? 0
+                    if spokenIn >= practiceSpokenFinished || Date().timeIntervalSince(due) >= 3 {
+                        endPractice()
+                        return
+                    }
                 }
                 try? await Task.sleep(for: .milliseconds(250))
             }
@@ -486,6 +502,7 @@ struct LiveSessionView: View, Equatable {
                     Label("Try It for 30 Seconds", systemImage: "timer").frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.bordered)
+                .buttonBorderShape(.roundedRectangle(radius: 12))
                 .tint(AppColors.evergreen)
                 .background(AppColors.softGreen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .accessibilityIdentifier("liveSession.tryPractice")
@@ -519,6 +536,7 @@ struct LiveSessionView: View, Equatable {
         dismissKeyboard()
         guard controller.session == nil else { return } // a double tap starts one practice
         isPractice = true
+        practiceSpokenFinished = 0
         controller.start(kind: .meeting, title: LiveSessionPractice.title, startPositionMs: nil, startWhere: nil)
     }
 
@@ -545,6 +563,7 @@ struct LiveSessionView: View, Equatable {
     private func practiceAgain() {
         controller.discard()
         isPractice = true
+        practiceSpokenFinished = 0
         controller.start(kind: .meeting, title: LiveSessionPractice.title, startPositionMs: nil, startWhere: nil)
     }
 
@@ -598,6 +617,22 @@ struct LiveSessionView: View, Equatable {
 
     @ViewBuilder
     private func paneContent(_ session: LiveSession) -> some View {
+        if showsPracticeDone {
+            // The card alone: nothing else on the screen acts on a practice about to be deleted (#4678).
+            ScrollView {
+                practiceDoneCard(session)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: 620)
+                    .frame(maxWidth: .infinity)
+            }
+        } else {
+            sessionPaneContent(session)
+        }
+    }
+
+    @ViewBuilder
+    private func sessionPaneContent(_ session: LiveSession) -> some View {
         switch pane {
         case .margins:
             LiveSessionMarginsPane(
@@ -610,9 +645,7 @@ struct LiveSessionView: View, Equatable {
                 setStartWhere: controller.setStartWhere, setStatedStart: { controller.setStatedStart($0) },
                 setSourceClock: { controller.setSourceClock(positionMs: $0) },
                 showError: { controller.errorMessage = $0 },
-                header: {
-                    if showsPracticeDone { practiceDoneCard(session) } else if controller.hasEnded { finishCard(session) }
-                })
+                header: { if controller.hasEnded { finishCard(session) } })
         }
     }
 
@@ -653,8 +686,13 @@ struct LiveSessionView: View, Equatable {
     private var pill: some View {
         if feed.inputs.showsMiniPlayer {
             MiniPlayerBar(openNowPlaying: {
-                controller.stopSpokenMargin()
-                dismiss()
+                // Leaving a practice deletes it, as Back does: its countdown lives only on this screen (#4678).
+                if isPractice && controller.session != nil {
+                    closePractice()
+                } else {
+                    controller.stopSpokenMargin()
+                    dismiss()
+                }
                 model.openPlayback()
             })
             .padding(.horizontal, 12)
