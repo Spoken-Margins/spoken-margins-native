@@ -15,9 +15,12 @@ final class SystemSpeechWarmUpHandOverTests: XCTestCase {
         var finishLoad: (@Sendable () -> Void)?
         var delivered: [@Sendable () -> Void] = []
         let loadStarted = XCTestExpectation(description: "the warm-up started loading")
+        let cap: TimeInterval
+
+        init(cap: TimeInterval = 3_600) { self.cap = cap }
 
         lazy var warmUp = SpeechEngineWarmUp(
-            cap: 3_600,
+            cap: cap,
             queue: DispatchQueue(label: "test.system-speech-warmup"),
             deliver: { [unowned self] body in lock.withLock { delivered.append(body) } },
             work: { [unowned self] done in
@@ -101,6 +104,34 @@ final class SystemSpeechWarmUpHandOverTests: XCTestCase {
         let newest = try XCTUnwrap(SpeechPlaybackPlanner.chunks(in: passage, from: 52).first)
         XCTAssertEqual(queued.entries.count, SpeechPlaybackPlanner.chunks(in: passage, from: 52).count)
         XCTAssertEqual(queued.entries.first?.utterance.speechString, newest.spokenText, "the newer start's words, from its place")
+        try client.stop()
+    }
+
+    /// The PR #5740 audit: at the cap the engine may still be loading, and `speak` would then block the main thread
+    /// on the rest of the load. The held start fails instead and nothing reaches the synthesizer.
+    func testAnEngineStillLoadingAtTheCapFailsTheStartInsteadOfSpeaking() throws {
+        let engine = ColdEngine(cap: 0.05)
+        let queued = Queued()
+        let client = try makeClient(engine, queued)
+        try client.play(targetId: "welcome", from: 0)
+        wait(for: [engine.loadStarted], timeout: 30)
+
+        // The load never answers. Wait for the cap's answer to reach the hop back; the deadline is only a ceiling.
+        let ceiling = Date().addingTimeInterval(30)
+        while engine.lock.withLock({ engine.delivered.isEmpty }), Date() < ceiling {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        }
+        let bodies = engine.lock.withLock { () -> [@Sendable () -> Void] in
+            defer { engine.delivered.removeAll() }
+            return engine.delivered
+        }
+        XCTAssertEqual(bodies.count, 1)
+        bodies.forEach { $0() }
+
+        XCTAssertTrue(queued.entries.isEmpty, "nothing is spoken on the main thread while the engine is still loading")
+        XCTAssertEqual(client.playbackStartStatus(targetId: "welcome"), .failed(SystemSpeechPlaybackClient.engineNotReadyFailure))
+        XCTAssertFalse(client.isAwaitingRenderedAudio(targetId: "welcome"))
+        XCTAssertEqual(client.diagnosticIntent, "stopped")
         try client.stop()
     }
 

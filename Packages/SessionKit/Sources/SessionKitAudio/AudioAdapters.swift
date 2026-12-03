@@ -1213,13 +1213,23 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
         handOverGeneration &+= 1
         let generation = handOverGeneration
         unspokenUtterances = utterances
-        engineWarmUp.whenWarm { [weak self] in self?.handOverUnspoken(generation: generation) }
+        engineWarmUp.whenWarm { [weak self] loaded in self?.handOverUnspoken(generation: generation, engineLoaded: loaded) }
     }
 
-    private func handOverUnspoken(generation: Int) {
+    private func handOverUnspoken(generation: Int, engineLoaded: Bool) {
         guard generation == handOverGeneration else { return }
         let utterances = unspokenUtterances
         unspokenUtterances.removeAll()
+        guard engineLoaded else {
+            // The engine still hasn't loaded at the cap. Speaking now would block the main thread on the rest of the
+            // load (the PR #5740 audit), so the start fails instead and the engine recovers it or shows the failure.
+            if utterances.contains(where: \.isNarration) {
+                chunksByUtteranceId.removeAll(keepingCapacity: true)
+                finalUtteranceId = nil
+                playbackStartFailure = Self.engineNotReadyFailure
+            }
+            return
+        }
         for entry in utterances {
             if entry.isNarration {
                 speakNarration(synthesizer, entry.utterance)
@@ -1228,6 +1238,9 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
             }
         }
     }
+
+    /// The start failure when the system speech engine had not loaded by the warm-up's cap (#5620).
+    static let engineNotReadyFailure = "system_speech_engine_not_ready"
 
     private func replaceSynthesizer() {
         synthesizer.delegate = nil
@@ -1304,6 +1317,7 @@ public final class SystemSpeechPlaybackClient: NSObject, AudioPlaybackClient, Sp
 /// its end of stream, and releasing one then is the #1230 crash. It runs once per launch, on the first narration or
 /// preview with the iOS voice, never at launch, so a listener who never uses the iOS voice loads nothing.
 public enum SystemSpeechEngineWarmUp {
+    /// The cap is `SpeechEngineWarmUp.defaultCap` (35 s): past the ~25 s fresh-install load, before the start watchdog.
     public static let shared = SpeechEngineWarmUp(work: { done in load(done) })
 
     nonisolated(unsafe) private static var keptSynthesizer: AVSpeechSynthesizer?

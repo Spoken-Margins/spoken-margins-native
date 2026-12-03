@@ -52,7 +52,7 @@ final class SpeechEngineWarmUpTests: XCTestCase {
         let warmUp = rig.makeWarmUp()
         let spoken = Spoken()
 
-        let ranNow = warmUp.whenWarm { spoken.add("first") }
+        let ranNow = warmUp.whenWarm { loaded in spoken.add("first loaded=\(loaded)") }
 
         XCTAssertFalse(ranNow, "a cold engine must not be spoken to on the caller's thread")
         XCTAssertEqual(spoken.all, [])
@@ -64,7 +64,7 @@ final class SpeechEngineWarmUpTests: XCTestCase {
         XCTAssertTrue(warmUp.isWarm)
         XCTAssertEqual(spoken.all, [], "the held speech goes back through deliver (the main queue in the app)")
         rig.runDelivered()
-        XCTAssertEqual(spoken.all, ["first"])
+        XCTAssertEqual(spoken.all, ["first loaded=true"])
     }
 
     func testOnceWarmTheSpeechRunsAtOnceAndTheEngineLoadsOnce() {
@@ -74,37 +74,43 @@ final class SpeechEngineWarmUpTests: XCTestCase {
         warmUp.warm()
         warmUp.warm()
         wait(for: [rig.loadStarted], timeout: 30)
-        warmUp.whenWarm { spoken.add("held") }
+        warmUp.whenWarm { _ in spoken.add("held") }
         rig.lock.withLock { rig.finishLoad }?()
         rig.lock.withLock { rig.finishLoad }?() // the engine answering twice (a second buffer) changes nothing
         rig.runDelivered()
 
-        let ranNow = warmUp.whenWarm { spoken.add("later") }
+        let ranNow = warmUp.whenWarm { _ in spoken.add("later") }
 
         XCTAssertTrue(ranNow)
         XCTAssertEqual(spoken.all, ["held", "later"])
         XCTAssertEqual(rig.lock.withLock { rig.loads }, 1)
     }
 
-    /// An engine that never answers must not hold playback forever: at the cap the held speech is let through.
-    func testAStalledLoadLetsTheSpeechThroughAtTheCap() {
+    /// The PR #5740 audit: a cap shorter than the load (20 s against the measured 25 s) let `speak` run on the main
+    /// thread while the engine was still loading, so the freeze was shorter but not gone. At the cap the held body is
+    /// told the engine is not loaded, the engine stays cold, and the load's real answer still warms it later.
+    func testTheCapReportsNotLoadedAndNeverMarksTheEngineWarm() {
         let rig = Rig()
         let warmUp = rig.makeWarmUp(cap: 0.05)
         let spoken = Spoken()
-        let delivered = expectation(description: "the cap released the held speech")
+        let delivered = expectation(description: "the cap answered the held body")
+        let deliveredOnce = DeliverProbe(delivered)
 
-        warmUp.whenWarm {
-            spoken.add("after the cap")
-            delivered.fulfill()
-        }
+        warmUp.whenWarm { loaded in spoken.add("loaded=\(loaded)") }
         wait(for: [rig.loadStarted], timeout: 30)
-        // The load never calls done. Poll for the cap's release; the timeout is only a ceiling.
-        let deadline = Date().addingTimeInterval(30)
-        while !warmUp.isWarm, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+        // The load hasn't answered. Wait for the cap's answer to reach deliver; the timeout is only a ceiling.
+        deliveredOnce.watch(rig)
+        wait(for: [delivered], timeout: 30)
         rig.runDelivered()
 
-        wait(for: [delivered], timeout: 30)
-        XCTAssertEqual(spoken.all, ["after the cap"])
+        XCTAssertEqual(spoken.all, ["loaded=false"], "past the cap the caller is told not to speak")
+        XCTAssertEqual(warmUp.currentState, .warming, "only the load's own answer makes the engine warm")
+        XCTAssertFalse(warmUp.whenWarm { loaded in spoken.add("again loaded=\(loaded)") }, "a later start waits again")
+
+        rig.lock.withLock { rig.finishLoad }?()
+        rig.runDelivered()
+        XCTAssertTrue(warmUp.isWarm)
+        XCTAssertEqual(spoken.all, ["loaded=false", "again loaded=true"])
     }
 
     /// The engine's load holds the warm-up's queue (that is what it does to the main thread today): the cap must
@@ -120,18 +126,34 @@ final class SpeechEngineWarmUpTests: XCTestCase {
                 done()
             }
         )
-        let delivered = expectation(description: "the cap released the held speech while the load was still blocked")
-        warmUp.whenWarm { delivered.fulfill() }
+        let delivered = expectation(description: "the cap answered while the load was still blocked")
+        warmUp.whenWarm { loaded in
+            XCTAssertFalse(loaded)
+            delivered.fulfill()
+        }
 
         wait(for: [delivered], timeout: 30)
-        XCTAssertTrue(warmUp.isWarm)
+        XCTAssertFalse(warmUp.isWarm)
         release.signal()
     }
 
     func testAlreadyWarmRunsEverythingAtOnce() {
         let warmUp = SpeechEngineWarmUp.alreadyWarm()
         let spoken = Spoken()
-        XCTAssertTrue(warmUp.whenWarm { spoken.add("now") })
-        XCTAssertEqual(spoken.all, ["now"])
+        XCTAssertTrue(warmUp.whenWarm { loaded in spoken.add("now loaded=\(loaded)") })
+        XCTAssertEqual(spoken.all, ["now loaded=true"])
+    }
+
+    /// Fulfils `expectation` once the rig's deliver has received a body, checked from a background poll.
+    private final class DeliverProbe: @unchecked Sendable {
+        let expectation: XCTestExpectation
+        init(_ expectation: XCTestExpectation) { self.expectation = expectation }
+        func watch(_ rig: Rig) {
+            DispatchQueue.global().async { [self] in
+                let ceiling = Date().addingTimeInterval(30)
+                while rig.lock.withLock({ rig.delivered.isEmpty }), Date() < ceiling { usleep(1_000) }
+                expectation.fulfill()
+            }
+        }
     }
 }
