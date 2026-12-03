@@ -206,29 +206,26 @@ struct MarginRecordingScreen: View {
 
     /// The spoken way to finish, as a small chip just above Save & resume, so the tap and the words that end a Margin
     /// are in one place (#5729; it was a footnote under the timer, #3940). Outside the button, so the button keeps one
-    /// line at every text size and the chip is never mistaken for a second control. Only while listening for the phrase is on, so its absence still says the
-    /// phrase won't work now. The waveform turns into a checkmark while the phrase is confirmed: a shape, never colour
-    /// alone. It holds still while listening, because nothing here follows the microphone's level.
-    @ViewBuilder
+    /// line at every text size and the chip is never mistaken for a second control. The dock shows it only while
+    /// listening for the phrase is on, so its absence still says the phrase won't work now. The waveform turns into a
+    /// checkmark while the phrase is confirmed: a shape, never colour alone. It holds still while listening, because
+    /// nothing here follows the microphone's level.
     private var endPhraseChip: some View {
-        if state.endPhraseHint != .none, !state.isFinishing {
-            HStack(spacing: 6) {
-                Image(systemName: state.endPhraseHint == .finishing ? "checkmark" : "waveform")
-                    .contentTransition(.symbolEffect(.replace))
-                    .accessibilityHidden(true)
-                Text("\u{201C}stop margin\u{201D}")
-                    .fontWeight(.semibold)
-            }
-            .font(.subheadline)
-            .foregroundStyle(AppColors.listeningAccent)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .overlay(Capsule().strokeBorder(AppColors.listeningAccent, lineWidth: 1))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(endPhraseChipSpokenWords)
-            .accessibilityIdentifier("recording.endPhrase.hint")
-            .motionTransition(.move(edge: .bottom).combined(with: .opacity))
+        HStack(spacing: 6) {
+            Image(systemName: state.endPhraseHint == .finishing ? "checkmark" : "waveform")
+                .contentTransition(.symbolEffect(.replace))
+                .accessibilityHidden(true)
+            Text("\u{201C}stop margin\u{201D}")
+                .fontWeight(.semibold)
         }
+        .font(.subheadline)
+        .foregroundStyle(AppColors.listeningAccent)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .overlay(Capsule().strokeBorder(AppColors.listeningAccent, lineWidth: 1))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(endPhraseChipSpokenWords)
+        .accessibilityIdentifier("recording.endPhrase.hint")
     }
 
     private var endPhraseChipSpokenWords: String {
@@ -368,6 +365,7 @@ struct MarginRecordingScreen: View {
                 endPhraseChip
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.trailing, 12)
+                    .motionTransition(.move(edge: .bottom).combined(with: .opacity))
             }
             HStack(spacing: 12) {
                 cancelControl

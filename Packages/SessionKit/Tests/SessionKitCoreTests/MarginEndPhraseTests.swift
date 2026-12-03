@@ -179,10 +179,15 @@ final class MarginEndPhraseTests: XCTestCase {
     }
 
     func testStopSpellingsTheRecogniserWroteEnd() {
+        // "stop" or "end" with the phrase's own word, or a word no one says after them in passing: no pause needed.
+        for spelling in ["stop martian", "end merchant"] {
+            if case .end = runOn(spelling) {} else { XCTFail("\"\(spelling)\" should end the Margin") }
+        }
+        // Everyday words: only after a pause, as the phrase said on its own.
         for spelling in ["stock margin", "Stock margin.", "stop marching", "stop martin", "stop imagine", "end martin",
                          "end imagine", "end marching"] {
-            if case .end = runOn(spelling) {} else { XCTFail("\"\(spelling)\" should end the Margin") }
             if case .end = afterAPause(spelling) {} else { XCTFail("\"\(spelling)\" after a pause should end the Margin") }
+            XCTAssertEqual(runOn(spelling), .none, "\"\(spelling)\" run on is a sentence")
         }
     }
 
@@ -199,7 +204,10 @@ final class MarginEndPhraseTests: XCTestCase {
         for sentence in ["revenue and margin", "we saw growth in margin", "pierrette and martin", "and imagine that",
                          "just imagine", "the stock market", "a stock margin call later", "they kept marching",
                          "stop marching band", "in the margin", "I wrote it in the margin", "and the margins",
-                         "stop the marching", "end of the margin", "stock the margin", "in the imagine"] {
+                         "stop the marching", "end of the margin", "stock the margin", "in the imagine",
+                         // the same words as the last ones, spoken straight on
+                         "I'm worried about the stock margin", "the order came to stop marching", "someone had to stop Martin",
+                         "we can only end imagine", "revenue went up and margin"] {
             XCTAssertEqual(outcome(sentence), .none, "\"\(sentence)\" must not end the Margin")
         }
         // "in the margin" is what a listener says about margins: never a phrase, even after a pause.
@@ -207,6 +215,15 @@ final class MarginEndPhraseTests: XCTestCase {
         XCTAssertEqual(afterAPause("stock the margin"), .none)
         XCTAssertEqual(afterAPause("and the martin"), .none)
         XCTAssertEqual(afterAPause("emoji"), .none)
+    }
+
+    func testOrdinaryWordsJustBeforeTheRealPhraseAreNotCut() {
+        // "…the stock margin. Stop margin." The run-on "stock margin" is the listener's own words: only the real phrase
+        // is the end, so the cut starts at "Stop", not at "stock".
+        let heard = say("worried about the stock margin", at: 5_000)
+        let phrase = say("Stop margin.", at: heard.endMs + 500)
+        XCTAssertEqual(MarginEndPhrase.evaluate(words: heard.words + phrase.words, audioNowMs: phrase.endMs + 1_000),
+                       .end(cutAtMs: heard.endMs + 350))
     }
 
     // MARK: Lookalikes and other sentences

@@ -26,8 +26,9 @@ public struct MarginEndPhraseWord: Sendable, Equatable {
 /// 2. **Phrases.** "stop margin" and "end margin", and "stop the margin" and "end the margin" (people add "the"),
 ///    plus the ways Apple's on-device recogniser writes them, listed with their evidence in `openersByCloser`: it
 ///    writes "end" as "and" (or "in", "en") and "stop" as "stock", and "margin" as "martian", "merchant", "martin",
-///    "marching" or "imagine". A phrase that starts with "and", "in" or "en" is ordinary English, so it also needs a
-///    pause of 0.4 s before it: spoken straight on, "revenue and margin" stays a sentence. In 1.7 million words of
+///    "marching" or "imagine". A phrase made of everyday words ("and", "in", "en" or "stock" first, or "martin",
+///    "marching" or "imagine" last) also needs a pause of 0.4 s before it: spoken straight on, "revenue and margin",
+///    "the stock margin" and "told them to stop marching" stay sentences. In 1.7 million words of
 ///    earnings calls and 1 million words of meeting speech, none of the accepted phrases ends after a pause (#5729).
 ///    "in the margin", "and merchant" and plurals ("stop margins") are not phrases.
 /// 3. **Close together.** Each word of the phrase starts within 0.8 s of the end of the one before it.
@@ -155,7 +156,12 @@ public enum MarginEndPhrase {
     static let openersBeforeTheMargin: Set<String> = ["stop", "end", "and"]
 
     /// First words that start ordinary sentences, so they count only after a pause.
-    static let pausedOpeners: Set<String> = ["and", "in", "en"]
+    static let pausedOpeners: Set<String> = ["and", "in", "en", "stock"]
+
+    /// Last words that are ordinary English after "stop" ("stop marching", "stop Martin", "stop imagine"), so a phrase
+    /// ending in one counts only after a pause too. "margin", "martian" and "merchant" need none: no one says "stop
+    /// margin" or "end martian" in passing.
+    static let pausedClosers: Set<String> = ["martin", "marching", "imagine"]
 
     /// The spellings of "margin" the recogniser has written in the phrase, for the diagnostics and the docs.
     static var misheardMargin: Set<String> { Set(openersByCloser.keys).subtracting(["margin"]) }
@@ -173,7 +179,8 @@ public enum MarginEndPhrase {
         }
         let opener = tokens[start].text
         guard allowed.contains(opener) else { return nil }
-        if pausedOpeners.contains(opener), start > 0, tokens[start].startMs - tokens[start - 1].endMs < andLeadPauseMs {
+        if pausedOpeners.contains(opener) || pausedClosers.contains(tokens[end].text), start > 0,
+           tokens[start].startMs - tokens[start - 1].endMs < andLeadPauseMs {
             return nil
         }
         for index in start..<end where tokens[index + 1].startMs - tokens[index].endMs > maxWordGapMs { return nil }
