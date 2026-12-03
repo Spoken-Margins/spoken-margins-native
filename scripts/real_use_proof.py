@@ -161,7 +161,36 @@ def _label(name: str) -> str:
     return 'Real input' if name == 'real input' else name.title()
 
 
+# A packet from docs/sharing-test-kit counts as a friend's packet for an app sharing flow (Cole, 2026-12-02). Once a
+# proof names the kit packet (its file name or the kit's path), only the kit's own words are taken out before the
+# fixture words are looked for: that name, that path, and the kit's own sender labels from kit.json ("Ada (synthetic
+# test)"). Any other fixture word, quoted or not, still counts (#5709 audit on b425331).
+KIT_PACKET = re.compile(r'(?:docs/)?sharing-test-kit\b|\bkit-\d+[\w-]*\.spokenmargins\b', re.I)
+KIT_FILE = Path(__file__).resolve().parent.parent / 'docs' / 'sharing-test-kit' / 'kit.json'
+
+
+def _kit_senders() -> list[str]:
+    try:
+        packets = json.loads(KIT_FILE.read_text(encoding='utf-8')).get('packets', {})
+    except (OSError, ValueError):
+        return []
+    entries = packets.values() if isinstance(packets, dict) else packets
+    return sorted({e['sender'] for e in entries if isinstance(e, dict) and isinstance(e.get('sender'), str)}, key=len, reverse=True)
+
+
+KIT_SENDERS = _kit_senders()
+
+
+def _without_kit_packet(value: str) -> str:
+    if not KIT_PACKET.search(value):
+        return value
+    for sender in KIT_SENDERS:
+        value = re.sub(r'["“]?' + re.escape(sender) + r'["”]?', ' ', value, flags=re.I)
+    return KIT_PACKET.sub(' ', value)
+
+
 def _fixture_problem(value: str) -> bool:
+    value = _without_kit_packet(value)
     for match in FIXTURE.finditer(value):
         if not NEGATION.search(value[:match.start()]):
             return True
@@ -435,6 +464,18 @@ def how_named(text: Optional[str], number: int, repo: str) -> Optional[str]:
         if (not slug or slug.lower() == repo.lower()) and int(match.group('n') or match.group('sn') or match.group('un')) == number:
             return 'part'
     return None
+
+
+def named_issues(text: Optional[str], own_number: int, repo: str) -> list[int]:
+    """Every issue of <repo> the text names with a closing keyword or `Part of`, in order, not the PR's own number
+    (merge policy rule 7, #5696). Code, quotes and HTML comments are ignored, as in closing_issues."""
+    found = closing_issues(text, own_number, repo)
+    for match in PART_OF.finditer(CODE_SPAN.sub('', visible(text))):
+        slug = match.group('slug') or match.group('url') or ''
+        number = int(match.group('n') or match.group('sn') or match.group('un'))
+        if (not slug or slug.lower() == repo.lower()) and number != own_number:
+            found.append(number)
+    return list(dict.fromkeys(found))
 
 
 def pr_source(gh, pull: dict, number: int, message: str = '') -> Optional[tuple]:

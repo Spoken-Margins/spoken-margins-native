@@ -357,4 +357,33 @@ final class FirstLaunchWelcomeOrderTests: XCTestCase {
             XCTAssertEqual(order.reachedFriendItem, expected, name)
         }
     }
+
+    // MARK: #5602, the pick screen
+
+    func testThePickIsSpentWhenFriendItemOpens() {
+        var order = Order(drawerOwed: true, opening: .pick)
+        XCTAssertEqual(order.friendFileArrived(drawerHasPicks: false), .none)
+        XCTAssertEqual(order.settle(at: .library), .none, "the friend's file comes first")
+        order.friendItemOpened()
+        XCTAssertTrue(order.reachedFriendItem)
+        XCTAssertEqual(order.phase, .notOwed)
+        XCTAssertEqual(order.moved(to: .library), .none, "the pick doesn't come back on the next Library visit, as the drawer did")
+        XCTAssertEqual(order.carry, .nothing)
+    }
+
+    func testPickReturnsAfterFriendFileFails() {
+        var order = Order(drawerOwed: true, opening: .pick)
+        XCTAssertEqual(order.settle(at: .library), .presentDrawer, "the pick shows once the launch settles")
+        XCTAssertEqual(order.friendFileArrived(drawerHasPicks: false), .withdrawDrawer, "an untouched pick makes way")
+        XCTAssertEqual(order.friendFileFailed(place: .library), .presentDrawer, "and comes back when the file fails")
+    }
+
+    func testTheDrawerOpeningStillWaitsForTheLibraryAfterTheFriendItem() {
+        var order = Order(drawerOwed: true)
+        XCTAssertEqual(order.opening, .drawer)
+        _ = order.friendFileArrived(drawerHasPicks: false)
+        _ = order.settle(at: .library)
+        order.friendItemOpened()
+        XCTAssertEqual(order.phase, .waitingForLibrary)
+    }
 }

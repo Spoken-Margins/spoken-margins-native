@@ -19,6 +19,7 @@ KEEP_OUT = ".miniPlayerKeepOut()"
 # and the Timeline places its own. Keyed by (file, the struct that holds the NavigationStack or link).
 NO_PILL = {
     ("CatalogDrawer.swift", "CatalogDrawerView"): "the catalog drawer is a sheet",
+    ("FirstRunPickScreen.swift", "FirstRunDocumentSheet"): "a sheet from the first-run pick screen (#5602)",
     ("ApplePodcastsImportGuide.swift", "ApplePodcastsImportRow"): "only in the catalog drawer and the Follow sheet, both sheets (#4290)",
     ("ExperienceAudioPreparationQueueScreen.swift", "*"): "a sheet from the Library",
     ("ExperienceMarginDetailView.swift", "*"): "a sheet from Margins",
@@ -27,6 +28,7 @@ NO_PILL = {
     ("ExperienceReactionsScreen.swift", "*"): "a sheet from the item screen",
     ("LiveSessionMarginDetailView.swift", "*"): "a sheet from the live session",
     ("LiveMarginMoveSheet.swift", "*"): "Move to an Item, a sheet from the live session (#4233)",
+    ("MarginsArrivalPreviewView.swift", "*"): "a full-screen cover over the item screen (#3216)",
     ("ExperienceMarginsScreen.swift", "SharedMarginDetailView"): "a sheet from Margins",
     ("ExperienceTimelineRailScreen.swift", "*"): "the Timeline places its own mini player",
     ("HelpScreen.swift", "*"): "a sheet",

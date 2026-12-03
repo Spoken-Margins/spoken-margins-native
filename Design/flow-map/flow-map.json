@@ -1257,6 +1257,22 @@
    "rulings": [
     "r10"
    ]
+  },
+  {
+   "id": "MarginsArrivalPreviewView",
+   "title": "Arrival preview",
+   "group": "Now Playing",
+   "kind": "sheet",
+   "file": "MarginsArrivalPreviewView.swift",
+   "line": 7,
+   "reachable": true,
+   "note": "Full-screen cover over the item screen: a fresh item with a friend's unheard Margins, before the first listen (#3216, #5658).",
+   "surface": "app",
+   "sharing": true,
+   "capture": {
+    "status": "pending",
+    "why": "Not captured yet: the J12 scripted journey (flowMapCapture) takes it on a test simulator at the next phone-build cut."
+   }
   }
  ],
  "edges": [
@@ -2474,11 +2490,26 @@
    "control_kind": "button",
    "presentation": "screen swap",
    "file": "ExperienceItemDetailScreen.swift",
-   "line": 612,
-   "anchor": "onMainButton: { tapped(.play, holdsEarlyTap: holdsEarlyTap) }",
+   "line": 617,
+   "anchor": "onMainButton: { playTapped(holdsEarlyTap: holdsEarlyTap) }",
    "present_line": null,
    "condition": "",
-   "notes": "-> PlaybackScreen (may present Terms sheet first)."
+   "notes": "-> PlaybackScreen (may present Terms sheet first); on a fresh item with a friend's unheard Margins, the arrival preview first (e190)."
+  },
+  {
+   "id": "e190",
+   "from": "ExperienceItemDetailScreen",
+   "to": "MarginsArrivalPreviewView",
+   "control": "Main start button (Play), fresh item with a friend's unheard Margins",
+   "control_kind": "button",
+   "presentation": "fullscreen",
+   "file": "ExperienceItemDetailScreen.swift",
+   "line": 632,
+   "anchor": "showsArrivalPreview = true",
+   "present_line": 286,
+   "condition": "the item has a friend's unheard Margins and no saved place or finished listen (MarginsArrivalPreview.shows)",
+   "notes": "Its \"Start with unheard Margins\", \"Start from the beginning\" and each row's \"Start with this Margin\" go to PlaybackScreen.",
+   "sharing": true
   },
   {
    "id": "e096",
@@ -2990,12 +3021,12 @@
    "control": "Margin row (My Margin)",
    "control_kind": "row",
    "presentation": "sheet",
-   "file": "PlaybackMarginsView.swift",
-   "line": 51,
-   "anchor": "showDetails: { selectedMargin = row }",
-   "present_line": 64,
+   "file": "MarginsThreadListView.swift",
+   "line": 55,
+   "anchor": "if let own = source.ownRow(entry.row) { selectedMargin = own }",
+   "present_line": 39,
    "condition": "",
-   "notes": "Row button in PlaybackMarginRowView.swift:16."
+   "notes": "Row button in MarginsTabRowView.swift (detailsButton); the list is drawn by PlaybackMarginsView.swift."
   },
   {
    "id": "e134",
@@ -3004,10 +3035,10 @@
    "control": "Margin row (Shared Margin)",
    "control_kind": "row",
    "presentation": "sheet",
-   "file": "PlaybackMarginsView.swift",
-   "line": 58,
-   "anchor": "showDetails: { selectedSharedMargin = row }",
-   "present_line": 67,
+   "file": "MarginsThreadListView.swift",
+   "line": 56,
+   "anchor": "else if let shared = source.sharedRow(entry.row) { selectedSharedMargin = shared }",
+   "present_line": 42,
    "condition": "",
    "notes": "",
    "sharing": true
@@ -3020,7 +3051,7 @@
    "control_kind": "button",
    "presentation": "screen swap",
    "file": "PlaybackMarginsView.swift",
-   "line": 61,
+   "line": 37,
    "anchor": "Button(action: model.openMargins) {",
    "present_line": null,
    "condition": "",

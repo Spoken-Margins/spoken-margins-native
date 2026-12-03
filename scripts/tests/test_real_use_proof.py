@@ -580,3 +580,33 @@ class SweepTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+
+class SharingTestKitPacketTests(unittest.TestCase):
+    """Cole, 2026-12-02: a docs/sharing-test-kit packet counts as real input for an app sharing flow."""
+
+    def test_kit_packet_with_synthetic_sender_is_real_input(self):
+        real = 'A friend\'s Margins packet, `kit-1-episode-a.spokenmargins` from docs/sharing-test-kit: "Ada (synthetic test)", 4 Margins.'
+        self.assertFalse(proof._fixture_problem(real))
+
+    def test_other_fixture_words_still_count_beside_a_kit_packet(self):
+        real = 'kit-1-episode-a.spokenmargins and a fixture episode from Contracts/fixtures/'
+        self.assertTrue(proof._fixture_problem(real))
+
+    def test_synthetic_without_the_kit_still_counts(self):
+        self.assertTrue(proof._fixture_problem('A synthetic packet from "Ada (synthetic test)"'))
+
+    def test_a_quoted_fixture_phrase_beside_a_kit_packet_still_counts(self):
+        # #5709 audit on b425331: naming the kit must not hide every quoted phrase.
+        real = 'kit-1-episode-a.spokenmargins from docs/sharing-test-kit, played on "a mock episode from the fixture folder"'
+        self.assertTrue(proof._fixture_problem(real))
+        self.assertTrue(proof._fixture_problem('kit-2-episode-b.spokenmargins and the “sample feed”'))
+
+    def test_every_kit_sender_label_is_known_and_taken_out(self):
+        self.assertIn('Ada (synthetic test)', proof.KIT_SENDERS)
+        self.assertIn('Cy (synthetic test, wrong cut)', proof.KIT_SENDERS)
+        self.assertFalse(proof._fixture_problem('kit-3-wrong-cut.spokenmargins from Cy (synthetic test, wrong cut), unquoted'))
+
+    def test_a_lookalike_synthetic_sender_beside_a_kit_packet_still_counts(self):
+        self.assertTrue(proof._fixture_problem('kit-1-episode-a.spokenmargins and "Zed (synthetic test)"'))

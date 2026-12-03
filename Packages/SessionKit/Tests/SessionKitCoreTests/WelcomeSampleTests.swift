@@ -13,7 +13,7 @@ final class WelcomeSampleTests: XCTestCase {
     private let markdownTemplate = """
         # Welcome to Spoken Margins
 
-        Spoken Margins is a structured listening workspace. It restores the headings, progress, margin notes, and easy navigation that ordinary audio loses, so reading can become an active listening session.
+        Spoken Margins reads to you, and lets you talk back. Say a thought out loud, and it stays pinned to the moment you heard it.
 
         ## Start with the Listening Map
 
@@ -62,8 +62,8 @@ final class WelcomeSampleTests: XCTestCase {
         XCTAssertEqual(item.status, "ready")
         XCTAssertNil(item.externalReferenceType)
         XCTAssertNil(item.createdAt)
-        XCTAssertTrue(try XCTUnwrap(item.text).hasPrefix("Welcome to Spoken Margins\n\nSpoken Margins is a structured listening workspace. It restores"))
-        XCTAssertEqual(item.text?.count, 2150)
+        XCTAssertTrue(try XCTUnwrap(item.text).hasPrefix("Welcome to Spoken Margins\n\nSpoken Margins reads to you, and lets you talk back."))
+        XCTAssertEqual(item.text?.count, 2075)
     }
 
     func testTheSampleMapIsTheDeterministicMapWithTheTourOverview() throws {
@@ -84,9 +84,9 @@ final class WelcomeSampleTests: XCTestCase {
             "ch-markdown-03-move-forward-and-backward", "ch-markdown-04-interject-while-you-listen",
             "ch-markdown-05-load-your-own-sources", "ch-markdown-06-keep-what-matters"
         ])
-        XCTAssertEqual(map.chapters.map(\.percent), [0, 10, 20, 30, 49, 76])
-        XCTAssertEqual(map.chapters.map(\.startChar), [0, 228, 443, 652, 1054, 1654])
-        XCTAssertEqual(map.chapters.last?.endChar, 2150)
+        XCTAssertEqual(map.chapters.map(\.percent), [0, 7, 17, 27, 47, 76])
+        XCTAssertEqual(map.chapters.map(\.startChar), [0, 153, 368, 577, 979, 1579])
+        XCTAssertEqual(map.chapters.last?.endChar, 2075)
     }
 
     func testATextWithNoChaptersThrowsTheStoredErrorCode() {

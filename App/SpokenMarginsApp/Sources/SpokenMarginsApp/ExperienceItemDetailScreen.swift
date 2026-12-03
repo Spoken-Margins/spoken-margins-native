@@ -36,6 +36,8 @@ struct ExperienceItemDetailScreen: View {
     @State private var episodeLinkText = ""
     @State private var showsReactions = false
     @State private var collectionItem: LibraryItemRow?
+    /// The arrival preview (#3216): Play on an item a friend's unheard Margins arrived on, before the listener has a place.
+    @State private var showsArrivalPreview = false
     /// A Margin with no place, opened from Recent Margins (#4233): it has no moment to show in the Timeline.
     @State private var unplacedMargin: MarginRow?
     /// The friend help, from a friend's episode whose download failed (#5268).
@@ -280,6 +282,9 @@ struct ExperienceItemDetailScreen: View {
             .task(id: model.selectedItem.id) { await refreshEpisodeLinkStatus() }
             .task(id: "\(model.selectedItem.id)|\(model.feedSubscriptions.count)") {
                 showLessTarget = await model.showLessTarget(itemId: model.selectedItem.id)
+            }
+            .trackedFullScreenCover(isPresented: $showsArrivalPreview) {
+                MarginsArrivalPreviewView(starting: sendingOpenedReceipt).environmentObject(model)
             }
             // Runs again when the item's Library row arrives, so the entry is not missed on a screen opened before the row.
             .task(id: "\(model.selectedItem.id)|\(model.libraryItems.contains { $0.id == model.selectedItem.id })") {
@@ -609,12 +614,25 @@ struct ExperienceItemDetailScreen: View {
                 : nil,
             arrivalLine: arrival.line,
             choices: choices,
-            onMainButton: { tapped(.play, holdsEarlyTap: holdsEarlyTap) },
+            onMainButton: { playTapped(holdsEarlyTap: holdsEarlyTap) },
             // Only "Skip to …" waits on a Margin's audio; "Listen without them" and "Play from the start" need none.
             onSecondChoice: {
                 tapped(.skip, holdsEarlyTap: holdsEarlyTap && choices.secondaryAction == .reviewNewMargins(thenContinue: false))
             }
         )
+    }
+
+    /// Play. The arrival preview comes first on a fresh item with friends' unheard Margins (#3216); otherwise Play runs as
+    /// before, through the early-tap keeper (#3788).
+    private func playTapped(holdsEarlyTap: Bool) {
+        if MarginsArrivalPreview.shows(
+            MarginsTabSource(model: model).countedRows,
+            resumePlace: model.selectedItemPreferredContinuationSession?.position,
+            hasFinishedSession: hasFinishedSession) {
+            showsArrivalPreview = true
+            return
+        }
+        tapped(.play, holdsEarlyTap: holdsEarlyTap)
     }
 
     /// A tap on a pinned button. With the friend's intro showing it goes through the keeper, which runs it now or keeps it
@@ -636,15 +654,24 @@ struct ExperienceItemDetailScreen: View {
 
     /// What a pinned button does. The choice is `ItemListeningChoices`'s; this only calls the model (#4125).
     private func perform(_ action: ItemListeningChoices.Action, behind: [SharedMarginReview.Entry]) {
+        sendingOpenedReceipt { run(action, behind: behind) }
+    }
+
+    /// Runs a start, then tells the friend whose link brought the item that it was opened. Every start from this screen
+    /// goes through here, the arrival preview's too. The links are read before the start changes what is waiting, and
+    /// the mark is sent after it, so it never delays audio (#5275).
+    private func sendingOpenedReceipt(_ start: () -> Void) {
         let itemId = model.selectedItem.id
-        // Read before the start changes what is waiting; sent after it, so the mark never delays audio (#5275).
         let openedLinkIDs = friendLinkArrival.linkIDs
-        defer {
-            if !openedLinkIDs.isEmpty {
-                linkNoticeSentItemID = itemId
-                FriendLinkSignaller.shared.signal(ids: openedLinkIDs)
-            }
+        start()
+        if !openedLinkIDs.isEmpty {
+            linkNoticeSentItemID = itemId
+            FriendLinkSignaller.shared.signal(ids: openedLinkIDs)
         }
+    }
+
+    private func run(_ action: ItemListeningChoices.Action, behind: [SharedMarginReview.Entry]) {
+        let itemId = model.selectedItem.id
         switch action {
         case .play:
             // Friend Margins ahead of the place play in place as the episode reaches them (#3219).
