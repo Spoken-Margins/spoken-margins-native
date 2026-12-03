@@ -1387,18 +1387,31 @@ extension SpokenMarginsPackageImportCoordinatorTests {
         XCTAssertEqual(again.newMarginCount, 0)
     }
 
-    func testAClubPostAlreadyImportedDirectlyStaysInThatLayerAndTheClubClaimsNone() async throws {
+    /// Leave keeps the Margins and drops the record, so after joining again every old post is already in the Library
+    /// as a layer no record owns. The club takes those layers back (an empty club screen with its Margins on friend
+    /// rows was the bug); a layer another club owns stays with that club.
+    func testAClubPostAlreadyInTheLibraryIsTheClubsAgainUnlessAnotherClubOwnsIt() async throws {
         let h = try makeHarness()
         _ = try await seedSharedItem(in: h)
         let same = try h.writePacket(named: "alpha", text: Self.alphaText)
         let digest = same.digest
-        let direct = try XCTUnwrap(try h.store.loadImportedCommentaryLayer(packageDigest: digest), "the friend's file came first")
+        let earlier = try XCTUnwrap(try h.store.loadImportedCommentaryLayer(packageDigest: digest), "fetched before the Leave")
 
-        guard case .imported(let imported) = await h.coordinator.stageClubPost(from: same.url, for: clubRecord()) else {
+        guard case .imported(let rejoined) = await h.coordinator.stageClubPost(from: same.url, for: clubRecord()) else {
             return XCTFail("the same packet through the club still imports")
         }
-        XCTAssertNil(imported.layerId, "it counts once, on the friend row it came to first")
-        XCTAssertEqual(try h.store.loadImportedCommentaryLayer(packageDigest: digest)?.id, direct.id)
-        XCTAssertEqual(imported.newMarginCount, 0)
+        XCTAssertEqual(rejoined.layerId, earlier.id, "joined again, the club owns its old post's layer")
+        XCTAssertEqual(try h.store.loadImportedCommentaryLayer(packageDigest: digest)?.id, earlier.id, "no second layer")
+        XCTAssertEqual(rejoined.newMarginCount, 0)
+
+        let other = clubRecord().adding(ClubRecord.Post(
+            seq: 1, packageDigest: digest, layerId: earlier.id, senderId: nil, senderLabel: nil,
+            itemId: try XCTUnwrap(earlier.itemId), receivedAt: Date()
+        ))
+        try h.store.saveClub(other)
+        guard case .imported(let elsewhere) = await h.coordinator.stageClubPost(from: same.url, for: clubRecord()) else {
+            return XCTFail("the same packet through the club still imports")
+        }
+        XCTAssertNil(elsewhere.layerId, "a layer stays in the one club that owns it")
     }
 }

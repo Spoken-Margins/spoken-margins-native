@@ -28,8 +28,8 @@ public enum ClubImportOutcome: Equatable, Sendable {
 }
 
 public struct ClubImported: Equatable, Sendable {
-    /// The layer the post became or merged into, when this club owns it. Nil when the same packet had already come
-    /// some other way (a file or a link) and stays in that layer: it counts once, there (Design, "Friend rows").
+    /// The layer the post became or merged into, when this club owns it. Nil when the same packet is already in a
+    /// layer another club owns, and stays there: it counts once, there (Design, "Friend rows").
     public let layerId: String?
     public let packageDigest: String
     public let itemId: String
@@ -88,13 +88,21 @@ public enum ClubImportPlacement {
         .direct(clubOwnedLayerIds: clubs.reduce(into: Set<String>()) { $0.formUnion($1.ownedLayerIds) })
     }
 
-    /// The layer the club owns after the import: a new layer, or one of its own it merged into. A packet that was
-    /// already in the Library as another layer (the same digest, sent as a file first) stays there, and the club
-    /// claims nothing.
-    public static func claimedLayerId(_ disposition: ImportedCommentaryImportDisposition, record: ClubRecord) -> String? {
+    /// The layer the club owns after the import: a new layer, or one already in the Library that holds the same
+    /// packet. The digest covers the packet's id, its creation time and its per-club sender id, so the same digest is
+    /// the same club post: one this phone fetched before it left and joined again (Leave keeps the Margins), which the
+    /// club takes back from the friend rows. Only a layer another club owns stays where it is (`otherClubs`), so no
+    /// layer is ever in two clubs.
+    public static func claimedLayerId(
+        _ disposition: ImportedCommentaryImportDisposition, record: ClubRecord, otherClubs: [ClubRecord]
+    ) -> String? {
         switch disposition {
-        case .imported(let layerId, _): layerId
-        case .duplicate(let existing): record.ownedLayerIds.contains(existing) ? existing : nil
+        case .imported(let layerId, _):
+            return layerId
+        case .duplicate(let existing):
+            if record.ownedLayerIds.contains(existing) { return existing }
+            let ownedElsewhere = otherClubs.contains { $0.clubId != record.clubId && $0.ownedLayerIds.contains(existing) }
+            return ownedElsewhere ? nil : existing
         }
     }
 }

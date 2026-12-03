@@ -132,12 +132,15 @@ public struct ClubReportActions: Sendable {
         self.host = host
     }
 
-    /// The post a friend's Margin on layer `layerId` reports: the first one on that layer not yet reported, or nil
-    /// when there is none (the phone's own posts never count). Two posts that merged into one layer report the earlier
-    /// one first; the Margin's row doesn't say which post it came from.
-    public static func post(carrying layerId: String, in record: ClubRecord) -> Int? {
-        let reported = Set(record.reportedPostNumbers)
-        return record.posts.first { !$0.isOwn && $0.layerId == layerId && !reported.contains($0.seq) }?.seq
+    /// The post a friend's Margin on `layer` reports: the post whose packet made that layer, or nil when it is this
+    /// phone's own, already reported, or not this club's. A later post that only carried the same Margins again names
+    /// the same layer but made none, so it is never the one reported: a post with new Margins gets a layer of its own
+    /// (`ImportedMarginResends.importLayer`), so reporting one post never hides another's Margins.
+    public static func post(carrying layer: ImportedCommentaryLayer, in record: ClubRecord) -> Int? {
+        guard let post = record.posts.first(where: {
+            !$0.isOwn && $0.layerId == layer.id && $0.packageDigest == layer.packageDigest
+        }), !record.reportedPostNumbers.contains(post.seq) else { return nil }
+        return post.seq
     }
 
     /// Reports post `seq` of the club, or the whole club when `seq` is nil. Never `closeFailed`: a club has no toggle.

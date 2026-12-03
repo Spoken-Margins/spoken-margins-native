@@ -464,6 +464,22 @@ final class ClubTests: XCTestCase {
         XCTAssertEqual(FollowingFriends.friends(from: [entry("club", "m2")], excludingLayerIds: ["club"]), [])
     }
 
+    /// After Leave and joining again the record is new and owns nothing, and every old post comes back as a duplicate
+    /// of a layer already in the Library. The club takes it back, unless another club owns it.
+    func testAPostAlreadyInTheLibraryIsClaimedAgainAfterLeaveUnlessAnotherClubOwnsIt() {
+        let rejoined = ClubRecord(invite: .random(), name: "Thursday Readers", creatorLabel: nil, role: .joined, joinedAt: Date())
+        let other = ClubRecord(invite: .random(), name: "Night Owls", creatorLabel: nil, role: .joined, joinedAt: Date())
+            .adding(ClubRecord.Post(seq: 1, packageDigest: "d", layerId: "theirs", senderId: nil, senderLabel: nil,
+                                    itemId: "i", receivedAt: Date()))
+        let mine = rejoined.adding(ClubRecord.Post(seq: 2, packageDigest: "e", layerId: "mine", senderId: nil,
+                                                   senderLabel: nil, itemId: "i", receivedAt: Date()))
+        let all = [mine, other]
+        XCTAssertEqual(ClubImportPlacement.claimedLayerId(.duplicate(existingLayerId: "old"), record: rejoined, otherClubs: all), "old")
+        XCTAssertEqual(ClubImportPlacement.claimedLayerId(.duplicate(existingLayerId: "mine"), record: mine, otherClubs: all), "mine")
+        XCTAssertNil(ClubImportPlacement.claimedLayerId(.duplicate(existingLayerId: "theirs"), record: mine, otherClubs: all))
+        XCTAssertEqual(ClubImportPlacement.claimedLayerId(.imported(layerId: "new", interjectionIds: ["m"]), record: mine, otherClubs: all), "new")
+    }
+
     // MARK: 8. Links
 
     func testInviteLinksOnBothHostsAndTheHandOffAreClubLinksAndShareLinksAreNot() {

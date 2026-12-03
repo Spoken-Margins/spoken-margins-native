@@ -80,9 +80,8 @@ struct ClubPresentation {
     init(record: ClubRecord, sharedRows: [SharedMarginRow], hidden: HiddenSenders) {
         self.record = record
         let owned = record.ownedLayerIds
-        let reportedLayers = Set(record.posts.filter { record.reportedPostNumbers.contains($0.seq) }.compactMap(\.layerId))
         rows = sharedRows
-            .filter { owned.contains($0.layer.id) && !reportedLayers.contains($0.layer.id) }
+            .filter { owned.contains($0.layer.id) && !record.hidesReported($0.layer) }
             .sorted { $0.interjection.createdAt < $1.interjection.createdAt }
         self.hidden = hidden
     }

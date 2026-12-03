@@ -162,6 +162,13 @@ public struct ClubRecord: Codable, Equatable, Identifiable, Sendable, CustomStri
         return posts.filter { !reported.contains($0.seq) }
     }
 
+    /// Whether the club screen leaves `layer` out: the post whose packet made it was reported. A post that only
+    /// carried the same Margins again names the layer too, but reporting it hides nothing.
+    public func hidesReported(_ layer: ImportedCommentaryLayer) -> Bool {
+        let reported = Set(reportedPostNumbers)
+        return posts.contains { reported.contains($0.seq) && $0.layerId == layer.id && $0.packageDigest == layer.packageDigest }
+    }
+
     /// The newest post received or made, or nil when there are none.
     public var lastPostAt: Date? { posts.map(\.receivedAt).max() }
 

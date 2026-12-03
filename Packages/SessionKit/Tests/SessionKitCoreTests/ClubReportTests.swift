@@ -111,21 +111,34 @@ final class ClubReportTests: XCTestCase {
 
     // MARK: The post a Margin reports
 
-    func testAMarginReportsTheFirstUnreportedFriendPostOnItsLayer() {
-        func post(_ seq: Int, layer: String?, own: Bool = false) -> ClubRecord.Post {
-            ClubRecord.Post(seq: seq, packageDigest: "d\(seq)", layerId: layer, senderId: nil, senderLabel: nil, itemId: "i",
+    /// Post 5 only carried post 3's Margins again, so it names layer b without having made it. Reporting a Margin on b
+    /// reports post 3, the packet that made b, and once 3 is reported nothing more is reported or hidden by 5.
+    func testAMarginReportsThePostWhosePacketMadeItsLayer() {
+        func post(_ seq: Int, digest: String, layer: String?, own: Bool = false) -> ClubRecord.Post {
+            ClubRecord.Post(seq: seq, packageDigest: digest, layerId: layer, senderId: nil, senderLabel: nil, itemId: "i",
                             receivedAt: Date(timeIntervalSince1970: Double(seq)), isOwn: own)
         }
+        func layer(_ id: String, digest: String) -> ImportedCommentaryLayer {
+            ImportedCommentaryLayer(
+                id: id, itemId: "i", packageDigest: digest, packageId: "package-\(id)",
+                itemIdentity: SharedItemIdentity(itemType: .text, title: "Chapter one"),
+                displayLabel: "Ana", importedAt: Date(timeIntervalSince1970: 0), sourceResolutionStatus: .resolved, isEnabled: true)
+        }
+        let a = layer("a", digest: "d2"), b = layer("b", digest: "d3"), stranger = layer("zzz", digest: "d9")
         var record = ClubRecord(invite: .random(), name: "Thursday Readers", creatorLabel: nil, role: .joined,
                                 joinedAt: Date(timeIntervalSince1970: 0),
-                                posts: [post(1, layer: nil, own: true), post(2, layer: "a"), post(3, layer: "b"), post(5, layer: "b")])
-        XCTAssertEqual(ClubReportActions.post(carrying: "a", in: record), 2)
-        XCTAssertEqual(ClubReportActions.post(carrying: "b", in: record), 3)
-        XCTAssertNil(ClubReportActions.post(carrying: "zzz", in: record))
+                                posts: [post(1, digest: "d1", layer: nil, own: true), post(2, digest: "d2", layer: "a"),
+                                        post(3, digest: "d3", layer: "b"), post(5, digest: "d5", layer: "b")])
+        XCTAssertEqual(ClubReportActions.post(carrying: a, in: record), 2)
+        XCTAssertEqual(ClubReportActions.post(carrying: b, in: record), 3)
+        XCTAssertNil(ClubReportActions.post(carrying: stranger, in: record))
+        XCTAssertFalse(record.hidesReported(b))
         record.reportedPostNumbers = [3]
-        XCTAssertEqual(ClubReportActions.post(carrying: "b", in: record), 5, "a merged layer's next post, not the reported one")
-        record.reportedPostNumbers = [3, 5]
-        XCTAssertNil(ClubReportActions.post(carrying: "b", in: record))
+        XCTAssertNil(ClubReportActions.post(carrying: b, in: record), "post 5 made no layer, so it is never the one reported")
+        XCTAssertTrue(record.hidesReported(b))
+        XCTAssertFalse(record.hidesReported(a))
+        record.reportedPostNumbers = [5]
+        XCTAssertFalse(record.hidesReported(b), "a repeat post's report hides nobody's Margins")
     }
 
     // MARK: Sheet

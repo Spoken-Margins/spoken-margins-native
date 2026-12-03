@@ -37,7 +37,7 @@ struct ClubReportSheet: View {
     }
 
     var body: some View {
-        let model = model, clubId = clubId, layerId = row?.layer.id
+        let model = model, clubId = clubId, layer = row?.layer
         ReportFormSheet(
             title: row == nil ? ClubWords.reportClubTitle : ClubWords.reportMarginTitle,
             purpose: row == nil ? .club : .clubMargin,
@@ -49,19 +49,19 @@ struct ClubReportSheet: View {
                 }
             },
             sendReport: { category, reason, _ in
-                guard let found = Self.target(model: model, clubId: clubId, layerId: layerId) else { return .failed }
+                guard let found = Self.target(model: model, clubId: clubId, layer: layer) else { return .failed }
                 return await Self.actions(model).report(found.invite, post: found.seq, category: category, reason: reason)
             },
             sendReason: { reference, reason in
-                guard let found = Self.target(model: model, clubId: clubId, layerId: layerId) else { return false }
+                guard let found = Self.target(model: model, clubId: clubId, layer: layer) else { return false }
                 return await Self.actions(model).sendReason(found.invite, post: found.seq, reference: reference, reason: reason)
             },
             finish: { completion in
                 Task { @MainActor in
                     guard completion.hidesAnswer else { return model.reportConfirmation(completion.banner) }
-                    if let layerId {
+                    if let layer {
                         // The post is skipped and hidden before the banner shows.
-                        if let seq = Self.target(model: model, clubId: clubId, layerId: layerId)?.seq {
+                        if let seq = Self.target(model: model, clubId: clubId, layer: layer)?.seq {
                             await model.clubs.markReported(post: seq, clubId: clubId)
                         }
                         model.refreshMarginRows()
@@ -77,12 +77,12 @@ struct ClubReportSheet: View {
     }
 
     /// The club's invite and, for a Margin, the post it reports. Nil when the record or its key is gone, or no friend's
-    /// post here carries the Margin's layer: nothing is sent.
+    /// post here made the Margin's layer: nothing is sent.
     @MainActor
-    private static func target(model: Gate1AppModel, clubId: String, layerId: String?) -> (invite: ClubInvite, seq: Int?)? {
+    private static func target(model: Gate1AppModel, clubId: String, layer: ImportedCommentaryLayer?) -> (invite: ClubInvite, seq: Int?)? {
         guard let record = model.clubs.record(clubId), let invite = record.invite else { return nil }
-        guard let layerId else { return (invite: invite, seq: nil) }
-        guard let seq = ClubReportActions.post(carrying: layerId, in: record) else { return nil }
+        guard let layer else { return (invite: invite, seq: nil) }
+        guard let seq = ClubReportActions.post(carrying: layer, in: record) else { return nil }
         return (invite: invite, seq: seq)
     }
 

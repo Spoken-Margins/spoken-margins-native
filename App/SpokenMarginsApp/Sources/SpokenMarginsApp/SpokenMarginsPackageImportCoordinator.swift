@@ -398,11 +398,12 @@ final class SpokenMarginsPackageImportCoordinator {
             guard let digest = contents.manifest.contentDigest else { return await drop(.unreadable, "no_digest") }
             let reader = StoreReader(store)
             let earlier = try await reader.read { try $0.loadImportedCommentaryLayer(packageDigest: digest) }
+            let clubs = (try? await reader.read { try $0.loadClubs() }) ?? []
             if let earlier, earlier.deletedAt == nil, let itemId = earlier.itemId {
-                // Already in, as a file or an earlier fetch: it counts once, in the layer that came first.
+                // Already in, from an earlier fetch (before a Leave, too): the club takes that layer unless another owns it.
                 await removeFolderIfNothingNamesIt(root)
                 return .imported(ClubImported(
-                    layerId: ClubImportPlacement.claimedLayerId(.duplicate(existingLayerId: earlier.id), record: record),
+                    layerId: ClubImportPlacement.claimedLayerId(.duplicate(existingLayerId: earlier.id), record: record, otherClubs: clubs),
                     packageDigest: digest, itemId: itemId, senderId: senderId, senderLabel: senderLabel, newMarginCount: 0
                 ))
             }
@@ -436,9 +437,9 @@ final class SpokenMarginsPackageImportCoordinator {
             await removeFolderIfNothingNamesIt(root)
             guard let itemId else { return .dropped(.rejected) }
             // A new layer, or one of this club's it merged into, is the club's. A layer the listener deleted that held
-            // this same packet before is repaired in place and stays where it was.
+            // this same packet before is repaired in place, and the club takes it unless another club owns it.
             let claimed = committed.layerId == earlier?.id
-                ? ClubImportPlacement.claimedLayerId(.duplicate(existingLayerId: committed.layerId), record: record)
+                ? ClubImportPlacement.claimedLayerId(.duplicate(existingLayerId: committed.layerId), record: record, otherClubs: clubs)
                 : committed.layerId
             return .imported(ClubImported(
                 layerId: claimed,
