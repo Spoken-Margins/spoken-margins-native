@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import SessionKit
+import SessionKitTestInputs
 
 /// A book club's Report sheet (#1799, Design on the issue, "Report sheet"): the request for one friend's post and for the
 /// whole club on the reply box's report route, the answers, the post a Margin's row reports, and the sheet's banners. The
@@ -183,5 +184,30 @@ final class ClubReportTests: XCTestCase {
         XCTAssertEqual(ClubWords.reportClubTitle, "Report this club")
         XCTAssertEqual(ClubWords.reportMarginFootnote, "This Margin is removed for everyone in the club at once.")
         XCTAssertEqual(ClubWords.reportClubFootnote, "Reporting ends this club for everyone in it.")
+    }
+
+    // MARK: Hiding what was reported
+
+    /// Audit of #5790 on b8d4804: a club Margin's report only marked the post in the club's record, which only the club
+    /// screen reads, so the Margin kept playing in the book and came back after Leave. Every app report that closes with
+    /// `hidesAnswer` must hide the reported layer's Margins through the Hide-this-Margin store
+    /// (`Gate1AppModel.hideMargins(ofReportedLayer:)`); a file that reads `hidesAnswer` and never calls it is the bug.
+    /// The app-hosted `ReplyBoxCoordinatorTests` drives the club path on a real model; this is the host check.
+    func testEveryAppReportThatHidesItsAnswerHidesTheLayerEverywhere() throws {
+        let directory = try TestInputs.directory(.appSources)
+        let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil))
+        var readers: [String] = []
+        var missing: [String] = []
+        for case let file as URL in enumerator where file.pathExtension == "swift" {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            guard text.contains(".hidesAnswer") else { continue }
+            readers.append(file.lastPathComponent)
+            let hides = text.contains("hideMargins(ofReportedLayer:") || text.contains(".finishMarginReport(")
+            if !hides { missing.append(file.lastPathComponent) }
+        }
+        XCTAssertTrue(readers.contains("ClubReportSheet.swift"), "the club report sheet moved: point this check at it")
+        XCTAssertEqual(missing, [], "these report sheets read hidesAnswer but never hide the reported Margins everywhere")
+        let club = try String(contentsOf: directory.appendingPathComponent("ClubCoordinator.swift"), encoding: .utf8)
+        XCTAssertTrue(club.contains("hideMargins(ofReportedLayer:"), "a club Margin's report hides its layer's Margins")
     }
 }

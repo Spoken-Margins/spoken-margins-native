@@ -401,9 +401,20 @@ final class ClubCoordinator: ObservableObject {
         await reloadRecords()
     }
 
-    func markReported(post number: Int, clubId: String) async {
-        try? await makeActions().markReported(post: number, clubId: clubId)
-        await reloadRecords()
+    /// A friend's club Margin was reported (Design, "Report sheet": "the reported post is skipped and hidden"). The post
+    /// is marked in the club's record, which leaves it off the club screen, and every Margin of its layer is hidden
+    /// through the Hide-this-Margin store, as a reply box's report does, so it stops playing in the book, leaves every
+    /// other screen, and stays hidden after Leave deletes the record. Then the banner.
+    func finishMarginReport(_ completion: ReplyReportForm.Completion, layer: ImportedCommentaryLayer, clubId: String) async {
+        guard let model else { return }
+        guard completion.hidesAnswer else { return model.reportConfirmation(completion.banner) }
+        if let record = record(clubId), let seq = ClubReportActions.post(carrying: layer, in: record) {
+            try? await makeActions().markReported(post: seq, clubId: clubId)
+            await reloadRecords()
+        }
+        await model.hideMargins(ofReportedLayer: layer.id)
+        model.refreshMarginRows()
+        model.reportConfirmation(completion.banner)
     }
 }
 

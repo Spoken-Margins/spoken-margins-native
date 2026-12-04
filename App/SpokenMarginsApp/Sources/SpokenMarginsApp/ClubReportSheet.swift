@@ -19,7 +19,8 @@ enum ClubReportTarget: Identifiable {
 /// (`ReportFormSheet`, rules in `ReplyReportForm`) with the club's words and no toggle. A Margin report names its post
 /// and carries the read proof; a club report names no post and sends no bearer; abuse material adds the invite link
 /// (`ReplyBoxRequests.report(invite:post:…)`). Done says "Reported. Reference <ref>.", then a reported post is marked
-/// skipped and hidden in the club's record, and a reported club is checked again, which the server's `410` ends.
+/// skipped in the club's record and its Margins are hidden everywhere (`ClubCoordinator.finishMarginReport`), and a
+/// reported club is checked again, which the server's `410` ends.
 struct ClubReportSheet: View {
     let model: Gate1AppModel
     let clubId: String
@@ -60,12 +61,8 @@ struct ClubReportSheet: View {
                 Task { @MainActor in
                     guard completion.hidesAnswer else { return model.reportConfirmation(completion.banner) }
                     if let layer {
-                        // The post is skipped and hidden before the banner shows.
-                        if let seq = Self.target(model: model, clubId: clubId, layer: layer)?.seq {
-                            await model.clubs.markReported(post: seq, clubId: clubId)
-                        }
-                        model.refreshMarginRows()
-                        model.reportConfirmation(completion.banner)
+                        // The post is skipped and its Margins hidden everywhere before the banner shows.
+                        await model.clubs.finishMarginReport(completion, layer: layer, clubId: clubId)
                     } else {
                         // The banner first: the check that reads the club's `410` and ends it can take a moment.
                         model.reportConfirmation(completion.banner)

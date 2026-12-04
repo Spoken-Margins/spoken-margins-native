@@ -38,6 +38,19 @@ extension Gate1AppModel {
         reloadAfterSenderVisibilityChanged()
     }
 
+    /// A report went through: every Margin of the reported layer is hidden through the Hide-this-Margin store, so it
+    /// stops if playing, never plays in the book again, and every loader leaves it out, on every screen, and after the
+    /// club or reply box that brought it is gone. The reply box's report and a club Margin's report both end here.
+    func hideMargins(ofReportedLayer layerId: String) async {
+        guard let store else { return }
+        let read = try? await StoreReader(store).read { store -> (ImportedCommentaryLayer, [ImportedCommentaryInterjection])? in
+            guard let layer = try store.loadImportedCommentaryLayer(id: layerId) else { return nil }
+            return (layer, try store.loadImportedCommentaryInterjections(layerId: layerId))
+        }
+        guard let read else { return }
+        for margin in read.1 { hideMargin(layer: read.0, margin: margin) }
+    }
+
     func showMargin(_ marginId: String) {
         hiddenSenders.unhideMargin(marginId)
         reloadAfterSenderVisibilityChanged()
