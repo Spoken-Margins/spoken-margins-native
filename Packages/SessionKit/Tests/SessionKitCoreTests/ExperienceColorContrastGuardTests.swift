@@ -309,6 +309,8 @@ final class AppColorUsageGuardTests: XCTestCase {
         // #4678: Live session's pictures. The line-up's tinted transcript line has its time on it (`tintedFillPairs`); the
         // transcript bars and the setup chip's two placeholder lines carry no text.
         "listeningAccent@0.14": .audited, "watchSecondary@0.28": .noText, "interjectText@0.35": .noText,
+        // #1799: the club picture's travelling Margin, a small card with no text on it.
+        "ochre@0.3": .noText,
         // Fills with text or an icon on them that no pair measures yet.
         // The empty track of the storage bar: the swatches on it carry the meaning. The artwork tile fills
         // (`SMExperienceTypeCover`) are drawn by a view nothing uses yet, so they are left out until it is.

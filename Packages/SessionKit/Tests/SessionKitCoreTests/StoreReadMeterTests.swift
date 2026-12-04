@@ -436,7 +436,8 @@ final class StoreReadMeterTests: XCTestCase {
         "latestPendingSummaryTurnId",         // no summary is waiting in a healthy Library; a miss is the common answer
         "holdsImportedListeningMap",         // few layers carry a friend's map; a miss is the common answer (it still reads the item's layers inside SQLite)
         "loadPublisherAudioChoice",           // only an item whose listener chose the app voice over its recording has one; a miss is the common answer (#4640)
-        "loadReplyBoxes", "loadReplyBox"      // only a link made by a build with reply boxes has one; most Libraries have none (#4675)
+        "loadReplyBoxes", "loadReplyBox",     // only a link made by a build with reply boxes has one; most Libraries have none (#4675)
+        "loadClubs", "loadClub"               // only a listener in a book club has one; most Libraries have none (#1799)
     ]
 
     /// Answered from memory, not SQLite: nothing for the meter to see.

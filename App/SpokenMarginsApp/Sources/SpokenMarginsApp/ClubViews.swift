@@ -24,7 +24,9 @@ struct ClubFaceView: View {
     static func color(_ tone: ClubFeed.Face.Tone) -> Color {
         switch tone {
         case .plum: AppColors.plum
-        case .ochre: AppColors.ochre
+        // The deeper ochre the app uses for words: white on the fill ochre measured 3.16:1 in light mode; on this
+        // it is 6.19:1, and the dark initial in dark mode is 9.78:1 (#1799).
+        case .ochre: AppColors.ochreText
         case .slate: slate
         case .you: AppColors.evergreen
         }

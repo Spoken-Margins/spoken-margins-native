@@ -296,6 +296,8 @@ public enum AppColorContrastAudit {
     public static let textBackgroundPairs: [Pair] = [
         .init(name: "reading body on bone", foreground: AppSemanticColorRGB.text, background: AppSemanticColorRGB.bone, minimumRatio: 4.5),
         .init(name: "reading secondary on bone", foreground: AppSemanticColorRGB.secondaryText, background: AppSemanticColorRGB.bone, minimumRatio: 4.5),
+        // #1799: the club sheets' fields, where the field's grey words sit on its input fill.
+        .init(name: "secondary on input fill", foreground: AppSemanticColorRGB.secondaryText, background: AppSemanticColorRGB.inputBackground, minimumRatio: 4.5),
         // The Library row's Margins tag: the count in bone on a secondaryText fill (#4698).
         .init(name: "bone on secondaryText", foreground: AppSemanticColorRGB.bone, background: AppSemanticColorRGB.secondaryText, minimumRatio: 4.5),
         .init(name: "listening body", foreground: AppSemanticColorRGB.white, background: AppSemanticColorRGB.listeningBackground, minimumRatio: 4.5),
