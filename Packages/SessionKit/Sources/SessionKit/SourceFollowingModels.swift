@@ -137,6 +137,11 @@ public struct FeedEntry: Codable, Equatable, Sendable, Identifiable {
             item.publishedAt = ISO8601DateFormatter().string(from: publishedAt)
         }
         if item.descriptionText == nil { item.descriptionText = ItemMetadata.plainDescription(from: summary) }
+        if item.episodeLinks == nil {
+            // An episode with no link of its own carries its audio address as the link (#179): that isn't a page.
+            let pageLink = canonicalURL == audioURL ? nil : canonicalURL
+            item.episodeLinks = EpisodeLinkedTextPage.episodeLinks(pageLink: pageLink, descriptionHTML: summary)
+        }
         // A restriction only ever adds: an item already known as restricted stays so (#5340).
         if publisherBlocked == true { item.publisherBlocked = true }
         if fromPrivateFeed == true { item.fromPrivateFeed = true }

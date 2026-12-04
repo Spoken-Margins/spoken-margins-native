@@ -4,7 +4,6 @@ public enum SettingsInfoTopic: String, CaseIterable, Sendable {
     case shareDiagnostics
     case shareBeta
     case appVoice
-    case mixWithOtherAudio
     case footnotes
     case headphoneDoublePress
     case marginEndPhrase
@@ -18,7 +17,6 @@ public enum SettingsInfoTopic: String, CaseIterable, Sendable {
         case .shareDiagnostics: "Share Diagnostics"
         case .shareBeta: "Share beta instructions"
         case .appVoice: "App Voice"
-        case .mixWithOtherAudio: "Mix with Other Audio"
         case .footnotes: "Footnotes"
         case .headphoneDoublePress: "Headphone double-press"
         case .marginEndPhrase: "End a Margin by saying \u{201C}stop margin\u{201D}"

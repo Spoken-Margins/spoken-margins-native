@@ -50,7 +50,16 @@ struct Build23SenderSharingExperience: View {
                 // The link's share sheet is about to show it: the star counts start again (#4173).
                 if case .ready = state { coordinator.recordSystemShareShown() }
             }
-            .task { isLinkOffered = await linkSender.isOffered() }
+            .task {
+                isLinkOffered = await linkSender.isOffered()
+                // Only once links are offered: at `onAppear` the switch is still unread (#1728 Design, flow 6).
+                if isLinkOffered { await linkSender.refreshStandingIfDue() }
+            }
+            .onChange(of: linkSender.standing) { _, standing in
+                // After a tap's answer stops links, say the row once; a later visit or a quiet check says nothing.
+                guard linkSender.standingChangedByTap, let label = ShareLinkStandingWords.accessibilityLabel(standing) else { return }
+                AccessibilityNotification.Announcement(label).post()
+            }
             .onDisappear { linkSender.takedownNoticeWasShown() }
         #else
         content
@@ -97,6 +106,27 @@ struct Build23SenderSharingExperience: View {
         #endif
     }
 
+    /// Which pinned bar to draw (#1728 Design): links as before, or paused or ended, which lead with Send as a file.
+    private var linkBarState: ShareLinkBarState {
+        #if SM_SHARE_LINK_CREATION
+        linkSender.barState(isLinkOffered: isLinkOffered)
+        #else
+        .today
+        #endif
+    }
+
+    /// A paused or ended sender: Send as a file is the filled action and Share link stays, dimmed, under it.
+    private var linksStopped: Bool { linkBarState.linksStopped }
+
+    /// The staged morph runs only when a tap's answer stopped links; anything else cross-fades.
+    private var linkBarAnimation: Animation {
+        #if SM_SHARE_LINK_CREATION
+        linkSender.standingChangedByTap ? .easeOut(duration: 0.4) : .easeInOut(duration: 0.2)
+        #else
+        .default
+        #endif
+    }
+
     private var isMakingLink: Bool {
         #if SM_SHARE_LINK_CREATION
         linkSender.state == .making
@@ -128,7 +158,7 @@ struct Build23SenderSharingExperience: View {
                 }
                 // The compact bars leave the link's status lines out (#5411); they sit here, where each stage opens.
                 if !barMode.linkStatusInBar, snapshot.stage != .share {
-                    linkStatusLines(inScrollingContent: true)
+                    linkStatusLines(stage: snapshot.stage, inScrollingContent: true)
                 }
                 if Build23SenderPresentation.offersShareWithoutMatching(
                     previewState: snapshot.previewState, includesAcousticEvidence: snapshot.includesAcousticEvidence
@@ -195,7 +225,7 @@ struct Build23SenderSharingExperience: View {
                         Build23PinnedStepLine(step: step, fullTypeSize: dynamicTypeSize, lineLimit: barMode.stepLineLimit)
                     }
                 } status: {
-                    linkStatusLines(inScrollingContent: false)
+                    linkStatusLines(stage: snapshot.stage, inScrollingContent: false)
                 } primary: {
                     primaryAction(snapshot)
                 } secondary: {
@@ -203,6 +233,7 @@ struct Build23SenderSharingExperience: View {
                 } caption: {
                     fileCaption(snapshot)
                 }
+                .motionAnimation(linkBarAnimation, value: linkBarState)
             }
         }
         .background(AppColors.bone.ignoresSafeArea())
@@ -315,10 +346,19 @@ struct Build23SenderSharingExperience: View {
             .filledActionButton()
             .disabled(!snapshot.canAdvance)
             .accessibilityIdentifier("build23.sender.select.continue")
+        case .review where linksStopped:
+            Build23SendFileButton(
+                isEnabled: snapshot.canAdvance, identifier: "build23.sender.review.share.file", compact: barMode != .standard,
+                prominent: true
+            ) {
+                share(.file)
+            }
+            .motionTransition(Self.stoppedBarEntrance)
         case .review where sharesLink:
             linkShareButton(isWorking: Build23ShareRequestPolicy.showsMakingLink(isMakingLink: isMakingLink, pendingShare: coordinator.pendingShare))
                 .disabled(!snapshot.canAdvance || linkButtonBlocked)
                 .accessibilityIdentifier("build23.sender.review.share")
+                .motionTransition(.opacity.combined(with: .scale(scale: 0.92)))
         case .review:
             Button("Share \(includedCount)", systemImage: "square.and.arrow.up") {
                 shareVerifiedPackage()
@@ -326,10 +366,20 @@ struct Build23SenderSharingExperience: View {
             .filledActionButton()
             .disabled(!snapshot.canAdvance)
             .accessibilityIdentifier("build23.sender.review.share")
+        case .recipientPreview where linksStopped:
+            Build23SendFileButton(
+                isEnabled: snapshot.previewState == .ready && coordinator.verifiedShareFileURL != nil,
+                identifier: "build23.sender.share.present", compact: barMode != .standard, prominent: true,
+                isPreparing: snapshot.previewState == .building
+            ) {
+                sendPreviewedFile()
+            }
+            .motionTransition(Self.stoppedBarEntrance)
         case .recipientPreview where sharesLink:
             linkShareButton(isWorking: Build23ShareRequestPolicy.showsMakingLink(isMakingLink: isMakingLink, pendingShare: coordinator.pendingShare))
                 .disabled(snapshot.previewState != .ready || linkButtonBlocked)
                 .accessibilityIdentifier("build23.sender.preview.share")
+                .motionTransition(.opacity.combined(with: .scale(scale: 0.92)))
         case .recipientPreview:
             Button(
                 snapshot.previewState == .building ? "Getting ready…" : "Share \(includedCount)",
@@ -363,8 +413,27 @@ struct Build23SenderSharingExperience: View {
     }
 
     @ViewBuilder
-    private func linkStatusLines(inScrollingContent: Bool) -> some View {
+    private func linkStatusLines(stage: Build23SharingStage, inScrollingContent: Bool) -> some View {
         #if SM_SHARE_LINK_CREATION
+        if linksStopped {
+            // The row replaces the refusal line and the takedown line, on the steps with a Share button only (both
+            // positions also draw on select).
+            if stage == .review || stage == .recipientPreview {
+                ShareLinkStandingRow(
+                    standing: linkSender.standing, inScrollingContent: inScrollingContent,
+                    onDrawn: { linkSender.takedownNoticeWasDrawn() }
+                )
+                .motionTransition(Self.stoppedBarEntrance)
+            }
+        } else {
+            linkLines(inScrollingContent: inScrollingContent)
+        }
+        #endif
+    }
+
+    #if SM_SHARE_LINK_CREATION
+    @ViewBuilder
+    private func linkLines(inScrollingContent: Bool) -> some View {
         let lines = ShareLinkStatusLines(
             state: linkSender.state,
             companionNote: linkSender.companionNote,
@@ -378,6 +447,34 @@ struct Build23SenderSharingExperience: View {
         if sharesLink || linkSender.shareLinkAfterwards == .hidden, lines.hasLines {
             lines
         }
+    }
+    #endif
+
+    /// How a paused or ended bar's parts arrive (#1728 Design, Motion): the link capsule shrinks out, and the row, Send as
+    /// a file and the dimmed Share link rise 8 pt and fade in, under the bar's `motionAnimation`. Under Reduce Motion the
+    /// bar has no animation, so it appears settled at once.
+    static let stoppedBarEntrance = AnyTransition.asymmetric(
+        insertion: .opacity.combined(with: .offset(y: 8)),
+        removal: .opacity
+    )
+
+    /// "Share link" while links are paused or ended (#1728 Design, default 2): the same control, dimmed and disabled under
+    /// Send as a file, never removed or renamed. It keeps the main button's identifier on each step.
+    @ViewBuilder
+    private func stoppedLinkButton(identifier: String) -> some View {
+        #if SM_SHARE_LINK_CREATION
+        Button {} label: {
+            Label("Share link", systemImage: "link")
+                .font(barMode != .standard ? .subheadline.weight(.semibold) : .body)
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(AppColors.secondaryText)
+        .disabled(true)
+        .modifier(CompactBarLargeContentViewer(isOn: barMode != .standard))
+        .accessibilityHint(ShareLinkStandingWords.shareLinkHint(linkSender.standing) ?? "")
+        .accessibilityIdentifier(identifier)
+        .motionTransition(Self.stoppedBarEntrance)
         #endif
     }
 
@@ -404,6 +501,10 @@ struct Build23SenderSharingExperience: View {
     @ViewBuilder
     private func secondaryAction(_ snapshot: Build23SharingSnapshot) -> some View {
         switch snapshot.stage {
+        case .review where linksStopped:
+            stoppedLinkButton(identifier: "build23.sender.review.share")
+        case .recipientPreview where linksStopped:
+            stoppedLinkButton(identifier: "build23.sender.preview.share")
         case .review where sharesLink:
             Build23SendFileButton(
                 isEnabled: snapshot.canAdvance && !isMakingLink,
@@ -434,8 +535,9 @@ struct Build23SenderSharingExperience: View {
     private func fileCaption(_ snapshot: Build23SharingSnapshot) -> some View {
         switch snapshot.stage {
         case .review:
-            Build23FileNeedsAppCaption(linksOffered: sharesLink)
-        case .recipientPreview where !sharesLink:
+            // Paused or ended keeps only the needs-the-app sentence: the half about links compares against a dimmed choice.
+            Build23FileNeedsAppCaption(linksOffered: sharesLink && !linksStopped)
+        case .recipientPreview where !sharesLink || linksStopped:
             Build23FileNeedsAppCaption(linksOffered: false)
         case .recipientPreview where snapshot.previewState == .ready && snapshot.verifiedPreview != nil:
             Build23FileNeedsAppCaption(linksOffered: true)
@@ -1170,7 +1272,7 @@ struct Build23SenderSharingExperience: View {
     /// disabled "Share link" can't leave another Share button doing nothing (#4134 audit).
     private var linkAllowedNow: Bool {
         #if SM_SHARE_LINK_CREATION
-        linkSender.shareLinkAfterwards.makesLink(offered: sharesLink)
+        linkSender.makesLink(offered: sharesLink)
         #else
         false
         #endif

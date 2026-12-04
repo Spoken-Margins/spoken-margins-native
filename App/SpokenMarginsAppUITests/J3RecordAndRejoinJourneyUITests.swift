@@ -114,7 +114,11 @@ final class J3RecordAndRejoinJourneyUITests: XCTestCase {
             )).firstMatch
             XCTAssertTrue(playMoment.waitForExistence(timeout: 5), "The playback Margin row has no play button")
             playMoment.tap()
-            XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8), "Play this moment did not open Now Playing")
+            XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8), "Jump to this Margin left the playback screen")
+            // A jump from the Margins tab stays there, where its row shows it playing (owner's prototype v3, #5680). The
+            // moment's card, with "Play it now", is on Now, so go there as a listener would (#5765).
+            XCTAssertTrue(element("margins.screen").exists, "Jump to this Margin left the Margins tab")
+            tap("playback.now.button")
             // The moment starts 30 s before the Margin (its lead-in); "Play it now" skips to the Margin itself.
             tap("marginMoment.playNow")
             waitUntil("Play it now did not land at the Margin (\(marginPosition) s)", timeout: 10) {

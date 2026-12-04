@@ -374,7 +374,7 @@ A listener asks their own AI (Claude, ChatGPT or another) for a short brief and 
 
 **Starting state:** a fresh install (Last list "None yet"), online. For step 2, either no listening signals recorded or some (a followed show played).
 
-1. Open Settings › Import & Export › Your AI.
+1. Open Settings › Connected Apps › Your AI.
    - Pass: sections "1 · Start a chat" and "2 · Bring the list back" are on screen, and Last list reads "None yet" on a fresh install.
 2. Turn on **Include my listening signals**, then tap **Share with Your AI** (`yourAI.share`).
    - Pass: one share sheet holds the prompt and "Spoken Margins listening signals.jsonl" (or, with nothing recorded, the prompt alone, with the "No listening signals yet" line under the button).
@@ -387,7 +387,75 @@ A listener asks their own AI (Claude, ChatGPT or another) for a short brief and 
 6. Copy a reply without its `schemaVersion` line and use + › Paste & go.
    - Pass: "Your AI's list is missing its format line. Ask it for the JSON block again, in the format from the prompt." shows, and no text item is added.
 
+7. With Settings › About › Labs › **Find the good parts with your AI** on (`labs.goodParts`), open a text item of 20 minutes or more (`Contracts/fixtures/link-list/long-essay-with-appendices.txt` brought in as text) and tap ⋯ › **Find the good parts** (`item.menu.findGoodParts`). Tap **Ask your AI** and close the share sheet, then copy `Contracts/fixtures/link-list/brief-with-stops.json` (its one entry with stops applies to the open item) and **Paste your AI's reply** (`goodParts.paste`) (#5475).
+   - Pass: the sheet goes large with "3 stops from Claude", the strip with three dots, three rows (`goodParts.stop.1` to `.3`), and two under "Not found in this copy". **Add 3 stops** (`goodParts.add`) closes it; ❯❯ on Now lands on stop 1 with the card "Stop from Claude is here" and "1 of 3", and the scrubber shows three ticks. Playback and the listener's own Margins are unchanged.
+
 Not testable in a simulator: what a real AI does with the prompt (asks first, then lists) and which share targets take the prompt and the file together. The owner's real-use proof is on the issue.
+
+The script for this journey is not written: scripts follow breaks found on the phone.
+
+**Variant: New shows** (#5474). A listener asks their AI for a named collection of shows and follows it.
+
+1. On Your AI, tap **New shows** (`yourAI.newShows`).
+   - Pass: a sheet opens on "What should the collection be about?" with the example chips; Next (`aiBrief.next`) is off while the field is blank.
+2. Tap the "Space news" chip, Next, tick **Podcasts**, Next, keep **A handful**, Next.
+   - Pass: the brief reads "You'll get back", "Space news", "Up to 5 shows · a collection on Following".
+3. Tap **Copy brief to my AI** (`aiBrief.copy`).
+   - Pass: the first circle reads "Copied", and the button becomes **Paste your AI's reply** (`aiBrief.paste`).
+4. Put `Contracts/fixtures/link-list/follow-list-v1.json` on the pasteboard (typed into Notes, then Select All and Copy) and tap **Paste your AI's reply**.
+   - Pass: the preview "Space news" is pushed in the sheet: first row "New collection “Space news”" with "2 shows · on Following", both shows under New, and **Follow 2**.
+5. Tap **Follow 2**, then the collection row on the result.
+   - Pass: "Following 2 new shows"; the row closes the sheet and shows the "Space news" collection on Following.
+6. Copy plain chat text and tap Paste on a fresh brief.
+   - Pass: "That's the chat, not the collection yet. …" in the ochre box; nothing is added.
+
+## J18 — Rules from your AI round trip
+
+A listener sends their own listening to their own AI, talks it over, and turns on the rules it writes (#4050). Spoken Margins runs no AI; the listener shares a file and pastes the reply back.
+
+**Starting state:** at least one followed show with episodes, and something played or added in the last 30 days. No rules reply read before (the Talk card shows in full). For step 8, one of the listener's own Margins.
+
+1. Following › the Collections button (top right) › **Rules**.
+   - Pass: the soft-green **Talk it over with your AI** card is above Suggested (`rules.talk.talk`), with the three-tile strip and **Send my listening**.
+2. Tap **Send my listening** (`rules.talk.send`).
+   - Pass: the **Send my listening** sheet shows the file as a picture: "Last 30 days · <from> – <to>", the played, shows and Margins counts, up to three shows with "<f> of <n> finished", Margin chips as grey bars, and "How to write rules for Spoken Margins".
+3. Tap **View ›**, then Back. Turn on **Include what my Margins say**.
+   - Pass: "Your listening file" shows the Markdown with "## For your AI" and one JSON block; with the switch on, the chips show the newest Margins' first words.
+4. Tap **Send to my AI** (`sendListening.send`), then pick Save to Files (or any target) and finish.
+   - Pass: "Preparing…" briefly, then the share sheet with `Spoken Margins listening <date>.md`; after it finishes, the sheet closes and the card reads **Waiting for your AI’s rules** with **Paste reply** and **Send again**.
+5. Put a reply holding a valid `spokenmargins.rules` block on the pasteboard (typed into Notes, then Select All and Copy; `Contracts/fixtures/ai-rules/listening-rules-valid.json` with a real follow id and collection name), return, and tap **Paste reply** (Allow Paste if iOS asks).
+   - Pass: "Reading…", then a **From your AI · <time>** group with one card per usable rule: its sentence, the AI's reason, "Would skip <m> of the last <n>" (or mark) with up to two titles, **Turn on** and **No thanks**; unusable rules under "<n> couldn’t be used" with reasons.
+6. Tap **Turn on** on one card and **No thanks** on another.
+   - Pass: the first card leaves and its rule is in On with "From your AI · <time>"; the second leaves; after the last card, the Talk card comes back as **Talk it over again**. The show's screen gains "Skipped by your rules (N)" for a skip rule.
+7. Copy plain text with no rules block and tap **Paste reply** again (from Talk it over again › Send my listening › finish, to get the waiting card back).
+   - Pass: "No rules in that copy. Ask your AI for “the rules block for Spoken Margins”, then paste again." in ochre, nothing changes.
+8. With a reply whose `worthSending` names one of the listener's own Margins, paste it through + › Paste & go.
+   - Pass: the Add sheet closes, Following opens Rules, and **Worth sending to a friend** lists that Margin drawn as a Margin; tapping it opens that Margin, where Share is.
+
+Not testable in a simulator: what a real AI does with the file (asks first, then writes the block) and which share targets take a Markdown file. The owner's real-use proof is on the issue.
+
+The script for this journey is not written: scripts follow breaks found on the phone.
+
+## J19 — Play over music
+
+A listener who likes music under their listening keeps it playing without setting anything up per episode (#4677). Manual: no scripted test.
+
+**Starting state:** Play over music off (Settings › Listening), the guided start done or never started, the hint not yet seen, a music app installed, and two downloaded podcast episodes queued so one auto-advances into the next.
+
+1. Start music in the music app, then open the first episode in Spoken Margins (it stays paused).
+   - Pass: under the show name, "Play over your music?" with **Show me** (`playback.musicHint.showMe`); the music keeps playing.
+2. Tap **Show me**, leave *Music full* selected, and tap **Play over music**.
+   - Pass: the sheet closes, the episode plays and the music keeps going; the chip reads "Over music" (`playback.musicChip`).
+3. Let the episode end into the next one (or skip to its end).
+   - Pass: the next episode plays over the music with nothing asked; the chip is still there.
+4. Pause, stop the music app, then Play.
+   - Pass: the episode plays alone, the chip is gone and the Lock Screen controls are Spoken Margins'.
+5. While the episode plays alone, start the music app with Spoken Margins in the background.
+   - Pass: the episode pauses, then about 15 s later comes back over the music.
+6. Tap the chip, choose *Music lowered*, then **Stop the music**.
+   - Pass: the music lowers at once; Stop the music stops it and the episode plays on alone. Settings still shows Play over music on.
+
+Not testable in a simulator: what is audible (the balance and the duck) and the background takeover in step 5; those are the owner's ears and a device.
 
 The script for this journey is not written: scripts follow breaks found on the phone.
 

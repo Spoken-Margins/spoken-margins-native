@@ -88,13 +88,16 @@ public struct ItemNotebook: Equatable, Sendable {
             case span
             case atTheEnd
             case notPlacedYet
+            /// A written-over item's Margins whose passage is no longer in its text, after every other section (#5523).
+            /// The notebook never makes one; the reading view's sections do (`MarginsReadingSections.build`).
+            case passageMissing
         }
 
         public var id: String
         public var kind: Kind
         public var title: String
         public var summary: String?
-        /// Where the section starts, in the item's unit. Nil for the last two kinds.
+        /// Where the section starts, in the item's unit. Nil for the last three kinds.
         public var start: Int?
         public var entries: [Entry]
     }

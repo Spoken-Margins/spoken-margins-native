@@ -23,12 +23,14 @@ public struct MarginEndPhraseWord: Sendable, Equatable {
 /// The rule, in order:
 /// 1. **Words.** Case, Unicode form (NFC), punctuation and quotes don't matter: "Stop, margin.", "STOP MARGIN" and
 ///    "\u{201C}stop margin\u{201D}" are the same words. Only whole words count.
-/// 2. **Phrases.** "stop margin" and "end margin", and "stop the margin" and "end the margin" (people add "the").
-///    The on-device recogniser also writes "margin" as "martian" and "end" as "and" (the owner's phone, 2026-11-17),
-///    so "stop martian", "end martian" and "and martian" count too. "and martian" is plain English, so it also needs
-///    a pause of 0.4 s before it. "and margin" and "stop the martian" are not phrases. It also writes "margin" as
-///    "merchant" (the owner's phone, 2026-11-30, #5536), so "stop merchant" and "end merchant" count. "and merchant"
-///    is ordinary English and was never heard for the phrase, so it is not one, and neither is "stop the merchant".
+/// 2. **Phrases.** "stop margin" and "end margin", and "stop the margin" and "end the margin" (people add "the"),
+///    plus the ways Apple's on-device recogniser writes them, listed with their evidence in `openersByCloser`: it
+///    writes "end" as "and" (or "in", "en") and "stop" as "stock", and "margin" as "martian", "merchant", "martin",
+///    "marching" or "imagine". A phrase made of everyday words ("and", "in", "en" or "stock" first, or "martin",
+///    "marching" or "imagine" last) also needs a pause of 0.4 s before it: spoken straight on, "revenue and margin",
+///    "the stock margin" and "told them to stop marching" stay sentences. In 1.7 million words of
+///    earnings calls and 1 million words of meeting speech, none of the accepted phrases ends after a pause (#5729).
+///    "in the margin", "and merchant" and plurals ("stop margins") are not phrases.
 /// 3. **Close together.** Each word of the phrase starts within 0.8 s of the end of the one before it.
 /// 4. **Last words.** The phrase must be the last thing heard, and the recogniser's audio clock must have moved 1.0 s
 ///    past its end with no further word. That second confirms a spoken command; it is not a silence rule. A word in
@@ -64,7 +66,7 @@ public enum MarginEndPhrase {
     public static let maxWordGapMs = 800
     /// How far the audio clock must move past the phrase's end, with nothing more heard, to confirm it.
     public static let confirmMs = 1_000
-    /// The pause "and martian" needs before it, because "and" starts so many ordinary sentences.
+    /// The pause "and martian" and "and margin" need before them, because "and" starts so many ordinary sentences.
     public static let andLeadPauseMs = 400
     /// The audio kept before the phrase when it is cut.
     public static let cutLeadMs = 150
@@ -131,25 +133,54 @@ public enum MarginEndPhrase {
 
     // MARK: Phrases
 
-    /// How the on-device recogniser has written "margin" in the phrase on the owner's phone: "martian" (2026-11-17)
-    /// and "merchant" (2026-11-30, #5536). Each counts only after "stop" or "end", with no "the" between.
-    static let misheardMargin: Set<String> = ["martian", "merchant"]
+    /// Which first words may come before each last word, as the on-device recogniser writes the phrase. "margin" and
+    /// "the" + "margin" are the phrase itself; the rest are how it has written "margin" (`misheardMargin`). Words in
+    /// `pausedOpeners` start ordinary sentences, so they also need `andLeadPauseMs` of quiet before them.
+    ///
+    /// Evidence: "martian" (the owner's phone, 2026-11-17), "merchant" (2026-11-30, #5536), "And margin?" (2026-12-01,
+    /// #5593), and 516 spoken test files through Apple's on-device recogniser on the Mac (#5729, 2026-12-03, 43 voices,
+    /// two speeds): across the 192 files where the 24 natural voices said "end (the) margin", "end" came back as "and"
+    /// in more than 140 and as "end" once; "end the margin" as "and the margin" 16 of 48; "stop margin" as "stock margin" 7 and "stop
+    /// marching" 6 of 96; "margin" as "imagine" 10 times and "martin" 6. "in the margin" is left out on purpose: it is
+    /// what a listener says about margins, and a Margin must not end on it.
+    static let openersByCloser: [String: Set<String>] = [
+        "margin": ["stop", "end", "and", "in", "en", "stock"],
+        "martian": ["stop", "end", "and"],
+        "merchant": ["stop", "end"],
+        "martin": ["stop", "end", "and"],
+        "marching": ["stop", "end"],
+        "imagine": ["stop", "end", "and"],
+    ]
+
+    /// The first words that may come before "the" + "margin".
+    static let openersBeforeTheMargin: Set<String> = ["stop", "end", "and"]
+
+    /// First words that start ordinary sentences, so they count only after a pause.
+    static let pausedOpeners: Set<String> = ["and", "in", "en", "stock"]
+
+    /// Last words that are ordinary English after "stop" ("stop marching", "stop Martin", "stop imagine"), so a phrase
+    /// ending in one counts only after a pause too. "margin", "martian" and "merchant" need none: no one says "stop
+    /// margin" or "end martian" in passing.
+    static let pausedClosers: Set<String> = ["martin", "marching", "imagine"]
+
+    /// The spellings of "margin" the recogniser has written in the phrase, for the diagnostics and the docs.
+    static var misheardMargin: Set<String> { Set(openersByCloser.keys).subtracting(["margin"]) }
 
     /// The index of the first token of a phrase that ends at `end`, if one does.
     private static func phraseStart(endingAt end: Int, in tokens: [Token]) -> Int? {
-        guard end >= 1 else { return nil }
-        let closer = tokens[end].text
-        guard closer == "margin" || misheardMargin.contains(closer) else { return nil }
+        guard end >= 1, let openers = openersByCloser[tokens[end].text] else { return nil }
         var start = end - 1
-        if closer == "margin", tokens[start].text == "the", start >= 1 { start -= 1 }
+        let allowed: Set<String>
+        if tokens[end].text == "margin", tokens[start].text == "the", start >= 1 {
+            start -= 1
+            allowed = openersBeforeTheMargin
+        } else {
+            allowed = openers
+        }
         let opener = tokens[start].text
-        switch opener {
-        case "stop", "end":
-            break
-        case "and":
-            guard closer == "martian" else { return nil }
-            if start > 0, tokens[start].startMs - tokens[start - 1].endMs < andLeadPauseMs { return nil }
-        default:
+        guard allowed.contains(opener) else { return nil }
+        if pausedOpeners.contains(opener) || pausedClosers.contains(tokens[end].text), start > 0,
+           tokens[start].startMs - tokens[start - 1].endMs < andLeadPauseMs {
             return nil
         }
         for index in start..<end where tokens[index + 1].startMs - tokens[index].endMs > maxWordGapMs { return nil }

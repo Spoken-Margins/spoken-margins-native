@@ -91,15 +91,18 @@ public enum OPMLImportListWords {
     /// The import button. "Follow 3" while shows are ticked; "Add collections" when nothing needs following but a list that is
     /// on holds a show the listener already follows, so a friend's list of shows they follow can still be imported; else
     /// "Follow", disabled.
+    /// A named collection from the listener's AI (`source` `.assistantList`, #5474) says "Add collection": it holds one.
     public static func primaryButton(
-        ticked: Int, preview: OPMLImportPreview, listsOn: Set<String>
+        ticked: Int, preview: OPMLImportPreview, listsOn: Set<String>, source: OPMLImportPreviewWords.Source = .file
     ) -> (title: String, isEnabled: Bool) {
         if ticked > 0 { return ("Follow \(ticked)", true) }
         let followed = Set(preview.alreadyFollowed.compactMap { FeedURLKey.make($0.feedURL) })
         let addsToAList = preview.lists.contains { list in
             listsOn.contains(list.id) && list.members.contains { followed.contains($0.feedKey) }
         }
-        return addsToAList ? ("Add collections", true) : ("Follow", false)
+        let addTitle: String
+        if case .assistantList = source { addTitle = "Add collection" } else { addTitle = "Add collections" }
+        return addsToAList ? (addTitle, true) : ("Follow", false)
     }
 
     /// The line after an import that saved collections: "Added 2 collections.", "Added shows to 1 collection you had.", or

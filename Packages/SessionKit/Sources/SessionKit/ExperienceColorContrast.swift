@@ -247,6 +247,10 @@ public enum AppSemanticColorRGB {
     /// A destructive label on the always-dark playback cards (Stop on-device generation): the dark-mode danger
     /// text in both appearances, since the card does not change with the system appearance (#1925).
     public static let watchDanger = fixed(1, 0.55, 0.48)
+    /// The unheard mark on the Margins tab's rows (bar and dot, #3216): Okabe-Ito sky blue, fixed because the list is
+    /// always on the dark playback surface. Blue, never red or green, so it reads for a red-green colourblind listener;
+    /// the row's "Unheard" label in its spoken description carries the state as well.
+    public static let unheard = fixed(0.337, 0.706, 0.914)
 
     /// The tints of the swipe buttons (#4045). iOS draws a swipe button's icon and words in white in both appearances, but every
     /// token above turns light in dark mode, which left white on a light tint at about 2:1. These are the light-mode values of
@@ -269,7 +273,7 @@ public enum AppSemanticColorRGB {
         ("border", border), ("borderIncreased", borderIncreased), ("green", green), ("accent", accent), ("accentSoft", accentSoft),
         ("watchBackground", watchBackground), ("watchControl", watchControl), ("ochre", ochre), ("ochreText", ochreText),
         ("warningText", warningText), ("coral", coral),
-        ("star", star), ("watchStar", watchStar), ("watchDanger", watchDanger),
+        ("star", star), ("watchStar", watchStar), ("watchDanger", watchDanger), ("unheard", unheard),
         ("swipeEvergreen", swipeEvergreen), ("swipeOchre", swipeOchre), ("swipePlum", swipePlum), ("swipeSlate", swipeSlate)
     ]
 }
@@ -298,6 +302,8 @@ public enum AppColorContrastAudit {
         .init(name: "listening secondary", foreground: AppSemanticColorRGB.listeningSecondary, background: AppSemanticColorRGB.listeningBackground, minimumRatio: 4.5),
         .init(name: "recording status", foreground: AppSemanticColorRGB.listeningAccent, background: AppSemanticColorRGB.listeningBackground, minimumRatio: 4.5),
         .init(name: "playback primary action", foreground: AppSemanticColorRGB.captureText, background: AppSemanticColorRGB.listeningAccent, minimumRatio: 4.5),
+        // Play over music: the Show me sheet's "Play over music" button (#4677): the words in listeningBackground on a listeningAccent fill.
+        .init(name: "listening background on listening accent", foreground: AppSemanticColorRGB.listeningBackground, background: AppSemanticColorRGB.listeningAccent, minimumRatio: 4.5),
         .init(name: "capture action", foreground: AppSemanticColorRGB.captureText, background: AppSemanticColorRGB.captureBackground, minimumRatio: 4.5),
         .init(name: "locked capture context", foreground: AppSemanticColorRGB.listeningBackground, background: AppSemanticColorRGB.captureBackground, minimumRatio: 4.5),
         .init(name: "body on app background", foreground: AppSemanticColorRGB.text, background: AppSemanticColorRGB.background, minimumRatio: 4.5),
@@ -349,6 +355,8 @@ public enum AppColorContrastAudit {
 
     /// Icons, borders, fills and state marks need 3:1 against what they sit on (WCAG 1.4.11).
     public static let nonTextPairs: [Pair] = [
+        .init(name: "unheard mark on listening background", foreground: AppSemanticColorRGB.unheard, background: AppSemanticColorRGB.listeningBackground, minimumRatio: 3),
+        .init(name: "unheard mark on watch control", foreground: AppSemanticColorRGB.unheard, background: AppSemanticColorRGB.watchControl, minimumRatio: 3),
         .init(name: "evergreen icon on panel", foreground: AppSemanticColorRGB.evergreen, background: AppSemanticColorRGB.panel, minimumRatio: 3),
         .init(name: "evergreen icon on app background", foreground: AppSemanticColorRGB.evergreen, background: AppSemanticColorRGB.background, minimumRatio: 3),
         .init(name: "plum icon on panel", foreground: AppSemanticColorRGB.plum, background: AppSemanticColorRGB.panel, minimumRatio: 3),
@@ -474,7 +482,13 @@ public enum AppColorContrastAudit {
         onTint("library row icon", foreground: AppSemanticColorRGB.evergreen, tint: "softGreen", tintColor: AppSemanticColorRGB.softGreen, alpha: 0.85, over: AppSemanticColorRGB.bone, baseName: "bone", minimumRatio: 3),
         onTint("library row icon", foreground: AppSemanticColorRGB.evergreen, tint: "softGreen", tintColor: AppSemanticColorRGB.softGreen, alpha: 0.55, over: AppSemanticColorRGB.bone, baseName: "bone", minimumRatio: 3),
         onTint("selected chip label", foreground: AppSemanticColorRGB.text, tint: "evergreen", tintColor: AppSemanticColorRGB.evergreen, alpha: 0.16, over: AppSemanticColorRGB.bone, baseName: "bone"),
-        onTint("current sentence text", foreground: AppSemanticColorRGB.white, tint: "listeningAccent", tintColor: AppSemanticColorRGB.listeningAccent, alpha: 0.18, over: AppSemanticColorRGB.listeningBackground, baseName: "listening background")
+        onTint("current sentence text", foreground: AppSemanticColorRGB.white, tint: "listeningAccent", tintColor: AppSemanticColorRGB.listeningAccent, alpha: 0.18, over: AppSemanticColorRGB.listeningBackground, baseName: "listening background"),
+        // #4678: the ended card's line-up picture, whose middle transcript line is tinted where the listener's Margin lands.
+        // Its time and speaker letter are white there: the secondary colour of the other lines measured 4.1:1 on the tint.
+        onTint("line-up picture landed line", foreground: AppSemanticColorRGB.white, tint: "listeningAccent", tintColor: AppSemanticColorRGB.listeningAccent, alpha: 0.14, over: AppSemanticColorRGB.watchControl, baseName: "watch control"),
+        // #5475: Find the good parts' refused Paste, its message in text on ochre at 0.14, on the sheet's bone or a panel.
+        onTint("good parts refusal message", foreground: AppSemanticColorRGB.text, tint: "ochre", tintColor: AppSemanticColorRGB.ochre, alpha: 0.14, over: AppSemanticColorRGB.bone, baseName: "bone"),
+        onTint("good parts refusal message", foreground: AppSemanticColorRGB.text, tint: "ochre", tintColor: AppSemanticColorRGB.ochre, alpha: 0.14, over: AppSemanticColorRGB.panel, baseName: "panel")
     ]
 
     /// The playback plate's two segmented controls (#3735): the tray over the listening plate, the selected pill over

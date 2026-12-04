@@ -3,7 +3,7 @@
 // plays them here on one tap (the source's words first, then the Margin), and gives one next step: the iPhone app,
 // which plays them in place and lets the friend answer. Every word comes from logic/arrival-card.ts.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { PlayIcon } from '../icons.tsx';
+import { BubbleOffIcon, PlayIcon } from '../icons.tsx';
 import { cardSounds, type CardSounds } from '../arrival-run-effects.ts';
 import {
   CLIP_FAILED,
@@ -33,6 +33,7 @@ import { webAddress } from '../logic/playability.ts';
 import type { PacketRead } from '../ports.ts';
 import { usePlayer } from '../player.tsx';
 import { LeadInLine } from './MarginsTab.tsx';
+import { QUIET_START, quietStartSpoken } from '../logic/quiet-listen.ts';
 import { FriendHelpLink } from './FriendHelpLink.tsx';
 
 export interface ArrivalListenProps {
@@ -50,7 +51,7 @@ export interface ArrivalListenProps {
    * For an episode or recording (timed Margins): stores the packet in the web Library, as the Play path does, and says
    * which stored Margin each of the packet's Margins became, so the card can mark the ones heard. Called once.
    */
-  store?: () => { saved: Promise<void>; storedIds: ReadonlyMap<string, string> };
+  store?: () => { saved: Promise<void>; storedIds: ReadonlyMap<string, string>; episodeId?: string };
   /** Margin ids (the packet's) whose stored copy is already heard. */
   heardBefore: ReadonlySet<string>;
   /** Marks a stored Margin heard. */
@@ -91,7 +92,7 @@ export function ArrivalListen(props: ArrivalListenProps) {
   const runId = useRef(0);
   const element = useRef<HTMLAudioElement | undefined>(undefined);
   const sounds = useRef<CardSounds | undefined>(undefined);
-  const storing = useRef<{ saved: Promise<void>; storedIds: ReadonlyMap<string, string> } | undefined>(undefined);
+  const storing = useRef<{ saved: Promise<void>; storedIds: ReadonlyMap<string, string>; episodeId?: string } | undefined>(undefined);
   const startedHere = useRef(new Set<string>());
   const primary = useRef<HTMLButtonElement>(null);
   const rowsRef = useRef<HTMLOListElement>(null);
@@ -163,6 +164,10 @@ export function ArrivalListen(props: ArrivalListenProps) {
       } catch {
         storing.current = undefined;
       }
+      // A Hear the listener tapped is an explicit start (#5689): Margins kept quiet by "Article first, Margins later"
+      // come back on, for the whole card and for each row alike.
+      const storedEpisode = storing.current?.episodeId;
+      if (storedEpisode) player.setQuiet(storedEpisode, false);
       const onProgress = (p: MarginRunProgress) => {
         if (mine !== runId.current) return;
         const card = cards[p.index];
@@ -220,6 +225,22 @@ export function ArrivalListen(props: ArrivalListenProps) {
   const primaryLabel = hearButton(who, run.state === 'playing' ? 'playing' : run.state === 'finished' && run.again ? 'finished' : 'ready');
   const showLibrary = props.libraryFirst || stored;
   const none = cards.length === 0;
+
+  // "Article first, Margins later" (#5689): the article opens to be read on its own, and its Margins wait, off for this
+  // listen, for this card's Hear or a later listen. Only for an article this browser can open.
+  const quietFirst = words.noun === 'article' && address !== undefined && !none;
+  const readFirst = () => {
+    stop();
+    props.onStart?.();
+    let stored: ReturnType<typeof storeOnce>;
+    try {
+      stored = storeOnce();
+    } catch {
+      storing.current = undefined;
+    }
+    // Margins kept in the web Library stay quiet there until the article's end, a start, or the pill turns them on.
+    if (stored?.episodeId) player.setQuiet(stored.episodeId, true);
+  };
 
   const toLibrary = () => {
     stop();
@@ -320,6 +341,12 @@ export function ArrivalListen(props: ArrivalListenProps) {
             {run.state !== 'playing' && <PlayIcon size={22} />}
             {primaryLabel}
           </button>
+          {quietFirst && (
+            <a className="button arrival-play" href={address} target="_blank" rel="noopener noreferrer" aria-label={quietStartSpoken(who, 'article')} onClick={readFirst}>
+              <BubbleOffIcon size={22} />
+              {QUIET_START.article}
+            </a>
+          )}
         </div>
       )}
     </div>

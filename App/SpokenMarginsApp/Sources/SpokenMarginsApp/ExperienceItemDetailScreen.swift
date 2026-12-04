@@ -18,6 +18,8 @@ struct ExperienceItemDetailScreen: View {
     /// Saved live-session photos for Recent Margins (#4180), observed directly so they appear once the launch load finishes.
     @ObservedObject private var photoIndex = SavedMarginPhotoIndex.shared
 
+    /// Settings › About › Labs: "Find the good parts with your AI" (#5475).
+    @AppStorage(GoodPartsLabs.defaultsKey) private var goodPartsLabsOn = false
     /// The followed show this item came from, for **Show less like this** (#4046 PR 12); nil for an item from no followed show.
     @State private var showLessTarget: ShowLessTarget?
     @State private var confirmsTrash = false
@@ -36,8 +38,18 @@ struct ExperienceItemDetailScreen: View {
     @State private var episodeLinkText = ""
     @State private var showsReactions = false
     @State private var collectionItem: LibraryItemRow?
+    /// The arrival preview (#3216): Play on an item a friend's unheard Margins arrived on, before the listener has a place.
+    @State private var showsArrivalPreview = false
     /// A Margin with no place, opened from Recent Margins (#4233): it has no moment to show in the Timeline.
     @State private var unplacedMargin: MarginRow?
+    /// A friend's Margin opened from the Margins section: its details, as on the Margins tab (#5685).
+    @State private var selectedSharedMargin: SharedMarginRow?
+    /// The reading view: every Margin here in full (#5685).
+    @State private var showsReadingView = false
+    /// The document's drafts (#5523): the Drafts sheet, an earlier draft's Margins, and "Make it a draft of…".
+    @State private var showsDrafts = false
+    @State private var earlierDraftMargins: DraftDetail.EarlierMargins?
+    @State private var makesDraftOf = false
     /// The friend help, from a friend's episode whose download failed (#5268).
     @State private var helpTopic: FriendHelpTopic?
     /// Whether the open item is a PDF, so the menu offers "Export PDF with Margins" (#4338). Looked up off the main thread
@@ -117,7 +129,16 @@ struct ExperienceItemDetailScreen: View {
                         // ready to play there is no sender line, and the notice still says who will see the open.
                         friendLinkNotice
                     }
+                    // "Draft 2 of 2 ›" sits at the top of the scroll, right above the title (#5523).
+                    DraftLine(drafts: model.selectedItem.drafts) { showsDrafts = true }
                     hero
+                    if let question = model.selectedItem.drafts.question {
+                        DraftQuestionPanel(
+                            itemId: model.selectedItem.id, question: question,
+                            thisAddedAt: model.libraryItems.first { $0.id == model.selectedItem.id }?.addedAt,
+                            thisTextCharacterCount: model.selectedItem.lengthTextCharacterCount)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
                     // At the accessibility text sizes the status lines and the second choice sit here, under the
                     // title, and only the main button stays pinned, so the pinned area leaves room to read (#5110).
                     // Below those sizes the layout pins every part, so the choices aren't worked out a second time.
@@ -152,6 +173,7 @@ struct ExperienceItemDetailScreen: View {
                     if let edition = model.selectedListeningEdition { ListeningEditionScenes(edition: edition) }
                     if !model.selectedItem.listeningMapScenes.isEmpty { listeningMap }
                     recentMargins
+                    EarlierDraftMarginsRows(drafts: model.selectedItem.drafts) { earlierDraftMargins = $0 }
                     itemLinks
                     advanced
                 }
@@ -223,6 +245,16 @@ struct ExperienceItemDetailScreen: View {
                                 .accessibilityIdentifier("item.menu.exportWord.button")
                         }
                         quickActionButtons
+                        // Find the good parts (#5475): Labs on, a long text item.
+                        if GoodPartsLabs.offers(labsOn: goodPartsLabsOn, item: model.selectedItem) {
+                            Button(GoodPartsSheetWords.menuTitle, systemImage: GoodPartsSheetWords.menuSymbol) { model.openFindGoodParts() }
+                                .accessibilityIdentifier("item.menu.findGoodParts")
+                        }
+                        // A missed match (a renamed file, a heavy rewrite) is linked by hand (#5523).
+                        if offersMakeDraftOf {
+                            Button("Make it a draft of…", systemImage: "doc.on.doc") { makesDraftOf = true }
+                                .accessibilityIdentifier("item.menu.makeDraftOf.button")
+                        }
                         // An episode or post from a followed show (#4046 PR 12): the same mark the Show screen writes.
                         if let target = showLessTarget {
                             let marked = model.showLessMark(entryId: target.entryId, itemId: target.item.id) != nil
@@ -281,6 +313,9 @@ struct ExperienceItemDetailScreen: View {
             .task(id: "\(model.selectedItem.id)|\(model.feedSubscriptions.count)") {
                 showLessTarget = await model.showLessTarget(itemId: model.selectedItem.id)
             }
+            .trackedFullScreenCover(isPresented: $showsArrivalPreview) {
+                MarginsArrivalPreviewView(starting: sendingOpenedReceipt).environmentObject(model)
+            }
             // Runs again when the item's Library row arrives, so the entry is not missed on a screen opened before the row.
             .task(id: "\(model.selectedItem.id)|\(model.libraryItems.contains { $0.id == model.selectedItem.id })") {
                 await refreshKeptOriginal()
@@ -307,6 +342,22 @@ struct ExperienceItemDetailScreen: View {
             }
             .trackedSheet(item: $unplacedMargin) { row in
                 ExperienceMarginDetailView(row: row).environmentObject(model)
+            }
+            .trackedSheet(item: $selectedSharedMargin) { row in
+                SharedMarginDetailView(row: row).environmentObject(model)
+            }
+            .trackedSheet(isPresented: $showsReadingView) {
+                MarginsReadingView(itemId: model.selectedItem.id, itemTitle: model.selectedItem.title).environmentObject(model)
+            }
+            .trackedSheet(isPresented: $showsDrafts) {
+                DraftsSheet(drafts: model.selectedItem.drafts, currentItemId: model.selectedItem.id).environmentObject(model)
+            }
+            .trackedSheet(item: $earlierDraftMargins) { earlier in
+                MarginsReadingView(itemId: earlier.id, itemTitle: "\(model.selectedItem.title), draft \(earlier.number)")
+                    .environmentObject(model)
+            }
+            .trackedSheet(isPresented: $makesDraftOf) {
+                MakeDraftOfSheet(itemId: model.selectedItem.id).environmentObject(model)
             }
             .trackedSheet(item: $helpTopic) { FriendHelpScreen(focus: $0) }
             .alert("Which episode is this?", isPresented: $asksForEpisodeLink) {
@@ -609,12 +660,25 @@ struct ExperienceItemDetailScreen: View {
                 : nil,
             arrivalLine: arrival.line,
             choices: choices,
-            onMainButton: { tapped(.play, holdsEarlyTap: holdsEarlyTap) },
+            onMainButton: { playTapped(holdsEarlyTap: holdsEarlyTap) },
             // Only "Skip to …" waits on a Margin's audio; "Listen without them" and "Play from the start" need none.
             onSecondChoice: {
                 tapped(.skip, holdsEarlyTap: holdsEarlyTap && choices.secondaryAction == .reviewNewMargins(thenContinue: false))
             }
         )
+    }
+
+    /// Play. The arrival preview comes first on a fresh item with friends' unheard Margins (#3216); otherwise Play runs as
+    /// before, through the early-tap keeper (#3788).
+    private func playTapped(holdsEarlyTap: Bool) {
+        if MarginsArrivalPreview.shows(
+            MarginsTabSource(model: model).countedRows,
+            resumePlace: model.selectedItemPreferredContinuationSession?.position,
+            hasFinishedSession: hasFinishedSession) {
+            showsArrivalPreview = true
+            return
+        }
+        tapped(.play, holdsEarlyTap: holdsEarlyTap)
     }
 
     /// A tap on a pinned button. With the friend's intro showing it goes through the keeper, which runs it now or keeps it
@@ -636,19 +700,33 @@ struct ExperienceItemDetailScreen: View {
 
     /// What a pinned button does. The choice is `ItemListeningChoices`'s; this only calls the model (#4125).
     private func perform(_ action: ItemListeningChoices.Action, behind: [SharedMarginReview.Entry]) {
+        sendingOpenedReceipt { run(action, behind: behind) }
+    }
+
+    /// Runs a start, then tells the friend whose link brought the item that it was opened. Every start from this screen
+    /// goes through here, the arrival preview's too. The links are read before the start changes what is waiting, and
+    /// the mark is sent after it, so it never delays audio (#5275).
+    private func sendingOpenedReceipt(_ start: () -> Void) {
         let itemId = model.selectedItem.id
-        // Read before the start changes what is waiting; sent after it, so the mark never delays audio (#5275).
         let openedLinkIDs = friendLinkArrival.linkIDs
-        defer {
-            if !openedLinkIDs.isEmpty {
-                linkNoticeSentItemID = itemId
-                FriendLinkSignaller.shared.signal(ids: openedLinkIDs)
-            }
+        start()
+        if !openedLinkIDs.isEmpty {
+            linkNoticeSentItemID = itemId
+            FriendLinkSignaller.shared.signal(ids: openedLinkIDs)
         }
+    }
+
+    private func run(_ action: ItemListeningChoices.Action, behind: [SharedMarginReview.Entry]) {
+        let itemId = model.selectedItem.id
         switch action {
         case .play:
+            // "Replay" is a new listen, with Margins on (#5689).
+            if hasFinishedSession { model.endQuietListen(itemId: itemId, reason: .replay) }
             // Friend Margins ahead of the place play in place as the episode reaches them (#3219).
             model.continueListening(itemId: itemId, surface: .itemScreen) { pendingNewMarginsOffer = $0 }
+        case .reviewOwnMargins:
+            // The first of the listener's own Margins, from its lead-in; Next Margin or Skim goes on from there (#5637).
+            MarginsTabSource(model: model).start(.own, model: model)
         case .reviewNewMargins(let thenContinue):
             // In catch-up the big button plays only what is new and pauses after it (#4785).
             model.reviewNewMargins(
@@ -676,7 +754,8 @@ struct ExperienceItemDetailScreen: View {
             isPreparingAudio: [.waiting, .preparing].contains(model.selectedItemStartupAudioState),
             catchUp: catchUp,
             resumesShortOfEnd: catchUp != nil && model.selectedItemCatchUpResumesARelisten(),
-            ownParentDurationsMs: catchUp.map { model.catchUpOwnParentLengthsMs($0) } ?? []
+            ownParentDurationsMs: catchUp.map { model.catchUpOwnParentLengthsMs($0) } ?? [],
+            ownMargins: MarginsTabSource(model: model).ownVoicedRows.map(MarginsTabSource.ownWaiting)
         )
     }
 
@@ -838,61 +917,150 @@ struct ExperienceItemDetailScreen: View {
 
     /// A Margin with a place opens in the Timeline at that place; one with no place opens its details (#4233).
     private func openRecentMargin(_ row: MarginRow) {
+        // A passage no longer in a written-over text has no moment to go to: its details show its saved words (#5523).
+        if model.selectedItem.drafts.placement(of: row.interjection.id) == .missing {
+            unplacedMargin = row
+            return
+        }
         switch MarginRowTap.action(for: row.interjection) {
         case .playMoment: model.openMarginInTimeline(row)
         case .openDetails: unplacedMargin = row
         }
     }
 
+    /// The item's Margins (#5685): "9 Margins", the first three of the same list the reading view and the Margins tab
+    /// show (own and friends', hidden senders left out, so the counts agree, #5533), and a last row that opens the
+    /// reading view. Shown whenever that list has a Margin, a friend's alone included.
     @ViewBuilder
     private var recentMargins: some View {
-        if !model.selectedItem.interjections.isEmpty {
+        let source = MarginsTabSource(model: model)
+        let total = source.rows.count
+        if total > 0 {
+            // The open item's own rows, for a list read before the Margins screen's rows arrived.
+            let ownFallback = MarginsControlCenter.ownIndex(itemMargins) { $0.interjection }
             VStack(alignment: .leading, spacing: 12) {
-                sectionHeading("Recent Margins", detail: "Your thoughts on this \(model.selectedItem.sourceNoun.inSentence)")
+                Text(MarginCountText.count(total))
+                    .font(.system(.title3, design: .serif).weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("item.margins.heading")
                 ExperienceSurface(tint: AppColors.coral.opacity(0.34)) {
                     VStack(spacing: 0) {
-                        ForEach(Array(itemMargins.prefix(3).enumerated()), id: \.element.id) { index, row in
+                        // A passage no longer in a written-over text sorts after the rest (#5523).
+                        let rows = model.selectedItem.drafts.missingLast(source.rows) { source.ownRow($0)?.interjection.id }
+                        ForEach(Array(rows.prefix(MarginsReadingSections.itemScreenRowCount).enumerated()), id: \.element.id) { index, row in
                             if index > 0 { Divider() }
-                            // A live-session photo sits on the right at standard sizes and under the words at
-                            // accessibility sizes, so the words keep the row's width (#4180). No photo, no slot.
-                            let photo = photoIndex.photo(forMarginId: row.interjection.id)
-                            Button { openRecentMargin(row) } label: {
-                                HStack(alignment: .top, spacing: 12) {
-                                    Image(systemName: "quote.bubble.fill")
-                                        .foregroundStyle(AppColors.coral)
-                                        .accessibilityHidden(true)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(row.preview)
-                                            .font(.headline)
-                                            .foregroundStyle(AppColors.text)
-                                            .multilineTextAlignment(.leading)
-                                            .lineLimit(2)
-                                        Text(MarginPlacePresentation.itemScreenLine(for: row.interjection))
-                                            .font(.caption.monospacedDigit())
-                                            .foregroundStyle(AppColors.secondaryText)
-                                        if let photo, dynamicTypeSize.isAccessibilitySize {
-                                            LiveSessionPhotoThumbnail(source: .kept(photo.photo), surface: .page)
-                                        }
-                                    }
-                                    Spacer()
-                                    if let photo, !dynamicTypeSize.isAccessibilitySize {
-                                        LiveSessionPhotoThumbnail(source: .kept(photo.photo), surface: .page)
-                                    }
-                                    Image(systemName: "chevron.right")
-                                        .foregroundStyle(AppColors.secondaryText)
-                                        .accessibilityHidden(true)
-                                }
-                                .padding(.vertical, 12)
+                            if row.isYours, let own = source.ownRow(row) ?? ownFallback[Self.localId(row)] {
+                                ownMarginRow(own)
+                            } else if !row.isYours {
+                                friendMarginRow(row, source: source)
                             }
-                            .buttonStyle(.plain)
-                            .modifier(OptionalAccessibilityValue(
-                                value: photo == nil ? nil : LiveSessionPhotoMargin.rowAccessibilityValue
-                            ))
                         }
+                        Divider()
+                        Button { showsReadingView = true } label: {
+                            Text(MarginsReadingSections.itemScreenReadAllTitle(total: total))
+                                .font(.headline)
+                                .foregroundStyle(AppColors.evergreen)
+                                .multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .padding(.vertical, 8)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens every Margin here in full.")
+                        .accessibilityIdentifier("item.margins.readAll")
                     }
+                }
+                // A text written over before #5523: the one footnote under the list when a passage is gone.
+                if model.selectedItem.drafts.hasMissingPassages {
+                    Text(MarginPlacePresentation.passageMissingFootnote)
+                        .font(.footnote)
+                        .foregroundStyle(AppColors.secondaryText)
+                        .accessibilityIdentifier("item.margins.passageMissingFootnote")
                 }
             }
         }
+    }
+
+    /// "Make it a draft of…" is for text the listener imported from a file (#5523).
+    private var offersMakeDraftOf: Bool {
+        guard !model.selectedItem.id.isEmpty, model.selectedItem.externalReferenceType == "file" else { return false }
+        return model.libraryItems.first { $0.id == model.selectedItem.id }?.mediaType == "text"
+    }
+
+    /// One of the listener's own Margins: tap opens it in the Timeline at its place, or its details with no place.
+    private func ownMarginRow(_ row: MarginRow) -> some View {
+        // A live-session photo sits on the right at standard sizes and under the words at accessibility sizes, so the
+        // words keep the row's width (#4180). No photo, no slot.
+        let photo = photoIndex.photo(forMarginId: row.interjection.id)
+        let drafts = model.selectedItem.drafts
+        let revisedIn = drafts.revisedInByMarginId[row.interjection.id]
+        return Button { openRecentMargin(row) } label: {
+            marginRowLabel(
+                text: row.preview,
+                line: MarginPlacePresentation.itemScreenLine(
+                    for: drafts.placed(row.interjection), revisedIn: revisedIn, placement: drafts.placement(of: row.interjection.id)),
+                photo: photo)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(MarginPlacePresentation.revisedSpoken(revisedIn))
+        .modifier(OptionalAccessibilityValue(value: photo == nil ? nil : LiveSessionPhotoMargin.rowAccessibilityValue))
+    }
+
+    /// A friend's Margin: the friend's name in its place line ("Sam · 8:42"); tap opens its details, as the Margins tab
+    /// does. Before the Margins list has read the item there is no detail to open yet, and the row is plain words.
+    @ViewBuilder
+    private func friendMarginRow(_ row: MarginsControlCenter.Row, source: MarginsTabSource) -> some View {
+        let words = Self.wordsText(row)
+        let line = MarginsReadingSections.friendPlaceLine(name: row.shownName, timeMs: row.timeMs, placeText: source.placeText(row))
+        if let shared = source.sharedRow(row) {
+            Button { selectedSharedMargin = shared } label: { marginRowLabel(text: words, line: line, photo: nil) }
+                .buttonStyle(.plain)
+        } else {
+            marginRowLabel(text: words, line: line, photo: nil)
+        }
+    }
+
+    /// A row's words, or "Words still coming" for a voice Margin whose words haven't arrived.
+    private static func wordsText(_ row: MarginsControlCenter.Row) -> String {
+        switch row.words {
+        case .text(let text): return text
+        case .coming: return MarginsReadingView.wordsComing
+        }
+    }
+
+    /// The id a `.local` row reference carries (`MarginsControlCenter.localReferenceId`); empty for a friend's row.
+    private static func localId(_ row: MarginsControlCenter.Row) -> String {
+        if case .local(let id) = row.reference { return id }
+        return ""
+    }
+
+    private func marginRowLabel(text: String, line: String, photo: SavedMarginPhoto?) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "quote.bubble.fill")
+                .foregroundStyle(AppColors.coral)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(text)
+                    .font(.headline)
+                    .foregroundStyle(AppColors.text)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                Text(line)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(AppColors.secondaryText)
+                if let photo, dynamicTypeSize.isAccessibilitySize {
+                    LiveSessionPhotoThumbnail(source: .kept(photo.photo), surface: .page)
+                }
+            }
+            Spacer()
+            if let photo, !dynamicTypeSize.isAccessibilitySize {
+                LiveSessionPhotoThumbnail(source: .kept(photo.photo), surface: .page)
+            }
+            Image(systemName: "chevron.right")
+                .foregroundStyle(AppColors.secondaryText)
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, 12)
     }
 
     /// "Open Original Source" and "Open in Readwise" side by side above Advanced, one under the other

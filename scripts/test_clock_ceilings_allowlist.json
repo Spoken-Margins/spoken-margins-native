@@ -23,5 +23,6 @@
  "SessionKit/Tests/SessionKitCoreTests/TranscriptItemTextTests.swift::testTenThousandCuesBuildInUnderASecond": "1 s, ~0.07 s local: text built by copying the transcript per cue",
  "SessionKit/Tests/SessionKitCoreTests/TranscriptLibraryImportTests.swift::testATenThousandCueMeetingImportsQuicklyAndItsTimesReadBackQuickly": "15 s import (~0.5 s local) and 1 s read (~0.005 s local): an import or decode that grows with the square of the cues",
  "SessionKit/Tests/SessionKitTests/PDFMarginPlacerTests.swift::testThreeHundredPagesAndTwoHundredMarginsPlaceWithinABound": "60 s, ~0.13 s local: a page's text read again for every Margin",
- "SessionKit/Tests/SessionKitTests/TextListeningMapPacketTests.swift::testPlacementOfTwoHundredChaptersOnALongTextIsQuick": "20 s, ~0.3 s local: a rescan of the long text per chapter"
+ "SessionKit/Tests/SessionKitTests/TextListeningMapPacketTests.swift::testPlacementOfTwoHundredChaptersOnALongTextIsQuick": "20 s, ~0.3 s local: a rescan of the long text per chapter",
+ "SessionKit/Tests/SessionKitCoreTests/DraftRulesTests.swift::testTheSimilarityCheckIsQuickOnALongText": "0.5 s, ~0.05 s local: the draft match runs on every shared-file import, and a character-by-character diff of 200,000 characters would stall the import (#5523)"
 }

@@ -14,6 +14,8 @@ struct PlaybackPositionSlider: UIViewRepresentable {
     var preparedFraction: Double? = nil
     /// Chapters and Margins to draw on the bar (#428). Display only; nil draws the plain slider.
     var barContent: PlaybackBarContent? = nil
+    /// Margins off for this listen (#5689): the Margin marks keep their shapes at 40% opacity.
+    var marksDimmed: Bool = false
     var barPositionUnit: PlaybackBarAccessibility.PositionUnit = .seconds
     var positionAccessibilityValue: String? = nil
     var positionAccessibilityHint: String = ""
@@ -38,6 +40,7 @@ struct PlaybackPositionSlider: UIViewRepresentable {
         slider.isEnabled = isEnabled
         slider.preparedFraction = preparedFraction
         slider.barContent = barContent
+        slider.marksDimmed = marksDimmed
         if slider.minimumValue != Float(range.lowerBound) {
             slider.minimumValue = Float(range.lowerBound)
         }
@@ -87,6 +90,7 @@ final class TrackingPlaybackSlider: UISlider {
     var preparedFraction: Double? { didSet { if oldValue != preparedFraction { setNeedsLayout() } } }
     private let preparedTrack = CALayer()
     var barContent: PlaybackBarContent? { didSet { if oldValue != barContent { setNeedsLayout() } } }
+    var marksDimmed = false { didSet { if oldValue != marksDimmed { bar.marksDimmed = marksDimmed } } }
     private let bar = PlaybackBarRenderer()
     private var systemTrackHidden = false
 

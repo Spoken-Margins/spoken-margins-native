@@ -175,13 +175,13 @@ final class MarginThreadPresentationTests: XCTestCase {
 
     func testTheReplyDraftNamesTheMarginItAnswers() {
         let parent = imported("a1", layer: "layer-a", scoped: "a-1", time: 20_000, offset: 1, text: "The author never says why.")
-        let draft = MarginReplyDraft(parent: parent, in: layerA)
+        let draft = MarginReplyDraft(parent: parent, in: layerA)!
         XCTAssertEqual(draft.link, parent.replyLink(in: layerA))
         XCTAssertEqual(draft.caption, "Replying to Ana: \u{201C}The author never says why.\u{201D}")
         let long = imported("a2", layer: "layer-a", scoped: "a-2", time: nil, offset: 2, text: String(repeating: "word ", count: 60))
-        XCTAssertTrue(MarginReplyDraft(parent: long, in: layerA).caption.hasSuffix("…\u{201D}"))
+        XCTAssertTrue(MarginReplyDraft(parent: long, in: layerA)!.caption.hasSuffix("…\u{201D}"))
         let blank = imported("a3", layer: "layer-a", scoped: "a-3", time: nil, offset: 3, text: "  ")
-        XCTAssertEqual(MarginReplyDraft(parent: blank, in: layerA).caption, "Replying to Ana's Margin", "no words, no sender time")
+        XCTAssertEqual(MarginReplyDraft(parent: blank, in: layerA)!.caption, "Replying to Ana's Margin", "no words, no sender time")
     }
 
     private func imported(

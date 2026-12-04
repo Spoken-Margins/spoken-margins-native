@@ -230,6 +230,8 @@ public struct LinkResolutionCandidate: Codable, Equatable, Sendable {
     public var confidence: Double
     /// The feed blocks this episode or its show from directories (`<itunes:block>Yes</itunes:block>`, #5340). True or nil.
     public var publisherBlocked: Bool?
+    /// The episode's own web page, then its description's links (#5712, `EpisodeLinkedTextPage.episodeLinks`).
+    public var episodeLinks: [String]
 
     public init(
         sourceLink: SourceLink,
@@ -243,7 +245,8 @@ public struct LinkResolutionCandidate: Codable, Equatable, Sendable {
         chapterLinks: [SourceChapterLink] = [],
         publisherChapterCollections: [PublisherChapterCollection] = [],
         confidence: Double,
-        publisherBlocked: Bool? = nil
+        publisherBlocked: Bool? = nil,
+        episodeLinks: [String] = []
     ) {
         self.sourceLink = sourceLink
         self.title = title
@@ -257,6 +260,7 @@ public struct LinkResolutionCandidate: Codable, Equatable, Sendable {
         self.publisherChapterCollections = publisherChapterCollections
         self.confidence = confidence
         self.publisherBlocked = publisherBlocked
+        self.episodeLinks = episodeLinks
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -272,6 +276,7 @@ public struct LinkResolutionCandidate: Codable, Equatable, Sendable {
         case publisherChapterCollections
         case confidence
         case publisherBlocked
+        case episodeLinks
     }
 
     public init(from decoder: Decoder) throws {
@@ -288,6 +293,7 @@ public struct LinkResolutionCandidate: Codable, Equatable, Sendable {
         publisherChapterCollections = try container.decodeIfPresent([PublisherChapterCollection].self, forKey: .publisherChapterCollections) ?? []
         confidence = try container.decode(Double.self, forKey: .confidence)
         publisherBlocked = try container.decodeIfPresent(Bool.self, forKey: .publisherBlocked)
+        episodeLinks = try container.decodeIfPresent([String].self, forKey: .episodeLinks) ?? []
     }
 }
 
@@ -733,6 +739,11 @@ public struct Item: Codable, Equatable, Sendable {
     /// The episode came from a feed whose own address holds an access secret (#168, #5340), recorded where the feed
     /// address itself is not kept (a feed pasted to find a friend's episode, #454). True or nil. Optional and additive.
     public var fromPrivateFeed: Bool? = nil
+    /// An episode's own web page, then the links in its description, as the feed wrote them (#5712). Kept so the app
+    /// can look for a page that holds the episode's words (the article a narration reads, or a published transcript)
+    /// when the listener opens it. Optional and additive: older builds decode an item that carries it and ignore it.
+    /// Never packed into a packet or an export.
+    public var episodeLinks: [String]? = nil
 
     public init(
         id: String,

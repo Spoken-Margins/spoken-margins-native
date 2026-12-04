@@ -101,6 +101,7 @@ struct MiniPlayerBar: View {
                             .lineLimit(1)
                         if !dynamicTypeSize.isAccessibilitySize {
                             HStack(spacing: 7) {
+                                if let draft = model.playbackDraftNumber { Text(DraftDetail.playingPrefix(draft)) } // #5523
                                 if let chapter = model.playbackChapterHeaderTitle {
                                     Text(chapter).lineLimit(1)
                                 }
@@ -118,7 +119,7 @@ struct MiniPlayerBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open Now Playing")
-            .accessibilityValue("\(model.playbackItemHeaderTitle), \(model.playbackChapterHeaderTitle ?? "Source"), \(model.displayPlaybackProgressPercent) percent")
+            .accessibilityValue("\(model.playbackItemHeaderTitle)\(DraftDetail.spokenSuffix(model.playbackDraftNumber)), \(model.playbackChapterHeaderTitle ?? "Source"), \(model.displayPlaybackProgressPercent) percent")
             .accessibilityIdentifier("miniPlayer.open.button")
 
             HStack(spacing: Self.controlSpacing) {

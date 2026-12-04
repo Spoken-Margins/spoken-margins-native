@@ -63,6 +63,7 @@ extension Gate1AppModel {
     /// ordinary failure, and Margins set not to play by themselves wait for a Review tap.
     func hearFriendMarginsIfStartFailed(from old: SessionSnapshot) {
         guard old.status == .starting, snapshot.status == .failed, snapshot.itemId == old.itemId, selectedItem.id == snapshot.itemId else { return }
+        guard allowsAutomaticMargin(itemId: selectedItem.id) else { return } // the listener asked for the episode alone (#5689)
         let entries = cantPlayEntries(asking: false)
         guard CantPlayListening.startFailed(
             from: .init(itemId: old.itemId, status: old.status, lastFailure: old.lastFailure),

@@ -24,9 +24,10 @@ final class LinkListArrivalState: ObservableObject {
     }
 
     /// Ends read `id`. A read a newer one replaced is dropped.
-    func finishRead(_ id: Int, _ outcome: Phase) {
+    /// - Parameter aiListKey: the named collection an added list left waiting (#5474), for the surface to open.
+    func finishRead(_ id: Int, _ outcome: Phase, aiListKey: String? = nil) {
         guard read?.id == id else { return }
-        read?.finish(outcome)
+        read?.finish(outcome, aiListKey: aiListKey)
     }
 
     /// Failed tries of Quick Folder lists, over `UserDefaults`, so a count survives a relaunch.

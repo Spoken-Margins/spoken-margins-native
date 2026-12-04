@@ -37,8 +37,11 @@ public struct LinkListArrivalPlan: Equatable, Sendable {
     public let title: String?
     /// The entries to add as items, in the list's order. Follow entries are not here.
     public let links: [LinkListFile.Entry]
-    /// The feed links to suggest following, in the list's order, minus the shows already followed.
+    /// The feed links to suggest following, in the list's order, minus the shows already followed. Empty when the list
+    /// names a collection for them (`followList`): those wait as one named collection instead (#5474).
     public let followURLs: [String]
+    /// The named collection the list's follow entries make (#5474, Design 2d), or nil when it names none.
+    public let followList: AIFollowLists.WaitingList?
     /// Entries the list had that the app will not take (not https, no link).
     public let skipped: [LinkListFile.SkippedEntry]
     public let attempt: Attempt
@@ -52,25 +55,35 @@ public struct LinkListArrivalPlan: Equatable, Sendable {
     /// - Parameters:
     ///   - followedFeedKeys: `FeedURLKey`s of the shows the listener already follows; a follow entry for one is dropped.
     ///   - isOffline: `ConnectivityProviding.isOffline`.
-    public static func make(list: LinkListFile, followedFeedKeys: Set<String> = [], isOffline: Bool) -> LinkListArrivalPlan {
+    public static func make(
+        list: LinkListFile, followedFeedKeys: Set<String> = [], isOffline: Bool, now: Date = Date()
+    ) -> LinkListArrivalPlan {
         let title = list.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let followURLs = list.entries.filter(\.follow).map(\.url).filter { url in
+        let key = key(for: list)
+        // A named collection keeps every follow entry, already-followed ones included, so they can join the collection.
+        let followList = AIFollowLists.WaitingList.make(list: list, key: key, arrivedAt: now)
+        let followURLs = followList != nil ? [] : list.entries.filter(\.follow).map(\.url).filter { url in
             guard let feedKey = FeedURLKey.make(url) else { return true }
             return !followedFeedKeys.contains(feedKey)
         }
         return LinkListArrivalPlan(
-            key: key(for: list),
+            key: key,
             title: (title?.isEmpty ?? true) ? nil : title,
             links: list.entries.filter { !$0.follow },
             followURLs: followURLs,
+            followList: followList,
             skipped: list.skipped,
             attempt: isOffline ? .waitOffline : .attempt)
     }
 
     /// `linklist:` plus the lowercase hex SHA-256 of the list's title (or nothing) and each entry's link, joined by
     /// newlines, in file order. A list saved under the same name each day with new links is a new key, so a new collection.
+    /// A list that names a Following collection adds the line `followList:<name>` after the last link (#5474), so lists
+    /// without one hash exactly as before.
     public static func key(for list: LinkListFile) -> String {
-        let text = ([list.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""] + list.entries.map(\.url)).joined(separator: "\n")
+        var lines = [list.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""] + list.entries.map(\.url)
+        if let name = list.followList { lines.append("followList:\(name)") }
+        let text = lines.joined(separator: "\n")
         let digest = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
         return keyPrefix + digest
     }
@@ -89,12 +102,16 @@ public struct LinkListArrivalPlan: Equatable, Sendable {
         /// No marker, but the text names `"entries"`: read it off the main actor, because a JSON list without its
         /// format line is refused rather than added as words to read aloud (#5472). Text that isn't one goes the old way.
         case mightBeUnmarkedList
+        /// The text names the rules format from the listener's AI (#4050): read it as a rules reply, off the main actor.
+        /// Checked before the link list marker.
+        case aiRules
     }
 
     public static let assistantPromptMessage =
         "That's the prompt for your AI. Paste it into a chat with your AI, then copy its reply and paste that here."
 
     public static func classifyPaste(_ text: String) -> PastedText {
+        if AIRulesReply.mightContain(text) { return .aiRules }
         guard LinkListText.mightContain(text) else {
             return LinkListText.mightBeUnmarkedList(text) ? .mightBeUnmarkedList : .notALinkList
         }
@@ -108,6 +125,8 @@ public struct LinkListArrivalPlan: Equatable, Sendable {
         public var kind: LibraryCollectionImport.Summary.Kind
         /// Whether the banner carries an Undo for the items this arrival made.
         public var offersUndo: Bool
+        /// The waiting collection a Review button opens (#5474), when the banner carries one instead of Undo.
+        public var reviewKey: String? = nil
     }
 
     /// The banner for one arrival.
@@ -139,6 +158,52 @@ public struct LinkListArrivalPlan: Equatable, Sendable {
             message += " \(shows(suggested)) to review in Following."
         }
         return Banner(message: message, kind: base.kind, offersUndo: offersUndo)
+    }
+
+    // MARK: - Stops beside the rest of a pick (#5475)
+
+    /// One banner for a Files pick that said something of its own (made a collection, shows waiting in Following) and
+    /// carried stops too: its line, then the stops line, so neither replaces the other. Stops that failed beside a line
+    /// that went fine make a warning.
+    public static func withStops(
+        _ said: LibraryCollectionImport.Summary?, stops: LibraryCollectionImport.Summary?
+    ) -> LibraryCollectionImport.Summary? {
+        guard let stops else { return said }
+        guard let said else { return stops }
+        let kind: LibraryCollectionImport.Summary.Kind
+        switch (said.kind, stops.kind) {
+        case (.success, .success): kind = .success
+        case (.failure, .failure): kind = .failure
+        default: kind = .warning
+        }
+        return LibraryCollectionImport.Summary(message: said.message + " " + stops.message, kind: kind)
+    }
+
+    /// The Files route's line for untitled lists: "Added N links from your list." when links went in, else the follows
+    /// line when the lists held shows to follow and nothing failed; then the stops lines. Empty when there is nothing to
+    /// say (a reply for one item opened Find the good parts instead).
+    public static func filesPickLine(added: Int, followsLine: String?, stopLines: [String], hasProblems: Bool) -> String {
+        let lead = added > 0 ? "Added \(added) \(added == 1 ? "link" : "links") from your list."
+            : (hasProblems ? nil : followsLine)
+        return ([lead].compactMap { $0 } + stopLines).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    // MARK: - A named collection from the listener's AI (#5474, Design 2d)
+
+    /// "Your AI made a collection: “Space news”, 6 shows. It's waiting in Following."
+    public static func waitingCollectionMessage(_ list: AIFollowLists.WaitingList) -> String {
+        "Your AI made a collection: \u{201C}\(list.name)\u{201D}, \(shows(list.shows.count)). It's waiting in Following."
+    }
+
+    /// The banner for an arrival whose follow entries wait as a named collection. With items too, the items' own banner
+    /// (and its Undo) gets " “Space news” is waiting in Following." after it; follows alone get the waiting line and a
+    /// Review button.
+    public static func banner(waiting list: AIFollowLists.WaitingList, itemsBanner: Banner?) -> Banner {
+        guard var banner = itemsBanner else {
+            return Banner(message: waitingCollectionMessage(list), kind: .success, offersUndo: false, reviewKey: list.key)
+        }
+        banner.message += " \u{201C}\(list.name)\u{201D} is waiting in Following."
+        return banner
     }
 
     private static func shows(_ count: Int) -> String { count == 1 ? "1 show" : "\(count) shows" }

@@ -1058,7 +1058,8 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
             chapterLinks: item.chapterLinks,
             publisherChapterCollections: collections,
             confidence: 0.96,
-            publisherBlocked: item.publisherBlocked ? true : nil
+            publisherBlocked: item.publisherBlocked ? true : nil,
+            episodeLinks: EpisodeLinkedTextPage.episodeLinks(pageLink: item.link, descriptionHTML: item.description) ?? []
         )
     }
 

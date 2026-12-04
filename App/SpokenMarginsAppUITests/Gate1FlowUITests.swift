@@ -49,7 +49,8 @@ final class Gate1FlowUITests: XCTestCase {
     }
 
     func testListeningEditionPreviewShowsSuppliedScenesBeforeImport() throws {
-        openLibrarySettings()
+        // Import Listening Edition sits on the Notes & Files page since the Settings redesign (#5609, #5721).
+        openSettingsPage("notesAndFiles")
         scrollToButton(containingLabel: "Import Listening Edition").tap()
         let editor = app.textViews["Listening edition JSON"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
@@ -68,7 +69,8 @@ final class Gate1FlowUITests: XCTestCase {
 
     /// #2063: a failed import answers next to the Import button, with no scrolling.
     func testListeningEditionImportErrorShowsBesideTheImportButton() throws {
-        openLibrarySettings()
+        // Import Listening Edition sits on the Notes & Files page since the Settings redesign (#5609, #5721).
+        openSettingsPage("notesAndFiles")
         scrollToButton(containingLabel: "Import Listening Edition").tap()
         let editor = app.textViews["Listening edition JSON"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
@@ -1218,7 +1220,9 @@ final class Gate1FlowUITests: XCTestCase {
         if pageScreen.waitForExistence(timeout: 1) { return }
         let back = app.navigationBars.buttons["Settings"].firstMatch
         if back.exists { back.tap() }
-        scrollToElement("settings.group.\(page)").tap()
+        // Notes & Files is the in-and-out card at the top of the list, not a plain group row.
+        let row = page == "notesAndFiles" ? "settings.notesFlow.card" : "settings.group.\(page)"
+        scrollToElement(row).tap()
         XCTAssertTrue(pageScreen.waitForExistence(timeout: 4), "The Settings page \(page) did not open")
     }
 

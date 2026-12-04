@@ -318,8 +318,8 @@ const SenderNotice = "A link you shared was taken down after a report"
 type SenderView struct {
 	// Notice is SenderNotice when a link was taken down, else empty.
 	Notice string
-	// SharingPausedUntil is the server-signed token's expiry for a week or month
-	// pause; zero otherwise.
+	// SharingPausedUntil is when a week or month pause ends; zero otherwise. The
+	// app only shows it: the pause is enforced here, beside the keyed sender hash.
 	SharingPausedUntil time.Time
 	// SharingEnded is true after strike 3.
 	SharingEnded bool

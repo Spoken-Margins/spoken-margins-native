@@ -192,8 +192,11 @@ extension Gate1AppModel {
             do {
                 let store = try self.requireStore()
                 let clipStore = self.pdfClipStore()
+                let stillListening = self.engine?.itemIdsStillListening ?? []
                 let written = try await Self.offMain {
-                    Self.saveObsidianImports(batch.prepared, staged: batch.staged, originalStore: originalStore, store: store, clipStore: clipStore)
+                    Self.saveObsidianImports(
+                        batch.prepared, staged: batch.staged, originalStore: originalStore, store: store, clipStore: clipStore,
+                        stillListeningItemIds: stillListening)
                 }
                 saved = self.hangTelemetry.labels.scoped("obsidianImportFinish") {
                     Result { try self.completeObsidianMarkdownImport(batch, written: written, store: store) }
@@ -303,6 +306,8 @@ extension Gate1AppModel {
     /// What `completeObsidianMarkdownImport` leaves for the finish: the saved items, the failures, and where the listener was.
     private struct SavedObsidianBatch {
         var imported: [Item]
+        var alreadyHere: [Item] = []
+        var outcomes: [String: ImportOutcome] = [:]
         var failures: [String]
         var rawFailures: [String]
         var preservesActiveSession: Bool
@@ -316,11 +321,12 @@ extension Gate1AppModel {
     ) throws -> SavedObsidianBatch {
         if let reason = (batch.stagingFailures + written.originalKeepFailures).first { diagnostics["lastPDFOriginalKeepFailure"] = reason } // #4338
         let saved = SavedObsidianBatch(
-            imported: written.imported, failures: batch.failures + written.failures,
+            imported: written.imported, alreadyHere: written.alreadyHere, outcomes: written.outcomes,
+            failures: batch.failures + written.failures,
             rawFailures: batch.rawFailures + written.rawFailures,
             preservesActiveSession: hasActiveSession && engine != nil,
             preservedActiveItemId: activeItemId, preservedSelectedItemId: selectedItem.id)
-        if !saved.imported.isEmpty, engine == nil {
+        if !saved.imported.isEmpty || !saved.alreadyHere.isEmpty, engine == nil {
             installEngine(try makeEngine(store: store))
         }
         return saved
@@ -328,6 +334,10 @@ extension Gate1AppModel {
 
     struct SavedObsidianImports: Sendable {
         var imported: [Item] = []
+        /// Files whose words are already in the Library (#5523): nothing new was saved, and the item there was reopened.
+        var alreadyHere: [Item] = []
+        /// What each saved text file was to the drafts already here, when it was a new draft or asked about (#5523).
+        var outcomes: [String: ImportOutcome] = [:]
         var failures: [String] = []
         var rawFailures: [String] = []
         /// Why a saved PDF's original was not kept; the import itself still counts (#4338).
@@ -337,13 +347,34 @@ extension Gate1AppModel {
     /// Saves each prepared file's item, map and document off the main actor (#2509): the text can be megabytes.
     nonisolated static func saveObsidianImports(
         _ prepared: [PreparedObsidianImport], staged: [String: PDFOriginalStore.Staged], originalStore: PDFOriginalStore?,
-        store: SQLiteSessionStore, clipStore: PDFClipStore?
+        store: SQLiteSessionStore, clipStore: PDFClipStore?, stillListeningItemIds: Set<String> = []
     ) -> SavedObsidianImports {
         var result = SavedObsidianImports()
         var unsaved = staged
         defer { if let originalStore { unsaved.values.forEach(originalStore.discard) } } // an item that did not save keeps no copy
         for prepared in prepared {
             do {
+                // A text file whose words are already here is reopened, not added again; a revised one is a new item
+                // linked to the draft before it (#5523). PDFs keep their own edition path.
+                var draft: DraftImportResult?
+                if prepared.item.mediaType == "text" {
+                    switch try DraftImportPlanner.plan(
+                        prepared.item, fileNameStem: DraftMatch.fileNameStem(prepared.item.externalReference), repository: store) {
+                    case .alreadyHere(var existing):
+                        // Brought back from Recently Deleted and marked added again (#4178), as the share route does. An
+                        // item still in a listen is left as the engine holds it: it is in the Library already.
+                        if !stillListeningItemIds.contains(existing.id) {
+                            existing.deletedAt = nil
+                            existing = ItemFinishedRule.addedAgain(existing, at: Date())
+                            try store.saveItem(existing)
+                        }
+                        // The same file twice in one pick was added by its first copy: it counts once, as added.
+                        if !result.imported.contains(where: { $0.id == existing.id }) { result.alreadyHere.append(existing) }
+                        continue
+                    case .add(_, let planned):
+                        draft = planned
+                    }
+                }
                 try store.saveItem(prepared.item)
                 if let listeningMap = prepared.listeningMap {
                     try store.saveListeningMap(listeningMap)
@@ -353,6 +384,8 @@ extension Gate1AppModel {
                     // The item is saved; a picture that can't be written only leaves its row as text (#3895).
                     try? clipStore?.replaceClips(prepared.clips, forItem: prepared.item.id, document: document)
                 }
+                if let link = draft?.link { try store.saveDraftLink(link) }
+                if let outcome = draft?.outcome, outcome != .added { result.outcomes[prepared.item.id] = outcome }
                 result.imported.append(prepared.item)
                 // After the item is saved, so a failed save leaves no original behind. A failed write loses only the copy.
                 if let copy = unsaved.removeValue(forKey: prepared.item.id) {
@@ -395,7 +428,9 @@ extension Gate1AppModel {
         do {
             let saved = try result.get()
             let store = try requireStore()
-            let imported = saved.imported
+            // A file already here lands like a new one: it is queued, opened or dismissed from Quick Folder as asked
+            // (#5523); only its banner differs.
+            let imported = saved.imported + saved.alreadyHere
             let failures = saved.failures
             guard !imported.isEmpty else {
                 if !saved.rawFailures.isEmpty { diagnostics["recentFailure"] = saved.rawFailures.joined(separator: "\n") }
@@ -449,8 +484,19 @@ extension Gate1AppModel {
                 summary(imported.count, failures.map(Self.failedFileName(in:)))
                 return
             }
-            let suffix = failures.isEmpty ? "" : " \(failures.count) failed."
-            reportConfirmation(confirmationOverride?(imported.count) ?? "Imported \(imported.count) source file\(imported.count == 1 ? "" : "s").\(suffix)")
+            // One file, or a pick that was all already here, gets the banner that says what it was (#5523). `imported`
+            // lists the added files, then the already-here ones, in the order the outcomes do.
+            let batch = AddedToLibraryConfirmation.batchBanner(
+                outcomes: saved.imported.map { saved.outcomes[$0.id] ?? .added } + saved.alreadyHere.map { _ in .alreadyHere },
+                failed: failures.count)
+            // A plain new file keeps "Imported 1 source file." (J-steps in docs/journeys.md); only a draft, an asked file
+            // or the same text again gets its own banner.
+            if confirmationOverride == nil, case .single(let index, let outcome) = batch, outcome != .added, imported.indices.contains(index) {
+                reportImportOutcome(outcome, title: imported[index].title, itemId: imported[index].id)
+                return
+            }
+            reportConfirmation(confirmationOverride?(imported.count) ?? AddedToLibraryConfirmation.filesImportedMessage(
+                imported: saved.imported.count, alreadyHere: saved.alreadyHere.count, failed: failures.count))
         } catch {
             // The transcripts this pick already added still get their banner before the failure (#2997).
             summary?(0, [])

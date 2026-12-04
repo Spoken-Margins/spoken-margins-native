@@ -96,6 +96,8 @@ public struct ClipboardLinkOffer: Equatable, Sendable {
     public enum Surface: String, Sendable {
         case card
         case yourAI
+        /// The Rules screen's Paste reply (#4050). It takes a rules reply only.
+        case rules
     }
 
     /// What a Paste tap got from the clipboard, decided in one place so the card, Your AI and Paste & go can't disagree
@@ -113,8 +115,12 @@ public struct ClipboardLinkOffer: Equatable, Sendable {
     public static func pasteResult(for content: String?, surface: Surface = .card, afterParse: Bool = false) -> PasteResult {
         let text = content ?? ""
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .nothingPasted }
+        if afterParse, surface == .rules { return .notALink }
+        // Rules takes nothing else, so its reader names every refusal there (the review file, a cut-off block).
+        if !afterParse, surface == .rules { return .aiRules(text) }
         if !afterParse {
             switch LinkListArrivalPlan.classifyPaste(text) {
+            case .aiRules: return .aiRules(text)
             case .assistantPrompt: return .assistantPrompt
             case .mightBeLinkList: return .linkList(text)
             case .mightBeUnmarkedList: return .maybeUnmarkedList(text)
@@ -155,6 +161,8 @@ public struct ClipboardLinkOffer: Equatable, Sendable {
         case linkList(String)
         /// No marker, but it names `"entries"`: `readReply` decides off the main actor.
         case maybeUnmarkedList(String)
+        /// The text names the rules format (#4050): `AIRulesReply.read` decides off the main actor.
+        case aiRules(String)
         /// The prompt itself, which holds an example list and is never added.
         case assistantPrompt
         /// The Paste control returned no readable text: the copy changed or held something unreadable.
@@ -166,12 +174,20 @@ public struct ClipboardLinkOffer: Equatable, Sendable {
 
         public func message(on surface: Surface) -> String? {
             switch self {
-            case .link, .linkList, .maybeUnmarkedList: nil
+            case .link, .linkList, .maybeUnmarkedList, .aiRules: nil
             case .assistantPrompt: LinkListArrivalPlan.assistantPromptMessage
             case .nothingPasted:
-                surface == .card ? "Couldn't read the copied link. Copy it again, then tap Paste." : YourAIWords.nothingCopied
+                switch surface {
+                case .card: "Couldn't read the copied link. Copy it again, then tap Paste."
+                case .yourAI: YourAIWords.nothingCopied
+                case .rules: AIRulesWords.nothingCopied
+                }
             case .notALink:
-                surface == .card ? "That copy is text, not a link. Use + then Paste to add text." : YourAIWords.notAList
+                switch surface {
+                case .card: "That copy is text, not a link. Use + then Paste to add text."
+                case .yourAI: YourAIWords.notAList
+                case .rules: AIRulesWords.noRules
+                }
             }
         }
     }

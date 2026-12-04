@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ROOT / 'App' / 'SpokenMarginsApp' / 'Sources' / 'SpokenMarginsApp'
 
 # A call that puts article text into the Library.
-IMPORT_CALL = re.compile(r'\b(?:importBrowserTextItem|importBrowserTextInBackground|importBrowserTextInBackgroundOffMain|importBrowserTextInBackgroundReloadingOffMain|importClippedPage)\(')
+IMPORT_CALL = re.compile(r'\b(?:importBrowserTextItem|importBrowserTextInBackground|importBrowserTextInBackgroundWithOutcome|importBrowserTextInBackgroundOffMain|importBrowserTextInBackgroundReloadingOffMain|importClippedPage)\(')
 # A call that looks for the publisher's own voice for the item just imported.
 LOOKUP_CALL = re.compile(r'\b(?:rememberSharedLinkVoiceover|lookUpVoiceover|importClippedPage|publisherAudioLookup)\(')
 

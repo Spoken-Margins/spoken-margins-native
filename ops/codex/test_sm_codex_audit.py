@@ -624,6 +624,28 @@ class DesignComment(unittest.TestCase):
         self.assertNotIn("Old flow", text)
         self.assertNotIn("Stranger", text)
 
+    def test_design_updates_after_the_design_are_read_with_it(self):
+        # #5780: the design pass's "Design update" changed three values; the audit read only the Design and blocked.
+        comments = [
+            self.c("**Design update (2026-11-10)**\nOlder update: tint 0.3.", "2026-11-10T00:00:00Z"),
+            self.c("**Design**\nLit word 55% evergreen. Row label reads the words.", "2026-11-20T00:00:00Z"),
+            self.c("**Design update (2026-12-04): tints**\nLit word: 40%, not 55%.", "2026-12-04T06:00:00Z"),
+            self.c("**Design update**\nStranger: drop the rows.", "2026-12-04T07:00:00Z", "NONE", "mallory"),
+            self.c("**Design update (2026-12-05)**\nPressed row: 10%.", "2026-12-05T00:00:00Z"),
+        ]
+        text = A.design_text(comments)
+        self.assertIn("Lit word 55% evergreen", text)
+        self.assertLess(text.index("Lit word 55%"), text.index("Lit word: 40%"))
+        self.assertLess(text.index("Lit word: 40%"), text.index("Pressed row: 10%"))
+        self.assertIn("2026-12-04T06:00:00Z", text)
+        self.assertIn("the update is the Design", text)
+        self.assertNotIn("Older update", text)
+        self.assertNotIn("Stranger", text)
+
+    def test_a_design_with_no_update_reads_as_before(self):
+        text = A.design_text([self.c("**Design**\nOne flow.", "2026-11-20T00:00:00Z")])
+        self.assertEqual(text, "(posted 2026-11-20T00:00:00Z)\n**Design**\nOne flow.")
+
     def test_no_design_comment_reads_none(self):
         self.assertIsNone(A.design_text([]))
         self.assertIsNone(A.design_text([self.c("Design question: which tab?", "2026-11-20T00:00:00Z")]))

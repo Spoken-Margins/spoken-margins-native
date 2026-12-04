@@ -1,5 +1,6 @@
 import Foundation
 import SessionKit
+import SessionKitSharing
 import SessionKitPersistence
 
 /// Summary and pasted response entry points. Moved out of `Gate1AppModel.swift` (#960).
@@ -215,6 +216,16 @@ extension Gate1AppModel {
         let text = pastedAssistantResponse.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
             reportFailure("Paste a response before importing.")
+            return
+        }
+        // A stops block for the playing item (#5475) opens Find the good parts on Preview instead of the engine's import.
+        if let reply = LinkListText.stopReply(in: text) {
+            pastedAssistantResponse = ""
+            let itemId = activeItemId
+            Task { [weak self] in
+                guard let self, !(await self.openGoodPartsPreview(reply: reply, preferredItemId: itemId)) else { return }
+                self.reportFailure(StopLayerPlan.unknownItemMessage)
+            }
             return
         }
         stopSpeechPreviews()

@@ -14,6 +14,8 @@ public enum OPMLImportPreviewWords {
         case shortcut
         /// The shows the listener's own AI suggested (#4683).
         case assistant
+        /// A named collection the listener's own AI made (#5474), titled with its name.
+        case assistantList(name: String)
 
         var isLinkList: Bool { self != .file }
     }
@@ -76,6 +78,25 @@ public enum OPMLImportPreviewWords {
         guard nameless > 0 else { return nil }
         let came = nameless == 1 ? "1 show came in without a name, so it shows its web address." : "\(nameless) shows came in without a name, so they show their web address."
         return "\(came) In Shortcuts, make the Text step the show's Name, a space, then its Feed URL."
+    }
+
+    // MARK: A named collection from the listener's AI (#5474, Design 2026-12-03 "Preview")
+
+    /// The preview's first row, with no switch: "New collection “Space news”", or "Adds to your collection “Space news”"
+    /// when the listener has one by that name, with the detail "6 shows · on Following".
+    public struct CollectionRow: Equatable, Sendable {
+        public var title: String
+        public var detail: String
+        public var accessibilityLabel: String { "\(title), \(detail)" }
+    }
+
+    /// - Parameters:
+    ///   - planned: the preview's one planned collection (the waiting collection's shows, all under its name).
+    ///   - existing: the listener's collections, for the merge words.
+    public static func collectionRow(_ planned: OPMLPlannedList, existing: [FollowList]) -> CollectionRow {
+        let mergeName = planned.mergesIntoListId.flatMap { id in existing.first { $0.id == id }?.name }
+        let title = mergeName.map { "Adds to your collection \u{201C}\($0)\u{201D}" } ?? "New collection \u{201C}\(planned.name)\u{201D}"
+        return CollectionRow(title: title, detail: AIBriefJob.collectionDetail(showCount: planned.showCount))
     }
 
     /// The section for lines with no usable feed link; nil when there are none.

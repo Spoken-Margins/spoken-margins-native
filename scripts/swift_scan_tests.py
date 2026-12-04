@@ -115,6 +115,7 @@ NOT_SCANS = {
     'test_slow_tier': PIPELINE,
     'test_sm_project_sync': PIPELINE,
     'test_sm_status': PIPELINE,
+    'test_sm_sweep': PIPELINE,  # rule 16 names App/ paths only to tell a sharing screen from a PR's file list (#5696)
     'test_split_move': PIPELINE,
     'test_starter_catalog': CONTRACTS,
     'test_test_scope': PIPELINE,

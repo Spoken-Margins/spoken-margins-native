@@ -129,6 +129,7 @@ extension Gate1AppModel {
             PlayerRunController.note(snapshot, in: self) // where our player was, for a Watch Margin taken now (#2542)
         }
         labels.scoped("snapshot.voiceNotice") { updateNarrationVoiceNotice() }
+        labels.scoped("snapshot.quietListen") { noteQuietListenSnapshot(from: oldValue) } // a scrub to the end ends a quiet listen (#5689)
         if playingImportedCommentary != nil,
            oldValue.sessionId != snapshot.sessionId || oldValue.itemId != snapshot.itemId
             || oldValue.targetId != snapshot.targetId || snapshot.status.isPlaybackActive {

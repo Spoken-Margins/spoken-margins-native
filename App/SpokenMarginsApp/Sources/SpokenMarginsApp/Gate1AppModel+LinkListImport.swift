@@ -1,5 +1,6 @@
 import Foundation
 import SessionKit
+import SessionKitSharing
 
 // Structured link lists picked from the Add sheet's Files route (#3767). Kept out of Gate1AppModel.swift.
 extension Gate1AppModel {
@@ -21,7 +22,14 @@ extension Gate1AppModel {
         var failedLinks: [String] = []
         var suggested = 0
         var sawFollows = false
+        var stopLines: [String] = []
+        var stopProblems: [String] = []
         for found in pick.lists {
+            // Stops for one item (#5475) open Find the good parts on Preview, as on every other route.
+            if let reply = found.list.stopReply, reply.isPerItemReply(listTitle: found.list.title, listEntryCount: found.list.entries.count),
+               await openGoodPartsPreview(reply: reply, preferredItemId: nil) {
+                continue
+            }
             if found.list.entries.contains(where: \.follow) { sawFollows = true }
             // A show the list suggests following is never added as an item: it waits with the listener's other suggestions (#4683).
             suggested += suggestShows(from: found.list)
@@ -32,23 +40,36 @@ extension Gate1AppModel {
                     failedLinks.append(entry.url)
                 }
             }
+            if let reply = found.list.stopReply, reply.stopCount > 0 {
+                if let line = await attachArrivalStops(reply) {
+                    stopLines.append(line.trimmingCharacters(in: .whitespaces))
+                } else if found.list.entries.isEmpty {
+                    stopProblems.append(StopLayerPlan.unknownItemMessage)
+                }
+            }
         }
         let skipped = pick.lists.flatMap(\.list.skipped)
-        var problems: [String] = pick.rejections.map { "\($0.name): \($0.message)" }
+        var problems: [String] = pick.rejections.map { "\($0.name): \($0.message)" } + stopProblems
         if !failedLinks.isEmpty { problems.append(Self.couldNotAddText(failedLinks)) }
         if let note = LinkListFile.skippedNote(skipped) { problems.append(note) }
         // The edition import says this itself when it runs; when a folder held only link lists it does not run.
         if noteFolderTruncation, pick.folderTruncated { problems.append(ListeningEditionFolderWalk.truncationNote()) }
         if added > 0 { markOnboardingSteps([.addedOwnSource, .addedFromFiles]) }
-        let summary = added == 0 ? "" : "Added \(added) \(added == 1 ? "link" : "links") from your list."
-        if problems.isEmpty, added == 0, sawFollows {
-            // Only shows to follow: nothing was added, and the empty line a confirmation would show is never right.
-            reportConfirmation(LinkListArrivalPlan.banner(
-                base: nil, suggested: suggested, madeItems: false, isTitled: false, collectionIsNew: false, mentionsFollowing: true).message)
-            return (true, nil)
+        // Shows to follow and no links: a named collection from the listener's AI waits on Following (#5474), otherwise the
+        // suggested shows are counted. Stops for brought-in items are said after it, never instead (#5475).
+        var followsLine: String?
+        if sawFollows {
+            if let name = pick.lists.lazy.compactMap(\.list.followList).first,
+               let waiting = aiFollowListsModel.lists.first(where: { FollowListName.sameName($0.name, name) }) {
+                followsLine = LinkListArrivalPlan.waitingCollectionMessage(waiting)
+            } else {
+                followsLine = LinkListArrivalPlan.banner(
+                    base: nil, suggested: suggested, madeItems: false, isTitled: false, collectionIsNew: false, mentionsFollowing: true).message
+            }
         }
+        let summary = LinkListArrivalPlan.filesPickLine(added: added, followsLine: followsLine, stopLines: stopLines, hasProblems: !problems.isEmpty)
         if problems.isEmpty {
-            reportConfirmation(summary)
+            if !summary.isEmpty { reportConfirmation(summary) } // empty: a reply for one item opened Find the good parts
             return (true, nil)
         }
         let message = ([summary] + problems).filter { !$0.isEmpty }.joined(separator: " ")

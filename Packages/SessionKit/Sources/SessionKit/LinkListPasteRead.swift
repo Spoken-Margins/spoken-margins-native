@@ -7,11 +7,14 @@ public struct LinkListPasteRead: Equatable, Sendable {
         case pasteAndGo
         case card
         case yourAI
+        /// The Rules screen's Paste reply (#4050).
+        case rules
 
         public init(_ surface: ClipboardLinkOffer.Surface) {
             switch surface {
             case .card: self = .card
             case .yourAI: self = .yourAI
+            case .rules: self = .rules
             }
         }
     }
@@ -30,6 +33,8 @@ public struct LinkListPasteRead: Equatable, Sendable {
     public let id: Int
     public let surface: Surface
     public private(set) var phase: Phase = .reading
+    /// The named collection an added list left waiting (#5474), so the surface that pasted it can open its preview.
+    public private(set) var aiListKey: String?
 
     public init(id: Int, surface: Surface) {
         self.id = id
@@ -37,9 +42,10 @@ public struct LinkListPasteRead: Equatable, Sendable {
     }
 
     /// Ends the read. Only the first outcome counts.
-    public mutating func finish(_ outcome: Phase) {
+    public mutating func finish(_ outcome: Phase, aiListKey: String? = nil) {
         guard phase == .reading, outcome != .reading else { return }
         phase = outcome
+        self.aiListKey = outcome == .added ? aiListKey : nil
     }
 
     /// The read's outcome for `surface`: nil while it is still reading, and nil for every other surface.

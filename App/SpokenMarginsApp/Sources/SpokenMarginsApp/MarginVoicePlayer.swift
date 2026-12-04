@@ -189,8 +189,9 @@ final class MarginVoicePlayer: ObservableObject {
                 // cancelled first on every ordinary path, so only a test reaches this guard's return.
                 guard !Task.isCancelled, let self, self.health?.attemptID == attempt else { return }
                 let reading = MarginVoiceClockReading(duration: item.duration.seconds, current: item.currentTime().seconds)
-                // Heard once the voice has played; a file that fails to decode stays new (#690).
-                if !heard, reading.hasSounded { heard = true; self.host?.marginVoiceSharedMarginHeard(prompt.interjection) }
+                // Heard once the voice has played 5 s, or all of a shorter one (#5701); a file that fails to
+                // decode, or a voice cut off sooner, stays new (#690).
+                if !heard, reading.hasBeenHeard { heard = true; self.host?.marginVoiceSharedMarginHeard(prompt.interjection) }
                 if reading.hasReachedEnd {
                     self.host?.marginVoiceSharedPlaybackEnded()
                     return

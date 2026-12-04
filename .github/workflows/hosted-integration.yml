@@ -101,10 +101,12 @@ jobs:
       # verify-tests.py runs `xcodegen generate` before the app build, and the hosted image has no XcodeGen: every
       # run here reported INCONCLUSIVE with 0 tests, "No such file or directory: 'xcodegen'" (#2590), as hosted T3
       # did before lane.yml got this step (#2557).
+      # XcodeGen's pinned release zip, not Homebrew: `brew install` died in its sandbox check on cec735d (#5671).
+      # The script comes from the workflow's own commit, as the iOS runtime script does.
       - name: XcodeGen
-        env:
-          HOMEBREW_NO_INSTALL_CLEANUP: '1'
-        run: command -v xcodegen >/dev/null || brew install xcodegen; xcodegen --version
+        run: |
+          git show "$GITHUB_SHA:scripts/ci-xcodegen.sh" > "$RUNNER_TEMP/ci-xcodegen.sh"
+          bash "$RUNNER_TEMP/ci-xcodegen.sh" hosted-integration
       # A fresh hosted Mac has no crash-report folder, and verify-tests.py stops with "Simulator crash reports are
       # unavailable" without one; lane.yml makes it for hosted T3 for the same reason (#2557).
       - name: Crash-report folder

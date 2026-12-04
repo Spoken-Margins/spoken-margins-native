@@ -102,6 +102,8 @@ final class LiveSessionController: ObservableObject {
     }
 
     func start(kind: ElsewhereKind, title: String, startPositionMs: Int?, startWhere: String?, startPlace: LiveSessionPlace? = nil) {
+        // One session per screen: a second tap on Start or Try It for 30 Seconds starts nothing (#4678 Design, burst).
+        guard session == nil else { return }
         // Marks from before this session are filed by their time, so they don't land in it (slice 1a point 7).
         WatchMarginReceiver.shared.fileWaitingMarks()
         var started = LiveSession(
