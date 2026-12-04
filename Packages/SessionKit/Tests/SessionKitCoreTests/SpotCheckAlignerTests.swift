@@ -117,6 +117,16 @@ final class SpotCheckAlignerTests: XCTestCase {
         XCTAssertEqual(SpotCheckAligner.probeStarts(from: []), [])
     }
 
+    /// A failed window comes back empty and hears no words, so it can't make a no-match verdict that lasts (#5712).
+    func testAnEmptyWindowHeardNoWords() {
+        let empty = SpotCheckWindow(startMs: 0, endMs: 30_000, timeline: TranscriptTimeline(segments: [], chapters: []))
+        XCTAssertFalse(empty.heardWords)
+        let spoken = SpotCheckWindow(startMs: 0, endMs: 30_000, timeline: TranscriptTimeline(segments: [
+            MediaTimelineSegment(id: "w0", startMs: 1_000, endMs: 3_000, text: "the lab has built a long history"),
+        ], chapters: []))
+        XCTAssertTrue(spoken.heardWords)
+    }
+
     func testAnchoredWindowsReadsBothOutcomes() {
         XCTAssertEqual(SpotCheckAlignment.noMatch(anchoredWindows: 1, totalWindows: 3).anchoredWindows, 1)
         let timeline = TranscriptTimeline(segments: [], chapters: [], durationMs: 1)

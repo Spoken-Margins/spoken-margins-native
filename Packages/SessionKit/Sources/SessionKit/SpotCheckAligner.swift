@@ -12,6 +12,10 @@ public struct SpotCheckWindow: Equatable, Sendable {
         self.endMs = endMs
         self.timeline = timeline
     }
+
+    /// Whether the transcriber recognised any words here. A window that failed (a dropped stream, no speech model)
+    /// comes back empty, as an intro of music does, so an empty window never proves a page wrong on its own.
+    public var heardWords: Bool { !PublisherAudioAligner.recognisedWords(in: timeline).isEmpty }
 }
 
 /// The result of lining up a page's text with spot checks of an episode that reads it (#5712).
