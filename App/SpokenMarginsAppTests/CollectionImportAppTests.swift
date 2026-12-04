@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 import SessionKit
 import SessionKitPersistence
@@ -123,6 +124,27 @@ final class CollectionImportAppTests: XCTestCase {
         XCTAssertEqual(record.members.map(\.state), [.added, .failed, .added])
         XCTAssertEqual(collection.itemIDs, [record.members[0].itemID, record.members[2].itemID].compactMap { $0 }, "list order")
         XCTAssertNotNil(record.members[1].reason)
+    }
+
+    /// #5475 audit: a titled list with no stops, picked in Files, showed its banner twice (the import presented it, then
+    /// the stops step presented the same summary again as a new event). It is presented once.
+    func testATitledListPickedInFilesShowsItsBannerOnce() async throws {
+        let model = try makeModel(resolver: PerAddressResolver(playable: [
+            "https://example.com/one": "https://audio.example/one.mp3",
+        ]))
+        let url = try makeDirectory("lists").appending(path: "week.json")
+        let list = LinkListFile(title: "Week 4 listening", entries: [.init(url: "https://example.com/one", title: "One")])
+        var presented: [String] = []
+        let recording = model.$feedbackEvent.sink { event in
+            if let event { presented.append(event.message) }
+        }
+        defer { recording.cancel() }
+
+        let summary = await model.importLinkListAsCollection(url, list: list, title: "Week 4 listening")
+
+        let message = try XCTUnwrap(summary?.message)
+        XCTAssertEqual(presented.filter { $0 == message }.count, 1, "\(presented)")
+        XCTAssertEqual(model.feedbackEvent?.message, message)
     }
 
     /// #5475: a titled brief with stops, picked in Files, goes the collection route. Its stops used to be dropped there,

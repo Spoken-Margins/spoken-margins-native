@@ -55,21 +55,19 @@ extension Gate1AppModel {
         // The edition import says this itself when it runs; when a folder held only link lists it does not run.
         if noteFolderTruncation, pick.folderTruncated { problems.append(ListeningEditionFolderWalk.truncationNote()) }
         if added > 0 { markOnboardingSteps([.addedOwnSource, .addedFromFiles]) }
-        let summary = ([added == 0 ? "" : "Added \(added) \(added == 1 ? "link" : "links") from your list."] + stopLines)
-            .filter { !$0.isEmpty }.joined(separator: " ")
-        if problems.isEmpty, summary.isEmpty, sawFollows,
-           let name = pick.lists.lazy.compactMap(\.list.followList).first,
-           let waiting = aiFollowListsModel.lists.first(where: { FollowListName.sameName($0.name, name) }) {
-            // A named collection from the listener's AI waits on Following (#5474).
-            reportConfirmation(LinkListArrivalPlan.waitingCollectionMessage(waiting))
-            return (true, nil)
+        // Shows to follow and no links: a named collection from the listener's AI waits on Following (#5474), otherwise the
+        // suggested shows are counted. Stops for brought-in items are said after it, never instead (#5475).
+        var followsLine: String?
+        if sawFollows {
+            if let name = pick.lists.lazy.compactMap(\.list.followList).first,
+               let waiting = aiFollowListsModel.lists.first(where: { FollowListName.sameName($0.name, name) }) {
+                followsLine = LinkListArrivalPlan.waitingCollectionMessage(waiting)
+            } else {
+                followsLine = LinkListArrivalPlan.banner(
+                    base: nil, suggested: suggested, madeItems: false, isTitled: false, collectionIsNew: false, mentionsFollowing: true).message
+            }
         }
-        if problems.isEmpty, summary.isEmpty, sawFollows {
-            // Only shows to follow: nothing was added, and the empty line a confirmation would show is never right.
-            reportConfirmation(LinkListArrivalPlan.banner(
-                base: nil, suggested: suggested, madeItems: false, isTitled: false, collectionIsNew: false, mentionsFollowing: true).message)
-            return (true, nil)
-        }
+        let summary = LinkListArrivalPlan.filesPickLine(added: added, followsLine: followsLine, stopLines: stopLines, hasProblems: !problems.isEmpty)
         if problems.isEmpty {
             if !summary.isEmpty { reportConfirmation(summary) } // empty: a reply for one item opened Find the good parts
             return (true, nil)

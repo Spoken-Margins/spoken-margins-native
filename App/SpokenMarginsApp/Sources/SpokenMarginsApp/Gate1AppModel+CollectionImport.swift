@@ -55,26 +55,18 @@ extension Gate1AppModel {
         let suggested = suggestShows(from: list)
         let itemList = LinkListFile(title: list.title, entries: list.entries.filter { !$0.follow }, skipped: list.skipped)
         guard !itemList.entries.isEmpty else {
-            // Stops for things brought in as files or text (#5475): no collection to make, but the stops still go on.
-            if let stops = await attachCollectionListStops(list) {
-                reportPastImportCapture { present(stops) }
-                return stops
-            }
-            // Only shows to follow: no collection to make. A named collection from the listener's AI says it waits (#5474).
-            if let name = list.followList,
-               let waiting = aiFollowListsModel.lists.first(where: { FollowListName.sameName($0.name, name) }) {
-                let message = LinkListArrivalPlan.waitingCollectionMessage(waiting)
-                reportConfirmation(message)
-                return LibraryCollectionImport.Summary(message: message, kind: .success)
-            }
-            let banner = LinkListArrivalPlan.banner(
-                base: nil, suggested: suggested, madeItems: false, isTitled: true, collectionIsNew: false, mentionsFollowing: true)
-            reportConfirmation(banner.message)
-            return LibraryCollectionImport.Summary(message: banner.message, kind: banner.kind)
+            // No collection to make: only shows to follow, stops for things brought in as files or text (#5475), or both.
+            // The stops still go on, and one banner says each.
+            let stops = await attachCollectionListStops(list)
+            let follows = stops == nil || list.entries.contains(where: \.follow) ? followsOnlySummary(list, suggested: suggested) : nil
+            guard let summary = LinkListArrivalPlan.withStops(follows, stops: stops) else { return nil }
+            reportPastImportCapture { present(summary) }
+            return summary
         }
+        // The banner is presented here, once, never by the import as well (a list with no stops showed it twice).
         let result = await importLinkListAsCollection(
             pickedPath: LibraryFolderRecord.standardizedPath(of: url), walkName: url.lastPathComponent, list: itemList, title: title,
-            reportsBanner: !Self.carriesStops(list), onboarding: [.addedOwnSource, .addedFromFiles])
+            reportsBanner: false, onboarding: [.addedOwnSource, .addedFromFiles])
         guard let result, !result.deleted else { return nil }
         // A titled brief picked in Files carries its stops too (#5475): they go on once its items are in, and one banner
         // says both. Only stops that went on are named: a re-pick attaches nothing new and stays "up to date".
@@ -82,6 +74,18 @@ extension Gate1AppModel {
         if let stops = await attachCollectionListStops(list), stops.kind == .success { summary.message += " " + stops.message }
         reportPastImportCapture { present(summary) }
         return summary
+    }
+
+    /// The line for a list picked in Files with only shows to follow: a named collection from the listener's AI says it
+    /// waits (#5474), otherwise the suggested shows are counted.
+    private func followsOnlySummary(_ list: LinkListFile, suggested: Int) -> LibraryCollectionImport.Summary {
+        if let name = list.followList,
+           let waiting = aiFollowListsModel.lists.first(where: { FollowListName.sameName($0.name, name) }) {
+            return LibraryCollectionImport.Summary(message: LinkListArrivalPlan.waitingCollectionMessage(waiting), kind: .success)
+        }
+        let banner = LinkListArrivalPlan.banner(
+            base: nil, suggested: suggested, madeItems: false, isTitled: true, collectionIsNew: false, mentionsFollowing: true)
+        return LibraryCollectionImport.Summary(message: banner.message, kind: banner.kind)
     }
 
     /// The stops a titled list picked in Files carried (#5475), put on the items they name, and the line that says so.
