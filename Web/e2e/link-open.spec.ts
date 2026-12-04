@@ -71,7 +71,7 @@ test('a link opens on its arrival page; Play starts the episode at the beginning
   // From the beginning, not from the first Margin (it sits at 0:30): the cue counts down to it.
   await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeGreaterThan(0.3);
   expect(await audioTime(page)).toBeLessThan(10);
-  await expect(playing.getByTestId('margin-cue')).toContainText('Web fixture’s first Margin in');
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
   await shot(page, info, '30-link-landed');
 
   // Two requests, for the sealed packet and the sealed preview (its introduction mark, #4784), and the key never in
