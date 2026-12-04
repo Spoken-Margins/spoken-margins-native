@@ -467,9 +467,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const audio = audioRef.current;
       if (margin.voice) {
         playClip(margin, () => {
+          // The episode carries on first, then the next turn begins: a written Margin next sees it playing and holds it
+          // for its reading, and a voice Margin next pauses it again (audit on 45c2fe4, #5821).
+          void audio?.play().catch(() => undefined);
           done();
-          // A written Margin next is read over the episode, and with none next the episode carries on: either way it plays.
-          if (!clip.current) void audio?.play().catch(() => undefined);
         });
         return;
       }
