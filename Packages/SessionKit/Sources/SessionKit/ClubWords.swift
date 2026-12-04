@@ -130,8 +130,8 @@ public enum ClubWords {
         case .idle: "Nobody posted or opened it for 90 days, so it was deleted."
         case .takenDown: "It was taken down."
         }
-        // Nobody posted means no Margins ever came, so there is nothing to say is still in the Library.
-        return reason == .noFirstPost ? why : why + " The Margins you got are still in your Library."
+        // The Design (#1799, "Ended") follows each of the three reasons with the same sentence.
+        return why + " The Margins you got are still in your Library."
     }
 
     // MARK: Post sheet
