@@ -145,7 +145,7 @@ extension Gate1AppModel {
            SessionContinuation.continueResumes(session) {
             return false
         }
-        resetMixWithOtherAudioForNewSession()
+        applyMusicMixDecision(at: "chapter_switch_item")
         if engine.currentSession != nil {
             snapshot = try endEngineSession(engine, reason: .chapterActionSwitchItem)
         }

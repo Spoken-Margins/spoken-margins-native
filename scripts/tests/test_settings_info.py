@@ -1,6 +1,6 @@
 """Settings explanations sit behind an ⓘ, and the words stay the same (#5339).
 
-Each of the ten explained rows wraps its control in `SettingsExplained(topic: .<id>, …)` once, and its paragraph is
+Each of the nine explained rows wraps its control in `SettingsExplained(topic: .<id>, …)` once, and its paragraph is
 passed as that row's `explanation:`, never left as a loose caption under the control. The opened-receipts paragraph
 stays in view: flipping that switch changes what the server records at once. The explanation and the short privacy
 lines are drawn at `.footnote` (#3337 pinned the Share Diagnostics and Listening Signals sentences there before they
@@ -16,14 +16,13 @@ FILES = ("SettingsScreen.swift", "PKMSettingsViews.swift")
 TOPIC_ENUM = ROOT / "Packages" / "SessionKit" / "Sources" / "SessionKit" / "SettingsInfoTopic.swift"
 
 TOPICS = (
-    "shareDiagnostics", "shareBeta", "appVoice", "mixWithOtherAudio", "footnotes", "headphoneDoublePress",
+    "shareDiagnostics", "shareBeta", "appVoice", "footnotes", "headphoneDoublePress",
     "marginEndPhrase", "episodeMapPreparation", "notesFolder", "listeningSignals",
 )
 # Fragments with no escapes or interpolation, one from each moved paragraph (case-insensitive).
 EXPLAINED = (
     "It stays on this device unless you share it",
     "A short message with the link spokenmargins.com/join",
-    "Adds a per-session option to the listening screen",
     "Voice synthesized on-device",
     "Add a Margin starts one",
     "heard on this iPhone only. Silence never ends",

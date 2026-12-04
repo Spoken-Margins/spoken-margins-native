@@ -418,6 +418,29 @@ Not testable in a simulator: what a real AI does with the file (asks first, then
 
 The script for this journey is not written: scripts follow breaks found on the phone.
 
+## J19 — Play over music
+
+A listener who likes music under their listening keeps it playing without setting anything up per episode (#4677). Manual: no scripted test.
+
+**Starting state:** Play over music off (Settings › Listening), the guided start done or never started, the hint not yet seen, a music app installed, and two downloaded podcast episodes queued so one auto-advances into the next.
+
+1. Start music in the music app, then open the first episode in Spoken Margins (it stays paused).
+   - Pass: under the show name, "Play over your music?" with **Show me** (`playback.musicHint.showMe`); the music keeps playing.
+2. Tap **Show me**, leave *Music full* selected, and tap **Play over music**.
+   - Pass: the sheet closes, the episode plays and the music keeps going; the chip reads "Over music" (`playback.musicChip`).
+3. Let the episode end into the next one (or skip to its end).
+   - Pass: the next episode plays over the music with nothing asked; the chip is still there.
+4. Pause, stop the music app, then Play.
+   - Pass: the episode plays alone, the chip is gone and the Lock Screen controls are Spoken Margins'.
+5. While the episode plays alone, start the music app with Spoken Margins in the background.
+   - Pass: the episode pauses, then about 15 s later comes back over the music.
+6. Tap the chip, choose *Music lowered*, then **Stop the music**.
+   - Pass: the music lowers at once; Stop the music stops it and the episode plays on alone. Settings still shows Play over music on.
+
+Not testable in a simulator: what is audible (the balance and the duck) and the background takeover in step 5; those are the owner's ears and a device.
+
+The script for this journey is not written: scripts follow breaks found on the phone.
+
 ## Writing scripted journeys
 
 The Test Desk keeps this guide. Threads writing a first pass follow it, and the desk corrects it when a script teaches it something.
