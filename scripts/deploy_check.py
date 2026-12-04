@@ -11,6 +11,7 @@ waits in a GitHub environment (`web-deploy`, `site-deploy`) until the owner appr
   newest   In the gated job, before the copy: fail when main already has a newer commit that touches what this deploy
            copies. A re-run keeps its original commit, so re-running an old red run, or approving an older waiting
            run after a newer one, would otherwise put older code back live while `verify` passes (#4985 audit).
+           The same list also goes on the run's own summary page, which is what the owner opens to tap Approve.
   verify   After the deploy: read what is live with scripts/sm_live.py and fail unless it is the commit just deployed.
 
   python3 scripts/deploy_check.py notice --target web --sha SHA --run-url URL [--dry-run]
@@ -111,6 +112,30 @@ def notice_body(target, sha, live, lines, note, run_url):
     return '\n'.join(body) + '\n'
 
 
+def summary_text(target, sha, live, lines, note):
+    """The same list for the run page, where the owner taps Approve: he reads no GitHub comment, only that page."""
+    info = TARGETS[target]
+    where = f'Live now: {live[:9]}. Approving ships: {sha[:9]}.' if live else f'Approving ships: {sha[:9]}.'
+    body = [f'## Approve this to update the {info["name"]} ({info["url"]})', '', where, '', 'What users get:']
+    if note:
+        body.append(note)
+    body += [f'- {quiet(line)}' for line in lines]
+    body += ['', 'If a newer deploy run for this target is waiting, approve only the newest one; an older one stops itself.']
+    return '\n'.join(body) + '\n'
+
+
+def write_summary(text):
+    """Append to the run's job summary when running in Actions; a failure here never stops the notice."""
+    path = os.environ.get('GITHUB_STEP_SUMMARY')
+    if not path:
+        return
+    try:
+        with open(path, 'a', encoding='utf-8') as out:
+            out.write(text)
+    except OSError as error:
+        print(f'::warning::could not write the run summary: {error}')
+
+
 def gh(*args, payload=None):
     done = subprocess.run(['gh', 'api', *args], input=None if payload is None else json.dumps(payload),
                           capture_output=True, text=True, timeout=60)
@@ -148,6 +173,8 @@ def notice(args, world=None, run=git, api=gh):
     live = live_commit(stamp)
     lines, note = shipping(args.target, live, args.sha, run=run)
     body = notice_body(args.target, args.sha, live, lines, note, args.run_url)
+    if not args.dry_run:
+        write_summary(summary_text(args.target, args.sha, live, lines, note))
     if args.dry_run:
         print(body, end='')
         return 0
