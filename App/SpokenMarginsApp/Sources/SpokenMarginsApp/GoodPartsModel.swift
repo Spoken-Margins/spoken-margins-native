@@ -80,6 +80,37 @@ final class GoodPartsModel: ObservableObject {
     func close() {
         sheet = nil
         isAdding = false
+        waitingSheetID = nil
+    }
+
+    /// The sheet `present(_:whenClear:)` holds until nothing covers the root.
+    private(set) var waitingSheetID: UUID?
+
+    /// Presents `sheet` now, or once `isCovered` says nothing covers the root that presents it: a sheet still up there (the
+    /// Conversation paste's closing, the Add sheet the Files route runs in until it returns, Settings around Your AI's
+    /// Paste row) would swallow it, and the route would report nothing. The caller returns first, so a route that closes
+    /// its own sheet when it's done lets this one up. A newer sheet, or one the listener opened meanwhile, wins; one still
+    /// waiting after ten minutes is dropped.
+    func present(_ sheet: Sheet, whenClear isCovered: @escaping @MainActor () -> Bool) {
+        guard isCovered() else {
+            waitingSheetID = nil
+            self.sheet = sheet
+            return
+        }
+        waitingSheetID = sheet.id
+        Task { @MainActor [weak self] in
+            for _ in 0..<6_000 {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard let self, self.waitingSheetID == sheet.id else { return }
+                guard self.sheet == nil else { self.waitingSheetID = nil; return }
+                if !isCovered() {
+                    self.waitingSheetID = nil
+                    self.sheet = sheet
+                    return
+                }
+            }
+            self?.waitingSheetID = nil
+        }
     }
 }
 

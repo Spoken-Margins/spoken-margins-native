@@ -234,17 +234,15 @@ extension Gate1AppModel {
             return (text, StopLayerPlan.preview(reply: reply, entry: entry, item: text, existing: existing), item.urls)
         }
         guard let opened else { return false }
-        // A sheet still closing (the Conversation paste's) would swallow this one: wait for it to go, at most two seconds.
-        for _ in 0..<20 where ShareFilePresenter.rootHasPresentation() {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
         let source: GoodPartsPrompt.Source = opened.urls.first.map { .link($0) } ?? .attachedText(noun: "text")
-        goodParts.sheet = GoodPartsModel.Sheet(
+        // A sheet still up at the root (the Conversation paste's closing, the Add sheet around the Files route) would
+        // swallow this one: it waits for the root to clear, and this returns now so the route can close its own.
+        goodParts.present(GoodPartsModel.Sheet(
             itemId: opened.detail.id, title: opened.detail.title,
             kindLine: GoodPartsSheetWords.kindLine(source: source, textCharacterCount: opened.detail.text.utf16.count),
             sourceLine: GoodPartsSheetWords.sourceLine(source: source), source: source,
             strip: GoodPartsStripModel.make(chapters: opened.detail.chapters, textLength: opened.detail.text.utf16.count),
-            phase: .preview(opened.preview))
+            phase: .preview(opened.preview)), whenClear: { ShareFilePresenter.rootHasPresentation() })
         return true
     }
 
