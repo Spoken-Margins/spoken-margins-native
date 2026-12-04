@@ -256,8 +256,9 @@ extension Gate1AppModel {
                             try browserTextImportEngine().importBrowserTextInBackgroundWithOutcome(Self.sanitizedBrowserTextHandoff(handoff))
                         }
                         let addedId = try await finishBackgroundBrowserTextImportOffMain(imported.item, handoff: handoff)
+                        // The same file shared twice in one drain was added by its first share: the second is not "already here".
+                        if imported.outcome != .added, !addedItemIds.contains(addedId) { importOutcomes[addedId] = imported.outcome }
                         addedItemIds.append(addedId)
-                        if imported.outcome != .added { importOutcomes[addedId] = imported.outcome }
                     }
                     try await Self.offMain { try handoffStore.deletePayload(payloadID: payloadID) }
                     diagnostics["pendingBrowserTextPayload:\(payloadID)"] = "imported"

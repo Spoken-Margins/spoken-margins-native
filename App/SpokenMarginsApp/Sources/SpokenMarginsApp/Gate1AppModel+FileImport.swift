@@ -368,7 +368,8 @@ extension Gate1AppModel {
                             existing = ItemFinishedRule.addedAgain(existing, at: Date())
                             try store.saveItem(existing)
                         }
-                        result.alreadyHere.append(existing)
+                        // The same file twice in one pick was added by its first copy: it counts once, as added.
+                        if !result.imported.contains(where: { $0.id == existing.id }) { result.alreadyHere.append(existing) }
                         continue
                     case .add(_, let planned):
                         draft = planned
@@ -488,7 +489,9 @@ extension Gate1AppModel {
             let batch = AddedToLibraryConfirmation.batchBanner(
                 outcomes: saved.imported.map { saved.outcomes[$0.id] ?? .added } + saved.alreadyHere.map { _ in .alreadyHere },
                 failed: failures.count)
-            if confirmationOverride == nil, case .single(let index, let outcome) = batch, imported.indices.contains(index) {
+            // A plain new file keeps "Imported 1 source file." (J-steps in docs/journeys.md); only a draft, an asked file
+            // or the same text again gets its own banner.
+            if confirmationOverride == nil, case .single(let index, let outcome) = batch, outcome != .added, imported.indices.contains(index) {
                 reportImportOutcome(outcome, title: imported[index].title, itemId: imported[index].id)
                 return
             }
