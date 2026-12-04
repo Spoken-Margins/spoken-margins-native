@@ -387,9 +387,27 @@ A listener asks their own AI (Claude, ChatGPT or another) for a short brief and 
 6. Copy a reply without its `schemaVersion` line and use + › Paste & go.
    - Pass: "Your AI's list is missing its format line. Ask it for the JSON block again, in the format from the prompt." shows, and no text item is added.
 
+7. With Settings › About › Labs › **Find the good parts with your AI** on (`labs.goodParts`), open a text item of 20 minutes or more (`Contracts/fixtures/link-list/long-essay-with-appendices.txt` brought in as text) and tap ⋯ › **Find the good parts** (`item.menu.findGoodParts`). Tap **Ask your AI** and close the share sheet, then copy `Contracts/fixtures/link-list/brief-with-stops.json` (its one entry with stops applies to the open item) and **Paste your AI's reply** (`goodParts.paste`) (#5475).
+   - Pass: the sheet goes large with "3 stops from Claude", the strip with three dots, three rows (`goodParts.stop.1` to `.3`), and two under "Not found in this copy". **Add 3 stops** (`goodParts.add`) closes it; ❯❯ on Now lands on stop 1 with the card "Stop from Claude is here" and "1 of 3", and the scrubber shows three ticks. Playback and the listener's own Margins are unchanged.
+
 Not testable in a simulator: what a real AI does with the prompt (asks first, then lists) and which share targets take the prompt and the file together. The owner's real-use proof is on the issue.
 
 The script for this journey is not written: scripts follow breaks found on the phone.
+
+**Variant: New shows** (#5474). A listener asks their AI for a named collection of shows and follows it.
+
+1. On Your AI, tap **New shows** (`yourAI.newShows`).
+   - Pass: a sheet opens on "What should the collection be about?" with the example chips; Next (`aiBrief.next`) is off while the field is blank.
+2. Tap the "Space news" chip, Next, tick **Podcasts**, Next, keep **A handful**, Next.
+   - Pass: the brief reads "You'll get back", "Space news", "Up to 5 shows · a collection on Following".
+3. Tap **Copy brief to my AI** (`aiBrief.copy`).
+   - Pass: the first circle reads "Copied", and the button becomes **Paste your AI's reply** (`aiBrief.paste`).
+4. Put `Contracts/fixtures/link-list/follow-list-v1.json` on the pasteboard (typed into Notes, then Select All and Copy) and tap **Paste your AI's reply**.
+   - Pass: the preview "Space news" is pushed in the sheet: first row "New collection “Space news”" with "2 shows · on Following", both shows under New, and **Follow 2**.
+5. Tap **Follow 2**, then the collection row on the result.
+   - Pass: "Following 2 new shows"; the row closes the sheet and shows the "Space news" collection on Following.
+6. Copy plain chat text and tap Paste on a fresh brief.
+   - Pass: "That's the chat, not the collection yet. …" in the ochre box; nothing is added.
 
 ## J18 — Rules from your AI round trip
 

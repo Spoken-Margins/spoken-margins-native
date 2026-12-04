@@ -101,7 +101,7 @@ extension Gate1AppModel {
         presentFeedback(UserFeedbackEvent(kind: .success, message: FollowingDismissMessages.notForMe(title: title), action: action))
     }
 
-    private func presentDismissUndo(title: String, undo: @escaping @MainActor () -> Void) {
+    func presentDismissUndo(title: String, undo: @escaping @MainActor () -> Void) {
         // A later dismissal replaces this banner, so the Undo on screen is always the newest one.
         let action = UserFeedbackEvent.Action(
             title: FollowingDismissMessages.undoTitle,

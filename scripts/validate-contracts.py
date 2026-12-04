@@ -27,6 +27,7 @@ PATH_SCHEMA_RULES = [
     ("fixtures/persistence/*.json", "persistence-fixture.schema.json"),
     ("fixtures/capabilities/*.json", "runtime-capability-profile.schema.json"),
     ("fixtures/items/*.json", "item.schema.json"),
+    ("fixtures/link-list/*.json", "link-list.schema.json"),
     ("fixtures/maps/*.json", "listening-map.schema.json"),
     ("fixtures/sessions/*.json", "session.schema.json"),
     ("fixtures/interjections/*.json", "interjection.schema.json"),

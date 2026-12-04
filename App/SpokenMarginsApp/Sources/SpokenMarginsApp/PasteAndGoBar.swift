@@ -77,6 +77,10 @@ struct PasteAndGoBar: View {
                 case .added:
                     isReadingLinkList = false
                     notAddedMessage = nil
+                    // A collection from the listener's AI opens its preview once this sheet has closed (#5474, Design 2d).
+                    if let key = model.linkListArrival.read?.aiListKey {
+                        model.aiFollowListsModel.pendingAIListReview = key
+                    }
                     onAdded()
                 case .refused(let message):
                     isReadingLinkList = false

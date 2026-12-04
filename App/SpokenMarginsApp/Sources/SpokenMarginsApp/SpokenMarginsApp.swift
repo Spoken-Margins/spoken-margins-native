@@ -153,21 +153,9 @@ struct SpokenMarginsApp: App {
                 guard let model else { throw CancellationError() }
                 return try await model.followCatalogFeed(feedURL)
             },
+            // One factory for every follow preview, so the drawer's and Your AI's New shows sheet behave alike (#5474).
             makeOPMLImport: { [weak model] in
-                let importer = OPMLImportModel(
-                    subscriptions: { model?.feedSubscriptions ?? [] },
-                    follow: { feedURL in
-                        guard let model else { throw CancellationError() }
-                        _ = try await model.followCatalogFeed(feedURL, refreshAfter: false)
-                    },
-                    didFollow: { model?.refreshFollowedSources(force: false, trigger: .afterFollow) }
-                )
-                // A show followed from any list leaves the AI's suggestions (#4683).
-                importer.onFollowed = { model?.aiFollowSuggestionsModel.remove(urls: $0) }
-                // A file's lists, includes and rules (#4046 PR 5, 8, 13).
-                importer.existingLists = { FollowListsState.shared.lists }
-                importer.saveExtras = { extras in await model?.saveOPMLImportExtras(extras) }
-                return importer
+                model?.makeOPMLImport() ?? OPMLImportModel(subscriptions: { [] }, follow: { _ in throw CancellationError() })
             },
             searcher: CatalogDrawerModel.makeSearcher(),
             startFirstListen: { [weak model] sourceIds, allowsWelcome in
@@ -203,6 +191,8 @@ struct SpokenMarginsApp: App {
         )
         model.notForMe.catalog = { [weak drawer] in drawer?.catalog }
         // A closed "Suggested by your AI" preview drops what it settled: what it followed, and what it couldn't offer.
+        // A banner's Review opens a waiting collection from the listener's AI in this drawer (#5474).
+        model.aiFollowListsModel.drawer = drawer
         drawer.importClosed = { [weak model] importer in
             guard importer.origin == .assistant else { return }
             model?.aiFollowSuggestionsModel.remove(urls: importer.settledFeedLinks())

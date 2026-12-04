@@ -194,7 +194,10 @@ final class ShareAsLinkRenderingTests: XCTestCase {
         let sentence = "I left you a voice note on a podcast. Tap the link, then Play. It works in your browser, nothing to install."
         let full = "\(sentence)\n\n\(link.absoluteString)"
         let card = ShareLinkMessageCard(
-            card: ShareLinkCard(itemTitle: "The Long Way Home", title: "The Long Way Home · Radiolab", pill: "3 Margins from Cole"),
+            card: ShareLinkCard(
+                itemTitle: "Fixing the House with Proportional Representation with Lee Drutman", show: "The Ezra Klein Show",
+                title: "Fixing the House with Proportional Representation with Lee Drutman · The Ezra Klein Show",
+                pill: "5 Margins from Cole", hook: "Cole said:", promise: "Tap to read them and hear Cole’s voice."),
             link: link, artworkURL: nil)
         let box = ShareLinkMessageBox(text: full, sentence: sentence, card: card)
         let controller = UIActivityViewController(activityItems: [], applicationActivities: nil)
@@ -212,7 +215,7 @@ final class ShareAsLinkRenderingTests: XCTestCase {
         }
 
         let metadata = try XCTUnwrap(linkItem.activityViewControllerLinkMetadata(controller))
-        XCTAssertEqual(metadata.title, "The Long Way Home · Radiolab")
+        XCTAssertEqual(metadata.title, "Fixing the House with Proportional Representation with Lee Drutman · The Ezra Klein Show")
         XCTAssertEqual(metadata.url, link)
         XCTAssertEqual(metadata.originalURL, link)
         let provider = try XCTUnwrap(metadata.imageProvider)
@@ -247,7 +250,9 @@ final class ShareAsLinkRenderingTests: XCTestCase {
 
     /// #5625: the picture with artwork at three shapes, attached for a look; the check is that drawing doesn't fail.
     func testTheCardPictureDrawsOnWideAndTallArtwork() {
-        let card = ShareLinkCard(itemTitle: "Episode", title: "Episode · Show", pill: "12 Margins from Bartholomew Wint…")
+        let card = ShareLinkCard(
+            itemTitle: "Are mushroom supplements legit?", show: "Short Wave", title: "Are mushroom supplements legit? · Short Wave",
+            pill: "12 Margins from Bartholomew Wint…", hook: "Bartholomew Wint… said:", promise: "Tap to read what Bartholomew Wint… wrote.")
         for (name, size) in [("square", CGSize(width: 300, height: 300)), ("wide", CGSize(width: 640, height: 360)), ("tall", CGSize(width: 360, height: 640))] {
             let art = UIGraphicsImageRenderer(size: size).image { ctx in
                 UIColor.systemTeal.setFill(); ctx.fill(CGRect(origin: .zero, size: size))

@@ -92,7 +92,7 @@ struct ExperienceTimelineRailScreen: View {
                     }
 
                     if !sharingCoordinator.importedLayers.isEmpty {
-                        DisclosureGroup(FriendArrivalWords.sectionTitle(senderLabels: sharingCoordinator.importedLayers.map(\.senderLabel))) {
+                        DisclosureGroup(importedLayersTitle(sharingCoordinator.importedLayers)) {
                             Build23ImportedMarginPresentation(coordinator: sharingCoordinator, showsMargins: false)
                         }
                         .padding(.top, 16)
@@ -256,6 +256,14 @@ struct ExperienceTimelineRailScreen: View {
                                  expandedLinkRuns: expandedLinkRuns, toggleLinkRun: toggleLinkRun,
                                  perform: perform, openClip: openClip, details: details)
             .environment(\.timelineClips, clipSource)
+    }
+
+    /// The friends' title, or for an item whose only layers are stop sets (#5475) the set's own title: never a friend's.
+    private func importedLayersTitle(_ layers: [Build23ImportedLayerSnapshot]) -> String {
+        let stopTitles = layers.compactMap(\.stopSetTitle)
+        return FriendArrivalWords.sectionTitle(
+            senderLabels: layers.filter { $0.stopSetTitle == nil }.map(\.senderLabel), stopSets: stopTitles.count)
+            ?? (stopTitles.count == 1 ? stopTitles[0] : "Stops")
     }
 
     private func openClip(_ entry: TimelineSourceContent.Entry) {
@@ -514,7 +522,11 @@ struct ExperienceTimelineRailScreen: View {
 
         let margins = currentSessionMargins(in: item, sessionID: sessionID)
         for row in margins where row.interjection.targetType == .item {
-            let placed = placedMargins[row.interjection.sessionScopedId] ?? row.interjection
+            // A passage no longer in a written-over text stays off the Timeline; a moved one sits at its new place (#5523).
+            let draftPlacement = item.drafts.placement(of: row.interjection.id)
+            if draftPlacement == .missing { continue }
+            var placed = placedMargins[row.interjection.sessionScopedId] ?? row.interjection
+            placed = item.drafts.placed(placed)
             let position = InterjectionPositionPresentation.sortPercent(
                 for: placed,
                 durationMs: item.mediaDurationMs
@@ -773,7 +785,8 @@ struct ExperienceTimelineRailScreen: View {
         guard !visited.contains(turn.id) else { return 100 }
         let visited = visited.union([turn.id])
         let sourceIDs = Set(turn.sourceInterjectionIds)
-        let sources = item.interjections.filter { $0.sessionId == turn.sessionId && sourceIDs.contains($0.id) }
+        let sources = item.drafts.placedForPositions(
+            item.interjections.filter { $0.sessionId == turn.sessionId && sourceIDs.contains($0.id) })
         // A reflection on Margins that all have no place (#4233) sits with them, after every placed entry.
         if !sources.isEmpty, sources.allSatisfy({ $0.targetType == .item && !$0.hasPlace }) {
             return Double(MarginPlacePresentation.timelineSortPosition)

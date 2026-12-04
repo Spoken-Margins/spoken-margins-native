@@ -20,6 +20,8 @@ struct ExperienceSourcesScreen: View, Equatable {
     @ObservedObject private var playQueue = PlayQueueState.shared
     /// The shows the listener's own AI suggested (#4683): its own object, so a new suggestion redraws the row.
     @ObservedObject private var aiSuggestions: AIFollowSuggestionsModel
+    /// Named collections the listener's AI made, waiting for the listener to choose their shows (#5474).
+    @ObservedObject private var aiLists: AIFollowListsModel
 
     /// Following's follow flow lives on its own sheet so this tab stays a list of shows (#141, #3205).
     @State private var isShowingFollowSheet = false
@@ -67,6 +69,7 @@ struct ExperienceSourcesScreen: View, Equatable {
         self.model = model
         _feed = StateObject(wrappedValue: ScreenInputsFeed(model: model, read: Inputs.init))
         _aiSuggestions = ObservedObject(wrappedValue: model.aiFollowSuggestionsModel)
+        _aiLists = ObservedObject(wrappedValue: model.aiFollowListsModel)
     }
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
@@ -176,6 +179,11 @@ struct ExperienceSourcesScreen: View, Equatable {
                 if let suggestionsRow = AIFollowSuggestionsRow.make(pending: aiSuggestions.pending(
                     excluding: Set(inputs.subscriptions.compactMap { FeedURLKey.make($0.source.canonicalURL) }))) {
                     aiSuggestionsRow(suggestionsRow)
+                        .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
+                }
+                // One row per collection the listener's AI made, newest first, under the suggestions (#5474, Design 2f).
+                ForEach(aiLists.lists) { list in
+                    aiListRow(list)
                         .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
                 }
                 // A folder is listed with new files, and also when it can't be opened: a silent broken folder is what #3770 answers.
@@ -663,6 +671,47 @@ struct ExperienceSourcesScreen: View, Equatable {
         .accessibilityIdentifier("sources.aiSuggestions")
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button { model.dismissAIFollowSuggestionsWithUndo() } label: {
+                Label("Dismiss", systemImage: "xmark")
+            }
+            .tint(AppColors.swipePlum)
+        }
+    }
+
+    /// A collection the listener's AI made, waiting (#5474, Design 2f): the suggestions row's look. A tap opens its follow
+    /// preview; a swipe's Dismiss drops it, with Undo.
+    private func aiListRow(_ list: AIFollowLists.WaitingList) -> some View {
+        Button { model.openAIFollowList(list.key, in: catalogDrawer) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: AIFollowListRow.symbol)
+                    .foregroundStyle(AppColors.evergreen)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(list.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(AppColors.text)
+                    Text(AIFollowListRow.detail(list))
+                        .font(.caption)
+                        .foregroundStyle(AppColors.secondaryText)
+                        .lineLimit(2)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppColors.secondaryText)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(AIFollowListRow.accessibilityLabel(list))
+        .accessibilityHint(AIFollowListRow.accessibilityHint)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: "Dismiss") { model.dismissAIFollowListWithUndo(list.key) }
+        .accessibilityIdentifier(AIFollowListRow.identifier(list))
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button { model.dismissAIFollowListWithUndo(list.key) } label: {
                 Label("Dismiss", systemImage: "xmark")
             }
             .tint(AppColors.swipePlum)

@@ -183,7 +183,13 @@ extension Gate1AppModel {
                 mixedPlaybackVolume: mixedPlaybackVolume
             )
             recordMarginVoiceEvent("start", player: "shared") // after the start call, so a start that throws logs no start
-            if let itemId = prompt.layer.itemId { marginCapture.sharedMarginBegan(MarginReplyDraft(parent: prompt.interjection, in: prompt.layer), itemId: itemId) } // a Margin recorded over it answers it (#473)
+            if let itemId = prompt.layer.itemId {
+                if let draft = MarginReplyDraft(parent: prompt.interjection, in: prompt.layer) {
+                    marginCapture.sharedMarginBegan(draft, itemId: itemId) // a Margin recorded over it answers it (#473)
+                } else {
+                    marginCapture.forgetSharedReply() // a stop answers nothing (#5475), nor does the Margin before it
+                }
+            }
             pendingImportedCommentary = nil
             (sessionAudioPlaybackClient ?? audioPlaybackClientOverride)?.setRemoteCommandHandlingEnabled(false)
             gate2CompactControls.setNowPlayingEnabled(false)
@@ -523,8 +529,13 @@ extension Gate1AppModel {
         let clock: MarginMomentClock = snapshot.targetType == TargetType.itemTextTTS.rawValue ? .liveNarration : .media
         // The moment seeks the source and waits for it on the clock of the file playing: a note's Shorter pauses version
         // runs on its own, while Margins are saved on the recording's (#4779).
+        // On a text written over before #5523 the lead-in and the later Margins use their passages' new places, and a
+        // Margin whose passage is gone is not waited for (the engine refused to open one).
+        let drafts = selectedItem.id == interjection.itemId ? selectedItem.drafts : DraftDetail()
+        guard drafts.placement(of: interjection.id) != .missing else { return }
         let onClock = SpokenNoteCleanClock.onPlayingClock(
-            [interjection] + spokenItemMargins(itemId: interjection.itemId, store: store), mediaURL: openSessionMediaURL)
+            drafts.placedForPositions([interjection] + spokenItemMargins(itemId: interjection.itemId, store: store)),
+            mediaURL: openSessionMediaURL)
         let played = onClock[0], spoken = Array(onClock.dropFirst())
         let text = clock.isNarratedText ? narratedMomentText(itemId: interjection.itemId) : ""
         guard let anchors = MarginMomentPlanner.anchors(

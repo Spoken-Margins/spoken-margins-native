@@ -411,7 +411,7 @@ struct ExperienceMarginsScreen: View, Equatable {
                     .foregroundStyle(AppColors.text)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(MarginCountText.itemLine(group.rows.count, isNewest: group.isNewest))
+                Text(MarginCountText.itemLine(group.rows.count, isNewest: group.isNewest) + DraftDetail.groupLineSuffix(model.draftNumber(itemId: group.itemID)))
                     .font(.caption)
                     .foregroundStyle(AppColors.secondaryText)
             }
@@ -420,7 +420,7 @@ struct ExperienceMarginsScreen: View, Equatable {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(group.isNewest ? "Newest. " : "")\(group.itemTitle), \(MarginCountText.count(group.rows.count))")
+        .accessibilityLabel("\(group.isNewest ? "Newest. " : "")\(group.itemTitle)\(DraftDetail.spokenSuffix(model.draftNumber(itemId: group.itemID))), \(MarginCountText.count(group.rows.count))")
         .accessibilityHint("Opens it.")
         .accessibilityAddTraits([.isButton, .isHeader])
         .accessibilityIdentifier("margins.openItem.\(group.itemID)")
@@ -605,9 +605,10 @@ struct ExperienceMarginsScreen: View, Equatable {
     }
 
     /// A Margin with a place plays its moment; one with no place has none to play, so its row opens its details (#4233).
+    /// So does one whose passage a written-over text no longer has, found as the tap reads the item (#5523).
     private func tapOwnRow(_ row: MarginRow) {
         switch MarginRowTap.action(for: row.interjection) {
-        case .playMoment: MarginMomentTap.start(row, model: model)
+        case .playMoment: MarginMomentTap.start(row, model: model) { selectedMargin = row }
         case .openDetails: selectedMargin = row
         }
     }
@@ -661,9 +662,9 @@ struct ExperienceMarginsScreen: View, Equatable {
         if MarginPlacePresentation.offersGoToMoment(row.interjection) {
             // Your own written Margin moves the source to its place and plays on, with nothing read aloud: it is not Play (#4938).
             if SilentMarginWords.ownWrittenGoesTo(row.interjection) {
-                Button(SilentMarginWords.goToTitle, systemImage: "arrow.turn.down.right") { MarginMomentTap.start(row, model: model) }
+                Button(SilentMarginWords.goToTitle, systemImage: "arrow.turn.down.right") { tapOwnRow(row) }
             } else {
-                Button("Play this moment", systemImage: "play.fill") { MarginMomentTap.start(row, model: model) }
+                Button("Play this moment", systemImage: "play.fill") { tapOwnRow(row) }
             }
         }
         // Also for VoiceOver and the long-press menu (#3856).
@@ -998,14 +999,15 @@ struct SharedMarginDetailView: View {
         NavigationStack {
             List {
                 Section {
-                    Label("Shared · \(row.collectionLabel)", systemImage: "person.2")
+                    Label("Shared · \(row.collectionLabel)", systemImage: row.layer.isStopLayer ? "sparkles" : "person.2")
                         .font(.subheadline)
                     Text(row.interjection.approvedTranscript)
                         .font(.system(.title3, design: .serif))
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if current.interjection.isWritten {
+                // A stop (#5475) stays silent: it has no read-aloud switch.
+                if current.interjection.isWritten, !current.layer.isStopLayer {
                     // The listener's say on whether the phone's voice reads this one (#3427). The words are above, so a
                     // Margin that is not read aloud is still read here, and on the Timeline.
                     Section {
@@ -1033,7 +1035,8 @@ struct SharedMarginDetailView: View {
                             .accessibilityIdentifier("sharedMargin.replyMissingParent.label")
                     }
                 }
-                if current.layer.itemId != nil, SharedMarginReplyPlace(current.interjection) != nil {
+                // No reply to a stop (#5475): it came from no one's packet.
+                if current.layer.itemId != nil, !current.layer.isStopLayer, SharedMarginReplyPlace(current.interjection) != nil {
                     Section {
                         Button("Reply", systemImage: "arrowshape.turn.up.left.fill") { reply(inWriting: false) }
                             .accessibilityIdentifier("sharedMargin.reply.button")

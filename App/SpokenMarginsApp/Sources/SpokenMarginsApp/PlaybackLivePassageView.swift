@@ -454,8 +454,9 @@ struct PlaybackLivePassageView: View {
             return
         }
         let length = scene.state?.characterCount ?? 0
-        margins = model.marginRows.compactMap {
-            PlaybackLivePassage.Margin(own: $0.interjection, itemID: input.itemID, textLength: length)
+        // A written-over text's missing passages are not marked; a moved one at its new place (#5523).
+        margins = model.selectedItem.drafts.placedForPositions(model.marginRows.map(\.interjection)).compactMap {
+            PlaybackLivePassage.Margin(own: $0, itemID: input.itemID, textLength: length)
         } + model.sharedMarginRows.compactMap {
             PlaybackLivePassage.Margin(shared: $0.interjection, layer: $0.layer, itemID: input.itemID, textLength: length)
         }

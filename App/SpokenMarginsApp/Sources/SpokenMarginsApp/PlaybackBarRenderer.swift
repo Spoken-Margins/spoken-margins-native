@@ -45,6 +45,12 @@ final class PlaybackBarRenderer {
 
     private let trackLayer = CALayer()
     private let marksLayer = CALayer()
+    /// The stop set's ticks (#5475), above the track and never dimmed: stops are silent, so Margins off changes nothing.
+    private let stopTicksLayer = CALayer()
+    private var stopTicks: [CALayer] = []
+    private static let stopTickSize = CGSize(width: 3, height: 12)
+    /// `plum` in the dark palette the playback screen uses (Design "Scrubber ticks").
+    private static let stopPlum = UIColor(red: 0xC7 / 255, green: 0x9E / 255, blue: 0xE0 / 255, alpha: 1)
     private var segments: [CALayer] = []
     private var fills: [CALayer] = []
     private var ticks: [CALayer] = []
@@ -61,7 +67,9 @@ final class PlaybackBarRenderer {
         layer.name = "playback-bar"
         trackLayer.name = "playback-bar-track"
         marksLayer.name = "playback-bar-marks"
+        stopTicksLayer.name = "playback-bar-stops"
         layer.addSublayer(trackLayer)
+        layer.addSublayer(stopTicksLayer)
         layer.addSublayer(marksLayer)
     }
 
@@ -74,13 +82,35 @@ final class PlaybackBarRenderer {
         guard let content, geometry.upper > geometry.lower else {
             layoutSegments(nil, geometry)
             layoutMarks(nil, geometry)
+            layoutStopTicks(nil, geometry)
             return false
         }
         let track = PlaybackBarLayout.track(chapterStarts: content.chapterStarts, length: content.length, position: value)
         let replacesTrack = track.boundary != .none
         layoutSegments(replacesTrack ? track : nil, geometry)
         layoutMarks(content, geometry)
+        layoutStopTicks(content, geometry)
         return replacesTrack
+    }
+
+    // MARK: Stop ticks (#5475)
+
+    private func layoutStopTicks(_ content: PlaybackBarContent?, _ g: Geometry) {
+        let places = content.map { content in content.stopTicks.map { content.length > 0 ? $0 / content.length : 0 } } ?? []
+        resize(&stopTicks, to: places.count, in: stopTicksLayer) {
+            let tick = CALayer()
+            tick.name = "bar-stop-tick"
+            tick.backgroundColor = Self.stopPlum.cgColor
+            tick.cornerRadius = 1
+            return tick
+        }
+        let span = g.upper - g.lower
+        for (index, place) in places.enumerated() {
+            let x = g.lower + CGFloat(min(1, max(0, place))) * span
+            stopTicks[index].frame = CGRect(
+                x: x - Self.stopTickSize.width / 2, y: g.track.midY - Self.stopTickSize.height / 2,
+                width: Self.stopTickSize.width, height: Self.stopTickSize.height)
+        }
     }
 
     // MARK: Chapter segments
