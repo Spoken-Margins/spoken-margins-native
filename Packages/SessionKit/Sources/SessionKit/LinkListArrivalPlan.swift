@@ -83,7 +83,8 @@ public struct LinkListArrivalPlan: Equatable, Sendable {
     public static func key(for list: LinkListFile) -> String {
         var lines = [list.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""] + list.entries.map(\.url)
         if let name = list.followList { lines.append("followList:\(name)") }
-        let digest = SHA256.hash(data: Data(lines.joined(separator: "\n").utf8)).map { String(format: "%02x", $0) }.joined()
+        let text = lines.joined(separator: "\n")
+        let digest = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
         return keyPrefix + digest
     }
 
