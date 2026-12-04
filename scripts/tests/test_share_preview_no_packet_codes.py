@@ -32,7 +32,7 @@ class SharePreviewNoPacketCodes(unittest.TestCase):
         self.assertIn("SharePreviewWords.version(margin.representation)", panel)
 
     def test_the_disclosures_print_no_raw_provenance(self):
-        rights = _code("SharingRightsPresentation.swift")
+        rights = re.sub(r"//[^\n]*", "", (ROOT / "Packages" / "SessionKit" / "Sources" / "SessionKitSharing" / "SharingRightsPresentation.swift").read_text())
         self.assertNotRegex(rights, r"[Pp]rovenance\??\.rawValue")
         self.assertIn("SharePreviewWords.summarySource(", rights)
 
