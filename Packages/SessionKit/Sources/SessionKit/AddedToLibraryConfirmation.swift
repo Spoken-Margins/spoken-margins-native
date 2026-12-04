@@ -20,9 +20,27 @@ public struct AddedToLibraryConfirmation: Equatable, Sendable {
 
     /// #828: several Safari shares imported together get one message and no Play now: the listener
     /// picks what to play from the Library.
-    public static func message(addedCount count: Int, nowPlayingIsEmpty: Bool) -> String {
+    /// Files that were the same text again are counted apart (#5523): "Added 1 to Library. 1 already in your Library."
+    public static func message(addedCount count: Int, alreadyHere: Int = 0, nowPlayingIsEmpty: Bool) -> String {
         let added = "Added \(count) to Library"
-        return nowPlayingIsEmpty ? "\(added)." : "\(added) without changing Now Playing."
+        let message = nowPlayingIsEmpty ? "\(added)." : "\(added) without changing Now Playing."
+        return alreadyHere > 0 ? "\(message) \(alreadyHere) already in your Library." : message
+    }
+
+    /// Which banner items imported together get (#5523), for the share sheet and Files alike.
+    public enum BatchBanner: Equatable, Sendable {
+        /// The outcome banner for the item at `index`: one item on its own, or several that were all the same text
+        /// again, which show the first one's "already in your Library".
+        case single(index: Int, outcome: ImportOutcome)
+        /// One counted line: `added` new items (drafts and asked items count), `alreadyHere` reopened ones.
+        case counted(added: Int, alreadyHere: Int)
+    }
+
+    public static func batchBanner(outcomes: [ImportOutcome], failed: Int = 0) -> BatchBanner {
+        let alreadyHere = outcomes.filter { $0 == .alreadyHere }.count
+        if failed == 0, outcomes.count == 1 { return .single(index: 0, outcome: outcomes[0]) }
+        if failed == 0, !outcomes.isEmpty, alreadyHere == outcomes.count { return .single(index: 0, outcome: .alreadyHere) }
+        return .counted(added: outcomes.count - alreadyHere, alreadyHere: alreadyHere)
     }
 
     /// What the banner says for an imported file that was a draft, the same text again, or asked about (#5523). Nil for
@@ -82,10 +100,9 @@ public struct AddedToLibraryConfirmation: Equatable, Sendable {
     }
 
     /// A batch of files picked together (#5523): "Imported 3 source files. 1 already in your Library." with the failures
-    /// after it. Nil when every file was already here and none failed: the caller then shows the already-here banner for
-    /// the first one, never "No source files were imported."
-    public static func filesImportedMessage(imported: Int, alreadyHere: Int, failed: Int) -> String? {
-        guard imported > 0 || failed > 0 else { return nil }
+    /// after it. Never empty. A batch that was all already here gets the already-here banner for its first file instead
+    /// (`batchBanner`), never "No source files were imported."
+    public static func filesImportedMessage(imported: Int, alreadyHere: Int, failed: Int) -> String {
         var parts: [String] = []
         if imported > 0 || alreadyHere == 0 {
             parts.append("Imported \(imported) source file\(imported == 1 ? "" : "s").")

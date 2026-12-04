@@ -192,8 +192,11 @@ extension Gate1AppModel {
             do {
                 let store = try self.requireStore()
                 let clipStore = self.pdfClipStore()
+                let stillListening = self.engine?.itemIdsStillListening ?? []
                 let written = try await Self.offMain {
-                    Self.saveObsidianImports(batch.prepared, staged: batch.staged, originalStore: originalStore, store: store, clipStore: clipStore)
+                    Self.saveObsidianImports(
+                        batch.prepared, staged: batch.staged, originalStore: originalStore, store: store, clipStore: clipStore,
+                        stillListeningItemIds: stillListening)
                 }
                 saved = self.hangTelemetry.labels.scoped("obsidianImportFinish") {
                     Result { try self.completeObsidianMarkdownImport(batch, written: written, store: store) }
@@ -344,7 +347,7 @@ extension Gate1AppModel {
     /// Saves each prepared file's item, map and document off the main actor (#2509): the text can be megabytes.
     nonisolated static func saveObsidianImports(
         _ prepared: [PreparedObsidianImport], staged: [String: PDFOriginalStore.Staged], originalStore: PDFOriginalStore?,
-        store: SQLiteSessionStore, clipStore: PDFClipStore?
+        store: SQLiteSessionStore, clipStore: PDFClipStore?, stillListeningItemIds: Set<String> = []
     ) -> SavedObsidianImports {
         var result = SavedObsidianImports()
         var unsaved = staged
@@ -358,10 +361,13 @@ extension Gate1AppModel {
                     switch try DraftImportPlanner.plan(
                         prepared.item, fileNameStem: DraftMatch.fileNameStem(prepared.item.externalReference), repository: store) {
                     case .alreadyHere(var existing):
-                        // Brought back from Recently Deleted and marked added again (#4178), as the share route does.
-                        existing.deletedAt = nil
-                        existing = ItemFinishedRule.addedAgain(existing, at: Date())
-                        try store.saveItem(existing)
+                        // Brought back from Recently Deleted and marked added again (#4178), as the share route does. An
+                        // item still in a listen is left as the engine holds it: it is in the Library already.
+                        if !stillListeningItemIds.contains(existing.id) {
+                            existing.deletedAt = nil
+                            existing = ItemFinishedRule.addedAgain(existing, at: Date())
+                            try store.saveItem(existing)
+                        }
                         result.alreadyHere.append(existing)
                         continue
                     case .add(_, let planned):
@@ -477,15 +483,17 @@ extension Gate1AppModel {
                 summary(imported.count, failures.map(Self.failedFileName(in:)))
                 return
             }
-            // One revised, asked-about or already-here text file gets the banner that says what it was (#5523).
-            if confirmationOverride == nil, imported.count == 1, failures.isEmpty, let item = imported.first,
-               let outcome = saved.alreadyHere.isEmpty ? saved.outcomes[item.id] : .alreadyHere {
-                reportImportOutcome(outcome, title: item.title, itemId: item.id)
+            // One file, or a pick that was all already here, gets the banner that says what it was (#5523). `imported`
+            // lists the added files, then the already-here ones, in the order the outcomes do.
+            let batch = AddedToLibraryConfirmation.batchBanner(
+                outcomes: saved.imported.map { saved.outcomes[$0.id] ?? .added } + saved.alreadyHere.map { _ in .alreadyHere },
+                failed: failures.count)
+            if confirmationOverride == nil, case .single(let index, let outcome) = batch, imported.indices.contains(index) {
+                reportImportOutcome(outcome, title: imported[index].title, itemId: imported[index].id)
                 return
             }
-            let message = AddedToLibraryConfirmation.filesImportedMessage(
-                imported: saved.imported.count, alreadyHere: saved.alreadyHere.count, failed: failures.count) ?? ""
-            reportConfirmation(confirmationOverride?(imported.count) ?? message)
+            reportConfirmation(confirmationOverride?(imported.count) ?? AddedToLibraryConfirmation.filesImportedMessage(
+                imported: saved.imported.count, alreadyHere: saved.alreadyHere.count, failed: failures.count))
         } catch {
             // The transcripts this pick already added still get their banner before the failure (#2997).
             summary?(0, [])

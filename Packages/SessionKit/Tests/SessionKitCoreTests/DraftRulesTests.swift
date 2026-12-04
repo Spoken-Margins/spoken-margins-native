@@ -321,7 +321,33 @@ final class DraftRulesTests: XCTestCase {
         XCTAssertEqual(AddedToLibraryConfirmation.filesImportedMessage(imported: 1, alreadyHere: 2, failed: 0),
                        "Imported 1 source file. 2 already in your Library.")
         XCTAssertEqual(AddedToLibraryConfirmation.filesImportedMessage(imported: 2, alreadyHere: 0, failed: 1), "Imported 2 source files. 1 failed.")
-        XCTAssertNil(AddedToLibraryConfirmation.filesImportedMessage(imported: 0, alreadyHere: 2, failed: 0))
+        XCTAssertEqual(AddedToLibraryConfirmation.filesImportedMessage(imported: 0, alreadyHere: 0, failed: 2), "Imported 0 source files. 2 failed.")
+        XCTAssertEqual(AddedToLibraryConfirmation.filesImportedMessage(imported: 0, alreadyHere: 2, failed: 1), "2 already in your Library. 1 failed.")
+    }
+
+    /// Two or more files that were all already here once showed an empty banner (Files) or "Added 2 to Library." (share
+    /// sheet). Both routes now pick the banner here.
+    func testABatchThatWasAllAlreadyHereGetsTheAlreadyHereBanner() {
+        typealias C = AddedToLibraryConfirmation
+        XCTAssertEqual(C.batchBanner(outcomes: [.alreadyHere, .alreadyHere]), .single(index: 0, outcome: .alreadyHere))
+        XCTAssertEqual(C.batchBanner(outcomes: [.alreadyHere, .alreadyHere, .alreadyHere]), .single(index: 0, outcome: .alreadyHere))
+        XCTAssertEqual(C.batchBanner(outcomes: [.alreadyHere]), .single(index: 0, outcome: .alreadyHere))
+        XCTAssertEqual(C.batchBanner(outcomes: [.newDraft(number: 2, previousItemId: "a")]),
+                       .single(index: 0, outcome: .newDraft(number: 2, previousItemId: "a")))
+        // A failure beside them is still said.
+        XCTAssertEqual(C.batchBanner(outcomes: [.alreadyHere, .alreadyHere], failed: 1), .counted(added: 0, alreadyHere: 2))
+        XCTAssertEqual(C.batchBanner(outcomes: [.alreadyHere], failed: 1), .counted(added: 0, alreadyHere: 1))
+    }
+
+    func testABatchCountsAlreadyHereApartFromAdded() {
+        typealias C = AddedToLibraryConfirmation
+        XCTAssertEqual(C.batchBanner(outcomes: [.added, .alreadyHere]), .counted(added: 1, alreadyHere: 1))
+        XCTAssertEqual(C.batchBanner(outcomes: [.newDraft(number: 2, previousItemId: "a"), .asked(otherItemId: "b", otherAddedAt: nil), .added]),
+                       .counted(added: 3, alreadyHere: 0))
+        XCTAssertEqual(C.message(addedCount: 1, alreadyHere: 1, nowPlayingIsEmpty: true), "Added 1 to Library. 1 already in your Library.")
+        XCTAssertEqual(C.message(addedCount: 2, alreadyHere: 3, nowPlayingIsEmpty: false),
+                       "Added 2 to Library without changing Now Playing. 3 already in your Library.")
+        XCTAssertEqual(C.message(addedCount: 2, alreadyHere: 0, nowPlayingIsEmpty: true), "Added 2 to Library.")
     }
 
     func testRowWords() {
