@@ -1119,23 +1119,25 @@ struct SharedMarginDetailView: View {
     }
 }
 
-/// The Margin a reply answers, named with its sender and words, and a way to hear it first (#473).
+/// The Margin a reply answers, named with its sender and words, and a way to hear it first (#473). The heading says
+/// where the Margin sits, so two listening passes' Margins read apart (#5453).
 struct MarginParentContextView: View {
     @EnvironmentObject private var model: Gate1AppModel
     let context: MarginThreadPresentation.ParentContext
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(MarginReplyWords.heading(context.senderLabel))
+            Text(MarginReplyWords.parentHeading(context))
                 .font(.subheadline.weight(.semibold))
-            if !context.text.isEmpty {
-                Text(context.text)
+            if let words = MarginReplyWords.parentWords(context) {
+                Text(words)
                     .font(.system(.body, design: .serif))
                     .foregroundStyle(AppColors.secondaryText)
                     .lineLimit(6)
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(MarginReplyWords.parentHeadingSpoken(context))
         .accessibilityIdentifier("margin.parentContext.text")
         Button("Hear what it answers", systemImage: "play.fill") { model.playMarginParent(context) }
             .accessibilityIdentifier("margin.parentContext.play.button")

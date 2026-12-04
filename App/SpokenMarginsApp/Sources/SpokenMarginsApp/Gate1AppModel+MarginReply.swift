@@ -55,14 +55,19 @@ extension Gate1AppModel {
         )
     }
 
-    /// The Margin a reply answers, when it is in this Library.
+    /// The Margin a reply answers, when it is in this Library, with the place its own row shows (#5453).
     func marginParentContext(of reference: MarginReference, itemId: String) -> MarginThreadPresentation.ParentContext? {
-        MarginThreadPresentation.parentContext(
+        var localPlaces: [String: MarginPlaces.Place] = [:]
+        for row in marginRows where row.interjection.itemId == itemId {
+            if let place = row.place { localPlaces[row.interjection.sessionScopedId] = place }
+        }
+        return MarginThreadPresentation.parentContext(
             of: reference,
             itemId: itemId,
             localMargins: marginRows.map(\.interjection),
             layers: sharedMarginRows.map(\.layer),
-            importedMargins: sharedMarginRows.map(\.interjection)
+            importedMargins: sharedMarginRows.map(\.interjection),
+            localPlaces: localPlaces
         )
     }
 
