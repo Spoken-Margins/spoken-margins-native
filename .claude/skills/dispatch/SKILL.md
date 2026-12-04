@@ -7,6 +7,8 @@ description: The Spoken Margins coordinator's hourly dispatch - what to do with 
 
 Runs at 20 past each hour as a scheduled task in the project. If there is nothing to do, end without posting.
 
+When a PR won't move, read [pipeline-notes.md](pipeline-notes.md): stuck-PR patterns and their fixes, scripts that need care, and the holds open at the time it was written.
+
 ## 0. Gates
 
 1. Read the Dial on #589. Off, or Paced and Holding: start nothing. Paced: if the latest Mac tick on #337 says `HALT (usage breaker: Claude)` (or an unscoped `HALT (usage breaker)`) with no later `RESUMED`, start nothing and tell running threads to finish their commit, push, post their stop note and stop. Cloud max: the breaker does not stop dispatch.
