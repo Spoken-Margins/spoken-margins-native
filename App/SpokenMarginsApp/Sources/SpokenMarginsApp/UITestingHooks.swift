@@ -196,6 +196,14 @@ enum UITestingHooks {
         guard isActive, let value = environment("SPOKEN_MARGINS_UI_TEST_APPEARANCE"), ["dark", "light"].contains(value) else { return nil }
         return value
     }
+
+    /// `-SMFailPauseAnalysis` makes every Share Margins long-pause check throw, while the word timing and the voice
+    /// Without ums run as normal (#5462). No ordinary input fails only that check, so the Test Desk launches with this to
+    /// show the card's failure line. It needs no `--ui-testing`, so it works on a Library with a real recorded Margin.
+    static func pauseAnalysis(_ handler: @escaping ShareMarginSilenceAnalysisHandler) -> ShareMarginSilenceAnalysisHandler {
+        guard CommandLine.arguments.contains("-SMFailPauseAnalysis") else { return handler }
+        return { _, _ in throw CocoaError(.featureUnsupported) }
+    }
     #else
     static var isActive: Bool { false }
     static var keepsFirstRun: Bool { false }
@@ -225,5 +233,6 @@ enum UITestingHooks {
     static var marksListenerMarginShared: Bool { false }
     static func packetToOpen() -> URL? { nil }
     static func handedOffShareLink(_ url: URL) -> URL? { nil }
+    static func pauseAnalysis(_ handler: @escaping ShareMarginSilenceAnalysisHandler) -> ShareMarginSilenceAnalysisHandler { handler }
     #endif
 }

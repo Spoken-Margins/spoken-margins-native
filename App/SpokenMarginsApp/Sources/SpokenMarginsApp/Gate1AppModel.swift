@@ -627,7 +627,7 @@ final class Gate1AppModel: ObservableObject {
             }
         }
         self.preparedTextAudioPrewarmHandler = preparedTextAudioPrewarmHandler
-        self.shareMarginSilenceAnalysisHandler = shareMarginSilenceAnalysisHandler ?? { sourceURL, aligned in
+        self.shareMarginSilenceAnalysisHandler = shareMarginSilenceAnalysisHandler ?? UITestingHooks.pauseAnalysis { sourceURL, aligned in
             try InterjectionSilenceDetector.proposePauseEdits(
                 sourceURL: sourceURL,
                 alignedTranscript: aligned

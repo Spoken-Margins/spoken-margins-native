@@ -90,7 +90,7 @@ public enum ShareCleanupWords {
         public var message: String {
             switch self {
             case .pauseAnalysisUnavailable:
-                "Couldn't find the long pauses in this one. You can still remove ums and edit the words."
+                "Some long pauses may stay in this one. You can still edit the words."
             case .voiceNotPrepared:
                 "Couldn't remove the ums from this recording. It can still go as recorded, or as words only."
             case .recordingMissing:
