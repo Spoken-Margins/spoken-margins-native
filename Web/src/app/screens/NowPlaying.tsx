@@ -124,10 +124,18 @@ function ArrivedMargin({ margins }: { margins: readonly Margin[] }) {
           {head}
           {text}
         </div>
-        {voiced && (
+        {voiced ? (
           <p className="arrived-margin-note arrived-margin-quiet" data-testid="arrived-margin-voice-note">
             {readingNote(margin)}
           </p>
+        ) : (
+          // Not spoken (marked not to be read aloud, no voice in this browser, or the episode's words read first): its
+          // words are its turn, so they show, in one quiet line (audit on 9539833).
+          !margin.voice && (
+            <p className="arrived-margin-note arrived-margin-quiet" data-testid="arrived-margin-shown">
+              {line.title}: {words}
+            </p>
+          )
         )}
         {lengthNote && (
           <p className="arrived-margin-note arrived-margin-quiet" data-testid="arrived-margin-length-note">

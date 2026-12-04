@@ -253,7 +253,7 @@ export function NextMarginPill({
 }: {
   next: NextMargin | null;
   quiet?: boolean;
-  /** A friend's Margin is playing: with nothing ahead, the pill is how to be done with it (#4473, #5801). */
+  /** A friend's Margin is playing: the pill is how to be done with it and carry on from here (#4473, #5801). */
   onSkip?: () => void;
   again?: SecondListen | null;
   onPress: (next: NextMargin) => void;
@@ -270,6 +270,16 @@ export function NextMarginPill({
       </div>
     );
   }
+  if (onSkip) {
+    return (
+      <div className="mc-pill" data-testid="margins-pill">
+        <button type="button" className="mc-next" aria-label="Skip this Margin" onClick={onSkip} data-testid="skip-margin">
+          <SkipIcon />
+          Skip Margin
+        </button>
+      </div>
+    );
+  }
   if (next) {
     return (
       <div className="mc-pill" data-testid="margins-pill">
@@ -278,16 +288,6 @@ export function NextMarginPill({
         <button type="button" className="mc-next" aria-label={`Next Margin, in ${next.countdown}`} onClick={() => onPress(next)} data-testid="next-margin">
           <SkipIcon />
           Next Margin in <span className="mc-next-clock">{next.countdown}</span>
-        </button>
-      </div>
-    );
-  }
-  if (onSkip) {
-    return (
-      <div className="mc-pill" data-testid="margins-pill">
-        <button type="button" className="mc-next" aria-label="Skip this Margin" onClick={onSkip} data-testid="skip-margin">
-          <SkipIcon />
-          Skip Margin
         </button>
       </div>
     );
