@@ -570,6 +570,23 @@ final class ClubTests: XCTestCase {
 
     // MARK: 8. Links
 
+    /// Audit on dc9d695, finding 2: a post whose Margins were all held in Ana's direct layer made the club take that
+    /// layer, so it left her friend row. The club takes only a layer made from this packet, or one it owns.
+    func testAPostThatOnlyRepeatsADirectLayerLeavesItWithTheFriendRow() {
+        let club = ClubRecord(invite: .random(), name: "R", creatorLabel: nil, role: .joined, joinedAt: Date())
+            .adding(.init(seq: 1, packageDigest: "p1", layerId: "club-layer", senderId: nil, senderLabel: "Ana", itemId: "i", receivedAt: Date()))
+        let other = ClubRecord(invite: .random(), name: "S", creatorLabel: nil, role: .joined, joinedAt: Date())
+            .adding(.init(seq: 1, packageDigest: "p9", layerId: "other-layer", senderId: nil, senderLabel: "Ana", itemId: "i", receivedAt: Date()))
+        func claimed(_ layer: String, digest: String?) -> String? {
+            ClubImportPlacement.claimedLayerId(committed: layer, layerDigest: digest, packetDigest: "p2", record: club, otherClubs: [club, other])
+        }
+        XCTAssertEqual(claimed("new-layer", digest: "p2"), "new-layer", "a layer made from this packet")
+        XCTAssertNil(claimed("direct-layer", digest: "d1"), "a direct layer that already held every Margin stays the friend's")
+        XCTAssertNil(claimed("other-layer", digest: "p9"), "another club's layer stays that club's")
+        XCTAssertEqual(claimed("club-layer", digest: "p1"), "club-layer", "a repeat of this club's own post")
+        XCTAssertEqual(claimed("deleted-layer", digest: "p2"), "deleted-layer", "a deleted layer of this packet, repaired")
+    }
+
     func testInviteLinksOnBothHostsAndTheHandOffAreClubLinksAndShareLinksAreNot() {
         let invite = ClubInvite.random()
         for host in ShareLinkURL.shareHosts {

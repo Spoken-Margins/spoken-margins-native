@@ -433,9 +433,11 @@ final class SpokenMarginsPackageImportCoordinator {
                 mergeScope: ClubImportPlacement.scope(for: record)
             )
             // From here the post is in the Library: whatever happens next, the outcome is `.imported`.
-            let landedItemId = try? await reader.read { try $0.loadImportedCommentaryLayer(id: committed.layerId)?.itemId }
+            let landed: ImportedCommentaryLayer? =
+                (try? await reader.read { try $0.loadImportedCommentaryLayer(id: committed.layerId) }) ?? nil
+            let landedItemId = landed?.itemId
             try? await environment.refreshImportedLibrary(store)
-            let itemId = committed.item?.id ?? landedItemId.flatMap { $0 }
+            let itemId = committed.item?.id ?? landedItemId
             if let itemId, environment.selectedItemID() == itemId { environment.refreshSelectedItemQuietly() }
             do {
                 if let item = committed.item, let admission = committed.localAudioAdmission {
@@ -450,11 +452,13 @@ final class SpokenMarginsPackageImportCoordinator {
             environment.recordDiagnostic("lastClubImport", "imported:\(committed.layerId):\(committed.newMarginCount)")
             await removeFolderIfNothingNamesIt(root)
             guard let itemId else { return .dropped(.rejected) }
-            // A new layer, or one of this club's it merged into, is the club's. A layer the listener deleted that held
-            // this same packet before is repaired in place, and the club takes it unless another club owns it.
-            let claimed = committed.layerId == earlier?.id
-                ? ClubImportPlacement.claimedLayerId(.duplicate(existingLayerId: committed.layerId), record: record, otherClubs: clubs)
-                : committed.layerId
+            // A new layer is the club's. A layer the listener deleted that held this same packet before is repaired in
+            // place, and the club takes it unless another club owns it. A post whose Margins are all held in another
+            // layer of the sender's leaves them there, so they count once (#1799, Design "Friend rows").
+            let claimed = ClubImportPlacement.claimedLayerId(
+                committed: committed.layerId, layerDigest: landed?.packageDigest, packetDigest: digest,
+                record: record, otherClubs: clubs
+            )
             return .imported(ClubImported(
                 layerId: claimed,
                 packageDigest: digest, itemId: itemId, senderId: senderId, senderLabel: senderLabel,

@@ -95,6 +95,18 @@ public enum ClubImportPlacement {
         .direct(clubOwnedLayerIds: clubs.reduce(into: Set<String>()) { $0.formUnion($1.ownedLayerIds) })
     }
 
+    /// The layer the club owns after a commit named `layerId`, whose packet digest is `layerDigest`. A layer made from
+    /// this packet (new, or a deleted one repaired in place) goes by ``claimedLayerId(_:record:otherClubs:)``. A layer
+    /// from another packet means every Margin in the post is already held there (the sender shared it directly, or
+    /// posted it to another club): it stays there and counts once, there (Design, "Friend rows"), so the club takes it
+    /// only when it is already the club's.
+    public static func claimedLayerId(
+        committed layerId: String, layerDigest: String?, packetDigest: String, record: ClubRecord, otherClubs: [ClubRecord]
+    ) -> String? {
+        guard layerDigest == packetDigest else { return record.ownedLayerIds.contains(layerId) ? layerId : nil }
+        return claimedLayerId(.duplicate(existingLayerId: layerId), record: record, otherClubs: otherClubs)
+    }
+
     /// The layer the club owns after the import: a new layer, or one already in the Library that holds the same
     /// packet. The digest covers the packet's id, its creation time and its per-club sender id, so the same digest is
     /// the same club post: one this phone fetched before it left and joined again (Leave keeps the Margins), which the

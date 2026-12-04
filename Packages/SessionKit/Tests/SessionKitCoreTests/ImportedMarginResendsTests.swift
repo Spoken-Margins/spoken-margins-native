@@ -667,34 +667,48 @@ final class ImportedMarginResendsTests: XCTestCase {
         try store.loadImportedCommentaryInterjections(layerId: "layer-\(digest)").map(\.approvedTranscript).sorted()
     }
 
-    /// Design, "Imports": a club post from Ana must not fold into the layer she sent directly, a direct packet must
-    /// not fold into the club's layer, and a later club post folds into the club's own layer only.
-    func testAClubPostAndADirectPacketEachKeepTheirOwnLayer() throws {
+    /// Design, "Friend rows": a Margin Ana sent directly and also posted to a club keeps whichever layer came first and
+    /// counts once, there, in either order (audit on dc9d695, finding 2). Each packet's new Margins go into its own layer.
+    func testAMarginSharedDirectlyAndPostedToAClubIsHeldOnce() throws {
         try send(packet("A", from: "Ana", [("salt tax", 10_000)]))
         try send(packet("B", from: "Ana", [("salt tax", 10_000), ("trade route", 20_000)]), scope: .club(ownedLayerIds: []))
         XCTAssertEqual(try words(inLayer: "A"), ["salt tax"])
-        XCTAssertEqual(try words(inLayer: "B"), ["salt tax", "trade route"], "the club's first post is a layer of its own")
+        XCTAssertEqual(try words(inLayer: "B"), ["trade route"], "the club post leaves the direct Margin where it is")
 
         try send(
             packet("C", from: "Ana", [("salt tax", 10_000), ("trade route", 20_000), ("ports", 30_000)]),
             scope: .direct(clubOwnedLayerIds: ["layer-B"])
         )
-        XCTAssertEqual(try words(inLayer: "A"), ["salt tax"])
-        XCTAssertEqual(try words(inLayer: "C"), ["ports", "trade route"], "a direct packet never folds into the club's layer")
+        XCTAssertEqual(try words(inLayer: "C"), ["ports"], "a direct packet doesn't add the club's Margin again")
 
         try send(
             packet("D", from: "Ana", [("salt tax", 10_000), ("trade route", 20_000), ("ports", 30_000), ("silt", 40_000)]),
             scope: .club(ownedLayerIds: ["layer-B"])
         )
-        XCTAssertEqual(try words(inLayer: "B"), ["salt tax", "trade route"])
-        XCTAssertEqual(try words(inLayer: "D"), ["ports", "silt"], "a club post folds only into that club's layer")
+        XCTAssertEqual(try words(inLayer: "D"), ["silt"])
+        XCTAssertEqual(try visible().sorted(), ["Ana|10000|salt tax", "Ana|20000|trade route", "Ana|30000|ports", "Ana|40000|silt"].sorted())
+
+        // A club post that only repeats a direct Margin names the direct layer and adds nothing.
+        let repeated = try send(packet("E", from: "Ana", [("salt tax", 10_000)]), scope: .club(ownedLayerIds: ["layer-B", "layer-D"]))
+        XCTAssertEqual(repeated, .duplicate(existingLayerId: "layer-A"))
     }
 
-    /// A post in one club never folds into another club's layer.
-    func testAClubPostDoesNotFoldIntoAnotherClubsLayer() throws {
+    /// The same Margin posted to two clubs is held once, in the first.
+    func testAClubPostDoesNotAddAMarginAnotherClubHolds() throws {
         try send(packet("A", from: "Ana", [("salt tax", 10_000)]), scope: .club(ownedLayerIds: []))
         try send(packet("B", from: "Ana", [("salt tax", 10_000), ("silt", 20_000)]), scope: .club(ownedLayerIds: []))
-        XCTAssertEqual(try words(inLayer: "B"), ["salt tax", "silt"])
+        XCTAssertEqual(try words(inLayer: "A"), ["salt tax"])
+        XCTAssertEqual(try words(inLayer: "B"), ["silt"])
+    }
+
+    /// A club post that repeats a Margin held in a direct layer from an older build (no sender id) never gives that
+    /// layer its per-club sender id, so hiding Ana in the club doesn't hide what she sent directly.
+    func testAClubPostNeverGivesItsSenderIdToADirectLayer() throws {
+        try send(packet("A", from: "Ana", [("salt tax", 10_000)]))
+        try send(packet("B", from: "Ana", [("salt tax", 10_000)]), senderId: sender, scope: .club(ownedLayerIds: []))
+        XCTAssertNil(try store.loadImportedCommentaryLayer(id: "layer-A")?.senderId)
+        try send(packet("C", from: "Ana", [("salt tax", 10_000)]), senderId: sender)
+        XCTAssertEqual(try store.loadImportedCommentaryLayer(id: "layer-A")?.senderId, sender, "a direct repeat still back-fills it")
     }
 
     private func linkIds() throws -> [String: String] {
