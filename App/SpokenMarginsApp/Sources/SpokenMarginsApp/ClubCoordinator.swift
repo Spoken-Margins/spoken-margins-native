@@ -56,6 +56,13 @@ final class ClubCoordinator: ObservableObject {
     private var checkCount = 0
     private var recordsRequested = false
     private let bridge = BridgeService.makeStore()
+    /// The switch reads (`ClubSwitch`): one config fetch at a time, and read again while unread.
+    private lazy var clubSwitch: ClubSwitch? = bridge.map { bridge in
+        ClubSwitch(
+            state: { await bridge.state(of: ServerService.clubs) },
+            refreshConfig: { await bridge.refreshConfigOnly() }
+        )
+    }
     /// The club transport. Tests set a stand-in before the first check or tap.
     var send: ClubClient.Send = ClubTransport.send
     /// Builds one item's packet for a post. Nil uses the model's share packet builder; tests set a stand-in.
@@ -127,25 +134,33 @@ final class ClubCoordinator: ObservableObject {
     /// A config that still can't be read (offline) leaves the switch unread rather than off: nothing is offered, and
     /// the check's own answer from the server says "offline", not "paused".
     func refreshSwitch() async {
-        guard ClubsFeature.built, let bridge else { switchedOn = false; return }
-        var state = await bridge.state(of: ServerService.clubs)
-        if case .off(let reason) = state, reason == .noConfig || reason == .staleConfig {
-            await bridge.refreshConfigOnly()
-            state = await bridge.state(of: ServerService.clubs)
-            if case .off(let reason) = state, reason == .noConfig || reason == .staleConfig {
-                switchedOn = nil
-                return
-            }
-        }
-        switchedOn = state.isOn
-        if case .off(.buildTooOld) = state { connection = .buildTooOld }
-        else if !state.isOn { connection = .paused }
+        guard ClubsFeature.built, let clubSwitch else { switchedOn = false; return }
+        apply(await clubSwitch.read())
+    }
+
+    /// Following and the Follow sheet, each time they show: reads the switch again while it is unread, so an offline
+    /// first look doesn't hide Start for the rest of the launch (audit on dc9d695, finding 5).
+    func readSwitchIfUnread() {
+        guard ClubsFeature.built, let clubSwitch, switchedOn == nil else { return }
+        Task { if let reading = await clubSwitch.readIfUnread() { apply(reading) } }
+    }
+
+    private func apply(_ reading: ClubSwitch.Reading) {
+        switchedOn = reading.isOn
+        guard let isOn = reading.isOn else { return }
+        if case .off(.buildTooOld) = reading.state { connection = .buildTooOld }
+        else if !isOn { connection = .paused }
     }
 
     // MARK: Checks
 
-    /// The app came to the front. At most every two minutes (the pickup's own throttle).
-    func appBecameActive() { startCheck(.becameActive) }
+    /// The app came to the front. The switch is read for every build with clubs, so Start's offers ("A book club" in
+    /// "Where should this go?", the Follow card) are right before Following is ever opened (audit on dc9d695, finding 5);
+    /// the check runs at most every two minutes (the pickup's own throttle).
+    func appBecameActive() {
+        if ClubsFeature.built { Task { await refreshSwitch() } }
+        startCheck(.becameActive)
+    }
 
     /// Following's pull-to-refresh: always checks.
     func pullToRefresh() { startCheck(.pullToRefresh) }
@@ -273,13 +288,12 @@ final class ClubCoordinator: ObservableObject {
     // MARK: Records
 
     func loadRecordsIfNeeded() {
+        // The switch, from the config every listener reads the same way (no club data, no identifier): each time
+        // Following or the club screen shows while it is unread.
+        readSwitchIfUnread()
         guard !recordsRequested else { return }
         recordsRequested = true
-        Task {
-            await reloadRecords()
-            // The switch, from the config every listener reads the same way (no club data, no identifier).
-            if switchedOn == nil { await refreshSwitch() }
-        }
+        Task { await reloadRecords() }
     }
 
     /// Start, Join and Post: the build, the Terms and a fresh read of the server's switch, as Share as Link does. Nil when

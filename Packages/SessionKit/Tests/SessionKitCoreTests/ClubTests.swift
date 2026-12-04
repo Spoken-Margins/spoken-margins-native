@@ -600,6 +600,55 @@ final class ClubTests: XCTestCase {
         XCTAssertEqual(claimed("deleted-layer", digest: "p2"), "deleted-layer", "a deleted layer of this packet, repaired")
     }
 
+    /// A config stand-in: what `state` answers, and how often the config was fetched.
+    final class Config: @unchecked Sendable {
+        private let lock = NSLock()
+        private var answer: ServerFeatureState
+        private(set) var fetches = 0
+        private(set) var stateReads = 0
+        init(_ answer: ServerFeatureState) { self.answer = answer }
+        func set(_ state: ServerFeatureState) { lock.withLock { answer = state } }
+        func state() -> ServerFeatureState { lock.withLock { stateReads += 1; return answer } }
+        func fetch() async { lock.withLock { fetches += 1 }; await Task.yield() }
+    }
+
+    /// Audit on dc9d695, finding 5: Following read the switch once a launch, so an offline first look left it unread
+    /// and the Follow sheet had no "Start a book club" card for the rest of the launch, even back online.
+    func testAnUnreadSwitchIsReadAgainUntilItReadsAndThenNotEachTime() async {
+        let config = Config(.off(.noConfig))
+        let clubSwitch = ClubSwitch(state: { config.state() }, refreshConfig: { await config.fetch() })
+        let offline = await clubSwitch.read()
+        XCTAssertNil(offline.isOn, "offline is unread, not off")
+        XCTAssertEqual(config.fetches, 1)
+
+        // Back online: the next look at Following or the Follow sheet reads it.
+        config.set(.on)
+        let online = await clubSwitch.readIfUnread()
+        XCTAssertEqual(online?.isOn, true)
+        let reads = config.stateReads
+        let again = await clubSwitch.readIfUnread()
+        XCTAssertNil(again, "read already: nothing is fetched or read on each look")
+        XCTAssertEqual(config.stateReads, reads)
+
+        // Switched off by the owner reads as off, with no fetch while the config is fresh.
+        config.set(.off(.switchedOff))
+        let off = await clubSwitch.read()
+        XCTAssertEqual(off.isOn, false)
+        XCTAssertEqual(config.fetches, 1)
+        let afterOff = await clubSwitch.readIfUnread()
+        XCTAssertNil(afterOff)
+    }
+
+    func testTwoSwitchReadsAtOnceShareOneConfigFetch() async {
+        let config = Config(.off(.staleConfig))
+        let clubSwitch = ClubSwitch(state: { config.state() }, refreshConfig: { await config.fetch() })
+        async let first = clubSwitch.read()
+        async let second = clubSwitch.read()
+        let readings = await [first, second]
+        XCTAssertEqual(readings.map(\.isOn), [nil, nil])
+        XCTAssertEqual(config.fetches, 1)
+    }
+
     func testInviteLinksOnBothHostsAndTheHandOffAreClubLinksAndShareLinksAreNot() {
         let invite = ClubInvite.random()
         for host in ShareLinkURL.shareHosts {
