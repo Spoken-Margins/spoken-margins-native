@@ -16,6 +16,10 @@ struct MarginsTabSource {
     let countedRows: [MarginsControlCenter.Row]
     let own: [String: MarginRow]
     let shared: [String: SharedMarginRow]
+    /// Where a written-over item's Margins are in its text now (#5523): a Margin whose passage is missing has no moment,
+    /// so it never starts a listen and its row offers no jump. Empty, and so no change, unless the caller passes it (the
+    /// reading view does).
+    let drafts: DraftDetail
 
     init(model: Gate1AppModel) {
         self.init(model: model, itemId: model.selectedItem.id)
@@ -23,7 +27,7 @@ struct MarginsTabSource {
 
     /// The rows of any item in the Library, for the reading view opened from the Margins tab (#5685). Only the open item
     /// falls back to its own state while the Margins list is still being read.
-    init(model: Gate1AppModel, itemId: String) {
+    init(model: Gate1AppModel, itemId: String, drafts: DraftDetail = DraftDetail()) {
         let ownRows = model.marginRows.filter { $0.interjection.itemId == itemId && $0.interjection.status == "active" }
         let sharedRows = model.sharedMarginRows.filter { $0.layer.itemId == itemId && $0.layer.deletedAt == nil }
         var layers: [ImportedCommentaryLayer] = []
@@ -43,6 +47,7 @@ struct MarginsTabSource {
             countedRows = MarginsControlCenter.countedRows(rows, layers: layers, importedMargins: sharedRows.map(\.interjection))
         }
         self.itemId = itemId
+        self.drafts = drafts
         own = MarginsControlCenter.ownIndex(ownRows) { $0.interjection }
         shared = Dictionary(sharedRows.map { ($0.interjection.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
@@ -71,9 +76,12 @@ struct MarginsTabSource {
     /// Whether the row's start control can do anything: a placed Margin whose voice (or reading) can be offered. Your
     /// own Margin asks `MarginPlacePresentation.offersPlay`, as its row tap does: a Margin with no place has no moment
     /// (#4233), and one on an article or PDF has a place but no time.
+    /// A written-over item's Margin whose passage is missing has none (#5523).
     func canJump(_ row: MarginsControlCenter.Row) -> Bool {
         if let shared = sharedRow(row) { return shared.canPlayFromMarginsList || shared.goesToFromList }
-        return ownRow(row).map { MarginPlacePresentation.offersPlay($0.interjection) } ?? false
+        return ownRow(row).map {
+            MarginPlacePresentation.offersPlay($0.interjection) && drafts.placement(of: $0.interjection.id) != .missing
+        } ?? false
     }
 
     /// Whether the start control goes to the place with nothing read aloud: a friend's Margin never read aloud, or your
@@ -184,9 +192,11 @@ struct MarginsTabSource {
     /// The listener's own Margins a second listen goes through: on the item, with a place that has a moment, spoken or
     /// written. A written one has no voice to play, but its lead-in is still the place to start, and Skim and Next Margin
     /// stop at it, which is all #5637 asks ("skipping into the lead in of the first margin and then skim to the next").
+    /// A written-over item's Margin whose passage is missing has no moment, so it isn't one (#5523).
     var ownVoicedRows: [MarginRow] {
         rows.compactMap { ownRow($0) }.filter {
             $0.interjection.status == "active" && $0.interjection.targetType == .item && MarginPlacePresentation.offersPlay($0.interjection)
+                && drafts.placement(of: $0.interjection.id) != .missing
         }
     }
 
@@ -243,7 +253,7 @@ struct MarginsTabSource {
     }
 
     /// The row a second listen of your own or heard Margins starts from. Your own counts as "Skip to your Margins" counts
-    /// them (`ownVoicedRows`): on the item, spoken or written.
+    /// them (`ownVoicedRows`): on the item, spoken or written, never one whose passage is missing (`canJump`, #5523).
     private func firstStart(_ whose: ItemListeningChoices.SecondListen.Whose) -> MarginsControlCenter.Row? {
         ItemListeningChoices.SecondListen.firstStart(whose, rows: countedRows) { row in
             guard canJump(row) else { return false }

@@ -31,8 +31,9 @@ struct MarginsReadingView: View {
     let itemTitle: String
 
     var body: some View {
-        let source = MarginsTabSource(model: model, itemId: itemId)
-        let sections = Self.sections(source: source, model: model)
+        let drafts = drafts
+        let source = MarginsTabSource(model: model, itemId: itemId, drafts: drafts)
+        let sections = Self.sections(source: source, model: model, drafts: drafts)
         let listen = source.secondListen
         let canHear = listen.map { source.canStart($0) } ?? false
         ScrollView {
@@ -90,7 +91,10 @@ struct MarginsReadingView: View {
 
     /// The sections: the open item's own chapters, scenes or spans; for another item (opened from the Margins tab) the
     /// notebook is built from the rows the Margins list holds, which carry no chapters, so its headings are spans.
-    private static func sections(source: MarginsTabSource, model: Gate1AppModel) -> [MarginsReadingSections.Section] {
+    /// On a written-over item (#5523) a moved Margin sits at its new place and a missing one goes last (`drafts`).
+    private static func sections(
+        source: MarginsTabSource, model: Gate1AppModel, drafts: DraftDetail
+    ) -> [MarginsReadingSections.Section] {
         let threads = MarginsTabList.threads(source.rows)
         if source.itemId == model.selectedItem.id {
             let item = model.selectedItem
@@ -100,12 +104,14 @@ struct MarginsReadingView: View {
                     item: item, hiddenSenders: model.hiddenSenders.current,
                     // Every listen's, as the rows hold them; before the Margins list has read a just-opened item it
                     // holds none, and the rows come from the item itself, so the item's own Margins stand.
-                    ownMargins: source.own.isEmpty ? nil : source.rows.compactMap { source.ownRow($0)?.interjection }),
+                    ownMargins: source.own.isEmpty ? nil : source.rows.compactMap { source.ownRow($0)?.interjection },
+                    drafts: drafts),
                 threads: threads, unit: unit,
                 end: unit == .media ? item.mediaDurationMs : Optional(item.text.count),
-                paragraphStarts: unit == .text ? ItemNotebook.paragraphStarts(item.text) : [])
+                paragraphStarts: unit == .text ? ItemNotebook.paragraphStarts(item.text) : [],
+                drafts: drafts)
         }
-        let ownMargins = source.rows.compactMap { source.ownRow($0)?.interjection }
+        let ownMargins = source.rows.compactMap { source.ownRow($0)?.interjection }.map(drafts.placed)
         let shared = source.rows.compactMap { source.sharedRow($0) }
         var layers: [ImportedCommentaryLayer] = []
         for row in shared where !layers.contains(where: { $0.id == row.layer.id }) { layers.append(row.layer) }
@@ -113,7 +119,16 @@ struct MarginsReadingView: View {
         let notebook = ItemNotebook.build(
             unit: unit, ownMargins: ownMargins, sharedMargins: shared.map(\.interjection),
             senderNames: ItemNotebook.senderNames(from: layers))
-        return MarginsReadingSections.build(notebook: notebook, threads: threads, unit: unit)
+        return MarginsReadingSections.build(notebook: notebook, threads: threads, unit: unit, drafts: drafts)
+    }
+
+    /// A moved Margin's row at its new place (#5523), for its place line only: the copy's percent, with no chapter or
+    /// paragraph, which were worked out at the old place. Any other row as it is. Never saved.
+    private static func placedRow(_ row: MarginRow, drafts: DraftDetail) -> MarginRow {
+        guard case .moved = drafts.placement(of: row.interjection.id) else { return row }
+        return MarginRow(
+            interjection: drafts.placed(row.interjection), itemTitle: row.itemTitle, sessionDate: row.sessionDate,
+            place: nil, transcriptWaitsForAnswer: row.transcriptWaitsForAnswer)
     }
 
     private var closeButton: some View {
@@ -162,7 +177,7 @@ struct MarginsReadingView: View {
         let drafts = drafts
         let placement = own.map { drafts.placement(of: $0.interjection.id) } ?? .placed
         // A passage no longer in a written-over text says so, and one a later draft changed says which (#5523).
-        let meta = own.map {
+        let meta = own.map { Self.placedRow($0, drafts: drafts) }.map {
             MarginPlacePresentation.readingLine(
                 place: $0.interjection.hasPlace ? $0.placeDescription() : MarginRowWording.noPlace,
                 revisedIn: drafts.revisedInByMarginId[$0.interjection.id], placement: placement)

@@ -34,6 +34,17 @@ struct ItemCollectionSheet: View {
             showCount: { FollowListScreens.shows(in: $0, subscriptions: subscriptions).count })
     }
 
+    /// The item's older drafts in the Library (#5523): a collection that stores one lists this, the newest, in its place.
+    private var olderDraftIDs: Set<String> {
+        Set(model.libraryItems.filter { $0.newestDraftId == item.id }.map(\.id))
+    }
+
+    /// Whether `collection` holds this item, or an older draft that it lists as this one (#5523), so the tick here agrees
+    /// with the collection screen (`LibraryCollectionProgress`).
+    private func holdsItem(_ collection: ItemCollection, olderDrafts: Set<String>) -> Bool {
+        collection.itemIDs.contains(item.id) || collection.itemIDs.contains(where: olderDrafts.contains)
+    }
+
     private func followingPart(of collection: ItemCollection) -> FollowList? {
         CollectionNames.list(pairedWith: collection.id, collections: collections, lists: listsState.lists)
     }
@@ -49,9 +60,10 @@ struct ItemCollectionSheet: View {
                         Text("No collections yet. Make one below.")
                             .foregroundStyle(AppColors.secondaryText)
                     }
+                    let olderDrafts = olderDraftIDs
                     ForEach(rows) { row in
                         switch row {
-                        case .library(let collection): libraryRow(collection)
+                        case .library(let collection): libraryRow(collection, isMember: holdsItem(collection, olderDrafts: olderDrafts))
                         case .followingOnly(let list, let showCount): followingOnlyRow(list, showCount: showCount)
                         }
                     }
@@ -108,12 +120,12 @@ struct ItemCollectionSheet: View {
         .accessibilityIdentifier("collection.sheet")
     }
 
-    private func libraryRow(_ collection: ItemCollection) -> some View {
-        Button { toggle(collection) } label: {
+    private func libraryRow(_ collection: ItemCollection, isMember: Bool) -> some View {
+        Button { toggle(collection, isMember: isMember) } label: {
             HStack {
                 Text(collection.name).foregroundStyle(AppColors.text)
                 Spacer()
-                if collection.itemIDs.contains(item.id) {
+                if isMember {
                     Image(systemName: "checkmark").foregroundStyle(AppColors.ochreText)
                         // The selected trait below says it; the glyph would read "checkmark" on top (#4639).
                         .accessibilityHidden(true)
@@ -121,7 +133,7 @@ struct ItemCollectionSheet: View {
             }
             .contentShape(Rectangle())
         }
-        .accessibilityAddTraits(collection.itemIDs.contains(item.id) ? .isSelected : [])
+        .accessibilityAddTraits(isMember ? .isSelected : [])
         .accessibilityIdentifier("collection.row.\(collection.id)")
         .contextMenu {
             Button("Rename", systemImage: "pencil") { beginRename(collection) }
@@ -213,12 +225,26 @@ struct ItemCollectionSheet: View {
         announceToVoiceOver(text)
     }
 
-    private func toggle(_ collection: ItemCollection) {
+    private func toggle(_ collection: ItemCollection, isMember: Bool) {
         // What the tick means on the row as drawn: in when it showed no checkmark.
-        let included = !collection.itemIDs.contains(item.id)
         let itemID = item.id
+        guard isMember else {
+            commit { collections, store in
+                await collections.setMembership(of: itemID, included: true, in: collection, store: store)
+            }
+            return
+        }
+        // Out takes an older draft listed as this one out too (#5523), as Remove from Collection does; with no banner,
+        // since the tick itself shows it.
+        let libraryItems = model.libraryItems
+        let stored = LibraryCollectionProgress.storedIDs(of: [itemID], in: collection.itemIDs) { id in
+            libraryItems.first { $0.id == id }?.newestDraftId
+        }
         commit { collections, store in
-            await collections.setMembership(of: itemID, included: included, in: collection, store: store)
+            switch await collections.remove(stored, fromCollectionID: collection.id, store: store) {
+            case .success: return .saved
+            case .failure(let error): return .failed(error)
+            }
         }
     }
 
