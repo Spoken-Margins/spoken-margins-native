@@ -20,6 +20,8 @@ extension Gate1AppModel {
         case stopped(String?)
         /// The link is a list of shows (#4046 PR 7a): the sheet opens its "Add <list>" preview.
         case list(URL)
+        /// The link is a book club invite (#1799): Join opens, so the sheet closes.
+        case club
     }
 
     /// Paste on the Follow sheet: a copied link is followed with no further tap.
@@ -50,6 +52,16 @@ extension Gate1AppModel {
 
     private func followLinkWithUndo(_ link: String) async -> FollowLinkOutcome {
         guard !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .stopped(nil) }
+        // A book club invite opens Join (#1799). It is never fetched as a feed or list: nothing is sent before Join.
+        if ClubsFeature.built {
+            switch ClubIncomingLink.parse(pasted: link) {
+            case .notAClubLink: break
+            case .incompleteOrDamaged: return .stopped(ClubWords.damagedLink)
+            case .invite(let invite):
+                clubs.receive(invite)
+                return .club
+            }
+        }
         // A list of shows opens its preview. Anything else, including a page that names a feed, follows as it always did,
         // and an address that didn't answer gets the follow path's own words (#4046 PR 7a).
         if let url = ListLinkWords.webURL(link) {

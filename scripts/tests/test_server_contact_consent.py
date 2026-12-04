@@ -90,6 +90,10 @@ CONTACTS = {
         "a reply box is made only with a link the listener agreed to share under a share-link consent whose words say answers wait on our server until the phone collects them (version 4 or 6, #4675, #1728); the pickup checks that record before any request. Stop and Report are the listener's own taps on an answer in their Library",
         "ServerSendConsent.hasAgreedToAnswers()", 1,
     ),
+    APP + "ClubCoordinator.swift": (
+        "joining a club is the opt-in (#1799): Start and Join show `ClubConsentCopy` and record `.clubs` on the listener's tap; every club request (checks, posts, reports) goes through one send that refuses without that record at its current version, and nothing is sent for a listener in no club",
+        "guard ServerSendConsent.hasConsented(to: .clubs)", 1,
+    ),
     KIT + "SessionKit/ShareLinkOpening.swift": (
         "none needed: the listener tapped a link they were sent; the request names that link only",
         None, 0,

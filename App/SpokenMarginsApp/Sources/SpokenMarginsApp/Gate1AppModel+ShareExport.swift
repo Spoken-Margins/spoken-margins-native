@@ -50,7 +50,7 @@ extension Gate1AppModel {
         let startedItemID = selectedItem.id
         let originalVoiceURLs = drafts.compactMap { draft -> URL? in
             guard draft.representationChoice == .original else { return nil }
-            return draft.interjection.audioPath.flatMap(resolvedInterjectionAudioURL(for:))
+            return shareOriginalVoiceURL(draft)
         }
         let originalVoiceDurations = await Self.audioDurationsMs(of: originalVoiceURLs)
         guard selectedItem.id == startedItemID else { // the listener moved to another item while the headers were read
@@ -79,80 +79,18 @@ extension Gate1AppModel {
             let item = source.item
             let itemIdentity = sharedItemIdentity(for: item, drafts: drafts)
             let itemTransport = SharedMarginExport.itemTransport(item: item, identity: itemIdentity, isAppAuthored: isAppAuthoredItem, confirmsPrivateRights: confirmsPrivateSharingRights)
-            var machineEvidence: [ReviewedMachineEvidenceAsset] = []
-            var selections: [ReviewedInterjectionSelection] = []
-            var revisions: [InterjectionShareRevision] = []
-
-            for (index, draft) in drafts.enumerated() {
-                let revisionID = "share-revision-\(UUID().uuidString.lowercased())"
-                let cleanedPath = draft.representationChoice == .cleaned ? draft.cleanedAudioURL?.path : nil
-                let revision = InterjectionShareRevision(
-                    id: revisionID,
-                    interjectionId: draft.interjection.id,
-                    itemId: draft.interjection.itemId,
-                    sessionId: draft.interjection.sessionId,
-                    createdAt: Date(),
-                    approvedTranscript: draft.approvedTranscript.trimmingCharacters(in: .whitespacesAndNewlines),
-                    cleanedAudioPath: cleanedPath,
-                    cleanedAudioDurationMs: draft.representationChoice == .cleaned ? draft.cleanedAudioDurationMs : nil,
-                    decisions: draft.cleanup?.decisions ?? [],
-                    anchorBefore: draft.anchorBefore,
-                    anchorAfter: draft.anchorAfter,
-                    status: .senderApproved,
-                    // Remembered so the next share of this Margin starts from it (#3472); a recording has no choice.
-                    sentReadAloud: draft.representationChoice == .textOnly ? draft.readAloud : nil,
-                    // Likewise the run-up length the packet writes (#4171), so a later 20 s choice knows to say so.
-                    sentLeadInMs: draft.leadInToWrite
-                )
-                revisions.append(revision)
-
-                let evidence = includesAcousticEvidence
-                    ? (draft.interjection.podcastAnchorEvidence ?? []).filter { FileManager.default.fileExists(atPath: $0.localPath) }
-                    : []
-                machineEvidence.append(contentsOf: evidence.map {
-                    ReviewedMachineEvidenceAsset(
-                        id: $0.id,
-                        path: "assets/evidence/\($0.id).shazamsignature",
-                        sourceURL: URL(fileURLWithPath: $0.localPath),
-                        durationMs: $0.durationMs,
-                        anchorOffsetMs: $0.anchorOffsetMs,
-                        provenance: ($0.provenance ?? .exactLocalPlaybackEdition).rawValue
-                    )
-                })
-                let anchor = SharedMarginExport.anchor(
-                    for: draft.interjection,
-                    item: item,
-                    isNativeAudio: selectedItem.isNativeAudio,
-                    mediaChapters: selectedItem.mediaChapters,
-                    machineEvidenceAssetIds: evidence.map(\.id)
-                )
-                let representation: ReviewedRepresentationSelection
-                switch draft.representationChoice {
-                case .original:
-                    guard let url = draft.interjection.audioPath.flatMap(resolvedInterjectionAudioURL(for:)),
-                          let duration = originalVoiceDurations[url] else {
-                        throw SessionKitError.persistenceFailed("selected_original_margin_audio_unavailable")
-                    }
-                    representation = .originalAudio(sourceURL: url, durationMs: duration)
-                case .cleaned:
-                    guard let url = draft.cleanedAudioURL else {
-                        throw SessionKitError.persistenceFailed("selected_cleaned_margin_audio_unavailable")
-                    }
-                    representation = .cleanedAudio(sourceURL: url)
-                case .textOnly:
-                    representation = .textOnly
-                }
-                selections.append(ReviewedInterjectionSelection(
-                    packageScopedId: String(format: "margin-%04d", index + 1),
-                    revision: revision,
-                    anchor: anchor,
-                    representation: representation, replyTo: draft.interjection.replyTo,
-                    readAloud: draft.readAloud,
-                    turnsReadAloudBackOn: draft.readAloud && draft.previousReadAloud == false,
-                    leadInMs: draft.leadInMs,
-                    previousLeadInMs: draft.previousLeadInMs
-                ))
-            }
+            // The packet half is `SharePacketBuilder`, shared with a club post (#1799); Share passes what it always read.
+            let built = try SharePacketBuilder.selections(
+                for: drafts,
+                item: item,
+                includesAcousticEvidence: includesAcousticEvidence,
+                isNativeAudio: selectedItem.isNativeAudio,
+                mediaChapters: selectedItem.mediaChapters,
+                originalVoice: { self.shareOriginalVoice(of: $0, durations: originalVoiceDurations) }
+            )
+            var machineEvidence = built.machineEvidence
+            let selections = built.selections
+            let revisions = built.revisions
 
             let mapProposals = SharedMarginExport.mapProposals(
                 source.mapProposals,
@@ -163,57 +101,30 @@ extension Gate1AppModel {
             let phraseSketches = source.phraseSketch.map { [$0] } ?? []
             if let spine = fingerprintSpines.first {
                 let directory = try episodeMapDirectory(itemId: item.id)
-                let existingEvidenceIDs = Set(machineEvidence.map(\.id))
-                for landmark in spine.landmarks where !existingEvidenceIDs.contains(landmark.signatureAssetId) {
-                    let url = directory.appending(path: "\(landmark.signatureAssetId).shazamsignature")
-                    guard FileManager.default.fileExists(atPath: url.path) else { continue }
-                    machineEvidence.append(ReviewedMachineEvidenceAsset(
-                        id: landmark.signatureAssetId,
-                        path: "assets/evidence/\(landmark.signatureAssetId).shazamsignature",
-                        sourceURL: url,
-                        durationMs: max(1, landmark.sourceMediaEndMs - landmark.sourceMediaStartMs),
-                        anchorOffsetMs: 0,
-                        provenance: landmark.provenance.rawValue
-                    ))
-                }
+                SharePacketBuilder.appendSpineEvidence(spine, in: directory, to: &machineEvidence)
             }
 
             let packageID = "package-\(UUID().uuidString.lowercased())"
-            let package = try SpokenMarginsPackageBuilder.prepare(
-                packageId: packageID,
-                createdAt: Date(),
-                item: itemIdentity,
-                itemTransportSelection: itemTransport,
+            let package = try SharePacketBuilder.prepare(
+                packageID: packageID,
+                itemIdentity: itemIdentity,
+                itemTransport: itemTransport,
                 selections: selections,
-                mapProposals: mapProposals, localSourceTexts: source.localSourceTexts,
+                mapProposals: mapProposals,
+                localSourceTexts: source.localSourceTexts,
                 fingerprintSpines: fingerprintSpines,
                 phraseSketches: phraseSketches,
                 machineEvidence: machineEvidence,
-                senderDisplayLabel: senderDisplayLabel.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+                senderDisplayLabel: senderDisplayLabel,
                 senderID: HiddenSendersController.phoneSenderID() // a friend can hide this sender (#2846)
             )
             prepared = package
             let directory = try applicationSupportDirectory()
                 .appending(path: "SpokenMargins/SharedPackages", directoryHint: .isDirectory)
             let destination = directory.appending(path: "\(SharedMarginExport.fileName(item.title))-\(packageID.suffix(8)).spokenmargins")
-            // Each Margin voice goes out as HE-AAC mono at 24 kbps, re-encoded here and never at recording time; the
-            // recording stays as it was. A voice that can't be re-encoded goes as recorded (#3218).
-            let audioStaging = FileManager.default.temporaryDirectory
-                .appending(path: "SharedPacketAudio-\(packageID)", directoryHint: .isDirectory)
-            let (smallPackage, audioReport) = await SharedMarginAudioCompression.compressed(
-                package, workingIn: audioStaging, using: AVFoundationMarginAudioTranscoder())
-            // The archive reads every asset and zips it; the write creates the folder itself, atomically (#2510).
-            let writtenManifest: SpokenMarginsPackageManifest
-            do {
-                writtenManifest = try await Self.offMain {
-                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                    return try SpokenMarginsPackageArchive.write(smallPackage, to: destination)
-                }
-            } catch {
-                await Self.removeOffMain(audioStaging)
-                throw error
-            }
-            await Self.removeOffMain(audioStaging)
+            // Each Margin voice is re-encoded (#3218) and the archive written off the main thread (#2510).
+            let (writtenManifest, audioReport) = try await SharePacketBuilder.writeArchive(
+                package, packageID: packageID, directory: directory, destination: destination)
             // The revisions are saved in one background step (#2509), only once the packet is written: they are what the
             // next share of each Margin starts from (`sentLeadInMs`, `sentReadAloud`), so a failed write must not leave
             // one behind saying a length or a reading choice went out when it never did (#4171, the 4a audit).
@@ -254,7 +165,22 @@ extension Gate1AppModel {
         }
     }
 
-    private func sharedItemIdentity(
+    /// A draft's own recording file, wherever its container is now; nil when it has none or the file is gone.
+    func shareOriginalVoiceURL(_ draft: ShareInterjectionDraft) -> URL? {
+        return draft.interjection.audioPath.flatMap(resolvedInterjectionAudioURL(for:))
+    }
+
+    /// A draft's own recording with the length read for it before the build (`audioDurationsMs`); nil when either is
+    /// missing, which fails the packet rather than sending the Margin without its voice.
+    func shareOriginalVoice(of draft: ShareInterjectionDraft, durations originalVoiceDurations: [URL: Int]) -> (url: URL, durationMs: Int)? {
+        guard let url = draft.interjection.audioPath.flatMap(resolvedInterjectionAudioURL(for:)),
+              let duration = originalVoiceDurations[url] else {
+            return nil
+        }
+        return (url, duration)
+    }
+
+    func sharedItemIdentity(
         for item: Item,
         drafts: [ShareInterjectionDraft]
     ) -> SharedItemIdentity {
@@ -280,7 +206,7 @@ extension Gate1AppModel {
     }
 
     /// Deletes a scratch folder away from the main thread; a folder that is already gone is fine.
-    private nonisolated static func removeOffMain(_ url: URL) async {
+    nonisolated static func removeOffMain(_ url: URL) async {
         await Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: url) }.value
     }
 

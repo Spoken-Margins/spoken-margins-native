@@ -221,6 +221,8 @@ final class PaperSourcesState: ObservableObject {
             case .stopped(let line): return .problem(line)
             // A link to a list of shows (#4046) opens its "Add <list>" preview from Following's plus, not here.
             case .list: return .problem(Self.showListLinkLine)
+            // A club invite opened Join (#1799); the papers screen has nothing left to do.
+            case .club: return .problem(nil)
             }
         case .rejected(let line):
             return .problem(line)

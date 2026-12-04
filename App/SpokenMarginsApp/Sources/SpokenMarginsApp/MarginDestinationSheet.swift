@@ -359,6 +359,8 @@ struct MarginDestinationSheet: View {
             path.append(.person(sendThisMargin: send, findSomething: findSomething, note: note))
         case .yourAIStep:
             path.append(.yourAI)
+        case .clubStep:
+            hand(.club)
         }
     }
 
@@ -379,7 +381,7 @@ struct MarginDestinationSheet: View {
         case .notes: Words(symbol: "note.text", title: "My notes", detail: "Send them to the app you keep notes in.")
         case .person: Words(symbol: "person.2", title: "A person", detail: "Send it to someone who'll answer.")
         case .ai: Words(symbol: "text.bubble", title: "An AI", detail: "Hand it to your own assistant.")
-        case .club: nil // never shown until #1799 has an app screen
+        case .club: Words(symbol: "person.3", title: ClubWords.destinationTitle, detail: ClubWords.followRowFootnote)
         }
     }
 

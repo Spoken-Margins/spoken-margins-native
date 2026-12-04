@@ -21,6 +21,7 @@ ALLOWED_CALLS = {
     (APP + "Gate1AppModel+Drafts.swift", "reportImportOutcome"),  # the listener added a file that became a new draft or was asked about (#5523)
     (APP + "ExperienceItemDetailScreen.swift", ".button"),  # the Prepare Listening Map button's own action
     (APP + "Gate1AppModel+ShareExport.swift", "exportSharedInterjections"),  # the share tap
+    (APP + "Gate1AppModel+ClubPost.swift", "buildClubPacket"),  # the club Post tap (#1799)
     (APP + "PublicSourceChecks.swift", "refreshWithheldMapNote"),  # the share review the listener opened
     (APP + "Build23SharingSeams.swift", "startWithheldMapNote"),  # the Share sheet the listener opened
     (APP + "PublicSourceChecks.swift", "startPublicSourceCheck"),  # the helper the two taps above call

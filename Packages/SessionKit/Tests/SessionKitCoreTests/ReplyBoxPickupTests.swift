@@ -333,7 +333,8 @@ final class ReplyBoxPickupTests: XCTestCase {
             server.post(TestPacket(item: "item-1").data, to: box)
             server.fail("after=0", .status(status, code))
             let result = await pickup(server, store, Importer(), clock: clock).check()
-            XCTAssertEqual(result.stoppedBy, .serverProblem, "\(status) \(code)")
+            // Clubs switched off on the server is its own failure (#1799), so a club screen can say "paused".
+            XCTAssertEqual(result.stoppedBy, code == "disabled" ? .disabled : .serverProblem, "\(status) \(code)")
             XCTAssertNil(result.banner)
             XCTAssertEqual(try store.loadReplyBox(id: box.id)?.cursor, 0)
             XCTAssertEqual(try store.loadReplyBox(id: box.id)?.ended, false)

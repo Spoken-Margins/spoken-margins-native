@@ -1353,3 +1353,65 @@ extension SpokenMarginsPackageImportCoordinatorTests {
         XCTAssertEqual(h.failures, [])
     }
 }
+
+// MARK: Book club posts (#1799)
+
+/// A club post goes through the app's own importer, quietly: real packets, the real store, the real merge scope.
+extension SpokenMarginsPackageImportCoordinatorTests {
+    private func clubRecord() -> ClubRecord {
+        ClubRecord(invite: .random(), name: "Thursday Readers", creatorLabel: "Ana", role: .joined, joinedAt: Date())
+    }
+
+    func testAClubPostImportsQuietlyIntoAClubOwnedLayerAndAgainAsTheSameLayer() async throws {
+        let h = try makeHarness()
+        let post = try h.writePacket(named: "club-alpha", text: Self.alphaText, notes: ["A Margin posted to the club."])
+        let record = clubRecord()
+
+        guard case .imported(let imported) = await h.coordinator.stageClubPost(from: post.url, for: record) else {
+            return XCTFail("a club post must import")
+        }
+        let layerId = try XCTUnwrap(imported.layerId, "a post that came only through the club is the club's layer")
+        XCTAssertEqual(try h.store.loadImportedCommentaryLayer(packageDigest: post.digest)?.id, layerId)
+        XCTAssertEqual(imported.newMarginCount, 1)
+        XCTAssertNotNil(try? h.store.loadItem(id: imported.itemId), "the item arrives in the Library")
+        XCTAssertEqual(h.shownItems, [], "nothing opens")
+        XCTAssertEqual(h.openedItems, [])
+        XCTAssertNil(h.coordinator.review, "never offered for review")
+        XCTAssertEqual(h.failures, [])
+
+        // Fetched again (a relaunch before the cursor moved): the same layer, nothing new, no duplicate.
+        guard case .imported(let again) = await h.coordinator.stageClubPost(from: post.url, for: record) else {
+            return XCTFail("a post already in comes back as the same layer")
+        }
+        XCTAssertEqual(again.layerId, layerId)
+        XCTAssertEqual(again.newMarginCount, 0)
+    }
+
+    /// Leave keeps the Margins and drops the record, so after joining again every old post is already in the Library
+    /// as a layer no record owns. The club takes those layers back (an empty club screen with its Margins on friend
+    /// rows was the bug); a layer another club owns stays with that club.
+    func testAClubPostAlreadyInTheLibraryIsTheClubsAgainUnlessAnotherClubOwnsIt() async throws {
+        let h = try makeHarness()
+        _ = try await seedSharedItem(in: h)
+        let same = try h.writePacket(named: "alpha", text: Self.alphaText)
+        let digest = same.digest
+        let earlier = try XCTUnwrap(try h.store.loadImportedCommentaryLayer(packageDigest: digest), "fetched before the Leave")
+
+        guard case .imported(let rejoined) = await h.coordinator.stageClubPost(from: same.url, for: clubRecord()) else {
+            return XCTFail("the same packet through the club still imports")
+        }
+        XCTAssertEqual(rejoined.layerId, earlier.id, "joined again, the club owns its old post's layer")
+        XCTAssertEqual(try h.store.loadImportedCommentaryLayer(packageDigest: digest)?.id, earlier.id, "no second layer")
+        XCTAssertEqual(rejoined.newMarginCount, 0)
+
+        let other = clubRecord().adding(ClubRecord.Post(
+            seq: 1, packageDigest: digest, layerId: earlier.id, senderId: nil, senderLabel: nil,
+            itemId: try XCTUnwrap(earlier.itemId), receivedAt: Date()
+        ))
+        try h.store.saveClub(other)
+        guard case .imported(let elsewhere) = await h.coordinator.stageClubPost(from: same.url, for: clubRecord()) else {
+            return XCTFail("the same packet through the club still imports")
+        }
+        XCTAssertNil(elsewhere.layerId, "a layer stays in the one club that owns it")
+    }
+}

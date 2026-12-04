@@ -32,7 +32,7 @@ struct FollowSheet: View {
                     Button {
                         run { await model.followFromClipboard() }
                     } label: {
-                        Label(ListLinkWords.pasteLabel, systemImage: "doc.on.clipboard")
+                        Label(ClubsFeature.built ? ClubWords.followPasteLabel : ListLinkWords.pasteLabel, systemImage: "doc.on.clipboard")
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     }
                     .disabled(isFollowing)
@@ -98,12 +98,19 @@ struct FollowSheet: View {
                         .accessibilityIdentifier("sources.importOPML")
                     }
                 }
+                // A book club (#1799, Design "Follow sheet"): the last card. The New book club sheet opens from the root
+                // view once this sheet is gone. Its own view observes the clubs, so the switch read while the sheet is
+                // up draws it.
+                StartClubCard(clubs: model.clubs) {
+                    dismiss()
+                    model.clubs.isStartSheetPresented = true
+                }
             }
             .background(AppColors.bone)
             .scrollContentBackground(.hidden)
             .listStyle(.insetGrouped)
             .accessibilityIdentifier("sources.manageFeeds.screen")
-            .navigationTitle(FollowPasteDecision.sheetTitle)
+            .navigationTitle(FollowPasteDecision.sheetTitle(clubs: ClubsFeature.built))
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(isPresented: Binding(get: { listURL != nil }, set: { if !$0 { listURL = nil } })) {
                 if let listURL {
@@ -124,10 +131,16 @@ struct FollowSheet: View {
                 }
             }
         }
+        // Start a book club and a pasted invite open their sheet from the root once this one has closed (#1799).
+        .onAppear {
+            model.clubs.holdsSheets = true
+            model.clubs.readSwitchIfUnread() // an offline first look at Following must not hide Start all launch
+        }
+        .onDisappear { model.clubs.holdsSheets = false }
     }
 
     private var feedURLField: some View {
-        AppTextField("Paste an RSS feed link", text: $model.followedSourceURL)
+        AppTextField(ClubsFeature.built ? ClubWords.followFieldPlaceholder : "Paste an RSS feed link", text: $model.followedSourceURL)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .textContentType(.URL)
@@ -164,6 +177,41 @@ struct FollowSheet: View {
             case .needsChoice: problem = Gate1AppModel.chooseFeedMessage
             case .stopped(let line): problem = line
             case .list(let url): listURL = url
+            case .club: dismiss()
+            }
+        }
+    }
+}
+
+/// The Follow sheet's "Start a book club" card (#1799), drawn once the server's switch reads as on.
+private struct StartClubCard: View {
+    @ObservedObject var clubs: ClubCoordinator
+    let start: () -> Void
+
+    var body: some View {
+        if clubs.isOffered {
+            Section {
+                Button(action: start) {
+                    HStack(spacing: 12) {
+                        ClubAvatarView(faces: [], size: 32)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(ClubWords.followRowTitle)
+                                .foregroundStyle(AppColors.text)
+                            Text(ClubWords.followRowFootnote)
+                                .font(.footnote)
+                                .foregroundStyle(AppColors.secondaryText)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(AppColors.secondaryText)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("sources.startClub")
             }
         }
     }

@@ -44,6 +44,8 @@ public struct ClubClient: Sendable {
         case unexpected
         /// The header or a post didn't open with this link's key.
         case incompleteOrDamaged
+        /// The owner switched clubs off on the server (`503 disabled`). Nothing is lost; try again later.
+        case disabled
 
         public var message: String {
             switch self {
@@ -55,13 +57,14 @@ public struct ClubClient: Sendable {
             case .serverProblem: "The server had a problem. Try again in a minute."
             case .unexpected: "The server gave an answer this version of the app can't use."
             case .incompleteOrDamaged: ClubSealing.Failure.incompleteOrDamaged.message
+            case .disabled: "Clubs are paused right now. Try again later."
             }
         }
 
         public var isRetryable: Bool {
             switch self {
             case .offline, .serverProblem: true
-            case .notFound, .gone, .clubFull, .tooLarge, .unexpected, .incompleteOrDamaged: false
+            case .notFound, .gone, .clubFull, .tooLarge, .unexpected, .incompleteOrDamaged, .disabled: false
             }
         }
     }
@@ -327,6 +330,7 @@ extension ClubClient.Failure {
         case (410, _): return .gone
         case (409, "club_full"): return .clubFull
         case (413, _): return .tooLarge
+        case (503, "disabled"): return .disabled
         case (429, _), (500...599, _): return .serverProblem
         default: return .unexpected
         }

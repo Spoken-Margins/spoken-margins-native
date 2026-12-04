@@ -11,6 +11,9 @@ public struct FirstLaunchArrival {
     public static let itemIdKey = "firstLaunchArrivalItemIdV1"
     /// Set when the card has been put on screen. Showing counts as offering.
     public static let offeredKey = "arrivalFollowOfferedV1"
+    /// Set when this install joined a book club (#1799). A join counts as a friend's arrival, so "Where should this
+    /// go?" doesn't ask on top of it (Design, Join sheet, "Cold install"). It names no item, so no Follow card comes of it.
+    public static let clubJoinedKey = "firstLaunchClubJoinedV1"
 
     private let defaults: UserDefaults
 
@@ -28,6 +31,15 @@ public struct FirstLaunchArrival {
         defaults.set(id, forKey: Self.itemIdKey)
         return true
     }
+
+    public var joinedClub: Bool { defaults.bool(forKey: Self.clubJoinedKey) }
+
+    public mutating func recordClubJoin() {
+        defaults.set(true, forKey: Self.clubJoinedKey)
+    }
+
+    /// A friend brought this install here: their file or link opened an item, or it joined their book club.
+    public var friendArrived: Bool { itemId != nil || joinedClub }
 
     public func isArrivalItem(_ id: String) -> Bool {
         guard let itemId, !id.isEmpty else { return false }

@@ -367,6 +367,109 @@ final class SpokenMarginsPackageImportCoordinator {
         }
     }
 
+    /// A book club post (#1799, Design "Imports"): like a reply box's answer, quiet, with no review, sheet, navigation
+    /// or playback. Unlike an answer it may land on any item: one the matcher finds, or a new one the packet makes, so
+    /// the item arrives in the Library with the unread dot. A Listening Map, which would need the review sheet, is a
+    /// drop; a post on a book the listener supplies and doesn't have yet waits for it. It merges only into layers this club owns. The caller owns
+    /// `sourceURL` and removes it afterwards.
+    func stageClubPost(from sourceURL: URL, for record: ClubRecord) async -> ClubImportOutcome {
+        guard !Task.isCancelled else { return .notNow }
+        environment.bootstrapLibrary()
+        guard let store = try? environment.requireStore(),
+              let support = try? environment.applicationSupportDirectory() else { return .notNow }
+        let root = support.appending(path: "SpokenMargins/IncomingPackages/\(UUID().uuidString)", directoryHint: .isDirectory)
+        stagingFolders.insert(root.lastPathComponent)
+        defer { stagingFolders.remove(root.lastPathComponent) }
+        func drop(_ reason: ClubDropReason, _ detail: String) async -> ClubImportOutcome {
+            environment.recordDiagnostic("lastClubImport", "dropped:\(reason.code):\(detail)")
+            await removeFolderIfNothingNamesIt(root)
+            return .dropped(reason)
+        }
+        let contents: VerifiedSpokenMarginsPackage
+        do {
+            contents = try await Self.copyAndRead(from: sourceURL, into: root)
+        } catch {
+            if error is CancellationError { await removeFolderIfNothingNamesIt(root); return .notNow }
+            return await drop(.unreadable, SharedMarginsImportMessage.diagnosticDetail(error))
+        }
+        let senderId = SenderID.valid(contents.senderIdentities.first?.senderId)
+        let senderLabel = contents.manifest.senderDisplayLabel
+        do {
+            guard let digest = contents.manifest.contentDigest else { return await drop(.unreadable, "no_digest") }
+            let reader = StoreReader(store)
+            let earlier = try await reader.read { try $0.loadImportedCommentaryLayer(packageDigest: digest) }
+            let clubs = (try? await reader.read { try $0.loadClubs() }) ?? []
+            if let earlier, earlier.deletedAt == nil, let itemId = earlier.itemId {
+                // Already in, from an earlier fetch (before a Leave, too): the club takes that layer unless another owns it.
+                await removeFolderIfNothingNamesIt(root)
+                return .imported(ClubImported(
+                    layerId: ClubImportPlacement.claimedLayerId(.duplicate(existingLayerId: earlier.id), record: record, otherClubs: clubs),
+                    packageDigest: digest, itemId: itemId, senderId: senderId, senderLabel: senderLabel, newMarginCount: 0
+                ))
+            }
+            let matchingItemId = try await lookUpSourceMatch(for: contents, store: store).itemId
+            if let senderId, senderId == HiddenSendersKeeper.clubSenderID(clubId: record.clubId) {
+                // The listener's own post, met again after Leave and joining again: theirs, never a friend's.
+                await removeFolderIfNothingNamesIt(root)
+                return .imported(ClubImported(
+                    layerId: nil, packageDigest: digest, itemId: matchingItemId ?? "", senderId: senderId,
+                    senderLabel: senderLabel, newMarginCount: 0, isOwn: true
+                ))
+            }
+            let review = SpokenMarginsPackageImportReview(
+                packageURL: root.appending(path: "package.spokenmargins"), extractionDirectory: root,
+                contents: contents, matchingItemId: matchingItemId
+            )
+            guard !review.isListeningMap else { return await drop(.needsReview, digest) }
+            if review.requiresRecipientItem {
+                // A book the listener supplies and doesn't have yet: the post waits and imports once their copy is in.
+                environment.recordDiagnostic("lastClubImport", "waiting_for_item:\(digest)")
+                await removeFolderIfNothingNamesIt(root)
+                return .waitingForItem
+            }
+            guard !Task.isCancelled else { await removeFolderIfNothingNamesIt(root); return .notNow }
+            let committed = try await commit(
+                contents, itemId: matchingItemId, shareLinkId: nil, store: store,
+                mergeScope: ClubImportPlacement.scope(for: record)
+            )
+            // From here the post is in the Library: whatever happens next, the outcome is `.imported`.
+            let landed: ImportedCommentaryLayer? =
+                (try? await reader.read { try $0.loadImportedCommentaryLayer(id: committed.layerId) }) ?? nil
+            let landedItemId = landed?.itemId
+            try? await environment.refreshImportedLibrary(store)
+            let itemId = committed.item?.id ?? landedItemId
+            if let itemId, environment.selectedItemID() == itemId { environment.refreshSelectedItemQuietly() }
+            do {
+                if let item = committed.item, let admission = committed.localAudioAdmission {
+                    try await placeOnOwnedAudio(item, contents: contents, admission: admission)
+                } else if let itemId, let localURL = environment.validatedLocalURL(itemId) {
+                    environment.resolvePodcastCommentary(itemId, localURL)
+                }
+            } catch {
+                let detail = error is CancellationError ? "cancelled" : SafeErrorText.describe(error)
+                environment.recordDiagnostic("lastClubImportPlacement", "not_placed:\(committed.layerId):\(detail)")
+            }
+            environment.recordDiagnostic("lastClubImport", "imported:\(committed.layerId):\(committed.newMarginCount)")
+            await removeFolderIfNothingNamesIt(root)
+            guard let itemId else { return .dropped(.rejected) }
+            // A new layer is the club's. A layer the listener deleted that held this same packet before is repaired in
+            // place, and the club takes it unless another club owns it. A post whose Margins are all held in another
+            // layer of the sender's leaves them there, so they count once (#1799, Design "Friend rows").
+            let claimed = ClubImportPlacement.claimedLayerId(
+                committed: committed.layerId, layerDigest: landed?.packageDigest, packetDigest: digest,
+                record: record, otherClubs: clubs
+            )
+            return .imported(ClubImported(
+                layerId: claimed,
+                packageDigest: digest, itemId: itemId, senderId: senderId, senderLabel: senderLabel,
+                newMarginCount: committed.newMarginCount
+            ))
+        } catch {
+            if error is CancellationError { await removeFolderIfNothingNamesIt(root); return .notNow }
+            return await drop(.rejected, SafeErrorText.describe(error))
+        }
+    }
+
     /// The model's restore-audio task: places an already-imported listening package on the listener's audio.
     func restoreAudio(_ restore: RestoreAudio) async {
         defer { restoringFolders.remove(restore.directory.lastPathComponent) }
@@ -600,9 +703,17 @@ final class SpokenMarginsPackageImportCoordinator {
     /// write out until this ends (`isImporting` for a review; the pickup runs one answer at a time), and the writes keep
     /// their order inside one step. `confirm` and the reply box's quiet import (#4675) both come through here.
     private func commit(
-        _ contents: VerifiedSpokenMarginsPackage, itemId: String?, shareLinkId: String?, store: SQLiteSessionStore
+        _ contents: VerifiedSpokenMarginsPackage, itemId: String?, shareLinkId: String?, store: SQLiteSessionStore,
+        mergeScope: ImportedMarginResends.MergeScope? = nil
     ) async throws -> CommittedImport {
         let reader = StoreReader(store)
+        // A file, a link or a reply never folds into a book club's layers, and a club post only into its own (#1799).
+        let scope: ImportedMarginResends.MergeScope
+        if let mergeScope {
+            scope = mergeScope
+        } else {
+            scope = try await reader.read { ClubImportPlacement.directScope(clubs: try $0.loadClubs()) }
+        }
         let item: Item? = if let itemId { try await reader.read { try $0.loadItem(id: itemId) } } else { nil }
         let ownedAudiobookDigest = item.flatMap { environment.localAudiobookDigest($0) }
         var localAudioAdmission: LocalAudioPacketAdmission?
@@ -642,7 +753,8 @@ final class SpokenMarginsPackageImportCoordinator {
                 localItem: localItem,
                 itemText: itemText,
                 shareLinkId: shareLinkId,
-                repository: store
+                repository: store,
+                mergeScope: scope
             ), nil)
         }
         if let repairedLayerId, let itemId {

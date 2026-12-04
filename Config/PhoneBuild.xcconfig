@@ -11,5 +11,7 @@
 // SM_PHONE_BUILD turns on SM_PHONE_BUILD_CONDITIONS_YES in project.yml (the #3091 locked-Margin spike).
 // SM_SHARE_LINK_CREATION turns on iPhone link creation (#487): the owner's 2026-11-02 call ships it to his own
 // builds behind the build-time flag (docs/decisions.md).
+// SM_CLUB_CREATION turns on book clubs (#1799) in the owner's phone builds, for the closed beta's friends.
 SM_PHONE_BUILD = YES
 SM_SHARE_LINK_CREATION = YES
+SM_CLUB_CREATION = YES

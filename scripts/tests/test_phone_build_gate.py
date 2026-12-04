@@ -100,7 +100,7 @@ class PhoneBuildGateTests(unittest.TestCase):
 
     def test_the_file_turns_on_every_phone_setting_and_each_one_reaches_the_info_plist(self):
         settings = phone_build_settings.read(ROOT / XCCONFIG)
-        self.assertEqual(settings, {'SM_PHONE_BUILD': 'YES', 'SM_SHARE_LINK_CREATION': 'YES'})
+        self.assertEqual(settings, {'SM_PHONE_BUILD': 'YES', 'SM_SHARE_LINK_CREATION': 'YES', 'SM_CLUB_CREATION': 'YES'})
         self.assertEqual(set(phone_build_settings.PLIST_KEYS), set(settings))
         plist = (ROOT / 'App/SpokenMarginsApp/Info.plist').read_text()
         for name, key in phone_build_settings.PLIST_KEYS.items():

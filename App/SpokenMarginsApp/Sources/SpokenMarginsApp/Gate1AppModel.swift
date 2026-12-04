@@ -263,6 +263,7 @@ final class Gate1AppModel: ObservableObject {
     @Published var isImportingSpokenMarginsPackage = false { didSet { packageImport.adoptIsImportingFromViews(isImportingSpokenMarginsPackage) } }
     @Published var spokenMarginsPackageImportError: String? { didSet { packageImport.adoptErrorFromViews(spokenMarginsPackageImportError) } }
     private(set) lazy var packageImport = SpokenMarginsPackageImportCoordinator(environment: .live(model: self)); private(set) lazy var replyBoxes = ReplyBoxCoordinator(model: self) // answers through share links (#4675)
+    private(set) lazy var clubs = ClubCoordinator(model: self) // book clubs (#1799)
     @Published var pendingImportedCommentary: ImportedCommentaryPrompt? {
         didSet {
             if oldValue?.id != pendingImportedCommentary?.id {
@@ -974,7 +975,7 @@ final class Gate1AppModel: ObservableObject {
         OnDeviceVoiceGovernor.app.setAppBackgrounded(true) // every on-device voice is paced while away (#1679)
         syncPlaybackProgressForLifecycle(refreshingItem: false) // saves the position; re-reading the item decoded a mapped transcript on main as iOS waited, unseen (#2184)
         refreshLockScreenSurfacesForLifecycle()
-        scheduleAutomaticAudioPreparationIfNeeded(); if entersBackground { replyBoxes.appLeftFront() } // a reply-box check never runs away from the front (#4675)
+        scheduleAutomaticAudioPreparationIfNeeded(); if entersBackground { replyBoxes.appLeftFront(); clubs.appLeftFront() } // a reply-box check never runs away from the front (#4675)
     }
 
     private func reflectTextAudioPrewarmStatusIfActive(itemId: String) {
@@ -1009,7 +1010,7 @@ final class Gate1AppModel: ObservableObject {
         backgroundRefresh.requestAnnouncement() // the reload that publishes also announces audio that finished while away and schedules audio and episode-map preparation (they walk the fresh rows)
         refreshLibraryRowsInBackground(mustPublish: true)
         if canPrepareLibraryAudio { startForegroundAudioPreparationIfNeeded() } // a background task may have ended while the app was away (#534)
-        refreshQuickAddFeed(force: false, trigger: .foreground); replyBoxes.appBecameActive() // answers through share links, at most every 2 minutes (#4675)
+        refreshQuickAddFeed(force: false, trigger: .foreground); replyBoxes.appBecameActive(); clubs.appBecameActive() // answers through share links and club posts, at most every 2 minutes (#4675, #1799)
     }
 
     func clearReproducibleOfflineAudio() {
@@ -1904,6 +1905,7 @@ final class Gate1AppModel: ObservableObject {
 
     func handleIncomingURL(_ url: URL) {
         if let marginLink = MarginDeepLink(url: url) { openMargin(marginLink); return }
+        if clubs.open(url) { return } // a book club invite, before share links: `/c/` is on the share hosts too (#1799)
         if ShareLinkURL.isOnShareHost(url) { openShareLink(url); return }
         if handleOpenedFile(url) { return } // a Listening Edition `.json`, or a transcript or text file opened from Files or AirDrop (#2997)
         if url.scheme == "spokenmargins", url.host == "listening-edition" {

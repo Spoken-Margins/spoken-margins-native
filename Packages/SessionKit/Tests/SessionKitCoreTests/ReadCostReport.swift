@@ -75,6 +75,8 @@ struct ReadCostReport {
             ("loadFollowList(id:)", { _ = try store.loadFollowList(id: "follow-list-0") }),
             ("loadReplyBoxes()", { _ = try store.loadReplyBoxes() }),
             ("loadReplyBox(id:)", { _ = try store.loadReplyBox(id: "00000000000000000000000000000000") }),
+            ("loadClubs()", { _ = try store.loadClubs() }),
+            ("loadClub(id:)", { _ = try store.loadClub(id: "00000000000000000000000000000000") }),
             ("loadListLinks()", { _ = try store.loadListLinks() }),
             ("loadListLink(id:)", { _ = try store.loadListLink(id: "list-link-0") }),
             ("loadListeningRules()", { _ = try store.loadListeningRules() }),

@@ -220,4 +220,29 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
         XCTAssertTrue(model.hiddenSenders.isMarginHidden(Self.marginId), "the report stands, so the answer is hidden")
         XCTAssertEqual(try store.loadReplyBox(id: record.boxId)?.closed, false, "the box is still open, for a retry from the card")
     }
+
+    /// #1799 audit on b8d4804: reporting a friend's club Margin only marked the post in the club's record, which only the
+    /// club screen reads, so the Margin kept playing in the book, showed on every other screen, and came back on the
+    /// friend's row after Leave deleted the record. The report now hides every Margin of the layer through the
+    /// Hide-this-Margin store too, as a reply box's report does.
+    func testReportingAClubMarginHidesItEverywhereNotOnlyOnTheClubScreen() async throws {
+        let (model, store, _) = try makeModel(routes: Routes())
+        let club = ClubRecord(
+            invite: .random(), name: "Thursday Readers", creatorLabel: nil, role: .joined,
+            joinedAt: Date(timeIntervalSince1970: 1_777_000_000), cursor: 1,
+            posts: [.init(seq: 1, packageDigest: "digest-answer", layerId: Self.layerId, senderId: nil, senderLabel: "Ana",
+                          itemId: "item-shared", receivedAt: Date(timeIntervalSince1970: 1_777_000_000))])
+        try store.saveClub(club)
+        await model.clubs.reloadRecords()
+        let layer = try XCTUnwrap(try store.loadImportedCommentaryLayer(id: Self.layerId))
+
+        await model.clubs.finishMarginReport(
+            ReplyReportForm.Completion(banner: "Reported. Reference R-3.", hidesAnswer: true), layer: layer, clubId: club.clubId)
+
+        XCTAssertEqual(model.clubs.record(club.clubId)?.reportedPostNumbers, [1], "skipped on the club screen")
+        XCTAssertTrue(model.hiddenSenders.isMarginHidden(Self.marginId), "hidden in the book and on every screen")
+        await model.clubs.leave(club.clubId)
+        XCTAssertNil(model.clubs.record(club.clubId), "Leave deleted the record")
+        XCTAssertTrue(model.hiddenSenders.isMarginHidden(Self.marginId), "still hidden once Leave deleted the club's record")
+    }
 }

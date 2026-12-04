@@ -23,6 +23,7 @@ import unittest.mock
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
+import phone_build_settings  # noqa: E402
 import sm_paths  # noqa: E402
 INSTALLER = SCRIPTS / 'install-phone-build.command'
 
@@ -558,7 +559,8 @@ if os.environ.get("FAKE_PLIST_KEY"):
     info["SMBuildCommit"] = commit
 if "-xcconfig" in args and not os.environ.get("FAKE_DROP_SETTINGS"):
     # As Xcode does: the file's settings reach the Info.plist keys project.yml maps them to (#3354).
-    keys = {"SM_PHONE_BUILD": "SMPhoneBuild", "SM_SHARE_LINK_CREATION": "SMShareLinkCreation"}
+    # The mapping is phone_build_settings.PLIST_KEYS, filled in below, so a new phone setting needs no edit here.
+    keys = __PHONE_PLIST_KEYS__
     for line in open(args[args.index("-xcconfig") + 1]).read().splitlines():
         name, _, value = line.split("//")[0].partition("=")
         if name.strip() in keys:
@@ -682,7 +684,8 @@ class PhoneBuildTests(unittest.TestCase):
         self.repo, self.phone, self.bin, self.log = (self.tmp / 'repo', self.tmp / 'phone', self.tmp / 'bin',
                                                      self.tmp / 'calls.log')
         self.bin.mkdir()
-        for name, body in (('xcodebuild', FAKE_XCODEBUILD), ('gh', FAKE_GH), ('notify', FAKE_NOTIFY)):
+        fake_xcodebuild = FAKE_XCODEBUILD.replace('__PHONE_PLIST_KEYS__', repr(phone_build_settings.PLIST_KEYS))
+        for name, body in (('xcodebuild', fake_xcodebuild), ('gh', FAKE_GH), ('notify', FAKE_NOTIFY)):
             (self.bin / name).write_text(body)
             (self.bin / name).chmod(0o755)
         self.repo.mkdir()
@@ -1466,7 +1469,7 @@ class HostedPhoneBuildTests(unittest.TestCase):
         (app / 'Info.plist').write_bytes(plistlib.dumps({
             'CFBundleExecutable': 'SpokenMarginsApp', 'CFBundleIdentifier': 'com.example.fake',
             'CFBundleVersion': '35', 'CFBundlePackageType': 'APPL', 'SMBuildCommit': commit,
-            **({} if bare else {'SMPhoneBuild': 'YES', 'SMShareLinkCreation': 'YES'})}))
+            **({} if bare else {key: 'YES' for key in phone_build_settings.PLIST_KEYS.values()})}))
         (app / 'embedded.mobileprovision').write_text('profile')
         subprocess.check_call(['codesign', '-s', '-', '--force', str(app)], stderr=subprocess.DEVNULL)
         archive = app.parent / 'SpokenMarginsApp.app.zip'

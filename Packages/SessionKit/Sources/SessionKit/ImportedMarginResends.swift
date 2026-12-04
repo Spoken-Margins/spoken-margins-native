@@ -208,25 +208,49 @@ public enum ImportedMarginResends {
             || !(layer.episodeMapEvidencePaths ?? [:]).isEmpty
     }
 
+    /// Which held layers a packet may change (#1799, Design "Imports"). New Margins always go into the packet's own
+    /// layer, and a Margin the listener already holds in any of the sender's layers (sent directly, or posted to any
+    /// club) is never added again: it keeps whichever layer came first and counts once, there (Design, "Friend rows").
+    /// The scope limits what the packet writes onto the held layers it repeats: a club post never gives its per-club
+    /// sender id to a direct layer or another club's, so hiding a sender in one club, or the club id itself, never
+    /// reaches past that club.
+    public enum MergeScope: Equatable, Sendable {
+        /// A file or a share link: any of the sender's layers except those a club owns.
+        case direct(clubOwnedLayerIds: Set<String>)
+        /// A club post: only the layers this club owns.
+        case club(ownedLayerIds: Set<String>)
+
+        public static let anyDirect = MergeScope.direct(clubOwnedLayerIds: [])
+
+        func admits(_ layerId: String) -> Bool {
+            switch self {
+            case .direct(let clubOwned): !clubOwned.contains(layerId)
+            case .club(let owned): owned.contains(layerId)
+            }
+        }
+    }
+
     /// Imports a packet's layer, leaving out the Margins this sender already gave the listener on this item.
     /// Call it where the layer would otherwise go to `importCommentaryLayer`.
     public static func importLayer(
         _ layer: ImportedCommentaryLayer,
         interjections: [ImportedCommentaryInterjection],
-        repository: ListeningSessionRepository
+        repository: ListeningSessionRepository,
+        scope: MergeScope = .anyDirect
     ) throws -> ImportedCommentaryImportDisposition {
         // One transaction from the first read: the held layers and Margins below are read after the write lock is taken,
         // so a switch or repair that commits meanwhile is not saved over with an older copy (#3601). It also means a
         // failure partway leaves no back-filled id behind.
         try ImportedLayerChange.underWriteLock(on: repository) {
-            try importLayerUnderWriteLock(layer, interjections: interjections, repository: repository)
+            try importLayerUnderWriteLock(layer, interjections: interjections, repository: repository, scope: scope)
         }
     }
 
     private static func importLayerUnderWriteLock(
         _ layer: ImportedCommentaryLayer,
         interjections: [ImportedCommentaryInterjection],
-        repository: ListeningSessionRepository
+        repository: ListeningSessionRepository,
+        scope: MergeScope
     ) throws -> ImportedCommentaryImportDisposition {
         let sender = layer.displayLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let incomingSenderId = SenderID.valid(layer.senderId)
@@ -239,7 +263,8 @@ public enum ImportedMarginResends {
         }
         // A layer the listener deleted doesn't absorb a re-share, and neither does one whose source
         // didn't match: its Margins never play. The rest are this sender's when the label or the sender id is the
-        // same. Neither alone merges a Margin: `plan` still needs the same share token, words and place.
+        // same. Neither alone merges a Margin: `plan` still needs the same share token, words and place. Every scope
+        // compares against all of them, so a Margin that came both directly and through a club is held once (#1799).
         let layers = try repository.loadImportedCommentaryLayers(itemId: itemId).filter {
             guard $0.deletedAt == nil, $0.sourceResolutionStatus != .wrongSource else { return false }
             let sameLabel = !sender.isEmpty && $0.displayLabel?.trimmingCharacters(in: .whitespacesAndNewlines) == sender
@@ -262,8 +287,10 @@ public enum ImportedMarginResends {
         // holds it, and a Margin without a valid token never matches), so a label and words alone never tie an id to
         // a layer (owner's call 2026-11-09). Keep it that way: take the layers from `plan`, never from the label or the sender id alone (#5337). The same goes for the share link this packet came through: a layer first
         // imported from a file, or through an older link, gets a Report this link action too (#2846). One loop and
-        // one save per layer, so neither back-fill saves a stale copy over the other.
+        // one save per layer, so neither back-fill saves a stale copy over the other. Only layers the scope admits: a
+        // club's sender id never lands on a direct layer or another club's (#1799).
         let matchedLayerIds = Set(held.filter { plan.identitiesByHeldMargin[$0.margin.id] != nil }.map(\.layerId))
+            .filter(scope.admits)
         let senderId = SenderID.valid(layer.senderId)
         let linkId = layer.shareLinkId.flatMap(ShareLinkReport.validLinkId)
         for var heldLayer in layers where matchedLayerIds.contains(heldLayer.id) {

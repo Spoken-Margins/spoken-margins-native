@@ -3,6 +3,7 @@ import Foundation
 /// The sender's three calls on a reply box beyond the pickup (#4675, `docs/design/reply-mailbox.md` screens D and E):
 /// close it, report one answer, and add the written reason a second report owes. Each is a ``ClubClient/Request`` the
 /// app's club transport already knows how to send (`Authorization: Bearer <read proof>`), and each answer is read here.
+/// A book club's Report sheet (#1799) uses the same report routes, with the club's invite in place of the box.
 public enum ReplyBoxRequests {
     public enum Failure: Error, Equatable, Sendable {
         /// The record's saved key is damaged or isn't the box's: nothing can be sent for it.
@@ -26,26 +27,47 @@ public enum ReplyBoxRequests {
     public static func report(
         _ record: ReplyBoxRecord, seq: Int, category: ReplyReportCategory, reason: String?, host: String
     ) throws(Failure) -> ClubClient.Request {
-        let box = try box(of: record)
-        guard seq >= 1 else { throw .badPost }
-        var fields: [(String, String)] = [("category", category.rawValue), ("post", String(seq))]
+        try report(invite: box(of: record).invite, post: seq, category: category, reason: reason, host: host)
+    }
+
+    /// The same route for any club mailbox: a reply box's answer, a book club's post or a whole book club (#1799,
+    /// `docs/design/club-mailbox.md` section 7, `research/B4/server/internal/api/club_reports.go`).
+    /// - A post report (`seq` given) names `post=<seq>` and carries the read proof as `Authorization: Bearer`, which the
+    ///   server needs before it disables one post.
+    /// - A whole-club report (`seq` nil) names no post and sends no bearer: the server needs only the id.
+    /// - Abuse material, either way, adds `link=https://<host>/c/<id>#<K>` itself, so the hold keeps the key.
+    public static func report(
+        invite: ClubInvite, post seq: Int?, category: ReplyReportCategory, reason: String?, host: String
+    ) throws(Failure) -> ClubClient.Request {
+        var fields: [(String, String)] = [("category", category.rawValue)]
+        if let seq {
+            guard seq >= 1 else { throw .badPost }
+            fields.append(("post", String(seq)))
+        }
         if let reason = reason?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty {
             fields.append(("reason", reason))
         }
         if category.sendsFullLink {
-            fields.append(("link", box.invite.url(host: host).absoluteString))
+            fields.append(("link", invite.url(host: host).absoluteString))
         }
         return ClubClient.Request(
-            method: "POST", path: "/api/v1/clubs/\(box.id)/report", bearer: box.credentials.readProof,
+            method: "POST", path: "/api/v1/clubs/\(invite.id)/report", bearer: seq == nil ? nil : invite.credentials.readProof,
             body: formBody(fields), contentType: formContentType
         )
     }
 
     /// `POST /api/v1/clubs/<id>/report/reason`, a form with the report's `ref` and the `reason`.
     public static func reportReason(_ record: ReplyBoxRecord, reference: String, reason: String) throws(Failure) -> ClubClient.Request {
-        let box = try box(of: record)
-        return ClubClient.Request(
-            method: "POST", path: "/api/v1/clubs/\(box.id)/report/reason", bearer: box.credentials.readProof,
+        try reportReason(invite: box(of: record).invite, reference: reference, reason: reason, sendsReadProof: true)
+    }
+
+    /// The reason route for any club mailbox. The server needs no credential here; the read proof goes only with a
+    /// post report's reason, as it went with the report, so a whole-club report's reason never sends one.
+    public static func reportReason(
+        invite: ClubInvite, reference: String, reason: String, sendsReadProof: Bool
+    ) -> ClubClient.Request {
+        ClubClient.Request(
+            method: "POST", path: "/api/v1/clubs/\(invite.id)/report/reason", bearer: sendsReadProof ? invite.credentials.readProof : nil,
             body: formBody([("ref", reference), ("reason", reason.trimmingCharacters(in: .whitespacesAndNewlines))]),
             contentType: formContentType
         )
@@ -90,6 +112,12 @@ public enum ReplyBoxRequests {
         case 404: return .boxEnded
         default: return .failed
         }
+    }
+
+    /// A book club report's answer. As a reply box's, except that `410` (the club was already taken down) also means
+    /// nothing is left to report: the post is hidden on this phone, or the club shows as ended at its next check.
+    public static func clubReportOutcome(status: Int, body: Data) -> ReportOutcome {
+        status == 410 ? .boxEnded : reportOutcome(status: status, body: body)
     }
 
     /// Whether the written reason went in: a `200`, which a reason already given also answers.

@@ -256,14 +256,8 @@ final class ReplyBoxCoordinator: ObservableObject {
 
     /// The report sheet closed with a result: hide the answer through the Hide-this-Margin store, then say so.
     func finishReport(_ completion: ReplyReportForm.Completion, layerId: String) async {
-        if completion.hidesAnswer, let model, let store = model.store {
-            let read = try? await StoreReader(store).read { store -> (ImportedCommentaryLayer, [ImportedCommentaryInterjection])? in
-                guard let layer = try store.loadImportedCommentaryLayer(id: layerId) else { return nil }
-                return (layer, try store.loadImportedCommentaryInterjections(layerId: layerId))
-            }
-            if let read {
-                for margin in read.1 { model.hideMargin(layer: read.0, margin: margin) }
-            }
+        if completion.hidesAnswer, let model {
+            await model.hideMargins(ofReportedLayer: layerId)
         }
         model?.reportConfirmation(completion.banner)
     }

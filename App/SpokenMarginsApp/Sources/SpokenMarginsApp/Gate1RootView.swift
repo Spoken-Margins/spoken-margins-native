@@ -68,6 +68,7 @@ struct Gate1RootView: View {
             model.requestedExperienceRoot = nil
         }
         .tracksKeyboard($keyboardIsPresented).liveSessionLinkCover(model).timesLaunchUsable(model).marginDestinationQuestion(model, keyboardShowing: keyboardIsPresented)
+        .clubSheets(model) // book clubs: Start, Join, Continue and the invite share sheet (#1799)
         .trackedSheet(isPresented: $model.isTermsOfUsePresented) {
             NavigationStack {
                 SpokenMarginsTermsView(allowsAcceptance: true)

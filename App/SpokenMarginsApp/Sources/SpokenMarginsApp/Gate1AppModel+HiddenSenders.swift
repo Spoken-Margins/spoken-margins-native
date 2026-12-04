@@ -1,5 +1,6 @@
 import Foundation
 import SessionKit
+import SessionKitPersistence
 
 /// Hiding one sender's Margins or one Margin, and showing them again (#2846). The list is `hiddenSenders`; the loaders leave a hidden
 /// sender's layers out of every screen. This file only changes the list and reloads what is on screen.
@@ -36,6 +37,19 @@ extension Gate1AppModel {
         }
         guard hiddenSenders.hideMargin(margin.id, senderLabel: layer.displayLabel, text: margin.approvedTranscript) else { return }
         reloadAfterSenderVisibilityChanged()
+    }
+
+    /// A report went through: every Margin of the reported layer is hidden through the Hide-this-Margin store, so it
+    /// stops if playing, never plays in the book again, and every loader leaves it out, on every screen, and after the
+    /// club or reply box that brought it is gone. The reply box's report and a club Margin's report both end here.
+    func hideMargins(ofReportedLayer layerId: String) async {
+        guard let store else { return }
+        let read = try? await StoreReader(store).read { store -> (ImportedCommentaryLayer, [ImportedCommentaryInterjection])? in
+            guard let layer = try store.loadImportedCommentaryLayer(id: layerId) else { return nil }
+            return (layer, try store.loadImportedCommentaryInterjections(layerId: layerId))
+        }
+        guard let read else { return }
+        for margin in read.1 { hideMargin(layer: read.0, margin: margin) }
     }
 
     func showMargin(_ marginId: String) {

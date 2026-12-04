@@ -35,7 +35,8 @@ final class OwnMarginEchoCallSiteGuardTests: XCTestCase {
             "places every layer's Margins on the listener's audio, copies included, so a layer that comes back is placed"),
         "ImportedPodcastPlacementCoordinator.swift layersNeedTranscript": (.notAListenerSurface,
             "only decides whether placement needs a transcript"),
-        "ReplyBoxCoordinator.swift finishReport": (.readsToWrite, "hides every Margin of a reported layer by id"),
+        "Gate1AppModel+HiddenSenders.swift hideMargins": (.readsToWrite,
+            "hides every Margin of a reported layer by id: a reply box's answer or a club Margin (#1799)"),
         "Gate1AppModel+SharedMarginReadAloud.swift setSharedMarginReadAloud": (.readsToWrite, "saves one record's read-aloud choice by id"),
         "Gate1AppModel+FriendPacketCheck.swift libraryHoldsFriendPacket": (.notAListenerSurface,
             "hides the first-launch link card once any packet is in; an own re-import means the listener already shared, so they are past it; it counts no Margins"),
@@ -47,6 +48,8 @@ final class OwnMarginEchoCallSiteGuardTests: XCTestCase {
         "SpokenMarginsPackageImportCoordinator.swift lookUpDuplicate": (.notAListenerSurface,
             "whether an earlier import of this packet still stands; the banner counts through SharedPacketArrival"),
         "UITestingLaunchSeedWriter.swift importCoopLayerIfRequested": (.readsToWrite, "a UI-test seed: adds its layer once, by digest"),
+        "SpokenMarginsPackageImportCoordinator.swift stageClubPost": (.notAListenerSurface,
+            "a club post (#1799): finds an earlier import of the same packet by digest, and the item a new layer landed on; it counts no Margins, and the listener's own post is caught by its sender id first"),
         "Gate1AppModel+StopLayer.swift placePendingStopsInBackground": (.readsToWrite,
             "places each stop set (#5475) still waiting for its text; it returns only the ids of items that changed, no Margins"),
     ]

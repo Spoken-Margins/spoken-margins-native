@@ -117,6 +117,54 @@ public struct ReplyBoxActions: Sendable {
     }
 }
 
+/// A book club's Report sheet sends (#1799, Design on the issue, "Report sheet"): one friend's post ("Report this
+/// Margin") or the whole club ("Report this club"), on the reply box's routes with the club's invite. Nothing is saved
+/// here: the app marks a reported post skipped and hidden in the club's record (`ClubActions.markReported`), and a
+/// club report shows as ended at the club's next check (`410`).
+public struct ClubReportActions: Sendable {
+    private let send: ClubClient.Send
+    private let host: String
+
+    /// `send` is the app's club transport behind the club consent; `host` is the product host it sends to, which an
+    /// abuse-material report's link names.
+    public init(send: @escaping ClubClient.Send, host: String) {
+        self.send = send
+        self.host = host
+    }
+
+    /// The post a friend's Margin on `layer` reports: the post whose packet made that layer, or nil when it is this
+    /// phone's own, already reported, or not this club's. A later post that only carried the same Margins again names
+    /// the same layer but made none, so it is never the one reported: a post with new Margins gets a layer of its own
+    /// (`ImportedMarginResends.importLayer`), so reporting one post never hides another's Margins.
+    public static func post(carrying layer: ImportedCommentaryLayer, in record: ClubRecord) -> Int? {
+        guard let post = record.posts.first(where: {
+            !$0.isOwn && $0.layerId == layer.id && $0.packageDigest == layer.packageDigest
+        }), !record.reportedPostNumbers.contains(post.seq) else { return nil }
+        return post.seq
+    }
+
+    /// Reports post `seq` of the club, or the whole club when `seq` is nil. Never `closeFailed`: a club has no toggle.
+    public func report(
+        _ invite: ClubInvite, post seq: Int?, category: ReplyReportCategory, reason: String?
+    ) async -> ReplyBoxActions.ReportResult {
+        guard let request = try? ReplyBoxRequests.report(invite: invite, post: seq, category: category, reason: reason, host: host),
+              let response = try? await send(request, ReplyBoxActions.maximumAnswerBytes) else { return .failed }
+        switch ReplyBoxRequests.clubReportOutcome(status: response.status, body: response.body) {
+        case .failed: return .failed
+        case .boxEnded: return .boxEnded
+        case .sent(let reference, let reasonOutstanding):
+            return .filed(reference: reference, reasonOutstanding: reasonOutstanding, closeFailed: false)
+        }
+    }
+
+    /// Adds the written reason a second report owes. True when it went in.
+    public func sendReason(_ invite: ClubInvite, post seq: Int?, reference: String, reason: String) async -> Bool {
+        let request = ReplyBoxRequests.reportReason(invite: invite, reference: reference, reason: reason, sendsReadProof: seq != nil)
+        guard let response = try? await send(request, ReplyBoxActions.maximumAnswerBytes) else { return false }
+        return ReplyBoxRequests.reportReasonSucceeded(status: response.status)
+    }
+}
+
 /// The Report this answer sheet's state (screen E): what is chosen, what the footer says, and what happens when a send
 /// comes back. The sheet draws from it; the rules are host-tested here.
 public struct ReplyReportForm: Equatable, Sendable {
@@ -133,15 +181,28 @@ public struct ReplyReportForm: Equatable, Sendable {
         public let hidesAnswer: Bool
     }
 
+    /// Whose words the closing banners use: a reply box's answer (screen E), or a book club's Margin or whole club
+    /// (#1799). The rules are the same; a club has no "Also stop answers" toggle.
+    public enum Purpose: Equatable, Sendable {
+        case replyBoxAnswer
+        case clubMargin
+        case club
+    }
+
+    public let purpose: Purpose
+
     public var category: ReplyReportCategory?
     public var reason = ""
-    /// "Also stop answers through this link", on by default.
-    public var alsoStop = true
+    /// "Also stop answers through this link", on by default for a reply box. A club report has no such toggle.
+    public var alsoStop: Bool
     public private(set) var phase: Phase = .editing
     /// "Couldn't send the report…" after a failed send, cleared by the next one.
     public private(set) var failed = false
 
-    public init() {}
+    public init(purpose: Purpose = .replyBoxAnswer) {
+        self.purpose = purpose
+        alsoStop = purpose == .replyBoxAnswer
+    }
 
     /// Send Report is enabled once a category is chosen and nothing is in flight. A reason owed needs some words.
     public var canSend: Bool {
@@ -186,14 +247,14 @@ public struct ReplyReportForm: Equatable, Sendable {
             return nil
         case .boxEnded:
             phase = .editing
-            return Completion(banner: ReplyArrivalWords.reportBoxEnded, hidesAnswer: true)
+            return Completion(banner: endedBanner, hidesAnswer: true)
         case .filed(let reference, let reasonOutstanding, let closeFailed):
             if reasonOutstanding, let reference {
                 phase = .reasonOwed(reference: reference, closeFailed: closeFailed)
                 return nil
             }
             phase = .editing
-            return Completion(banner: ReplyArrivalWords.reportSent(reference: reference, closeFailed: closeFailed), hidesAnswer: true)
+            return Completion(banner: sentBanner(reference: reference, closeFailed: closeFailed), hidesAnswer: true)
         }
     }
 
@@ -205,12 +266,40 @@ public struct ReplyReportForm: Equatable, Sendable {
             return nil
         }
         phase = .editing
-        return Completion(banner: ReplyArrivalWords.reportSent(reference: reference, closeFailed: closeFailed), hidesAnswer: true)
+        return Completion(banner: sentBanner(reference: reference, closeFailed: closeFailed), hidesAnswer: true)
     }
 
     /// Cancel. Once the report is filed (a reason owed), it stands: the sheet closes as if it were sent.
     public func cancelled() -> Completion? {
         guard case .reasonOwed(let reference, let closeFailed) = phase else { return nil }
-        return Completion(banner: ReplyArrivalWords.reportSent(reference: reference, closeFailed: closeFailed), hidesAnswer: true)
+        return Completion(banner: sentBanner(reference: reference, closeFailed: closeFailed), hidesAnswer: true)
+    }
+
+    // MARK: Banners
+
+    /// "Hidden on this phone. The club has ended, so nothing of it is left on our server." A Margin report on a club
+    /// the server no longer has (`404`) or already took down (`410`).
+    public static let clubMarginEnded = "Hidden on this phone. The club has ended, so nothing of it is left on our server."
+    /// A club report on a club that has already ended or been taken down.
+    public static let clubAlreadyEnded = "This club has already ended."
+    /// A club report the server filed but gave no reference for.
+    public static let clubReportedNoReference = "Reported."
+
+    private func sentBanner(reference: String?, closeFailed: Bool) -> String {
+        switch purpose {
+        case .replyBoxAnswer:
+            return ReplyArrivalWords.reportSent(reference: reference, closeFailed: closeFailed)
+        case .clubMargin, .club:
+            let ref = reference?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return ref.isEmpty ? Self.clubReportedNoReference : ClubWords.reported(reference: ref)
+        }
+    }
+
+    private var endedBanner: String {
+        switch purpose {
+        case .replyBoxAnswer: ReplyArrivalWords.reportBoxEnded
+        case .clubMargin: Self.clubMarginEnded
+        case .club: Self.clubAlreadyEnded
+        }
     }
 }

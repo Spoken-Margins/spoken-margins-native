@@ -661,6 +661,56 @@ final class ImportedMarginResendsTests: XCTestCase {
     private let linkB = "fedcba9876543210fedcba9876543210"
     private let sender = "00112233445566778899aabbccddeeff"
 
+    // MARK: Book clubs (#1799)
+
+    private func words(inLayer digest: String) throws -> [String] {
+        try store.loadImportedCommentaryInterjections(layerId: "layer-\(digest)").map(\.approvedTranscript).sorted()
+    }
+
+    /// Design, "Friend rows": a Margin Ana sent directly and also posted to a club keeps whichever layer came first and
+    /// counts once, there, in either order (audit on dc9d695, finding 2). Each packet's new Margins go into its own layer.
+    func testAMarginSharedDirectlyAndPostedToAClubIsHeldOnce() throws {
+        try send(packet("A", from: "Ana", [("salt tax", 10_000)]))
+        try send(packet("B", from: "Ana", [("salt tax", 10_000), ("trade route", 20_000)]), scope: .club(ownedLayerIds: []))
+        XCTAssertEqual(try words(inLayer: "A"), ["salt tax"])
+        XCTAssertEqual(try words(inLayer: "B"), ["trade route"], "the club post leaves the direct Margin where it is")
+
+        try send(
+            packet("C", from: "Ana", [("salt tax", 10_000), ("trade route", 20_000), ("ports", 30_000)]),
+            scope: .direct(clubOwnedLayerIds: ["layer-B"])
+        )
+        XCTAssertEqual(try words(inLayer: "C"), ["ports"], "a direct packet doesn't add the club's Margin again")
+
+        try send(
+            packet("D", from: "Ana", [("salt tax", 10_000), ("trade route", 20_000), ("ports", 30_000), ("silt", 40_000)]),
+            scope: .club(ownedLayerIds: ["layer-B"])
+        )
+        XCTAssertEqual(try words(inLayer: "D"), ["silt"])
+        XCTAssertEqual(try visible().sorted(), ["Ana|10000|salt tax", "Ana|20000|trade route", "Ana|30000|ports", "Ana|40000|silt"].sorted())
+
+        // A club post that only repeats a direct Margin names the direct layer and adds nothing.
+        let repeated = try send(packet("E", from: "Ana", [("salt tax", 10_000)]), scope: .club(ownedLayerIds: ["layer-B", "layer-D"]))
+        XCTAssertEqual(repeated, .duplicate(existingLayerId: "layer-A"))
+    }
+
+    /// The same Margin posted to two clubs is held once, in the first.
+    func testAClubPostDoesNotAddAMarginAnotherClubHolds() throws {
+        try send(packet("A", from: "Ana", [("salt tax", 10_000)]), scope: .club(ownedLayerIds: []))
+        try send(packet("B", from: "Ana", [("salt tax", 10_000), ("silt", 20_000)]), scope: .club(ownedLayerIds: []))
+        XCTAssertEqual(try words(inLayer: "A"), ["salt tax"])
+        XCTAssertEqual(try words(inLayer: "B"), ["silt"])
+    }
+
+    /// A club post that repeats a Margin held in a direct layer from an older build (no sender id) never gives that
+    /// layer its per-club sender id, so hiding Ana in the club doesn't hide what she sent directly.
+    func testAClubPostNeverGivesItsSenderIdToADirectLayer() throws {
+        try send(packet("A", from: "Ana", [("salt tax", 10_000)]))
+        try send(packet("B", from: "Ana", [("salt tax", 10_000)]), senderId: sender, scope: .club(ownedLayerIds: []))
+        XCTAssertNil(try store.loadImportedCommentaryLayer(id: "layer-A")?.senderId)
+        try send(packet("C", from: "Ana", [("salt tax", 10_000)]), senderId: sender)
+        XCTAssertEqual(try store.loadImportedCommentaryLayer(id: "layer-A")?.senderId, sender, "a direct repeat still back-fills it")
+    }
+
     private func linkIds() throws -> [String: String] {
         Dictionary(uniqueKeysWithValues: try layers().map { ($0.packageDigest, $0.shareLinkId ?? "-") })
     }
@@ -1034,7 +1084,9 @@ final class ImportedMarginResendsTests: XCTestCase {
     }
 
     @discardableResult
-    private func send(_ packet: Packet, linkId: String? = nil, senderId: String? = nil) throws -> ImportedCommentaryImportDisposition {
+    private func send(
+        _ packet: Packet, linkId: String? = nil, senderId: String? = nil, scope: ImportedMarginResends.MergeScope = .anyDirect
+    ) throws -> ImportedCommentaryImportDisposition {
         let layer = ImportedCommentaryLayer(
             id: "layer-\(packet.digest)", itemId: packet.itemId, packageDigest: packet.digest, packageId: "package-\(packet.digest)",
             itemIdentity: item, displayLabel: packet.label, importedAt: clock, isEnabled: true,
@@ -1042,7 +1094,7 @@ final class ImportedMarginResendsTests: XCTestCase {
         )
         clock = clock.addingTimeInterval(1)
         // The app asks the store first; a packet with a layer is a duplicate there.
-        return try ImportedMarginResends.importLayer(layer, interjections: packet.margins, repository: store)
+        return try ImportedMarginResends.importLayer(layer, interjections: packet.margins, repository: store, scope: scope)
     }
 
     private func layers() throws -> [ImportedCommentaryLayer] {

@@ -459,6 +459,45 @@ Not testable in a simulator: what is audible (the balance and the duck) and the 
 
 The script for this journey is not written: scripts follow breaks found on the phone.
 
+## J20 — Book club: start, invite, join, post, hear, hide, leave
+
+A listener starts a book club, a friend joins it, both post Margins, and each hears the other's (#1799, [club mailbox](design/club-mailbox.md)). The Design asked for this journey as "J15 Book club"; J15 to J19 were taken by then, so it is J20. This is the path the real-use proof for #1799 follows. It needs two installs (a second simulator), and the proof is recorded on the issue.
+
+**Needs:** a build with `SM_CLUB_CREATION` on (Debug builds and phone builds have it) and a server with the `clubs` switch on. With either off, nothing about clubs shows: the + sheet has no "Start a book club" row, and the check that follows is the first thing to run. Use test simulators only, and fixtures, never a real Library.
+
+**Starting state.** Both simulators: returning listeners with a Library, the Terms accepted, online. The starter (simulator A) has at least two Margins of their own, on one item, with no club yet. The friend (simulator B) has no club. Neither has hidden anyone.
+
+1. Gate check. On simulator A, tap + on Following.
+   - Pass: the "Add to Following" sheet has a last row, "Start a book club", with "Hear friends' Margins on what you're all reading". With the build flag or the server switch off, the row is not there. Record which was on.
+2. Start. Tap "Start a book club".
+   - Pass: the "New book club" sheet shows the picture (your phone, a locked box, friends), "Club name", "Your name", the two lines ("Only people with the invite link can open it. We can't." and "To remove someone, start a new club.") and "What our server keeps". The button is off until the name has a letter. Enter a name and tap "Start club and invite". Nothing was sent to the server before this tap: record it from the server's count, not from the code.
+3. Invite. The system share sheet opens with "Join <club> on Spoken Margins" and the link.
+   - Pass: the link is `https://…/c/<id>#<key>`. Send it to simulator B (Messages, or copy it into a note). Close the share sheet. The club screen opens with the club name as its title, "Book club" above it, and one pinned button: "Post your Margins" (A has Margins) or "Invite friends" (A has none).
+4. Join. On simulator B, tap the `/c/` link, or paste it into + › "Paste a link to a show, a list or a club" and tap Follow. Type the whole value, then screenshot before tapping (see the pitfalls above).
+   - Pass: the Join sheet opens with "You're invited", "Join a book club", "Your name", "You'll hear everything posted so far." and "Join". It shows no club name yet: nothing is sent before Join. Tap Join. The club screen opens with the club's name and fills in as posts open ("Getting the club's Margins · N of M", then the rows). Following has a club row with a circle of faces. Once, open the link in a browser instead and tap the page's "Open in Spoken Margins": it reaches the same sheet.
+5. Post. On simulator A, with new Margins on the club's items (or Margins made after starting the club), open the club.
+   - Pass: the pinned button reads "Post N new Margins". Tap it. The "Post Margins" sheet lists each item with Margins not yet posted, the items holding them ticked, the club's faces, and "Everyone in the club hears these. A post can't be taken back." Tap "Post N Margins". The sheet closes with "Posted to <club>". The pinned button goes away (or reads "Invite friends"). Record the seconds from tap to the notice.
+6. Hear. On simulator B, bring the app to the front, or pull down on Following.
+   - Pass: the club row shows "N new" and its second line names the poster and the newest item. Open the club: the item is there with A's Margins under it, each with the unread dot, in the order of their moments in the item. Tap ▶ on one Margin: it plays in place, and the clock advances. Tap the item's ▶ instead: the new-Margins offer ("Hear new Margins first", "Listen without them") shows before anything plays. Tap the item's row: its item screen opens, and the item is in B's Library with the unread dot. The owner checks by ear that the voice and the place match.
+   - Then B posts one Margin of their own (step 5 from B). On A, pull down on Following: A's own posts do not come back, and B's Margin arrives with "1 new". Record that neither phone shows a Margin twice.
+7. Hide. On simulator B, long-press one of A's Margins in the club.
+   - Pass: the menu offers "Play from here", "Hide this Margin", "Hide this sender" and "Report this Margin…", with none drawn red. Tap "Hide this sender": the message names the club ("Their Margins from <club> will disappear from every list and from playback on this phone. Nothing is deleted, and you can show them again in Settings."). Confirm. A's Margins leave the club screen, Following and playback. Settings › Hidden senders lists A, and Show again brings the Margins back.
+8. Leave. On simulator B, tap ⋯ › "Leave club".
+   - Pass: it asks "Leave <club>?" with "The Margins you got stay, under each friend on Following. You can come back with the invite link." Tap Leave. The club row is gone from Following, and A's Margins that B received are listed under A on Following, with their unheard ones still new. Tapping the invite link again opens the Join sheet.
+
+**Also check, once per run.**
+- Offline: with simulator B offline, the club screen shows "Offline. What you have still plays." and Post is off. Back online, one pull clears the banner.
+- Ended: after the server ends the club (a Test Desk club past its 7 or 90 days, or one the owner took down), the club screen reads "Book club · ended", shows the reason, keeps the threads playable, and pins "Start a new club".
+- Report: ⋯ › "Report this club…" opens the report form, which says "Reporting ends this club for everyone in it." Do not send it from a real club.
+- No push, no background fetch: a post made while B is closed does not show on B until B opens the app or pulls.
+- At the largest accessibility size, the pinned button becomes the last row of the list, with the same label.
+
+Not testable in a simulator: the system share sheet's real targets, a tapped `/c/` link from Messages on a device (it needs `/c/*` in the live app-site association, which the owner deploys after the build reaches testers), and what the voices sound like. The owner's phone step comes after the production `clubs` switch is on, and is "join a club the Test Desk made and hear a member's new Margin".
+
+Host tests (SessionKit, real temporary files and SQLite): the club record, the new count and the ticked rule, the row's words, merging that keeps a club's layers apart from a friend's, friend rows that leave out club layers and take them back after Leave, ten members posting three packets each to one transport, the status mapping, and `/c/` link parsing. They do not stand in for any step here.
+
+The script for this journey is not written: scripts follow breaks found on the phone.
+
 ## Writing scripted journeys
 
 The Test Desk keeps this guide. Threads writing a first pass follow it, and the desk corrects it when a script teaches it something.

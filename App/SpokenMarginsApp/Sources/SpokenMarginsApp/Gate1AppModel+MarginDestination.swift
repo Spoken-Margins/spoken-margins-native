@@ -4,12 +4,12 @@ import SessionKit
 /// "Where should this go?" (#4672): call sites only. The rules are `MarginDestinationQuestion` in SessionKit; the sheet
 /// and its presenter are `MarginDestinationSheet.swift`. Nothing here is stored on the model.
 extension Gate1AppModel {
-    /// Condition 1: "first Margin heard" on a cold install that no friend's file or link opened.
+    /// Condition 1: "first Margin heard" on a cold install that no friend's file, link or club invite opened.
     var marginDestinationOwedByFirstRun: Bool {
         MarginDestinationQuestion.firstMarginHeardOnColdInstall(
             heardFirstMargin: isOnboardingStepComplete(.heardFirstMargin),
             entry: firstRunEntry,
-            friendArrivalItemRemembered: FirstLaunchArrival().itemId != nil
+            friendArrivalItemRemembered: FirstLaunchArrival().friendArrived
         )
     }
 
@@ -39,7 +39,7 @@ extension Gate1AppModel {
             isWelcomeItem: margin?.itemId == Self.welcomeSampleItemId,
             quizAvailable: false, // #4709 PR 1 adds the quiz
             fromSettings: fromSettings,
-            clubScreenExists: false // #1799
+            clubScreenExists: clubs.isOffered // #1799: the build has clubs and the server hasn't switched them off
         )
     }
 
@@ -52,6 +52,9 @@ extension Gate1AppModel {
             drawer.present()
         case .sendMargin(let margin):
             openMarginShare(margin)
+        case .club:
+            // With a club already, Following; else the New book club sheet (#1799).
+            if clubs.records.isEmpty { clubs.isStartSheetPresented = true } else { requestedExperienceRoot = .sources }
         case .meetings:
             // The meetings door (#4678): Live session's setup, with the 30-second practice. A running session opens instead.
             LiveSessionLinkRouter.shared.openSetup()
@@ -64,6 +67,7 @@ enum MarginDestinationAction: Equatable {
     case keepHere
     case bringMyShows
     case sendMargin(Interjection)
+    case club
     /// "Meetings and calls" (#4678).
     case meetings
 }

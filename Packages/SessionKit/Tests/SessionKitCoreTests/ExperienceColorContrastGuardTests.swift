@@ -309,6 +309,8 @@ final class AppColorUsageGuardTests: XCTestCase {
         // #4678: Live session's pictures. The line-up's tinted transcript line has its time on it (`tintedFillPairs`); the
         // transcript bars and the setup chip's two placeholder lines carry no text.
         "listeningAccent@0.14": .audited, "watchSecondary@0.28": .noText, "interjectText@0.35": .noText,
+        // #1799: the club picture's travelling Margin, a small card with no text on it.
+        "ochre@0.3": .noText,
         // #5475: Find the good parts. The refused Paste's box has its message on ochre at 0.14 (`tintedFillPairs`); the
         // good-parts strip's hatched segments are a stroke with no text on it.
         "ochre@0.14": .audited, "secondaryText@0.45": .noText,
