@@ -4,8 +4,8 @@ import UIKit
 
 // The card Messages draws for a share link (#5625). A link is sealed (#805), so the server's preview is one generic card
 // for every link (#5271). Messages takes a card from the sender's phone instead when the link goes to it as a URL with
-// `LPLinkMetadata` (#805 default 4): the episode's picture with a "3 Margins from Cole" pill, and "<episode> · <show>"
-// under it. The card travels only inside the sender's message; nothing here reaches our server.
+// `LPLinkMetadata` (#805 default 4): a picture with the episode's title, show and artwork, "Cole said: “…”" and a
+// "3 Margins from Cole" pill, and "<episode> · <show>" under it. The card travels only inside the sender's message; nothing here reaches our server.
 
 #if SM_SHARE_LINK_CREATION
 
@@ -68,9 +68,13 @@ private final class PictureCompletion: @unchecked Sendable {
     }
 }
 
-/// The card's square picture: the item's artwork with the pill along its foot, or, with no artwork, the paper tile of
-/// the server's card (#5271) with the item's title. The pill is white on near-black, so it reads on any artwork and
-/// carries no meaning by colour.
+/// The card's square picture (owner, 2026-12-04: "make a friend want to tap"). Always the paper card of the server's
+/// page (#5271), laid out top to bottom:
+/// 1. The item's artwork as a small square, when it has one, beside "Spoken Margins" and the show's name.
+/// 2. The item's full title, wrapped (up to five lines, shrinking before it cuts), so the friend knows what it is.
+/// 3. The hook, "Cole said: “…”", and what tapping gets: "Tap to read it and hear Cole's voice."
+/// 4. The pill, "5 Margins from Cole", white on near-black.
+/// No Margin is quoted. Text is dark on light paper or white on near-black, so nothing carries meaning by colour.
 enum ShareLinkCardPicture {
     static let side: CGFloat = 600
 
@@ -79,19 +83,102 @@ enum ShareLinkCardPicture {
     private static let rule = UIColor(red: 0xD9 / 255, green: 0x75 / 255, blue: 0x4B / 255, alpha: 1)
     private static let muted = UIColor(red: 0x4F / 255, green: 0x5F / 255, blue: 0x58 / 255, alpha: 1)
 
+    private static let margin: CGFloat = 44
+    private static let artSide: CGFloat = 128
+    private static let pillHeight: CGFloat = 60
+
     static func draw(card: ShareLinkCard, artwork: UIImage?) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
         format.opaque = true
         let bounds = CGRect(x: 0, y: 0, width: side, height: side)
         return UIGraphicsImageRenderer(size: bounds.size, format: format).image { context in
+            paper.setFill()
+            UIRectFill(bounds)
+            let width = bounds.width - 2 * margin
+
+            // 4. The pill along the foot.
+            let pillTop = bounds.maxY - margin - pillHeight
+            drawPill(card.pill, origin: CGPoint(x: margin, y: pillTop), maxWidth: width)
+
+            // 3. The hook above it: the promise, and "Cole said: “…”" over it, with the rule beside both.
+            let promiseFont = UIFont.systemFont(ofSize: 25, weight: .medium)
+            let promiseHeight = height(of: card.promise, font: promiseFont, width: width - 26, lines: 2)
+            let promiseTop = pillTop - 22 - promiseHeight
+            let hookFont = UIFont.systemFont(ofSize: 34, weight: .bold)
+            let quoteFont = UIFont(name: "Georgia-Bold", size: 40) ?? UIFont.systemFont(ofSize: 40, weight: .bold)
+            let hookTop = promiseTop - 8 - quoteFont.lineHeight
+            rule.setFill()
+            UIRectFill(CGRect(x: margin, y: hookTop + 4, width: 6, height: promiseTop + promiseHeight - hookTop - 4))
+            let hook = NSMutableAttributedString(string: card.hook + " ", attributes: [.font: hookFont, .foregroundColor: ink])
+            hook.append(NSAttributedString(string: "“…”", attributes: [.font: quoteFont, .foregroundColor: rule]))
+            draw(hook, in: CGRect(x: margin + 26, y: hookTop, width: width - 26, height: quoteFont.lineHeight + 4), lines: 1)
+            draw(NSAttributedString(string: card.promise, attributes: [.font: promiseFont, .foregroundColor: muted]),
+                 in: CGRect(x: margin + 26, y: promiseTop, width: width - 26, height: promiseHeight), lines: 2)
+
+            // 1. The header: artwork, "Spoken Margins" and the show.
+            var headerLeft = margin
+            var headerBottom = margin
             if let artwork, artwork.size.width > 0, artwork.size.height > 0 {
-                drawFilling(artwork, in: bounds)
-            } else {
-                drawTile(title: card.itemTitle, in: bounds)
+                let art = CGRect(x: margin, y: margin, width: artSide, height: artSide)
+                context.cgContext.saveGState()
+                UIBezierPath(roundedRect: art, cornerRadius: 18).addClip()
+                drawFilling(artwork, in: art)
+                context.cgContext.restoreGState()
+                headerLeft = art.maxX + 22
+                headerBottom = art.maxY
             }
-            drawPill(card.pill, in: bounds, context: context.cgContext)
+            let headerWidth = bounds.maxX - margin - headerLeft
+            let labelFont = UIFont.systemFont(ofSize: 22, weight: .semibold)
+            draw(NSAttributedString(string: "Spoken Margins", attributes: [.font: labelFont, .foregroundColor: muted]),
+                 in: CGRect(x: headerLeft, y: margin, width: headerWidth, height: labelFont.lineHeight), lines: 1)
+            var textBottom = margin + labelFont.lineHeight
+            if let show = card.show {
+                let showFont = UIFont.systemFont(ofSize: 27, weight: .semibold)
+                let showLines = artwork == nil ? 1 : 3
+                let showHeight = height(of: show, font: showFont, width: headerWidth, lines: showLines)
+                draw(NSAttributedString(string: show, attributes: [.font: showFont, .foregroundColor: ink]),
+                     in: CGRect(x: headerLeft, y: textBottom + 4, width: headerWidth, height: showHeight), lines: showLines)
+                textBottom += 4 + showHeight
+            }
+            headerBottom = max(headerBottom, textBottom)
+
+            // 2. The full title in the room left, at the largest size that fits it whole, cut only at the smallest.
+            let titleTop = headerBottom + 22
+            let room = CGRect(x: margin, y: titleTop, width: width, height: max(hookTop - 24 - titleTop, 0))
+            var titleFont = UIFont.systemFont(ofSize: 42, weight: .bold)
+            for size in stride(from: 42, through: 26, by: -2) {
+                titleFont = UIFont.systemFont(ofSize: CGFloat(size), weight: .bold)
+                if height(of: card.itemTitle, font: titleFont, width: width, lines: 0) <= room.height { break }
+            }
+            let titleLines = max(Int(room.height / titleFont.lineHeight), 1)
+            draw(NSAttributedString(string: card.itemTitle, attributes: [.font: titleFont, .foregroundColor: ink]),
+                 in: room, lines: titleLines)
         }
+    }
+
+    /// Height of `text` wrapped at `width`, at most `lines` lines (0: no limit).
+    private static func height(of text: String, font: UIFont, width: CGFloat, lines: Int) -> CGFloat {
+        let full = ceil(NSAttributedString(string: text, attributes: [.font: font])
+            .boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin], context: nil)
+            .height)
+        return lines > 0 ? min(full, ceil(font.lineHeight * CGFloat(lines))) : full
+    }
+
+    /// Draws wrapped text, at most `lines` lines, the last cut with "…". Word wrapping, never a truncating line break
+    /// mode: that one draws a single line however tall the box (the cause of the one-line "Fixing the House…").
+    private static func draw(_ text: NSAttributedString, in rect: CGRect, lines: Int) {
+        let container = NSTextContainer(size: rect.size)
+        container.lineFragmentPadding = 0
+        container.maximumNumberOfLines = lines
+        container.lineBreakMode = .byTruncatingTail
+        let layout = NSLayoutManager()
+        layout.addTextContainer(container)
+        let storage = NSTextStorage(attributedString: text)
+        storage.addLayoutManager(layout)
+        let glyphs = layout.glyphRange(for: container)
+        layout.drawBackground(forGlyphRange: glyphs, at: rect.origin)
+        layout.drawGlyphs(forGlyphRange: glyphs, at: rect.origin)
     }
 
     /// The artwork scaled to cover the square, centred, cropped at the long side.
@@ -101,50 +188,24 @@ enum ShareLinkCardPicture {
         image.draw(in: CGRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2, width: size.width, height: size.height))
     }
 
-    private static func drawTile(title: String, in bounds: CGRect) {
-        paper.setFill()
-        UIRectFill(bounds)
-        rule.setFill()
-        UIRectFill(CGRect(x: 56, y: 96, width: 6, height: 300))
-        let label = NSAttributedString(string: "Spoken Margins", attributes: [
-            .font: UIFont.systemFont(ofSize: 30, weight: .semibold), .foregroundColor: muted,
-        ])
-        label.draw(at: CGPoint(x: 92, y: 96))
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byTruncatingTail
-        let titleText = NSAttributedString(string: title, attributes: [
-            .font: UIFont.systemFont(ofSize: 50, weight: .bold), .foregroundColor: ink, .paragraphStyle: paragraph,
-        ])
-        // Four lines at most; the rest is cut with "…".
-        titleText.draw(with: CGRect(x: 92, y: 150, width: bounds.width - 92 - 56, height: 246),
-                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
-    }
-
-    private static func drawPill(_ words: String, in bounds: CGRect, context: CGContext) {
-        let font = UIFont.systemFont(ofSize: 30, weight: .semibold)
+    private static func drawPill(_ words: String, origin: CGPoint, maxWidth: CGFloat) {
+        let font = UIFont.systemFont(ofSize: 27, weight: .semibold)
         let measured = NSAttributedString(string: words, attributes: [.font: font])
-        let mark = UIImage(systemName: "waveform", withConfiguration: UIImage.SymbolConfiguration(pointSize: 28, weight: .semibold))?
+        let mark = UIImage(systemName: "waveform", withConfiguration: UIImage.SymbolConfiguration(pointSize: 25, weight: .semibold))?
             .withTintColor(.white, renderingMode: .alwaysOriginal)
-        let inset: CGFloat = 28
         let gap: CGFloat = 12
-        let height: CGFloat = 64
         let markWidth = mark.map { $0.size.width + gap } ?? 0
-        let maxTextWidth = bounds.width - 2 * inset - 2 * 24 - markWidth
-        let textWidth = min(ceil(measured.size().width), maxTextWidth)
-        let pill = CGRect(x: inset, y: bounds.maxY - inset - height, width: textWidth + markWidth + 48, height: height)
-        UIColor.black.withAlphaComponent(0.78).setFill()
-        UIBezierPath(roundedRect: pill, cornerRadius: height / 2).fill()
-        var x = pill.minX + 24
+        let textWidth = min(ceil(measured.size().width), maxWidth - 2 * 22 - markWidth)
+        let pill = CGRect(x: origin.x, y: origin.y, width: textWidth + markWidth + 44, height: pillHeight)
+        UIColor.black.withAlphaComponent(0.82).setFill()
+        UIBezierPath(roundedRect: pill, cornerRadius: pillHeight / 2).fill()
+        var x = pill.minX + 22
         if let mark {
             mark.draw(at: CGPoint(x: x, y: pill.midY - mark.size.height / 2))
             x += markWidth
         }
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byTruncatingTail
-        let lineHeight = font.lineHeight
-        NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: UIColor.white, .paragraphStyle: paragraph])
-            .draw(with: CGRect(x: x, y: pill.midY - lineHeight / 2, width: textWidth, height: lineHeight),
-                  options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+        draw(NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: UIColor.white]),
+             in: CGRect(x: x, y: pill.midY - font.lineHeight / 2, width: textWidth, height: font.lineHeight + 2), lines: 1)
     }
 }
 
