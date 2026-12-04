@@ -537,7 +537,7 @@ export function NowPlaying({
       )}
 
       {/* The dock (owner's prototype v3): on Margins, where the episode is and Play/Pause, since the transport is on Now;
-          on both, the switch between the two tabs. Next Margin floats over whichever tab shows. */}
+          on both, the switch between the two tabs. Next Margin sits in the dock on both, above the rest (#5801). */}
       <div className="np-dock">
         <NextMarginPill
           next={next}

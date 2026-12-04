@@ -40,6 +40,9 @@ function tabFromHash(): Tab {
 function Shell({ launchLink }: { launchLink: ParsedLink }) {
   const [tab, setTabState] = useState<Tab>(tabFromHash);
   const [nowPlaying, setNowPlaying] = useState(false);
+  // A start pressed on the arrival opens Now Playing on Now, with the whole transport (Cole, 2026-12-04, #5801). Any
+  // other way in, or Now Playing closing, clears it.
+  const [openOnNow, setOpenOnNow] = useState(false);
   const [followOpen, setFollowOpen] = useState(false);
   // The name a Following search found nothing for, which the Follow sheet opens looking for.
   const [followQuery, setFollowQuery] = useState<string>();
@@ -58,12 +61,16 @@ function Shell({ launchLink }: { launchLink: ParsedLink }) {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  const openPlayer = useCallback(() => setNowPlaying(true), []);
+  const openPlayer = useCallback(() => {
+    setOpenOnNow(false);
+    setNowPlaying(true);
+  }, []);
   const clearSearches = useClearSearches();
   const landed = useCallback((at: Landing) => {
     // Something new came in: an old search must not hide it once Now Playing closes.
     clearSearches();
     setLanding(at);
+    setOpenOnNow(false);
     setNowPlaying(true);
   }, [clearSearches]);
   // A file of Margins on a text the web app can't play opens the card that plays them here (#5265).
@@ -79,8 +86,6 @@ function Shell({ launchLink }: { launchLink: ParsedLink }) {
   const openShareLink = useOpenShareLink(landed);
   // A page opened at a share link starts on the arrival page, not in the app (#2168).
   const [arriving, setArriving] = useState(launchLink.kind !== 'none');
-  // A start pressed on the arrival opens Now Playing on Now, with the whole transport (Cole, 2026-12-04, #5801).
-  const [openOnNow, setOpenOnNow] = useState(false);
   const arrived = useCallback((playing: boolean) => {
     setArriving(false);
     if (playing) {
@@ -113,7 +118,10 @@ function Shell({ launchLink }: { launchLink: ParsedLink }) {
   // being looked up, it shows when the episode arrives; asked for and nothing came, the request is dropped.
   const nowPlayingShown = nowPlaying && player.episode !== undefined;
   useEffect(() => {
-    if (nowPlaying && player.episode === undefined && !player.loading) setNowPlaying(false);
+    if (nowPlaying && player.episode === undefined && !player.loading) {
+      setNowPlaying(false);
+      setOpenOnNow(false);
+    }
   }, [nowPlaying, player.episode, player.loading]);
   const playingTitle = nowPlayingShown ? player.episode?.title : undefined;
   useEffect(() => {
