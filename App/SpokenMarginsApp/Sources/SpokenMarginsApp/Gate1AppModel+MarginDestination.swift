@@ -55,6 +55,9 @@ extension Gate1AppModel {
         case .club:
             // With a club already, Following; else the New book club sheet (#1799).
             if clubs.records.isEmpty { clubs.isStartSheetPresented = true } else { requestedExperienceRoot = .sources }
+        case .meetings:
+            // The meetings door (#4678): Live session's setup, with the 30-second practice. A running session opens instead.
+            LiveSessionLinkRouter.shared.openSetup()
         }
     }
 }
@@ -65,4 +68,6 @@ enum MarginDestinationAction: Equatable {
     case bringMyShows
     case sendMargin(Interjection)
     case club
+    /// "Meetings and calls" (#4678).
+    case meetings
 }

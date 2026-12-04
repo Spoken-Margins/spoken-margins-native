@@ -119,6 +119,16 @@ func checkWith(t *testing.T, c *client.Client, token string) client.Response {
 	return resp
 }
 
+// askCheck is a sender check from a build that can make a device token but has not been asked for one.
+func askCheck(t *testing.T, c *client.Client) client.Response {
+	t.Helper()
+	resp, err := c.Attested(api.PathLinkSender, []byte(`{"deviceCheck":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
 // newInstall is a reinstall: a new attested install key on the same phone.
 func (r *dcRig) newInstall(t *testing.T) *client.Client {
 	t.Helper()
@@ -168,7 +178,7 @@ func TestNobodyIsAskedForADeviceTokenUntilSomeoneIsStruck(t *testing.T) {
 func TestAfterAStrikeTheServerAsksOnceThenWritesTheBitsAndAnswers(t *testing.T) {
 	r := newDCRig(t)
 	r.strike(t, r.c, "")
-	ask := r.check(t)
+	ask := askCheck(t, r.c)
 	if ask.Status != 200 || ask.Body["deviceCheckWanted"] != true || ask.Body["permit"] != nil || ask.Body["notice"] != nil || ask.Body["sharingAllowed"] != nil {
 		t.Fatalf("the ask says nothing else and withholds the permit: %s", ask)
 	}
@@ -306,9 +316,38 @@ func TestATokenAppleRefusesGetsNoPermitAndABadBodyIsRefused(t *testing.T) {
 			t.Errorf("%s: %v %v", name, resp, err)
 		}
 	}
-	// A body with no token is the plain ask, and an empty object is too.
-	if resp, _ := r.c.Attested(api.PathLinkSender, []byte(`{}`)); resp.Body["deviceCheckWanted"] != true {
-		t.Fatalf("{} reads as no token: %s", resp)
+	// A body that says the app can send a token and carries none is the ask.
+	if resp, _ := r.c.Attested(api.PathLinkSender, []byte(`{"deviceCheck":true}`)); resp.Body["deviceCheckWanted"] != true {
+		t.Fatalf("the flag with no token reads as the ask: %s", resp)
+	}
+}
+
+// Builds shipped before the `deviceCheck` flag send an empty body and can't decode `deviceCheckWanted`
+// (ShareLinkSenderCheck.swift reads only a standing): asking them would cost every one of them its links
+// from the first strike anywhere. They are answered from the server's own record, and Apple is never called.
+func TestABuildThatCannotSendATokenIsNeverAskedAndIsAnsweredFromTheRecord(t *testing.T) {
+	r := newDCRig(t)
+	r.strike(t, r.c, "")
+	for name, body := range map[string][]byte{
+		"no body":       nil,
+		"empty object":  []byte(`{}`),
+		"flag is false": []byte(`{"deviceCheck":false}`),
+	} {
+		resp, err := r.c.Attested(api.PathLinkSender, body)
+		if err != nil || resp.Status != 200 || resp.Body["deviceCheckWanted"] != nil || resp.Body["sharingAllowed"] == nil {
+			t.Fatalf("%s: answered from the record, not asked: %v %v", name, resp, err)
+		}
+	}
+	if n := r.apple.callCount(); n != 0 {
+		t.Fatalf("a build that sends no token must not reach Apple: %d calls", n)
+	}
+	// The record still holds the strike: the next strike from this install steps up as before.
+	r.strike(t, r.c, "")
+	if got := checkWith(t, r.c, "phone-1"); got.Body["sharingEnded"] != false || got.Status != 200 {
+		t.Fatalf("strike 2 is a pause, not an end: %s", got)
+	}
+	if v, ok := r.apple.bitsOf("phone-1"); !ok || v != 2 {
+		t.Fatalf("the first token after strike 2 writes bits 10: %v %v", v, ok)
 	}
 }
 

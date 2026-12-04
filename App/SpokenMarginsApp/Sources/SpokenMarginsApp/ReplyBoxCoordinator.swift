@@ -76,7 +76,7 @@ final class ReplyBoxCoordinator: ObservableObject {
         // are not a condition (ReplyBoxCheckGate says why).
         guard ReplyBoxCheckGate.mayCheck(
             termsSheetShowing: model.isTermsOfUsePresented,
-            agreedToLinksWithAnswers: ServerSendConsent.hasConsented(to: .shareLinks, repliesOffered: true)) else { return }
+            agreedToLinksWithAnswers: ServerSendConsent.hasAgreedToAnswers()) else { return }
         let pickup = self.pickup ?? makePickup()
         self.pickup = pickup
         checkCount += 1

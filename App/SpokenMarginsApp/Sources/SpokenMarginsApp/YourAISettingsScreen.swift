@@ -68,7 +68,7 @@ struct YourAISettingsScreen: View {
                 }
             }
         }
-        .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: [.json]) { result in
+        .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: [.json, .plainText]) { result in
             guard case .success(let url) = result else { return }
             begin(model.importAIReplyFile(url))
         }
@@ -274,9 +274,10 @@ struct YourAISettingsScreen: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("yourAI.pasteReply.result")
             case .refused(let message):
+                // Attention, not danger: nothing was lost (#4050; danger colours are for destructive acts).
                 Label(message, systemImage: "exclamationmark.triangle")
                     .font(.subheadline)
-                    .foregroundStyle(AppColors.dangerText)
+                    .foregroundStyle(AppColors.ochreText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("yourAI.pasteReply.message")
             case .idle, .reading:

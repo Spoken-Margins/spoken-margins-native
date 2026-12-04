@@ -89,12 +89,16 @@ public struct LinkListArrivalPlan: Equatable, Sendable {
         /// No marker, but the text names `"entries"`: read it off the main actor, because a JSON list without its
         /// format line is refused rather than added as words to read aloud (#5472). Text that isn't one goes the old way.
         case mightBeUnmarkedList
+        /// The text names the rules format from the listener's AI (#4050): read it as a rules reply, off the main actor.
+        /// Checked before the link list marker.
+        case aiRules
     }
 
     public static let assistantPromptMessage =
         "That's the prompt for your AI. Paste it into a chat with your AI, then copy its reply and paste that here."
 
     public static func classifyPaste(_ text: String) -> PastedText {
+        if AIRulesReply.mightContain(text) { return .aiRules }
         guard LinkListText.mightContain(text) else {
             return LinkListText.mightBeUnmarkedList(text) ? .mightBeUnmarkedList : .notALinkList
         }

@@ -12,6 +12,18 @@ func withMotion<Result>(_ animation: Animation? = .default, _ body: () throws ->
     return try withAnimation(animation, body)
 }
 
+/// `withMotion` with a completion, which runs at once while Reduce Motion is on.
+func withMotion(_ animation: Animation?, _ body: () -> Void, completion: @escaping () -> Void) {
+    #if canImport(UIKit)
+    if UIAccessibility.isReduceMotionEnabled {
+        body()
+        completion()
+        return
+    }
+    #endif
+    withAnimation(animation, body, completion: completion)
+}
+
 private struct MotionAnimation<Value: Equatable>: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let animation: Animation?
@@ -39,7 +51,30 @@ private struct NumericTextTransition: ViewModifier {
     }
 }
 
+/// Rises 8 pt and fades in once, the first time it appears, after `delay` (#4050). Still under Reduce Motion.
+private struct RiseIn: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let delay: Double
+    @State private var risen = false
+
+    func body(content: Content) -> some View {
+        let shows = risen || reduceMotion
+        content
+            .opacity(shows ? 1 : 0)
+            .offset(y: shows ? 0 : 8)
+            .onAppear {
+                guard !risen, !reduceMotion else { return }
+                withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.45).delay(delay)) { risen = true }
+            }
+    }
+}
+
 extension View {
+    /// Rises into place once when it first appears, `delay` seconds late; a list staggers its rows by their index.
+    func riseIn(delay: Double = 0) -> some View {
+        modifier(RiseIn(delay: delay))
+    }
+
     /// `.animation(_:value:)` that is off under Reduce Motion.
     func motionAnimation<Value: Equatable>(_ animation: Animation?, value: Value) -> some View {
         modifier(MotionAnimation(animation: animation, value: value))

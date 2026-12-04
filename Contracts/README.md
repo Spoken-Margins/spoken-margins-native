@@ -23,6 +23,8 @@
 | Episode fingerprint spine, transcript phrase sketch (inside a packet) | `spoken-margins.edition-fingerprint-spine.v1`, `spoken-margins.transcript-phrase-sketch.v1` | none yet; rules in the Swift reader |
 | Session export (JSON, with a Markdown twin) | `spoken-margins.export.v1` | `session-export.schema.json` |
 | Listening Edition | `spoken-margins.listening-edition.v1` | `listening-edition.schema.json` |
+| Review file for the listener's own AI (the JSON block inside the Markdown it shares, #4050) | `spokenmargins.review` version 1 | `listening-review.schema.json` |
+| Rules block a listener's AI writes back (read out of a pasted reply, #4050) | `spokenmargins.rules` version 1 | `listening-rules.schema.json` |
 
 `scripts/validate-contracts.py`, which runs in every `--plan fast`, fails when any of these drift apart: the version each Swift type writes, the schema's `schemaVersion` constant, the reference reader's constants, and the manifest keys that the app's reader and Build 29's frozen reader (`Packages/SessionKit/Tests/ShippedReader`) accept.
 

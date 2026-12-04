@@ -136,6 +136,26 @@ enum UITestingHooks {
         isActive && environment("SPOKEN_MARGINS_UI_TEST_SHARE_BATCH") == "1"
     }
 
+    /// What Share Margins remembers about this phone's links, for the look and the Test Desk (#1728):
+    /// `SPOKEN_MARGINS_UI_TEST_LINK_STANDING` is `paused` (a week from now), `ended`, or `notice` (one takedown line,
+    /// links still allowed). Anything else leaves the memory as it is.
+    static func seedLinkStandingIfRequested() {
+        guard isActive, let value = environment("SPOKEN_MARGINS_UI_TEST_LINK_STANDING") else { return }
+        let memory = ShareLinkStandingMemory.standard
+        switch value {
+        case "paused":
+            memory.record(ShareLinkSenderStanding(
+                permit: nil, sharingPausedUntil: Date().addingTimeInterval(7 * 24 * 3600), sharingEnded: false, hasTakedownNotice: false))
+        case "ended":
+            memory.record(ShareLinkSenderStanding(permit: nil, sharingPausedUntil: nil, sharingEnded: true, hasTakedownNotice: false))
+        case "notice":
+            memory.clear()
+            ShareLinkTakedownNoticeStore().setPending()
+        default:
+            break
+        }
+    }
+
     /// A keep-library relaunch marks the listener's Margin as sent in the packet Sam's reply fixture answers (#3237).
     static var marksListenerMarginShared: Bool {
         UITestingLaunchSeed.marksListenerMarginShared(arguments: CommandLine.arguments, environment: ProcessInfo.processInfo.environment)
@@ -182,6 +202,7 @@ enum UITestingHooks {
     static var suppressesFirstRun: Bool { false }
     static func prepareFirstRunIfRequested() {}
     static func clearLiveSessionsIfRequested() {}
+    static func seedLinkStandingIfRequested() {}
     static let seed = UITestingLaunchSeed.none
     static var usesStandInAudioServices: Bool { false }
     static var importsCoopLayer: Bool { false }

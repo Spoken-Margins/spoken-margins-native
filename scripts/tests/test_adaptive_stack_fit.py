@@ -73,7 +73,7 @@ class AdaptiveStackFitTests(unittest.TestCase):
         # A field beside a button, and a pair of buttons, squeeze at accessibility sizes unless they sit in an
         # AdaptiveStack (#3721, a sibling of #1939).
         pane = _strip((SOURCES / "LiveSessionSessionPane.swift").read_text())
-        clock = pane[pane.index("Where are you now?"):pane.index("Type it once")]
+        clock = pane[pane.index("sessionPaneClockHeading"):pane.index("Type it once")]
         self.assertRegex(clock, r"AdaptiveStack\(spacing: 8, wrapsText: true\)\s*\{\s*AppTextField\(")
         self.assertNotIn("HStack", clock, "the clock row must not be a raw HStack at large text (#3721)")
         detail = _strip((SOURCES / "LiveSessionMarginDetailView.swift").read_text())
