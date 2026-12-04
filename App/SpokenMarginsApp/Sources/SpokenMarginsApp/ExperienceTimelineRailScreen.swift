@@ -494,7 +494,7 @@ struct ExperienceTimelineRailScreen: View {
             let draftPlacement = item.drafts.placement(of: row.interjection.id)
             if draftPlacement == .missing { continue }
             var placed = placedMargins[row.interjection.sessionScopedId] ?? row.interjection
-            if case .moved(let offset) = draftPlacement { placed = MarginPlacementCheck.moved(placed, to: offset) }
+            placed = item.drafts.placed(placed)
             let position = InterjectionPositionPresentation.sortPercent(
                 for: placed,
                 durationMs: item.mediaDurationMs

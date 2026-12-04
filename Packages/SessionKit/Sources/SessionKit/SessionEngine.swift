@@ -2370,7 +2370,7 @@ public final class SessionEngine {
         if stored.targetType == .item, let text = item.text {
             switch MarginPlacementCheck.placement(of: stored, text: text, externalReference: item.externalReference) {
             case .missing: throw MarginPlaceError.passageMissing
-            case .moved(let offset): stored = MarginPlacementCheck.moved(stored, to: offset)
+            case .moved(let offset): stored = MarginPlacementCheck.moved(stored, to: offset, textLength: text.count)
             case .placed: break
             }
         }

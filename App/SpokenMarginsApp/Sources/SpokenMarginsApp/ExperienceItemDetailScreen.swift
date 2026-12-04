@@ -991,7 +991,7 @@ struct ExperienceItemDetailScreen: View {
             marginRowLabel(
                 text: row.preview,
                 line: MarginPlacePresentation.itemScreenLine(
-                    for: row.interjection, revisedIn: revisedIn, placement: drafts.placement(of: row.interjection.id)),
+                    for: drafts.placed(row.interjection), revisedIn: revisedIn, placement: drafts.placement(of: row.interjection.id)),
                 photo: photo)
         }
         .buttonStyle(.plain)

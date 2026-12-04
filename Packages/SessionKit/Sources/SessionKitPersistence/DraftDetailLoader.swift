@@ -8,6 +8,7 @@ public enum DraftDetailLoader {
         var detail = DraftDetail()
         detail.placements = MarginPlacementCheck.placements(
             margins: ownMargins, text: item.text ?? "", externalReference: item.externalReference)
+        if !detail.placements.isEmpty { detail.textCharacterCount = item.text?.count }
         let links = (try? store.loadDraftLinks()) ?? []
         guard links.contains(where: { $0.itemId == item.id || $0.previousItemId == item.id || ($0.earlierItemIds ?? []).contains(item.id) })
         else { return detail }

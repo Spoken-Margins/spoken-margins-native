@@ -343,6 +343,9 @@ final class DraftReimportTests: XCTestCase {
         XCTAssertEqual(placed[1].anchor.startChar, 100)
         XCTAssertEqual(placed[1].anchor.endChar, 112)
         XCTAssertEqual(placed[0].anchor.startChar, 10)
+        drafts.textCharacterCount = 200
+        XCTAssertEqual(drafts.placed(margins[1]).roughPercent, 50, "a moved Margin's percent is its new place's")
+        XCTAssertEqual(drafts.placed(margins[0]), margins[0])
     }
 
     // MARK: Helpers

@@ -53,12 +53,16 @@ public enum MarginPlacementCheck {
         placements(margins: [margin], text: text, externalReference: externalReference)[margin.id] ?? .placed
     }
 
-    /// A copy of `margin` whose anchor starts at `offset`, its length kept. Never saved.
-    public static func moved(_ margin: Interjection, to offset: Int) -> Interjection {
+    /// A copy of `margin` whose anchor starts at `offset`, its length kept inside the text, and whose percent is worked
+    /// out again when `textLength` is known. Never saved.
+    public static func moved(_ margin: Interjection, to offset: Int, textLength: Int? = nil) -> Interjection {
         var copy = margin
         let length = max(0, margin.anchor.endChar - margin.anchor.startChar)
         copy.anchor.startChar = offset
-        copy.anchor.endChar = offset + length
+        copy.anchor.endChar = textLength.map { min(offset + length, max(offset, $0)) } ?? offset + length
+        if let textLength, textLength > 0 {
+            copy.roughPercent = min(100, max(0, offset * 100 / textLength))
+        }
         return copy
     }
 

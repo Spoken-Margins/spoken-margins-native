@@ -71,6 +71,8 @@ public struct DraftDetail: Equatable, Sendable {
     public var revisedInByMarginId: [String: Int] = [:]
     /// For a written-over item's Margins that are not simply in place (`MarginPlacementCheck`).
     public var placements: [String: MarginPlacement] = [:]
+    /// The item's text length, for a moved Margin's percent.
+    public var textCharacterCount: Int?
     public var question: Question?
 
     public init() {}
@@ -97,10 +99,15 @@ public struct DraftDetail: Equatable, Sendable {
         return margins.compactMap { margin in
             switch placements[margin.id] {
             case .missing?: return nil
-            case .moved(let offset)?: return MarginPlacementCheck.moved(margin, to: offset)
-            case .placed?, nil: return margin
+            case .moved?, .placed?, nil: return placed(margin)
             }
         }
+    }
+
+    /// A Margin as it is shown: a moved passage's copy at its new place and percent, any other Margin as it is.
+    public func placed(_ margin: Interjection) -> Interjection {
+        guard case .moved(let offset)? = placements[margin.id] else { return margin }
+        return MarginPlacementCheck.moved(margin, to: offset, textLength: textCharacterCount)
     }
 
     /// The item's list with every Margin whose passage is missing moved to the end, the rest in their order (#5523).
