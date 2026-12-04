@@ -190,11 +190,15 @@ function cellWords(node, parts) {
   }
 }
 
-// The words a reader sees in an element. The old "innerText || textContent"
-// read a script-drawn page's JSON: innerText leaves scripts out, so on a page
-// whose body is only scripts it is empty, and textContent then took them in
-// (#5810). One walk that skips them gives the same answer in every browser.
+// The words a reader sees in an element. innerText comes first: it leaves out
+// scripts and anything the page hides. On a page whose body is only scripts it
+// is empty, and the old second choice, textContent, then read the scripts'
+// JSON as the article (#5810). The walk that replaces it skips them.
 export function readableText(element) {
+  const rendered = normalizeWhitespace(element.innerText || "");
+  if (rendered) {
+    return rendered;
+  }
   const parts = [];
   for (const child of Array.from(element.childNodes || [])) {
     cellWords(child, parts);

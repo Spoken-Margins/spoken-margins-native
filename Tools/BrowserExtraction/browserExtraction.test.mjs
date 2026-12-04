@@ -1680,6 +1680,11 @@ test("readable text leaves out script, style, noscript and template text (#5810)
   ];
   for (const [body, expected] of rows) {
     const { document } = parseHTML(`<!doctype html><html><body>${body}</body></html>`);
+    // A page WebKit never laid out (the app reads pages in an unshown view) has an empty innerText, which is
+    // when the old code fell to textContent. linkedom's innerText is textContent, so stand in for WebKit here.
+    for (const element of [document.body, ...document.querySelectorAll("*")]) {
+      Object.defineProperty(element, "innerText", { value: "", configurable: true });
+    }
     assert.equal(readableText(document.querySelector("article")), expected, body);
     assert.equal(fallbackReadableMarkdown(document).replace(/\s+/g, " "), expected, body);
   }

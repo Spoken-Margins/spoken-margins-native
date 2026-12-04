@@ -155,10 +155,8 @@ globalThis.SourceLinkPreprocessor.prototype = {
         networkFallback: false
       });
     } catch (error) {
-      // Never a script's text: a script-drawn page's body can be only its JSON (#5810). Safari's
-      // innerText already leaves scripts out; textContent, the old second choice, did not.
-      const bodyText = String(document.body?.innerText || "").trim()
-        || (document.body ? readableText(document.body) : "");
+      // Never a script's text: a script-drawn page's body can be only its JSON (#5810).
+      const bodyText = document.body ? readableText(document.body) : "";
       const fallbackText = isDataBlob(bodyText) ? "" : bodyText;
       completeWithPagePDF(argumentsObject, {
         url: window.location.href,

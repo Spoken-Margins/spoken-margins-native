@@ -368,9 +368,12 @@ final class AppOwnedReadablePageExtractor: NSObject, WKNavigationDelegate, Reada
         if (breaks.has(tag)) { parts.push(" "); }
     };
     // Never a script's text: "innerText || textContent" read a script-drawn page's JSON as its article,
-    // because innerText is empty when the body holds only scripts (#5810). Same as readableText in
+    // because innerText is empty when the body holds only scripts (#5810). innerText stays first; it also
+    // leaves out what the page hides. Same as readableText in
     // Tools/BrowserExtraction/browserExtractionCore.mjs.
     const readable = element => {
+        const rendered = normalize(element.innerText);
+        if (rendered) { return rendered; }
         const parts = [];
         Array.from(element.childNodes || []).forEach(child => words(child, parts));
         return normalize(parts.join(""));
