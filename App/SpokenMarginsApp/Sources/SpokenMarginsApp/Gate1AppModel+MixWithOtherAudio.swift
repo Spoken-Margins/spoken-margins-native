@@ -124,6 +124,8 @@ final class MusicMixRuntime {
     /// Whether the app is in front. While it is and Now Playing shows, music starting never brings the item back by
     /// itself: the listener is watching, and Play there plays over the music.
     var appIsActive: @MainActor () -> Bool = MusicMixRuntime.applicationIsActive
+    /// A phone, FaceTime or VoIP call is going on. Tests set it; the app asks CallKit.
+    var isOnACall: @MainActor () -> Bool = { LiveSessionSpokenMargins.isOnACall }
     var defaults: UserDefaults = .standard
     /// Set while the Show me sheet's "Play over music" starts playback, so a second tap starts nothing more.
     var isStartingOverMusic = false
@@ -243,15 +245,18 @@ extension Gate1AppModel {
     /// watch for music: still playing after the hold's announcement window, the item comes back over it. `resume` is
     /// the player's own resume after an interruption.
     func watchForMusicTakeover(resume: @escaping @MainActor (SessionEngine) throws -> SessionSnapshot) {
-        guard showsMixWithOtherAudioOption, !mixesWithOtherAudio, playingImportedCommentary == nil,
-              snapshot.status == .paused, musicMix.aloneItemId != snapshot.itemId, let engine else { return }
-        if musicMix.appIsActive(), screen == .playback { return }
+        guard let engine, MusicTakeoverGate.mayTakeOver(musicTakeoverConditions()) else { return }
         let place = InterruptionRetryPlace(snapshot: snapshot, engine: engine)
         musicMix.takeoverWatch.interruptionBegan(
             takeOver: { [weak self] in
                 guard let self, let engine = self.engine,
-                      place.stillWaiting(self.snapshot), place.mayHandOverToWrittenCapture(self.snapshot),
-                      self.showsMixWithOtherAudioOption else { return }
+                      place.stillWaiting(self.snapshot), place.mayHandOverToWrittenCapture(self.snapshot) else { return }
+                // Read again at the window's end: a call answered, the app opened on Now Playing or a written Margin
+                // opened in the 15 seconds since the watch started each keep the item paused (the audit on #5762).
+                if let refusal = MusicTakeoverGate.refusal(self.musicTakeoverConditions()) {
+                    self.recordDeveloperDiagnostic(MusicTakeoverWatch.eventKind, ["takeover": "refused", "reason": refusal])
+                    return
+                }
                 self.setMixesWithOtherAudio(true)
                 guard self.mixesWithOtherAudio else { return }
                 self.setLowersBackgroundAudio(self.lowersMusicChoice)
@@ -259,6 +264,9 @@ extension Gate1AppModel {
                     self.snapshot = try resume(engine)
                     self.refreshSelectedItemInBackground()
                 } catch {
+                    // A failed resume ends alone, with the Lock Screen controls back, so the next resume (the call's
+                    // end, the listener's Play) doesn't play mixed with no music.
+                    self.setMixesWithOtherAudio(false)
                     self.recordDeveloperDiagnostic(MusicTakeoverWatch.eventKind, ["takeover": "resume_failed", "error": SafeErrorText.describe(error)])
                     self.reportWarning("Playback paused when your music started. Tap Play to play over it.")
                 }
@@ -266,6 +274,20 @@ extension Gate1AppModel {
             finished: { [weak self] outcome in
                 self?.recordDeveloperDiagnostic(MusicTakeoverWatch.eventKind, ["takeover": outcome.rawValue])
             }
+        )
+    }
+
+    /// What `MusicTakeoverGate` reads, now. The same at the watch's start and at its window's end.
+    func musicTakeoverConditions() -> MusicTakeoverGate.Conditions {
+        MusicTakeoverGate.Conditions(
+            keepsMusicPlaying: showsMixWithOtherAudioOption,
+            alreadyMixing: mixesWithOtherAudio,
+            isFriendMarginPlaying: playingImportedCommentary != nil,
+            isPaused: snapshot.status == .paused,
+            stoppedHere: musicMix.aloneItemId != nil && musicMix.aloneItemId == snapshot.itemId,
+            nowPlayingInFront: musicMix.appIsActive() && screen == .playback,
+            writtenMarginOpen: writtenMarginDraft != nil,
+            isOnACall: musicMix.isOnACall()
         )
     }
 

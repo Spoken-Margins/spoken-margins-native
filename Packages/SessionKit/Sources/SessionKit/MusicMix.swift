@@ -125,6 +125,58 @@ public enum MusicMixHintPolicy {
     }
 }
 
+/// Whether a paused item may come back over the music by itself (#4677). The same conditions are read when the
+/// takeover watch starts and again when its window ends, because any of them can change in the 15 seconds between
+/// (the audit on #5762: a call answered, the listener opening the app on Now Playing, a written Margin opened).
+public enum MusicTakeoverGate {
+    public struct Conditions: Equatable, Sendable {
+        /// The Play over music switch.
+        public var keepsMusicPlaying: Bool
+        /// The item already mixes: nothing to take over.
+        public var alreadyMixing: Bool
+        public var isFriendMarginPlaying: Bool
+        public var isPaused: Bool
+        /// The listener tapped "Stop the music" on this item.
+        public var stoppedHere: Bool
+        /// The app is in front on Now Playing: the listener is watching, and Play there plays over the music.
+        public var nowPlayingInFront: Bool
+        /// A written Margin is open, or the item's resume is deferred to it (#4831).
+        public var writtenMarginOpen: Bool
+        /// A phone, FaceTime or VoIP call is going on. Its audio reads as "other audio playing" just as music does,
+        /// so the item would talk over the call.
+        public var isOnACall: Bool
+
+        public init(
+            keepsMusicPlaying: Bool, alreadyMixing: Bool, isFriendMarginPlaying: Bool, isPaused: Bool,
+            stoppedHere: Bool, nowPlayingInFront: Bool, writtenMarginOpen: Bool, isOnACall: Bool
+        ) {
+            self.keepsMusicPlaying = keepsMusicPlaying
+            self.alreadyMixing = alreadyMixing
+            self.isFriendMarginPlaying = isFriendMarginPlaying
+            self.isPaused = isPaused
+            self.stoppedHere = stoppedHere
+            self.nowPlayingInFront = nowPlayingInFront
+            self.writtenMarginOpen = writtenMarginOpen
+            self.isOnACall = isOnACall
+        }
+    }
+
+    /// The first condition that stops a takeover, for the diagnostic event, or nil when the item may come back.
+    public static func refusal(_ c: Conditions) -> String? {
+        if !c.keepsMusicPlaying { return "switch_off" }
+        if c.alreadyMixing { return "already_mixing" }
+        if c.isFriendMarginPlaying { return "friend_margin" }
+        if !c.isPaused { return "not_paused" }
+        if c.stoppedHere { return "stopped_here" }
+        if c.isOnACall { return "on_a_call" }
+        if c.writtenMarginOpen { return "written_margin" }
+        if c.nowPlayingInFront { return "now_playing_in_front" }
+        return nil
+    }
+
+    public static func mayTakeOver(_ c: Conditions) -> Bool { refusal(c) == nil }
+}
+
 /// Music started while an item played alone, with Play over music on (#4677). iOS paused the item when the music
 /// took the session. The watch looks at the other audio every `pollInterval` from the interruption's `.began`; if
 /// music is still playing once `window` has passed (the background hold's own announcement window), the item comes

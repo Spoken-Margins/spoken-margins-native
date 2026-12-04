@@ -246,3 +246,41 @@ final class MusicTakeoverWatchTests: XCTestCase {
         XCTAssertEqual(tookOver, 1)
     }
 }
+
+final class MusicTakeoverGateTests: XCTestCase {
+    private let open = MusicTakeoverGate.Conditions(
+        keepsMusicPlaying: true, alreadyMixing: false, isFriendMarginPlaying: false, isPaused: true,
+        stoppedHere: false, nowPlayingInFront: false, writtenMarginOpen: false, isOnACall: false
+    )
+
+    func testMusicInTheBackgroundWithTheSwitchOnMayTakeOver() {
+        XCTAssertTrue(MusicTakeoverGate.mayTakeOver(open))
+        XCTAssertNil(MusicTakeoverGate.refusal(open))
+    }
+
+    /// The audit on #5762: a call's audio reads as other audio playing, so without this the item came back during it.
+    func testACallStopsTheTakeover() {
+        var c = open
+        c.isOnACall = true
+        XCTAssertEqual(MusicTakeoverGate.refusal(c), "on_a_call")
+    }
+
+    func testEachConditionTurnedTheOtherWayStopsIt() {
+        let flips: [(String, (inout MusicTakeoverGate.Conditions) -> Void)] = [
+            ("switch_off", { $0.keepsMusicPlaying = false }),
+            ("already_mixing", { $0.alreadyMixing = true }),
+            ("friend_margin", { $0.isFriendMarginPlaying = true }),
+            ("not_paused", { $0.isPaused = false }),
+            ("stopped_here", { $0.stoppedHere = true }),
+            ("on_a_call", { $0.isOnACall = true }),
+            ("written_margin", { $0.writtenMarginOpen = true }),
+            ("now_playing_in_front", { $0.nowPlayingInFront = true })
+        ]
+        for (reason, flip) in flips {
+            var c = open
+            flip(&c)
+            XCTAssertEqual(MusicTakeoverGate.refusal(c), reason)
+            XCTAssertFalse(MusicTakeoverGate.mayTakeOver(c), reason)
+        }
+    }
+}
