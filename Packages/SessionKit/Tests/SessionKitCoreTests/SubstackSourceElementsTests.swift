@@ -505,8 +505,10 @@ final class SubstackSourceElementsTests: XCTestCase {
             let link = try XCTUnwrap(links.first, anchor)
             XCTAssertEqual(link.start, try start(of: "\(label) of care", in: parsed.text), anchor)
         }
-        XCTAssertEqual(SourceElementCapture.cleanedLabel("*foo"), "foo", "a stray mark at the edge still goes")
-        XCTAssertEqual(SourceElementCapture.cleanedLabel("foo__"), "foo")
+        XCTAssertEqual(SourceElementCapture.cleanedLabel("*foo", keepingPairedMarks: true), "foo", "a stray mark at the edge still goes")
+        XCTAssertEqual(SourceElementCapture.cleanedLabel("foo__", keepingPairedMarks: true), "foo")
+        // Captions, alt text and table cells keep the old edge trim: only a link's words must match the text.
+        XCTAssertEqual(SourceElementCapture.cleanedLabel("_Photo: Jane Doe_"), "Photo: Jane Doe")
     }
 
     /// The same address twice, far apart, is one link at its first place (#2032's rule, kept by #5537).

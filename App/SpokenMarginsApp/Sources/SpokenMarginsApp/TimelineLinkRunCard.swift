@@ -107,7 +107,7 @@ struct TimelineLinkRunRow<Menu: View>: View, Equatable {
             let isLit = run.elements[offset].id == lit
             text[lower..<upper].font = .callout.weight(.semibold)
             text[lower..<upper].backgroundColor = AppColors.evergreen.opacity(isLit ? 0.4 : 0.16)
-            if isLit { text[lower..<upper].underlineStyle = .single }
+            if isLit { text[lower..<upper].underlineStyle = Text.LineStyle.single }
         }
         return text
     }

@@ -144,13 +144,18 @@ enum SourceElementCapture {
 
     /// Words from the page's Markdown as the cleaned text reads them: links keep their words, emphasis and code
     /// marks go, escapes are undone, entities and spacing are normalized the way the text is.
-    static func cleanedLabel(_ raw: String) -> String {
+    /// `keepingPairedMarks` is for a link's words (#5537): the text keeps `_long_ history` as written, so the label keeps a
+    /// mark that has a partner inside it and names the words the text has. Captions, alt text and table cells keep the old
+    /// trim of every edge mark.
+    static func cleanedLabel(_ raw: String, keepingPairedMarks: Bool = false) -> String {
         var value = raw.replacingOccurrences(of: #"!?\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
         value = value.replacingOccurrences(of: #"\*\*([^*]+)\*\*"#, with: "$1", options: .regularExpression)
         value = value.replacingOccurrences(of: #"(?<!\*)\*([^*]+)\*(?!\*)"#, with: "$1", options: .regularExpression)
         value = value.replacingOccurrences(of: #"`([^`]+)`"#, with: "$1", options: .regularExpression)
         value = value.replacingOccurrences(of: #"\\([\\`*{}\[\]()#+\-.!_>])"#, with: "$1", options: .regularExpression)
-        value = trimmingStrayEmphasisMarks(value)
+        value = keepingPairedMarks
+            ? trimmingStrayEmphasisMarks(value)
+            : value.replacingOccurrences(of: #"^[*_]+|[*_]+$"#, with: "", options: .regularExpression)
         return SpeechTextNormalizer.normalizeImportedText(value)
     }
 
