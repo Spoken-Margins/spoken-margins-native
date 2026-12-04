@@ -126,11 +126,18 @@ public struct LibraryRowDetail: Equatable, Sendable {
     /// - Parameter place: the row's place in a collection (#5473). It goes before the length in `lead`.
     public init(
         byline: String?, kind: String, length: String?, listening: String?, status: String?, matched: String? = nil,
-        place: String? = nil
+        place: String? = nil, draft: String? = nil
     ) {
         self.length = Self.nonEmpty(length)
         self.place = Self.nonEmpty(place)
-        rest = [matched, byline, kind, listening, status].compactMap(Self.nonEmpty).joined(separator: Self.separator)
+        rest = [matched, byline, kind, draft, listening, status].compactMap(Self.nonEmpty).joined(separator: Self.separator)
+    }
+
+    /// "Draft 2" on a row whose document has several drafts, "New draft?" on one the listener is asked about (#5523), or
+    /// nil. It follows the kind: "19 min · Text · Draft 2".
+    public static func draftLabel(draftNumber: Int?, asked: Bool) -> String? {
+        if let draftNumber { return "Draft \(draftNumber)" }
+        return asked ? "New draft?" : nil
     }
 
     /// The part of the line that never truncates: the place and the length, "3 · 41 min"; nil when neither is there.

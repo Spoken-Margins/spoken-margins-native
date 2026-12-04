@@ -39,6 +39,8 @@ public class InMemorySessionRepository: SessionRepository, @unchecked Sendable {
     /// I13 documents by item id, then extraction version.
     public var structuredDocuments: [String: [Int: StructuredDocument]] = [:]
     public var sourceElements: [String: SourceElementsRecord] = [:]
+    /// Revised drafts' links by the later draft's id (#5523).
+    public var draftLinks: [String: DraftLink] = [:]
     /// Publisher audio by item id (#545).
     public var publisherAudio: [String: PublisherAudio] = [:]
     public var publisherAudioChoices: [String: PublisherAudioChoice] = [:]
@@ -449,6 +451,14 @@ public class InMemorySessionRepository: SessionRepository, @unchecked Sendable {
     public func loadFeedRefreshState(subscriptionId: String) throws -> FeedRefreshState? { feedRefreshStates[subscriptionId] }
     public func saveSourceSuggestionDecision(_ decision: SourceSuggestionDecision) throws { sourceSuggestionDecisions[decision.sourceId] = decision }
     public func loadSourceSuggestionDecision(sourceId: String) throws -> SourceSuggestionDecision? { sourceSuggestionDecisions[sourceId] }
+}
+
+extension InMemorySessionRepository: DraftLinkRepository {
+    public func saveDraftLink(_ link: DraftLink) throws { draftLinks[link.itemId] = link }
+    public func loadDraftLinks() throws -> [DraftLink] {
+        // Deleting an item for good takes its link with it, as the SQLite store's item_id column does.
+        draftLinks.values.filter { items[$0.itemId] != nil }.sorted { $0.itemId < $1.itemId }
+    }
 }
 
 extension InMemorySessionRepository: SourceElementsRepository {

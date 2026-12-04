@@ -20,11 +20,14 @@ public protocol LibraryQueryRow {
     /// When the newest friend's Margins that count (`SharedMarginTally.total`) arrived on this item: the newest
     /// `ImportedCommentaryLayer.importedAt`, never the sender's own clock (#4101).
     var friendMarginsArrivedAt: Date? { get }
+    /// A later draft of this document is in the Library (#5523): the lists leave this one out, and a search finds it.
+    var isOlderDraft: Bool { get }
 }
 
 extension LibraryQueryRow {
     /// Rows that don't track shared Margins have none.
     public var sharedMargins: SharedMarginTally { .none }
+    public var isOlderDraft: Bool { false }
     public var publishedAt: Date? { nil }
     public var friendMarginsArrivedAt: Date? { nil }
 
@@ -52,6 +55,8 @@ public enum LibraryQueryEngine {
         let normalizedQuery = libraryQuery.query.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return libraryItems.filter { row in
+            // One row per document: an older draft is listed only when a search asks for it (#5523).
+            if row.isOlderDraft, normalizedQuery.isEmpty { return false }
             let metadataMatch = normalizedQuery.isEmpty
                 || titleSourceOrAuthorMatches(row, normalizedQuery: normalizedQuery)
                 || (includingSenders && row.sharedMargins.senderMatches(libraryQuery.query))
