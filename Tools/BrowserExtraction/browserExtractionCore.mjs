@@ -160,7 +160,14 @@ function tableSpan(cell, attribute) {
   return Number.isFinite(value) && value >= 1 ? Math.min(value, MAX_TABLE_SPAN) : 1;
 }
 
-// The cell's words, with a space where a paragraph or line break separates
+// Elements whose text is code or markup, never words a reader sees. A page
+// drawn by its own scripts (a Next.js shell, say) sends a body that holds
+// nothing but an empty <div> and a JSON <script>; textContent would read that
+// JSON aloud as the article, and the app blocks the page's scripts, so the
+// page never fills in (#5810).
+const NON_READABLE_TAGS = new Set(["script", "style", "noscript", "template"]);
+
+// The node's words, with a space where a paragraph or line break separates
 // them. Read only: the fallback path runs on the listener's live page.
 function cellWords(node, parts) {
   if (node.nodeType === 3) {
@@ -168,7 +175,7 @@ function cellWords(node, parts) {
     return;
   }
   const tag = String(node.tagName || "").toLowerCase();
-  if (tag === "script" || tag === "style") {
+  if (NON_READABLE_TAGS.has(tag)) {
     return;
   }
   const breaks = TABLE_CELL_BREAKS.has(tag);
@@ -180,6 +187,33 @@ function cellWords(node, parts) {
   }
   if (breaks) {
     parts.push(" ");
+  }
+}
+
+// The words a reader sees in an element. The old "innerText || textContent"
+// read a script-drawn page's JSON: innerText leaves scripts out, so on a page
+// whose body is only scripts it is empty, and textContent then took them in
+// (#5810). One walk that skips them gives the same answer in every browser.
+export function readableText(element) {
+  const parts = [];
+  for (const child of Array.from(element.childNodes || [])) {
+    cellWords(child, parts);
+  }
+  return normalizeWhitespace(parts.join(""));
+}
+
+// A page's whole text that is one JSON value is a script's data, not an
+// article. Prose that merely starts with a brace is not valid JSON.
+export function isDataBlob(text) {
+  const trimmed = String(text || "").trim();
+  if (!/^[\[{]/.test(trimmed) || !/[\]}]$/.test(trimmed)) {
+    return false;
+  }
+  try {
+    const value = JSON.parse(trimmed);
+    return value !== null && typeof value === "object";
+  } catch {
+    return false;
   }
 }
 
@@ -635,7 +669,7 @@ export function extractReadableMarkdown(documentRef) {
   const markdown = htmlTablesAsMarkdown(normalizeSocialEmbedsForReading(
     String(result.contentMarkdown || result.content || "")
   ), documentRef).trim();
-  if (!markdown || markdown.startsWith("Partial conversion completed with errors.")) {
+  if (!markdown || markdown.startsWith("Partial conversion completed with errors.") || isDataBlob(markdown)) {
     throw new Error("No readable page text was found.");
   }
   return { markdown, result };
@@ -675,9 +709,9 @@ export function fallbackReadableMarkdown(documentRef) {
     .filter(element => isBlock(element) && !insideBlock(element));
   const rendered = blocks.map(renderFallbackBlock).filter(Boolean);
   const markdown = rendered.join("\n\n").trim();
-  const fallbackText = normalizeWhitespace(root.innerText || root.textContent || "");
+  const fallbackText = readableText(root);
   const text = markdown || fallbackText;
-  if (!text) {
+  if (!text || isDataBlob(text)) {
     throw new Error("No readable page text was found in the article, main content, or page body.");
   }
   return text;
@@ -692,7 +726,7 @@ function renderFallbackBlock(element) {
     // A cell's paragraphs are not sentences of their own (#5364).
     return tableToMarkdown(element) || null;
   }
-  const text = normalizeWhitespace(element.innerText || element.textContent || "");
+  const text = readableText(element);
   if (!text) {
     return null;
   }
