@@ -72,7 +72,7 @@ final class LibraryItemRowFlows: ObservableObject {
                 guard row.isCompleted else { return nil }
                 return { model.saveSpokenNoteToExportFolder(noteId: noteId, title: row.title) }
             },
-            onDelete: { model.moveItemToTrash(id: row.id) },
+            onDelete: { model.moveDocumentToTrash(row: row) }, // every draft of a document goes together (#5523)
             place: Self.rowPlace(place),
             playHint: Self.playHint(row, in: place),
             onRemoveFromCollection: onRemoveFromCollection

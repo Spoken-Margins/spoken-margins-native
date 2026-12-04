@@ -41,6 +41,10 @@ struct UserFeedbackEvent: Identifiable, Equatable {
     /// any Retry, so the answer to their tap is what they see (#5418).
     var answersRetryTap = false
 
+    /// The banner's own SF Symbol in place of the kind's, for an import that was a new draft, the same text or a question
+    /// (#5523). Nil for every other banner.
+    var symbol: String? = nil
+
     /// Each event is new, so its id decides equality; the retry action can't be compared.
     static func == (lhs: UserFeedbackEvent, rhs: UserFeedbackEvent) -> Bool {
         lhs.id == rhs.id
@@ -143,8 +147,9 @@ struct UserFeedbackBanner: View {
 
     private var messageRow: some View {
         HStack(spacing: 10) {
-            Image(systemName: iconName)
-                .foregroundStyle(iconColor)
+            Image(systemName: feedback.symbol ?? iconName)
+                .foregroundStyle(feedback.symbol == nil ? iconColor : AppColors.evergreen)
+                .modifier(DraftBannerIconRise(active: feedback.symbol == "doc.on.doc", id: feedback.id))
             Text(feedback.message)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(largeText ? nil : (feedback.kind == .error ? 6 : 3))
@@ -262,6 +267,29 @@ struct ItemLastFailureCard: View {
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppColors.border))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("item.lastFailure")
+        }
+    }
+}
+
+/// A new draft's banner icon (#5523): its front page rises 8 pt and fades in once, over 0.45 s. Still under Reduce Motion.
+private struct DraftBannerIconRise: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let active: Bool
+    let id: UUID
+    @State private var risen = false
+
+    func body(content: Content) -> some View {
+        if active && !reduceMotion {
+            content
+                .offset(y: risen ? 0 : 8)
+                .opacity(risen ? 1 : 0)
+                .onAppear { withMotion(.easeOut(duration: 0.45)) { risen = true } }
+                .onChange(of: id) { _, _ in
+                    risen = false
+                    withMotion(.easeOut(duration: 0.45)) { risen = true }
+                }
+        } else {
+            content
         }
     }
 }

@@ -32,7 +32,9 @@ extension Gate1AppModel {
 
     /// #828: Safari shares imported at launch or foreground. One item gets the usual confirmation with Play now;
     /// several share one message with no button. Nothing plays by itself.
-    func reportPendingHandoffsAdded(itemIds: [String]) {
+    /// `outcomes` names the shared files that were a new draft, the same text again or asked about (#5523): one of those
+    /// on its own gets its own banner; in a batch it counts as added, except that the same text again is not counted.
+    func reportPendingHandoffsAdded(itemIds: [String], outcomes: [String: ImportOutcome] = [:]) {
         // The same page shared twice before foreground saves one item twice.
         var seen = Set<String>()
         let itemIds = itemIds.filter { seen.insert($0).inserted }
@@ -42,7 +44,10 @@ extension Gate1AppModel {
         reportPastImportCapture {
             if itemIds.count == 1 {
                 let title = libraryItems.first { $0.id == first }?.title ?? "Shared source"
-                reportAddedToLibrary(title: title, itemId: first)
+                reportImportOutcome(outcomes[first] ?? .added, title: title, itemId: first)
+            } else if itemIds.allSatisfy({ outcomes[$0] == .alreadyHere }) {
+                let title = libraryItems.first { $0.id == first }?.title ?? "Shared source"
+                reportImportOutcome(.alreadyHere, title: title, itemId: first)
             } else {
                 reportConfirmation(AddedToLibraryConfirmation.message(addedCount: itemIds.count, nowPlayingIsEmpty: nowPlayingIsEmpty))
             }
