@@ -722,6 +722,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
         pendingStartRef.current = options.start && { ...options.start, episodeId: id, seekTo: options.at ?? audio.currentTime };
         if (options.at !== undefined) audio.currentTime = options.at;
+        // Playing it again leaves a written Margin's reading behind, so the episode is never held by a reading Pause can't reach.
+        if (readingHold.current) stopReading();
         const starting = audio.play().catch(() => undefined);
         // After play() has started, never before: an await ahead of it loses the tap's gesture (Safari). #4425
         void dataRef.current.addToLibrary(id, { quiet: true });
@@ -798,7 +800,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       await starting;
       return 'played';
     },
-    [relay, save, toast, stopClip, apply, retry, onPlayRejected, placeWhenLengthKnown],
+    [relay, save, toast, stopClip, stopReading, apply, retry, onPlayRejected, placeWhenLengthKnown],
   );
 
   const open = useCallback(
@@ -851,10 +853,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (readingHold.current === 'sounding') {
-      // The episode is already held for the reading: only the voice stops, and Play carries it on.
-      reading.current?.pause();
+      // The episode is already held for the reading: only the voice stops, and Play carries it on. Marked first: a
+      // browser that can't hold speech ends the reading inside pause(), and that end must not restart the episode.
       readingHold.current = 'paused';
       setMarginPlaying(false);
+      reading.current?.pause();
       return;
     }
     pauseUnderReading({ episode: () => audioRef.current?.pause(), reading: () => reading.current?.pause() });
