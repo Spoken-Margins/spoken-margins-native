@@ -110,8 +110,15 @@ enum ShareLinkCardPicture {
             let hookTop = promiseTop - 8 - quoteFont.lineHeight
             rule.setFill()
             UIRectFill(CGRect(x: margin, y: hookTop + 4, width: 6, height: promiseTop + promiseHeight - hookTop - 4))
-            let hook = NSMutableAttributedString(string: card.hook + " ", attributes: [.font: hookFont, .foregroundColor: ink])
-            hook.append(NSAttributedString(string: "“…”", attributes: [.font: quoteFont, .foregroundColor: rule]))
+            // A long name shrinks the hook rather than cutting its "“…”" off the end.
+            var hook = NSMutableAttributedString()
+            for size in stride(from: 34, through: 22, by: -2) {
+                hook = NSMutableAttributedString(string: card.hook + " ", attributes: [
+                    .font: hookFont.withSize(CGFloat(size)), .foregroundColor: ink,
+                ])
+                hook.append(NSAttributedString(string: "“…”", attributes: [.font: quoteFont.withSize(CGFloat(size) + 6), .foregroundColor: rule]))
+                if ceil(hook.size().width) <= width - 26 { break }
+            }
             draw(hook, in: CGRect(x: margin + 26, y: hookTop, width: width - 26, height: quoteFont.lineHeight + 4), lines: 1)
             draw(NSAttributedString(string: card.promise, attributes: [.font: promiseFont, .foregroundColor: muted]),
                  in: CGRect(x: margin + 26, y: promiseTop, width: width - 26, height: promiseHeight), lines: 2)
