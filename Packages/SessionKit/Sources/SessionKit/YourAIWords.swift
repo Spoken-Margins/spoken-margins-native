@@ -59,6 +59,8 @@ public enum YourAIWords {
     /// What a chosen file holds: a list for the arrival, or the message for why nothing is imported.
     public enum FileReading: Equatable, Sendable {
         case list(LinkListFile)
+        /// A saved reply holding the rules block from the listener's AI (#4050); it goes to the Rules screen.
+        case aiRules(AIRulesReply.Content)
         case refused(String)
     }
 
@@ -67,6 +69,12 @@ public enum YourAIWords {
     public static func readFile(_ data: Data?) -> FileReading {
         guard let data else { return .refused(fileUnreadable) }
         if data.count > LinkListFile.maxFileBytes { return .refused(LinkListFile.tooLargeMessage) }
+        if let text = String(data: data, encoding: .utf8), AIRulesReply.mightContain(text) {
+            switch AIRulesReply.read(text) {
+            case .rules(let content): return .aiRules(content)
+            case .refused(let message): return .refused(message)
+            }
+        }
         switch LinkListFile.recognize(data) {
         case .linkList(let list): return .list(list)
         case .rejected(let message): return .refused(message)

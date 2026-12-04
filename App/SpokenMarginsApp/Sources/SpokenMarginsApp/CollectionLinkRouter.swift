@@ -13,6 +13,8 @@ final class CollectionLinkRouter: ObservableObject {
         case following(String)
         /// The Library's collection screen, by its Library part's id.
         case library(String)
+        /// The Rules screen, where a reply from the listener's AI waits (#4050).
+        case rules
     }
 
     @Published var pending: Target?
@@ -22,7 +24,7 @@ final class CollectionLinkRouter: ObservableObject {
     func open(_ target: Target, model: Gate1AppModel) {
         pending = target
         switch target {
-        case .following: model.requestedExperienceRoot = .sources
+        case .following, .rules: model.requestedExperienceRoot = .sources
         case .library: model.requestedExperienceRoot = .library
         }
     }

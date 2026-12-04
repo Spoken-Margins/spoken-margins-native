@@ -7,11 +7,14 @@ public struct LinkListPasteRead: Equatable, Sendable {
         case pasteAndGo
         case card
         case yourAI
+        /// The Rules screen's Paste reply (#4050).
+        case rules
 
         public init(_ surface: ClipboardLinkOffer.Surface) {
             switch surface {
             case .card: self = .card
             case .yourAI: self = .yourAI
+            case .rules: self = .rules
             }
         }
     }
