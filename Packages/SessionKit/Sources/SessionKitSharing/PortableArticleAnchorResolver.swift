@@ -329,12 +329,9 @@ public enum PortableArticleAnchorResolver {
         }
     }
 
+    /// One folding for packets and drafts (#5523): `TextFolding` is the rule, unchanged from what this held before.
     private static func normalizedText(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: normalizationLocale)
-            .replacingOccurrences(of: #"[^\p{L}\p{N}]+"#, with: " ", options: .regularExpression)
-            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased(with: normalizationLocale)
+        TextFolding.folded(text)
     }
 }
 

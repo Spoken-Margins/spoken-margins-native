@@ -1099,11 +1099,12 @@ public final class SessionEngine {
     @discardableResult
     public func importBrowserText(_ handoff: BrowserTextHandoff, structuredDocument: StructuredDocument? = nil) throws -> SessionSnapshot { // the listener's own import (#4178)
         try require("importBrowserText", category: "sync", capabilities: ["browser_session_handoff", "canonical_persistence"])
-        let (item, deterministicMap, document, persisted) = try browserTextImportRecords(handoff, structuredDocument: structuredDocument)
+        let (item, deterministicMap, document, persisted, draft) = try browserTextImportRecords(handoff, structuredDocument: structuredDocument)
         if !persisted {
             try saveItem(item)
             if let deterministicMap { try repository.saveListeningMap(deterministicMap) }
             try saveStructuredDocument(document, itemId: item.id)
+            try browserTextImporter().saveDraftLink(draft)
         } else { forgetDocumentCaches(itemId: item.id) }
         browserTextImporter().saveSourceElements(for: handoff, item: item)
         forgetFailure(unlessItemIs: item.id)
@@ -1134,17 +1135,26 @@ public final class SessionEngine {
     public func importBrowserTextInBackground(
         _ handoff: BrowserTextHandoff, structuredDocument: StructuredDocument? = nil, listenerAdded: Bool = true
     ) throws -> Item {
+        try importBrowserTextInBackgroundWithOutcome(handoff, structuredDocument: structuredDocument, listenerAdded: listenerAdded).item
+    }
+
+    /// The same import, and what it was to the drafts already here (#5523): `.added` for anything but a shared Markdown
+    /// or text file, which may be the same text again, a revised draft or a document asked about.
+    public func importBrowserTextInBackgroundWithOutcome(
+        _ handoff: BrowserTextHandoff, structuredDocument: StructuredDocument? = nil, listenerAdded: Bool = true
+    ) throws -> (item: Item, outcome: ImportOutcome) {
         try require("importBrowserText", category: "sync", capabilities: ["browser_session_handoff", "canonical_persistence"])
-        let (item, deterministicMap, document, persisted) = try browserTextImportRecords(
+        let (item, deterministicMap, document, persisted, draft) = try browserTextImportRecords(
             handoff, structuredDocument: structuredDocument, listenerAdded: listenerAdded)
         if !persisted {
             try saveItem(item)
             if let deterministicMap { try repository.saveListeningMap(deterministicMap) }
             try saveStructuredDocument(document, itemId: item.id)
+            try browserTextImporter().saveDraftLink(draft)
         } else { forgetDocumentCaches(itemId: item.id) }
         browserTextImporter().saveSourceElements(for: handoff, item: item)
         keepHeldItemInStep(with: item)
-        return item
+        return (item, draft?.outcome ?? .added)
     }
 
     /// The same import, except it never reads or writes the store on the main actor, so a long page, a long PDF or
@@ -5330,11 +5340,12 @@ public final class SessionEngine {
         _ handoff: BrowserTextHandoff,
         structuredDocument: StructuredDocument? = nil,
         listenerAdded: Bool = true
-    ) throws -> (Item, ListeningMap?, StructuredDocument?, Bool) {
-        guard case .records(let item, let map, let document, let persisted) = try browserTextImporter(listenerAdded: listenerAdded).outcome(handoff, structuredDocument: structuredDocument, upgrade: .inline) else {
+    ) throws -> (Item, ListeningMap?, StructuredDocument?, Bool, DraftImportResult?) {
+        let result = try browserTextImporter(listenerAdded: listenerAdded).outcomeWithDraft(handoff, structuredDocument: structuredDocument, upgrade: .inline)
+        guard case .records(let item, let map, let document, let persisted) = result.outcome else {
             throw SessionKitError.invalidCommandForState("importBrowserText")
         }
-        return (item, map, document, persisted)
+        return (item, map, document, persisted, result.draft)
     }
 
     /// `listenerAdded: false` is only for an import the listener didn't ask for; the source-elements save passes it

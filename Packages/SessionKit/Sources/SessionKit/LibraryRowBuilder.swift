@@ -72,6 +72,7 @@ public enum LibraryRowBuilder {
         ).compactMapValues { records in
             records.max { $0.updatedAt < $1.updatedAt }
         }
+        let drafts = DraftChains(links: data.draftLinks, items: data.items) // the Library's deleted items count too (#5523)
         return items.enumerated().map { storageRank, item in
             let sessions = sessionsByItemId[item.id] ?? []
             // An item finished and then added again reads as a fresh add: its old finished listening gives no percentage and no Continue (#4183).
@@ -134,6 +135,9 @@ public enum LibraryRowBuilder {
             row.textCharacterCount = row.hasNativeAudio ? nil : item.textCharacterCount
             row.mediaDurationMs = PlayableLength.ms(media: item.media)
             row.continuationMediaTimeMs = continuation?.position.mediaTimeMs
+            row.draftNumber = drafts.number(of: item.id)
+            row.isOlderDraft = drafts.isOlderDraft(item.id)
+            row.draftAsked = drafts.askedAbout(item.id) != nil
             return row
         }
     }

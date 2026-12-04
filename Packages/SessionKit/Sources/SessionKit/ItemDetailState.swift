@@ -93,6 +93,9 @@ public struct ItemDetailState: Equatable, Sendable {
     /// For a meeting transcript: "Meeting on Thu 12 Nov, 15:00 · 48 min · Priya Patel and Sam Lee" (#2997). Worked out when
     /// the detail loads, from the item's times record. Nil for every other item.
     public var meetingLine: String?
+    /// The item's drafts and what the item screen says about them (#5523). Empty for an item with one draft that was
+    /// never written over, which is nearly every item.
+    public var drafts = DraftDetail()
 
     public init(
         id: String = "",

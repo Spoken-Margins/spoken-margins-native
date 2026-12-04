@@ -332,6 +332,7 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         case "show_less_mark": return columns(ShowLessMark.self, item: { _ in nil })
         case TranscriptTimes.recordKind: return columns(TranscriptTimes.self, item: { $0.itemId })
         case ReplyBoxRecord.recordKind: return columns(ReplyBoxRecord.self, item: { _ in nil })
+        case DraftLink.recordKind: return columns(DraftLink.self, item: { $0.itemId })
         default: return nil
         }
     }
@@ -3209,3 +3210,24 @@ extension SQLiteSessionStore: ConcurrentSessionRepository {}
 
 extension SQLiteSessionStore: PaperSourceStoring {}
 extension SQLiteSessionStore: ReplyBoxStoring {}
+
+/// Revised drafts' links (#5523): their own record kind, one row per later draft, with that draft's id as the row's id
+/// and `item_id`, so deleting the draft for good deletes its link. No table or column changes and schema 5 stays: an
+/// older build reads every record by a kind it knows and never this one.
+extension SQLiteSessionStore: DraftLinkRepository {
+    public func saveDraftLink(_ link: DraftLink) throws {
+        try save(kind: DraftLink.recordKind, id: link.itemId, sessionId: nil, itemId: link.itemId, value: link)
+    }
+
+    public func loadDraftLinks() throws -> [DraftLink] {
+        try query("SELECT kind, id, payload FROM records WHERE kind = ? ORDER BY id;", [DraftLink.recordKind])
+    }
+}
+
+/// The draft matcher's candidates (#5523): file-imported text items, Recently Deleted included. The Library's summaries
+/// say which they are without decoding any text; only those few items are read whole.
+extension SQLiteSessionStore: FileTextItemLookup {
+    public func listFileTextItems() throws -> [Item] {
+        try listItemSummaries(includeDeleted: true).filter(DraftMatch.takesPart).compactMap { try? loadItem(id: $0.id) }
+    }
+}
