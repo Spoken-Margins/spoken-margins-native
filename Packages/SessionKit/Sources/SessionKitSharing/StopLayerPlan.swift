@@ -87,7 +87,8 @@ public enum StopLayerPlan {
     }
 
     /// The entry of `reply` that is for the sheet's `item`: the entry whose link is the item's wins; otherwise a single
-    /// entry with stops is taken as the item's, unless its link or title names another Library item.
+    /// entry with stops is taken as the item's, unless its link or title names another Library item. A link-less entry
+    /// with the item's own title is the item's even when another copy has that title too.
     public static func sheetEntry(_ reply: StopLayerReply, item: Candidate, library: [Candidate]) -> SheetPaste {
         if let own = reply.entries.first(where: { entry in entry.url.map(item.matches) ?? false }) {
             return .stops(reply, own)
@@ -96,6 +97,10 @@ public enum StopLayerPlan {
         guard withStops.count == 1, let only = withStops.first else {
             return .refused(severalArticlesMessage)
         }
+        if only.url == nil, let title = only.title {
+            let key = StopLayerReply.titleKey(title)
+            if !key.isEmpty, key == StopLayerReply.titleKey(item.title) { return .stops(reply, only) }
+        }
         if let other = matchItem(only, in: library.filter { $0.id != item.id }) {
             return .refused(otherItemMessage(title: other.title))
         }
@@ -103,8 +108,9 @@ public enum StopLayerPlan {
     }
 
     /// The Library item an entry's stops are for, away from the sheet: by link (the form packets use), else, for an entry
-    /// with no link, by title (`StopLayerReply.titleKey`) when exactly one item has it, or, when none has it and the
-    /// entry's title has no subtitle, when exactly one item's title is it before a subtitle (the AI dropped it).
+    /// with no link, by title (`StopLayerReply.titleKey`) when exactly one item has it, or, when none has it, when exactly
+    /// one item's title is the entry's before a subtitle (the AI added one) or, for an entry with no subtitle, is the
+    /// entry's title followed by one (the AI dropped it).
     public static func matchItem(_ entry: StopLayerReply.Entry, in library: [Candidate]) -> Candidate? {
         if let url = entry.url {
             return library.first { $0.matches(url: url) }
@@ -115,7 +121,10 @@ public enum StopLayerPlan {
         let keyed = library.map { (candidate: $0, key: StopLayerReply.titleKey($0.title)) }
         let found = keyed.filter { $0.key == key }
         if !found.isEmpty { return found.count == 1 ? found[0].candidate : nil }
-        guard StopLayerReply.mainTitleKey(key) == nil else { return nil }
+        if let main = StopLayerReply.mainTitleKey(key) {
+            let byWhole = keyed.filter { $0.key == main }
+            return byWhole.count == 1 ? byWhole[0].candidate : nil
+        }
         let byMain = keyed.filter { StopLayerReply.mainTitleKey($0.key) == key }
         return byMain.count == 1 ? byMain[0].candidate : nil
     }

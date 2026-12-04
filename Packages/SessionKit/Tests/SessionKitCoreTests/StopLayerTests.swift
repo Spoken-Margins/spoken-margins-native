@@ -359,6 +359,21 @@ final class StopLayerPlanTests: XCTestCase {
         XCTAssertEqual(StopLayerPlan.readSheetPaste("Just some words", item: item, library: []), .refused(StopLayerPlan.noStopsMessage))
     }
 
+    /// Two copies of one essay (a brought-in PDF and its pasted text) share a title. Asked from either, a link-less reply
+    /// is for the sheet's own copy, not refused as "for another article".
+    func testTheSheetTakesALinkLessEntryWithItsOwnTitleWhenAnotherCopyHasItToo() throws {
+        let item = StopLayerPlan.Candidate(id: "pdf", title: "Essay", urls: [])
+        let copy = StopLayerPlan.Candidate(id: "text", title: "Essay", urls: [])
+        let titled = StopLayerPlan.Candidate(id: "long", title: "Essay: a study", urls: [])
+        let reply = StopLayerReply(by: "Claude", entries: [StopLayerReply.Entry(url: nil, title: "\u{201C}Essay.\u{201D}", stops: [StopLayerReply.Stop(quote: quoteA, note: "n")])])
+        guard case .stops(_, let own) = StopLayerPlan.sheetEntry(reply, item: item, library: [item, copy]) else {
+            return XCTFail("the sheet's own title is the sheet's")
+        }
+        XCTAssertEqual(own.title, "\u{201C}Essay.\u{201D}")
+        // The sheet's title only before a subtitle, and another item has the whole title: that other item's.
+        XCTAssertEqual(StopLayerPlan.sheetEntry(reply, item: titled, library: [titled, copy]), .refused(StopLayerPlan.otherItemMessage(title: "Essay")))
+    }
+
     func testAURLLessEntryMatchesByTitleOnlyWhenOneItemHasIt() {
         let entry = StopLayerReply.Entry(url: nil, title: "  field   NOTES ", stops: [])
         let one = StopLayerPlan.Candidate(id: "1", title: "Field notes", urls: [])
@@ -394,6 +409,15 @@ final class StopLayerPlanTests: XCTestCase {
             ("The Bitter Lesson", ["The Bitter Lesson: a revisit"], 0, #line),
             ("The Bitter Lesson", ["The Bitter Lesson \u{2014} a revisit"], 0, #line),
             ("The Bitter Lesson", ["The Bitter Lesson", "The Bitter Lesson: a revisit"], 0, #line),
+            ("The Bitter Lesson", ["The Bitter Lesson \u{B7} Example Site"], 0, #line),
+            // The AI added a subtitle the Library's title lacks.
+            ("The Bitter Lesson: a revisit", ["The Bitter Lesson"], 0, #line),
+            ("The Bitter Lesson \u{2014} Rich Sutton", ["The Bitter Lesson"], 0, #line),
+            ("Notes: Part 1", ["Notes", "notes."], nil, #line),
+            // "&" and "and".
+            ("Tom & Jerry", ["Tom and Jerry"], 0, #line),
+            ("Q&A night", ["Q & A night"], 0, #line),
+            ("Rock & roll", ["Rock n roll"], nil, #line),
             // Lookalikes and nothing to go on.
             ("Notes", ["Notes: Part 1", "Notes: Part 2"], nil, #line),
             ("Notes: Part 1", ["Notes: Part 2"], nil, #line),

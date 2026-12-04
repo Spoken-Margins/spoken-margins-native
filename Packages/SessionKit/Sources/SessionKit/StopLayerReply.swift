@@ -161,11 +161,12 @@ public struct StopLayerReply: Equatable, Sendable {
     /// Normalized for matching a URL-less entry to a Library item by title, the same on both sides however the AI echoes
     /// it: the prompt gives it with `"` as `'` and newlines folded (`GoodPartsPrompt.make`), and an AI may curl or drop
     /// the quotes, write "..." for "…", a plain hyphen for a dash, drop the accents or add a full stop. NFC, case and
-    /// accents folded, quotes dropped, dashes as "-", whitespace collapsed, and trailing punctuation trimmed.
+    /// accents folded, quotes dropped, dashes as "-", "&" as "and", whitespace collapsed, and trailing punctuation trimmed.
     public static func titleKey(_ title: String) -> String {
         let folded = title.precomposedStringWithCanonicalMapping
             .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
             .replacingOccurrences(of: "\u{2026}", with: "...")
+            .replacingOccurrences(of: "&", with: " and ")
         let mapped = String(folded.compactMap { character -> Character? in
             if titleQuotes.contains(character) { return nil }
             return titleDashes.contains(character) ? "-" : character
@@ -174,10 +175,10 @@ public struct StopLayerReply: Equatable, Sendable {
             .trimmingCharacters(in: CharacterSet(charactersIn: ".!?,;:").union(.whitespaces))
     }
 
-    /// A key's title before its subtitle (the first ":", " - " or " | "), for an AI that drops the subtitle. Nil when the
-    /// key has none.
+    /// A key's title before its subtitle or site name (the first ":", " - ", " | " or " · "), for an AI that drops or adds
+    /// one. Nil when the key has none.
     public static func mainTitleKey(_ key: String) -> String? {
-        let cut = [":", " - ", " | "].compactMap { key.range(of: $0)?.lowerBound }.min()
+        let cut = [":", " - ", " | ", " \u{B7} "].compactMap { key.range(of: $0)?.lowerBound }.min()
         guard let cut else { return nil }
         let main = key[..<cut].trimmingCharacters(in: .whitespaces)
         return main.isEmpty ? nil : main
