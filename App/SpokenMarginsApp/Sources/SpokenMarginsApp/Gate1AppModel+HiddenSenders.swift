@@ -1,5 +1,6 @@
 import Foundation
 import SessionKit
+import SessionKitPersistence
 
 /// Hiding one sender's Margins or one Margin, and showing them again (#2846). The list is `hiddenSenders`; the loaders leave a hidden
 /// sender's layers out of every screen. This file only changes the list and reloads what is on screen.
