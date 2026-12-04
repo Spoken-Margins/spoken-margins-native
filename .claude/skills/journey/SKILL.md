@@ -7,6 +7,8 @@ description: How the Spoken Margins Test Desk runs a journey from docs/journeys.
 
 The journeys themselves are in [docs/journeys.md](../../../docs/journeys.md), and the report format is in [docs/workstreams/test-lane.md](../../../docs/workstreams/test-lane.md). Read both before the first run in a session.
 
+**Working notes:** [desk-notes.md](desk-notes.md) has the pool, the look harness for checking a screen's look, seeding recipes, traps and the queue state. Read it at the start of each job and add any new trap to it when the job ends.
+
 ## Who can do this
 
 Only the Test Desk: a Claude Code session opened on the `spoken-margins-native-test-desk` folder, the worktree next to the main checkout (in the desktop app, or a terminal `claude` started there), or a terminal session started with `SM_LANE_ROLE=test-desk`. The lane guard hook in `~/.claude/settings.json` blocks simulator commands in every other session, and `cd` into that folder doesn't count. If a simulator command is blocked here, this session wasn't opened as the Test Desk. Stop and say so; don't try to get around it.
