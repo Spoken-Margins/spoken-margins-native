@@ -52,6 +52,16 @@ public enum ClubWords {
         }
     }
 
+    /// The alert for a Start or a Join that failed. Start shows the `ClubClient` message (Design, "New book club sheet"):
+    /// Join's words talk about a link, which Start has none of (audit on dc9d695, finding 3).
+    public static func actionFailure(_ failure: ClubActions.Failure?, joining: Bool) -> String {
+        switch failure {
+        case .client(let failure): joining ? joinFailure(failure) : failure.message
+        case .badName: "Give the club a name with at least one letter."
+        case .busy, .store, nil: ClubClient.Failure.unexpected.message
+        }
+    }
+
     public static let linkProblemTitle = "Can't open this club"
     public static let damagedLink = "This club link doesn't open a club. Ask your friend to send it again."
 

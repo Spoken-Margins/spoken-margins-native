@@ -327,6 +327,19 @@ final class ClubTests: XCTestCase {
         XCTAssertEqual(try ben.store.loadClubs(), [])
     }
 
+    /// Audit on dc9d695, finding 3: a Start that failed showed Join's words, which talk about a link Start doesn't have.
+    func testAFailedStartSaysTheClientsWordsAndAFailedJoinTalksAboutTheLink() {
+        for failure in [ClubClient.Failure.offline, .disabled, .clubFull, .unexpected, .tooLarge, .serverProblem] {
+            let start = ClubWords.actionFailure(.client(failure), joining: false)
+            XCTAssertEqual(start, failure.message)
+            XCTAssertFalse(start.localizedCaseInsensitiveContains("link"), "Start has no link: \(start)")
+            XCTAssertEqual(ClubWords.actionFailure(.client(failure), joining: true), ClubWords.joinFailure(failure))
+        }
+        XCTAssertEqual(ClubWords.actionFailure(.client(.offline), joining: true), "You're offline. Tap the link again when you're online.")
+        XCTAssertEqual(ClubWords.actionFailure(.badName, joining: false), "Give the club a name with at least one letter.")
+        XCTAssertEqual(ClubWords.actionFailure(nil, joining: false), ClubClient.Failure.unexpected.message)
+    }
+
     func testANameWithNoLetterStartsNothing() async throws {
         let ana = Phone(name: "Ana", server: server, clock: clock)
         do {

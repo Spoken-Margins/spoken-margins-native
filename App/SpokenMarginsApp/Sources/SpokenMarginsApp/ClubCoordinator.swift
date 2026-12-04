@@ -312,27 +312,27 @@ final class ClubCoordinator: ObservableObject {
     func start(name: String, yourName: String?) async throws -> ClubRecord {
         recordConsent()
         let label = yourName.flatMap(FriendName.usable)
-        if let closed = await isOpenForActions() { throw ClubActionError(ClubActions.Failure.client(closed)) }
+        if let closed = await isOpenForActions() { throw ClubActionError(ClubActions.Failure.client(closed), joining: false) }
         do {
             let record = try await makeActions().start(name: name, creatorLabel: label)
             await reloadRecords()
             return record
         } catch {
-            throw ClubActionError(error)
+            throw ClubActionError(error, joining: false)
         }
     }
 
     /// Join: consent, then the header, then the record and a first read of the club's posts.
     func join(_ invite: ClubInvite) async throws -> ClubRecord {
         recordConsent()
-        if let closed = await isOpenForActions() { throw ClubActionError(ClubActions.Failure.client(closed)) }
+        if let closed = await isOpenForActions() { throw ClubActionError(ClubActions.Failure.client(closed), joining: true) }
         do {
             let record = try await makeActions().join(invite)
             await reloadRecords()
             Task { await refresh(clubId: record.clubId) }
             return record
         } catch {
-            throw ClubActionError(error)
+            throw ClubActionError(error, joining: true)
         }
     }
 
@@ -384,27 +384,19 @@ final class ClubCoordinator: ObservableObject {
     }
 }
 
-/// A Start or Join that failed, with the words to show.
+/// A Start or Join that failed, with the words to show (`ClubWords.actionFailure`).
 struct ClubActionError: Error, Equatable {
     let message: String
     let failure: ClubClient.Failure?
 
-    init(_ error: Error) {
+    init(_ error: Error, joining: Bool) {
         if let already = error as? ClubActionError {
             self = already
             return
         }
-        switch error as? ClubActions.Failure {
-        case .client(let failure):
-            self.failure = failure
-            message = ClubWords.joinFailure(failure)
-        case .badName:
-            failure = nil
-            message = "Give the club a name with at least one letter."
-        case .busy, .store, nil:
-            failure = nil
-            message = ClubClient.Failure.unexpected.message
-        }
+        let actionFailure = error as? ClubActions.Failure
+        if case .client(let failure) = actionFailure { self.failure = failure } else { failure = nil }
+        message = ClubWords.actionFailure(actionFailure, joining: joining)
     }
 }
 

@@ -268,7 +268,7 @@ struct ClubStartSheet: View {
                     clubs.inviteToShare = record.invite
                 } catch {
                     isWorking = false
-                    failure = Self.message(for: error)
+                    failure = Self.message(for: error, joining: false)
                 }
             }
         case .join(let invite):
@@ -283,7 +283,7 @@ struct ClubStartSheet: View {
                     clubs.openClub(record.clubId)
                 } catch {
                     isWorking = false
-                    failure = Self.message(for: error)
+                    failure = Self.message(for: error, joining: true)
                 }
             }
         case .agreeAgain:
@@ -305,7 +305,7 @@ struct ClubStartSheet: View {
     }
 
     /// The coordinator already throws `ClubActionError`; wrapping one again would lose its words to the generic line.
-    static func message(for error: Error) -> String {
-        (error as? ClubActionError)?.message ?? ClubActionError(error).message
+    static func message(for error: Error, joining: Bool) -> String {
+        (error as? ClubActionError)?.message ?? ClubActionError(error, joining: joining).message
     }
 }
