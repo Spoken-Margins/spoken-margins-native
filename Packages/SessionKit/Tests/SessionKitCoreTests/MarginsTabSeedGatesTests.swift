@@ -146,15 +146,33 @@ final class MarginsTabSeedGatesTests: XCTestCase {
         let rows = countedRows(seededItem())
         let itemId = UITestingLaunchSeed.podcastItemId
         let standing = PlaybackOpeningPane.cardHoldsNow(
-            friendsMarginWaiting: false, friendsMarginPlaying: false, silentLandingShown: false)
+            friendsMarginWaiting: false, friendsMarginPlaying: false, momentRunning: false, silentLandingShown: false)
         XCTAssertFalse(standing, "an up-next, last, caught-up or saved card")
         var opening = PlaybackOpeningPane()
         XCTAssertTrue(opening.opensOnMarginsTab(itemId: itemId, rows: rows, cardShown: standing),
                       "a friend's item with a Margin ahead and no card to answer opens on Margins")
         for (waiting, playing, landing) in [(true, false, false), (false, true, false), (false, false, true)] {
             XCTAssertTrue(PlaybackOpeningPane.cardHoldsNow(
-                friendsMarginWaiting: waiting, friendsMarginPlaying: playing, silentLandingShown: landing))
+                friendsMarginWaiting: waiting, friendsMarginPlaying: playing, momentRunning: false, silentLandingShown: landing))
         }
+    }
+
+    /// "Hear new Margins first" and "Skip to Sam's Margin" start a review before the playback screen opens. Its card (the
+    /// lead-in, Play now, Skip, Stop) is only drawn on Now, so the open stays there even though the friend's Margin is still
+    /// unheard. Opening on Margins hid the card: the scripted journeys J9 and J14 found no lead-in, and J14's Play at the
+    /// end of an episode sat in the lead-in at 4:40 with nothing on screen to say so (#5764, #5766).
+    func testAReviewOrMomentTheListenerStartedKeepsTheOpenOnNow() {
+        let rows = countedRows(seededItem())
+        let itemId = UITestingLaunchSeed.podcastItemId
+        let running = PlaybackOpeningPane.cardHoldsNow(
+            friendsMarginWaiting: false, friendsMarginPlaying: false, momentRunning: true, silentLandingShown: false)
+        XCTAssertTrue(running, "a review in its lead-in or playing holds Now")
+        var opening = PlaybackOpeningPane()
+        XCTAssertFalse(opening.opensOnMarginsTab(itemId: itemId, rows: rows, cardShown: running),
+                       "the review's card is on Now, so the open is too")
+        opening.leftPlayback()
+        XCTAssertTrue(opening.opensOnMarginsTab(itemId: itemId, rows: rows, cardShown: false),
+                      "with no review running, the same item opens on Margins")
     }
 
     /// The Next Margin pill's bottom room is left on Timeline and Margins, never on Now: there it stacked on Back to

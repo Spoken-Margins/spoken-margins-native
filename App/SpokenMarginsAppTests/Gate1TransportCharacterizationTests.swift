@@ -120,7 +120,7 @@ final class Gate1TransportCharacterizationTests: XCTestCase {
         XCTAssertEqual(audio.calls, [])
         XCTAssertEqual(
             model.lastError,
-            "Enable Mix with Other Audio in Settings before using it for a listening session."
+            "Turn on Play over music in Settings first."
         )
     }
 
