@@ -24,6 +24,8 @@ struct MarginsReadingView: View {
     @ObservedObject private var photoIndex = SavedMarginPhotoIndex.shared
     @State private var selectedMargin: MarginRow?
     @State private var selectedSharedMargin: SharedMarginRow?
+    /// Another item's drafts, read when the view opens on it (#5523). The open item's come with its details.
+    @State private var loadedDrafts: DraftDetail?
 
     let itemId: String
     let itemTitle: String
@@ -76,6 +78,14 @@ struct MarginsReadingView: View {
         .trackedSheet(item: $selectedSharedMargin) { row in
             SharedMarginDetailView(row: row).environmentObject(model)
         }
+        .task(id: itemId) {
+            if itemId != model.selectedItem.id { loadedDrafts = await model.loadDraftDetail(itemId: itemId) }
+        }
+    }
+
+    /// Where this item's Margins are in its text now, and which a later draft revised (#5523).
+    private var drafts: DraftDetail {
+        itemId == model.selectedItem.id ? model.selectedItem.drafts : (loadedDrafts ?? DraftDetail())
     }
 
     /// The sections: the open item's own chapters, scenes or spans; for another item (opened from the Margins tab) the
@@ -149,7 +159,14 @@ struct MarginsReadingView: View {
     /// One Margin, in full: a coloured bar (ochre yours, plum a friend's), where and when or who and where, then every word.
     private func card(_ row: MarginsControlCenter.Row, source: MarginsTabSource) -> some View {
         let own = source.ownRow(row)
-        let meta = own.map { $0.interjection.hasPlace ? $0.placeDescription() : MarginRowWording.noPlace }
+        let drafts = drafts
+        let placement = own.map { drafts.placement(of: $0.interjection.id) } ?? .placed
+        // A passage no longer in a written-over text says so, and one a later draft changed says which (#5523).
+        let meta = own.map {
+            MarginPlacePresentation.readingLine(
+                place: $0.interjection.hasPlace ? $0.placeDescription() : MarginRowWording.noPlace,
+                revisedIn: drafts.revisedInByMarginId[$0.interjection.id], placement: placement)
+        }
             ?? MarginsReadingSections.friendPlaceLine(name: row.shownName, timeMs: row.timeMs, placeText: source.placeText(row))
         let attention = source.attention(row)
         let photo = own.flatMap { photoIndex.photo(forMarginId: $0.interjection.id) }
@@ -183,7 +200,8 @@ struct MarginsReadingView: View {
         .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .contextMenu {
-            if source.canJump(row) {
+            // A passage no longer in a written-over text has no moment to play (#5523).
+            if source.canJump(row) && placement != .missing {
                 Button("Play this moment", systemImage: "play.fill") {
                     source.jump(to: row, model: model)
                     dismiss()

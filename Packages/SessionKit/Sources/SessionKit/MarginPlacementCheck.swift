@@ -48,6 +48,20 @@ public enum MarginPlacementCheck {
         return result
     }
 
+    /// The placement of one Margin in `text`, for the engine as it plays the Margin's moment.
+    public static func placement(of margin: Interjection, text: String, externalReference: String?) -> MarginPlacement {
+        placements(margins: [margin], text: text, externalReference: externalReference)[margin.id] ?? .placed
+    }
+
+    /// A copy of `margin` whose anchor starts at `offset`, its length kept. Never saved.
+    public static func moved(_ margin: Interjection, to offset: Int) -> Interjection {
+        var copy = margin
+        let length = max(0, margin.anchor.endChar - margin.anchor.startChar)
+        copy.anchor.startChar = offset
+        copy.anchor.endChar = offset + length
+        return copy
+    }
+
     static func placement(of anchor: Anchor, in index: FoldedTextIndex) -> MarginPlacement {
         var key = TextFolding.folded(SentenceEdge.firstSentence(of: anchor.anchorAfter))
         if key.count < minimumKeyLength {

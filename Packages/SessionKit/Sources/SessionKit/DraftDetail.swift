@@ -89,6 +89,38 @@ public struct DraftDetail: Equatable, Sendable {
         return margin.anchor.startChar
     }
 
+    /// Margins as the Timeline, Skim and the playback screen place them (#5523): a missing passage is left out, and a
+    /// moved one's copy carries its new place. Copies for showing only; the stored anchor is never rewritten. Margins of
+    /// any other item pass through unchanged.
+    public func placedForPositions(_ margins: [Interjection]) -> [Interjection] {
+        guard !placements.isEmpty else { return margins }
+        return margins.compactMap { margin in
+            switch placements[margin.id] {
+            case .missing?: return nil
+            case .moved(let offset)?: return MarginPlacementCheck.moved(margin, to: offset)
+            case .placed?, nil: return margin
+            }
+        }
+    }
+
+    /// The item's list with every Margin whose passage is missing moved to the end, the rest in their order (#5523).
+    /// `marginId` names a row's own Margin, or nil for a row that isn't one (a friend's).
+    public func missingLast<Row>(_ rows: [Row], marginId: (Row) -> String?) -> [Row] {
+        guard hasMissingPassages else { return rows }
+        var kept: [Row] = []
+        var missing: [Row] = []
+        for row in rows {
+            if let id = marginId(row), placements[id] == .missing { missing.append(row) } else { kept.append(row) }
+        }
+        return kept + missing
+    }
+
+    /// The mini-player's subtitle starts with "Draft 2 ·" and the Margins tab's group line ends with " · Draft 2" when the
+    /// item's document has more than one draft (#5523); VoiceOver adds ", draft 2".
+    public static func playingPrefix(_ number: Int) -> String { "Draft \(number) ·" }
+    public static func groupLineSuffix(_ number: Int?) -> String { number.map { " · Draft \($0)" } ?? "" }
+    public static func spokenSuffix(_ number: Int?) -> String { number.map { ", draft \($0)" } ?? "" }
+
     /// "Added 28 Nov · 19 min · 48 Margins" for a Drafts sheet row.
     public static func rowFootnote(_ row: Row, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current, playbackSpeed: Double = 1) -> String {
         var parts: [String] = []

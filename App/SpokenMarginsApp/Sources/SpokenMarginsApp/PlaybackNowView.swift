@@ -26,7 +26,9 @@ struct PlaybackNowView: View {
         let clock = clockRead ? noteClock?.map : nil
         // Until the Shorter pauses file's clock is read, own rows wait rather than count down on the recording's clock.
         let ownOnPlayingClock = clockRead || !SpokenNoteCleanFiles.namesCleanAudio(playingURL) ? own : []
-        let candidates = ownOnPlayingClock.compactMap { PlaybackNowMargins.Margin(own: $0.interjection, itemID: model.selectedItem.id, clock: clock) }
+        // A written-over text's missing passages count down to nothing; a moved one at its new place (#5523).
+        let candidates = model.selectedItem.drafts.placedForPositions(ownOnPlayingClock.map(\.interjection))
+            .compactMap { PlaybackNowMargins.Margin(own: $0, itemID: model.selectedItem.id, clock: clock) }
             + shared.compactMap { PlaybackNowMargins.Margin(shared: $0.interjection, layer: $0.layer, itemID: model.selectedItem.id) }
         // A generated response has its own clock. Never count down episode Margins against it.
         let isSourceClock = model.snapshot.itemId == model.selectedItem.id

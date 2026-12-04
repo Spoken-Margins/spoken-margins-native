@@ -284,6 +284,67 @@ final class DraftReimportTests: XCTestCase {
         XCTAssertEqual(chains.number(of: c.id), 2)
     }
 
+    /// The owner's item, written over before the fix: a Margin whose passage moved plays at its new place, and one whose
+    /// passage is gone has no moment to go to. Before, both played at their stored offsets, inside other sentences. The
+    /// engine checks as it plays, so every tap that plays a Margin (item screen, Margins tab, reading view, Skim) is held.
+    func testAWrittenOverItemPlaysAMovedMarginAtItsNewPlaceAndRefusesAMissingOne() throws {
+        let (store, engine) = try makeEngine(path: makePath())
+        let text = "A new opening paragraph was put in front of everything else here, and it runs on for a good while longer."
+            + "\n\nThe coast road climbs past the old lighthouse and the shuttered hotel. From the top you can see the whole bay."
+        let item = Item(
+            id: "item-written-over", title: "The Long Way Round", mediaType: "text", text: text,
+            externalReference: "shared-file://share-sheet/the-long-way-round.md", status: "ready",
+            externalReferenceType: "file", createdAt: Date(timeIntervalSince1970: 100))
+        try store.saveItem(item)
+        let session = Session(
+            id: "session-written-over", itemId: item.id, status: "in_progress", phase: .itemPlayback,
+            currentTargetType: .itemTextTTS, currentTargetId: item.id, position: Position(), completionPercent: 0, playbackRate: 1)
+        try store.saveSession(session)
+        func margin(_ id: String, at start: Int, after: String) -> Interjection {
+            Interjection(
+                id: id, itemId: item.id, sessionId: session.id, targetType: .item, targetId: item.id,
+                createdAt: Date(timeIntervalSince1970: 1), roughPercent: 0,
+                anchor: Anchor(anchorType: .text, startChar: start, endChar: start + 12, anchorBefore: "", anchorAfter: after),
+                audioPath: nil, audioStatus: "none", transcriptionStatus: "transcribed", transcript: "Note", cleanedTranscript: nil,
+                displayText: "Note", status: "active")
+        }
+        let moved = margin("moved", at: 0, after: "The coast road climbs past the old lighthouse and the shuttered hotel. From the top")
+        let missing = margin("missing", at: 30, after: "Nobody spoke for the first hour, and then everybody spoke at once.")
+        try store.saveInterjection(moved)
+        try store.saveInterjection(missing)
+        let newPlace = text.distance(from: text.startIndex, to: text.range(of: "The coast road")!.lowerBound)
+
+        _ = try engine.playInterjectionAnchor(moved)
+        XCTAssertEqual(try store.loadSession(id: session.id)?.position.charOffset, newPlace, "a moved passage plays at its new place")
+        XCTAssertEqual(try store.loadInterjections(sessionId: session.id).first { $0.id == "moved" }?.anchor.startChar, 0,
+                       "the stored anchor is never rewritten")
+
+        XCTAssertThrowsError(try engine.playInterjectionAnchor(missing)) { error in
+            XCTAssertEqual(error as? MarginPlaceError, .passageMissing)
+        }
+    }
+
+    /// The Timeline, Skim and the playback screen place Margins through the item's draft detail: a missing one is left
+    /// out and a moved one's copy is at its new place.
+    func testPlacedForPositionsDropsMissingAndMovesMoved() {
+        var drafts = DraftDetail()
+        let anchor = Anchor(anchorType: .text, startChar: 10, endChar: 22, anchorBefore: "", anchorAfter: "x")
+        func margin(_ id: String) -> Interjection {
+            Interjection(
+                id: id, itemId: "i", sessionId: "s", targetType: .item, targetId: "i", createdAt: Date(timeIntervalSince1970: 1),
+                roughPercent: 0, anchor: anchor, audioPath: nil, audioStatus: "none", transcriptionStatus: "transcribed",
+                transcript: "", cleanedTranscript: nil, displayText: "", status: "active")
+        }
+        let margins = [margin("placed"), margin("moved"), margin("missing")]
+        XCTAssertEqual(drafts.placedForPositions(margins), margins, "no placements: unchanged")
+        drafts.placements = ["moved": .moved(offset: 100), "missing": .missing]
+        let placed = drafts.placedForPositions(margins)
+        XCTAssertEqual(placed.map(\.id), ["placed", "moved"])
+        XCTAssertEqual(placed[1].anchor.startChar, 100)
+        XCTAssertEqual(placed[1].anchor.endChar, 112)
+        XCTAssertEqual(placed[0].anchor.startChar, 10)
+    }
+
     // MARK: Helpers
 
     private func addMargins(to item: Item, text: String, store: SQLiteSessionStore) throws -> [Interjection] {

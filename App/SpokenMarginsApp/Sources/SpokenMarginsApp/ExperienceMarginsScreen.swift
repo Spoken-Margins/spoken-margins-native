@@ -411,7 +411,7 @@ struct ExperienceMarginsScreen: View, Equatable {
                     .foregroundStyle(AppColors.text)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(MarginCountText.itemLine(group.rows.count, isNewest: group.isNewest))
+                Text(MarginCountText.itemLine(group.rows.count, isNewest: group.isNewest) + DraftDetail.groupLineSuffix(model.draftNumber(itemId: group.itemID)))
                     .font(.caption)
                     .foregroundStyle(AppColors.secondaryText)
             }
@@ -420,7 +420,7 @@ struct ExperienceMarginsScreen: View, Equatable {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(group.isNewest ? "Newest. " : "")\(group.itemTitle), \(MarginCountText.count(group.rows.count))")
+        .accessibilityLabel("\(group.isNewest ? "Newest. " : "")\(group.itemTitle)\(DraftDetail.spokenSuffix(model.draftNumber(itemId: group.itemID))), \(MarginCountText.count(group.rows.count))")
         .accessibilityHint("Opens it.")
         .accessibilityAddTraits([.isButton, .isHeader])
         .accessibilityIdentifier("margins.openItem.\(group.itemID)")

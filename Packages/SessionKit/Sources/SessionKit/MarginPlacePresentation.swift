@@ -34,8 +34,14 @@ public enum MarginPlacePresentation {
     /// On an earlier draft, a Margin whose passage the newest draft changed adds " · Revised in draft 3" (#5523); one
     /// whose passage is no longer in a written-over text reads "Passage not in this text" in place of its percent.
     public static func itemScreenLine(for margin: Interjection, revisedIn: Int? = nil, placement: MarginPlacement = .placed) -> String {
+        readingLine(
+            place: margin.hasPlace ? "At \(margin.roughPercent)%" : MarginRowWording.noPlace, revisedIn: revisedIn, placement: placement)
+    }
+
+    /// The same for the reading view, which words the place itself (#5523): `place`, "Passage not in this text" for a
+    /// missing passage, and " · Revised in draft N" for one a later draft changed.
+    public static func readingLine(place: String, revisedIn: Int?, placement: MarginPlacement) -> String {
         if placement == .missing { return passageMissing }
-        let place = margin.hasPlace ? "At \(margin.roughPercent)%" : MarginRowWording.noPlace
         guard let revisedIn else { return place }
         return "\(place) · \(revisedLine(revisedIn))"
     }

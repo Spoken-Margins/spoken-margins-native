@@ -22,7 +22,9 @@ extension Gate1AppModel {
                 mediaChapters: selectedItem.mediaChapters.isEmpty ? selectedItem.listeningMapScenes : selectedItem.mediaChapters,
                 ownMargins: [], sharedMargins: [], silentSharedMargins: [], silentOwnMargins: [], unit: unit)
         }
-        let own = marginRows.map(\.interjection).filter { $0.itemId == itemId && $0.isSpokenItemMargin }
+        // A written-over text's missing passages are no stop; a moved one's stop is at its new place (#5523).
+        let own = selectedItem.drafts.placedForPositions(
+            marginRows.map(\.interjection).filter { $0.itemId == itemId && $0.isSpokenItemMargin })
         var layerIsEligible: [String: Bool] = [:] // once per layer, not once per Margin
         // A friend's Margin that is never read aloud is a stop too: Skim goes to its place and plays on, with nothing spoken (#4934).
         let silent = sharedMarginRows.filter {
@@ -46,7 +48,8 @@ extension Gate1AppModel {
 
     /// The open item's own written Margins that are Skim stops (`SilentMarginWords.ownWrittenGoesTo`, #4938).
     func ownWrittenSkimMargins(itemId: String) -> [Interjection] {
-        marginRows.map(\.interjection).filter { $0.itemId == itemId && SilentMarginWords.ownWrittenGoesTo($0) }
+        selectedItem.drafts.placedForPositions(
+            marginRows.map(\.interjection).filter { $0.itemId == itemId && SilentMarginWords.ownWrittenGoesTo($0) })
     }
 
     func skimStopChoice(direction: SkimDirection, at position: Int, summaryDestination: Int?) -> SkimStopRouting.Choice {

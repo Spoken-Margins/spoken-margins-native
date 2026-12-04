@@ -2350,20 +2350,30 @@ public final class SessionEngine {
     private func interjectionAnchorPlaybackPlan(for requested: Interjection) throws -> InterjectionAnchorPlaybackPlan {
         guard let originalSession = try repository.loadSession(id: requested.sessionId),
               originalSession.itemId == requested.itemId,
-              let stored = try repository.loadInterjections(sessionId: requested.sessionId).first(where: {
+              let storedRow = try repository.loadInterjections(sessionId: requested.sessionId).first(where: {
                   $0.id == requested.id
                       && $0.sessionId == requested.sessionId
                       && $0.itemId == requested.itemId
               }),
-              stored.status == "active" else {
+              storedRow.status == "active" else {
             throw SessionKitError.invalidCommandForState("playInterjectionAnchor")
         }
         // A moved Margin with no saved place has no moment to go to. Say so before any publisher or narration lookup reads
         // its zero anchor as "the start of the item" (#4233).
-        guard stored.hasPlace else { throw MarginPlaceError.noPlace }
+        guard storedRow.hasPlace else { throw MarginPlaceError.noPlace }
 
         // An article playing its publisher's recording hears the Margin there too (#547).
         let item = try repository.loadItem(id: originalSession.itemId)
+        // A text written over before #5523: a Margin whose passage moved plays at its new place, and one whose passage is
+        // gone has no moment to go to (`MarginPlacementCheck`). Every other item's Margins play where they were saved.
+        var stored = storedRow
+        if stored.targetType == .item, let text = item.text {
+            switch MarginPlacementCheck.placement(of: stored, text: text, externalReference: item.externalReference) {
+            case .missing: throw MarginPlaceError.passageMissing
+            case .moved(let offset): stored = MarginPlacementCheck.moved(stored, to: offset)
+            case .placed: break
+            }
+        }
         // A place the recording doesn't reach (a sentence the map couldn't place) is heard with on-device speech.
         let publisher = publisherPlayback[originalSession.itemId].flatMap {
             $0.mediaTimeMs(textOffset: stored.anchor.startChar) == nil ? nil : $0

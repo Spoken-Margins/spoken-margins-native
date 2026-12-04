@@ -128,4 +128,28 @@ extension Gate1AppModel {
             }
         }
     }
+
+    /// An item's drafts and Margin placements, for a screen showing an item other than the open one: the reading view
+    /// opened on an earlier draft or from the Margins tab (#5523). Read off the main thread.
+    func loadDraftDetail(itemId: String) async -> DraftDetail {
+        if itemId == selectedItem.id { return selectedItem.drafts }
+        guard let store = try? requireStore() else { return DraftDetail() }
+        return (try? await Self.offMain { () -> DraftDetail in
+            let item = try store.loadItem(id: itemId)
+            let own = try store.loadInterjections(itemId: itemId).filter { $0.status == "active" }
+            return DraftDetailLoader.load(item: item, ownMargins: own, store: store)
+        }) ?? DraftDetail()
+    }
+
+    /// The playing item's draft number when its document has more than one draft (#5523), for the mini-player.
+    var playbackDraftNumber: Int? {
+        guard let itemId = snapshot.itemId else { return nil }
+        if itemId == selectedItem.id { return selectedItem.drafts.showsDraftLine ? selectedItem.drafts.number : nil }
+        return libraryItems.first { $0.id == itemId }?.draftNumber
+    }
+
+    /// An item's draft number when its document has more than one draft (#5523), for the Margins tab's group heading.
+    func draftNumber(itemId: String) -> Int? {
+        libraryItems.first { $0.id == itemId }?.draftNumber
+    }
 }

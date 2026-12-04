@@ -350,6 +350,23 @@ final class DraftRulesTests: XCTestCase {
         XCTAssertEqual(C.message(addedCount: 2, alreadyHere: 0, nowPlayingIsEmpty: true), "Added 2 to Library.")
     }
 
+    func testMissingPassagesSortLast() {
+        var drafts = DraftDetail()
+        let rows = ["a", "gone", "friend", "b", "gone2"]
+        let ids: (String) -> String? = { $0 == "friend" ? nil : $0 }
+        XCTAssertEqual(drafts.missingLast(rows, marginId: ids), rows, "nothing missing: unchanged")
+        drafts.placements = ["gone": .missing, "gone2": .missing, "b": .moved(offset: 3)]
+        XCTAssertEqual(drafts.missingLast(rows, marginId: ids), ["a", "friend", "b", "gone", "gone2"])
+    }
+
+    func testMiniPlayerAndMarginsTabWords() {
+        XCTAssertEqual(DraftDetail.playingPrefix(2), "Draft 2 ·")
+        XCTAssertEqual(DraftDetail.groupLineSuffix(3), " · Draft 3")
+        XCTAssertEqual(DraftDetail.groupLineSuffix(nil), "")
+        XCTAssertEqual(DraftDetail.spokenSuffix(1), ", draft 1")
+        XCTAssertEqual(DraftDetail.spokenSuffix(nil), "")
+    }
+
     func testRowWords() {
         XCTAssertEqual(LibraryRowDetail.draftLabel(draftNumber: 2, asked: false), "Draft 2")
         XCTAssertEqual(LibraryRowDetail.draftLabel(draftNumber: nil, asked: true), "New draft?")
@@ -365,5 +382,9 @@ final class DraftRulesTests: XCTestCase {
         XCTAssertEqual(MarginPlacePresentation.itemScreenLine(for: m), "At 0%")
         XCTAssertFalse(MarginPlacePresentation.offersGoToMoment(m, placement: .missing))
         XCTAssertTrue(MarginPlacePresentation.offersGoToMoment(m, placement: .moved(offset: 4)))
+        XCTAssertEqual(MarginPlacePresentation.readingLine(place: "At 40% · 3 min", revisedIn: 3, placement: .placed),
+                       "At 40% · 3 min · Revised in draft 3")
+        XCTAssertEqual(MarginPlacePresentation.readingLine(place: "At 40%", revisedIn: 3, placement: .missing), "Passage not in this text")
+        XCTAssertEqual(MarginPlacePresentation.readingLine(place: "At 40%", revisedIn: nil, placement: .moved(offset: 9)), "At 40%")
     }
 }
