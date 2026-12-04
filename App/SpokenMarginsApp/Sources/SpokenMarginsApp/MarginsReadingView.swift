@@ -24,13 +24,16 @@ struct MarginsReadingView: View {
     @ObservedObject private var photoIndex = SavedMarginPhotoIndex.shared
     @State private var selectedMargin: MarginRow?
     @State private var selectedSharedMargin: SharedMarginRow?
+    /// Another item's drafts, read when the view opens on it (#5523). The open item's come with its details.
+    @State private var loadedDrafts: DraftDetail?
 
     let itemId: String
     let itemTitle: String
 
     var body: some View {
-        let source = MarginsTabSource(model: model, itemId: itemId)
-        let sections = Self.sections(source: source, model: model)
+        let drafts = drafts
+        let source = MarginsTabSource(model: model, itemId: itemId, drafts: drafts)
+        let sections = Self.sections(source: source, model: model, drafts: drafts)
         let listen = source.secondListen
         let canHear = listen.map { source.canStart($0) } ?? false
         ScrollView {
@@ -76,11 +79,22 @@ struct MarginsReadingView: View {
         .trackedSheet(item: $selectedSharedMargin) { row in
             SharedMarginDetailView(row: row).environmentObject(model)
         }
+        .task(id: itemId) {
+            if itemId != model.selectedItem.id { loadedDrafts = await model.loadDraftDetail(itemId: itemId) }
+        }
+    }
+
+    /// Where this item's Margins are in its text now, and which a later draft revised (#5523).
+    private var drafts: DraftDetail {
+        itemId == model.selectedItem.id ? model.selectedItem.drafts : (loadedDrafts ?? DraftDetail())
     }
 
     /// The sections: the open item's own chapters, scenes or spans; for another item (opened from the Margins tab) the
     /// notebook is built from the rows the Margins list holds, which carry no chapters, so its headings are spans.
-    private static func sections(source: MarginsTabSource, model: Gate1AppModel) -> [MarginsReadingSections.Section] {
+    /// On a written-over item (#5523) a moved Margin sits at its new place and a missing one goes last (`drafts`).
+    private static func sections(
+        source: MarginsTabSource, model: Gate1AppModel, drafts: DraftDetail
+    ) -> [MarginsReadingSections.Section] {
         let threads = MarginsTabList.threads(source.rows)
         if source.itemId == model.selectedItem.id {
             let item = model.selectedItem
@@ -90,12 +104,14 @@ struct MarginsReadingView: View {
                     item: item, hiddenSenders: model.hiddenSenders.current,
                     // Every listen's, as the rows hold them; before the Margins list has read a just-opened item it
                     // holds none, and the rows come from the item itself, so the item's own Margins stand.
-                    ownMargins: source.own.isEmpty ? nil : source.rows.compactMap { source.ownRow($0)?.interjection }),
+                    ownMargins: source.own.isEmpty ? nil : source.rows.compactMap { source.ownRow($0)?.interjection },
+                    drafts: drafts),
                 threads: threads, unit: unit,
                 end: unit == .media ? item.mediaDurationMs : Optional(item.text.count),
-                paragraphStarts: unit == .text ? ItemNotebook.paragraphStarts(item.text) : [])
+                paragraphStarts: unit == .text ? ItemNotebook.paragraphStarts(item.text) : [],
+                drafts: drafts)
         }
-        let ownMargins = source.rows.compactMap { source.ownRow($0)?.interjection }
+        let ownMargins = source.rows.compactMap { source.ownRow($0)?.interjection }.map(drafts.placed)
         let shared = source.rows.compactMap { source.sharedRow($0) }
         var layers: [ImportedCommentaryLayer] = []
         for row in shared where !layers.contains(where: { $0.id == row.layer.id }) { layers.append(row.layer) }
@@ -103,7 +119,16 @@ struct MarginsReadingView: View {
         let notebook = ItemNotebook.build(
             unit: unit, ownMargins: ownMargins, sharedMargins: shared.map(\.interjection),
             senderNames: ItemNotebook.senderNames(from: layers))
-        return MarginsReadingSections.build(notebook: notebook, threads: threads, unit: unit)
+        return MarginsReadingSections.build(notebook: notebook, threads: threads, unit: unit, drafts: drafts)
+    }
+
+    /// A moved Margin's row at its new place (#5523), for its place line only: the copy's percent, with no chapter or
+    /// paragraph, which were worked out at the old place. Any other row as it is. Never saved.
+    private static func placedRow(_ row: MarginRow, drafts: DraftDetail) -> MarginRow {
+        guard case .moved = drafts.placement(of: row.interjection.id) else { return row }
+        return MarginRow(
+            interjection: drafts.placed(row.interjection), itemTitle: row.itemTitle, sessionDate: row.sessionDate,
+            place: nil, transcriptWaitsForAnswer: row.transcriptWaitsForAnswer)
     }
 
     private var closeButton: some View {
@@ -149,7 +174,14 @@ struct MarginsReadingView: View {
     /// One Margin, in full: a coloured bar (ochre yours, plum a friend's), where and when or who and where, then every word.
     private func card(_ row: MarginsControlCenter.Row, source: MarginsTabSource) -> some View {
         let own = source.ownRow(row)
-        let meta = own.map { $0.interjection.hasPlace ? $0.placeDescription() : MarginRowWording.noPlace }
+        let drafts = drafts
+        let placement = own.map { drafts.placement(of: $0.interjection.id) } ?? .placed
+        // A passage no longer in a written-over text says so, and one a later draft changed says which (#5523).
+        let meta = own.map { Self.placedRow($0, drafts: drafts) }.map {
+            MarginPlacePresentation.readingLine(
+                place: $0.interjection.hasPlace ? $0.placeDescription() : MarginRowWording.noPlace,
+                revisedIn: drafts.revisedInByMarginId[$0.interjection.id], placement: placement)
+        }
             ?? MarginsReadingSections.friendPlaceLine(name: row.shownName, timeMs: row.timeMs, placeText: source.placeText(row))
         let attention = source.attention(row)
         let photo = own.flatMap { photoIndex.photo(forMarginId: $0.interjection.id) }
@@ -183,7 +215,8 @@ struct MarginsReadingView: View {
         .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .contextMenu {
-            if source.canJump(row) {
+            // A passage no longer in a written-over text has no moment to play (#5523).
+            if source.canJump(row) && placement != .missing {
                 Button("Play this moment", systemImage: "play.fill") {
                     source.jump(to: row, model: model)
                     dismiss()

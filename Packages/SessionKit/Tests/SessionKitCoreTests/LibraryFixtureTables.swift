@@ -245,6 +245,11 @@ extension LibraryFixture {
                 try store.saveSourceSuggestionDecision(SourceSuggestionDecision(id: "decision-\(index)", sourceId: "source-\(index)", decision: .notNow, decidedAt: epoch))
             }
         }
+        // Draft links (#5523): one revised document per 40 articles, each article the draft after the one before it.
+        for index in stride(from: 1, to: articles.count, by: 40) {
+            try store.saveDraftLink(DraftLink(
+                itemId: articles[index], previousItemId: articles[index - 1], state: .linked, decidedBy: .match, at: epoch))
+        }
         return counts
     }
 

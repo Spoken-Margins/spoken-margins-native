@@ -22,7 +22,11 @@ public struct LibraryCollectionProgress: Equatable, Sendable {
         public var id: String { itemID }
         /// From 1, counting only live items.
         public var number: Int
+        /// The item the row shows and plays.
         public var itemID: String
+        /// The ids the collection stores for this slot: `itemID` itself, or an older draft of it, or both (#5523). Remove
+        /// from Collection takes these out, never `itemID` alone.
+        public var memberIDs: [String]
         public var row: LibraryItemRow
         public var state: ItemState
 
@@ -52,13 +56,24 @@ public struct LibraryCollectionProgress: Equatable, Sendable {
     ///   - imported: the record of the folder or link list this collection was imported from, if any (same ID). A deleted
     ///     record is ignored.
     ///   - rows: the Library's rows by item ID. An item that is not a row is not live.
+    ///
+    /// An older draft of a document (#5523) is listed as the document's newest draft, in the older one's place; when the
+    /// collection holds both, the first place wins and the item is listed once. The collection itself is not changed.
     public init(collection: ItemCollection, imported: LibraryFolderRecord? = nil, rows: [String: LibraryItemRow]) {
         collectionID = collection.id
         name = collection.name
         var entries: [Entry] = []
-        for itemID in collection.itemIDs {
-            guard let row = rows[itemID] else { continue }
-            entries.append(Entry(number: entries.count + 1, itemID: itemID, row: row, state: Self.state(of: row)))
+        var placeByItemID: [String: Int] = [:]
+        for memberID in collection.itemIDs {
+            guard let member = rows[memberID] else { continue }
+            let row = member.newestDraftId.flatMap { rows[$0] } ?? member
+            if let place = placeByItemID[row.id] {
+                entries[place].memberIDs.append(memberID)
+                continue
+            }
+            placeByItemID[row.id] = entries.count
+            entries.append(Entry(
+                number: entries.count + 1, itemID: row.id, memberIDs: [memberID], row: row, state: Self.state(of: row)))
         }
         self.entries = entries
         var adding = 0
@@ -90,6 +105,20 @@ public struct LibraryCollectionProgress: Equatable, Sendable {
 
     public var itemCount: Int { entries.count }
     public var itemIDs: [String] { entries.map(\.itemID) }
+
+    /// The ids to take out of a collection for the rows a listener picked in it, for Remove from Collection, from the
+    /// collection screen and from Select alike: a newest draft listed in an older draft's place (#5523) takes the stored
+    /// older one out too. `newestDraftId` is the Library row's (`LibraryItemRow.newestDraftId`).
+    public static func storedIDs(
+        of pickedIDs: [String], in collectionItemIDs: [String], newestDraftId: (String) -> String?
+    ) -> [String] {
+        let picked = Set(pickedIDs)
+        var result = pickedIDs
+        for id in collectionItemIDs where !picked.contains(id) {
+            if let newest = newestDraftId(id), picked.contains(newest) { result.append(id) }
+        }
+        return result
+    }
     public var unfinishedCount: Int { entries.filter { $0.state != .finished }.count }
     public var isImporting: Bool { addingCount > 0 }
     /// Every live item is finished, and there is at least one.

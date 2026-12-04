@@ -1043,7 +1043,8 @@ struct ExperienceLibraryCompactRow: View {
         // "· in Daily Brief" on the end while a search or filter lists a collection's items on their own (#3769).
         LibraryRowDetail(byline: sourceByline, kind: mediaLabel, length: lines.progress, listening: nil,
                          status: LibraryCollectionListEngine.detailLine(statusDetail ?? "", collectionNames: row.collectionNames),
-                         matched: matched, place: place?.visible)
+                         matched: matched, place: place?.visible,
+                         draft: LibraryRowDetail.draftLabel(draftNumber: row.draftNumber, asked: row.draftAsked)) // #5523
     }
 
     private var openAccessibilityLabel: String {

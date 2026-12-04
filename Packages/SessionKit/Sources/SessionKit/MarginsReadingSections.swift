@@ -31,13 +31,25 @@ public enum MarginsReadingSections {
         }
     }
 
+    /// The last section of a written-over item: its Margins whose passage is no longer in the text (#5523).
+    public static let passageMissingId = "passage-missing"
+    public static var passageMissingTitle: String { MarginPlacePresentation.passageMissing }
+
     /// The sections, in the notebook's order, holding only headings with a thread under them. A thread whose first
     /// Margin the notebook doesn't list (a Margin on an AI reply, or one read before the notebook) goes under
-    /// "Not placed yet", last, so no Margin is ever left off the page.
+    /// "Not placed yet", so no Margin is ever left off the page. On a written-over item (`drafts`), a thread whose first
+    /// Margin is your own on a passage no longer in the text goes after everything, under "Passage not in this text"
+    /// (the Design: it "sorts last in the item's lists"). Build `notebook` from `drafts.placed` copies so a moved one sits
+    /// at its new place (`ItemNotebook.build(item:drafts:)`).
     public static func build(
-        notebook: ItemNotebook, threads: [MarginsTabList.Thread], unit: ItemNotebook.Unit = .media,
-        end: Int? = nil, paragraphStarts: [Int] = []
+        notebook: ItemNotebook, threads allThreads: [MarginsTabList.Thread], unit: ItemNotebook.Unit = .media,
+        end: Int? = nil, paragraphStarts: [Int] = [], drafts: DraftDetail = DraftDetail()
     ) -> [Section] {
+        var threads: [MarginsTabList.Thread] = []
+        var missing: [MarginsTabList.Thread] = []
+        for thread in allThreads {
+            if isPassageMissing(thread.root.row, drafts: drafts) { missing.append(thread) } else { threads.append(thread) }
+        }
         // Where each notebook Margin sits: its section and its order there.
         var place: [String: (section: Int, order: Int)] = [:]
         for (sectionIndex, section) in notebook.sections.enumerated() {
@@ -70,7 +82,16 @@ public enum MarginsReadingSections {
         if !lastThreads.isEmpty {
             sections.append(Section(id: notPlacedYetId, kind: .notPlacedYet, title: notPlacedYetTitle, range: nil, threads: lastThreads))
         }
+        if !missing.isEmpty {
+            sections.append(Section(id: passageMissingId, kind: .passageMissing, title: passageMissingTitle, range: nil, threads: missing))
+        }
         return sections
+    }
+
+    /// Whether `row` is your own Margin whose passage is no longer in its written-over item's text (#5523).
+    public static func isPassageMissing(_ row: MarginsControlCenter.Row, drafts: DraftDetail) -> Bool {
+        guard drafts.hasMissingPassages, case .local = row.reference else { return false }
+        return drafts.placement(of: notebookId(for: row)) == .missing
     }
 
     /// "12:00–24:30" for a chapter or scene of media, "Paragraphs 1–6" (or "Paragraph 4") for text with paragraphs;
@@ -173,8 +194,11 @@ extension ItemNotebook {
     /// `ownMargins` replaces `item.interjections`, which holds only the open session's Margins: a Margin made in an
     /// earlier listen of the item (before "Start from the beginning" or "Episode first" began a new one) is on the
     /// Margins list but not there, and fell under "Not placed yet" with its time showing (Test Desk, #5717).
+    /// `drafts` places a written-over item's moved Margins at their new place (`DraftDetail.placed`, #5523); a missing
+    /// one stays where it was, and the reading view's sections move it last.
     public static func build(
-        item: ItemDetailState, hiddenSenders: HiddenSenders = HiddenSenders(), ownMargins: [Interjection]? = nil
+        item: ItemDetailState, hiddenSenders: HiddenSenders = HiddenSenders(), ownMargins: [Interjection]? = nil,
+        drafts: DraftDetail = DraftDetail()
     ) -> ItemNotebook {
         let layers = hiddenSenders.visible(item.importedCommentaryLayers.filter { $0.deletedAt == nil })
         let unit = readingUnit(item)
@@ -191,7 +215,7 @@ extension ItemNotebook {
         return build(
             unit: unit, chapters: chapters, scenes: scenes, paragraphStarts: paragraphStarts(item.text),
             end: unit == .media ? item.mediaDurationMs : (item.text.isEmpty ? nil : item.text.count),
-            ownMargins: (ownMargins ?? item.interjections).filter { $0.status == "active" },
+            ownMargins: (ownMargins ?? item.interjections).filter { $0.status == "active" }.map(drafts.placed),
             sharedMargins: layers.flatMap { hiddenSenders.visible(item.importedCommentaryInterjections[$0.id] ?? []) },
             senderNames: senderNames(from: layers))
     }

@@ -178,6 +178,7 @@ public struct ItemDetailLoader {
             try? store.loadStructuredDocument(itemId: id),
             elements: try? store.loadSourceElements(itemId: id))
         detail.startsOnMedia = startsOnMedia(LibraryItemSummary(item), store: store)
+        detail.drafts = DraftDetailLoader.load(item: item, ownMargins: itemOwnMargins, store: store) // #5523
         return detail
     }
 

@@ -217,6 +217,7 @@ extension Gate1AppModel {
         selectedItem = detail
         prepareImportedLocalAudioBridges(itemId: id)
         scheduleTextAudioPrewarmIfNeeded(itemId: id); PublisherAudioTextMapper.resume(itemId: id, store: store, transcriber: sourceTranscriptionClient) { [weak self] in self?.diagnostics["publisherAudioTextMap"] = "\(id): \($0)" }; retryVoiceoverLookupIfNeeded(itemId: id, trigger: .open)
+        resumeLinkedPageTranscript(itemId: id, store: store)
         prewarmPlaybackProjection(itemId: id, store: store) // off main, so a Play does not project the text (#2256)
         listeningMapJSON = ""
         screen = .item
