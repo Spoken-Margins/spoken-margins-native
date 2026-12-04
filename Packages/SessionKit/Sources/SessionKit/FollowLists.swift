@@ -133,6 +133,27 @@ public enum FollowListName {
         return result
     }
 
+    /// A name that arrives from outside the app (an OPML file's folder or category, a reply's `followList`, #5474), as
+    /// it is saved: a comma becomes a space, as the export writes it, characters that show nothing are dropped, whitespace
+    /// is cleaned, and the name is cut to `maxLength` characters. It keeps its slashes (it is not typed in the app). Nil
+    /// when nothing is left.
+    public static func importedName(_ raw: String) -> String? {
+        var name = cleaned(visible(raw).replacingOccurrences(of: ",", with: " "))
+        if name.count > maxLength { name = cleaned(String(name.prefix(maxLength))) }
+        return name.isEmpty ? nil : name
+    }
+
+    /// `raw` without the characters that are all format or control scalars, so a name can't look blank. An emoji joiner
+    /// inside a sequence is part of a character that has visible scalars, so it stays; a line break or tab stays for
+    /// `cleaned` to turn into the space it stands for.
+    public static func visible(_ raw: String) -> String {
+        String(raw.filter { character in
+            !character.unicodeScalars.allSatisfy {
+                [.format, .control].contains($0.properties.generalCategory) && !CharacterSet.whitespacesAndNewlines.contains($0)
+            }
+        })
+    }
+
     /// - Parameters:
     ///   - existing: the listener's lists, for the duplicate check.
     ///   - renaming: the list being renamed, which may keep its own name (or change only its case).

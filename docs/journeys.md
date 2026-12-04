@@ -391,6 +391,21 @@ Not testable in a simulator: what a real AI does with the prompt (asks first, th
 
 The script for this journey is not written: scripts follow breaks found on the phone.
 
+**Variant: New shows** (#5474). A listener asks their AI for a named collection of shows and follows it.
+
+1. On Your AI, tap **New shows** (`yourAI.newShows`).
+   - Pass: a sheet opens on "What should the collection be about?" with the example chips; Next (`aiBrief.next`) is off while the field is blank.
+2. Tap the "Space news" chip, Next, tick **Podcasts**, Next, keep **A handful**, Next.
+   - Pass: the brief reads "You'll get back", "Space news", "Up to 5 shows · a collection on Following".
+3. Tap **Copy brief to my AI** (`aiBrief.copy`).
+   - Pass: the first circle reads "Copied", and the button becomes **Paste your AI's reply** (`aiBrief.paste`).
+4. Put `Contracts/fixtures/link-list/follow-list-v1.json` on the pasteboard (typed into Notes, then Select All and Copy) and tap **Paste your AI's reply**.
+   - Pass: the preview "Space news" is pushed in the sheet: first row "New collection “Space news”" with "2 shows · on Following", both shows under New, and **Follow 2**.
+5. Tap **Follow 2**, then the collection row on the result.
+   - Pass: "Following 2 new shows"; the row closes the sheet and shows the "Space news" collection on Following.
+6. Copy plain chat text and tap Paste on a fresh brief.
+   - Pass: "That's the chat, not the collection yet. …" in the ochre box; nothing is added.
+
 ## J18 — Rules from your AI round trip
 
 A listener sends their own listening to their own AI, talks it over, and turns on the rules it writes (#4050). Spoken Margins runs no AI; the listener shares a file and pastes the reply back.

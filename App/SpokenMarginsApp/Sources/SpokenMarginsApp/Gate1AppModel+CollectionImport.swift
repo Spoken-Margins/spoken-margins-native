@@ -54,7 +54,13 @@ extension Gate1AppModel {
         let suggested = suggestShows(from: list)
         let itemList = LinkListFile(title: list.title, entries: list.entries.filter { !$0.follow }, skipped: list.skipped)
         guard !itemList.entries.isEmpty else {
-            // Only shows to follow: no collection to make.
+            // Only shows to follow: no collection to make. A named collection from the listener's AI says it waits (#5474).
+            if let name = list.followList,
+               let waiting = aiFollowListsModel.lists.first(where: { FollowListName.sameName($0.name, name) }) {
+                let message = LinkListArrivalPlan.waitingCollectionMessage(waiting)
+                reportConfirmation(message)
+                return LibraryCollectionImport.Summary(message: message, kind: .success)
+            }
             let banner = LinkListArrivalPlan.banner(
                 base: nil, suggested: suggested, madeItems: false, isTitled: true, collectionIsNew: false, mentionsFollowing: true)
             reportConfirmation(banner.message)

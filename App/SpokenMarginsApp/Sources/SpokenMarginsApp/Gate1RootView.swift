@@ -172,6 +172,13 @@ private struct Build23RecipientSharingHost: View {
     }
 
     private func resumePendingImport() {
+        // A collection pasted from the listener's AI can't open its preview over this sheet: it waits on Following (#5474).
+        if let key = model.aiFollowListsModel.pendingAIListReview {
+            model.aiFollowListsModel.pendingAIListReview = nil
+            if let waiting = model.aiFollowListsModel.list(key: key) {
+                model.reportConfirmation(LinkListArrivalPlan.waitingCollectionMessage(waiting))
+            }
+        }
         coordinator.send(.resumeAfterAddingSource)
     }
 

@@ -153,6 +153,8 @@ struct ClipboardLinkOfferCard: View {
                 case .added:
                     stage = .offered
                     clipboard.markHandled()
+                    // A collection from the listener's AI opens its preview at once (#5474, Design 2d).
+                    if let key = model.linkListArrival.read?.aiListKey { model.reviewAIFollowList(key) }
                 case .refused(let note):
                     stage = .offered
                     message = note
