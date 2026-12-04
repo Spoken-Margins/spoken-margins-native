@@ -56,7 +56,7 @@ enum LinkedPageTranscriptMapper {
     private static func run(itemId: String, services: Services) async -> Outcome {
         let reader = StoreReader(services.store)
         guard let item = try? await reader.read({ try $0.loadItem(id: itemId) }) else {
-            return Outcome(status: "skipped: no item", isVerdict: true)
+            return Outcome(status: "skipped: not in the library", isVerdict: true)
         }
         guard item.transcriptId == nil else { return Outcome(status: "skipped: has transcript", isVerdict: true) }
         guard let media = item.media, media.sourceType == .remoteStream || media.sourceType == .nativeMediaFile,
@@ -171,9 +171,14 @@ enum LinkedPageTranscriptMapper {
             made.append(folder)
         }
 
+        /// Deletes off the main thread: a window folder holds audio, and removing it is file work.
         func removeTheOnesThisRunMade() {
-            for folder in made { try? FileManager.default.removeItem(at: folder) }
+            let folders = made
             made = []
+            guard !folders.isEmpty else { return }
+            Task.detached(priority: .utility) {
+                for folder in folders { try? FileManager.default.removeItem(at: folder) }
+            }
         }
     }
 }
