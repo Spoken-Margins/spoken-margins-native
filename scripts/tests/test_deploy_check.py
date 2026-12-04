@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -162,6 +163,30 @@ class Posting(unittest.TestCase):
                          if not os.environ.get('GITHUB_REPOSITORY') else path)
         self.assertIn('new words', body)
         self.assertIn('website (https://spokenmargins.com)', body)
+
+    def test_notice_puts_the_change_list_on_the_run_summary_page(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        repo = Repo(Path(tmp.name))
+        live = repo.commit('Site/index.html', 'live')
+        head = repo.commit('Site/index.html', 'new words')
+        world = SimpleNamespace(fetch=lambda url: (200, {}, f'{{"commit":"{live[:9]}"}}'.encode()))
+        out = Path(tmp.name) / 'summary.md'
+        args = SimpleNamespace(target='site', sha=head, run_url='https://run/2', dry_run=False)
+        with unittest.mock.patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': str(out)}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            dc.notice(args, world=world, run=repo.git, api=FakeApi([{'number': 3, 'merge_commit_sha': head}]))
+        text = out.read_text()
+        self.assertIn('new words', text)
+        self.assertIn(head[:9], text)
+        self.assertIn(live[:9], text)
+        self.assertIn('approve only the newest', text)
+
+    def test_a_missing_or_unwritable_summary_file_never_stops_the_notice(self):
+        dc.write_summary('x')  # GITHUB_STEP_SUMMARY unset in tests
+        with unittest.mock.patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': '/nonexistent-dir/x.md'}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            dc.write_summary('x')
 
 
 def stamp(commit):
