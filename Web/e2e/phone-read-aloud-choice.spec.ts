@@ -69,6 +69,9 @@ test('during the episode, a Margin marked not-read-aloud shows its words and is 
 
   const arrived = nowPlaying.getByTestId('arrived-margin');
   await expect(arrived).toContainText(SILENT, { timeout: 15_000 });
+  // Not spoken, so its words are what the listener gets: they show (audit on 9539833, #5801).
+  await expect(nowPlaying.getByTestId('arrived-margin-shown')).toBeVisible();
+  await expect(nowPlaying.getByTestId('arrived-margin-shown')).toContainText(SILENT);
   await expect(nowPlaying.getByTestId('arrived-margin-voice-note')).toHaveCount(0);
   expect(await spoken(page)).toEqual([]);
 
@@ -87,6 +90,8 @@ test('with no episode, the run shows a not-read-aloud Margin for the usual time 
   const arrived = nowPlaying.getByTestId('arrived-margin');
   await expect(arrived).toContainText(SILENT);
   await expect(arrived).toContainText('1 of 2');
+  await expect(nowPlaying.getByTestId('arrived-margin-shown')).toBeVisible();
+  await expect(nowPlaying.getByTestId('arrived-margin-shown')).toContainText(SILENT);
   await expect(nowPlaying.getByTestId('arrived-margin-voice-note')).toHaveCount(0);
   expect(await spoken(page)).toEqual([]);
 
