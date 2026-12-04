@@ -105,7 +105,7 @@ final class UnplacedMarginPlansTests: XCTestCase {
         let none = margin(id: "none", evidence: .unresolved, sender: nil)
         for finishedPass in [false, true] {
             let entries = SharedMarginReview.entries(layers: [layer(finishedPass: finishedPass)], records: ["layer": [web, none]])
-            let intro = try XCTUnwrap(FriendMarginsIntro(unheardFriendMargins: entries.map(\.waitingMargin)), "pass finished: \(finishedPass)")
+            let intro = try XCTUnwrap(FriendMarginsIntro(playable: entries.map(\.waitingMargin), notPlayable: [], noun: .episode), "pass finished: \(finishedPass)")
             XCTAssertEqual(intro.senderLine, "From Cole")
             XCTAssertTrue(intro.countLine.hasPrefix("2 Margins"), intro.countLine)
         }
@@ -113,7 +113,10 @@ final class UnplacedMarginPlansTests: XCTestCase {
         other.sourceResolutionStatus = .wrongSource
         let wrong = SharedMarginReview.entries(layers: [other], records: ["layer": [web, none]])
         XCTAssertTrue(wrong.isEmpty)
-        XCTAssertNil(FriendMarginsIntro(unheardFriendMargins: wrong.map(\.waitingMargin)))
+        // The screen's path (#5400): the Margins that can't play don't bring an intro back for another episode.
+        let unheard = FriendUnheardMargins.waiting(layers: [other], records: ["layer": [web, none]])
+        XCTAssertEqual(unheard.count, 2)
+        XCTAssertNil(FriendMarginsIntro(entries: wrong, unheard: unheard, noun: .episode))
     }
 
     func testAnAlreadyHeardMarginIsNotOfferedAgain() {
@@ -182,16 +185,16 @@ final class UnplacedMarginPlansTests: XCTestCase {
         }
     }
 
-    /// #3788: the "N Margins" pill gives way only while the friend's intro shows. The intro exists exactly when an
-    /// unheard friend Margin does, so a listener with their own Margins and none waiting keeps the count.
+    /// #3788: the "N Margins" pill gives way only while the friend's intro has Margins that play (#5400). The intro
+    /// exists exactly when an unheard friend Margin does, so a listener with their own Margins and none waiting keeps the count.
     func testTheFriendIntroReplacesTheMarginCountOnlyWhileItShows() {
         let waiting = SharedMarginReview.entries(layers: [layer(finishedPass: true)], records: ["layer": [margin(evidence: .unresolved, sender: 5_000)]])
         var heard = margin(evidence: .unresolved, sender: 5_000)
         heard.firstHeardAt = Date(timeIntervalSince1970: 1)
         let afterHearing = SharedMarginReview.entries(layers: [layer(finishedPass: true)], records: ["layer": [heard]])
-        XCTAssertNotNil(FriendMarginsIntro(unheardFriendMargins: waiting.map(\.waitingMargin)), "a Margin waits: the intro counts")
-        XCTAssertNil(FriendMarginsIntro(unheardFriendMargins: afterHearing.map(\.waitingMargin)), "all heard: the pill returns")
-        XCTAssertNil(FriendMarginsIntro(unheardFriendMargins: []), "the listener's own Margins alone: the pill stays")
+        XCTAssertNotNil(FriendMarginsIntro(playable: waiting.map(\.waitingMargin), notPlayable: [], noun: .episode), "a Margin waits: the intro counts")
+        XCTAssertNil(FriendMarginsIntro(playable: afterHearing.map(\.waitingMargin), notPlayable: [], noun: .episode), "all heard: the pill returns")
+        XCTAssertNil(FriendMarginsIntro(playable: [], notPlayable: [], noun: .episode), "the listener's own Margins alone: the pill stays")
     }
 
     private func layer(finishedPass: Bool, type: SharedItemType = .podcast) -> ImportedCommentaryLayer {

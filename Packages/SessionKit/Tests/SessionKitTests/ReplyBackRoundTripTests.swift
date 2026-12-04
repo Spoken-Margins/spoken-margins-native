@@ -126,7 +126,7 @@ final class ReplyBackRoundTripTests: XCTestCase {
         // The item screen says these are replies to A's Margin, from Ben, and does not explain what a Margin is to the
         // person who made it (#3889). Worked out from the saved links, so it holds after a relaunch.
         XCTAssertEqual(entries.map { $0.waitingMargin.replyToYouParentId }, Array(repeating: Interjection.sessionScopedId(sessionId: ana.sessionId, id: "a-1"), count: 2))
-        let intro = try XCTUnwrap(FriendMarginsIntro(unheardFriendMargins: entries.map(\.waitingMargin)))
+        let intro = try XCTUnwrap(FriendMarginsIntro(playable: entries.map(\.waitingMargin), notPlayable: [], noun: .episode))
         XCTAssertEqual(intro.senderLine, "Replies from Ben")
         XCTAssertEqual(intro.countLine.prefix(30), "2 replies to your Margin · abo")
         XCTAssertNil(intro.explanation)
@@ -165,7 +165,7 @@ final class ReplyBackRoundTripTests: XCTestCase {
         XCTAssertNil(entries[1].replyContext)
         XCTAssertEqual(SharedMarginReview.playlist(for: entries, ownMargins: own).count, 3)
         // One reply and one new Margin: "From Ben", both counted, still no explanation (#3889).
-        let intro = try XCTUnwrap(FriendMarginsIntro(unheardFriendMargins: entries.map(\.waitingMargin)))
+        let intro = try XCTUnwrap(FriendMarginsIntro(playable: entries.map(\.waitingMargin), notPlayable: [], noun: .episode))
         XCTAssertEqual(intro.senderLine, "From Ben")
         XCTAssertTrue(intro.countLine.hasPrefix("1 reply and 1 new Margin · about"), intro.countLine)
         XCTAssertNil(intro.explanation)

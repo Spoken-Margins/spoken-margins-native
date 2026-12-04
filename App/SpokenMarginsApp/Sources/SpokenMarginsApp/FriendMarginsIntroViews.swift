@@ -44,7 +44,8 @@ struct FriendMarginsSenderLine: View {
     }
 }
 
-/// "3 Margins · about 2 min" and what a Margin is (not for replies), under the item's title while a friend's Margins wait (#3219).
+/// "3 Margins · about 2 min", how many can't play (#5400) and what a Margin is (not for replies), under the item's title
+/// while a friend's Margins wait (#3219).
 struct FriendMarginsSummary: View {
     let intro: FriendMarginsIntro
     /// "Tell Sam you got it", when the newest friend's packet on this item answers one of the listener's own Margins
@@ -63,6 +64,14 @@ struct FriendMarginsSummary: View {
                     .foregroundStyle(AppColors.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("item.friendIntro.missingParent")
+            }
+            // The friend's Margins that can't play at their place, which the count leaves out (#5400).
+            if let line = intro.notPlayableLine {
+                Text(line)
+                    .font(.footnote)
+                    .foregroundStyle(AppColors.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("item.friendIntro.notPlayable")
             }
             // Replies come back to the person who made the Margins, who needs no explanation of them (#3889).
             if let explanation = intro.explanation {

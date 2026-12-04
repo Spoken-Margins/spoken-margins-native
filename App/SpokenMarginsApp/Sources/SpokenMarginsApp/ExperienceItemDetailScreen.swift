@@ -119,16 +119,12 @@ struct ExperienceItemDetailScreen: View {
                 // bookkeeping fed each other and never settled, freezing the screen on scroll (#3781). The sections are short.
                 VStack(alignment: .leading, spacing: 22) {
                     // A friend's waiting Margins lead: who sent them, then the title, then how many and what a
-                    // Margin is (#3219). Mark complete stays in the options menu until they're heard (2026-11-02).
-                    let friendIntro = FriendMarginsIntro(unheardFriendMargins: newSharedMargins.map(\.waitingMargin))
-                    if let friendIntro {
-                        FriendMarginsSenderLine(intro: friendIntro)
-                        friendLinkNotice
-                    } else {
-                        // The notice follows what arrived by link, not what can play now (#5351): with no Margin
-                        // ready to play there is no sender line, and the notice still says who will see the open.
-                        friendLinkNotice
-                    }
+                    // Margin is (#3219), whether or not they can play yet (#5400). Mark complete stays in the options
+                    // menu until the ones that play are heard (2026-11-02).
+                    let friendIntro = self.friendIntro
+                    let introHasPlayable = (friendIntro?.playableCount ?? 0) > 0
+                    if let friendIntro { FriendMarginsSenderLine(intro: friendIntro) }
+                    friendLinkNotice
                     // "Draft 2 of 2 ›" sits at the top of the scroll, right above the title (#5523).
                     DraftLine(drafts: model.selectedItem.drafts) { showsDrafts = true }
                     hero
@@ -154,7 +150,9 @@ struct ExperienceItemDetailScreen: View {
                         ItemDescriptionPreview(text: description).id(model.selectedItem.id)
                     }
                     secondaryActions
-                    if friendIntro == nil { completionControl }
+                    // An intro with nothing that plays doesn't hold Mark complete back: an unplaced Margin the friend
+                    // never taps would hide it for good (#5400).
+                    if !introHasPlayable { completionControl }
                     downloadRecovery
                     ItemLastFailureCard(itemId: model.selectedItem.id)
                     if !sharingCoordinator.importedLayers.isEmpty {
@@ -518,8 +516,9 @@ struct ExperienceItemDetailScreen: View {
                 systemImage: "map"
             )
         }
-        // Only while a friend's intro shows does it count the Margins itself (#3788); otherwise the listener's count stays.
-        if !model.selectedItem.interjections.isEmpty, FriendMarginsIntro(unheardFriendMargins: newSharedMargins.map(\.waitingMargin)) == nil {
+        // Only while a friend's intro counts Margins that play does it stand in for this count (#3788, #5400); otherwise the
+        // listener's count stays.
+        if !model.selectedItem.interjections.isEmpty, newSharedMargins.isEmpty {
             let count = model.selectedItem.interjections.count
             metadataPill("\(count) Margin\(count == 1 ? "" : "s")", systemImage: "quote.bubble")
         }
@@ -649,8 +648,9 @@ struct ExperienceItemDetailScreen: View {
     /// content. `ItemStartControlsLayout` says which parts each place draws at the listener's text size.
     private func startControls(_ placement: ItemStartControls.Placement) -> ItemStartControls {
         let choices = listeningChoices
-        // While the friend's intro shows, a tap that can't start yet is kept (#3788). Otherwise the buttons act as before.
-        let holdsEarlyTap = FriendMarginsIntro(unheardFriendMargins: newSharedMargins.map(\.waitingMargin)) != nil
+        // While the friend's intro has Margins that play, a tap that can't start yet is kept (#3788, #5400). Otherwise the
+        // buttons act as before.
+        let holdsEarlyTap = !newSharedMargins.isEmpty
         let startup = model.selectedItemStartupAudioState
         return ItemStartControls(
             placement: placement,
@@ -760,8 +760,8 @@ struct ExperienceItemDetailScreen: View {
     }
 
     /// Catch-up (#4785): the item is finished (the Library row's `isCompleted`, which is `ItemFinishedRule.isFinished`)
-    /// and a new Margin answers one of the listener's own. Built from the same list as the intro's "Replies from" line,
-    /// so the two can never disagree, with no read of its own.
+    /// and a new Margin answers one of the listener's own. Built from the same list as the intro's count line, the
+    /// Margins that play, with no read of its own; replies that can't play aren't caught up on (#5400).
     private var catchUp: ConversationCatchUp? {
         let finished = model.libraryItems.first(where: { $0.id == model.selectedItem.id })?.isCompleted ?? false
         return ConversationCatchUp.make(isFinished: finished, waiting: newSharedMargins.map(\.waitingMargin))
@@ -1326,6 +1326,16 @@ struct ExperienceItemDetailScreen: View {
 
     private var newSharedMargins: [SharedMarginReview.Entry] {
         model.newSharedMargins(itemId: model.selectedItem.id)
+    }
+
+    /// The top of the screen while a friend's Margins wait (#3219): counted from the ones that play, with a line for the
+    /// rest, so a link whose Margins can't play at their place still says who sent them (#5400).
+    private var friendIntro: FriendMarginsIntro? {
+        let item = model.selectedItem
+        let unheard = FriendUnheardMargins.waiting(
+            layers: item.importedCommentaryLayers, records: item.importedCommentaryInterjections,
+            ownMargins: model.ownMargins(itemId: item.id))
+        return FriendMarginsIntro(entries: newSharedMargins, unheard: unheard, noun: item.sourceNoun)
     }
 
     /// Changes when something the sender collection offer reads changes: the open item, the Library's rows (a Margin the

@@ -30,10 +30,9 @@ public struct FriendLinkArrival: Equatable, Sendable {
     public static func make(layers: [ImportedCommentaryLayer], records: [String: [ImportedCommentaryInterjection]],
                             ownMargins: [Interjection] = [], signals: [String: FriendLinkSignal],
                             receiptsOn: Bool, ownLinkIDs: Set<String>) -> FriendLinkArrival {
-        let own = OwnMarginEchoes.identities(of: ownMargins)
-        let arrived = layers.friendLayers.filter { layer in
-            OwnMarginEchoes.withoutEchoes(records[layer.id] ?? [], in: layer, ownIdentities: own).contains(where: \.isNewToListener)
-        }
+        // The same unheard list the intro starts from (#5400), so the two count arrivals by one rule.
+        let arrivedIDs = Set(FriendUnheardMargins.waiting(layers: layers.friendLayers, records: records, ownMargins: ownMargins).map(\.layer.id))
+        let arrived = layers.friendLayers.filter { arrivedIDs.contains($0.id) }
         return make(layers: arrived, signals: signals, receiptsOn: receiptsOn, ownLinkIDs: ownLinkIDs)
     }
 

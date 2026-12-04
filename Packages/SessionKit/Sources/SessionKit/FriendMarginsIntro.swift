@@ -16,7 +16,8 @@ public struct FriendMarginsIntro: Equatable, Sendable {
     /// answers the listener's own; "Replies from a friend" for an unnamed sender, "Replies from friends" for several.
     public let senderLine: String
     /// "3 Margins · about 2 min": the Margins alone, without the lead-ins "Skip to …" adds. "2 replies to your
-    /// Margins · about 1 min" for replies, "1 reply and 1 new Margin · about 1 min" for a mix.
+    /// Margins · about 1 min" for replies, "1 reply and 1 new Margin · about 1 min" for a mix. It counts only the Margins
+    /// that play; when none can, it counts the rest with no length: "2 Margins" (#5400).
     public let countLine: String
     /// What a Margin is, once, in the version that fits these Margins. Nil for replies and for a mix with replies in it:
     /// the listener made the Margins being answered.
@@ -25,10 +26,23 @@ public struct FriendMarginsIntro: Equatable, Sendable {
     /// never carries the Margin it answers, so a fresh install or a deleted Margin can't show it. Nil when every parent
     /// resolves.
     public let missingParentLine: String?
+    /// "1 more can't play at its place. It's listed below." when some of the friend's Margins can't play here (#5400):
+    /// not placed in this copy, or nothing to play yet. They aren't in the count, which promises only what plays; the
+    /// friend's cards further down list them. Nil when every Margin can play.
+    public let notPlayableLine: String?
+    /// How many of the waiting Margins can play: only an intro with something to play keeps Mark complete and the
+    /// Margins count pill out of the way and holds an early tap (#5400).
+    public let playableCount: Int
 
-    /// Nil when no friend Margins wait, so the screen shows nothing new.
-    public init?(unheardFriendMargins margins: [ItemListeningChoices.WaitingMargin]) {
+    /// Nil when no friend Margins wait, so the screen shows nothing new. `playable` are the review's entries, the ones
+    /// that play; `notPlayable` the rest of the friend's unheard Margins (`FriendUnheardMargins.notPlayable`). `noun` is
+    /// what the listener calls the open item ("in this article").
+    public init?(
+        playable: [ItemListeningChoices.WaitingMargin], notPlayable: [ItemListeningChoices.WaitingMargin], noun: SourceNoun
+    ) {
+        let margins = playable + notPlayable
         guard !margins.isEmpty else { return nil }
+        playableCount = playable.count
         let name = Self.singleName(margins)
         let mix = FriendReplyMix(margins)
         if mix.hasReplies {
@@ -40,23 +54,48 @@ public struct FriendMarginsIntro: Equatable, Sendable {
             senderLine = "From \(name ?? "a friend")"
         }
 
-        let totalMs = margins.reduce(0) { sum, margin in
-            sum + max(0, margin.audioDurationMs ?? ItemListeningChoices.spokenLengthMs(of: margin.transcript))
+        // The count promises only what plays. With nothing playable it counts the rest, with no length: no number of
+        // minutes for audio that won't start.
+        let counted = playable.isEmpty ? notPlayable : playable
+        let countedMix = FriendReplyMix(counted)
+        let countWords = countedMix.hasReplies ? countedMix.spokenCount : "\(counted.count) Margin\(counted.count == 1 ? "" : "s")"
+        if playable.isEmpty {
+            countLine = countWords
+        } else {
+            let totalMs = playable.reduce(0) { sum, margin in
+                sum + max(0, margin.audioDurationMs ?? ItemListeningChoices.spokenLengthMs(of: margin.transcript))
+            }
+            let minutes = max(1, Int((Double(totalMs) / 60_000).rounded()))
+            countLine = "\(countWords) · about \(minutes) min"
         }
-        let minutes = max(1, Int((Double(totalMs) / 60_000).rounded()))
-        let counted = mix.hasReplies ? mix.spokenCount : "\(margins.count) Margin\(margins.count == 1 ? "" : "s")"
-        countLine = "\(counted) · about \(minutes) min"
 
         let orphans = margins.filter(\.parentMissing).count
         missingParentLine = orphans == 0 ? nil : orphans == 1
             ? "1 answers a Margin that isn't on this phone. Replies don't carry the Margin they answer."
             : "\(orphans) answer Margins that aren't on this phone. Replies don't carry the Margins they answer."
 
+        switch (playable.isEmpty, notPlayable.count) {
+        case (_, 0): notPlayableLine = nil
+        case (false, 1): notPlayableLine = "1 more can't play at its place. It's listed below."
+        case (false, let more): notPlayableLine = "\(more) more can't play at their places. They're listed below."
+        case (true, 1): notPlayableLine = "It can't play at its place. It's listed below."
+        case (true, _): notPlayableLine = "They can't play at their places. They're listed below."
+        }
+
+        // "You'll hear each one there" is a promise, so it goes when any Margin can't play.
         let who = name ?? "your friend"
         let anyWritten = margins.contains { $0.audioDurationMs == nil }
         explanation = mix.hasReplies ? nil : anyWritten
-            ? "A Margin is a note \(who) left at a moment in this episode. You'll hear each one there."
-            : "A Margin is a voice note \(who) left at a moment in this episode."
+            ? "A Margin is a note \(who) left at a moment in this \(noun.inSentence)." + (notPlayable.isEmpty ? " You'll hear each one there." : "")
+            : "A Margin is a voice note \(who) left at a moment in this \(noun.inSentence)."
+    }
+
+    /// The item screen's intro (#5400): `entries` are the review's Margins that can play (`newSharedMargins`), `unheard`
+    /// every unheard Margin the friend sent on the item (`FriendUnheardMargins.waiting`), playable or not.
+    public init?(entries: [SharedMarginReview.Entry], unheard: [FriendUnheardMargins.Margin], noun: SourceNoun) {
+        self.init(
+            playable: entries.map(\.waitingMargin),
+            notPlayable: FriendUnheardMargins.notPlayable(unheard, besides: entries).map(\.waitingMargin), noun: noun)
     }
 
     /// The one sender's name, or nil for several senders or none named.

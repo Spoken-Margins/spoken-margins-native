@@ -306,7 +306,15 @@ extension ItemListeningChoices {
 extension SharedMarginReview.Entry {
     /// This Margin as the item screen's choices see it (#3219).
     public var waitingMargin: ItemListeningChoices.WaitingMargin {
-        ItemListeningChoices.WaitingMargin(
+        ItemListeningChoices.WaitingMargin(interjection, in: layer, replyContext: replyContext)
+    }
+}
+
+extension ItemListeningChoices.WaitingMargin {
+    /// A friend's Margin as the item screen sees it, whether or not it can play (#5400): the review's entries and
+    /// `FriendUnheardMargins` both build theirs here, so the intro words a Margin the same way from either list.
+    init(_ interjection: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, replyContext: SharedMarginReview.ReplyContext?) {
+        self.init(
             senderName: layer.displayLabel ?? "",
             audioDurationMs: interjection.audioDurationMs,
             transcript: interjection.approvedTranscript,
