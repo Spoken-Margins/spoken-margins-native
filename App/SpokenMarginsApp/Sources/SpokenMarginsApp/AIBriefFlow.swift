@@ -318,7 +318,7 @@ struct AIBriefFlow: View {
     private var pasteBox: some View {
         switch paste {
         case .refused(let message):
-            noteBox(message, symbol: "exclamationmark.triangle", color: AppColors.ochreText, border: AppColors.ochre, id: "aiBrief.refused")
+            noteBox(message, symbol: "exclamationmark.triangle", color: AppColors.ochreText, border: AppColors.ochreText, id: "aiBrief.refused")
         case .arrived(let line):
             noteBox(line, symbol: "checkmark.circle", color: AppColors.text, border: AppColors.border, id: "aiBrief.arrived")
         case .idle, .reading:
