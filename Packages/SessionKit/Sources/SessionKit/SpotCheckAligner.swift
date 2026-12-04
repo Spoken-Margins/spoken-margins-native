@@ -48,6 +48,15 @@ public enum SpotCheckAlignment: Equatable, Sendable {
     }
 }
 
+/// How long a run that lined up no page keeps its answer (#5712). Either way the episode is settled for this launch, so
+/// opening it again hears nothing more until the app starts again.
+public enum SpotCheckNoMatchVerdict: Equatable, Sendable {
+    /// No window that heard nothing could have changed the answer: these pages aren't the episode's text, for good.
+    case acrossLaunches
+    /// Windows that heard nothing (a failed read, music, silence) could hide the match: the next launch tries again.
+    case thisLaunch
+}
+
 /// Lines up a page's text with an episode from short spot checks instead of a transcript of the whole recording (#5712).
 ///
 /// The owner's idea (2026-12-02): "could we just spot check and realign instead of doing everything?" A narration or a
@@ -124,6 +133,25 @@ public enum SpotCheckAligner {
             windows.append(SpotCheckWindow(startMs: start, endMs: end, timeline: timeline))
         }
         return windows
+    }
+
+    /// The verdict when no page holds any probe window: lasting only when every probe window heard words, since one
+    /// that heard nothing could have been the window a page was found in.
+    public static func probeNoMatchVerdict(probe: [SpotCheckWindow]) -> SpotCheckNoMatchVerdict {
+        noMatchVerdict(windows: probe, bestAnchoredWindows: 0, windowsNeeded: 1)
+    }
+
+    /// The verdict when no page lines up after the first pass: lasting only when the page that came closest would
+    /// still miss the line had every window that heard nothing been found in it. Failed windows count in the share,
+    /// so a few of them can sink the right page while most windows still heard words.
+    public static func firstPassNoMatchVerdict(windows: [SpotCheckWindow], bestAnchoredWindows: Int) -> SpotCheckNoMatchVerdict {
+        let needed = max(2, Int((Double(windows.count) * minimumAnchoredFraction).rounded(.up)))
+        return noMatchVerdict(windows: windows, bestAnchoredWindows: bestAnchoredWindows, windowsNeeded: needed)
+    }
+
+    private static func noMatchVerdict(windows: [SpotCheckWindow], bestAnchoredWindows: Int, windowsNeeded: Int) -> SpotCheckNoMatchVerdict {
+        let unheard = windows.filter { !$0.heardWords }.count
+        return bestAnchoredWindows + unheard >= windowsNeeded ? .thisLaunch : .acrossLaunches
     }
 
     public struct Result: Equatable, Sendable {

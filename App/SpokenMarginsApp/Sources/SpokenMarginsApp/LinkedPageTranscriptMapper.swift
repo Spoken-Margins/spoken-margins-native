@@ -120,13 +120,11 @@ enum LinkedPageTranscriptMapper {
                 texts.contains { SpotCheckAligner.align(articleText: $0.text, windows: probe, durationMs: durationMs).alignment.anchoredWindows > 0 }
             }.value
             guard anyPageHeard else {
-                // A window that failed (a dropped stream, the speech model unavailable) comes back empty: only windows
-                // that heard words can say the pages aren't the episode's text, and only then is the verdict kept.
-                guard probe.allSatisfy(\.heardWords) else {
-                    return Outcome(status: "failed: \(probe.filter { !$0.heardWords }.count) of \(probe.count) probe windows heard nothing", isVerdict: false)
-                }
-                NoMatchVerdicts.record(itemId: itemId, pages: pages)
-                return Outcome(status: "no_match: no page holds the first \(probe.count) windows", isVerdict: true)
+                let unheard = probe.filter { !$0.heardWords }.count
+                return noMatch(
+                    status: "no_match: no page holds the first \(probe.count) windows\(unheard > 0 ? "; \(unheard) heard nothing" : "")",
+                    verdict: SpotCheckAligner.probeNoMatchVerdict(probe: probe), itemId: itemId, pages: pages
+                )
             }
             let probed = Set(probeStarts)
             windows += try await collect(firstPassStarts.filter { !probed.contains($0) })
@@ -146,14 +144,13 @@ enum LinkedPageTranscriptMapper {
         }.max { $0.anchored < $1.anchored }
         guard var chosen = best else {
             let statuses = ranked.map(\.1.alignment.status).joined(separator: "; ")
-            // Kept across launches only when enough windows heard words for the anchored-share line to be reachable;
-            // a run where many windows failed is settled for this launch only.
             let heard = firstPass.filter(\.heardWords).count
-            guard Double(heard) >= Double(firstPass.count) * SpotCheckAligner.minimumAnchoredFraction else {
-                return Outcome(status: "no_match: \(statuses); only \(heard) of \(firstPass.count) windows heard words", isVerdict: true)
-            }
-            NoMatchVerdicts.record(itemId: itemId, pages: pages)
-            return Outcome(status: "no_match: \(statuses)", isVerdict: true)
+            let bestAnchored = ranked.map(\.1.alignment.anchoredWindows).max() ?? 0
+            return noMatch(
+                status: "no_match: \(statuses); \(heard) of \(firstPass.count) windows heard words",
+                verdict: SpotCheckAligner.firstPassNoMatchVerdict(windows: firstPass, bestAnchoredWindows: bestAnchored),
+                itemId: itemId, pages: pages
+            )
         }
 
         // Realign where the pace between windows is off, a few passes at most.
@@ -185,6 +182,18 @@ enum LinkedPageTranscriptMapper {
         }
         await services.attach(timeline, itemId)
         return Outcome(status: "attached: \(result.alignment.status)", isVerdict: true)
+    }
+
+    /// No page lined up. That settles the item for this launch whatever the windows heard, so music or a failed read
+    /// isn't transcribed again on every open; only a verdict no unheard window could have changed is kept for good.
+    private static func noMatch(status: String, verdict: SpotCheckNoMatchVerdict, itemId: String, pages: [URL]) -> Outcome {
+        switch verdict {
+        case .acrossLaunches:
+            NoMatchVerdicts.record(itemId: itemId, pages: pages)
+            return Outcome(status: status, isVerdict: true)
+        case .thisLaunch:
+            return Outcome(status: "\(status); this launch only", isVerdict: true)
+        }
     }
 
     /// Items whose linked pages were heard and none lined up, kept across launches with the pages tried, so the same

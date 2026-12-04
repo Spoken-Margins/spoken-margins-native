@@ -127,6 +127,60 @@ final class SpotCheckAlignerTests: XCTestCase {
         XCTAssertTrue(spoken.heardWords)
     }
 
+    static let emptyWindow = TranscriptTimeline(segments: [], chapters: [])
+
+    /// #5712 audit on 5a8cd3e: the probe found the right page, then a burst of failed windows sank it below the line
+    /// while most windows still heard words, and the run kept a lasting "no page lines up" for the episode's own page.
+    func testFailedWindowsThatSinkTheRightPageKeepNoLastingVerdict() {
+        let reading = Self.reading(sentences: 360)
+        let ads = Self.reading(sentences: 360, seed: 99)
+        let starts = SpotCheckAligner.firstPassStarts(durationMs: reading.durationMs)
+        XCTAssertEqual(starts.count, 11)
+        // Three windows are sponsor reads (words, but not the page's), three fail and come back empty, five are found.
+        let windows = starts.enumerated().map { index, start -> SpotCheckWindow in
+            switch index {
+            case 0, 4, 9: return Self.window(ads, start: start)
+            case 2, 6, 7: return SpotCheckWindow(startMs: start, endMs: start + SpotCheckAligner.windowLengthMs, timeline: Self.emptyWindow)
+            default: return Self.window(reading, start: start)
+            }
+        }
+        let result = SpotCheckAligner.align(articleText: reading.article, windows: windows, durationMs: reading.durationMs)
+        guard case .noMatch(let anchored, _) = result.alignment else {
+            return XCTFail("the setup needs the right page to miss the line, got \(result.alignment.status)")
+        }
+        XCTAssertEqual(anchored, 5)
+        XCTAssertEqual(windows.filter(\.heardWords).count, 8, "most windows heard words")
+        XCTAssertEqual(SpotCheckAligner.firstPassNoMatchVerdict(windows: windows, bestAnchoredWindows: anchored), .thisLaunch)
+    }
+
+    /// A page the episode doesn't read still gets a lasting verdict when the windows that heard nothing couldn't
+    /// have lifted it over the line, so a wrong link isn't transcribed again on every launch.
+    func testAWrongPageKeepsALastingVerdictWhenFailuresCouldNotHaveChangedIt() {
+        let reading = Self.reading(sentences: 360)
+        let other = Self.reading(sentences: 360, seed: 99).article
+        var windows = SpotCheckAligner.firstPassStarts(durationMs: reading.durationMs).map { Self.window(reading, start: $0) }
+        windows[3].timeline = Self.emptyWindow
+        windows[5].timeline = Self.emptyWindow
+        let result = SpotCheckAligner.align(articleText: other, windows: windows, durationMs: reading.durationMs)
+        XCTAssertNil(result.alignment.timeline)
+        XCTAssertEqual(
+            SpotCheckAligner.firstPassNoMatchVerdict(windows: windows, bestAnchoredWindows: result.alignment.anchoredWindows),
+            .acrossLaunches
+        )
+    }
+
+    /// #5712 audit on 5a8cd3e: a probe window that heard nothing (music, silence, a failed read) left the episode
+    /// unsettled, so it was probed again on every open. It settles for this launch, and lasts only when all heard words.
+    func testAProbeWindowThatHeardNothingSettlesForThisLaunchOnly() {
+        let reading = Self.reading(sentences: 360)
+        let probe = SpotCheckAligner.probeStarts(from: SpotCheckAligner.firstPassStarts(durationMs: reading.durationMs))
+            .map { Self.window(reading, start: $0) }
+        XCTAssertEqual(SpotCheckAligner.probeNoMatchVerdict(probe: probe), .acrossLaunches)
+        var music = probe
+        music[1].timeline = Self.emptyWindow
+        XCTAssertEqual(SpotCheckAligner.probeNoMatchVerdict(probe: music), .thisLaunch)
+    }
+
     func testAnchoredWindowsReadsBothOutcomes() {
         XCTAssertEqual(SpotCheckAlignment.noMatch(anchoredWindows: 1, totalWindows: 3).anchoredWindows, 1)
         let timeline = TranscriptTimeline(segments: [], chapters: [], durationMs: 1)
