@@ -399,10 +399,13 @@ struct PlaybackScreen: View {
                     let itemId = model.selectedItem.id
                     // The request is used up either way; with Margins off for this listen the screen stays on Now (#5689).
                     // A friend's Margin already waiting or playing keeps the screen on Now, the only pane that draws its
-                    // card (#5728). The slot's standing cards (up next, last, caught up) don't (#5738 audit).
+                    // card (#5728), and so does a review or moment the listener started ("Hear new Margins first", "Skip
+                    // to …"), whose lead-in and voice are on that card (#5764). A plain moment that has played its Margin
+                    // and only listens on is the slot's standing card. Those (up next, last, caught up) don't (#5738 audit).
                     let cardHoldsNow = PlaybackOpeningPane.cardHoldsNow(
                         friendsMarginWaiting: model.pendingImportedCommentary != nil,
                         friendsMarginPlaying: model.playingImportedCommentary != nil,
+                        momentRunning: model.marginMoment.map { $0.isReview || $0.phase != .listening } ?? false,
                         silentLandingShown: model.shownSilentMarginLanding != nil)
                     let opensOnMargins = model.playbackOpening.opensOnMarginsTab(
                         itemId: itemId, rows: MarginsTabSource(model: model).countedRows, cardShown: cardHoldsNow)
