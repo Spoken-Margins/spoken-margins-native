@@ -511,6 +511,31 @@ final class SubstackSourceElementsTests: XCTestCase {
         XCTAssertEqual(SourceElementCapture.cleanedLabel("_Photo: Jane Doe_"), "Photo: Jane Doe")
     }
 
+    /// #5537 review: emphasis around a link's whole words is not part of its name, so a lone link row reads "The Book",
+    /// as before, and the link still starts on its words inside the marks. Marks with a partner mid-label stay.
+    func testEmphasisAroundAWholeLinkLabelIsNotPartOfItsName() throws {
+        let table: [(anchor: String, label: String, startsAt: String)] = [
+            ("[_The Book_](https://example.com/b)", "The Book", "The Book_ of care"),
+            ("[__init__](https://example.com/b)", "init", "init__ of care"),
+            ("[_a_ and _b_](https://example.com/b)", "_a_ and _b_", "_a_ and _b_ of care")
+        ]
+        for row in table {
+            let parsed = try parse("# Pace\n\n\(prose("First"))\n\nWe have a \(row.anchor) of care.\n")
+            let links = parsed.elements.filter { $0.kind == .link }
+            XCTAssertEqual(links.map(\.label), [row.label], row.anchor)
+            XCTAssertEqual(links.first?.start, try start(of: row.startsAt, in: parsed.text), row.anchor)
+        }
+    }
+
+    /// #5537 review: the text before a link is counted the way the line keeps it, `_` emphasis included, so a link whose
+    /// words also appear earlier in the line starts on its own words, not the first copy.
+    func testALinkAfterUnderscoreEmphasisStartsOnItsOwnWords() throws {
+        let parsed = try parse("# Pace\n\n\(prose("First"))\n\n_Aside_: the plan, [the plan](https://example.com/p).\n")
+        let link = try XCTUnwrap(parsed.elements.first { $0.kind == .link })
+        XCTAssertEqual(link.label, "the plan")
+        XCTAssertEqual(link.start, try start(of: "the plan.", in: parsed.text))
+    }
+
     /// The same address twice, far apart, is one link at its first place (#2032's rule, kept by #5537).
     func testTheSameAddressTwiceFarApartIsOneLinkAtTheFirst() throws {
         let markdown = "# Pace\n\nRead [the study](https://example.com/s) first.\n\n\(prose("Second"))\n\nThen [the study](https://example.com/s) again.\n"
