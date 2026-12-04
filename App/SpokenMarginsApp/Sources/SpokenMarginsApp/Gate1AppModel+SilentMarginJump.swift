@@ -69,13 +69,16 @@ extension Gate1AppModel {
 
     /// A Skim press that went to a silent Margin stop (#4934): the source moves to the stop's place and plays on, nothing is
     /// spoken, and the card on Now says what is there. The same landing steps as a list's go-to, on the open item, with no
-    /// switch of screen: the press came from where Skim is. It ends no voice of its own: `skimGo` already gave way to a friend's.
+    /// switch of screen: the press came from where Skim is. Skim is in the dock under every tab, though, and only Now draws
+    /// the card, so a landing pressed from Timeline or Margins asks for Now as a list's go-to does
+    /// (`PlaybackOpeningPane.nowRequestSwitchesPane`, landing card shown). On Margins, where a friend's item now opens (#5680),
+    /// the words were shown nowhere (#5766, J9). It ends no voice of its own: `skimGo` already gave way to a friend's.
     func goToSilentSkimStop(_ stop: SkimStop, itemId: String) {
         // The listener's own written Margin (#4938): the landing gathers the notes just after it, so a burst takes one press.
         if stop.isOwnWritten {
             guard let stops = skimStopList, let landing = SilentMarginLanding(
                 own: stop, in: stops, margins: ownWrittenSkimMargins(itemId: itemId), itemId: itemId) else { return }
-            land(on: landing, friend: nil)
+            if land(on: landing, friend: nil) { showNowRequests += 1 }
             return
         }
         guard let source = skimSource, let row = sharedMarginRows.first(where: { $0.interjection.id == stop.id && $0.layer.itemId == itemId })
@@ -84,7 +87,7 @@ extension Gate1AppModel {
             ? .characters(perSecond: ListeningTimeEstimator.defaultCharactersPerSecond) : .milliseconds
         guard let landing = SilentMarginLanding(skipping: stop, margin: row.interjection, in: row.layer, itemId: itemId, unit: unit)
         else { return }
-        land(on: landing, friend: row)
+        if land(on: landing, friend: row) { showNowRequests += 1 } // a screen already showing switches to Now, where the card is
     }
 
     /// A go-to on the listener's own written Margin from a list (the Margins tab, the details sheet, the Timeline, the Library) that
