@@ -235,7 +235,10 @@ final class AppColorContrastCoverageTests: XCTestCase {
     func testNoTextOrIconIsDrawnInOchreOrTheSystemOrange() throws {
         let allowedBecauseTheyAreAlwaysDark: Set<String> = [
             "PlaybackScreen.swift", "PlaybackFeedbackTagView.swift", "PlaybackMarginTranscriptionStatusView.swift",
-            "LiveActivityTourPreview.swift"
+            "LiveActivityTourPreview.swift",
+            // Play over music (#4677): the playback card's hint, chip and sheets, all on listeningBackground or the
+            // fixed dark softGreen, carry the voice level slider PlaybackScreen.swift drew in ochre before.
+            "PlaybackMusicMix.swift"
         ]
         let directory = try TestInputs.directory(.appSources)
         let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil))
@@ -327,7 +330,12 @@ final class AppColorContrastCoverageTests: XCTestCase {
     private static let liveSessionDarkSurface: Set<String> = [
         "LiveSessionDock.swift", "LiveSessionMarginsPane.swift", "LiveSessionSessionPane.swift", "LiveSessionView.swift",
         // The photo thumbnail beside a row and above the recorder; the Margin screen's photo is in LiveSessionPhotoViews.
-        "LiveSessionPhotoThumbnail.swift"
+        "LiveSessionPhotoThumbnail.swift",
+        // The line-up picture is drawn on the ended card of the same dark surface (#4678).
+        "LiveSessionLineUpPicture.swift",
+        // The Margins tab's rows and Next Margin pill sit on the playback screen; the arrival preview is drawn on the
+        // same always-dark listening background (#3216).
+        "MarginsTabRowView.swift", "MarginsThreadListView.swift", "NextMarginPill.swift", "MarginsArrivalPreviewView.swift"
     ]
 
     func testWatchColoursStayOnTheAlwaysDarkPlaybackSurface() throws {

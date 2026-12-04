@@ -2,7 +2,8 @@
 # Copies the app's current PDF extractor, speech normalizer and I13 model
 # (StructuredDocument.swift: builder and I14 projection), bibliography extractor and
 # wrapped-heading rule (PDFWrappedHeading.swift) and glued-text spacer
-# (PDFWordSpacing.swift) into the CLI.
+# (PDFWordSpacing.swift) into the CLI, with the SessionKit files those call (caption, clip, cell and
+# footnote helpers, the chunk planner's note lookup and the shared markup-tag pattern).
 #
 # The extractor imports UIKit only for UIFont; on macOS the same PDFKit calls
 # return NSFont, so the copy imports AppKit and UIKitShim.swift maps the one
@@ -31,9 +32,21 @@ cp "$bibliography" "$out/BibliographicReferenceExtractor.swift"
 cp "$wrappedHeading" "$out/PDFWrappedHeading.swift"
 cp "$wordSpacing" "$out/PDFWordSpacing.swift"
 cp "$itemTitle" "$out/PDFItemTitle.swift"
-for name in RenderedSpeechChunker NarrationChunkPlanner PDFMathSpeech PDFSmallRunClassifier PDFCitationStyle PDFStrayMarkerLine; do
+for name in RenderedSpeechChunker NarrationChunkPlanner PDFMathSpeech PDFSmallRunClassifier PDFCitationStyle PDFStrayMarkerLine \
+    PDFCaptionFloatBuilder PDFClipAnchors PDFCellRunRole PDFClipLocator PDFFigureCaptionLocator FootnoteAnchors \
+    FootnoteDisplayText FootnoteMode; do
     cp "$repo/Packages/SessionKit/Sources/SessionKit/$name.swift" "$out/$name.swift"
 done
+# Two files whose other halves need the app's audio and handoff models: copy only the part the extractor's
+# copies call, the chunk planner's note lookup and the markup-tag pattern the normalizer shares.
+sessionkit="$repo/Packages/SessionKit/Sources/SessionKit"
+awk '/^public enum FootnotePlanDecision/ { exit } { print }' "$sessionkit/NarrationFootnotePlanKind.swift" \
+    > "$out/NarrationFootnotePlanKind.swift"
+sed -n '/^enum MarkupTag {/,/^}/p' "$sessionkit/BrowserTextHandoffSanitizer.swift" > "$out/MarkupTag.swift"
+grep -q 'func matchedFootnotes' "$out/NarrationFootnotePlanKind.swift" && grep -q 'static let pattern' "$out/MarkupTag.swift" || {
+    echo "sync-app-sources.sh: the partial copies came out short; the SessionKit files moved" >&2
+    exit 1
+}
 
 # Fingerprint what was copied, so every output says which extractor made it.
 commit=$(git -C "$repo" rev-parse --short HEAD)

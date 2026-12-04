@@ -1,0 +1,7 @@
+{"format": "spokenmargins.rules", "version": 1,
+ "rules": [
+  {"action": "skip", "words": ["crypto", "bitcoin*"], "show": "sub-1", "why": "You never finish these"},
+  {"action": "more", "words": ["interview"], "collection": "Commute"},
+  {"action": "skip", "words": ["election"]}
+ ],
+ "worthSending": [{"link": "spokenmargins://margin?session=s1&margin=m1", "why": "It made you laugh"}]}

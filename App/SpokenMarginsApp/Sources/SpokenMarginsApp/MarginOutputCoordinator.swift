@@ -77,6 +77,11 @@ final class MarginOutputCoordinator: ObservableObject {
         }
     }
 
+    /// Whether Settings shows "Retry Delivery": only when a delivering destination's last attempt failed (#5550).
+    var offersRetry: Bool {
+        MarginNoteDelivery.offersRetry(rows.map { .init(isDelivering: $0.destination.isEnabled, lastFailed: $0.status.isFailure) })
+    }
+
     /// Cheap: the Library is open.
     private let store: @MainActor () -> SQLiteSessionStore?
     /// Skips a pass while a Margin is being recorded; the save at the end of the recording asks for one.
@@ -369,6 +374,15 @@ final class MarginOutputCoordinator: ObservableObject {
             notice = MarginOutputStatus.failure(ListenerErrorText.line(prefix: "Couldn't use that folder:", error: error))
             return nil
         }
+    }
+
+    /// The "Where should this go?" sheet's folder pick (#5550). The destination is added paused, like any new one, so
+    /// nothing is written to the folder until the listener confirms: the sheet's Done starts delivery on first run.
+    /// Picking again before that replaces the earlier pick, if it is still paused, instead of leaving a second destination.
+    @discardableResult
+    func addDestination(folder url: URL, replacingUnstarted earlier: String?) -> MarginOutputDestination? {
+        if let earlier, let previous = destination(earlier), !previous.isEnabled { remove(earlier) }
+        return addDestination(folder: url)
     }
 
     /// Points a destination at a folder the listener picked: re-granting access to the same folder, or choosing another.

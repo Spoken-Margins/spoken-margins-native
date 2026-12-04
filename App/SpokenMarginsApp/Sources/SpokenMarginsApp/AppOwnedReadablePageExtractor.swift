@@ -201,7 +201,15 @@ final class AppOwnedReadablePageExtractor: NSObject, WKNavigationDelegate, Reada
             do {
                 let payload = try outcome.get()
                 lastExtractor = (payload["metadata"] as? [String: Any])?["extractor"] as? String
-                finish(.success(try Self.handoff(from: payload)))
+                let handoff = try Self.handoff(from: payload)
+                // The page's own picture for its Library row (#5651): read from the page already loaded, no request.
+                if let image = await pageImage(in: webView) {
+                    ItemArtworkModel.shared.notePageImage(pageURL: handoff.source.url, imageURL: image)
+                    if let requested = requestedURL?.absoluteString, requested != handoff.source.url {
+                        ItemArtworkModel.shared.notePageImage(pageURL: requested, imageURL: image)
+                    }
+                }
+                finish(.success(handoff))
             } catch {
                 finish(.failure(ReadablePageExtractionError.invalidResult))
             }
@@ -285,6 +293,27 @@ final class AppOwnedReadablePageExtractor: NSObject, WKNavigationDelegate, Reada
         }
         return try ChatGPTSharedPage.handoff(fromPageSource: scripts, url: url, pageTitle: payload["title"] as? String)
     }
+
+    /// The page's `og:image` (else `twitter:image`), resolved against the page, https only; nil when it names none.
+    private func pageImage(in webView: WKWebView) async -> String? {
+        let value = try? await webView.callAsyncJavaScript(
+            Self.pageImageJavaScript, arguments: [:], in: nil, contentWorld: .defaultClient)
+        guard let link = value as? String, let url = URL(string: link), url.scheme?.lowercased() == "https", url.host != nil
+        else { return nil }
+        return url.absoluteString
+    }
+
+    private static let pageImageJavaScript = #"""
+    const names = ["meta[property='og:image:secure_url']", "meta[property='og:image']", "meta[name='og:image']",
+                   "meta[name='twitter:image']", "meta[property='twitter:image']"];
+    for (const name of names) {
+        const value = document.querySelector(name)?.getAttribute("content");
+        if (value && value.trim()) {
+            try { return new URL(value.trim(), document.location.href).href; } catch (error) { }
+        }
+    }
+    return null;
+    """#
 
     /// The page's inline scripts that carry its data. They sit in the document whether or not they ran.
     private static let sharedChatScriptsJavaScript = #"""

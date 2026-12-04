@@ -57,6 +57,11 @@ export class CrossingClock {
     this.known = undefined;
   }
 
+  /** Where playback last was: the last time update, the start of play, or where the last seek landed. */
+  get position(): number | undefined {
+    return this.last;
+  }
+
   /** A seek began, landing at `at` (the audio element's currentTime while seeking). */
   seeking(at: number): void {
     this.last = at;
@@ -78,5 +83,56 @@ export class CrossingClock {
     this.last = now;
     this.known = new Set(margins.map((m) => m.id));
     return due;
+  }
+}
+
+/**
+ * A friend's Margin the listener went back over plays again, even once heard (#5688). Under Autoplay's Unheard a heard
+ * Margin only gets a tone, so a friend who replayed the episode (Play after it ended, the 15-second back, the scrubber,
+ * or opening a finished episode, which starts it again) heard none of the sender's Margins a second time, and said they
+ * had disappeared. Going back is the listener asking to hear that stretch again, Margins included. Off still plays only
+ * tones, the listener's own Margins still wait for a tap, and each Margin plays once per going back.
+ */
+/** How far before a Margin a seek may land and still be a seek to that Margin (as START_LANDING_SLACK_SECONDS). */
+export const LANDING_SLACK_SECONDS = 0.5;
+
+/**
+ * Whether a Margin at `at` is not gone back over by a move that landed at `landing`: it sits before the landing, or the
+ * landing was a seek to the Margin itself. "Reply" on a friend's row moves to that Margin's own moment to answer it, and
+ * playing on after the reply must not sound the Margin just answered; a browser may land a little short of it. A start
+ * from 0:00 (Play after the end, a finished episode opened again) counts every Margin, one at 0:00 included.
+ */
+function landedOn(at: number, landing: number): boolean {
+  if (at < landing) return true;
+  return landing > 0 && at - landing <= LANDING_SLACK_SECONDS;
+}
+
+export class GoingBack {
+  private windows: Array<{ from: number; to: number }> = [];
+  private replayed = new Map<string, number>();
+
+  /** A new episode, or the same one loaded again: nothing has been gone back over yet. */
+  clear(): void {
+    this.windows = [];
+    this.replayed.clear();
+  }
+
+  /** Playback moved from `from` back to `to`. Moving forward, or with no known `from`, is not going back. */
+  wentBack(from: number | undefined, to: number): void {
+    if (from === undefined || !Number.isFinite(from) || !Number.isFinite(to) || to >= from) return;
+    this.windows.push({ from: to, to: from });
+    // A Margin replayed after an earlier going back may play again after this one.
+    for (const [id, at] of this.replayed) if (at <= from && !landedOn(at, to)) this.replayed.delete(id);
+  }
+
+  /** Whether a friend's Margin whose moment playback just crossed plays again because the listener went back over it. */
+  replays(margin: Margin): boolean {
+    if (!firesByItself(margin) || this.replayed.has(margin.id)) return false;
+    return this.windows.some((w) => margin.atSeconds <= w.to && !landedOn(margin.atSeconds, w.from));
+  }
+
+  /** The Margin played again: it waits for the next going back before it may replay. */
+  played(margin: Margin): void {
+    this.replayed.set(margin.id, margin.atSeconds);
   }
 }

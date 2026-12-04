@@ -261,6 +261,9 @@ public enum MarginTidyGuard {
         case nameMissing(String)
         case quotationMissing(String)
         case negationDropped
+        /// The proposal speaks as a person the speaker never used: "I think" becoming "We think" (#5548, Apple's model on
+        /// the eval's asr-name Margin, 2026-12-01).
+        case personChanged(String)
         /// A capitalised word, not first in its sentence, that the speaker never said: a name the model brought in,
         /// usually from the passage ("the colonel" becoming "Colonel Varga").
         case nameAdded(String)
@@ -328,7 +331,7 @@ public enum MarginTidyGuard {
         let proposalMidSentenceNames = Set(capitalisedMidSentenceWords(in: proposal).flatMap(nameStems))
         for name in capitalisedMidSentenceWords(in: original) where !nameStems(name).contains(where: proposalNames.contains) {
             let respelled = nameStems(name).contains { stem in
-                !passageLower.contains(stem.lowercased()) && passageNames.contains { candidate in
+                !calendarWords.contains(stem.lowercased()) && !passageLower.contains(stem.lowercased()) && passageNames.contains { candidate in
                     proposalMidSentenceNames.contains(candidate) && !originalNameLower.contains(candidate.lowercased())
                         && soundsAlike(stem, candidate)
                 }
@@ -344,6 +347,13 @@ public enum MarginTidyGuard {
         // As many negations as were said, or more. A false start said twice ("it's not, it's not the whole story",
         // "no no no") counts once: tidying it away is the point.
         if negationCount(in: proposalWords) < negationCount(in: originalWords, collapsingRepeats: true) { return .negationDropped }
+
+        // No first or second person the speaker never used. "I" may not become "we", and no "you" or "I" appears from
+        // nowhere. One that goes away is not checked: removing a "you know" or a false start is what a tidy does.
+        let originalPersons = Set(originalWords.compactMap(person))
+        if let added = proposalWords.first(where: { person($0).map { !originalPersons.contains($0) } ?? false }) {
+            return .personChanged(added)
+        }
 
         // No name the speaker did not say.
         let originalLowerSet = Set(originalWords.flatMap { word in
@@ -391,11 +401,33 @@ public enum MarginTidyGuard {
 
     // MARK: Pieces
 
+    enum Person { case firstSingular, firstPlural, second }
+
+    /// Which first or second person `word` speaks as, or nil. "Your" and "you're" are the same person, so a grammar fix
+    /// between them is never a change of person.
+    static func person(_ word: String) -> Person? {
+        guard word != "US" else { return nil } // the country
+        switch word.lowercased().replacingOccurrences(of: "’", with: "'") {
+        // "im" and "ive" are how speech recognition sometimes writes "I'm" and "I've"; "let's" is "let us".
+        case "i", "me", "my", "mine", "myself", "i'm", "i've", "i'd", "i'll", "im", "ive": return .firstSingular
+        case "we", "us", "our", "ours", "ourselves", "we're", "we've", "we'd", "we'll", "let's": return .firstPlural
+        case "you", "your", "yours", "yourself", "yourselves", "you're", "you've", "you'd", "you'll", "y'all", "ya", "yer": return .second
+        default: return nil
+        }
+    }
+
     /// Every capitalised word of `text`, wherever it stands, without a possessive: a passage's names include the one that
     /// starts a sentence ("Hendricks and colleagues argued").
     private static func capitalisedWords(in text: String) -> Set<String> {
         Set(words(text).flatMap(nameStems).filter { $0.first?.isUppercase == true && $0.count >= minimumRespelledLength })
     }
+
+    /// Months and days are capitalised in mid-sentence but are not names a listener could have misheard: "March" never
+    /// becomes a passage's "Marsh" (#5548 review).
+    static let calendarWords: Set<String> = [
+        "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
+        "december", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    ]
 
     /// Names shorter than this are never respelled: "Tom" and "Tim" are different people, not one misheard.
     static let minimumRespelledLength = 4
@@ -446,7 +478,7 @@ public enum MarginTidyGuard {
     }
 
     /// The name without a possessive, and its hyphenated parts: "Sarah's" -> ["Sarah"], "Jean-Luc" -> ["Jean", "Luc"].
-    private static func nameStems(_ word: String) -> [String] {
+    static func nameStems(_ word: String) -> [String] {
         var base = word
         for suffix in ["'s", "'"] where base.hasSuffix(suffix) { base = String(base.dropLast(suffix.count)); break }
         return base.split(separator: "-").map(String.init).filter { !$0.isEmpty }
@@ -464,7 +496,7 @@ public enum MarginTidyGuard {
 
     /// Whitespace-separated words with the punctuation around them trimmed (inner apostrophes and hyphens stay;
     /// a curly apostrophe becomes a straight one).
-    private static func words(_ text: String) -> [String] {
+    static func words(_ text: String) -> [String] {
         text.replacingOccurrences(of: "’", with: "'").split(whereSeparator: \.isWhitespace).map { piece in
             piece.trimmingCharacters(in: CharacterSet.alphanumerics.inverted.subtracting(CharacterSet(charactersIn: "'’")))
                 .trimmingCharacters(in: CharacterSet(charactersIn: "'’"))

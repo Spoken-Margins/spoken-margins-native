@@ -18,6 +18,8 @@ struct Build23MarginListCard: View {
     let onDone: () -> Void
 
     @State private var showsMore = false
+    /// How often the whole card has left the screen; its Listen stops each time (#5600).
+    @State private var timesScrolledAway = 0
 
     private var versionTitle: String {
         Build23SenderPresentation.representationTitle(margin.displayedVersion)
@@ -56,6 +58,13 @@ struct Build23MarginListCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("build23.sender.margin.card.\(margin.id)")
+        // The list is eager since #5600, so a card scrolled away no longer disappears. Once no part of it is in view, its
+        // voice and lead-in previews stop, as the lazy list stopped them; a card still partly on screen keeps playing.
+        .onScrollVisibilityChange(threshold: 0.01) { visible in
+            guard !visible else { return }
+            timesScrolledAway += 1
+            send(.stopLeadInPreview(id: margin.id))
+        }
     }
 
     // MARK: Header
@@ -147,7 +156,8 @@ struct Build23MarginListCard: View {
             representation: margin.displayedVersion,
             originalURL: margin.originalVoiceURL,
             cleanedURL: margin.cleanedVoiceURL,
-            isVoicePending: margin.waits
+            isVoicePending: margin.waits,
+            stopCount: timesScrolledAway
         )
         .disabled(isInert)
 

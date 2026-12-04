@@ -58,7 +58,6 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
 
         let marginID = "now-back-margin-2"
         let rowID = "playback.now.recent.\(marginID)"
-        let starID = "\(rowID).star"
         // The scene is built by the passage when it appears, and the first follow scroll puts the lit sentence on screen
         // (the Recent Margins rows then sit above it, off the top).
         try await pollUntil("\(place): the Now scene has a playing sentence") {
@@ -111,18 +110,22 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         }
         try await waitForScrollToSettle(scrollView)
 
-        // Put the lower edge of the row's star (or the row, if it has no star) 4 points above the bottom of what the
-        // scroll view shows: above its bottom insets, which are the dock and the band.
-        let anchorID = mounted.windowNodes().contains { $0.identifier == starID } ? starID : rowID
-        let anchorFrame = try XCTUnwrap(mounted.windowNodes().first { $0.identifier == anchorID }?.frame)
+        // Put the row's lowest edge 4 points above the bottom of what the scroll view shows: above its bottom insets,
+        // which are the dock and the band. The lowest edge is measured on each run from the row and every control it
+        // holds (star, Play), never assumed to be one of them: the star sat under the words until #5643 moved it into
+        // the place line, and a test that lined up the star's bottom then left the words hanging under the band (#5662).
+        func rowBottom() -> CGFloat? { Self.lowestEdge(of: rowID, in: mounted.windowNodes()) }
+        let rowBottomBefore = try XCTUnwrap(rowBottom(), "\(place): the row went away before the scroll")
         let scrollFrame = scrollView.convert(scrollView.bounds, to: mounted.window)
-        let anchorBottomInContent = anchorFrame.maxY - scrollFrame.minY + scrollView.contentOffset.y
+        let rowBottomInContent = rowBottomBefore - scrollFrame.minY + scrollView.contentOffset.y
         let target = CGPoint(x: scrollView.contentOffset.x,
-                             y: anchorBottomInContent + 4 - scrollView.bounds.height + scrollView.adjustedContentInset.bottom)
+                             y: rowBottomInContent + 4 - scrollView.bounds.height + scrollView.adjustedContentInset.bottom)
         scrollView.setContentOffset(target, animated: false)
-        try await pollUntil("\(place): the row reaches the bottom edge of what the scroll view shows") {
+        try await pollUntil("\(place): the row's lowest edge reaches the bottom edge of what the scroll view shows",
+                            detail: { "row bottom \(String(describing: rowBottom())), shown "
+                                + "\(Self.shownFrame(of: scrollView, in: mounted.window))" }) {
             let edge = Self.shownFrame(of: scrollView, in: mounted.window).maxY - 4
-            return mounted.windowNodes().first { $0.identifier == anchorID }.map { abs($0.frame.maxY - edge) < 2 } ?? false
+            return rowBottom().map { abs($0 - edge) < 2 } ?? false
         }
         XCTAssertEqual(scene.state?.offersBackToPlaying, true, "\(place): Back to playing must still be offered")
 
@@ -137,9 +140,9 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
                                  "\(place): Back to playing must stay on screen")
         XCTAssertFalse(back.frame.intersects(rowNow.frame),
                        "\(place): Back to playing \(back.frame) covers the Recent Margins row \(rowNow.frame)")
-        if let star = nodes.first(where: { $0.identifier == starID }) {
-            XCTAssertFalse(back.frame.intersects(star.frame),
-                           "\(place): Back to playing \(back.frame) covers the row's star \(star.frame)")
+        for control in nodes where control.identifier?.hasPrefix("\(rowID).") == true {
+            XCTAssertFalse(back.frame.intersects(control.frame),
+                           "\(place): Back to playing \(back.frame) covers the row's \(control.identifier ?? "") \(control.frame)")
         }
         if layout.landscape, textSize.isAccessibilitySize {
             XCTAssertAtLeastPoints(shown.height, TapTarget.minimum,
@@ -177,6 +180,12 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         }
         guard let bar = find(window) else { return 0 }
         return bar.convert(bar.bounds, to: window).maxY
+    }
+
+    /// The lowest edge, in window points, of the row with this identifier and of every control inside it
+    /// (`<row>.star`, `<row>.play`, ...), wherever the row's layout puts them.
+    private static func lowestEdge(of rowID: String, in nodes: [AccessibilityNode]) -> CGFloat? {
+        nodes.filter { $0.identifier == rowID || $0.identifier?.hasPrefix("\(rowID).") == true }.map { $0.frame.maxY }.max()
     }
 
     /// The part of the scroll view that shows content: its frame less the insets the bars, the dock and the band take.

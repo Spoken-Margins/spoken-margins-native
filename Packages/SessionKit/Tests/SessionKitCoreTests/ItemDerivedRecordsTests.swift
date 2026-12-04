@@ -62,7 +62,8 @@ final class ItemDerivedRecordsTests: XCTestCase {
         let keys = try store.listItemArtworkKeys()
 
         XCTAssertEqual(keys, try store.listItems(includeDeleted: true).map(ItemArtworkStore.ItemKey.init), "every stored item, in the list's order")
-        XCTAssertEqual(keys.first { $0.id == episode.id }, .init(id: episode.id, episodeGUID: "guid-artwork", sourceURL: "https://example.com/artwork-post"))
+        XCTAssertEqual(keys.first { $0.id == episode.id }, .init(id: episode.id, episodeGUID: "guid-artwork", sourceURL: "https://example.com/artwork-post",
+                                                                 pageURL: episode.externalReference), "the page address too (#5651)")
         let meter = StoreReadMeter()
         _ = try fixture.openStore(meter: meter).listItemArtworkKeys()
         XCTAssertEqual(meter.totals(for: "listItemArtworkKeys()").rows, keys.count)

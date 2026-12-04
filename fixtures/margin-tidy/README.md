@@ -19,7 +19,7 @@ Needs a Mac with Apple Intelligence on (macOS 26.4 or later). Nothing here runs 
 ```zsh
 cd Packages/SessionKit
 swift build --product tidy-eval
-.build/debug/tidy-eval --cases ../../fixtures/margin-tidy/eval-cases.json --variants ../../fixtures/margin-tidy/variants.json --only v7-app-proposer,v6-text --out ../../artifacts/tidy-eval/run.jsonl
+.build/debug/tidy-eval --cases ../../fixtures/margin-tidy/eval-cases.json --variants ../../fixtures/margin-tidy/variants.json --only v8-app-proposer,v6-text --out ../../artifacts/tidy-eval/run.jsonl
 ```
 
 ```zsh
@@ -27,6 +27,10 @@ python3 fixtures/margin-tidy/score.py artifacts/tidy-eval/run.jsonl --show
 ```
 
 `--case id1,id2` runs only some Margins. `artifacts/` is git-ignored.
+
+Every `app` and `proposer` variant runs the code as it is now, so `v7-app-proposer` and `v8-app-proposer` give the same
+rows on one checkout. To score a change against the path before it, run the older variant from a worktree at the commit
+before the change, with this case file.
 
 ## What the scores mean
 

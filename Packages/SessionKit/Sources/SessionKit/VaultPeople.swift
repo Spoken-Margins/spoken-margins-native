@@ -60,6 +60,15 @@ public struct VaultPeople: Equatable, Sendable {
         /// The other spellings, most used first.
         public var aliases: [String]
         public var marginCount: Int
+
+        /// Which of two entries goes first, and wins when both point at one note (a name tagged as a person in some
+        /// Margins and an organization in others, #5502): more Margins first, then the person, then by name. Never
+        /// dictionary order.
+        public static func precedes(_ a: Entry, _ b: Entry) -> Bool {
+            if a.marginCount != b.marginCount { return a.marginCount > b.marginCount }
+            if a.kind != b.kind { return a.kind == .person }
+            return a.name < b.name
+        }
     }
 
     public static let minimumMargins = 3
@@ -96,7 +105,9 @@ public struct VaultPeople: Equatable, Sendable {
         }
         // Most used first; the name breaks a tie so the result never depends on dictionary order.
         let ordered = groups.values.sorted { a, b in
-            a.margins.count != b.margins.count ? a.margins.count > b.margins.count : display(a) < display(b)
+            if a.margins.count != b.margins.count { return a.margins.count > b.margins.count }
+            if display(a) != display(b) { return display(a) < display(b) }
+            return a.kind == .person && b.kind != .person
         }
         var merged: [Group] = []
         for group in ordered {
@@ -131,7 +142,12 @@ public struct VaultPeople: Equatable, Sendable {
             let pool = group.kind == .person && !full.isEmpty ? full : group.spellings
             return pool.max { a, b in a.value.count != b.value.count ? a.value.count < b.value.count : a.key > b.key }!.key
         }
-        for group in kept.sorted(by: { a, b in a.margins.count != b.margins.count ? a.margins.count > b.margins.count : canonical(a) < canonical(b) }) {
+        for group in kept.sorted(by: { a, b in
+            Entry.precedes(
+                Entry(name: canonical(a), kind: a.kind, aliases: [], marginCount: a.margins.count),
+                Entry(name: canonical(b), kind: b.kind, aliases: [], marginCount: b.margins.count)
+            )
+        }) {
             let name = canonical(group)
             let aliases = group.spellings.filter { $0.key != name }
                 .sorted { a, b in a.value.count != b.value.count ? a.value.count > b.value.count : a.key < b.key }.map(\.key)

@@ -12,15 +12,18 @@ final class SharedMarginExportTests: XCTestCase {
         // The emoji and decomposed accent each occupy one Character, but multiple UTF-8 bytes.
         let text = "A👩🏽‍🚀e\u{301}Z"
         XCTAssertEqual(text.count, 4)
-        let cases: [(Int, Int, String?)] = [
-            (0, 4, text), (1, 3, "👩🏽‍🚀e\u{301}"), (3, 4, "Z"),
-            (0, 0, nil), (2, 2, nil), (3, 2, nil), (1, 5, nil),
+        // A point (start == end) travels as a sentence, offsets and quote together (#5558): from the point to the end of
+        // its sentence (this text has none, so to the end of the text), or at the very end the sentence before it, so
+        // the whole text. A reversed or out-of-range pair travels as it is, with no quote.
+        let cases: [(Int, Int, String?, Int, Int)] = [
+            (0, 4, text, 0, 4), (1, 3, "👩🏽‍🚀e\u{301}", 1, 3), (3, 4, "Z", 3, 4),
+            (0, 0, text, 0, 4), (2, 2, "e\u{301}Z", 2, 4), (4, 4, text, 0, 4), (5, 5, nil, 5, 5), (3, 2, nil, 3, 2), (1, 5, nil, 1, 5),
         ]
-        for (start, end, expected) in cases {
+        for (start, end, expected, sentStart, sentEnd) in cases {
             let exported = anchor(margin(start: start, end: end), item: item(text: text))
             XCTAssertEqual(exported.exactText, expected, "\(start)..<\(end)")
-            XCTAssertEqual(exported.startChar, start)
-            XCTAssertEqual(exported.endChar, end)
+            XCTAssertEqual(exported.startChar, sentStart, "\(start)..<\(end)")
+            XCTAssertEqual(exported.endChar, sentEnd, "\(start)..<\(end)")
         }
         XCTAssertNil(anchor(margin(), item: item(text: nil)).exactText)
         XCTAssertNil(anchor(margin(), item: item(text: "")).exactText)

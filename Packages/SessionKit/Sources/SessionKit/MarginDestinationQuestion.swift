@@ -23,7 +23,9 @@ public enum MarginDestinationSetup: Equatable, Sendable {
     case none
     case notesStep
     case personStep(sendThisMargin: Bool, findSomething: Bool, note: PersonNote?)
-    case aiExport
+    /// "Your AI": the listener's own assistant, set up on the same screen as Settings › Your AI. Never a one-off export
+    /// (#5610: An AI used to open Export, which set nothing up).
+    case yourAIStep
 }
 
 /// Rows under "More to try". They record no answer.
@@ -68,6 +70,8 @@ public final class MarginDestinationQuestion {
 
     private let defaults: UserDefaults
     private var answeredThisSheet = false
+    /// The listener came back to the list from this sheet's own answer's step, so they may pick again (#5610).
+    private var backFromOwnAnswer = false
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -137,20 +141,23 @@ public final class MarginDestinationQuestion {
         MarginDestination.allCases.filter { isVisible($0, context: context) }
     }
 
+    /// The doors under "More to try", two to a row of tiles. Meetings comes before Find something, so a third door
+    /// wraps and Meetings stays in view when the sheet opens (#4678 Design, Default 4).
     public func moreToTry(quizAvailable: Bool, meetingsAvailable: Bool) -> [MoreToTryRow] {
         var rows: [MoreToTryRow] = [.bringMyShows]
-        if quizAvailable { rows.append(.findSomething) }
         if meetingsAvailable { rows.append(.meetings) }
+        if quizAvailable { rows.append(.findSomething) }
         return rows
     }
 
     // MARK: Answering
 
     /// Records the answer and returns its one setup. Returns `.none` and records nothing for an answer that is
-    /// hidden, for a second tap in the same sheet, and, outside Settings, once an answer is already stored.
+    /// hidden, for a second tap in the same sheet, and, outside Settings, once an answer is already stored (unless it
+    /// was this sheet's own and the listener came back to the list: `backToList`).
     public func answer(_ destination: MarginDestination, context: Context) -> MarginDestinationSetup {
         guard !answeredThisSheet else { return .none }
-        guard context.fromSettings || storedAnswer == nil else { return .none }
+        guard context.fromSettings || storedAnswer == nil || backFromOwnAnswer else { return .none }
         guard isVisible(destination, context: context) else { return .none }
         answeredThisSheet = true
         defaults.set(destination.rawValue, forKey: Self.answerKey)
@@ -160,7 +167,7 @@ public final class MarginDestinationQuestion {
         case .notes:
             return .notesStep
         case .ai:
-            return .aiExport
+            return .yourAIStep
         case .person:
             let note: PersonNote? = context.isWelcomeItem
                 ? .welcomeStaysHere
@@ -171,6 +178,15 @@ public final class MarginDestinationQuestion {
                 note: note
             )
         }
+    }
+
+    /// The listener tapped Back from an answer's step to the list. The burst is over, so the next tap is a new answer
+    /// that replaces this sheet's own one, on first run too (#5610: An AI, Back, then My notes did nothing). Does nothing
+    /// before an answer in this sheet.
+    public func backToList() {
+        guard answeredThisSheet else { return }
+        answeredThisSheet = false
+        backFromOwnAnswer = true
     }
 
     /// Not now, or swipe down. Records "skipped" and never replaces an answer. In Settings, Cancel records nothing.

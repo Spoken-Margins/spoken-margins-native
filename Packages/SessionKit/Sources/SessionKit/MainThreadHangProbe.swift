@@ -100,13 +100,34 @@ public final class MainThreadHangProbe: @unchecked Sendable {
         public var samplesField: String { samples.map { "\($0.label)=\($0.count)" }.joined(separator: ";") }
     }
 
+    /// A stall still going on (#5611). A hang is only reported once the main thread answers, and a freeze that ends in
+    /// a watchdog kill never does, so the Diagnostics of the owner's Build 39 freeze held nothing after the tap.
+    public struct Stuck: Sendable, Equatable {
+        /// How long the block has waited so far, in milliseconds.
+        public let waitedMs: Int
+        /// `MainThreadOperationLabels.current` as seen now; empty if no label is set.
+        public let operation: String
+        /// Which of `stuckReportsAfterMs` this is, from 1.
+        public let report: Int
+
+        public init(waitedMs: Int, operation: String, report: Int) {
+            self.waitedMs = waitedMs
+            self.operation = operation
+            self.report = report
+        }
+    }
+
     public let thresholdMs: Int
+    /// The waits after which a stall still going on is reported to `onStuck`, once each per stall.
+    public let stuckReportsAfterMs: [Int]
 
     private let watched: DispatchQueue
     private let labels: MainThreadOperationLabels
     private let onHang: @Sendable (Hang) -> Void
+    private let onStuck: (@Sendable (Stuck) -> Void)?
     // Above the work it watches for, so a busy phone does not hold the probe back with it.
     private let probeQueue = DispatchQueue(label: "spoken-margins.hang-probe", qos: .userInitiated)
+    private let stuckQueue = DispatchQueue(label: "spoken-margins.hang-probe.stuck", qos: .userInitiated)
 
     private let lock = NSLock()
     private var timer: DispatchSourceTimer?
@@ -117,21 +138,29 @@ public final class MainThreadHangProbe: @unchecked Sendable {
     private var stalledSamples = StallSamples()
     private var lastTick: TimeInterval?
     private var lastAnsweredSent: TimeInterval?
+    private var stuckReportsSent = 0
 
     /// - Parameters:
     ///   - thresholdMs: the lateness that counts as a hang.
     ///   - watched: the queue whose liveness is checked; the main queue in the app, a private queue in tests.
     ///   - labels: where the in-flight work is named.
     ///   - onHang: called on `watched` once the hang is over.
+    ///   - stuckReportsAfterMs: the waits at which `onStuck` hears of a stall that has not ended.
+    ///   - onStuck: called on a queue of the probe's own while `watched` is still stuck, never on `watched`, which can't
+    ///     run it. A freeze that ends in a kill is seen only this way.
     public init(
         thresholdMs: Int = 250,
         watched: DispatchQueue = .main,
         labels: MainThreadOperationLabels = .shared,
+        stuckReportsAfterMs: [Int] = [5_000, 15_000],
+        onStuck: (@Sendable (Stuck) -> Void)? = nil,
         onHang: @escaping @Sendable (Hang) -> Void
     ) {
         self.thresholdMs = thresholdMs
         self.watched = watched
         self.labels = labels
+        self.stuckReportsAfterMs = stuckReportsAfterMs.sorted()
+        self.onStuck = onStuck
         self.onHang = onHang
     }
 
@@ -156,6 +185,7 @@ public final class MainThreadHangProbe: @unchecked Sendable {
         stalledSamples = StallSamples()
         lastTick = nil
         lastAnsweredSent = nil
+        stuckReportsSent = 0
         self.intervalMs = interval
         let source = DispatchSource.makeTimerSource(queue: probeQueue)
         source.schedule(deadline: .now() + .milliseconds(interval), repeating: .milliseconds(interval), leeway: .milliseconds(Self.leewayMs(forInterval: interval)))
@@ -175,6 +205,7 @@ public final class MainThreadHangProbe: @unchecked Sendable {
         stalledSamples = StallSamples()
         lastTick = nil
         lastAnsweredSent = nil
+        stuckReportsSent = 0
     }
 
     private static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -208,6 +239,7 @@ public final class MainThreadHangProbe: @unchecked Sendable {
             stalledOperation = ""
             stalledSamples = StallSamples()
             lastAnsweredSent = nil
+            stuckReportsSent = 0
         }
         lastTick = now
         if let sent = pendingSince {
@@ -216,10 +248,21 @@ public final class MainThreadHangProbe: @unchecked Sendable {
             let sample = labels.current
             if !sample.isEmpty { stalledOperation = sample }
             stalledSamples.note(stack: sample)
+            let waitedMs = Int(((now - sent) * 1000).rounded())
+            var stuck: Stuck?
+            if onStuck != nil, stuckReportsSent < stuckReportsAfterMs.count,
+               waitedMs >= stuckReportsAfterMs[stuckReportsSent] {
+                stuckReportsSent += 1
+                stuck = Stuck(waitedMs: waitedMs, operation: sample, report: stuckReportsSent)
+            }
             lock.unlock()
+            // On its own queue: reading the stack and writing the file can take longer than the probe's frozen-process
+            // gap, and a late tick would then drop the stall it is reporting (review on #5611).
+            if let stuck, let onStuck { stuckQueue.async { onStuck(stuck) } }
             return
         }
         pendingSince = now
+        stuckReportsSent = 0
         let sentEpoch = epoch
         lock.unlock()
         watched.async { [weak self] in self?.answered(sentAt: now, epoch: sentEpoch) }

@@ -20,6 +20,8 @@ struct PlaybackMarginsFilterView: View {
                         Text(option.title)
                     }
                     .font(.subheadline.weight(.semibold))
+                    // Room around the words, so a chip never hugs them even when laid out at its ideal width (#5773).
+                    .padding(.horizontal, 12)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(selection == option ? Color.playbackSegment(PlaybackSegmentPalette.fill, alpha: PlaybackSegmentPalette.filterSelectedFillAlpha) : .clear,
                                 in: RoundedRectangle(cornerRadius: 10))

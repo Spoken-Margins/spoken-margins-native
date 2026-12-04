@@ -78,6 +78,8 @@ public enum MarginsControlCenter {
         public let isStarred: Bool
         /// Set on a reply whose parent isn't in this Library.
         public let note: String?
+        /// A stop from a stop set (#5475): the row shows ✦ before the name.
+        public var isStop = false
 
         public var id: String {
             switch reference {
@@ -92,6 +94,26 @@ public enum MarginsControlCenter {
         public var startHereMs: Int? { timeMs.map { max(0, $0 - MarginsControlCenter.leadInMs) } }
     }
 
+    /// The rows for an open item, from the item's own state (its Margins, its friends' layers and their Margins): what the
+    /// item screen holds before the Margins list has read the item (#3216). A hidden sender's layer and a hidden Margin are
+    /// left out, as the Margins list leaves them out, so the arrival preview never opens for them.
+    public static func rows(item: ItemDetailState, hiddenSenders: HiddenSenders = HiddenSenders()) -> [Row] {
+        let layers = hiddenSenders.visible(item.importedCommentaryLayers.filter { $0.deletedAt == nil })
+        return rows(
+            itemId: item.id, localMargins: item.interjections.filter { $0.status == "active" }, layers: layers,
+            importedMargins: layers.flatMap { hiddenSenders.visible(item.importedCommentaryInterjections[$0.id] ?? []) })
+    }
+
+    /// The id a `.local` row reference carries for one of the listener's own Margins: its session-scoped id, because a
+    /// Margin's own id is unique only within its session. A view that finds the Margin behind a row keys by this, never
+    /// by `Interjection.id` (the Margins tab lost every own row's star, details and jump when it did).
+    public static func localReferenceId(_ margin: Interjection) -> String { margin.sessionScopedId }
+
+    /// The listener's own rows (app rows, or Margins) by the id their `.local` references carry.
+    public static func ownIndex<T>(_ items: [T], margin: (T) -> Interjection) -> [String: T] {
+        Dictionary(items.map { (localReferenceId(margin($0)), $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
     /// Every active Margin of the item, own and friends', in thread order (see `MarginThreadPresentation.rows`).
     public static func rows(
         itemId: String,
@@ -101,8 +123,9 @@ public enum MarginsControlCenter {
     ) -> [Row] {
         let thread = MarginThreadPresentation.rows(
             itemId: itemId, localMargins: localMargins, layers: layers, importedMargins: importedMargins)
-        let local = Dictionary(localMargins.map { ($0.sessionScopedId, $0) }, uniquingKeysWith: { first, _ in first })
+        let local = ownIndex(localMargins) { $0 }
         let imported = Dictionary(importedMargins.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let stopLayerIds = Set(layers.filter(\.isStopLayer).map(\.id))
         return thread.compactMap { row in
             switch row.reference {
             case .local(let id):
@@ -117,7 +140,7 @@ public enum MarginsControlCenter {
                     reference: row.reference, depth: row.depth, senderLabel: row.senderLabel,
                     hearing: margin.isNewToListener ? .unheard : .heard,
                     words: words(margin.approvedTranscript), leadIn: leadInExcerpt(margin.anchorEvidence.prefix),
-                    timeMs: row.timeMs, isStarred: false, note: row.note)
+                    timeMs: row.timeMs, isStarred: false, note: row.note, isStop: stopLayerIds.contains(margin.layerId))
             }
         }
     }

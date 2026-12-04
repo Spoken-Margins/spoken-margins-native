@@ -107,6 +107,27 @@ final class PDFSmallRunClassifierTests: XCTestCase {
         ])
     }
 
+    /// A letter run with a digit straight after it, the one shape of the 103 letter runs left silenced on C1 that no
+    /// footnote letter takes (#4257), with the markers that look like it.
+    func testALetterWithADigitStraightAfterItIsAnIndex() {
+        check([
+            row("Nav1.2", before: "the voltage-gated sodium channel Na", "v", after: "1.2, is strongly", .mathIndex),
+            row("Ci1i2", before: "coefficients Ci1", "i", after: "2...iN", .mathIndex),
+            row("GLn1", before: "|J|·|GL", "n", after: "1 (k1)|···|GLnr (kr)|.", .mathIndex),
+            row("(Z/d1Z)n1", before: "A group (Z/d1Z)", "n", after: "1 ×···×(Z/drZ)nr", .mathIndex),
+            // The neighbours: a letter marker ends at a space, a comma, a bracket or the line.
+            row("a number after a space", before: "Jane Doe", "a", after: " 2 John Roe", .footnoteMarker),
+            row("a comma, then a number", before: "Jane Doe", "a", after: ",1 John Roe", .footnoteMarker),
+            row("a letter list before a digit", before: "Jane Doe", "a,b", after: "1", .footnoteMarker),
+            row("at the line's end", before: "the WHO", "a", .footnoteMarker),
+            row("before a year in brackets", before: "the WHO", "a", after: " (2010)", .footnoteMarker),
+            row("a number before a digit", before: "the cohort", "3", after: "1 more", .footnoteMarker),
+            row("a byline letter list", before: "Jane Doe", "a,b", after: ", John Roe", .footnoteMarker),
+            row("a table note letter", before: "12.5", "a", after: " 13.1", .footnoteMarker),
+            row("after an acronym", before: "the WHO", "a", after: " and", .footnoteMarker),
+        ])
+    }
+
     /// The index shapes #4194 left silenced on the C1 corpus (#4254), each with the marker that looks like it.
     func testIndexShapesTheFirstRulesMissed() {
         check([

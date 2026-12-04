@@ -8,11 +8,14 @@ public struct PlaybackBarContent: Sendable, Equatable {
     public let length: Double
     public let chapterStarts: [Double]
     public let marks: [PlaybackBarLayout.Mark]
+    /// Where the placed stops of a live stop set are (#5475), in `length`'s unit: plum ticks across the track, never diamonds.
+    public let stopTicks: [Double]
 
-    public init(length: Double, chapterStarts: [Double], marks: [PlaybackBarLayout.Mark]) {
+    public init(length: Double, chapterStarts: [Double], marks: [PlaybackBarLayout.Mark], stopTicks: [Double] = []) {
         self.length = length
         self.chapterStarts = chapterStarts
         self.marks = marks
+        self.stopTicks = stopTicks
     }
 
     /// Where a podcast's chapters start, by the rule the rest of the app uses: the media chapters when there are any,
@@ -40,19 +43,26 @@ public struct PlaybackBarContent: Sendable, Equatable {
         )
     }
 
-    /// A text bar. Nil for a source with no text.
+    /// A text bar. Nil for a source with no text. `stops` are the stops of the item's live stop sets (#5475): each placed
+    /// one is a tick, and none is a diamond.
     public static func text(
         length: Int,
         chapterStartChars: [Int],
         own: [Interjection],
-        shared: [ImportedCommentaryInterjection]
+        shared: [ImportedCommentaryInterjection],
+        stops: [ImportedCommentaryInterjection] = []
     ) -> PlaybackBarContent? {
         guard length > 0 else { return nil }
         return PlaybackBarContent(
             length: Double(length),
             chapterStarts: chapterStartChars.map(Double.init),
             marks: own.compactMap { PlaybackBarLayout.Mark.text($0) }
-                + shared.compactMap { PlaybackBarLayout.Mark.text($0, textLength: length) }
+                + shared.compactMap { PlaybackBarLayout.Mark.text($0, textLength: length) },
+            stopTicks: stops.compactMap { stop in
+                guard SharedMarginPlacementStatus.isPlaced(stop.resolution), let start = stop.resolution.localStartChar,
+                      start >= 0, start <= length else { return nil }
+                return Double(start)
+            }.sorted()
         )
     }
 }

@@ -1,0 +1,88 @@
+{
+  "collections" : [
+    {
+      "name" : "Commute",
+      "shows" : [
+        "Daily Dispatch"
+      ]
+    }
+  ],
+  "exportedAt" : "2026-12-03T12:13:20Z",
+  "follows" : [
+    {
+      "collections" : [
+        "Commute"
+      ],
+      "id" : "sub-1",
+      "quiet" : false,
+      "title" : "Daily Dispatch"
+    }
+  ],
+  "format" : "spokenmargins.review",
+  "includesMarginWords" : true,
+  "items" : [
+    {
+      "addedAt" : "2026-11-30T12:13:20Z",
+      "finished" : true,
+      "follow" : "sub-1",
+      "kind" : "episode",
+      "lastPlayedAt" : "2026-12-01T12:13:20Z",
+      "margins" : {
+        "fromFriends" : 2,
+        "spoken" : 0,
+        "written" : 1
+      },
+      "myMargins" : [
+        {
+          "at" : "40%",
+          "link" : "spokenmargins://margin?session=s-ep&margin=m1",
+          "text" : "A thought worth keeping"
+        }
+      ],
+      "neverPlayed" : false,
+      "percentHeard" : 99,
+      "shared" : 1,
+      "show" : "Daily Dispatch",
+      "showLess" : false,
+      "site" : "a.example",
+      "stoppedEarly" : false,
+      "title" : "Title ep"
+    },
+    {
+      "addedAt" : "2026-11-28T12:13:20Z",
+      "finished" : false,
+      "kind" : "article",
+      "margins" : {
+        "fromFriends" : 0,
+        "spoken" : 0,
+        "written" : 0
+      },
+      "myMargins" : [
+
+      ],
+      "neverPlayed" : true,
+      "percentHeard" : 0,
+      "shared" : 0,
+      "showLess" : false,
+      "site" : "example.com",
+      "stoppedEarly" : false,
+      "title" : "Title story"
+    }
+  ],
+  "period" : {
+    "from" : "2026-11-03T12:13:20Z",
+    "to" : "2026-12-03T12:13:20Z"
+  },
+  "rules" : [
+    {
+      "action" : "skip",
+      "on" : true,
+      "origin" : "ai",
+      "show" : "sub-1",
+      "words" : [
+        "crypto"
+      ]
+    }
+  ],
+  "version" : 1
+}

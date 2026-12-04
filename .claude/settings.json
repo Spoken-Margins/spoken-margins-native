@@ -20,5 +20,18 @@
       "mcp__72b1b4f3-e213-4ddf-9394-1419583b74e7__update_pull_request",
       "mcp__72b1b4f3-e213-4ddf-9394-1419583b74e7__update_pull_request_branch"
     ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/refuse_deploy_approval.py\""
+          }
+        ]
+      }
+    ]
   }
 }

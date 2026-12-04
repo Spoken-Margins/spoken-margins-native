@@ -16,7 +16,18 @@ import Foundation
 /// state is spent when the drawer opens, so a drawer left open when the app is killed is not owed again.
 ///
 /// Terms are not part of this order: they show only on the first on-device voice playback, as before.
+///
+/// Since #5602 a fresh install opens on the pick screen ("What do you want to hear first?") instead of the drawer: built
+/// with `opening: .pick`, `presentDrawer` means "show the pick" and `withdrawDrawer` "hide it, still owed". The rest of
+/// the order is the same, with one difference: once the friend's item has opened, the pick is spent (it does not wait
+/// for the Library as the drawer did), because that listener already has something to hear.
 public struct FirstLaunchWelcomeOrder: Equatable, Sendable {
+    /// What the order opens when it is owed.
+    public enum Opening: Equatable, Sendable {
+        case drawer
+        case pick
+    }
+
     /// Where the listener is when something changes.
     public enum Place: Equatable, Sendable {
         /// The tabs, with no other sheet up.
@@ -49,6 +60,7 @@ public struct FirstLaunchWelcomeOrder: Equatable, Sendable {
     }
 
     public private(set) var phase: Phase
+    public let opening: Opening
     public private(set) var isSettled = false
     /// A friend's file held the drawer back, in this launch or an earlier one. Stays true once the drawer shows.
     public private(set) var wasHeldBack: Bool
@@ -127,8 +139,10 @@ public struct FirstLaunchWelcomeOrder: Equatable, Sendable {
         drawerOwed: Bool,
         owedFromEarlierLaunch: Bool = false,
         owedAfterEarlierFailure: Bool = false,
-        welcomeOwed: Bool = false
+        welcomeOwed: Bool = false,
+        opening: Opening = .drawer
     ) {
+        self.opening = opening
         self.welcomeOwed = welcomeOwed && !(drawerOwed && owedFromEarlierLaunch)
         phase = drawerOwed ? .owed : .notOwed
         wasHeldBack = drawerOwed && owedFromEarlierLaunch
@@ -203,7 +217,8 @@ public struct FirstLaunchWelcomeOrder: Equatable, Sendable {
         }
         guard phase == .waitingForFriendItem || phase == .waitingForLibrary else { return }
         reachedFriendItem = true
-        phase = .waitingForLibrary
+        // The pick is spent by the friend's item; the drawer waited for the Library.
+        phase = opening == .pick ? .notOwed : .waitingForLibrary
     }
 
     /// The listener's place changed.

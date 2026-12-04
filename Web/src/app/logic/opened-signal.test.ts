@@ -21,7 +21,7 @@ import { openSharedPacketWithExpiry } from './share-link.ts';
 const repo = new URL('../../../../', import.meta.url);
 const vector = JSON.parse(readFileSync(new URL('research/B4/contracts/fixtures/share-link-opened-token.json', repo), 'utf8'));
 const ID = vector.linkID as string;
-const gate = (over: Partial<OpenedGate> = {}): OpenedGate => ({ offered: true, receiptsOn: true, signalled: {}, id: ID, probe: false, ...over });
+const gate = (over: Partial<OpenedGate> = {}): OpenedGate => ({ offered: true, receiptsOn: true, signalled: {}, id: ID, probe: false, intro: false, ...over });
 
 test('the token matches the shared vector the app and the server use', async () => {
   const key = keyFromFragment(`#${vector.keyFragment}`);
@@ -36,6 +36,25 @@ test('the notice is offered only for a server that keeps marks, with the switch 
   assert.equal(mayOffer(gate({ receiptsOn: false })), false, 'switch off');
   assert.equal(mayOffer(gate({ signalled: { [ID]: '2026-11-24T00:00:00.000Z' } })), false, 'this browser already told it');
   assert.equal(mayOffer(gate({ probe: true })), false, "the sender's hidden play check");
+});
+
+test('an introduction link never offers the notice, and neither does one whose mark is not known yet (#4784)', () => {
+  assert.equal(mayOffer(gate({ intro: true })), false, 'introduction link: nobody reads its opens');
+  assert.equal(mayOffer(gate({ intro: undefined })), false, 'preview not settled: wait before claiming anything');
+  assert.equal(mayOffer(gate({ intro: false })), true, 'conversation link');
+});
+
+test('an introduction link sends no mark, and a link whose mark arrives later sends once it is known (#4784)', async () => {
+  const intro = ports({ intro: true });
+  await intro.send();
+  await intro.send();
+  assert.deepEqual(intro.posts, [], 'introduction link');
+  const later = ports({ intro: undefined });
+  await later.send();
+  assert.deepEqual(later.posts, [], 'tapped before the preview settled');
+  later.set({ intro: false });
+  await later.send();
+  assert.deepEqual(later.posts, [vector.tokenHex], 'conversation link, known');
 });
 
 test("the sender's play check is recognised by its message handler", () => {
@@ -114,6 +133,7 @@ test('the request is a no-cors simple POST with no credentials and exactly the t
   assert.equal(seen[0].init.mode, 'no-cors');
   assert.equal(seen[0].init.credentials, 'omit');
   assert.equal(seen[0].init.keepalive, true);
+  assert.equal(seen[0].init.redirect, 'follow', 'a cross-origin no-cors request with any other redirect mode never leaves');
   assert.equal(seen[0].init.body, vector.tokenHex);
   assert.equal(seen[0].init.headers, undefined, 'no extra header, so no preflight');
   const offline = (async () => {

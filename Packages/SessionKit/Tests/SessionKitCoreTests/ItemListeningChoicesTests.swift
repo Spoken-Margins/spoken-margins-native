@@ -284,4 +284,93 @@ final class ItemListeningChoicesTests: XCTestCase {
             "a name beside a stand-in is two senders")
         XCTAssertEqual(ItemListeningChoices.whoseMargins([spoken(30, from: "Someone Else")]), "Someone Else's Margins")
     }
+
+    // MARK: Your own Margins (#5637)
+
+    private func own(_ seconds: Int) -> ItemListeningChoices.WaitingMargin {
+        .own(audioDurationMs: seconds * 1_000, transcript: "")
+    }
+
+    private func plain(
+        own: [ItemListeningChoices.WaitingMargin], friends: [ItemListeningChoices.WaitingMargin] = [],
+        behind: [ItemListeningChoices.WaitingMargin] = [], finished: Bool = false, continuing: Bool = false,
+        preparing: Bool = false, catchUp: ConversationCatchUp? = nil
+    ) -> ItemListeningChoices {
+        ItemListeningChoices(
+            unheardFriendMargins: friends, marginsBehindPlace: behind, hasFinishedSession: finished,
+            hasContinuationSession: continuing, isPreparingAudio: preparing, catchUp: catchUp, ownMargins: own)
+    }
+
+    /// Three own Margins of 30 s, each with its moment's 30 s run-up: 3 minutes. Beside every plain primary word.
+    func testYourOwnMarginsTakeTheSecondButtonInThePlainState() {
+        let three = [own(30), own(30), own(30)]
+        let table: [(finished: Bool, continuing: Bool, primary: String)] = [
+            (false, false, "Start listening"), (false, true, "Continue"), (true, false, "Replay"), (true, true, "Replay"),
+        ]
+        for row in table {
+            let result = plain(own: three, finished: row.finished, continuing: row.continuing)
+            XCTAssertEqual(result.primaryTitle, row.primary)
+            XCTAssertEqual(result.primaryAction, .play)
+            XCTAssertEqual(result.secondaryTitle, "Skip to your Margins · 3 min", row.primary)
+            XCTAssertEqual(result.secondaryAccessibilityLabel, "Skip to your Margins, 3 Margins, about 3 minutes")
+            XCTAssertEqual(result.secondaryAction, .reviewOwnMargins)
+            XCTAssertNil(result.marginsOnlyTitle, "not the friend's review")
+        }
+        XCTAssertEqual(plain(own: [own(5)]).secondaryAccessibilityLabel, "Skip to your Margins, 1 Margin, about 1 minute")
+    }
+
+    func testAFriendsOfferKeepsTheSecondButton() {
+        let mine = [own(30)]
+        let sam = [spoken(30, from: "Sam")]
+        XCTAssertEqual(plain(own: mine, friends: sam).secondaryTitle, "Skip to Sam's Margins · 1 min")
+        XCTAssertEqual(plain(own: mine, friends: sam).secondaryAction, .reviewNewMargins(thenContinue: false))
+        XCTAssertEqual(plain(own: mine, friends: sam, behind: sam).secondaryAction, .continueWithout)
+        XCTAssertNil(plain(own: [], finished: true).secondaryTitle, "no Margins, no second button")
+        XCTAssertNil(plain(own: mine, preparing: true).secondaryTitle, "not while the audio is still being made")
+    }
+
+    // MARK: The second listen: the pill's state 3 and "Hear them in order" (#5689)
+
+    func testTheSecondListenPrefersUnheardFriendsThenYoursThenHeardFriends() {
+        let sam = [spoken(40, from: "Sam"), spoken(40, from: "Sam")]
+        let mine = [own(30)]
+        let heard = [spoken(40, from: "Sam"), spoken(40, from: "Priya")]
+        typealias Listen = ItemListeningChoices.SecondListen
+        let unheard = Listen.make(unheardFriendMargins: sam, ownMargins: mine, heardFriendMargins: heard)
+        XCTAssertEqual(unheard?.whose, .unheardFriends)
+        XCTAssertEqual(unheard?.title, "Skip to Sam's Margins · 2 min")
+        XCTAssertEqual(unheard?.title, plain(own: [], friends: sam).secondaryTitle, "the item screen's own words")
+        XCTAssertEqual(unheard?.accessibilityLabel, "Skip to Sam's Margins, 2 new Margins, about 2 minutes")
+
+        let yours = Listen.make(unheardFriendMargins: [], ownMargins: mine, heardFriendMargins: heard)
+        XCTAssertEqual(yours?.whose, .own)
+        XCTAssertEqual(yours?.title, "Skip to your Margins · 1 min")
+
+        let theMargins = Listen.make(unheardFriendMargins: [], ownMargins: [], heardFriendMargins: heard)
+        XCTAssertEqual(theMargins?.whose, .heardFriends)
+        XCTAssertEqual(theMargins?.title, "Skip to the Margins · 2 min")
+        XCTAssertEqual(
+            Listen.make(unheardFriendMargins: [], ownMargins: [], heardFriendMargins: [spoken(40, from: "Sam")])?.title,
+            "Skip to the Margins · 1 min", "heard ones always read \"the Margins\"")
+
+        XCTAssertNil(Listen.make(unheardFriendMargins: [], ownMargins: [], heardFriendMargins: []))
+    }
+
+    func testTheSecondListenStartsFromTheFirstMarginThatCanStart() {
+        func row(_ id: String, _ hearing: MarginsControlCenter.Hearing, depth: Int = 0) -> MarginsControlCenter.Row {
+            MarginsControlCenter.Row(
+                reference: hearing == .yours ? .local("s::\(id)") : .imported(id), depth: depth, senderLabel: "Sam",
+                hearing: hearing, words: .text("Words"), leadIn: nil, timeMs: 1_000, isStarred: false, note: nil)
+        }
+        let rows = [row("unplaced", .yours), row("sam", .heard), row("reply", .yours, depth: 1), row("mine", .yours)]
+        let canStart: (MarginsControlCenter.Row) -> Bool = { $0.id != "local-s::unplaced" }
+        typealias Listen = ItemListeningChoices.SecondListen
+        XCTAssertEqual(Listen.firstStart(.own, rows: rows, canStart: canStart)?.id, "local-s::reply")
+        XCTAssertEqual(Listen.firstStart(.heardFriends, rows: rows, canStart: canStart)?.id, "imported-sam")
+        XCTAssertNil(Listen.firstStart(.unheardFriends, rows: rows, canStart: canStart), "the review plays those")
+        XCTAssertNil(Listen.firstStart(.own, rows: rows, canStart: { _ in false }))
+        XCTAssertEqual(Listen.firstStart(.heardFriends, rows: [row("a", .heard), row("b", .heard, depth: 1)],
+                                         canStart: { $0.id == "imported-b" })?.id, "imported-b",
+                       "a reply when no thread's first Margin can start")
+    }
 }

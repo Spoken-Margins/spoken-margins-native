@@ -36,6 +36,8 @@ struct ExperienceMarginsScreen: View, Equatable {
 
     @State private var selectedMargin: MarginRow?
     @State private var selectedSharedMargin: SharedMarginRow?
+    /// The item whose reading view is open, from a group's "Read all" (#5685).
+    @State private var readingItem: MarginsReadingTarget?
     @State private var markdownFileURL: URL?
     @State private var isPreparingExportAll = false
     @State private var choosingPaperTableFormat = false
@@ -78,6 +80,8 @@ struct ExperienceMarginsScreen: View, Equatable {
         fileprivate var sharedGroups: [SharedListGroup]
         /// Friends' unheard Margins in the current scope; search text does not change it (#4105).
         var newFromFriends: SharedMarginGroups.NewFromFriends?
+        /// "Read all N" under each item group: how many Margins its reading view lists, own and friends' (#5685).
+        var readAllCounts: [String: Int]
 
         @MainActor init(_ model: Gate1AppModel) {
             query = model.marginCollectionQuery
@@ -116,6 +120,8 @@ struct ExperienceMarginsScreen: View, Equatable {
                 scoped.map { MarginCollection.SharedEntry(interjection: $0.interjection, layer: $0.layer, itemTitle: $0.itemTitle) },
                 libraryItemIDs: Set(scoped.compactMap(\.layer.itemId)))
             sharedGroups = query.filter == .shared ? ExperienceMarginsScreen.sharedGroups(visibleShared, model: model) : []
+            let shownItemIDs = query.filter == .shared ? Set(sharedGroups.compactMap(\.itemID)) : Set(groups.map(\.itemID))
+            readAllCounts = MarginsTabSource.readingCounts(model: model, itemIds: shownItemIDs)
         }
     }
 
@@ -211,6 +217,9 @@ struct ExperienceMarginsScreen: View, Equatable {
             }
             .trackedSheet(item: $selectedSharedMargin) { row in
                 SharedMarginDetailView(row: row).environmentObject(model)
+            }
+            .trackedSheet(item: $readingItem) { target in
+                MarginsReadingView(itemId: target.itemId, itemTitle: target.itemTitle).environmentObject(model)
             }
             .miniPlayerKeepOut()
         }
@@ -402,7 +411,7 @@ struct ExperienceMarginsScreen: View, Equatable {
                     .foregroundStyle(AppColors.text)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(MarginCountText.itemLine(group.rows.count, isNewest: group.isNewest))
+                Text(MarginCountText.itemLine(group.rows.count, isNewest: group.isNewest) + DraftDetail.groupLineSuffix(model.draftNumber(itemId: group.itemID)))
                     .font(.caption)
                     .foregroundStyle(AppColors.secondaryText)
             }
@@ -411,7 +420,7 @@ struct ExperienceMarginsScreen: View, Equatable {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(group.isNewest ? "Newest. " : "")\(group.itemTitle), \(MarginCountText.count(group.rows.count))")
+        .accessibilityLabel("\(group.isNewest ? "Newest. " : "")\(group.itemTitle)\(DraftDetail.spokenSuffix(model.draftNumber(itemId: group.itemID))), \(MarginCountText.count(group.rows.count))")
         .accessibilityHint("Opens it.")
         .accessibilityAddTraits([.isButton, .isHeader])
         .accessibilityIdentifier("margins.openItem.\(group.itemID)")
@@ -472,8 +481,27 @@ struct ExperienceMarginsScreen: View, Equatable {
                     ForEach(group.rows) { row in
                         marginRow(row, itemTitle: group.itemTitle, repair: inputs.rowRepairs[row.id] ?? .none)
                     }
+                    readAllRow(itemID: group.itemID, title: group.itemTitle, count: inputs.readAllCounts[group.itemID] ?? 0)
                 }
             }
+        }
+    }
+
+    /// An item group's last row (#5685): "Read all 9 ›" opens the reading view, every Margin of the item in full, own and
+    /// friends'. No row when the reading view would be empty.
+    @ViewBuilder
+    private func readAllRow(itemID: String, title: String, count: Int) -> some View {
+        if count > 0 {
+            Button { readingItem = MarginsReadingTarget(itemId: itemID, itemTitle: title) } label: {
+                Text(MarginsReadingSections.tabReadAllTitle(total: count))
+                    .font(.headline)
+                    .foregroundStyle(AppColors.evergreen)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Read all \(MarginCountText.count(count)) from \(title)")
+            .accessibilityIdentifier("margins.readAll.\(itemID)")
         }
     }
 
@@ -577,9 +605,10 @@ struct ExperienceMarginsScreen: View, Equatable {
     }
 
     /// A Margin with a place plays its moment; one with no place has none to play, so its row opens its details (#4233).
+    /// So does one whose passage a written-over text no longer has, found as the tap reads the item (#5523).
     private func tapOwnRow(_ row: MarginRow) {
         switch MarginRowTap.action(for: row.interjection) {
-        case .playMoment: MarginMomentTap.start(row, model: model)
+        case .playMoment: MarginMomentTap.start(row, model: model) { selectedMargin = row }
         case .openDetails: selectedMargin = row
         }
     }
@@ -633,9 +662,9 @@ struct ExperienceMarginsScreen: View, Equatable {
         if MarginPlacePresentation.offersGoToMoment(row.interjection) {
             // Your own written Margin moves the source to its place and plays on, with nothing read aloud: it is not Play (#4938).
             if SilentMarginWords.ownWrittenGoesTo(row.interjection) {
-                Button(SilentMarginWords.goToTitle, systemImage: "arrow.turn.down.right") { MarginMomentTap.start(row, model: model) }
+                Button(SilentMarginWords.goToTitle, systemImage: "arrow.turn.down.right") { tapOwnRow(row) }
             } else {
-                Button("Play this moment", systemImage: "play.fill") { MarginMomentTap.start(row, model: model) }
+                Button("Play this moment", systemImage: "play.fill") { tapOwnRow(row) }
             }
         }
         // Also for VoiceOver and the long-press menu (#3856).
@@ -671,6 +700,9 @@ struct ExperienceMarginsScreen: View, Equatable {
                     } else if let own = entry.own {
                         ownReplyRowButton(own, depth: entry.depth, note: entry.note)
                     }
+                }
+                if let itemID = group.itemID, group.inLibrary {
+                    readAllRow(itemID: itemID, title: group.title ?? "From a friend", count: inputs.readAllCounts[itemID] ?? 0)
                 }
             }
         }
@@ -967,14 +999,15 @@ struct SharedMarginDetailView: View {
         NavigationStack {
             List {
                 Section {
-                    Label("Shared · \(row.collectionLabel)", systemImage: "person.2")
+                    Label("Shared · \(row.collectionLabel)", systemImage: row.layer.isStopLayer ? "sparkles" : "person.2")
                         .font(.subheadline)
                     Text(row.interjection.approvedTranscript)
                         .font(.system(.title3, design: .serif))
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if current.interjection.isWritten {
+                // A stop (#5475) stays silent: it has no read-aloud switch.
+                if current.interjection.isWritten, !current.layer.isStopLayer {
                     // The listener's say on whether the phone's voice reads this one (#3427). The words are above, so a
                     // Margin that is not read aloud is still read here, and on the Timeline.
                     Section {
@@ -1002,7 +1035,8 @@ struct SharedMarginDetailView: View {
                             .accessibilityIdentifier("sharedMargin.replyMissingParent.label")
                     }
                 }
-                if current.layer.itemId != nil, SharedMarginReplyPlace(current.interjection) != nil {
+                // No reply to a stop (#5475): it came from no one's packet.
+                if current.layer.itemId != nil, !current.layer.isStopLayer, SharedMarginReplyPlace(current.interjection) != nil {
                     Section {
                         Button("Reply", systemImage: "arrowshape.turn.up.left.fill") { reply(inWriting: false) }
                             .accessibilityIdentifier("sharedMargin.reply.button")

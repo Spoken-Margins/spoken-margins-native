@@ -78,6 +78,14 @@ public enum FirstListenPickOrder {
         guard let leading else { return settledInTapOrder }
         return [leading] + settledInTapOrder.filter { $0 != leading }
     }
+
+    /// Whether the first listen Done promised should stand aside because the listener has already chosen a play of
+    /// their own (#5547). Done's play starts after the sheet has closed and can wait on a pick; a Start tapped in the
+    /// Library in that time is the listener's choice. Its play may be waiting on the Terms sheet, or already playing.
+    /// The first-run play only starts when nothing is playing (2026-10-05).
+    public static func listenerAlreadyChose(playWaitingOnTerms: Bool, somethingPlaying: Bool) -> Bool {
+        playWaitingOnTerms || somethingPlaying
+    }
 }
 
 /// The words of the Packs chip, the Pack screen, the Not for me screen and Not for me on a show (#4285 §2a–§2d).

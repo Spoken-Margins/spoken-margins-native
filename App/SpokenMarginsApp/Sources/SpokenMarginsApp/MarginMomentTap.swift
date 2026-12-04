@@ -35,13 +35,23 @@ enum MarginMomentTap {
         }
     }
 
-    static func start(_ row: MarginRow, model: Gate1AppModel) {
+    /// `playingTheMarginNow`: once the moment has started, play the Margin itself at once rather than after its lead-in
+    /// (Next Margin pressed inside the lead-in, which never moves the playhead back; #5680 audit on e3f9af2).
+    /// `fromLeadIn`: a written Margin starts its lead-in before its place too, as a spoken one's moment does; without it a
+    /// written Margin lands on its place with "Your Margin is here" (#4938). "Skip to your Margins" passes it (#5637).
+    /// `ifPassageMissing`: what a row does for a Margin whose passage a written-over text no longer has (#5523), read with
+    /// the item here, so a row of any item can open its details instead of the engine's refusal (audit on 873e4b0).
+    static func start(
+        _ row: MarginRow, model: Gate1AppModel, playingTheMarginNow: Bool = false, fromLeadIn: Bool = false,
+        ifPassageMissing: (() -> Void)? = nil
+    ) {
         guard !model.rejectNavigationOrSessionMutationWhileRecording("play_margin_moment") else { return model.recordMarginTap(.own, .refused(.recordingInProgress)) }
         // A Margin with no place has no moment (#4233). The rows route it to its details; any other caller is told why.
         guard MarginRowTap.action(for: row.interjection) == .playMoment else {
             model.recordMarginTap(.own, .refused(.noPosition))
             return model.reportFailure(MarginPlaceError.noPlace, context: "Could not play this Margin's position")
         }
+        model.endQuietListenOnExplicitStart(itemId: row.interjection.itemId) // a Margin the listener started turns Margins on (#5689)
         let store: SQLiteSessionStore
         do { store = try model.requireStore() } catch {
             model.recordMarginTap(.own, .refused(.storeUnavailable))
@@ -69,11 +79,24 @@ enum MarginMomentTap {
                 return model.recordMarginTap(.own, .dropped(reason))
             }
             switch loaded {
+            case .success(let load) where load.detail.drafts.placement(of: load.target.interjection.id) == .missing:
+                model.recordMarginTap(.own, .refused(.passageMissing))
+                if let ifPassageMissing { return ifPassageMissing() }
+                model.reportFailure(MarginPlaceError.passageMissing, context: "Could not play this Margin's position")
             case .success(let load):
                 let played = model.hangTelemetry.labels.scoped("playMarginMomentTap") { model.playMarginMoment(row, loaded: load) }
                 model.recordMarginTap(.own, played ? .started : .refused(.playFailed)) // playMarginMoment told the listener why
-                // Your own written Margin: the card says "Your Margin is here", as after a Skim press to it (#4938).
-                if played { model.landOnOwnWrittenMargin(row) }
+                if played, fromLeadIn, let leadIn = OwnWrittenLeadIn.startMs(row.interjection) {
+                    // "Skip to your Margins" on a written Margin: back to its lead-in, as a spoken Margin's moment starts
+                    // (Test Desk on #5717: from 5:00 it landed at 1:23 for a Margin at 1:21).
+                    _ = model.seekMedia(toMediaTimeMs: leadIn)
+                } else if played {
+                    // Your own written Margin: the card says "Your Margin is here", as after a Skim press to it (#4938).
+                    model.landOnOwnWrittenMargin(row)
+                }
+                if played, playingTheMarginNow, model.marginMoment?.target.marginId == Gate1AppModel.marginIdentity(load.target.interjection) {
+                    model.playMarginMomentNow()
+                }
             case .failure(let error):
                 model.recordMarginTap(.own, .refused(.marginUnavailable))
                 model.reportFailure(error, context: "Could not play this Margin's position")

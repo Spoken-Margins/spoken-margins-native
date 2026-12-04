@@ -73,7 +73,7 @@ public enum PortableArticleAnchorResolver {
 
         guard let exact = anchor.exactText?.trimmingCharacters(in: .whitespacesAndNewlines),
               !exact.isEmpty else {
-            return ImportedAnchorResolution(evidenceClass: .unresolved)
+            return resolvePoint(anchor: anchor, in: sourceText, expectedExactEditionSHA256: expectedExactEditionSHA256)
         }
         let exactMatches = allRanges(of: exact, in: sourceText)
         if exactMatches.count == 1, let range = exactMatches.first {
@@ -112,6 +112,59 @@ public enum PortableArticleAnchorResolver {
             return ImportedAnchorResolution(evidenceClass: .unresolved)
         }
         return ImportedAnchorResolution(evidenceClass: .ambiguous, isAmbiguous: normalizedMatches.count > 1)
+    }
+
+    /// A zero-width anchor with no quote, as a build before #5558 sent a voice Margin made after the voice read to the end
+    /// or during a narration aside or overview. On the sender's exact edition its offset is the point; elsewhere the
+    /// point is where the text before it ends (or the text after it starts), when that text occurs once. Either way it
+    /// is placed on the sentence starting there (the last sentence at the very end), as the sender's build now sends it
+    /// (`PointAnchorSpan`). Only a point on the item's own text: a turn's offsets are into the generated reply, so the
+    /// exporter never widens one and neither does this.
+    private static func resolvePoint(
+        anchor: PortableAnchorEvidence,
+        in sourceText: String,
+        expectedExactEditionSHA256: String?
+    ) -> ImportedAnchorResolution {
+        guard [.text, .transcript].contains(anchor.anchorType),
+              let start = anchor.startChar, anchor.endChar == start, start >= 0 else {
+            return ImportedAnchorResolution(evidenceClass: .unresolved)
+        }
+        let placed: (point: Int, confidence: Double)?
+        if let expectedExactEditionSHA256, start <= sourceText.count,
+           expectedExactEditionSHA256 == exactEditionSHA256(sourceText) {
+            placed = (start, 1)
+        } else if let end = uniqueContextMatch(anchor.prefix, in: sourceText)?.upperBound {
+            placed = (sourceText.distance(from: sourceText.startIndex, to: end), pointContextConfidence)
+        } else if let begin = uniqueContextMatch(anchor.suffix, in: sourceText)?.lowerBound {
+            placed = (sourceText.distance(from: sourceText.startIndex, to: begin), pointContextConfidence)
+        } else {
+            placed = nil
+        }
+        guard let placed,
+              let span = PointAnchorSpan.span(in: sourceText, at: placed.point) else {
+            return ImportedAnchorResolution(evidenceClass: .unresolved)
+        }
+        return ImportedAnchorResolution(
+            evidenceClass: .articleTextVerified,
+            localStartChar: span.lowerBound,
+            localEndChar: span.upperBound,
+            confidence: placed.confidence
+        )
+    }
+
+    /// The context words of a point anchor occur once in the copy, word for word or by their normalized words.
+    private static let pointContextConfidence = 0.84
+    /// Words the context needs before its one hit counts: fewer can occur once by chance.
+    private static let pointContextMinimumWords = 4
+
+    private static func uniqueContextMatch(_ context: String?, in sourceText: String) -> Range<String.Index>? {
+        guard let context = context?.trimmingCharacters(in: .whitespacesAndNewlines),
+              normalizedTokens(in: context).count >= pointContextMinimumWords else { return nil }
+        let exact = allRanges(of: context, in: sourceText)
+        if exact.count == 1 { return exact[0] }
+        guard exact.isEmpty else { return nil }
+        let normalized = normalizedTokenMatches(of: context, in: sourceText)
+        return normalized.count == 1 ? normalized[0] : nil
     }
 
     /// Below the token match (0.88): it ignores where the words break, and it takes only a unique hit.
@@ -276,12 +329,9 @@ public enum PortableArticleAnchorResolver {
         }
     }
 
+    /// One folding for packets and drafts (#5523): `TextFolding` is the rule, unchanged from what this held before.
     private static func normalizedText(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: normalizationLocale)
-            .replacingOccurrences(of: #"[^\p{L}\p{N}]+"#, with: " ", options: .regularExpression)
-            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased(with: normalizationLocale)
+        TextFolding.folded(text)
     }
 }
 

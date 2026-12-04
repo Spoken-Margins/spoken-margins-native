@@ -24,6 +24,15 @@ import Foundation
 /// An entry may carry `"follow": true` (#4683): the link is a show the listener's assistant suggests following, not an
 /// item to add. Only the JSON value `true` counts; `"true"`, `1` and a missing field are not a follow. Consumers split
 /// the entries by `Entry.follow`.
+///
+/// An entry may carry `stops` (#5475): passages of a long item worth hearing, read by `StopLayerReply` into `stopReply`.
+/// An entry with `stops` and a `title` may leave out `url`, for an item the listener brought in as a file or as text; it
+/// is not an item to add, so it is neither added nor named as skipped. Older builds skip such an entry the same way.
+///
+/// The list may carry `"followList"` (#5474, format rule 10): the name of a Following collection for its follow
+/// entries. Only a JSON string counts, cleaned by `FollowListName.importedName`; anything else, or a list with no follow
+/// entries, means no name, and the follows are ordinary suggestions. An older build ignores the field (rule 4), so it
+/// reads the same follows as suggestions.
 public struct LinkListFile: Equatable, Sendable {
     public static let schemaVersion = "spoken-margins.link-list.v1"
     /// Every version of this format starts with this. A different version under it is a newer (or mistyped) link list.
@@ -61,11 +70,15 @@ public struct LinkListFile: Equatable, Sendable {
         /// What the entry said, trimmed and cut short, or nil when it had no `url` text.
         public var text: String?
         public var reason: String
+        /// The entry said `"follow": true`, so it was a show to follow that can't be used (#5474: a named collection
+        /// lists it as one it couldn't use).
+        public var follow: Bool
 
-        public init(position: Int, text: String?, reason: String) {
+        public init(position: Int, text: String?, reason: String, follow: Bool = false) {
             self.position = position
             self.text = text
             self.reason = reason
+            self.follow = follow
         }
     }
 
@@ -73,11 +86,24 @@ public struct LinkListFile: Equatable, Sendable {
     /// The links to add, in playing order. A link listed twice is here once, at its first place.
     public var entries: [Entry]
     public var skipped: [SkippedEntry]
+    /// The stops the list's entries carried, with the list's `by` and `madeBy`, or nil when no entry had any (#5475).
+    public var stopReply: StopLayerReply?
+    /// The name of the Following collection the follow entries go in (#5474), cleaned; nil when the list names none or
+    /// has no follow entries.
+    public var followList: String?
 
-    public init(title: String? = nil, entries: [Entry], skipped: [SkippedEntry] = []) {
+    public init(
+        title: String? = nil,
+        entries: [Entry],
+        skipped: [SkippedEntry] = [],
+        stopReply: StopLayerReply? = nil,
+        followList: String? = nil
+    ) {
         self.title = title
         self.entries = entries
         self.skipped = skipped
+        self.stopReply = stopReply
+        self.followList = followList
     }
 
     public enum Recognition: Equatable, Sendable {
@@ -122,23 +148,35 @@ public struct LinkListFile: Equatable, Sendable {
             let fields = raw as? [String: Any]
             let rawURL = (fields?["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let rawURL, !rawURL.isEmpty else {
-                skipped.append(SkippedEntry(position: position, text: nil, reason: "has no \"url\""))
+                // A brought-in item's stops (#5475): no link to add, and nothing wrong with the entry.
+                if fields?["stops"] is [Any], cleanTitle(fields?["title"]) != nil { continue }
+                skipped.append(SkippedEntry(position: position, text: nil, reason: "has no \"url\"", follow: follows[index].follow))
                 continue
             }
             guard isHTTPSLink(rawURL) else {
-                skipped.append(SkippedEntry(position: position, text: shortened(rawURL), reason: "is not an https link"))
+                skipped.append(SkippedEntry(position: position, text: shortened(rawURL), reason: "is not an https link", follow: follows[index].follow))
                 continue
             }
             guard seen.insert(rawURL).inserted else { continue }
             entries.append(Entry(url: rawURL, title: cleanTitle(fields?["title"]), follow: follows[index].follow))
         }
-        guard !entries.isEmpty else {
+        let stopReply = StopLayerReply.read(object: object, rawEntries: rawEntries)
+        guard !entries.isEmpty || (stopReply?.entries.contains { $0.url == nil && $0.title != nil } ?? false) else {
             return .rejected("This link list has no https links, so nothing was added. Every \"url\" must start with https://.")
         }
         guard entries.lazy.filter(\.follow).count <= maxFollows else {
             return .rejected("This list suggests more than \(maxFollows) shows to follow. Ask for \(maxFollows) or fewer.")
         }
-        return .linkList(LinkListFile(title: cleanTitle(object["title"]), entries: entries, skipped: skipped))
+        let followList = entries.contains(where: \.follow)
+            ? (object["followList"] as? String).flatMap(FollowListName.importedName)
+            : nil
+        return .linkList(LinkListFile(
+            title: cleanTitle(object["title"]),
+            entries: entries,
+            skipped: skipped,
+            stopReply: stopReply,
+            followList: followList
+        ))
     }
 
     /// Whether each raw entry said `"follow": true`, by position. Read with `JSONDecoder`, which tells the JSON

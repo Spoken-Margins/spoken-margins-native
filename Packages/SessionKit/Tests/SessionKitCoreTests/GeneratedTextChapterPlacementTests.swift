@@ -38,10 +38,24 @@ final class GeneratedTextChapterPlacementTests: XCTestCase {
         func chapter(_ title: String) -> Chapter { map.chapters.first { $0.title == title }! }
     }
 
+    /// Since #5530 the import keeps a blank line between a note and a heading right under it, so a new import no longer
+    /// has the bug's shape. Articles already in a Library keep the text stored before, which these tests guard: when
+    /// the Markdown has the shape, the fixture takes the stored text back to it (the blank line out, the chapters after
+    /// it one character earlier).
     private func fixture(_ markdown: String) throws -> Fixture {
         let parsed = try ObsidianMarkdownParser.parse(fileName: "essay.md", contents: markdown)
-        let text = parsed.text
-        let map = try XCTUnwrap(parsed.deterministicListeningMap(itemId: "item-essay"))
+        var text = parsed.text
+        var map = try XCTUnwrap(parsed.deterministicListeningMap(itemId: "item-essay"))
+        if markdown.contains("[^2]: Second note.\n## What it is missing") {
+            let added = try XCTUnwrap(text.range(of: "Second note.\n\nWhat it is missing"), "the import keeps the blank line")
+            let blank = text.distance(from: text.startIndex, to: added.lowerBound) + "Second note.\n".count
+            text.remove(at: text.index(text.startIndex, offsetBy: blank))
+            for index in map.chapters.indices {
+                if map.chapters[index].startChar > blank { map.chapters[index].startChar -= 1 }
+                if map.chapters[index].endChar > blank { map.chapters[index].endChar -= 1 }
+            }
+            XCTAssertTrue(text.contains("Second note.\nWhat it is missing"))
+        }
         let item = Item(id: "item-essay", title: "An essay", mediaType: "text", text: text, externalReference: nil, status: "ready")
         let projection = try XCTUnwrap(PreparedSpeechText(item: item, document: nil)).assemblyProjection(asides: true)
         let ordered = NarrationChunkPlanner.articlePlan(text, asides: true).chunks.enumerated()

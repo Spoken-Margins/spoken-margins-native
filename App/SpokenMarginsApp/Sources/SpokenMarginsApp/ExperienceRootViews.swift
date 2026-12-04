@@ -57,6 +57,11 @@ struct ExperienceRootTabs: View {
         .tint(AppColors.evergreen)
         .trackedSheet(item: addSourceRoute, onDismiss: {
             if navigation.takeCatalogRequest() { catalogDrawer.present() }
+            // A collection pasted from the listener's AI opens its preview now that the Add sheet is gone (#5474).
+            if let key = model.aiFollowListsModel.pendingAIListReview {
+                model.aiFollowListsModel.pendingAIListReview = nil
+                model.openAIFollowList(key, in: catalogDrawer)
+            }
         }) { route in
             ExperienceAddSourceFlow(initialRoute: route, onSearchPodcasts: {
                 navigation.searchPodcastsFromAddSheet()

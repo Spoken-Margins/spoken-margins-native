@@ -37,7 +37,7 @@ final class MarginReplyChoiceTests: XCTestCase {
             anchorEvidence: PortableAnchorEvidence(anchorType: .media), approvedTranscript: "Words",
             resolution: ImportedAnchorResolution(evidenceClass: .exactEdition, localMediaTimeMs: 1_000)
         )
-        return MarginReplyDraft(parent: margin, in: layer)
+        return MarginReplyDraft(parent: margin, in: layer)!
     }
 
     func testTheSwitchWorksWhileTheMicrophoneIsStillBeingAskedFor() {
@@ -120,7 +120,7 @@ final class MarginReplyChoiceTests: XCTestCase {
         )
         try store.saveImportedCommentaryLayer(layer)
         try store.saveImportedCommentaryInterjection(margin)
-        return MarginReplyDraft(parent: margin, in: layer)
+        return MarginReplyDraft(parent: margin, in: layer)!
     }
 
     func testARestoredLinkWhoseMarginCannotBeShownIsDroppedNotHidden() {

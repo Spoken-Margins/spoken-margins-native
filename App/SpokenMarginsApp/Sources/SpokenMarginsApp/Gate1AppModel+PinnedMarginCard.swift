@@ -77,6 +77,9 @@ extension Gate1AppModel {
                 nextPress: nextMarginPress, run: run, targetLeadInMs: moment.target.leadInMs,
                 canStartEarlier: marginMomentStartEarlierPlan != nil)
         }
+        // Margins off for this listen (#5689): no landing, saved, caught-up or up-next card rises. A card the listener asked
+        // for above (a Margin playing, waiting or in its moment) only comes from a start that turned Margins back on.
+        guard allowsAutomaticMargin(itemId: selectedItem.id) else { return nil }
         // A friend's Margin the listener went to that is never read aloud: its words, while the source is still near it (#4934).
         if let landing = shownSilentMarginLanding { return silentLandingCard(landing) }
         if let saved = friendAnswerSavedCard ?? hearItLandWrittenCard { return saved }
@@ -135,7 +138,7 @@ extension Gate1AppModel {
     /// What happens when the episode reaches `prompt`, from the same facts the offer uses, so the card and Next Margin
     /// never promise what the offer will not do.
     private func sharedMarginArrival(_ prompt: ImportedCommentaryPrompt) -> PinnedMarginCard.Arrival {
-        .forMargin(prompt, offers: sharedMarginOffers)
+        .forMargin(prompt, offers: sharedMarginOffers, revealMode: effectiveRevealMode(prompt))
     }
 
     private var nextMarginContext: NextMarginPress.Context? {

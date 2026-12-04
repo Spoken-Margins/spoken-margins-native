@@ -316,6 +316,27 @@ final class AccessibilityFixProofTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(play.frame.width, TapTarget.minimum - 0.5, "Play is \(play.frame.width) pt wide")
     }
 
+    // MARK: - #5773 the filter fills its line
+
+    func testMarginsFilterChipsShareTheWholeLineEqually() async throws {
+        // The Margins tab's layout: 22 pt side margins on a 390 pt screen, the count under the filter.
+        let tray = try mount(AnyView(VStack(alignment: .leading, spacing: 8) {
+            MarginsFilterControls(filter: .constant(.all), hasFriendsMargins: false) { Text("Margins: 1") }
+        }.padding(.horizontal, 22)))
+        defer { tray.close() }
+        var widths: [CGFloat] = []
+        for filter in ["all", "mine", "shared"] {
+            let chip = try await tray.waitForNode("the \(filter) chip") { $0.identifier == "playback.margins.filter.\(filter)" }
+            widths.append(chip.frame.width)
+        }
+        // At its ideal width the selected chip was only as wide as "✓ All" and the others as wide as their words (#5773).
+        // Filling 346 pt, each of three chips gets over 100 pt, the same for each.
+        for (filter, width) in zip(["all", "mine", "shared"], widths) {
+            XCTAssertGreaterThan(width, 100, "The \(filter) chip is \(width) pt wide; the filter no longer fills its line")
+        }
+        XCTAssertLessThan((widths.max() ?? 0) - (widths.min() ?? 0), 1, "The chips are not the same width: \(widths)")
+    }
+
     // MARK: - #1969 a Library this build can't open
 
     func testALibraryThisBuildCannotOpenShowsTheSafeNoteNotTheEmptyState() async throws {
@@ -482,6 +503,28 @@ struct MountedTree {
         var visited = Set<ObjectIdentifier>()
         guard let element = Self.firstElement(in: window, matching: matches, visited: &visited) else { return false }
         return element.accessibilityActivate()
+    }
+
+    /// Presses the first node `matches` picks the way a finger's tap ends: the control under the node's centre gets
+    /// touchUpInside. A SwiftUI toolbar (bar) button refuses `accessibilityActivate()` in a hosted test, so tests of a
+    /// toolbar button press it this way (#4688, #5660). This is the listener's finger tap, which fires the same control
+    /// action. False when no node matched or no control sits under its centre.
+    func tap(_ matches: (AccessibilityNode) -> Bool) -> Bool {
+        guard let node = nodes().first(where: matches) else { return false }
+        var view = window.hitTest(window.convert(CGPoint(x: node.frame.midX, y: node.frame.midY), from: nil), with: nil)
+        while let current = view {
+            if let control = current as? UIControl {
+                control.sendActions(for: .touchUpInside)
+                return true
+            }
+            view = current.superview
+        }
+        return false
+    }
+
+    /// Activates the node as VoiceOver does, or, when the element refuses (a hosted toolbar button does), taps it.
+    func press(_ matches: (AccessibilityNode) -> Bool) -> Bool {
+        activate(matches) || tap(matches)
     }
 
     private static func node(for element: NSObject) -> AccessibilityNode? {

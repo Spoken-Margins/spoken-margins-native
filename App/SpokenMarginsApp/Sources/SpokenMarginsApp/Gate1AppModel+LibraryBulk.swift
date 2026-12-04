@@ -192,10 +192,15 @@ extension Gate1AppModel {
     /// Remove from Collection, inside a collection's screen: the items stay in the Library with their Margins.
     func removeItems(_ itemIds: [String], fromCollection collection: ItemCollection) async {
         guard let store else { reportFailure("The Library isn't ready yet."); return }
-        switch await libraryCollections.remove(itemIds, fromCollectionID: collection.id, store: store) {
+        // A newest draft shown in an older draft's place takes the stored older one out too (#5523).
+        let stored = LibraryCollectionProgress.storedIDs(of: itemIds, in: collection.itemIDs) { id in
+            libraryItems.first { $0.id == id }?.newestDraftId
+        }
+        switch await libraryCollections.remove(stored, fromCollectionID: collection.id, store: store) {
         case .success(let removed):
             collectionsChanged()
-            reportConfirmation(LibraryBulkAction.removeFromCollection.banner(count: removed, collectionName: collection.name))
+            // The banner counts the rows the listener picked, not the drafts behind them.
+            reportConfirmation(LibraryBulkAction.removeFromCollection.banner(count: min(removed, itemIds.count), collectionName: collection.name))
         case .failure(let error):
             reportFailure(error, context: "Collection change failed")
         }

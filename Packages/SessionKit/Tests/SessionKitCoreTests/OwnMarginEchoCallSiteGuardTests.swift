@@ -7,7 +7,16 @@ import SessionKitTestInputs
 /// reads the imported Margins straight from the store skips that filter, which is how the arrival banner and #4697's
 /// Library row each got it wrong. This fails on any such call that hasn't been classified below.
 final class OwnMarginEchoCallSiteGuardTests: XCTestCase {
-    private static let needles = ["loadImportedCommentaryInterjections(", "loadImportedCommentaryLayers("]
+    /// The single-layer reads too, by id or by digest: a screen built on one would skip the filter as easily (#5410).
+    private static let needles = [
+        "loadImportedCommentaryInterjections(", "loadImportedCommentaryLayers(", "loadImportedCommentaryLayer(",
+    ]
+    /// Every directory of shipping app Swift, extensions and widget included, so a reader added outside the app target is
+    /// caught too (#5410).
+    private static let inputs: [TestInputs.Input] = [
+        .appSources, .appSharedSources, .appGate2Shared, .appBrowserTextExtension, .appShareExtension, .appGate2Widget,
+        .appWatch, .appWatchApp,
+    ]
 
     private enum Kind {
         /// It goes through `OwnMarginEchoes` (or a function built on it) before anything reaches the listener.
@@ -32,17 +41,30 @@ final class OwnMarginEchoCallSiteGuardTests: XCTestCase {
             "hides the first-launch link card once any packet is in; an own re-import means the listener already shared, so they are past it; it counts no Margins"),
         "ImportedFileEpisodeLinker.swift hasLinkedMargins": (.notAListenerSurface, "whether a file's episode link can still change"),
         "SkimBridgeController.swift readResources": (.notAListenerSurface, "reads layers for a shared Listening Map, no Margins"),
+        "ReplyBoxCoordinator.swift layerIsInLibrary": (.notAListenerSurface, "whether a reply box's layer still stands, for retention"),
+        "SpokenMarginsPackageImportCoordinator.swift stageQuietly": (.notAListenerSurface,
+            "finds the layer id of an earlier import of the same packet, to update it in place"),
+        "SpokenMarginsPackageImportCoordinator.swift lookUpDuplicate": (.notAListenerSurface,
+            "whether an earlier import of this packet still stands; the banner counts through SharedPacketArrival"),
+        "UITestingLaunchSeedWriter.swift importCoopLayerIfRequested": (.readsToWrite, "a UI-test seed: adds its layer once, by digest"),
+        "Gate1AppModel+StopLayer.swift placePendingStopsInBackground": (.readsToWrite,
+            "places each stop set (#5475) still waiting for its text; it returns only the ids of items that changed, no Margins"),
     ]
 
     func testEveryAppReadOfImportedMarginsFromTheStoreIsClassified() throws {
         // Read through TestInputs, so a package checked out alone skips this with the input named.
-        let sources = try TestInputs.directory(.appSources)
         let function = try NSRegularExpression(pattern: #"\bfunc\s+([A-Za-z_][A-Za-z0-9_]*)"#)
 
         var found = Set<String>()
         var unclassified: [String] = []
-        let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
-        for case let file as URL in files where file.pathExtension == "swift" {
+        var files: [URL] = []
+        for input in Self.inputs {
+            let directory = try TestInputs.directory(input)
+            let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil))
+            for case let file as URL in enumerator where file.pathExtension == "swift" { files.append(file) }
+        }
+        XCTAssertGreaterThan(files.count, 100, "the scan found too few files: has the app moved?")
+        for file in files {
             let text = try String(contentsOf: file, encoding: .utf8)
             let ns = text as NSString
             let units = Array(text.utf16)

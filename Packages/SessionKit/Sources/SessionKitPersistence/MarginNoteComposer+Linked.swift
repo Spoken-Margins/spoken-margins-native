@@ -173,9 +173,13 @@ extension MarginNoteComposer {
             }
         }
         // Person notes: only the ones a Margin written in this pass links to, so none is written with no links to it.
-        for entry in linked {
+        // Entries that share a note (one name tagged as a person and as an organization) write it once, from the entry
+        // `Entry.precedes` puts first, so a pass never writes one note twice and every pass writes the same one (#5502).
+        var personNotesWritten: Set<String> = []
+        for entry in linked.sorted(by: VaultPeople.Entry.precedes) {
             guard let hub = hubs.people[VaultNoteNames.matchKey(VaultNoteNames.stem(entry.name))], hub.writes,
-                  hub.noteID.hasPrefix("link:person:"), touchedPeople.contains(hub.stem)
+                  hub.noteID.hasPrefix("link:person:"), touchedPeople.contains(hub.stem),
+                  personNotesWritten.insert(hub.noteID).inserted
             else { continue }
             hubNotes.append(Note(
                 id: hub.noteID,

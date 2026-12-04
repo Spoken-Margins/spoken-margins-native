@@ -16,7 +16,7 @@ import { keepingSharedAs, withSharedAs, type WrittenFacts } from './logic/shared
 import { keepingSentThrough, withSentThrough } from './logic/reply-send.ts';
 import { keepingFromIntro, withFromIntro } from './logic/intro-link.ts';
 import { keepingHeard, keepingStar, withStar } from './logic/star.ts';
-import { FailureGate, NotSavedError, notSavedMessage, shouldAskToPersist, type PersistState, type WriteKind } from './logic/storage.ts';
+import { FailureGate, isBackgroundWrite, isQuotaError, NotSavedError, notSavedMessage, shouldAskToPersist, type PersistState, type WriteKind } from './logic/storage.ts';
 import type { FeedRead } from './ports.ts';
 import { restoreReplyBoxes } from './reply-boxes.ts';
 import { DEFAULT_SETTINGS, loadAll, putMany, putMargin, putSetting, putShowWithEpisodes, remove, type Settings, type Snapshot } from './store/db.ts';
@@ -120,8 +120,11 @@ function storageManager(): StorageManager | undefined {
   return manager && typeof manager.persist === 'function' && typeof manager.persisted === 'function' ? manager : undefined;
 }
 
+/** The one card storage failures share (#5648). */
+const STORAGE_CARD = 'storage-not-saved';
+
 export function DataProvider({ children }: { children: ReactNode }) {
-  const { toast } = useUi();
+  const { toast, notice } = useUi();
   const [data, setData] = useState<Snapshot>(empty);
   const [ready, setReady] = useState(false);
   const [persist, setPersist] = useState<PersistState>('unknown');
@@ -131,6 +134,29 @@ export function DataProvider({ children }: { children: ReactNode }) {
   persistRef.current = persist;
   const gate = useRef(new FailureGate());
   const asking = useRef(false);
+  /** The distinct failures on the one storage card since the listener last closed it (#5648), and the one it names. */
+  const unsaved = useRef<{ leads: Set<string>; named?: { lead: string; error: unknown; background: boolean } }>({ leads: new Set() });
+
+  /**
+   * Shows a storage failure on one card, not a card per write (#5648): a browser that stops storing fails every write
+   * after it, and a friend opening a first link saw three cards stacked. The card names one and counts the other
+   * distinct ones (a Margin saved three times is still one thing). What the listener asked for (a follow, a Margin)
+   * stays named over the app's own background writes (your place, a setting), unless the newer one says the disk is
+   * full, whose advice (back up, free space) the listener needs more than "reload".
+   */
+  const showNotSaved = useCallback(
+    (lead: string, error: unknown, background = false) => {
+      const card = unsaved.current;
+      const fuller = isQuotaError(error) && !isQuotaError(card.named?.error);
+      if (!card.named || !background || card.named.background || fuller) card.named = { lead, error, background };
+      card.leads.add(lead);
+      const hasOwnMargins = dataRef.current.margins.some((m) => !m.author);
+      notice(STORAGE_CARD, notSavedMessage(card.named.lead, card.named.error, { hasOwnMargins, others: card.leads.size - 1 }), () => {
+        unsaved.current = { leads: new Set() };
+      });
+    },
+    [notice],
+  );
 
   useEffect(() => {
     loadAll()
@@ -171,14 +197,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
       })
       .catch((error: unknown) => {
         console.error('Could not open storage', error);
-        toast(notSavedMessage('Your saved shows and Margins couldn’t be opened in this browser.', error), 'problem');
+        showNotSaved('Your saved shows and Margins couldn’t be opened in this browser.', error);
       })
       .finally(() => setReady(true));
     // Only reads the state; asking (which may prompt) waits for the first saved Margin.
     const manager = storageManager();
     if (!manager) setPersist('unsupported');
     else void manager.persisted().then((kept) => setPersist(kept ? 'kept' : 'not-kept'), () => setPersist('not-kept'));
-  }, [toast]);
+  }, [toast, showNotSaved]);
 
   /** Runs a write. On failure, shows `lead` and the reason, and returns the error to throw (or not). */
   const run = useCallback(
@@ -190,12 +216,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         const message = notSavedMessage(lead, error);
         console.error(message, error);
-        // `quiet`: the listener isn't waiting on it (an episode that is already playing), so it is logged, not toasted.
-        if (!options.quiet && gate.current.failed(kind)) toast(message, 'problem');
+        // `quiet`: the listener isn't waiting on it (an episode that is already playing), so it is logged, not shown.
+        if (!options.quiet && gate.current.failed(kind)) showNotSaved(lead, error, isBackgroundWrite(kind));
         return new NotSavedError(message, { cause: error });
       }
     },
-    [toast],
+    [showNotSaved],
   );
 
   const setSetting = useCallback(

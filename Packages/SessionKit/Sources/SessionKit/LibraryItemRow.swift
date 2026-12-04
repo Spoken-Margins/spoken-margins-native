@@ -57,6 +57,17 @@ public struct LibraryItemRow: Identifiable, Hashable, Sendable {
     /// The collections this item is in (#3769), set only where the Collections view lists it on its own while it is in
     /// some collection (a search or a filter), so its detail line can end "· in Daily Brief". Empty otherwise.
     public var collectionNames: [String] = []
+    /// "Draft 2" (#5523): the item's number among its document's drafts, or nil when the document has one draft.
+    public var draftNumber: Int?
+    /// A later draft of the same document is in the Library, so the lists show that one instead (a search still finds
+    /// this one).
+    public var isOlderDraft = false
+    /// For an older draft, the document's newest draft still in the Library: a collection that holds this one lists that
+    /// one in its place. Nil for every other row.
+    public var newestDraftId: String?
+    /// The item has the title of another document and mostly new words, and the listener hasn't said yet whether it is a
+    /// draft of it: "New draft?".
+    public var draftAsked = false
 
     public init(
         id: String,
@@ -106,6 +117,7 @@ public struct LibraryItemRow: Identifiable, Hashable, Sendable {
 
     /// The SF Symbol the Library row shows for this kind of item.
     public var mediaSymbol: String {
+        if draftNumber != nil { return "doc.on.doc" } // one document with several drafts (#5523)
         if SpokenNoteItem.isSpokenNote(mediaType: mediaType) { return "mic" }
         if sourceReferenceType == TranscriptItemText.referenceType { return "text.bubble" }
         if hasNativeAudio { return "headphones" }

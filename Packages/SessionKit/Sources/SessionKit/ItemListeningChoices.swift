@@ -61,6 +61,9 @@ public struct ItemListeningChoices: Equatable, Sendable {
         case continueWithout
         /// A new session at 0, leaving the waiting Margins new. They are then ahead and play in place.
         case startFromBeginning
+        /// The listener's own Margins, one after another (#5637): the first one's moment (its lead-in, then the Margin),
+        /// then Next Margin or Skim goes on to the next.
+        case reviewOwnMargins
     }
 
     /// The big button's words.
@@ -97,6 +100,8 @@ public struct ItemListeningChoices: Equatable, Sendable {
     ///   - resumesShortOfEnd: in catch-up, the listener is part way through a re-listen (`PlayRule.startAction` resumes
     ///     a session under 99%), so the second choice is "Continue" rather than "Play from the start".
     ///   - ownParentDurationsMs: in catch-up, the length of each distinct own Margin the run plays before its reply.
+    ///   - ownMargins: the listener's own placed, voiced Margins on this item (`WaitingMargin.own`). In the plain state
+    ///     only (no friend's Margin waiting), they make the second button "Skip to your Margins · 3 min" (#5637).
     public init(
         unheardFriendMargins: [WaitingMargin],
         marginsBehindPlace: [WaitingMargin] = [],
@@ -106,7 +111,8 @@ public struct ItemListeningChoices: Equatable, Sendable {
         isPreparingAudio: Bool,
         catchUp: ConversationCatchUp? = nil,
         resumesShortOfEnd: Bool = false,
-        ownParentDurationsMs: [Int] = []
+        ownParentDurationsMs: [Int] = [],
+        ownMargins: [WaitingMargin] = []
     ) {
         if let catchUp {
             // A turn in a conversation the listener is already in, on an item they finished: hear only that, then stop.
@@ -163,16 +169,24 @@ public struct ItemListeningChoices: Equatable, Sendable {
             }
             primaryAccessibilityLabel = nil
             primaryAction = .play
-            secondaryTitle = nil
-            secondaryAccessibilityLabel = nil
-            secondaryAction = nil
+            if !isPreparingAudio, let own = SecondListen.own(ownMargins) {
+                // No friend's offer uses the second button, so the listener's own Margins may (#5637). Not while the
+                // audio is still being made: their moments need it, as "Listen now" does.
+                secondaryTitle = own.title
+                secondaryAccessibilityLabel = own.accessibilityLabel
+                secondaryAction = .reviewOwnMargins
+            } else {
+                secondaryTitle = nil
+                secondaryAccessibilityLabel = nil
+                secondaryAction = nil
+            }
         }
     }
 
     /// Whose they are and how many, for the words around `margins`. Replies only: "Sam's replies" (the reply, when
     /// there is one), counted as replies to the listener's Margins (#3889). Anything else keeps "Sam's Margins" and
     /// counts new Margins.
-    private static func describe(_ margins: [WaitingMargin]) -> (whose: String, counted: String) {
+    static func describe(_ margins: [WaitingMargin]) -> (whose: String, counted: String) {
         let mix = FriendReplyMix(margins)
         let whose = mix.isAllReplies
             ? Self.whose(margins, noun: mix.replies == 1 ? "reply" : "replies")
@@ -212,6 +226,80 @@ public struct ItemListeningChoices: Equatable, Sendable {
     static func spokenLengthMs(of text: String) -> Int {
         let words = text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).count
         return words * 400
+    }
+}
+
+extension ItemListeningChoices.WaitingMargin {
+    /// One of the listener's own placed, voiced Margins, as "Skip to your Margins" counts it: its recording (or its
+    /// words at the voice's pace) and the 30 s run-up its moment plays first ("Play this moment", Default 2).
+    public static func own(audioDurationMs: Int?, transcript: String) -> Self {
+        Self(senderName: "", audioDurationMs: audioDurationMs, transcript: transcript,
+             leadInMs: ListeningMoment.rule(for: .playThisMoment).leadInMs)
+    }
+}
+
+extension ItemListeningChoices {
+    /// A second listen of an item's Margins (#5689, #5637): what the Next Margin pill offers once nothing is ahead, what
+    /// the item screen's second button says for the listener's own Margins, and what "Hear them in order" does. The
+    /// words are the item screen's own "Skip to …", so one action has one name (Default 3).
+    public struct SecondListen: Equatable, Sendable {
+        public enum Whose: Equatable, Sendable {
+            /// Friends' Margins the listener hasn't heard: today's review (`reviewNewMargins`).
+            case unheardFriends
+            /// The listener's own Margins: the first one's moment.
+            case own
+            /// Friends' Margins already heard: the first thread's start.
+            case heardFriends
+        }
+
+        public let whose: Whose
+        /// "Skip to Sam's Margins · 2 min", "Skip to your Margins · 3 min", "Skip to the Margins · 4 min".
+        public let title: String
+        /// "Skip to your Margins, 3 Margins, about 3 minutes".
+        public let accessibilityLabel: String
+
+        /// The second listen, by priority (Design, builder answer 4): unheard friends' Margins win; with none, the
+        /// listener's own; else friends' already heard. Nil when there are none of the three.
+        public static func make(
+            unheardFriendMargins: [WaitingMargin], ownMargins: [WaitingMargin], heardFriendMargins: [WaitingMargin]
+        ) -> SecondListen? {
+            if !unheardFriendMargins.isEmpty {
+                let (whose, counted) = ItemListeningChoices.describe(unheardFriendMargins)
+                let minutes = ItemListeningChoices.marginsOnlyMinutes(unheardFriendMargins)
+                return SecondListen(
+                    whose: .unheardFriends, title: "Skip to \(whose) · \(minutes) min",
+                    accessibilityLabel: "Skip to \(whose), \(counted), about \(minutes) minute\(minutes == 1 ? "" : "s")")
+            }
+            if let own = own(ownMargins) { return own }
+            guard !heardFriendMargins.isEmpty else { return nil }
+            return words(.heardFriends, whose: "the Margins", heardFriendMargins)
+        }
+
+        /// "Skip to your Margins · N min", or nil with none.
+        static func own(_ margins: [WaitingMargin]) -> SecondListen? {
+            margins.isEmpty ? nil : words(.own, whose: "your Margins", margins)
+        }
+
+        private static func words(_ kind: Whose, whose: String, _ margins: [WaitingMargin]) -> SecondListen {
+            let minutes = ItemListeningChoices.marginsOnlyMinutes(margins)
+            let count = "\(margins.count) Margin\(margins.count == 1 ? "" : "s")"
+            return SecondListen(
+                whose: kind, title: "Skip to \(whose) · \(minutes) min",
+                accessibilityLabel: "Skip to \(whose), \(count), about \(minutes) minute\(minutes == 1 ? "" : "s")")
+        }
+
+        /// The row a second listen of the listener's own or heard Margins starts from: the first own Margin that can
+        /// start, or the first thread's first Margin that can (a reply when no thread's first can). Nil for unheard
+        /// friends' Margins, which the review plays, and when nothing can start.
+        public static func firstStart(
+            _ whose: Whose, rows: [MarginsControlCenter.Row], canStart: (MarginsControlCenter.Row) -> Bool
+        ) -> MarginsControlCenter.Row? {
+            switch whose {
+            case .unheardFriends: return nil
+            case .own: return rows.first { $0.isYours && canStart($0) }
+            case .heardFriends: return rows.first { $0.depth == 0 && canStart($0) } ?? rows.first(where: canStart)
+            }
+        }
     }
 }
 

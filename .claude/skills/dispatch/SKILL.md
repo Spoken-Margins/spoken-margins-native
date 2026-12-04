@@ -7,6 +7,8 @@ description: The Spoken Margins coordinator's hourly dispatch - what to do with 
 
 Runs at 20 past each hour as a scheduled task in the project. If there is nothing to do, end without posting.
 
+When a PR won't move, read [pipeline-notes.md](pipeline-notes.md): stuck-PR patterns and their fixes, scripts that need care, and the holds open at the time it was written.
+
 ## 0. Gates
 
 1. Read the Dial on #589. Off, or Paced and Holding: start nothing. Paced: if the latest Mac tick on #337 says `HALT (usage breaker: Claude)` (or an unscoped `HALT (usage breaker)`) with no later `RESUMED`, start nothing and tell running threads to finish their commit, push, post their stop note and stop. Cloud max: the breaker does not stop dispatch.
@@ -24,6 +26,7 @@ Runs at 20 past each hour as a scheduled task in the project. If there is nothin
 1. **"Revert #N" PRs and `regression` issues first.**
 2. **Lane fault** (no test ran, runner offline, INCONCLUSIVE for a lane reason): one rerun. For T3, dispatch `branch-t3` again with the same `tests` and `pr` (lane-request skill, section 3); for host tests, remove and re-add `automerge`. File a `ready,regression` lane issue only if it fails the same way again. "Fails on main too: not this PR" is not a lane fault: the runner has filed that test's issue, so don't rerun.
 3. **The PR's own FAIL:** hand it to the Mac finisher (format in the [thread-workflow skill](../thread-workflow/SKILL.md), section 5). A conflict with `main`, a failing cloud test, confirmed audit findings or a finisher hand-back: give it to a free thread, else a fresh one.
+   **One owner per audit-blocked PR (Cole, 2026-12-04, #5799).** Before you give audit findings to a thread, read the PR's commits and comments since the audited sha. If anyone pushed after that sha (often the Mac worker), or a finisher or Mac-worker comment claims the PR, start no thread: the re-audit of the new head decides. On 2026-12-04, two fix threads ("Fix audit findings on good parts" and "on revised drafts") found the Mac worker had already fixed every finding before they started.
 4. **A clean Codex audit naming a held PR's head:** remove and re-add `automerge`.
 
 ## 2. Merged PRs
@@ -43,8 +46,30 @@ For a listener-facing fix, don't add `status: needs-human-validation` by default
 2. **Stuck hand-offs:** any `needs-mac` PR with no finisher comment or commit an hour after its hand-off gets a direct question to the finisher's thread asking why it hasn't taken it, even while a pause is on. Ask the finisher before ever asking the owner.
 3. **Test Desk batches:** if the latest Mac tick on #337 has a `- Test Desk: GO` line and no desk is running, start one managed desk on the work list it names. Start nothing during a Claude HALT in Paced or Off mode; Cloud max ignores it.
 
+## 3a. An smserver deploy waiting for Approve (#5403)
+
+List waiting runs: `gh api 'repos/Spoken-Margins/spoken-margins-native/actions/workflows/smserver-deploy.yml/runs?status=waiting' --jq '.workflow_runs[] | [.id, .head_sha[:7], .created_at, .html_url] | @tsv'` (one call; never call the `pending_deployments` endpoint, a hook refuses it). For each run waiting at "Review deployments", post one **Step for Cole** in the project chat, once per run and again only after 24 hours with no Approve:
+
+1. What ships: the run's preview summary (the job summary of its `preview` job, or the comment on the merged PR). Put its plain-words lines first ("This changes the Maps spending cap" and the like), then the running and target commits and the server commits between them.
+2. The steps: open the run link, tap **Review deployments**, tick `smserver-deploy`, tap **Approve and deploy** (or **Reject** if the preview looks wrong).
+3. What it blocks: the merged server change going live (name its PR).
+
+**No agent approves or rejects an smserver-deploy run** (Cole, 2026-11-29). Agents act as his login, so GitHub can't tell. When a newer run queues behind a waiting one, say so in the same Step: approving the older one deploys the older commit.
+
+Cost and catch: one read of waiting runs an hour (seconds, no tokens beyond the check), and one chat Step per server merge. It catches a server deploy sitting unapproved, as deploy-web did all day on 2026-11-23 (#5255). Waste signal: Steps posted for runs he had already approved.
+
+## 3b. PRs waiting for Cole's merge tap, and stalled PRs (#5696)
+
+1. **`OWNER-TAP` (sweep rule 20).** Every PR waiting for his merge tap, in either repository: a non-draft PR into `main` touching `.github/` or `scripts/lane_merge_rules.py` without `owner-tap`, and every open non-draft ops-private PR. He reads only the chat, so post one **Step for Cole** in the project chat for each, once per PR per day while it stays open: the full PR link, what it changes in one or two plain sentences, whether its checks and audit are clean, and the step (open the link, tap **Merge pull request**, or for a `main` PR add the `owner-tap` label). Search the project chat for an earlier ask today first. **No agent merges an ops-private PR, or taps for him, on his quoted words** (Cole, 2026-12-02: "I don't trust that agents won't end up quoting each other as me instead"). If the line says ops-private couldn't be read, say so in the Step rather than guessing it is empty.
+2. **`PR-STALLED` (sweep rule 16).** `--apply` files an issue for a stalled PR that names no open issue of its own (up to three a run); the queue then picks it up. For a PR whose own issue is named, check that issue is `ready` or claimed by a live thread, not `blocked` on that same PR or held by a dead claim; fix its state. When open issues already link to the PR, the filed issue lists them and its thread checks them for a duplicate first.
+3. **`DESIGN-ON-TRACKER` (rule 19).** File the build issue (file-issue skill, "An approved design gets its own issue") and link it from the tracker.
+
+Cost and catch: no new reads beyond the sweep's own. It catches seven ops-private PRs and native #4441 that waited up to 19 days for a tap nobody asked for in the chat, and #4496, which sat ten days with no issue. Waste signal: Steps for PRs he had already merged, or filed issues that threads close as noise.
+
 ## 4. Fill free slots
 
 **Design work first (2026-11-29).** Run `python3 scripts/design_queue.py --cloud`. If it prints a cloud batch, start one Opus thread on it (one thread counts against the Dial like any other) before taking ready issues, titled "Design <batch name>". Its first message: the batch's issue numbers, and "Follow `ops/claude/design-pass-brief.md`, including its section *A cloud thread's pass*." Only one design thread runs at a time: while any `needs-design` issue carries `in-progress` (a design thread's claim), `--cloud` prints none. Its stop note on the batch's first issue paces the batch like a Mac run (30 minutes, then two runs that designed nothing pass an issue over as stuck). The Mac worker reaches design only when no `where:mac` issue waits, and on 2026-11-28 that left 21 `needs-design` issues untouched for days; the cloud batch takes only issues labelled over 4 hours ago, so the Mac keeps the first hours.
+
+**Small admin jobs stay in the dispatch session (Cole, 2026-12-04, #5799).** Every new thread pays about 104k tokens before its first step, so don't start a fresh Opus thread for a job that needs no code change. That covers re-arming a PR, routing a proof to the Test Desk, checking that a merged fix is still on `main`, a label or queue-state fix, closing a finished issue, or a design ruling on one or two numbers that a Design already frames. The warm Sonnet dispatch session does these in its own run. A job that needs a code change, a new Design or a real-use proof run still gets a thread.
 
 Start threads from the ready queue up to the Dial's thread count, in the queue order in the project instructions, one thread per issue. The thread builds the whole issue in one PR and keeps it until that PR is armed, even when the issue or its Design comment plans several steps; two PRs only when a database or packet change must ship first, and then the same thread writes both (Cole, 2026-11-23, [thread-workflow skill](../thread-workflow/SKILL.md)). An issue whose `Part of #N` first PR merged while its thread still holds the claim is not stale and not free. SessionKit issues first; one `hot-file` thread at a time. If an issue's files likely overlap a running thread, say so in a comment and in the new thread's first message. Start nothing else unless the owner asks. Never report the queue empty while `ready` issues remain; name each stuck one and its real reason instead. When a thread reports "nothing left", check the ready list yourself and dispatch what it skipped.

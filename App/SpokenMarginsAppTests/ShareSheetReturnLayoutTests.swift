@@ -85,8 +85,8 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
             XCTAssertEqual(coordinator.snapshot.stage, .recipientPreview, "\(name): Not Now left the recipient preview")
             XCTAssertTrue(mounted.nodes().contains { $0.identifier == "build23.sender.share.present" },
                           "\(name): after Not Now, Send as a file is gone from the preview")
-            XCTAssertEqual(afterNotNow.headingTop, opened.headingTop, accuracy: 1,
-                           "\(name): after Not Now, the heading moved down: a band above it")
+            XCTAssertEqual(afterNotNow.contentTop, opened.contentTop, accuracy: 1,
+                           "\(name): after Not Now, the content moved down: a band above it")
             XCTAssertEqual(afterNotNow.offsetFromTop, 0, accuracy: 1, "\(name): after Not Now, the preview is not at its top")
         case .preview, .scrolled:
             if path == .scrolled {
@@ -128,8 +128,8 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
         XCTAssertFalse(back.scroll === opened.scroll, "\(name): the list came back on the scroll view the earlier stages used")
         XCTAssertEqual(back.offsetFromTop, 0, accuracy: 1, "\(name): back from the system sheet, the list is not at its top")
         // Measured in the window, so a band that is an inset rather than an offset still shows.
-        XCTAssertEqual(back.headingTop, opened.headingTop, accuracy: 1,
-                       "\(name): back from the system sheet, the heading moved down: a band above it")
+        XCTAssertEqual(back.contentTop, opened.contentTop, accuracy: 1,
+                       "\(name): back from the system sheet, the content moved down: a band above it")
         XCTAssertEqual(back.topInset, opened.topInset, accuracy: 1, "\(name): back from the system sheet, the list's top inset grew")
         XCTAssertGreaterThan(back.drawnCards, 0, "\(name): back from the system sheet, no Margin card is drawn")
     }
@@ -140,8 +140,9 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
         let scroll: UIScrollView
         /// How far the content is scrolled from its resting top; negative is a band above it.
         let offsetFromTop: CGFloat
-        /// The heading's top in the window.
-        let headingTop: CGFloat
+        /// The top of the scrolling content in the window. The heading was its first row until #5314 pinned it above
+        /// the list, where a band in the list no longer moves it.
+        let contentTop: CGFloat
         /// The scroll view's top inset when measured.
         let topInset: CGFloat
         /// Margin cards with a drawn frame inside the visible part of the list.
@@ -156,7 +157,6 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
             CGPoint(x: 0, y: scroll.contentOffset.y + scroll.bounds.height - scroll.adjustedContentInset.bottom), to: nil
         ).y
         let nodes = mounted.nodes()
-        let heading = try XCTUnwrap(nodes.first { $0.identifier == "build23.sender.heading" }, "no heading")
         // Only the part of each card between the visible top and the pinned bar: the bar's own words are dark too.
         let visible = CGRect(x: 0, y: visibleTop, width: mounted.window.bounds.width, height: max(0, visibleBottom - visibleTop))
         let cards = nodes.filter { ($0.identifier ?? "").hasPrefix("build23.sender.margin.card.") }
@@ -165,7 +165,7 @@ final class ShareSheetReturnLayoutTests: XCTestCase {
         return ListGeometry(
             scroll: scroll,
             offsetFromTop: scroll.contentOffset.y + scroll.adjustedContentInset.top,
-            headingTop: heading.frame.minY,
+            contentTop: scroll.convert(CGPoint.zero, to: nil).y,
             topInset: scroll.adjustedContentInset.top,
             drawnCards: drawnCount(cards, in: scroll)
         )

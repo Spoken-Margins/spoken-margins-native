@@ -10,6 +10,9 @@ import { readPacket } from '../src/packet/read.ts';
 import { listZip } from '../src/packet/zip.ts';
 import { nowTab, seconds, serveAudio, serveFixtures, shot, startFromBeginning } from './fixtures.ts';
 
+// The arrival's suggested start says how far in the friend's Margin is (#5801).
+const START_WITH_UNHEARD = /^Start (\d+ (sec|min) in, with|with (?!this)).+ Margins?$/;
+
 const STUB = 'http://127.0.0.1:4174';
 const vector = JSON.parse(
   readFileSync(fileURLToPath(new URL('../../research/B4/contracts/fixtures/share-link-sealing-vector.json', import.meta.url)), 'utf8'),
@@ -93,7 +96,7 @@ async function journey(page: Page, info: { project: { name: string } } & Paramet
   // The preview lists the Margins, each with its own start, and pins the two starts at the bottom (part of #3216).
   await expect(arrival.getByTestId('mc-row')).toHaveCount(2);
   await expect(arrival.getByRole('button', { name: 'Start with this Margin' })).toHaveCount(2);
-  await expect(arrival.getByRole('button', { name: 'Start with unheard Margins' })).toBeVisible();
+  await expect(arrival.getByRole('button', { name: START_WITH_UNHEARD })).toBeVisible();
   // One app link, to the join guide; nobody is told to ask for an invite (2026-11-09 call, #3783).
   await expect(arrival.getByRole('link', { name: 'Get Spoken Margins for iPhone' })).toHaveAttribute('href', 'https://spokenmargins.com/join');
   await expect(arrival.getByText('for an invite', { exact: false })).toHaveCount(0);
@@ -108,29 +111,23 @@ async function journey(page: Page, info: { project: { name: string } } & Paramet
   await play.click();
   const playing = page.getByRole('dialog', { name: EPISODE });
   await expect(playing).toBeVisible();
-  // A friend's unheard Margins open Now Playing on its Margins tab; the countdown card is on Now.
-  await expect(playing.getByRole('tab', { name: /Margins/ })).toHaveAttribute('aria-selected', 'true');
+  // A start pressed on the arrival opens Now Playing on Now, with the whole transport and the countdown card (#5801).
+  await expect(playing.getByRole('tab', { name: 'Now' })).toHaveAttribute('aria-selected', 'true');
   await nowTab(page);
   await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeGreaterThan(0.3);
   expect(await audioTime(page)).toBeLessThan(10);
-  const cue = playing.getByTestId('margin-cue');
-  await expect(cue).toContainText('Web fixture’s first Margin in');
+  const next = playing.getByTestId('next-margin');
+  await expect(next).toContainText(/Next Margin in 0:\d\d/);
   await shot(page, info as never, `${label}-2-playing`);
 
-  // 3. Skip lands inside the lead-in (20 s before the Margin at 0:30); the second Skip goes to the Margin.
-  await cue.getByRole('button', { name: 'Skip to just before Web fixture' }).click();
+  // 3. Next Margin lands inside the lead-in (20 s before the Margin at 0:30); the second press goes to the Margin.
+  await next.click();
   await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(9.5);
   expect(await audioTime(page)).toBeLessThan(15);
-  await expect(cue.getByTestId('margin-cue-clock')).toHaveText(/^0:\d\d$/);
+  await expect(next).toContainText(/Next Margin in 0:\d\d/);
   await shot(page, info as never, `${label}-3-lead-in`);
-  // 3b. Inside the lead-in, "Start a minute earlier" goes a minute back, here to the start of the episode (#4171); the
-  // first Skip then lands inside the lead-in again.
-  await cue.getByTestId('margin-cue-earlier').click();
-  await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeLessThan(5);
-  await expect(cue.getByTestId('margin-cue-earlier')).toHaveCount(0);
-  await cue.getByRole('button', { name: 'Skip to just before Web fixture' }).click();
-  await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(9.5);
-  await cue.getByRole('button', { name: 'Skip to Web fixture now' }).click();
+  // Removed with the countdown card (Cole, 2026-12-04, #5801): 3b, "Start a minute earlier" (#4171).
+  await next.click();
 
   // 4. The Margin plays in place: its card says who and which, and the words show while the voice reads them.
   const arrived = playing.getByTestId('arrived-margin');
@@ -151,17 +148,17 @@ test('saving a Margin on a friend\u2019s item says what Share does with it, unti
   await page.goto(LINK);
   await startFromBeginning(page);
   const playing = page.getByRole('dialog', { name: EPISODE });
-  await expect(playing.getByTestId('margin-cue')).toContainText('Web fixture\u2019s first Margin in');
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
   await playing.getByRole('button', { name: 'Write a Margin' }).click();
   await playing.getByLabel(/Your Margin at/).fill('My answer.');
   await playing.getByRole('button', { name: 'Save Margin' }).click();
-  // The sentence sits on top of the countdown, so Skip stays after the listener's own Margin (#4092).
+  // The sentence stands alone on the card now; the countdown is the pill's (#4092, #5801).
   const card = playing.getByTestId('margin-cue');
   await expect(card).toContainText('Your Margin is saved. Share sends it to Web fixture. You pick which of your Margins go.');
-  await expect(card.getByTestId('margin-cue-clock')).toHaveText(/^0:\d\d$/);
-  await expect(card).toContainText('Web fixture\u2019s first Margin in');
+  // Removed with the countdown card (Cole, 2026-12-04, #5801): the countdown clock and Skip inside the card.
+  await expect(playing.getByTestId('next-margin')).toContainText(/Next Margin in 0:\d\d/);
   const skipBefore = await audioTime(page);
-  await card.getByRole('button', { name: /^Skip to (just before )?Web fixture/ }).click();
+  await playing.getByTestId('next-margin').click();
   await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeGreaterThan(skipBefore);
   // Back near the start, so the friend's Margin at 0:30 does not fire early while the rest of this test runs.
   await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 1; });
@@ -300,7 +297,7 @@ test('a Margin written while a friend’s shows answers it: the row says so, the
   await playing.getByRole('button', { name: 'Cancel' }).click();
   // The friend's written Margin (0:30) comes up. Write a Margin while it shows.
   // The episode is playing and the countdown is up before the clock is moved, so the seek is not overwritten by the page's own resume.
-  await expect(playing.getByTestId('margin-cue')).toContainText('Web fixture\u2019s first Margin in');
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
   await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 28; });
   await expect(playing.getByTestId('arrived-margin')).toContainText('Web fixture wrote this', { timeout: 30_000 });
   await playing.getByRole('button', { name: 'Write a Margin' }).click();
@@ -338,7 +335,7 @@ test('× before saving: the Margin is the listener’s own, the file has no repl
   await startFromBeginning(page);
   const playing = page.getByRole('dialog', { name: EPISODE });
   // The episode is playing and the countdown is up before the clock is moved, so the seek is not overwritten by the page's own resume.
-  await expect(playing.getByTestId('margin-cue')).toContainText('Web fixture\u2019s first Margin in');
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
   await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 28; });
   await expect(playing.getByTestId('arrived-margin')).toContainText('Web fixture wrote this', { timeout: 30_000 });
   await playing.getByRole('button', { name: 'Write a Margin' }).click();
@@ -382,7 +379,7 @@ test('Record stops the friend’s clip so the microphone does not hear it, names
   const playing = page.getByRole('dialog', { name: EPISODE });
   // The friend's spoken Margin (2:05) is playing: the card says so, and the episode waits for the clip.
   // The episode is playing and the countdown is up before the clock is moved, so the seek is not overwritten by the page's own resume.
-  await expect(playing.getByTestId('margin-cue')).toContainText('Web fixture\u2019s first Margin in');
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
   await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 124; });
   const arrived = playing.getByTestId('arrived-margin');
   await expect(arrived).toContainText('Web fixture is speaking', { timeout: 30_000 });
@@ -418,7 +415,7 @@ async function saveReply(page: Page, words: string): Promise<Page> {
   await startFromBeginning(page);
   const playing = page.getByRole('dialog', { name: EPISODE });
   // The episode is playing and the countdown is up before the clock is moved, so the seek is not overwritten by the page's own resume.
-  await expect(playing.getByTestId('margin-cue')).toContainText('Web fixture\u2019s first Margin in');
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
   await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 28; });
   await expect(playing.getByTestId('arrived-margin')).toContainText('Web fixture wrote this', { timeout: 30_000 });
   await playing.getByRole('button', { name: 'Write a Margin' }).click();
@@ -466,7 +463,7 @@ test('a Margin saved after × is "Not a reply" in its row, with a way back (#410
   await page.goto(LINK);
   await startFromBeginning(page);
   const playing = page.getByRole('dialog', { name: EPISODE });
-  await expect(playing.getByTestId('margin-cue')).toContainText('Web fixture\u2019s first Margin in');
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
   await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 28; });
   await expect(playing.getByTestId('arrived-margin')).toContainText('Web fixture wrote this', { timeout: 30_000 });
   await playing.getByRole('button', { name: 'Write a Margin' }).click();
@@ -501,7 +498,7 @@ test('Reply on a friend’s row moves to its moment and opens the composer answe
   await page.goto(LINK);
   await startFromBeginning(page);
   const playing = page.getByRole('dialog', { name: EPISODE });
-  await expect(playing.getByTestId('margin-cue')).toContainText('Web fixture\u2019s first Margin in');
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
   // Far from either Margin and not in a reply window: Record would answer nothing. The row's Reply answers the 2:05 one.
   const second = playing.getByRole('button', { name: 'Reply to Web fixture’s Margin at 2:05', exact: true });
   const first = playing.getByRole('button', { name: 'Reply to Web fixture’s Margin at 0:30', exact: true });
@@ -534,7 +531,7 @@ test('Pause while the friend’s clip is playing holds it with its card; Play ca
   await startFromBeginning(page);
   const playing = page.getByRole('dialog', { name: EPISODE });
   // The episode is playing and the countdown is up before the clock is moved, so the seek is not overwritten by the page's own resume.
-  await expect(playing.getByTestId('margin-cue')).toContainText('Web fixture\u2019s first Margin in');
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
   await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 124; });
   const arrived = playing.getByTestId('arrived-margin');
   await expect(arrived).toContainText('Web fixture is speaking', { timeout: 30_000 });
@@ -565,7 +562,7 @@ test('a browser that refuses the share sheet: Send goes, Save as a file stays, a
   await page.goto(LINK);
   await startFromBeginning(page);
   const playing = page.getByRole('dialog', { name: EPISODE });
-  await expect(playing.getByTestId('margin-cue')).toContainText('Web fixture\u2019s first Margin in');
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
   await playing.getByRole('button', { name: 'Write a Margin' }).click();
   await playing.getByLabel(/Your Margin at/).fill('My answer.');
   await playing.getByRole('button', { name: 'Save Margin' }).click();
@@ -588,7 +585,7 @@ test('after the last Margin has been heard, the card stops saying the sender is 
   await page.goto(LINK);
   await startFromBeginning(page);
   const playing = page.getByRole('dialog', { name: EPISODE });
-  await expect(playing.getByTestId('margin-cue')).toContainText('Web fixture\u2019s first Margin in');
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
   // Just before the second Margin (spoken, at 2:05), rather than sitting through two minutes of playback.
   await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 124; });
   const arrived = playing.getByTestId('arrived-margin');
@@ -598,6 +595,51 @@ test('after the last Margin has been heard, the card stops saying the sender is 
   await expect(arrived).toHaveCount(0, { timeout: 30_000 });
   await expect(playing.getByText('is speaking')).toHaveCount(0);
   await expect(playing.getByTestId('margin-cue')).toContainText('That was Web fixture\u2019s last Margin.');
+  await context.close();
+});
+
+/** Plays the sender's spoken Margin (2:05) from just before it, and waits for its clip to end, so it is heard. */
+async function hearSpokenMargin(page: Page): Promise<void> {
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 124; });
+  const arrived = playing.getByTestId('arrived-margin');
+  await expect(arrived).toContainText('Web fixture is speaking · 2 of 2', { timeout: 30_000 });
+  await expect(arrived).toHaveCount(0, { timeout: 30_000 });
+}
+
+test('going back over the sender’s spoken Margin after hearing it plays it again, not just a tone (#5688)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const page = await friendPage(context);
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  await hearSpokenMargin(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  // Back 15 seconds lands before 2:05 again: playing on over it sounds the sender's voice again.
+  await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeGreaterThan(125.5);
+  await playing.getByRole('button', { name: 'Back 15 seconds' }).click();
+  expect(await audioTime(page)).toBeLessThan(125);
+  // On to just before 2:05 rather than sitting through the 15 seconds again: a busy runner plays slower than the clock.
+  // Still inside the stretch Back went back over, so the Margin there counts as gone back over.
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 124; });
+  await expect(playing.getByTestId('arrived-margin')).toContainText('Web fixture is speaking · 2 of 2', { timeout: 30_000 });
+  await context.close();
+});
+
+test('Play after the episode ended starts it again with the sender’s spoken Margin (#5688)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const page = await friendPage(context);
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  await hearSpokenMargin(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  const audio = page.getByTestId('audio');
+  await audio.evaluate((a: HTMLAudioElement) => { a.currentTime = 178; });
+  await expect.poll(() => audio.evaluate((a: HTMLAudioElement) => a.ended), { timeout: 15_000 }).toBe(true);
+  await playing.getByRole('button', { name: /^Play/ }).first().click();
+  await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeLessThan(10);
+  // Straight to just before 2:05 on the new listen, rather than sitting through two minutes of playback.
+  await audio.evaluate((a: HTMLAudioElement) => { a.currentTime = 124; });
+  await expect(playing.getByTestId('arrived-margin')).toContainText('Web fixture is speaking · 2 of 2', { timeout: 30_000 });
   await context.close();
 });
 
@@ -739,7 +781,7 @@ test('a double tap on Select all and on a star ends where the buttons say, not w
   await page.goto(LINK);
   await startFromBeginning(page);
   const playing = page.getByRole('dialog', { name: EPISODE });
-  await expect(playing.getByTestId('margin-cue')).toContainText('Web fixture’s first Margin in');
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
   for (const words of ['First note.', 'Second note.', 'Third note.']) {
     await playing.getByRole('button', { name: 'Write a Margin' }).click();
     await playing.getByLabel(/Your Margin at/).fill(words);
@@ -791,7 +833,7 @@ test('star two of four Margins and Share starts only those ticked and writes onl
   await page.goto(LINK);
   await startFromBeginning(page);
   const playing = page.getByRole('dialog', { name: EPISODE });
-  await expect(playing.getByTestId('margin-cue')).toContainText('Web fixture’s first Margin in');
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
   // Four Margins before the friend's first one at 0:30, so none answers it: the list is "others", and stars decide.
   for (const words of ['First note.', 'Second note.', 'Third note.', 'Fourth note.']) {
     await playing.getByRole('button', { name: 'Write a Margin' }).click();
@@ -888,12 +930,12 @@ test('a copy 33 seconds shorter than the sender\u2019s says so on the countdown 
   // A friend's unheard Margins open Now Playing on its Margins tab; the countdown card is on Now.
   await nowTab(page);
   const cue = playing.getByTestId('margin-cue');
-  await expect(cue).toContainText('Web fixture\u2019s first Margin in');
-  // The note arrives once the audio reports its length, as the card's last line, under both buttons.
+  // Removed with the countdown card (Cole, 2026-12-04, #5801): the countdown wording; the pill now says it.
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
+  // The note arrives once the audio reports its length, as the card's last line.
   const note = cue.getByTestId('margin-cue-length-note');
   await expect(note).toHaveText(NOTE_SHORTER);
   expect(await cue.locator(':scope > *').last().getAttribute('data-testid')).toBe('margin-cue-length-note');
-  await expect(cue.getByRole('button', { name: /^Skip to/ })).toBeVisible();
   // The Margin at 0:30 plays: the same note sits under its card, outside the status region.
   await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 28; });
   const arrived = playing.getByTestId('arrived-margin');
@@ -912,7 +954,7 @@ test('a copy of the sender\u2019s own length shows no note on the countdown or u
   const playing = page.getByRole('dialog', { name: EPISODE });
   // A friend's unheard Margins open Now Playing on its Margins tab; the countdown card is on Now.
   await nowTab(page);
-  await expect(playing.getByTestId('margin-cue')).toContainText('Web fixture\u2019s first Margin in');
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
   // Wait for the audio to report its length, so "no note" is not just "no length yet".
   await expect.poll(() => page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.duration)).toBeGreaterThan(100);
   await expect(playing.getByTestId('margin-cue-length-note')).toHaveCount(0);

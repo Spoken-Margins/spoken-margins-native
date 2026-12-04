@@ -195,7 +195,7 @@ struct LibraryCollectionScreen: View {
     private func entryRow(_ entry: LibraryCollectionProgress.Entry, progress: LibraryCollectionProgress) -> some View {
         let row = rowFlows.row(
             entry.row, in: .collection(progress, entry: entry), model: model,
-            artworkURL: itemArtwork.url(forItem: entry.itemID), queuedItemIds: playQueue.itemIds,
+            artworkURL: itemArtwork.url(forItem: entry.itemID, includingSiteIcon: true), queuedItemIds: playQueue.itemIds,
             // A collection lists finished items on purpose, and has no Continue row.
             mayShowLoaded: true, showsFinishedCheck: true,
             offer: { pendingNewMarginsOffer = $0 },

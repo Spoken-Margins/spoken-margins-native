@@ -4,8 +4,9 @@ import Foundation
 /// (#4683). The reply is prose around a JSON block, often inside a code fence, so the file rule in `LinkListFile`
 /// ("the whole file is the object") can't be used directly.
 ///
-/// The marker is the format's `schemaVersion` family. Text without the marker is never a list and never refused, so
-/// ordinary pasted links go the way they always did. Code: no app call site yet; PR 3 of #4683 wires it into Paste & go.
+/// The marker is the format's `schemaVersion` family. Text without the marker is never a list, so ordinary pasted links
+/// go the way they always did. The one refusal without the marker is a JSON object with an `entries` array (an AI reply
+/// that dropped its format line, #5472): `readPaste` refuses it instead of letting it be read aloud as text.
 public enum LinkListText {
     /// The substring that makes pasted text worth reading as a link list.
     public static let marker = LinkListFile.schemaFamilyPrefix
@@ -78,6 +79,93 @@ public enum LinkListText {
         return .notALinkList
     }
 
+    // MARK: - A list that lost its marker (#5472, Design 2d)
+
+    /// The key an unmarked list still carries, with its quotes, so prose that says "entries" doesn't match.
+    static let entriesKey = "\"entries\""
+
+    /// A plain substring check for `"entries"`, cheap enough for the main thread. True only for text without the marker,
+    /// at most `LinkListFile.maxFileBytes` UTF-8 bytes, that is worth handing to `looksLikeUnmarkedList` off the main actor.
+    public static func mightBeUnmarkedList(_ text: String) -> Bool {
+        guard text.utf8.count <= LinkListFile.maxFileBytes, !mightContain(text) else { return false }
+        let needle = Array(entriesKey.utf8)
+        if let found = text.utf8.withContiguousStorageIfAvailable({ firstOffset(of: needle, in: $0) != nil }) {
+            return found
+        }
+        return firstOffset(of: needle, in: Array(text.utf8)) != nil
+    }
+
+    /// Whether `text` holds a JSON object with an `entries` array but no link list marker: a reply whose AI dropped the
+    /// `schemaVersion` line. Such text is refused with `YourAIWords.missingFormatLine` on every paste surface instead of
+    /// being added as words to read aloud or guessed into a list ("the marker decides", `docs/link-list-format.md`).
+    ///
+    /// True for a bare object, the same inside a code fence, with CRLF line endings or a byte order mark, and with prose
+    /// around it. False for `entries` that isn't an array, a top-level JSON array, an object without `entries`, text
+    /// over `LinkListFile.maxFileBytes`, empty text and prose that only mentions "entries". Parses at most
+    /// `maxCandidates` objects; call it off the main actor.
+    public static func looksLikeUnmarkedList(_ text: String) -> Bool {
+        guard mightBeUnmarkedList(text) else { return false }
+        var body = text
+        if body.hasPrefix("\u{FEFF}") { body.removeFirst() }
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The whole paste is JSON: its top level decides (an array is not a list).
+        if let object = try? JSONSerialization.jsonObject(with: Data(trimmed.utf8), options: [.fragmentsAllowed]) {
+            return hasEntriesArray(object)
+        }
+        // Each fenced block's top level, every one of them: a reply can show other JSON before its list.
+        var parsedFence = false
+        for block in fencedBlocks(in: body) {
+            guard let object = try? JSONSerialization.jsonObject(with: Data(block.utf8), options: [.fragmentsAllowed]) else { continue }
+            if hasEntriesArray(object) { return true }
+            parsedFence = true
+        }
+        // A fence held JSON that is no list (an array, say): the prose scan below would find objects inside it.
+        if parsedFence { return false }
+        // Otherwise the outermost objects in the prose, earliest first.
+        let bytes = Array(body.utf8)
+        let closed = scanObjects(in: bytes).closed
+        let outermost = closed.filter { range in !closed.contains { $0 != range && $0.contains(range.lowerBound) && $0.contains(range.upperBound) } }
+            .sorted { $0.lowerBound < $1.lowerBound }
+        let needle = Array(entriesKey.utf8)
+        for range in outermost.prefix(maxCandidates) {
+            let slice = Array(bytes[range])
+            guard firstOffset(of: needle, in: slice) != nil else { continue }
+            if let object = try? JSONSerialization.jsonObject(with: Data(slice)), hasEntriesArray(object) { return true }
+        }
+        return false
+    }
+
+    /// What a paste holds once read off the main actor: the list, a refusal (including a list without its marker), or
+    /// nothing list-like at all, which goes the way it always did.
+    public static func readPaste(_ text: String) -> LinkListFile.Recognition {
+        let found = find(in: text)
+        if case .notALinkList = found, looksLikeUnmarkedList(text) { return .rejected(YourAIWords.missingFormatLine) }
+        return found
+    }
+
+    private static func hasEntriesArray(_ object: Any) -> Bool {
+        guard let dictionary = object as? [String: Any] else { return false }
+        return dictionary["entries"] is [Any]
+    }
+
+    /// The contents of each ``` fenced block, with or without a language word after the opening fence.
+    static func fencedBlocks(in text: String) -> [String] {
+        let parts = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "```")
+        guard parts.count >= 3 else { return [] }
+        var blocks: [String] = []
+        var index = 1
+        while index < parts.count - 1 {
+            var block = parts[index]
+            if let newline = block.firstIndex(of: "\n") {
+                let firstLine = block[..<newline].trimmingCharacters(in: .whitespaces)
+                if !firstLine.hasPrefix("{"), !firstLine.hasPrefix("[") { block = String(block[block.index(after: newline)...]) }
+            }
+            blocks.append(block.trimmingCharacters(in: .whitespacesAndNewlines))
+            index += 2
+        }
+        return blocks
+    }
+
     // MARK: - Scanning
 
     /// Balanced objects, as byte ranges including both braces, and the starts of `{` that never closed.
@@ -85,7 +173,7 @@ public enum LinkListText {
     /// One pass with a stack, so nested and sibling objects cost one scan together. Quotes only matter inside an
     /// object, so an apostrophe or a stray quote mark in the prose around the block changes nothing, and a stray quote
     /// after an unclosed `{` in the prose is forgotten at the end of its line.
-    private static func scanObjects(in bytes: [UInt8]) -> (closed: [ClosedRange<Int>], unclosedStarts: [Int]) {
+    static func scanObjects(in bytes: [UInt8]) -> (closed: [ClosedRange<Int>], unclosedStarts: [Int]) {
         let openBrace = UInt8(ascii: "{"), closeBrace = UInt8(ascii: "}")
         let quote = UInt8(ascii: "\""), backslash = UInt8(ascii: "\\")
         var stack: [Int] = []
@@ -122,7 +210,7 @@ public enum LinkListText {
     }
 
     /// Whether the marker at `index` opens a JSON string value: a quote, before it (past spaces) a colon.
-    private static func startsAJSONValue(at index: Int, in bytes: [UInt8]) -> Bool {
+    static func startsAJSONValue(at index: Int, in bytes: [UInt8]) -> Bool {
         guard index > 0, bytes[index - 1] == UInt8(ascii: "\"") else { return false }
         var before = index - 2
         while before >= 0, [UInt8(ascii: " "), UInt8(ascii: "\t"), UInt8(ascii: "\n"), UInt8(ascii: "\r")].contains(bytes[before]) {
@@ -141,7 +229,7 @@ public enum LinkListText {
         return low
     }
 
-    private static func offsets<Bytes: RandomAccessCollection>(of needle: [UInt8], in haystack: Bytes) -> [Int]
+    static func offsets<Bytes: RandomAccessCollection>(of needle: [UInt8], in haystack: Bytes) -> [Int]
     where Bytes.Element == UInt8, Bytes.Index == Int {
         var found: [Int] = []
         var from = 0

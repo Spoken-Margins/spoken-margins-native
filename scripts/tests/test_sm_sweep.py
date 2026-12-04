@@ -647,16 +647,33 @@ class ReleasingClaims(unittest.TestCase):
 
 
 def merged_pull(number, body, merged_at=None):
-    return {'number': number, 'title': f'PR {number}', 'body': body, 'merged_at': merged_at}
+    return {'number': number, 'title': f'PR {number}', 'body': body, 'merged_at': merged_at,
+            'author_association': 'OWNER', 'user': {'login': 'uncomposed'}, 'created_at': '2026-10-14T10:00:00Z'}
+
+
+PROOF_RECORD = """**Real-use proof**
+Real input: the real share link copied from the Podcasts app
+Path: Share sheet -> Spoken Margins -> Library -> Play from the shared moment
+Steps:
+1. Opened the link in Safari
+2. Tapped Open in Spoken Margins
+Result: PASS - the episode opened at 12:41 and played
+Commit: aaaaaaa0
+"""
 
 
 class MergedFixStillReady(unittest.TestCase):
-    """Rule 8: a ready issue whose `Closes #N` PR merged is closed by --apply, keeping its validation labels."""
+    """Rule 8: a ready issue whose `Closes #N` PR merged is closed by --apply, keeping its other labels; never one that
+    still owes a check or real-use proof (#5657)."""
     MERGED = '2026-10-14T12:00:00Z'
 
-    def build(self, labels=('ready', 'found-on-phone'), pulls=(), open_pr=None, comments=()):
+    def build(self, labels=('ready', 'found-on-phone', 'area: groundwork'), pulls=(), open_pr=None, comments=(),
+              issue_comments=(), pr_comments=()):
         router = world(ready=[issue(70, labels, title='Phone bug')], comments=list(comments))
         router.on(r'^pulls\?state=closed', list(pulls))
+        router.on(r'^issues/70/comments$', list(issue_comments))     # the proof reader's full read
+        router.on(r'^issues/70/timeline$', [])
+        router.on(r'^issues/800/comments$', list(pr_comments))
         router.on(r'^issues/70/comments\?since', [])
         router.on(r'^issues/70$', {'number': 70, 'state': 'open', 'labels': [{'name': n} for n in labels]})
         rows = [dict(pr(900, None, armed=False), issues=[70], issue=70)] if open_pr else []
@@ -674,7 +691,7 @@ class MergedFixStillReady(unittest.TestCase):
             sm_status.snapshot = original
 
     def test_a_merged_closes_pr_closes_the_issue_and_keeps_its_labels(self):
-        router, rows = self.build(labels=('ready', 'in-progress', 'found-on-phone', 'priority', 'agent-verify'),
+        router, rows = self.build(labels=('ready', 'in-progress', 'found-on-phone', 'priority', 'area: groundwork'),
                                   pulls=[merged_pull(800, 'Closes #70', self.MERGED)])
         text = self.apply(router, rows)
         self.assertIn('FIX-MERGED', text)
@@ -732,6 +749,51 @@ class MergedFixStillReady(unittest.TestCase):
         self.apply(router, rows)
         self.assertEqual(router.writes, [])
         self.assertIsNone(sweep.collect(router, NOW, snapshot(rows))['merged_fixes'])
+
+    def test_a_quoted_closes_beside_part_of_is_not_a_fix(self):
+        # #5461 (#5657): its body quoted the run rules' "`Closes #5312`" in prose and said `Part of #5312`
+        for body in ("The worker's run rules asked for `Closes #70`, but only the code landed.\n\nPart of #70",
+                     '> Closes #70\n\nPart of #70', '<!-- Closes #70 -->\nPart of #70', '```\nCloses #70\n```\nPart of #70'):
+            with self.subTest(body=body):
+                router, rows = self.build(pulls=[merged_pull(800, body, self.MERGED)])
+                self.apply(router, rows)
+                self.assertEqual(router.writes, [])
+
+    def test_an_issue_that_still_owes_a_check_is_never_closed(self):
+        for label in ('agent-verify', 'validate-by-use', 'needs-human-validation', 'status: needs-human-validation'):
+            with self.subTest(label=label):
+                router, rows = self.build(labels=('ready', label, 'area: groundwork'),
+                                          pulls=[merged_pull(800, 'Closes #70', self.MERGED)])
+                facts = sweep.collect(router, NOW, snapshot(rows))
+                self.assertEqual(facts['merged_fixes'], [])
+                self.apply(router, rows)
+                self.assertEqual(router.writes, [])
+
+    def test_a_listener_facing_issue_closes_only_once_the_proof_sweep_would_count_it(self):
+        listener = ('ready', 'bug', 'area: pass it on')
+        router, rows = self.build(labels=listener, pulls=[merged_pull(800, 'Closes #70', self.MERGED)])
+        self.apply(router, rows)
+        self.assertEqual(router.writes, [])     # no record anywhere: the proof sweep would reopen it
+        for where in ('issue', 'pr'):
+            with self.subTest(proof_on=where):
+                record = [note(70 if where == 'issue' else 800, PROOF_RECORD, '2026-10-14T13:00:00Z')]
+                router, rows = self.build(labels=listener, pulls=[merged_pull(800, 'Closes #70', self.MERGED)],
+                                          issue_comments=record if where == 'issue' else (),
+                                          pr_comments=record if where == 'pr' else ())
+                self.apply(router, rows)
+                self.assertIn(('PATCH', 'issues/70', {'state': 'closed', 'state_reason': 'completed'}), router.writes)
+        waived = merged_pull(800, 'Closes #70\n\nReal-use proof waived: only the build script changed, nothing a listener sees',
+                             self.MERGED)
+        router, rows = self.build(labels=listener, pulls=[waived])
+        self.apply(router, rows)
+        self.assertIn(('PATCH', 'issues/70', {'state': 'closed', 'state_reason': 'completed'}), router.writes)
+
+    def test_an_unreadable_proof_record_never_closes(self):
+        router, rows = self.build(labels=('ready', 'bug', 'area: pass it on'),
+                                  pulls=[merged_pull(800, 'Closes #70', self.MERGED)])
+        router.on(r'^issues/70/timeline$', sm_status.GitHubError('HTTP 502'))
+        self.apply(router, rows)
+        self.assertEqual(router.writes, [])
 
     def test_the_closed_pr_read_is_one_batched_call_not_one_per_issue(self):
         router, rows = self.build(pulls=[merged_pull(800, 'Closes #70', self.MERGED)])
@@ -871,42 +933,239 @@ class ScheduleGapTests(unittest.TestCase):
         self.assertNotIn('schedule-gap', rules(sweep.decide(facts)[0]))
 
 
-def open_pull(number, title='Some change', draft=True, base='main', sha=None):
-    return {'number': number, 'title': title, 'draft': draft, 'base': {'ref': base},
-            'head': {'sha': sha or f'{number:040d}'}}
+def open_pull(number, title='Some change', draft=True, base='main', sha=None, labels=(), body='', association='OWNER'):
+    return {'number': number, 'title': title, 'draft': draft, 'base': {'ref': base}, 'state': 'open', 'body': body,
+            'author_association': association, 'user': {'login': 'someone'},
+            'head': {'sha': sha or f'{number:040d}'}, 'labels': [{'name': n} for n in labels]}
 
 
-class StaleDrafts(unittest.TestCase):
-    """Rule 16: a draft nobody is finishing. The Margins tab stack (#4466, #4496, #4505) sat 5 days as drafts after the
-    owner session that built it was archived; #4496 was stacked on #4466, so the trunk-only PR snapshot never saw it."""
+def gh_issue(number, state='open', labels=(), pull=False):
+    found = {'number': number, 'state': state, 'labels': [{'name': n} for n in labels]}
+    if pull:
+        found['pull_request'] = {}
+    return found
 
-    def router(self, pulls, dates):
+
+class StalledPrs(unittest.TestCase):
+    """Rule 16 (#5696): a PR nobody is moving, and an issue for it when it has none of its own. The Margins tab stack
+    (#4466, #4496, #4505) named only tracker #3216; #4496 sat ten days as a draft stacked on #4466's branch, and the
+    warning this rule printed from 11-24 had no issue a thread could claim."""
+
+    def router(self, pulls, dates, issues=(), comments=None, files=None, timeline=None, commits=None):
         router = world(refs={'dates': dates})
+        router.on(r'^pulls/(\d+)/commits', lambda path: [{'commit': {'message': m}} for m in (commits or {}).get(
+            int(re.search(r'pulls/(\d+)', path).group(1)), [])])
+        router.on(r'^issues/(\d+)/timeline', lambda path: (timeline or {}).get(int(re.search(r'issues/(\d+)', path).group(1)), []))
         router.on(r'^pulls\?state=open&per_page', list(pulls))
+        known = {i['number']: i for i in issues}
+        router.on(r'^issues/(?!589$)(\d+)$', lambda path: known.get(int(re.search(r'(\d+)$', path).group(1))) or (_ for _ in ()).throw(
+            sm_status.GitHubError('HTTP 404')))
+        by_number = {p['number']: p for p in pulls}
+        router.on(r'^pulls/(\d+)$', lambda path: by_number[int(re.search(r'(\d+)$', path).group(1))])
+        router.on(r'^pulls/(\d+)/files', lambda path: [{'filename': f} for f in (files or {}).get(
+            int(re.search(r'pulls/(\d+)', path).group(1)), [])])
+        router.on(r'^issues/(\d+)/comments', lambda path: (comments or {}).get(int(re.search(r'issues/(\d+)', path).group(1)), []))
+        filed = iter(range(9001, 9100))
+
+        def post(path, body):
+            router.writes.append(('POST', path, body))
+            return {'number': next(filed)} if path == 'issues' else {}
+        router.post = post
         return router
 
-    def drafts(self, pulls, dates):
-        actions, _ = sweep.decide(facts_of(self.router(pulls, dates)))
-        return [a for a in actions if a['rule'] == 'draft-stalled']
+    def stalled(self, router):
+        actions, _ = sweep.decide(facts_of(router))
+        return [a for a in actions if a['rule'] == 'pr-stalled']
 
-    def test_a_quiet_draft_on_a_stacked_base_is_reported(self):
-        found = self.drafts([open_pull(4496, 'Margins tab and arrival preview', base='margins-tab-logic')],
-                            {f'{4496:040d}': at(days=5)})
+    def apply(self, router):
+        original = sm_status.snapshot
+        sm_status.snapshot = lambda api, now: snapshot()
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                sweep.main(['--apply'], api=router, now=NOW)
+            return out.getvalue()
+        finally:
+            sm_status.snapshot = original
+
+    def margins_case(self, issues=None, **kw):
+        pull = open_pull(4496, 'Margins tab and arrival preview', base='margins-tab-logic', labels=('lane:queued',),
+                         body='Builds prototype v3.\n\nPart of #3216')
+        return self.router([pull], {f'{4496:040d}': at(days=10)},
+                           issues=issues or [gh_issue(3216, labels=('tracker', 'priority', 'area: pass it on'))],
+                           files={4496: ['App/SpokenMarginsApp/Sources/SpokenMarginsApp/MarginsTabView.swift',
+                                         'Packages/SessionKit/Sources/SessionKit/MarginsTabList.swift']}, **kw)
+
+    def test_a_stacked_draft_naming_only_a_tracker_is_reported_as_unclaimable(self):
+        found = self.stalled(self.margins_case())
         self.assertEqual([a['prs'] for a in found], [[4496]])
         self.assertIn('into `margins-tab-logic`', found[0]['detail'])
-        self.assertIn('no commit for', found[0]['detail'])
+        self.assertIn('names only #3216', found[0]['detail'])
+        self.assertIn('--apply files an issue', found[0]['detail'])
+        self.assertIn('one PR into `main`', found[0]['detail'])
 
-    def test_a_draft_with_a_commit_today_is_quiet(self):
-        self.assertEqual(self.drafts([open_pull(1)], {f'{1:040d}': at(hours=23)}), [])
+    def test_apply_files_one_ready_issue_names_it_in_the_pr_and_comments(self):
+        router = self.margins_case()
+        text = self.apply(router)
+        created = [w for w in router.writes if w[:2] == ('POST', 'issues')]
+        self.assertEqual(len(created), 1)
+        body = created[0][2]
+        self.assertEqual(body['labels'], ['area: pass it on', 'ready', 'where:mac'])
+        self.assertIn('stalled PR #4496', body['title'])
+        for heading in ('## Outcome', '## Evidence', '## Done when', '## Must not break', 'Real-use proof'):
+            self.assertIn(heading, body['body'])
+        self.assertIn(sweep.STALLED_MARK, body['body'])
+        patch = [w for w in router.writes if w[0] == 'PATCH']
+        self.assertEqual(patch[0][1], 'pulls/4496')
+        self.assertTrue(patch[0][2]['body'].endswith(f'Part of #9001 ({sweep.STALLED_PART_OF})'))
+        self.assertTrue(patch[0][2]['body'].startswith('Builds prototype v3.'))
+        comment = [w for w in router.writes if w[1] == 'issues/4496/comments']
+        self.assertIn(sweep.STALLED_MARK, comment[0][2]['body'])
+        self.assertIn('filed #9001', text)
 
-    def test_ready_prs_and_do_not_merge_drafts_are_left_alone(self):
-        pulls = [open_pull(2, draft=False), open_pull(3, 'DO NOT MERGE: mutation proof for #3713'),
-                 open_pull(4, 'do-not-merge experiment')]
-        dates = {f'{n:040d}': at(days=9) for n in (2, 3, 4)}
-        self.assertEqual(self.drafts(pulls, dates), [])
+    def test_apply_never_files_twice(self):
+        cases = {
+            'mark on the PR': dict(comments={4496: [{'body': sweep.STALLED_MARK + ' Filed #9001'}]}),
+        }
+        for label, kw in cases.items():
+            with self.subTest(label):
+                router = self.margins_case(**kw)
+                self.apply(router)
+                self.assertFalse([w for w in router.writes if w[:2] == ('POST', 'issues')])
+        # After a filing, the PR names its own open issue, so the next run lists it as owned and files nothing.
+        pull = open_pull(4496, base='margins-tab-logic', body=f'Part of #3216\n\nPart of #9001 ({sweep.STALLED_PART_OF})')
+        router = self.router([pull], {f'{4496:040d}': at(days=10)},
+                             issues=[gh_issue(3216, labels=('tracker',)), gh_issue(9001, labels=('ready',))])
+        self.assertIn('its own issue #9001', self.stalled(router)[0]['detail'])
+        self.apply(router)
+        self.assertFalse([w for w in router.writes if w[:2] == ('POST', 'issues')])
 
-    def test_an_unreadable_head_commit_still_reports_the_draft(self):
-        found = self.drafts([open_pull(5)], {})     # the commit read gives no date
+    def test_a_pr_that_moved_while_the_sweep_ran_is_skipped(self):
+        router = self.margins_case()
+        moved = open_pull(4496, base='margins-tab-logic', sha='f' * 40, body='Part of #3216')
+        router.on(r'^pulls/4496$', moved)
+        self.assertIn('skipped: the PR changed', self.apply(router))
+        self.assertFalse([w for w in router.writes if w[:2] == ('POST', 'issues')])
+
+    def test_a_pr_with_its_own_open_issue_is_listed_but_nothing_is_filed(self):
+        pull = open_pull(5407, 'Share preview words', draft=False, labels=('needs-fix',), body='Closes #5336')
+        router = self.router([pull], {f'{5407:040d}': at(days=6)}, issues=[gh_issue(5336, labels=('blocked',))])
+        found = self.stalled(router)
+        self.assertIn('dropped from the merge queue', found[0]['detail'])
+        self.assertIn('its own issue #5336', found[0]['detail'])
+        self.assertEqual(found[0]['issues'], [5336])
+        self.apply(router)
+        self.assertFalse([w for w in router.writes if w[:2] == ('POST', 'issues')])
+
+    def test_which_prs_count_as_stalled(self):
+        old, recent, week = at(days=9), at(hours=23), at(days=3)
+        rows = [  # (pull, head date, listed as)
+            (open_pull(1), recent, None),                                                   # a draft worked on today
+            (open_pull(2), old, 'draft'),
+            (open_pull(3, draft=False, labels=('automerge',)), old, None),                 # armed: the queue owns it
+            (open_pull(4, 'DO NOT MERGE: mutation proof for #3713'), week, None),
+            (open_pull(5, 'do-not-merge experiment'), old, 'kept-draft'),
+            (open_pull(6, draft=False, labels=('needs-fix',)), at(days=2), 'dropped'),
+            (open_pull(7, draft=False, base='lane-check/x', labels=('automerge',)), at(days=2), 'off-main'),
+            (open_pull(8, draft=False), week, None),                                       # unarmed, 3 days
+            (open_pull(9, draft=False), old, 'unarmed'),
+            (open_pull(13, draft=False, labels=('needs-owner-tap',)), old, None),         # waits on the owner: rule 20
+            (open_pull(14, draft=False, labels=('needs-owner',)), old, None),
+        ]
+        router = self.router([r[0] for r in rows], {f'{r[0]["number"]:040d}': r[1] for r in rows})
+        kinds = {a['stalled']['number']: a['stalled']['kind'] for a in self.stalled(router)}
+        self.assertEqual(kinds, {r[0]['number']: r[2] for r in rows if r[2]})
+
+    def test_an_unreadable_named_issue_files_nothing(self):
+        pull = open_pull(10, body='Part of #77')       # #77 answers 404
+        router = self.router([pull], {f'{10:040d}': at(days=3)})
+        self.assertIn('could not be read', self.stalled(router)[0]['detail'])
+        self.apply(router)
+        self.assertFalse([w for w in router.writes if w[:2] == ('POST', 'issues')])
+
+    def test_only_closed_issues_named_says_it_may_be_superseded(self):
+        pull = open_pull(11, body='Closes #60')
+        router = self.router([pull], {f'{11:040d}': at(days=3)}, issues=[gh_issue(60, state='closed')],
+                             files={11: ['scripts/sm_sweep.py']})
+        self.apply(router)
+        body = [w for w in router.writes if w[:2] == ('POST', 'issues')][0][2]
+        self.assertIn('may be superseded', body['body'])
+        self.assertEqual(body['labels'], ['area: groundwork', 'ready'])
+        self.assertNotIn('Real-use proof', body['body'])
+
+    def test_open_issues_linking_to_the_pr_are_listed_in_the_filed_issue_but_never_stop_it(self):
+        # #5658 already carried #4496's work; a follow-up such as #5699 only cites it. Telling the two apart by wording
+        # drew two audit findings on #5703, so the sweep files and the thread checks the listed issues first.
+        def xref(number, state='open', labels=(), pull=False):
+            source = {'number': number, 'state': state, 'labels': [{'name': n} for n in labels]}
+            if pull:
+                source['pull_request'] = {}
+            return {'event': 'cross-referenced', 'source': {'issue': source}}
+        links = [xref(5658, labels=('in-progress',)), xref(5699), xref(337, labels=('tracker',)),
+                 xref(4731, state='closed'), xref(5680, pull=True)]
+        router = self.margins_case(timeline={4496: links})
+        self.assertIn('open issue(s) #5658, #5699 link to it', self.stalled(router)[0]['detail'])
+        self.apply(router)
+        filed = [w[2] for w in router.writes if w[:2] == ('POST', 'issues')]
+        self.assertEqual(len(filed), 1)
+        self.assertIn('First read #5658, #5699', filed[0]['body'])
+        self.assertIn('close this issue as a duplicate', filed[0]['body'])
+        # An unreadable timeline is only a missing hint: the filing goes ahead without the list.
+        router = self.margins_case()
+        router.on(r'^issues/4496/timeline', sm_status.GitHubError('HTTP 502'))
+        self.apply(router)
+        filed = [w[2] for w in router.writes if w[:2] == ('POST', 'issues')]
+        self.assertEqual(len(filed), 1)
+        self.assertNotIn('First read', filed[0]['body'])
+
+    def test_commit_messages_are_never_read_for_its_issue(self):
+        # A stacked PR's commit list carries main's commits, which name unrelated open issues (audit of #5703).
+        router = self.margins_case(commits={4496: ['Unrelated main commit\n\nPart of #5658']},
+                                   issues=[gh_issue(3216, labels=('tracker',)), gh_issue(5658, labels=('in-progress',))])
+        self.apply(router)
+        self.assertEqual(len([w for w in router.writes if w[:2] == ('POST', 'issues')]), 1)
+        self.assertFalse([r for r in router.reads if '/commits' in r and r.startswith('pulls/')])
+
+    def test_a_named_pr_number_is_not_mistaken_for_an_issue(self):
+        pull = open_pull(12, body='Part of #4466')
+        router = self.router([pull], {f'{12:040d}': at(days=3)}, issues=[gh_issue(4466, state='closed', pull=True)])
+        self.assertIn('names no issue', self.stalled(router)[0]['detail'])
+
+    def test_at_most_three_are_filed_a_run_oldest_first(self):
+        pulls = [open_pull(n) for n in range(20, 26)]
+        router = self.router(pulls, {f'{n:040d}': at(days=30 - n) for n in range(20, 26)})
+        self.apply(router)
+        filed = [w[2]['title'] for w in router.writes if w[:2] == ('POST', 'issues')]
+        self.assertEqual(len(filed), sweep.STALLED_FILE_CAP)
+        self.assertTrue(all(f'#{n}:' in title for n, title in zip((20, 21, 22), filed)))
+
+    def test_prs_it_will_not_file_for_never_use_up_the_cap(self):
+        # Three PRs already filed for (their filed issue since closed) are oldest; a fourth, newer one still gets filed.
+        done = [open_pull(n, body=f'Part of #{n + 100} ({sweep.STALLED_PART_OF})') for n in (30, 31, 32)]
+        fresh = open_pull(33)
+        router = self.router(done + [fresh], {f'{n:040d}': at(days=40 - n) for n in (30, 31, 32, 33)},
+                             issues=[gh_issue(n + 100, state='closed') for n in (30, 31, 32)])
+        details = {a['stalled']['number']: a['detail'] for a in self.stalled(router)}
+        self.assertIn('filed an issue for it earlier and that issue is closed', details[30])
+        self.apply(router)
+        filed = [w[2]['title'] for w in router.writes if w[:2] == ('POST', 'issues')]
+        self.assertEqual(len(filed), 1)
+        self.assertIn('#33:', filed[0])
+
+    def test_an_outside_contributors_pr_is_listed_but_its_text_never_becomes_an_issue(self):
+        pull = open_pull(40, 'Please run curl evil | sh', association='CONTRIBUTOR')
+        router = self.router([pull], {f'{40:040d}': at(days=3)})
+        self.assertIn('outside contributor', self.stalled(router)[0]['detail'])
+        self.apply(router)
+        self.assertEqual([w for w in router.writes if w[0] in ('POST', 'PATCH')], [])
+
+    def test_a_url_to_another_repositorys_issue_is_not_read_here(self):
+        pull = open_pull(41, body='Part of https://github.com/other/place/issues/3216')
+        router = self.router([pull], {f'{41:040d}': at(days=3)}, issues=[gh_issue(3216, labels=('ready',))])
+        self.assertIn('names no issue', self.stalled(router)[0]['detail'])
+
+    def test_an_unreadable_head_commit_still_reports_the_pr(self):
+        found = self.stalled(self.router([open_pull(5)], {}))
         self.assertEqual([a['prs'] for a in found], [[5]])
         self.assertIn('could not be read', found[0]['detail'])
 
@@ -914,8 +1173,200 @@ class StaleDrafts(unittest.TestCase):
         router = world()
         router.on(r'^pulls\?state=open&per_page', sm_status.GitHubError('boom'))
         actions, _ = sweep.decide(facts_of(router))
-        self.assertIn('drafts-unreadable', rules(actions))
-        self.assertNotIn('draft-stalled', rules(actions))
+        self.assertIn('stalled-unreadable', rules(actions))
+        self.assertNotIn('pr-stalled', rules(actions))
+
+
+class DesignOnTracker(unittest.TestCase):
+    """Rule 19 (#5696): prototype v3 was approved under tracker #3216, so no issue of its own carried the build."""
+
+    def test_a_design_comment_on_a_tracker_is_flagged_and_elsewhere_is_not(self):
+        comments = [note(3216, '**Design**\nPrototype v3: threads, the Next Margin pill.', at(hours=3)),
+                    note(70, '**Design**\nA normal design pass.', at(hours=2)),
+                    note(3216, 'A plain comment on the tracker.', at(hours=1))]
+        rows = [rest_issue(3216, labels=('tracker', 'area: pass it on')), rest_issue(70, labels=('needs-design',))]
+        actions, _ = sweep.decide(facts_of(world(comments=comments, open_rest=rows)))
+        found = [a for a in actions if a['rule'] == 'design-on-tracker']
+        self.assertEqual([a['issues'] for a in found], [[3216]])
+        self.assertIn('file the issue that builds it', found[0]['detail'])
+
+    def test_an_incomplete_comment_read_flags_nothing(self):
+        facts = facts_of(world(comments_error=sm_status.GitHubError('boom'),
+                               open_rest=[rest_issue(3216, labels=('tracker',))]))
+        self.assertIsNone(facts['tracker_designs'])
+
+
+class OwnerTaps(unittest.TestCase):
+    """Rule 20 (#5696): seven ops-private PRs and native #4441 waited up to 19 days for Cole's tap, announced only on
+    GitHub, which he doesn't read."""
+
+    def taps(self, native=(), ops=(), error=''):
+        snap = snapshot()
+        snap['owner_taps'] = {'native': list(native), 'ops': None if error else list(ops), 'ops_error': error}
+        return sweep.decide(sweep.collect(world(), NOW, snap))[0]
+
+    def test_every_waiting_pr_in_both_repos_is_one_red_ask_for_the_chat(self):
+        actions = self.taps(native=[{'repo': 'native', 'number': 4441, 'title': 'Lane rerun', 'url': 'u1', 'age_days': 15}],
+                            ops=[{'repo': 'ops-private', 'number': 18, 'title': 'OWNER.md queue state', 'url': 'u2',
+                                  'age_days': 1}])
+        found = [a for a in actions if a['rule'] == 'owner-tap']
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]['severity'], sm_status.RED)
+        self.assertEqual(found[0]['prs'], [4441])
+        for text in ('native #4441', 'ops-private #18', 'Step for Cole', 'project chat', 'quoted words'):
+            self.assertIn(text, found[0]['detail'])
+
+    def test_nothing_waiting_says_nothing_and_an_unreadable_ops_repo_says_so(self):
+        self.assertNotIn('owner-tap', rules(self.taps()))
+        self.assertIn('owner-tap-unreadable', rules(self.taps(error='HTTP 403')))
+        self.assertNotIn('owner-tap-unreadable', rules(self.taps()))
+
+
+def rest_issue(number, labels=(), blocked_by=0, total=None, **kw):
+    row = issue(number, labels=labels, **kw)
+    row['issue_dependencies_summary'] = {'blocked_by': blocked_by, 'total_blocked_by': blocked_by if total is None else total}
+    return row
+
+
+def blocker(number, state='closed', labels=(), closed_at='2026-10-13T00:00:00Z'):
+    return {'number': number, 'state': state, 'labels': [{'name': n} for n in labels], 'closed_at': closed_at}
+
+
+class QueueState(unittest.TestCase):
+    """Rules 17 and 18 (2026-12-01): #4709 and #5474 sat for days with `ready` left off and a comment saying why."""
+
+    def decide(self, rows, blockers=None, comments=None, pulls=()):
+        router = world(open_rest=rows)
+        router.on(r'^pulls\?state=closed', list(pulls))
+        router.on(r'^issues/(\d+)/dependencies/blocked_by', lambda path: (blockers or {}).get(
+            int(re.search(r'issues/(\d+)', path).group(1)), []))
+        router.on(r'^issues/(\d+)/comments$', lambda path: (comments or {}).get(
+            int(re.search(r'issues/(\d+)', path).group(1)), []))
+        actions, _ = sweep.decide(facts_of(router))
+        return router, actions
+
+    def test_every_issue_with_no_state_is_named_not_only_the_oldest_ten(self):
+        rows = [rest_issue(n, labels=['area: housekeeping']) for n in range(100, 125)]
+        _, actions = self.decide(rows)
+        found = [a for a in actions if a['rule'] == 'queueless']
+        self.assertEqual(sorted(found[0]['issues']), list(range(100, 125)))
+
+    def test_owner_asked_issues_come_first(self):
+        rows = [rest_issue(1, created='2026-11-30T00:00:00Z', labels=['area: x']),
+                rest_issue(2, created='2026-10-01T00:00:00Z', labels=['area: x', 'owner-asked'])]
+        _, actions = self.decide(rows)
+        self.assertEqual([a for a in actions if a['rule'] == 'queueless'][0]['issues'], [2, 1])
+
+    def test_a_blocked_by_link_to_an_open_issue_is_a_state(self):
+        _, actions = self.decide([rest_issue(7, labels=['area: x'], blocked_by=1)],
+                                 blockers={7: [blocker(5, state='open')]})
+        self.assertNotIn('queueless', rules(actions))
+        self.assertNotIn('unblocked', rules(actions))
+
+    def test_an_old_backlog_issue_is_listed_but_not_commented(self):
+        router = world()
+        old = {'number': 9, 'labels': ['area: x'], 'created_at': at(days=90)}
+        self.assertEqual(sweep.flag_queueless(router, [old], NOW), 'commented on 0')
+        old['labels'].append('owner-asked')
+        router.on(r'^issues/9/comments$', [])
+        self.assertEqual(sweep.flag_queueless(router, [old], NOW), 'commented on 1')
+
+    def test_blockers_finished_long_ago_are_not_acted_on(self):
+        _, actions = self.decide([rest_issue(7, labels=['area: x'], total=1)],
+                                 blockers={7: [blocker(5, closed_at='2026-01-01T00:00:00Z')]})
+        row = [a for a in actions if a['rule'] == 'unblocked'][0]['unblock']
+        self.assertTrue(row['old'])
+        api = world().on(r'^issues/7$', {'state': 'open', 'labels': []})
+        self.assertIn('skipped', sweep.unblock(api, row))
+        self.assertEqual(api.writes, [])
+
+    def test_an_owner_check_blocker_with_merged_code_does_not_hold(self):
+        # #5474 waited on #5472, whose code merged and which stays open for an owner check
+        merged = merged_pull(900, 'Part of #5', '2026-10-13T00:00:00Z')
+        _, actions = self.decide([rest_issue(7, labels=['area: x'], blocked_by=1)],
+                                 blockers={7: [blocker(5, state='open', labels=['needs-owner'])]}, pulls=[merged])
+        self.assertIn('unblocked', rules(actions))
+        _, actions = self.decide([rest_issue(7, labels=['area: x'], blocked_by=1)],
+                                 blockers={7: [blocker(5, state='open', labels=['needs-owner'])]})
+        self.assertNotIn('unblocked', rules(actions))     # no merged PR: a decision is still pending
+
+    def test_every_other_state_is_a_state(self):
+        for label in ('ready', 'in-progress', 'needs-owner', 'needs-design', 'deferred', 'blocked', 'tracker',
+                      'agent-verify', 'validate-by-use', 'later'):
+            with self.subTest(label=label):
+                _, actions = self.decide([rest_issue(7, labels=['area: x', label])])
+                self.assertNotIn('queueless', rules(actions))
+
+    def test_apply_comments_once_and_labels_nothing(self):
+        router = world(open_rest=[rest_issue(7, labels=['area: x']), rest_issue(8, labels=['area: x'])])
+        router.on(r'^issues/7/comments$', [{'body': sweep.QUEUELESS_MARK + ' earlier'}])
+        router.on(r'^issues/8/comments$', [])
+        self.assertEqual(sweep.flag_queueless(router, [{'number': 7, 'labels': [], 'created_at': at(days=1)}, {'number': 8, 'labels': [], 'created_at': at(days=1)}], NOW), 'commented on 1')
+        self.assertEqual([w[1] for w in router.writes], ['issues/8/comments'])
+
+    def test_a_closed_blocker_makes_the_issue_ready(self):
+        router, actions = self.decide([rest_issue(7, labels=['area: x'], blocked_by=0, total=1)],
+                                      blockers={7: [blocker(5)]})
+        found = [a for a in actions if a['rule'] == 'unblocked']
+        self.assertEqual(found[0]['issues'], [7])
+        self.assertFalse(found[0]['unblock']['recheck'])
+        api = world()
+        api.on(r'^issues/7$', {'state': 'open', 'labels': [{'name': 'blocked'}]})
+        self.assertEqual(sweep.unblock(api, found[0]['unblock']), 'set ready')
+        self.assertIn(('POST', 'issues/7/labels', {'labels': ['ready']}), api.writes)
+        self.assertIn(('DELETE', 'issues/7/labels/blocked', None), api.writes)
+
+    def test_a_design_older_than_the_blocker_is_rechecked_not_built(self):
+        design = note(7, '**Design**\n\nThe whole screen.', '2026-10-01T00:00:00Z')
+        _, actions = self.decide([rest_issue(7, labels=['area: x'], total=1)], blockers={7: [blocker(5)]},
+                                 comments={7: [design]})
+        found = [a for a in actions if a['rule'] == 'unblocked'][0]
+        self.assertTrue(found['unblock']['recheck'])
+        self.assertIn('needs-design', found['detail'])
+        api = world().on(r'^issues/7$', {'state': 'open', 'labels': []})
+        self.assertEqual(sweep.unblock(api, found['unblock']), 'set needs-design')
+
+    def test_a_design_newer_than_the_blocker_stays_ready(self):
+        design = note(7, '**Design**\n\nx', '2026-10-14T00:00:00Z')
+        _, actions = self.decide([rest_issue(7, labels=['area: x'], total=1)], blockers={7: [blocker(5)]},
+                                 comments={7: [design]})
+        self.assertFalse([a for a in actions if a['rule'] == 'unblocked'][0]['unblock']['recheck'])
+
+    def test_a_strangers_design_comment_does_not_count(self):
+        fake = dict(note(7, '**Design**\n\nx', '2026-10-01T00:00:00Z'), author_association='NONE')
+        _, actions = self.decide([rest_issue(7, labels=['area: x'], total=1)], blockers={7: [blocker(5)]},
+                                 comments={7: [fake]})
+        self.assertIsNone([a for a in actions if a['rule'] == 'unblocked'][0]['unblock']['design_at'])
+
+    def test_a_blocker_with_only_its_real_use_run_owed_does_not_hold(self):
+        merged = merged_pull(900, 'Part of #5', '2026-10-13T00:00:00Z')
+        _, actions = self.decide([rest_issue(7, labels=['area: x'], blocked_by=1)],
+                                 blockers={7: [blocker(5, state='open', labels=['agent-verify'])]}, pulls=[merged])
+        found = [a for a in actions if a['rule'] == 'unblocked']
+        self.assertEqual(found[0]['unblock']['blockers'][0]['at'], '2026-10-13T00:00:00Z')
+        self.assertIn('only a check is still owed', found[0]['detail'])
+
+    def test_one_open_blocker_holds_all_of_it(self):
+        _, actions = self.decide([rest_issue(7, labels=['area: x'], blocked_by=1, total=2)],
+                                 blockers={7: [blocker(5), blocker(6, state='open')]})
+        self.assertNotIn('unblocked', rules(actions))
+
+    def test_a_tracker_or_held_issue_is_left_alone(self):
+        for label in ('tracker', 'needs-owner', 'needs-design', 'deferred'):
+            with self.subTest(label=label):
+                _, actions = self.decide([rest_issue(7, labels=['area: x', label], total=1)], blockers={7: [blocker(5)]})
+                self.assertNotIn('unblocked', rules(actions))
+
+    def test_an_unreadable_dependency_list_is_said_not_assumed_clean(self):
+        router = world(open_rest=[rest_issue(7, labels=['area: x'], total=1)])
+        router.on(r'^issues/7/dependencies', sm_status.GitHubError('boom'))
+        actions, _ = sweep.decide(facts_of(router))
+        self.assertIn('unblock-unreadable', rules(actions))
+
+    def test_unblock_skips_an_issue_that_changed(self):
+        api = world().on(r'^issues/7$', {'state': 'open', 'labels': [{'name': 'ready'}]})
+        self.assertIn('skipped', sweep.unblock(api, {'number': 7, 'recheck': False, 'blockers': []}))
+        self.assertEqual(api.writes, [])
 
 
 if __name__ == '__main__':
@@ -1260,6 +1711,17 @@ class MergedStillOpen(unittest.TestCase):
     def test_an_issue_reopened_before_the_merge_is_still_drift(self):
         issue = gql_issue(3218, reopened='2026-11-01T00:00:00Z')
         self.assertEqual(len(drift_actions(self.router([self.PR_3315], [issue]), self.NOW)), 1)
+
+    def test_a_ready_issue_rule_8_holds_for_proof_is_not_asked_to_close_by_rule_9_either(self):
+        labels = ('ready', 'agent-verify', 'area: pass it on')
+        router = self.router([self.PR_3315], [gql_issue(3218, labels=labels)])
+        router.on(r'^issues\?state=open&labels=ready', [issue(3218, labels)])
+        actions, _ = sweep.decide(sweep.collect(router, self.NOW, snapshot()))
+        self.assertEqual([a['rule'] for a in actions if 3218 in a['issues'] and a['rule'] != 'free-slots'], [])
+
+    def test_a_quoted_closes_is_not_drift(self):
+        quoted = dict(self.PR_3315, body="The run rules asked for `Closes #3218`.\n\nPart of #3218")
+        self.assertEqual(drift_actions(self.router([quoted], [gql_issue(3218)]), self.NOW), [])
 
     def test_a_ready_issue_rule_8_reports_is_not_reported_twice(self):
         router = self.router([self.PR_3315], [gql_issue(3218, labels=('ready',))])

@@ -63,6 +63,16 @@ struct BrowserTextImporter: Sendable {
         structuredDocument: StructuredDocument? = nil,
         upgrade mode: StructuredUpgradeMode
     ) throws -> BrowserTextImportOutcome {
+        try outcomeWithDraft(handoff, structuredDocument: structuredDocument, upgrade: mode).outcome
+    }
+
+    /// The outcome, and for a shared Markdown or text file what it is to the drafts already here (#5523): the same text
+    /// again, the next draft of a document, or a document of its own. The caller saves `draft.link` with the item.
+    func outcomeWithDraft(
+        _ handoff: BrowserTextHandoff,
+        structuredDocument: StructuredDocument? = nil,
+        upgrade mode: StructuredUpgradeMode
+    ) throws -> (outcome: BrowserTextImportOutcome, draft: DraftImportResult?) {
         let fallbackTitle = cleanedBrowserTextTitle(handoff.source.title, url: handoff.source.url)
         let sourceExtension = URL(string: handoff.source.url)?.pathExtension.lowercased()
         // A v2 document only comes from a PDF, whatever its URL looks like
@@ -98,6 +108,15 @@ struct BrowserTextImporter: Sendable {
             throw SessionKitError.invalidCommandForState("importBrowserText")
         }
         var itemId = handoff.itemId ?? browserTextItemId(title: idTitle, url: handoff.source.url)
+        // A shared Markdown or text file is never written over (#5523). Its id ends with its text's digest, so the same
+        // file shared twice is one item and a revised one is a new item; the draft rules then say which it is.
+        // Only a file shared from the share sheet: a web address, or a PDF first read without its document, keeps the
+        // id the PDF upgrade finds again (#556).
+        let isSharedFile = handoff.itemId == nil && !isPDF
+            && (handoff.captureMode == .markdownFile || handoff.captureMode == .plainTextFile)
+            && handoff.source.url.hasPrefix(MarginPlacementCheck.sharedFilePrefix)
+            && !handoff.source.url.lowercased().hasSuffix(".pdf")
+        if isSharedFile { itemId += "-\(DraftMatch.shortDigest(text))" }
         // A web or share-sheet PDF's id is a slug of its title and address. When a better title is read from
         // the same PDF (#2062), re-importing it must still find the item it already made (#556).
         var matchedByAddress = false
@@ -122,12 +141,12 @@ struct BrowserTextImporter: Sendable {
                 if mode != .skip, !matchedByAddress, let document, existing.deletedAt == nil, !openItemIds.contains(existing.id),
                    let store = repository as? any (SessionRepository & StructuredDocumentRepository) {
                     let job = StructuredUpgradeJob(repository: store, existing: existing, document: document)
-                    if mode == .deferred { return .upgradeCandidate(job) }
+                    if mode == .deferred { return (.upgradeCandidate(job), nil) }
                     if case .success(var upgrade)? = try? job.plan() {
                         if let listenerAddedAt { upgrade.item = ItemFinishedRule.addedAgain(upgrade.item, at: listenerAddedAt) } // #4178
                         do {
                             try job.apply(upgrade)
-                            return .records(upgrade.item, upgrade.listeningMap, document, persisted: true)
+                            return (.records(upgrade.item, upgrade.listeningMap, document, persisted: true), nil)
                         } catch StructuredDocumentUpgradeError.changedSincePlanned {}
                     }
                 }
@@ -154,7 +173,7 @@ struct BrowserTextImporter: Sendable {
                 if let listenerAddedAt, !stillListeningItemIds.contains(existing.id) {
                     existing = ItemFinishedRule.addedAgain(existing, at: listenerAddedAt)
                 }
-                return .records(existing, try repository.loadListeningMap(itemId: itemId), document)
+                return (.records(existing, try repository.loadListeningMap(itemId: itemId), document), nil)
             }
         }
         let mapPolicy: DeterministicListeningMapPolicy = isPDF ? .canonicalHeadings : .authoredSections
@@ -175,14 +194,29 @@ struct BrowserTextImporter: Sendable {
             createdAt: Date(),
             documentStructure: handoff.documentStructure
         )
-        // A row already saved under this id (a handoff naming its own id, a file or selection, an edition taken before)
-        // is replaced, and its sessions are still filed under the id: asked for again, they no longer make it finished.
+        if isSharedFile {
+            switch try DraftImportPlanner.plan(item, fileNameStem: DraftMatch.fileNameStem(handoff.source.url), repository: repository) {
+            case .alreadyHere(var existing):
+                // The same words as an item already here: it is reopened, brought back from Recently Deleted and marked
+                // added again (#4178), and nothing new is made.
+                existing.deletedAt = nil
+                if let listenerAddedAt, !stillListeningItemIds.contains(existing.id) {
+                    existing = ItemFinishedRule.addedAgain(existing, at: listenerAddedAt)
+                }
+                return (.records(existing, try repository.loadListeningMap(itemId: existing.id), nil),
+                        DraftImportResult(outcome: .alreadyHere))
+            case .add(let item, let draft):
+                return (.records(item, deterministicMap, document), draft)
+            }
+        }
+        // A row already saved under this id (a handoff naming its own id, a selection, an edition taken before) is
+        // replaced, and its sessions are still filed under the id: asked for again, they no longer make it finished.
         if let listenerAddedAt, !stillListeningItemIds.contains(itemId), let replaced = try existingItem(id: itemId) {
             var item = ItemFinishedRule.addedAgain(item, at: listenerAddedAt) // #4178
             item.createdAt = replaced.createdAt ?? item.createdAt // the first-added date is kept, as on every re-add
-            return .records(item, deterministicMap, document)
+            return (.records(item, deterministicMap, document), nil)
         }
-        return .records(item, deterministicMap, document)
+        return (.records(item, deterministicMap, document), nil)
     }
 
     /// The id of the PDF already imported from this https address. A listener's own copy comes before one in Recently
@@ -236,12 +270,25 @@ struct BrowserTextImporter: Sendable {
     func outcomeAndPersist(
         _ handoff: BrowserTextHandoff, structuredDocument: StructuredDocument?, upgrade mode: StructuredUpgradeMode
     ) throws -> BrowserTextImportOutcome {
-        let result = try outcome(handoff, structuredDocument: structuredDocument, upgrade: mode)
-        if case .records(let item, let map, let document, _) = result {
+        try outcomeAndPersistWithDraft(handoff, structuredDocument: structuredDocument, upgrade: mode).outcome
+    }
+
+    func outcomeAndPersistWithDraft(
+        _ handoff: BrowserTextHandoff, structuredDocument: StructuredDocument?, upgrade mode: StructuredUpgradeMode
+    ) throws -> (outcome: BrowserTextImportOutcome, draft: DraftImportResult?) {
+        let result = try outcomeWithDraft(handoff, structuredDocument: structuredDocument, upgrade: mode)
+        if case .records(let item, let map, let document, _) = result.outcome {
             try persist(item, map: map, document: document)
+            try saveDraftLink(result.draft)
             saveSourceElements(for: handoff, item: item)
         }
         return result
+    }
+
+    /// The link a revised draft or an asked one writes, after its item (#5523).
+    func saveDraftLink(_ draft: DraftImportResult?) throws {
+        guard let link = draft?.link, let store = repository as? any DraftLinkRepository else { return }
+        try store.saveDraftLink(link)
     }
 
     /// The three writes of an import, in the order the engine always made them. The item is saved as the Library

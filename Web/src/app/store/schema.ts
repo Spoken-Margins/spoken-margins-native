@@ -29,8 +29,9 @@
 //    #5419: one settings row per episode whose link carried a reply box, under the key `replyBox:<episode id>`, so
 //    "Send to <sender>" survives a reload. Its value is read by `readReplyBoxRow` (logic/reply-box.ts); here it passes
 //    through as it is. An older copy ignores it. Still shape 2.
+//    #5689: settings `quietEpisodeIds`, episode id to the time "Margins off for this listen" started
+//    (logic/quiet-listen.ts). Defaults to none when missing; an older copy ignores it. Still shape 2.
 import type { Episode, Margin, PlaybackPosition, Show } from '../../shared/model.ts';
-
 export const DB_VERSION = 1;
 export const SCHEMA_VERSION = 2;
 export const SCHEMA_KEY = 'schemaVersion';
@@ -81,6 +82,12 @@ export interface Settings {
    * is signalled once. Entries older than 31 days are dropped. A backup never carries it.
    */
   openedSignalled: Readonly<Record<string, string>>;
+  /**
+   * The episodes whose Margins are off for this listen (#5689): episode id to when that started, in ms since 1970.
+   * Cleared per episode at its end, by the Next Margin pill or by a start the listener asks for; lapses after 14 days
+   * (logic/quiet-listen.ts). Kept in this browser only: never in a Margin, a packet or a backup.
+   */
+  quietEpisodeIds: Readonly<Record<string, number>>;
 }
 
 export const DEFAULT_SETTINGS: Settings = Object.freeze({
@@ -96,6 +103,7 @@ export const DEFAULT_SETTINGS: Settings = Object.freeze({
   libraryMovedOut: Object.freeze([]) as readonly string[],
   openedReceipts: true,
   openedSignalled: Object.freeze({}) as Readonly<Record<string, string>>,
+  quietEpisodeIds: Object.freeze({}) as Readonly<Record<string, number>>,
 });
 
 /** The settings-store key prefix of a Library membership row (#4425): `library:<episode id>`. */
@@ -188,6 +196,12 @@ export function readSettings(rows: readonly SettingRow[]): Settings {
     if (row.key === 'openedSignalled') {
       const value = row.value as Record<string, unknown>;
       if (value === null || Array.isArray(value) || !Object.values(value).every((at) => typeof at === 'string')) continue;
+      target[row.key] = Object.fromEntries(Object.entries(value));
+      continue;
+    }
+    if (row.key === 'quietEpisodeIds') {
+      const value = row.value as Record<string, unknown>;
+      if (value === null || Array.isArray(value) || !Object.values(value).every((at) => typeof at === 'number' && Number.isFinite(at))) continue;
       target[row.key] = Object.fromEntries(Object.entries(value));
       continue;
     }

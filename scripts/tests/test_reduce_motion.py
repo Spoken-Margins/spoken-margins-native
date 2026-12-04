@@ -120,7 +120,8 @@ class ReduceMotionTests(unittest.TestCase):
     def test_the_helpers_read_reduce_motion(self):
         text = _read("ReduceMotion.swift")
         self.assertIn("UIAccessibility.isReduceMotionEnabled", text)
-        self.assertEqual(text.count("accessibilityReduceMotion"), 3)
+        # MotionAnimation, ReduceMotionTransition, NumericTextTransition and RiseIn (#4050).
+        self.assertEqual(text.count("accessibilityReduceMotion"), 4)
 
     def test_each_helper_turns_motion_off_when_reduce_motion_is_on(self):
         """#4302: counting the spelling passed with every condition inverted, so each branch is read."""

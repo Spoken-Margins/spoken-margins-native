@@ -102,6 +102,8 @@ struct FollowingListCards: View {
 struct RuleSuggestionCard: View {
     let suggestion: RuleSuggestion
     var isBusy = false
+    /// The "Suggestion" eyebrow. The Rules screen hides it (#4050), since its cards sit under the "Suggested" header.
+    var showsEyebrow = true
     let turnOn: () -> Void
     let notNow: () -> Void
     let never: () -> Void
@@ -109,10 +111,12 @@ struct RuleSuggestionCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(RuleSuggestionWords.eyebrow)
-                    .font(.caption.weight(.semibold))
-                    .textCase(.uppercase)
-                    .foregroundStyle(AppColors.secondaryText)
+                if showsEyebrow {
+                    Text(RuleSuggestionWords.eyebrow)
+                        .font(.caption.weight(.semibold))
+                        .textCase(.uppercase)
+                        .foregroundStyle(AppColors.secondaryText)
+                }
                 Spacer()
                 Menu {
                     Button(RuleSuggestionWords.never, systemImage: "hand.raised", action: never)

@@ -59,6 +59,8 @@ struct ReadCostReport {
             ("loadSharedMarginTallies()", { _ = try store.loadSharedMarginTallies() }),
             ("loadFriendMarginsArrivals()", { _ = try store.loadFriendMarginsArrivals() }),
             ("loadPodcastDownloads()", { _ = try store.loadPodcastDownloads() }),
+            ("loadDraftLinks()", { _ = try store.loadDraftLinks() }),
+            ("listFileTextItems()", { _ = try store.listFileTextItems() }),
             ("loadPreparedAudioManifests()", { _ = try store.loadPreparedAudioManifests() }),
             ("loadPreparedAudioManifestSummaries()", { _ = try store.loadPreparedAudioManifestSummaries() }),
             ("loadAudioPreparationJobs()", { _ = try store.loadAudioPreparationJobs() }),

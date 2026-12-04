@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import SessionKit
 
@@ -7,14 +8,43 @@ extension Gate1AppModel {
     func startHangTelemetry() {
         guard !Self.isRunningUnitTests else { return }
         defer { hangTelemetry.setForeground(true) }
+        recordStuckMainThreadReports()
         hangTelemetry.hangObserver = { LaunchRecorder.shared?.noteHang($0) } // a launch's first minute (#3752)
+        let stuckLog = Self.stuckMainThreadLog
+        let mainThread = MainThreadHandle()
         hangTelemetry.start(
             record: { [weak self] kind, fields in self?.recordDeveloperDiagnostic(kind, fields) },
             context: { [weak self] in
                 guard let self else { return [:] }
                 return ["screen": String(describing: self.screen), "status": self.snapshot.status.rawValue]
+            },
+            // A stall still going on (#5611): its frames are read and written from the probe's queue, since the main
+            // thread may never answer again. The next return to the front moves them into the event log.
+            onStuck: { stuck in
+                guard let stuckLog else { return }
+                stuckLog.append(StuckMainThreadReport(
+                    waitedMs: stuck.waitedMs, operation: stuck.operation, report: stuck.report,
+                    frames: MainThreadStackSampler.sample(mainThread.thread, maxFrames: 64)))
             }
         )
+    }
+
+    /// Where a stuck main thread's frames wait for the event log (#5611); nil in unit tests.
+    static let stuckMainThreadLog: StuckMainThreadLog? = isRunningUnitTests ? nil
+        : FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            .map { StuckMainThreadLog(fileURL: $0.appendingPathComponent("DeveloperDiagnostics/stuck-main-thread.json")) }
+
+    /// One `main.stuck` record per waiting report, from this run or one the watchdog ended (#5611). The file is read off
+    /// the main thread; the records are written back on it.
+    func recordStuckMainThreadReports() {
+        guard let log = Self.stuckMainThreadLog else { return }
+        Task.detached(priority: .utility) { [weak self] in
+            let reports = log.takeAll()
+            guard !reports.isEmpty else { return }
+            await MainActor.run {
+                for report in reports { self?.recordDeveloperDiagnostic("main.stuck", report.fields) }
+            }
+        }
     }
 
     /// What the Play/Pause button shows, so a tap on a pending start reads as the cancel it is (#2098).
@@ -99,6 +129,7 @@ extension Gate1AppModel {
             PlayerRunController.note(snapshot, in: self) // where our player was, for a Watch Margin taken now (#2542)
         }
         labels.scoped("snapshot.voiceNotice") { updateNarrationVoiceNotice() }
+        labels.scoped("snapshot.quietListen") { noteQuietListenSnapshot(from: oldValue) } // a scrub to the end ends a quiet listen (#5689)
         if playingImportedCommentary != nil,
            oldValue.sessionId != snapshot.sessionId || oldValue.itemId != snapshot.itemId
             || oldValue.targetId != snapshot.targetId || snapshot.status.isPlaybackActive {

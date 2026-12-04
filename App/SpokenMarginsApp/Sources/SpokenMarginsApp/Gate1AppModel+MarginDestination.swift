@@ -52,13 +52,9 @@ extension Gate1AppModel {
             drawer.present()
         case .sendMargin(let margin):
             openMarginShare(margin)
-        case .aiExport:
-            guard let margin = marginDestinationMargin else {
-                return reportConfirmation("When you have Margins, export them from Now Playing: More, then Export.")
-            }
-            exportFormat = ExportFormatChoice.markdown.rawValue
-            exportOptionsChanged()
-            openExport(sessionId: margin.sessionId)
+        case .meetings:
+            // The meetings door (#4678): Live session's setup, with the 30-second practice. A running session opens instead.
+            LiveSessionLinkRouter.shared.openSetup()
         }
     }
 }
@@ -68,5 +64,6 @@ enum MarginDestinationAction: Equatable {
     case keepHere
     case bringMyShows
     case sendMargin(Interjection)
-    case aiExport
+    /// "Meetings and calls" (#4678).
+    case meetings
 }

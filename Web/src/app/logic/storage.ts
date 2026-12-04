@@ -8,7 +8,10 @@
 /** What a failed write leaves the listener with: the first sentence names it, the second says why. */
 export const STORAGE_REASONS = Object.freeze({
   full: 'This browser has run out of space for this site. Back up your Margins in Settings, then free some space.',
-  refused: 'This browser wouldn’t store it. Try again, and back up your Margins in Settings if it keeps happening.',
+  // A friend opening a first link has no Margins to back up, so the backup clause is added only for a listener who has
+  // some (`notSavedMessage`'s `hasOwnMargins`). Reloading is what clears a connection Safari dropped (#5648).
+  refused: 'This browser wouldn’t store it. Reload the page, then try again.',
+  refusedBackup: 'If it keeps happening, back up your Margins in Settings.',
 });
 
 /** Whether a browser storage error means the site is out of space. Looks through `cause`, as wrappers keep it there. */
@@ -23,9 +26,29 @@ export function isQuotaError(error: unknown): boolean {
   return false;
 }
 
-/** One plain message for a write that failed: `lead` names what (“Your Margin at 12:04 wasn’t saved.”). */
-export function notSavedMessage(lead: string, error: unknown): string {
-  return `${lead} ${isQuotaError(error) ? STORAGE_REASONS.full : STORAGE_REASONS.refused}`;
+/**
+ * Whether a storage error means the browser dropped this page's connection to its storage rather than refused the
+ * value: Safari closes it when its storage process goes away (a crash, or iOS reclaiming it while Safari was in the
+ * background), and every later transaction on it throws `InvalidStateError` ("The database connection is closing")
+ * until a fresh connection is opened (#5648). In-flight writes then abort with `UnknownError`, or with no error at
+ * all (`AbortError` from db.ts). `TimeoutError` is db.ts's own, for an open that never answered. These are worth one
+ * retry on a new connection; a quota, a value the browser can't clone (#3043) or a broken key never is.
+ */
+export function isLostConnection(error: unknown): boolean {
+  if (!error || typeof error !== 'object' || isQuotaError(error)) return false;
+  const { name } = error as { name?: unknown };
+  return name === 'InvalidStateError' || name === 'UnknownError' || name === 'AbortError' || name === 'TimeoutError' || name === 'TransactionInactiveError';
+}
+
+/**
+ * One plain message for writes that failed: `lead` names the latest (“Your Margin at 12:04 wasn’t saved.”), `others`
+ * counts the earlier ones still on the same card, so a browser that stops storing shows one card, not one per write.
+ */
+export function notSavedMessage(lead: string, error: unknown, options: { hasOwnMargins?: boolean; others?: number } = {}): string {
+  const { hasOwnMargins = true, others = 0 } = options;
+  const more = others === 1 ? ' One other thing wasn’t saved either.' : others > 1 ? ` ${others} other things weren’t saved either.` : '';
+  const reason = isQuotaError(error) ? STORAGE_REASONS.full : hasOwnMargins ? `${STORAGE_REASONS.refused} ${STORAGE_REASONS.refusedBackup}` : STORAGE_REASONS.refused;
+  return `${lead}${more} ${reason}`;
 }
 
 /** A write that failed and has already been shown to the listener, so a caller doesn't show it twice. */
@@ -43,6 +66,11 @@ export class NotSavedError extends Error {
  */
 export type WriteKind = 'margin' | 'delete-margin' | 'follow' | 'unfollow' | 'refresh' | 'episode' | 'position' | 'setting' | 'library' | 'dismiss';
 const QUIET_REPEATS: ReadonlySet<WriteKind> = new Set(['position', 'setting', 'refresh']);
+
+/** A write the app makes on its own, not one the listener asked for: a storage card names the listener's first (#5648). */
+export function isBackgroundWrite(kind: WriteKind): boolean {
+  return QUIET_REPEATS.has(kind);
+}
 
 export class FailureGate {
   readonly #failing = new Set<WriteKind>();
