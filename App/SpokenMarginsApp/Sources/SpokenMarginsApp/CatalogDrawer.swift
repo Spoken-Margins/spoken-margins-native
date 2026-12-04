@@ -507,6 +507,14 @@ final class CatalogDrawerModel: ObservableObject {
         return true
     }
 
+    /// A preview someone else made and loaded (a named collection from the listener's AI, #5474): the drawer opens, if it
+    /// isn't open already, on it. The caller has checked that no preview is still following.
+    func openImport(_ importer: OPMLImportModel) {
+        guard shortcutImport?.isFollowing != true else { return }
+        shortcutImport = importer
+        if !isPresented { present() }
+    }
+
     /// The listener opened an `.opml` file from Files, Mail or another app (#4046 PR 5): the drawer opens on its import
     /// preview, as for a Shortcut's list. Nothing is followed or saved until they tap the import button. False when there
     /// is no import, or one is still following.
@@ -1078,7 +1086,9 @@ struct CatalogDrawerView: View {
             )) {
                 if let importer = drawer.shortcutImport {
                     // A new list from the Shortcut is a new screen, not the old one's state.
-                    OPMLImportScreen(importer: importer, onDone: importer.origin == .shortcut ? { drawer.finishAfterShortcutImport() } : nil)
+                    // A collection from the listener's AI closes the drawer on Done too: it was opened only for this (#5474).
+                    OPMLImportScreen(importer: importer, onDone: importer.origin == .shortcut || importer.origin.aiListKey != nil
+                                     ? { drawer.finishAfterShortcutImport() } : nil)
                         .id(ObjectIdentifier(importer))
                 }
             }

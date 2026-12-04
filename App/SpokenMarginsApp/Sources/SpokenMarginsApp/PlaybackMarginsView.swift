@@ -22,11 +22,12 @@ struct PlaybackMarginsView: View {
                     .foregroundStyle(AppColors.watchSecondary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                     .truncationMode(.tail)
-                controlsLine(hasFriendsMargins: source.rows.contains { !$0.isYours })
-                Text("Margins: \(shown.reduce(0) { $0 + $1.entries.count })")
-                    .font(.caption)
-                    .foregroundStyle(AppColors.watchSecondary)
-                    .accessibilityIdentifier("playback.margins.count")
+                MarginsFilterControls(filter: $filter, hasFriendsMargins: source.rows.contains { !$0.isYours }) {
+                    Text("Margins: \(shown.reduce(0) { $0 + $1.entries.count })")
+                        .font(.caption)
+                        .foregroundStyle(AppColors.watchSecondary)
+                        .accessibilityIdentifier("playback.margins.count")
+                }
                 if shown.isEmpty {
                     Text(source.rows.isEmpty ? "No Margins yet. Record or write one using the controls below." : "No Margins in this filter.")
                         .foregroundStyle(AppColors.watchSecondary)
@@ -49,22 +50,42 @@ struct PlaybackMarginsView: View {
         .accessibilityIdentifier("margins.screen")
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
     }
+}
 
-    /// The filter, and the Autoplay menu at the end of the same line. At accessibility sizes they stack.
-    /// The menu shows when the list has a friend's Margin: the same rows the tab draws, so a friend's row is never shown
-    /// without it (lane T4 on 5bdcb06, step 4, found it missing while Sam's and Rae's rows showed).
-    @ViewBuilder
-    private func controlsLine(hasFriendsMargins: Bool) -> some View {
+/// The Margins filter across the whole line, as the Now / Timeline / Margins switch is drawn, and under it a line with
+/// `leading` (the Margins tab's count) and the Autoplay menu at its end. At accessibility sizes that line stacks.
+///
+/// The filter used to share one line with the menu, fixed to its ideal width so the menu fitted beside it. Its chips are
+/// drawn to fill their share of the line, so at their ideal width they shrank to their words: the selected pill hugged
+/// "✓ All" with no room around it and "Mine" ran into "Shared" (#5773). The menu shows when the list
+/// has a friend's Margin: the same rows the screen draws, so a friend's row is never shown without it (lane T4 on
+/// 5bdcb06, step 4, found it missing while Sam's and Rae's rows showed).
+struct MarginsFilterControls<Leading: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Binding var filter: PlaybackMarginsList.Filter
+    let hasFriendsMargins: Bool
+    @ViewBuilder var leading: () -> Leading
+
+    var body: some View {
+        PlaybackMarginsFilterView(selection: $filter)
         let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-        layout {
-            PlaybackMarginsFilterView(selection: $filter)
-                .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
-            if hasFriendsMargins {
-                Spacer(minLength: 0)
-                MarginsAutoplayMenu()
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
+        // The arrival screen has no count: without a friend's Margin it draws no second line, not an empty one.
+        if Leading.self != EmptyView.self || hasFriendsMargins {
+            layout {
+                leading()
+                if hasFriendsMargins {
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    MarginsAutoplayMenu()
+                }
             }
         }
+    }
+}
+
+extension MarginsFilterControls where Leading == EmptyView {
+    init(filter: Binding<PlaybackMarginsList.Filter>, hasFriendsMargins: Bool) {
+        self.init(filter: filter, hasFriendsMargins: hasFriendsMargins) { EmptyView() }
     }
 }
 

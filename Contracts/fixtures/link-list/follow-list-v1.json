@@ -1,0 +1,9 @@
+{
+  "schemaVersion": "spoken-margins.link-list.v1",
+  "title": "Space news",
+  "followList": "Space news",
+  "entries": [
+    { "url": "https://www.nasaspaceflight.com/feed/", "title": "NASASpaceflight", "follow": true },
+    { "url": "https://feeds.arstechnica.com/arstechnica/science", "title": "Ars Technica Science", "follow": true }
+  ]
+}
