@@ -138,7 +138,7 @@ test('arrival preview, Margins tab, Next Margin and Autoplay at 375×812 (part o
   await context.close();
 });
 
-test('Episode first, Margins later: crossing a Margin plays nothing, and the pill turns them on and off (#5689)', async ({ browser }) => {
+test('Episode first, Margins later: crossing a Margin plays nothing, and the pill turns them on (#5689)', async ({ browser }) => {
   test.setTimeout(90_000);
   const context = await browser.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, serviceWorkers: 'block' });
   const page = await context.newPage();
@@ -181,20 +181,16 @@ test('Episode first, Margins later: crossing a Margin plays nothing, and the pil
   await expect(playing.getByTestId('margin-cue')).toHaveCount(0);
   await expect(off).toBeVisible();
 
-  // 4. One tap turns them on. On Now the countdown card has the Skip, so the pill reads "Margins on" with no second
-  // Next Margin (#5801); the Margins tab shows Next Margin and its countdown. The pill turns them off again.
+  // 4. One tap turns them on: the pill shows Next Margin with its countdown, on Now and on the Margins tab. There is no
+  // switch to turn them off mid-listen (Cole, 2026-12-04, #5801).
   await off.click();
-  const quietSwitch = page.getByTestId('margins-quiet');
-  await expect(quietSwitch).toHaveAccessibleName('Turn Margins off for this listen');
-  await expect(quietSwitch).toHaveText('Margins on');
-  await expect(playing.getByTestId('margin-cue')).toBeVisible();
-  await expect(page.getByTestId('next-margin')).toHaveCount(0);
+  await expect(page.getByTestId('next-margin')).toContainText('Next Margin in');
+  await expect(page.getByTestId('margins-off')).toHaveCount(0);
+  await expect(page.getByTestId('margins-quiet')).toHaveCount(0);
   await playing.getByRole('tab', { name: /Margins/ }).click();
   await expect(page.getByTestId('next-margin')).toContainText('Next Margin in');
+  await expect(page.getByTestId('margins-quiet')).toHaveCount(0);
   await shot(page, 'quiet-3-margins-on');
-  await quietSwitch.click();
-  await expect(page.getByTestId('margins-off')).toBeVisible();
-  await expect(page.getByTestId('next-margin')).toHaveCount(0);
   expect(await page.locator('.now-playing').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await context.close();
 });

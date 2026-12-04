@@ -249,12 +249,12 @@ export function NextMarginPill({
   onPress,
   onQuiet = () => undefined,
   onAgain = () => undefined,
-  skipShownElsewhere = false,
+  onSkip,
 }: {
   next: NextMargin | null;
   quiet?: boolean;
-  /** The Now card already offers the Skip to this Margin (#5801): the pill keeps only the on/off switch, as "Margins on". */
-  skipShownElsewhere?: boolean;
+  /** A friend's Margin is playing: with nothing ahead, the pill is how to be done with it (#4473, #5801). */
+  onSkip?: () => void;
   again?: SecondListen | null;
   onPress: (next: NextMargin) => void;
   onQuiet?: (on: boolean) => void;
@@ -270,26 +270,24 @@ export function NextMarginPill({
       </div>
     );
   }
-  if (next && skipShownElsewhere) {
+  if (next) {
     return (
       <div className="mc-pill" data-testid="margins-pill">
-        <button type="button" className="mc-pill-main" aria-label="Turn Margins off for this listen" onClick={() => onQuiet(true)} data-testid="margins-quiet">
-          <BubbleIcon size={20} />
-          Margins on
+        {/* No on/off switch here (Cole, 2026-12-04, #5801: "completely unclear"): Margins on or off is set once, on the
+            arrival ("Margins later"), and "Margins off" above turns them back on. */}
+        <button type="button" className="mc-next" aria-label={`Next Margin, in ${next.countdown}`} onClick={() => onPress(next)} data-testid="next-margin">
+          <SkipIcon />
+          Next Margin in <span className="mc-next-clock">{next.countdown}</span>
         </button>
       </div>
     );
   }
-  if (next) {
+  if (onSkip) {
     return (
       <div className="mc-pill" data-testid="margins-pill">
-        <button type="button" className="mc-pill-switch" aria-label="Turn Margins off for this listen" onClick={() => onQuiet(true)} data-testid="margins-quiet">
-          <BubbleIcon size={20} />
-        </button>
-        <span className="mc-pill-rule" aria-hidden="true" />
-        <button type="button" className="mc-next" aria-label={`Next Margin, in ${next.countdown}`} onClick={() => onPress(next)} data-testid="next-margin">
+        <button type="button" className="mc-next" aria-label="Skip this Margin" onClick={onSkip} data-testid="skip-margin">
           <SkipIcon />
-          Next Margin in <span className="mc-next-clock">{next.countdown}</span>
+          Skip Margin
         </button>
       </div>
     );

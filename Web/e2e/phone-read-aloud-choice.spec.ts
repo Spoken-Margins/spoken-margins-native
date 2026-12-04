@@ -69,12 +69,12 @@ test('during the episode, a Margin marked not-read-aloud shows its words and is 
 
   const arrived = nowPlaying.getByTestId('arrived-margin');
   await expect(arrived).toContainText(SILENT, { timeout: 15_000 });
-  await expect(arrived).not.toContainText('voice is reading');
+  await expect(nowPlaying.getByTestId('arrived-margin-voice-note')).toHaveCount(0);
   expect(await spoken(page)).toEqual([]);
 
   // The Margin four seconds later has no key: the card says the voice is reading it, and the voice is asked to.
   await expect(arrived).toContainText(SPOKEN, { timeout: 15_000 });
-  await expect(arrived).toContainText('voice is reading');
+  await expect(nowPlaying.getByTestId('arrived-margin-voice-note')).toContainText('voice is reading');
   await expect.poll(() => spoken(page)).toEqual([expect.stringContaining(SPOKEN)]);
 });
 
@@ -87,12 +87,12 @@ test('with no episode, the run shows a not-read-aloud Margin for the usual time 
   const arrived = nowPlaying.getByTestId('arrived-margin');
   await expect(arrived).toContainText(SILENT);
   await expect(arrived).toContainText('1 of 2');
-  await expect(arrived).not.toContainText('voice is reading');
+  await expect(nowPlaying.getByTestId('arrived-margin-voice-note')).toHaveCount(0);
   expect(await spoken(page)).toEqual([]);
 
   await expect(arrived).toContainText(SPOKEN, { timeout: 30_000 });
   await expect(arrived).toContainText('2 of 2');
-  await expect(arrived).toContainText('voice is reading');
+  await expect(nowPlaying.getByTestId('arrived-margin-voice-note')).toContainText('voice is reading');
   // Before the read-aloud one, the voice says where it sits in the episode (#5265); nothing before the silent one.
   await expect.poll(() => spoken(page)).toEqual([expect.stringMatching(/Margin is at \d+:\d\d in “/), expect.stringContaining(SPOKEN)]);
 });

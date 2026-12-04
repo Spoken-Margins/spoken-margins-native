@@ -1006,19 +1006,7 @@ button:disabled {
   text-align: center;
 }
 
-.arrived-margin-top {
-  align-self: stretch;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
 
-.arrived-margin-top .button {
-  min-height: 44px;
-  padding: 0 14px;
-}
 
 .arrived-margin-head,
 .arrived-margin-note {
@@ -1026,12 +1014,15 @@ button:disabled {
   text-align: center;
 }
 
-.arrived-margin-top .arrived-margin-head {
-  text-align: left;
-}
 
 .arrived-margin-note {
   font-size: 0.875rem;
+}
+
+/* While a Margin plays there is no card (#5801): only this one line when the browser's voice reads it. */
+.arrived-margin-quiet {
+  color: var(--listening-secondary);
+  padding: 0 14px;
 }
 
 /* The countdown to a friend's next Margin, and the Skip toward it (#2168). The orange edge and the sender's name

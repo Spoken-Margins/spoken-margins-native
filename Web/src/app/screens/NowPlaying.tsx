@@ -5,7 +5,7 @@ import { capacitorBridge } from '../../sources/native-http.ts';
 import { useData } from '../data.tsx';
 import { downloadFile } from '../download.ts';
 import { useRestoreFocus } from '../focus.ts';
-import { BackIcon, CloseIcon, DownIcon, DownloadIcon, ForwardIcon, MicIcon, PauseIcon, PenIcon, PlayIcon, ShareIcon, SkipIcon, StopIcon } from '../icons.tsx';
+import { BackIcon, CloseIcon, DownIcon, DownloadIcon, ForwardIcon, MicIcon, PauseIcon, PenIcon, PlayIcon, ShareIcon, StopIcon } from '../icons.tsx';
 import { withCopyLength } from '../logic/copy-length.ts';
 import { arrivedLengthNote, cueFor, friendMargins, leading, marginSenderName, possessive, readingNote, readsAloud, senderName, speakingLine } from '../logic/arrival.ts';
 import { contextTitle } from '../logic/arrival-card.ts';
@@ -103,32 +103,50 @@ function ArrivedMargin({ margins }: { margins: readonly Margin[] }) {
   // A friend's Margin only (the listener's own carry no author): the listener's copy may differ from the sender's (#4614).
   // Outside the status region, so a screen reader doesn't repeat it with every Margin.
   const lengthNote = arrivedLengthNote(margin, margins, player.measuredLengthSeconds);
+  const head = (
+    <p className="arrived-margin-head">
+      <strong>{line.title}</strong>
+      {line.position && <span> · {line.position}</span>}
+    </p>
+  );
+  const text = (
+    <p className="arrived-margin-text">
+      {margin.author ? <strong>{margin.author}</strong> : null} {formatClock(margin.atSeconds)}: {words}
+    </p>
+  );
+  // Playing: no card (Cole, 2026-12-04, #5801: "get rid of the massive card that says Ada is speaking 1 of 4"). The
+  // floating Next Margin pill stays, the Margins tab shows the row, and a screen reader still hears who and what. A
+  // written Margin still says the browser's voice reads it, so a synthetic voice never passes for the sender's.
+  if (!blocked) {
+    return (
+      <>
+        <div className="visually-hidden" role="status" data-testid="arrived-margin">
+          {head}
+          {text}
+        </div>
+        {voiced && (
+          <p className="arrived-margin-note arrived-margin-quiet" data-testid="arrived-margin-voice-note">
+            {readingNote(margin)}
+          </p>
+        )}
+        {lengthNote && (
+          <p className="arrived-margin-note arrived-margin-quiet" data-testid="arrived-margin-length-note">
+            {lengthNote}
+          </p>
+        )}
+      </>
+    );
+  }
+  // The browser wouldn't start the clip: the episode waits here, with a Play for it above the words (owner, 2026-11-18).
   return (
     <>
       <div className="arrived-margin" role="status" data-testid="arrived-margin">
-        {/* Who and the one control share a line, so the words start higher (Cole, 2026-12-04, #5801). It wraps at large text. */}
-        <div className="arrived-margin-top">
-          <p className="arrived-margin-head">
-            <strong>{line.title}</strong>
-            {line.position && <span> · {line.position}</span>}
-          </p>
-          {/* Above the words, so a long Margin never pushes it off the screen (owner, 2026-11-18). */}
-          {blocked ? (
-            <button type="button" className="button button-primary" onClick={player.playArrived}>
-              <PlayIcon size={18} />
-              Play {margin.author ? `${leading(possessive(senderName(margin.author)))}` : 'this'} Margin
-            </button>
-          ) : (
-            // Pause only holds a Margin; this is how to be done with it and carry on with the episode (#4473). "Skip
-            // Margin" fits the line beside who is speaking (Cole's offer, 2026-12-04); it is still named in full.
-            <button type="button" className="button" data-testid="skip-margin" aria-label="Skip this Margin" onClick={player.skipMargin}>
-              Skip Margin
-            </button>
-          )}
-        </div>
-        <p className="arrived-margin-text">
-          {margin.author ? <strong>{margin.author}</strong> : null} {formatClock(margin.atSeconds)}: {words}
-        </p>
+        {head}
+        <button type="button" className="button button-primary" onClick={player.playArrived}>
+          <PlayIcon size={18} />
+          Play {margin.author ? `${leading(possessive(senderName(margin.author)))}` : 'this'} Margin
+        </button>
+        {text}
         {voiced && <p className="arrived-margin-note">{readingNote(margin)}</p>}
       </div>
       {lengthNote && (
@@ -141,7 +159,7 @@ function ArrivedMargin({ margins }: { margins: readonly Margin[] }) {
 }
 
 /**
- * The countdown to the next Margin a friend left, always in reach while the episode plays (owner, 2026-11-02: "it is
+ * What the Now page says between Margins (the countdown itself is the floating Next Margin pill, #5801). Older notes:
  * clear that there's a countdown to the friend's margins" and "obvious what the user can do to skip directly to the
  * margin"). The first Skip lands 20 seconds before it, so the episode's own lead-in is heard; inside the lead-in the
  * Skip goes straight to the Margin. After the last, it points at the Margin buttons below, which are how to answer.
@@ -205,50 +223,16 @@ function MarginCue({ margins, saved }: { margins: readonly Margin[]; /** The lis
       </section>
     );
   }
+  // The countdown itself is the floating Next Margin pill now (Cole, 2026-12-04, #5801): no card, no second Skip.
+  // What's left is the sentence after a save and the note that this copy runs differently from the sender's (#4614).
+  if (shown.saved === undefined && !cue.lengthNote) return null;
   return (
-    <section className={`margin-cue${cue.leadIn ? ' margin-cue-lead-in' : ''}`} aria-label={`Next Margin from ${senderName(sender)}`} data-testid="margin-cue">
+    <section className="margin-cue" aria-label={shown.saved !== undefined ? 'Your Margin is saved' : `${leading(possessive(senderName(sender)))} Margins`} data-testid="margin-cue">
       {shown.saved !== undefined && (
         <p className="margin-cue-line">
           <strong>{shown.saved}</strong>
         </p>
       )}
-      <p className="margin-cue-line">
-        <span aria-hidden="true">{cue.label}</span>
-        <span className="margin-cue-clock" aria-hidden="true" data-testid="margin-cue-clock">
-          {cue.clock}
-        </span>
-        <span className="visually-hidden">{cue.spoken}</span>
-      </p>
-      {cue.leadIn && (
-        <div className="margin-cue-meter" aria-hidden="true">
-          <i style={{ width: `${cue.leadInLeft * 100}%` }} />
-        </div>
-      )}
-      <button
-        type="button"
-        className="button button-primary margin-cue-skip"
-        onClick={() => {
-          player.seek(cue.skip.to);
-          player.play();
-        }}
-      >
-        <SkipIcon />
-        {cue.skip.label}
-      </button>
-      {cue.startEarlier && (
-        <button
-          type="button"
-          className="button margin-cue-skip"
-          data-testid="margin-cue-earlier"
-          onClick={() => {
-            player.seek((cue.startEarlier as { to: number }).to);
-            if (!player.playing) player.toggle();
-          }}
-        >
-          Start a minute earlier
-        </button>
-      )}
-      {/* Last, so its arrival never moves a button (#4614). */}
       {cue.lengthNote && (
         <p className="margin-cue-note" data-testid="margin-cue-length-note">
           {cue.lengthNote}
@@ -366,10 +350,6 @@ export function NowPlaying({
   const again = !player.quiet && !next ? secondListen(rows, margins, autoplay) : null;
   const pressAgain = (chosen: SecondListen) => player.startMargins(chosen.seekToMs / 1000, { atSeconds: chosen.atMs / 1000, queue: chosen.queue });
   const unheard = unheardCount(rows);
-  // The Now card's countdown already has "Skip to just before Sam": Next Margin would be a second button to the same
-  // place, so on Now the pill keeps only its on/off switch while the card shows it (#5801). The Margins tab keeps it whole.
-  const cardSkips =
-    !player.quiet && !player.arrived && cueFor(margins, player.time, friendMargins(margins)[0]?.author, { failed: player.failed, heardWithoutEpisode: false })?.kind === 'countdown';
   const duration = player.duration;
   const remaining = duration ? Math.max(0, duration - player.time) : undefined;
   // A Margin begun while a friend's plays or shows, or within 20 seconds after, answers it (owner 2026-10-25, #473).
@@ -546,7 +526,7 @@ export function NowPlaying({
           onPress={pressNext}
           onQuiet={(on) => player.setQuiet(episode.id, on)}
           onAgain={pressAgain}
-          skipShownElsewhere={tab === 'now' && cardSkips}
+          onSkip={player.arrived && !player.arrived.blocked ? player.skipMargin : undefined}
         />
         {/* Making a Margin is one tap from anywhere on Now, as the tabs are (Cole, 2026-12-04, #5801). The composer opens
             in the page, under the transport. */}

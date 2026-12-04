@@ -92,7 +92,7 @@ test('a share link for an Apple Podcasts episode with only its page plays that e
   expect(src).toBe('https://example.com/podcast/people-parks-and-policy.mp3');
 
   // 3. The countdown points at the sender's first Margin, and the Library holds the episode with its audio found.
-  await expect(playing.getByTestId('margin-cue')).toBeVisible();
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
   expect(asked).toHaveLength(1);
 });
 

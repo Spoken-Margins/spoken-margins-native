@@ -56,12 +56,12 @@ test('a share link for a Substack post plays its voice and puts the sender’s M
   expect(await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.currentSrc)).toContain('substack-video.s3.amazonaws.com');
 
   // 3. The countdown points at the first Margin, a fifth of the way through the audio; Skip goes there.
-  const cue = playing.getByTestId('margin-cue');
-  await expect(cue).toContainText('Web fixture’s first Margin in');
-  await cue.getByRole('button', { name: 'Skip to just before Web fixture' }).click();
+  const next = playing.getByTestId('next-margin');
+  await expect(next).toContainText('Next Margin in');
+  await next.click();
   await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(FIRST_AT - 20.5);
   expect(await audioTime(page)).toBeLessThan(FIRST_AT);
-  await cue.getByRole('button', { name: 'Skip to Web fixture now' }).click();
+  await playing.getByTestId('next-margin').click();
 
   // 4. The Margin plays in place, with its words.
   const arrived = playing.getByTestId('arrived-margin');

@@ -35,6 +35,7 @@ async function packet(list: readonly Margin[] = margins): Promise<{ name: string
 declare global {
   interface Window {
     __plays: Array<{ kind: 'episode' | 'clip'; at: number; episodePaused: boolean; rate: number }>;
+    __lastClip?: HTMLMediaElement;
     __blockClips: boolean;
     __clipElements: HTMLMediaElement[];
   }
@@ -51,6 +52,7 @@ async function watchPlays(page: Page, block: boolean): Promise<void> {
       if (this.src.startsWith('data:audio/wav')) return play.call(this);
       const episodeElement = document.querySelector('audio[data-testid="audio"]') as HTMLAudioElement | null;
       const clip = this !== episodeElement;
+      if (clip) window.__lastClip = this;
       window.__plays.push({ kind: clip ? 'clip' : 'episode', at: episodeElement?.currentTime ?? 0, episodePaused: episodeElement?.paused ?? true, rate: this.playbackRate });
       if (clip && window.__blockClips) {
         window.__blockClips = false;
@@ -177,7 +179,10 @@ test('a friend\'s voice Margin plays at the episode\'s speed (#5801)', async ({ 
     .poll(async () => (await plays(page)).filter((p) => p.kind === 'clip').length, { timeout: 25_000 })
     .toBeGreaterThanOrEqual(1);
   const clips = (await plays(page)).filter((p) => p.kind === 'clip');
-  expect(clips.at(-1)?.rate).toBe(1.5);
+  expect(clips.length).toBeGreaterThanOrEqual(1);
+  // Where the browser starts the Margin on opening (Chromium), it was already playing when speed changed; either way
+  // the clip sounding now runs at the episode's speed.
+  await expect.poll(() => page.evaluate(() => window.__lastClip?.playbackRate)).toBe(1.5);
 });
 
 test('a browser that blocks the clip leaves the episode paused at the Margin, with a Play', async ({ page }, info) => {
@@ -319,7 +324,7 @@ test('scrubbing out of a playing Margin stops it and the episode plays from the 
   await expect.poll(() => audioTime(page), { timeout: 5_000 }).toBeGreaterThan(there + 0.3);
 });
 
-// #4472: after "Skip to just before" the next Margin comes up 20 s after the listener's last tap. Safari (WebKit, the
+// #4472: after Next Margin (once "Skip to just before") the next Margin comes up 20 s after the listener's last tap. Safari (WebKit, the
 // engine of every iPhone browser) refused a clip started that long after a tap, so the Margin waited behind a Play;
 // "Skip to <name> now", 0.3 s before it, was close enough to the tap to pass. Each row lands with the lead-in Skip and
 // lets playback reach the Margin with no tap at all.
@@ -350,16 +355,16 @@ const leadInRows: Array<{ name: string; list: Margin[]; clipsAt: number[] }> = [
 ];
 
 for (const row of leadInRows) {
-  test(`after "Skip to just before", ${row.name} plays by itself when playback reaches it (#4472)`, async ({ page }) => {
+  test(`after Next Margin, ${row.name} plays by itself when playback reaches it (#4472)`, async ({ page }) => {
     test.setTimeout(150_000);
     await watchPlays(page, false);
     await fastEpisode(page);
     const trace = await traceMedia(page);
     const nowPlaying = await openFile(page, row.list);
     await startAtLanding(nowPlaying);
-    // The landing Margin plays, the episode runs on past it, and the countdown offers the lead-in Skip.
+    // The landing Margin plays, the episode runs on past it, and the pill offers the lead-in Next Margin.
     await expect.poll(() => audioTime(page), { timeout: 20_000 }).toBeGreaterThan(31);
-    const skip = nowPlaying.getByRole('button', { name: 'Skip to just before Sam' });
+    const skip = nowPlaying.getByTestId('next-margin');
     await expect(skip).toBeVisible({ timeout: 10_000 });
     const before = (await plays(page)).length;
     await skip.click();
