@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -105,12 +106,39 @@ class AttachmentTests(unittest.TestCase):
                       'Debug description for `Any (First Match)`.txt', 'step: a/b\\c <1>|*?.png', 'quote"only.png']:
             name = attachments.readable_attachment_name({'exportedFileName': 'x.txt', 'suggestedHumanReadableName': human}, [])
             self.assertFalse(set(name) & set(refused + ':/\\'), name)
-            self.assertTrue(name.endswith(('.txt', '.png')), name)
+            self.assertTrue(name.endswith(('.log', '.png')), name)
         first = attachments.readable_attachment_name(
             {'exportedFileName': 'x.txt', 'suggestedHumanReadableName': 'a"b.txt'}, [])
         clash = attachments.readable_attachment_name(
             {'exportedFileName': 'x.txt', 'suggestedHumanReadableName': 'a|b.txt'}, [first])
-        self.assertEqual((first, clash), ('a-b.txt', 'a-b-2.txt'))
+        self.assertEqual((first, clash), ('a-b.log', 'a-b-2.log'))
+        # APFS ignores case, so `A.TXT`, now `A.log`, must not replace an `a.log` already exported.
+        self.assertEqual(attachments.readable_attachment_name(
+            {'exportedFileName': 'x.txt', 'suggestedHumanReadableName': 'A.TXT'}, ['a.log']), 'A-2.log')
+
+    def test_a_hangs_spindump_is_kept_by_the_hosted_evidence_uploads(self):
+        # main-t3 run 47239505761 (#5770): XCTest took a spindump of the test that hung past its 2-minute allowance,
+        # the export named it `.txt`, and the upload, which keeps only the suffixes its workflow lists, dropped it.
+        uuid = 'DA621037-554D-4380-ABBF-D3420833E395'
+        groups = [{'testIdentifierURL': URL, 'attachments': [
+            {'exportedFileName': f'{uuid}.txt', 'isAssociatedWithFailure': True,
+             'suggestedHumanReadableName': '2026-12-04 014718 +0000-Spindump_0_5011F4ED-8FFF-4DB7-86A8-10DFC3C54375.txt'},
+            {'exportedFileName': 'export.txt', 'suggestedHumanReadableName': 'export.txt'}]}]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+                attachments.subprocess, 'run', side_effect=self.export(groups, [f'{uuid}.txt', 'export.txt'])):
+            result = attachments.export_failed_attachments('retained.xcresult', {TEST: {'status': 'failed'}}, PAYLOAD, Path(tmp))[0]
+            self.assertNotIn('error', result)
+            names = [Path(path).name for path in result['files']]
+            # A text attachment named like the export's own log does not overwrite it.
+            self.assertEqual(names, ['2026-12-04 014718 +0000-Spindump.log', 'export-2.log'])
+            self.assertTrue(all(Path(path).is_file() for path in result['files']))
+        workflows = Path(__file__).resolve().parents[2] / '.github' / 'workflows'
+        for workflow in ('main-t3.yml', 'branch-t3.yml'):
+            text = (workflows / workflow).read_text()
+            kept = set(re.findall(r'lane-evidence/\*\*/\*(\.\w+)', text))
+            self.assertTrue(kept, f'{workflow} uploads no lane-evidence glob this test can read')
+            for name in names:
+                self.assertIn(Path(name).suffix, kept, f'{workflow} would drop {name}')
 
     def test_a_bad_attachment_later_in_the_list_renames_nothing(self):
         uuid = '1A2B3C4D-0000-0000-0000-000000000001'

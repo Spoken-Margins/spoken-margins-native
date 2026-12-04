@@ -30,15 +30,23 @@ def readable_attachment_name(attachment, taken):
     `suggestedHumanReadableName`, `<name>_<index>_<UUID>.<ext>`. A name already in `taken` gets `-2`, `-3`, ...
     Characters that actions/upload-artifact refuses (`\" : < > | * ? \\ /` and line breaks) become `-`: XCTest names its
     failure snapshots after the query, as in ``Debug description for `"margins.shareItem.x" Any`.txt``, and one such
-    file cost the hosted run every tour screenshot (#3237).
+    file cost the hosted run every tour screenshot (#3237). A `.txt` attachment (a hang's spindump, a debug
+    description) is named `.log`, so the hosted runs' evidence upload keeps it (#5770).
     """
     exported = Path(attachment['exportedFileName'])
     human = attachment.get('suggestedHumanReadableName') or exported.name
     match = re.fullmatch(r'(.+?)_\d+_[0-9A-Fa-f-]{36}(\.\w+)?', human)
     name = match[1] + (match[2] or exported.suffix) if match else human
     name = re.sub(r'[/\\:"<>|*?\r\n]', '-', name).lstrip('.') or exported.name
+    if Path(name).suffix.lower() == '.txt':
+        # The hosted runs upload only `*.log`, `*.json` and `*.md` from the evidence folder (main-t3.yml,
+        # branch-t3.yml), so a `.txt` attachment was exported on the Mac and then lost. That cost #5770 the spindump
+        # XCTest takes of a test that hangs past its time allowance, the one record of where it hung. Text attachments
+        # keep their name and take `.log`, which every evidence upload carries.
+        name = str(Path(name).with_suffix('.log'))
     stem, suffix, copy = Path(name).stem, Path(name).suffix, 2
-    while name in taken:
+    folded = {other.lower() for other in taken}  # the Mac's file system ignores case: `A.log` would replace `a.log`
+    while name.lower() in folded:
         name, copy = f'{stem}-{copy}{suffix}', copy + 1
     return name
 
@@ -133,7 +141,7 @@ def report_lines(attachments):
         suffix = Path(path).suffix.lower()
         return (0 if suffix in ('.mp4', '.mov') else
                 1 if suffix in ('.png', '.jpg', '.jpeg') else
-                2 if suffix == '.txt' else 3)
+                2 if suffix in ('.txt', '.log') else 3)
 
     for entry in attachments:
         if entry.get('audio'):  # an audio window's verdict (#1790, lane_audio_window.py)
