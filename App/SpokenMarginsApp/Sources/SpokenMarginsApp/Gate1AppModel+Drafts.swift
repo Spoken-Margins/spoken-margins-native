@@ -57,8 +57,11 @@ extension Gate1AppModel {
     /// newest draft of another.
     func linkDraft(itemId: String, to previousItemId: String) {
         guard itemId != previousItemId else { return }
+        // Always after the newest draft, so a document that gained a draft since the question was asked never branches.
+        let summaries = (try? store?.listItemSummaries(includeDeleted: true)) ?? []
         changeDraftLinks(context: "Make it a draft failed") { links in
-            [DraftLinkEdit.link(itemId, to: previousItemId, links: links)]
+            let newest = DraftChains(links: links, items: summaries).newestLiveDraft(of: previousItemId)
+            return [DraftLinkEdit.link(itemId, to: newest == itemId ? previousItemId : newest, links: links)]
         }
     }
 

@@ -320,7 +320,9 @@ struct ExperienceMarginDetailView: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 // A Margin with no place has no moment to go to (#4233).
-                if MarginPlacePresentation.offersGoToMoment(current.interjection) {
+                // A passage no longer in this draft's text has no moment to go to (#5523).
+                if MarginPlacePresentation.offersGoToMoment(current.interjection, placement: model.selectedItem.id == current.interjection.itemId
+                    ? model.selectedItem.drafts.placement(of: current.interjection.id) : .placed) {
                     Button("Go to this moment in the source", systemImage: "arrow.turn.down.right") {
                         pendingNavigation = .moment
                         dismiss()

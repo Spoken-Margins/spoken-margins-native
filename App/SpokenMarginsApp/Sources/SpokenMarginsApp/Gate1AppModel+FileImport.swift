@@ -357,8 +357,11 @@ extension Gate1AppModel {
                 if prepared.item.mediaType == "text" {
                     switch try DraftImportPlanner.plan(
                         prepared.item, fileNameStem: DraftMatch.fileNameStem(prepared.item.externalReference), repository: store) {
-                    case .alreadyHere(let existing):
-                        if existing.deletedAt != nil { try store.restoreItem(id: existing.id) }
+                    case .alreadyHere(var existing):
+                        // Brought back from Recently Deleted and marked added again (#4178), as the share route does.
+                        existing.deletedAt = nil
+                        existing = ItemFinishedRule.addedAgain(existing, at: Date())
+                        try store.saveItem(existing)
                         result.alreadyHere.append(existing)
                         continue
                     case .add(_, let planned):
@@ -418,15 +421,10 @@ extension Gate1AppModel {
         do {
             let saved = try result.get()
             let store = try requireStore()
-            let imported = saved.imported
+            // A file already here lands like a new one: it is queued, opened or dismissed from Quick Folder as asked
+            // (#5523); only its banner differs.
+            let imported = saved.imported + saved.alreadyHere
             let failures = saved.failures
-            if imported.isEmpty, let first = saved.alreadyHere.first, summary == nil, confirmationOverride == nil {
-                // Every picked file was already here: say so, never "No source files were imported." (#5523)
-                _ = try await reloadLibraryRowsOffMain(store: store)
-                reportImportOutcome(.alreadyHere, title: first.title, itemId: first.id)
-                if !failures.isEmpty { reportFailure(failures.joined(separator: "\n\n")) }
-                return
-            }
             guard !imported.isEmpty else {
                 if !saved.rawFailures.isEmpty { diagnostics["recentFailure"] = saved.rawFailures.joined(separator: "\n") }
                 // A pick that held a transcript says what happened in its own banner (#2997).
@@ -479,14 +477,14 @@ extension Gate1AppModel {
                 summary(imported.count, failures.map(Self.failedFileName(in:)))
                 return
             }
-            // One revised or asked-about text file gets the banner that says what it was (#5523).
-            if confirmationOverride == nil, imported.count == 1, failures.isEmpty, saved.alreadyHere.isEmpty,
-               let item = imported.first, let outcome = saved.outcomes[item.id] {
+            // One revised, asked-about or already-here text file gets the banner that says what it was (#5523).
+            if confirmationOverride == nil, imported.count == 1, failures.isEmpty, let item = imported.first,
+               let outcome = saved.alreadyHere.isEmpty ? saved.outcomes[item.id] : .alreadyHere {
                 reportImportOutcome(outcome, title: item.title, itemId: item.id)
                 return
             }
             let message = AddedToLibraryConfirmation.filesImportedMessage(
-                imported: imported.count, alreadyHere: saved.alreadyHere.count, failed: failures.count) ?? ""
+                imported: saved.imported.count, alreadyHere: saved.alreadyHere.count, failed: failures.count) ?? ""
             reportConfirmation(confirmationOverride?(imported.count) ?? message)
         } catch {
             // The transcripts this pick already added still get their banner before the failure (#2997).

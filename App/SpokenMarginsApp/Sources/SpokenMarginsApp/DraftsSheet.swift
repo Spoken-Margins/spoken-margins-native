@@ -82,7 +82,7 @@ struct DraftsSheet: View {
                     .swipeActions(edge: .trailing) {
                         if row.number > 1 {
                             Button("Make it a separate document", systemImage: "doc.badge.ellipsis") { separate(row) }
-                                .tint(AppColors.evergreen)
+                                .tint(AppColors.swipeEvergreen)
                         }
                     }
                     .contextMenu {

@@ -110,8 +110,12 @@ struct BrowserTextImporter: Sendable {
         var itemId = handoff.itemId ?? browserTextItemId(title: idTitle, url: handoff.source.url)
         // A shared Markdown or text file is never written over (#5523). Its id ends with its text's digest, so the same
         // file shared twice is one item and a revised one is a new item; the draft rules then say which it is.
+        // Only a file shared from the share sheet: a web address, or a PDF first read without its document, keeps the
+        // id the PDF upgrade finds again (#556).
         let isSharedFile = handoff.itemId == nil && !isPDF
             && (handoff.captureMode == .markdownFile || handoff.captureMode == .plainTextFile)
+            && handoff.source.url.hasPrefix(MarginPlacementCheck.sharedFilePrefix)
+            && !handoff.source.url.lowercased().hasSuffix(".pdf")
         if isSharedFile { itemId += "-\(DraftMatch.shortDigest(text))" }
         // A web or share-sheet PDF's id is a slug of its title and address. When a better title is read from
         // the same PDF (#2062), re-importing it must still find the item it already made (#556).
