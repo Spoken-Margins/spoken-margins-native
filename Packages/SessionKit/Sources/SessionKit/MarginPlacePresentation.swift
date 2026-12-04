@@ -31,8 +31,38 @@ public enum MarginPlacePresentation {
     }
 
     /// The line under a Margin on the item screen: "At 40%", or "No place" for a Margin with no place (Design 2.8).
-    public static func itemScreenLine(for margin: Interjection) -> String {
-        margin.hasPlace ? "At \(margin.roughPercent)%" : MarginRowWording.noPlace
+    /// On an earlier draft, a Margin whose passage the newest draft changed adds " · Revised in draft 3" (#5523); one
+    /// whose passage is no longer in a written-over text reads "Passage not in this text" in place of its percent.
+    public static func itemScreenLine(for margin: Interjection, revisedIn: Int? = nil, placement: MarginPlacement = .placed) -> String {
+        readingLine(
+            place: margin.hasPlace ? "At \(margin.roughPercent)%" : MarginRowWording.noPlace, revisedIn: revisedIn, placement: placement)
+    }
+
+    /// The same for the reading view, which words the place itself (#5523): `place`, "Passage not in this text" for a
+    /// missing passage, and " · Revised in draft N" for one a later draft changed.
+    public static func readingLine(place: String, revisedIn: Int?, placement: MarginPlacement) -> String {
+        if placement == .missing { return passageMissing }
+        guard let revisedIn else { return place }
+        return "\(place) · \(revisedLine(revisedIn))"
+    }
+
+    /// What VoiceOver appends for a revised Margin (#5523): ", revised in draft 2".
+    public static func revisedSpoken(_ draft: Int?) -> String {
+        draft.map { ", revised in draft \($0)" } ?? ""
+    }
+
+    public static func revisedLine(_ draft: Int) -> String { "Revised in draft \(draft)" }
+
+    /// The line for a Margin whose passage is no longer in its item's text (#5523).
+    public static let passageMissing = "Passage not in this text"
+
+    /// The one footnote under a written-over item's Margins when any passage is missing (#5523). True: each text Margin
+    /// keeps up to four sentences either side of where it was made.
+    public static let passageMissingFootnote = "The earlier text wasn't kept. Each Margin still has the words it was made on."
+
+    /// "Go to this moment" and Play for a Margin, given where its passage is now (#5523). A missing passage has no moment.
+    public static func offersGoToMoment(_ margin: Interjection, placement: MarginPlacement) -> Bool {
+        placement != .missing && offersGoToMoment(margin)
     }
 
     /// A moved Margin's origin, for the details (Design 2.8): `Moved from “Quick session”`, with

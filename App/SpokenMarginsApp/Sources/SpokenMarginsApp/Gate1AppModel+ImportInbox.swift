@@ -189,12 +189,14 @@ extension Gate1AppModel {
             diagnostics["pendingSpokenMarginsPackageImport"] = "unavailable:\(SafeErrorText.describe(error))"
         }
         var addedItemIds: [String] = []
+        // What each shared Markdown or text file was to the drafts already here (#5523), for its banner.
+        var importOutcomes: [String: ImportOutcome] = [:]
         var failedSharedArticles = 0
         var transcriptRefusals: [TranscriptImportMessage] = []
         var audioRefusals: [(fileName: String, error: Error)] = []
         // The failure goes last, so a success banner for another share in the same drain can't cover it.
         defer {
-            reportPendingHandoffsAdded(itemIds: addedItemIds)
+            reportPendingHandoffsAdded(itemIds: addedItemIds, outcomes: importOutcomes)
             announceFailedSharedArticles(count: failedSharedArticles)
             reportTranscriptHandoffRefusals(transcriptRefusals)
             reportSharedAudioRefusals(audioRefusals)
@@ -251,9 +253,12 @@ extension Gate1AppModel {
                     case .ordinary:
                         // The item write keeps its label; the Library read after it runs off the main thread (#2256).
                         let imported = try hangTelemetry.labels.scoped("pendingBrowserTextImport") {
-                            try browserTextImportEngine().importBrowserTextInBackground(Self.sanitizedBrowserTextHandoff(handoff))
+                            try browserTextImportEngine().importBrowserTextInBackgroundWithOutcome(Self.sanitizedBrowserTextHandoff(handoff))
                         }
-                        addedItemIds.append(try await finishBackgroundBrowserTextImportOffMain(imported, handoff: handoff))
+                        let addedId = try await finishBackgroundBrowserTextImportOffMain(imported.item, handoff: handoff)
+                        // The same file shared twice in one drain was added by its first share: the second is not "already here".
+                        if imported.outcome != .added, !addedItemIds.contains(addedId) { importOutcomes[addedId] = imported.outcome }
+                        addedItemIds.append(addedId)
                     }
                     try await Self.offMain { try handoffStore.deletePayload(payloadID: payloadID) }
                     diagnostics["pendingBrowserTextPayload:\(payloadID)"] = "imported"

@@ -247,10 +247,13 @@ extension Gate1AppModel {
             await Self.prepareObsidianImports([request], originalStore: originalStore)
         }.value
         let clipStore = pdfClipStore()
+        let stillListening = engine?.itemIdsStillListening ?? []
         let written: SavedObsidianImports
         do {
             written = try await Self.offMain {
-                Self.saveObsidianImports(batch.prepared, staged: batch.staged, originalStore: originalStore, store: store, clipStore: clipStore)
+                Self.saveObsidianImports(
+                    batch.prepared, staged: batch.staged, originalStore: originalStore, store: store, clipStore: clipStore,
+                    stillListeningItemIds: stillListening)
             }
         } catch {
             // Nothing was saved, so no staged copy will become an original (#4338).

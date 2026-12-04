@@ -1513,7 +1513,8 @@ struct PlaybackScreen: View {
                 mediaChapters: model.selectedItem.mediaChapters,
                 scenes: model.selectedItem.listeningMapScenes
             ),
-            own: model.selectedItem.interjections,
+            // A written-over text's missing passages have no mark; a moved one's mark is at its new place (#5523).
+            own: model.selectedItem.drafts.placedForPositions(model.selectedItem.interjections),
             shared: activeImportedMargins
         )
     }
@@ -1527,7 +1528,8 @@ struct PlaybackScreen: View {
         return PlaybackBarContent.text(
             length: textLength,
             chapterStartChars: model.selectedItem.chapters.map(\.startChar),
-            own: model.selectedItem.interjections,
+            // A written-over text's missing passages have no mark; a moved one's mark is at its new place (#5523).
+            own: model.selectedItem.drafts.placedForPositions(model.selectedItem.interjections),
             shared: activeImportedMargins
         )
     }

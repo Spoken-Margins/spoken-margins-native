@@ -1099,11 +1099,12 @@ public final class SessionEngine {
     @discardableResult
     public func importBrowserText(_ handoff: BrowserTextHandoff, structuredDocument: StructuredDocument? = nil) throws -> SessionSnapshot { // the listener's own import (#4178)
         try require("importBrowserText", category: "sync", capabilities: ["browser_session_handoff", "canonical_persistence"])
-        let (item, deterministicMap, document, persisted) = try browserTextImportRecords(handoff, structuredDocument: structuredDocument)
+        let (item, deterministicMap, document, persisted, draft) = try browserTextImportRecords(handoff, structuredDocument: structuredDocument)
         if !persisted {
             try saveItem(item)
             if let deterministicMap { try repository.saveListeningMap(deterministicMap) }
             try saveStructuredDocument(document, itemId: item.id)
+            try browserTextImporter().saveDraftLink(draft)
         } else { forgetDocumentCaches(itemId: item.id) }
         browserTextImporter().saveSourceElements(for: handoff, item: item)
         forgetFailure(unlessItemIs: item.id)
@@ -1134,17 +1135,26 @@ public final class SessionEngine {
     public func importBrowserTextInBackground(
         _ handoff: BrowserTextHandoff, structuredDocument: StructuredDocument? = nil, listenerAdded: Bool = true
     ) throws -> Item {
+        try importBrowserTextInBackgroundWithOutcome(handoff, structuredDocument: structuredDocument, listenerAdded: listenerAdded).item
+    }
+
+    /// The same import, and what it was to the drafts already here (#5523): `.added` for anything but a shared Markdown
+    /// or text file, which may be the same text again, a revised draft or a document asked about.
+    public func importBrowserTextInBackgroundWithOutcome(
+        _ handoff: BrowserTextHandoff, structuredDocument: StructuredDocument? = nil, listenerAdded: Bool = true
+    ) throws -> (item: Item, outcome: ImportOutcome) {
         try require("importBrowserText", category: "sync", capabilities: ["browser_session_handoff", "canonical_persistence"])
-        let (item, deterministicMap, document, persisted) = try browserTextImportRecords(
+        let (item, deterministicMap, document, persisted, draft) = try browserTextImportRecords(
             handoff, structuredDocument: structuredDocument, listenerAdded: listenerAdded)
         if !persisted {
             try saveItem(item)
             if let deterministicMap { try repository.saveListeningMap(deterministicMap) }
             try saveStructuredDocument(document, itemId: item.id)
+            try browserTextImporter().saveDraftLink(draft)
         } else { forgetDocumentCaches(itemId: item.id) }
         browserTextImporter().saveSourceElements(for: handoff, item: item)
         keepHeldItemInStep(with: item)
-        return item
+        return (item, draft?.outcome ?? .added)
     }
 
     /// The same import, except it never reads or writes the store on the main actor, so a long page, a long PDF or
@@ -2340,20 +2350,30 @@ public final class SessionEngine {
     private func interjectionAnchorPlaybackPlan(for requested: Interjection) throws -> InterjectionAnchorPlaybackPlan {
         guard let originalSession = try repository.loadSession(id: requested.sessionId),
               originalSession.itemId == requested.itemId,
-              let stored = try repository.loadInterjections(sessionId: requested.sessionId).first(where: {
+              let storedRow = try repository.loadInterjections(sessionId: requested.sessionId).first(where: {
                   $0.id == requested.id
                       && $0.sessionId == requested.sessionId
                       && $0.itemId == requested.itemId
               }),
-              stored.status == "active" else {
+              storedRow.status == "active" else {
             throw SessionKitError.invalidCommandForState("playInterjectionAnchor")
         }
         // A moved Margin with no saved place has no moment to go to. Say so before any publisher or narration lookup reads
         // its zero anchor as "the start of the item" (#4233).
-        guard stored.hasPlace else { throw MarginPlaceError.noPlace }
+        guard storedRow.hasPlace else { throw MarginPlaceError.noPlace }
 
         // An article playing its publisher's recording hears the Margin there too (#547).
         let item = try repository.loadItem(id: originalSession.itemId)
+        // A text written over before #5523: a Margin whose passage moved plays at its new place, and one whose passage is
+        // gone has no moment to go to (`MarginPlacementCheck`). Every other item's Margins play where they were saved.
+        var stored = storedRow
+        if stored.targetType == .item, let text = item.text {
+            switch MarginPlacementCheck.placement(of: stored, text: text, externalReference: item.externalReference) {
+            case .missing: throw MarginPlaceError.passageMissing
+            case .moved(let offset): stored = MarginPlacementCheck.moved(stored, to: offset, textLength: text.count)
+            case .placed: break
+            }
+        }
         // A place the recording doesn't reach (a sentence the map couldn't place) is heard with on-device speech.
         let publisher = publisherPlayback[originalSession.itemId].flatMap {
             $0.mediaTimeMs(textOffset: stored.anchor.startChar) == nil ? nil : $0
@@ -5332,11 +5352,12 @@ public final class SessionEngine {
         _ handoff: BrowserTextHandoff,
         structuredDocument: StructuredDocument? = nil,
         listenerAdded: Bool = true
-    ) throws -> (Item, ListeningMap?, StructuredDocument?, Bool) {
-        guard case .records(let item, let map, let document, let persisted) = try browserTextImporter(listenerAdded: listenerAdded).outcome(handoff, structuredDocument: structuredDocument, upgrade: .inline) else {
+    ) throws -> (Item, ListeningMap?, StructuredDocument?, Bool, DraftImportResult?) {
+        let result = try browserTextImporter(listenerAdded: listenerAdded).outcomeWithDraft(handoff, structuredDocument: structuredDocument, upgrade: .inline)
+        guard case .records(let item, let map, let document, let persisted) = result.outcome else {
             throw SessionKitError.invalidCommandForState("importBrowserText")
         }
-        return (item, map, document, persisted)
+        return (item, map, document, persisted, result.draft)
     }
 
     /// `listenerAdded: false` is only for an import the listener didn't ask for; the source-elements save passes it
