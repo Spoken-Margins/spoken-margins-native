@@ -11,6 +11,7 @@ import {
   htmlTablesAsMarkdown,
   isDataBlob,
   normalizeSocialEmbedsForReading,
+  readableParagraphs,
   readableText,
   sourceMetadata
 } from "./browserExtractionCore.mjs";
@@ -1706,4 +1707,51 @@ test("only a whole JSON object or array counts as a script's data (#5810)", () =
   for (const [text, expected] of rows) {
     assert.equal(isDataBlob(text), expected, JSON.stringify(text));
   }
+});
+
+// The share extension's fallback when Defuddle throws on a page Safari has laid out: innerText holds the page's
+// paragraph breaks, and the share path saves the text as plain_text, so a collapsed body lands as one paragraph.
+function runPreprocessorFallback(body) {
+  const context = {
+    console: { ...console, error: () => {}, log: () => {} },
+    URL,
+    document: {
+      URL: "https://example.com/letter",
+      contentType: "text/html",
+      title: "Letter",
+      body,
+      // Defuddle throws on this document, which sends the preprocessor down its fallback path.
+      querySelector: () => null,
+      querySelectorAll: () => { throw new Error("no DOM"); }
+    },
+    window: { location: { href: "https://example.com/letter" } }
+  };
+  vm.runInNewContext(fs.readFileSync(preprocessorPath, "utf8"), context);
+  let payload;
+  context.ExtensionPreprocessingJS.run({ completionFunction: (value) => { payload = JSON.parse(JSON.stringify(value)); } });
+  return payload;
+}
+
+test("the share fallback keeps a drawn page's paragraph breaks (#5810 audit)", () => {
+  const payload = runPreprocessorFallback({
+    innerText: "\n  First paragraph of the letter.\n\nSecond paragraph.\nA line of its own.  \n",
+    childNodes: []
+  });
+  assert.equal(payload.contentFormat, "plain_text");
+  assert.ok(payload.extractionError);
+  assert.equal(payload.text, "First paragraph of the letter.\n\nSecond paragraph.\nA line of its own.");
+});
+
+test("the share fallback on an unshown page keeps block breaks and never reads a script (#5810 audit)", () => {
+  const { document } = parseHTML(
+    "<!doctype html><html><body><h1>Title</h1><p>First   paragraph.</p><script>{\"a\":1}</script>"
+      + "<div><p>Second <b>paragraph</b>.</p><p>Third.</p></div></body></html>"
+  );
+  for (const element of [document.body, ...document.querySelectorAll("*")]) {
+    Object.defineProperty(element, "innerText", { value: "", configurable: true });
+  }
+  assert.equal(readableParagraphs(document.body), "Title\n\nFirst paragraph.\n\nSecond paragraph.\n\nThird.");
+  const blob = parseHTML("<!doctype html><html><body><div id=\"__next\"></div><script type=\"application/json\">{\"a\":1}</script></body></html>").document;
+  Object.defineProperty(blob.body, "innerText", { value: "", configurable: true });
+  assert.equal(readableParagraphs(blob.body), "");
 });

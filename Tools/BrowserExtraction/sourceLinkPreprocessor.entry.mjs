@@ -1,4 +1,4 @@
-import { extractReadableMarkdown, isDataBlob, readableText, sourceMetadata } from "./browserExtractionCore.mjs";
+import { extractReadableMarkdown, isDataBlob, readableParagraphs, sourceMetadata } from "./browserExtractionCore.mjs";
 
 // #271: Safari has the PDF it is showing, but a fresh download of the same link can
 // return something else (PubMed Central answers with an HTML "Preparing to download" page).
@@ -156,7 +156,8 @@ globalThis.SourceLinkPreprocessor.prototype = {
       });
     } catch (error) {
       // Never a script's text: a script-drawn page's body can be only its JSON (#5810).
-      const bodyText = document.body ? readableText(document.body) : "";
+      // Paragraphs kept: this is saved as plain_text, one paragraph per break.
+      const bodyText = document.body ? readableParagraphs(document.body) : "";
       const fallbackText = isDataBlob(bodyText) ? "" : bodyText;
       completeWithPagePDF(argumentsObject, {
         url: window.location.href,
