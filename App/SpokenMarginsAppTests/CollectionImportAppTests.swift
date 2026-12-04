@@ -125,6 +125,43 @@ final class CollectionImportAppTests: XCTestCase {
         XCTAssertNotNil(record.members[1].reason)
     }
 
+    /// #5475: a titled brief with stops, picked in Files, goes the collection route. Its stops used to be dropped there,
+    /// because only the arrival and the untitled Files route attached them.
+    func testATitledBriefPickedInFilesKeepsItsStopsAndSaysSoInOneBanner() async throws {
+        let model = try makeModel(resolver: PerAddressResolver(playable: [
+            "https://example.com/one": "https://audio.example/one.mp3",
+        ]))
+        let folder = try makeDirectory("briefs")
+        let url = folder.appending(path: "brief.json")
+        let json = """
+        {"schemaVersion": "spoken-margins.link-list.v1", "title": "Evening brief", "by": "Claude", "entries": [
+          {"url": "https://example.com/one", "title": "One", "stops": [
+            {"quote": "The case for a fast takeoff rests almost entirely on one assumption", "note": "The claim it defends"},
+            {"quote": "Every measured gain so far came from more compute rather than better ideas", "note": "The evidence"}
+          ]}
+        ]}
+        """
+        guard case .linkList(let list) = LinkListFile.recognize(Data(json.utf8)) else { return XCTFail("not a link list") }
+        XCTAssertNotNil(list.stopReply)
+
+        let summary = await model.importLinkListAsCollection(url, list: list, title: "Evening brief")
+
+        let message = try XCTUnwrap(summary?.message)
+        XCTAssertTrue(message.hasPrefix("Made \u{201C}Evening brief\u{201D}"), message)
+        XCTAssertTrue(message.contains("With 2 stops from Claude for \u{201C}"), message)
+        XCTAssertEqual(model.feedbackEvent?.message, message, "one banner says both")
+        let collection = try XCTUnwrap(model.libraryCollections.collections.first { $0.name == "Evening brief" })
+        let itemID = try XCTUnwrap(collection.itemIDs.first)
+        let store = try XCTUnwrap(model.store)
+        XCTAssertEqual(try store.loadImportedCommentaryLayers(itemId: itemID).filter(\.isStopLayer).count, 1)
+
+        // Picking it again adds nothing new, and says so without a stops failure.
+        let again = await model.importLinkListAsCollection(url, list: list, title: "Evening brief")
+        XCTAssertFalse(again?.message.contains("Couldn't tell") ?? true, again?.message ?? "")
+        XCTAssertNotEqual(again?.kind, .failure)
+        XCTAssertEqual(try store.loadImportedCommentaryLayers(itemId: itemID).filter(\.isStopLayer).count, 1)
+    }
+
     func testAnImportEndedMidWayIsSettledAtTheNextLaunch() async throws {
         let root = try makeDirectory("db")
         let databaseURL = root.appending(path: "library.sqlite")
