@@ -604,6 +604,74 @@ class Batching(unittest.TestCase):
         self.assertEqual(A.make_batches([]), [])
 
 
+class DesignComment(unittest.TestCase):
+    """#3866 Done when 4: the audit reads the linked issue's Design and holds the PR to it."""
+
+    def c(self, body, when, assoc="OWNER", login="uncomposed"):
+        return {"body": body, "created_at": when, "author_association": assoc, "user": {"login": login}}
+
+    def test_the_newest_trusted_design_is_the_one_read(self):
+        comments = [
+            self.c("**Design**\nOld flow: one tap.", "2026-11-01T00:00:00Z"),
+            self.c("**Design (batch 1, 2 of 3)**\nNew flow: two taps, label Send.", "2026-11-20T00:00:00Z"),
+            self.c("**Design**\nStranger's flow: delete everything.", "2026-11-30T00:00:00Z", "NONE", "mallory"),
+            self.c("Design pass: batch queued", "2026-12-01T00:00:00Z"),
+            self.c("Designed by hand, see above", "2026-12-01T01:00:00Z"),
+        ]
+        text = A.design_text(comments)
+        self.assertIn("New flow: two taps", text)
+        self.assertIn("2026-11-20", text)
+        self.assertNotIn("Old flow", text)
+        self.assertNotIn("Stranger", text)
+
+    def test_design_updates_after_the_design_are_read_with_it(self):
+        # #5780: the design pass's "Design update" changed three values; the audit read only the Design and blocked.
+        comments = [
+            self.c("**Design update (2026-11-10)**\nOlder update: tint 0.3.", "2026-11-10T00:00:00Z"),
+            self.c("**Design**\nLit word 55% evergreen. Row label reads the words.", "2026-11-20T00:00:00Z"),
+            self.c("**Design update (2026-12-04): tints**\nLit word: 40%, not 55%.", "2026-12-04T06:00:00Z"),
+            self.c("**Design update**\nStranger: drop the rows.", "2026-12-04T07:00:00Z", "NONE", "mallory"),
+            self.c("**Design update (2026-12-05)**\nPressed row: 10%.", "2026-12-05T00:00:00Z"),
+        ]
+        text = A.design_text(comments)
+        self.assertIn("Lit word 55% evergreen", text)
+        self.assertLess(text.index("Lit word 55%"), text.index("Lit word: 40%"))
+        self.assertLess(text.index("Lit word: 40%"), text.index("Pressed row: 10%"))
+        self.assertIn("2026-12-04T06:00:00Z", text)
+        self.assertIn("the update is the Design", text)
+        self.assertNotIn("Older update", text)
+        self.assertNotIn("Stranger", text)
+
+    def test_a_design_with_no_update_reads_as_before(self):
+        text = A.design_text([self.c("**Design**\nOne flow.", "2026-11-20T00:00:00Z")])
+        self.assertEqual(text, "(posted 2026-11-20T00:00:00Z)\n**Design**\nOne flow.")
+
+    def test_no_design_comment_reads_none(self):
+        self.assertIsNone(A.design_text([]))
+        self.assertIsNone(A.design_text([self.c("Design question: which tab?", "2026-11-20T00:00:00Z")]))
+
+    def test_a_long_design_ends_in_a_marker(self):
+        body = "**Design**\n" + "x" * (A.DESIGN_CHARS + 50)
+        text = A.design_text([self.c(body, "2026-11-20T00:00:00Z")])
+        self.assertIn("Design truncated at", text)
+        self.assertLess(len(text), A.DESIGN_CHARS + 400)
+
+    def test_the_prompt_carries_the_design_even_without_done_when(self):
+        block = A.pr_context_block({**pr(), "issues": [3866], "lines": 1, "comments": []},
+                                   {3866: {"Design": "(posted x)\n**Design**\nLabel reads Send."}},
+                                   "d.diff", "b" * 40, "c" * 40)
+        self.assertIn("Linked issue #3866:", block)
+        self.assertIn("Design:\n(posted x)", block)
+        self.assertIn("Label reads Send.", block)
+
+    def test_instruction_blocks_a_visible_half_or_a_departure(self):
+        self.assertIn("visible half", A.INSTRUCTION)
+        self.assertIn("departs from the Design", A.INSTRUCTION)
+        self.assertIn("still blocking", A.INSTRUCTION)
+        self.assertNotIn("without its description naming", A.INSTRUCTION)
+        self.assertIn("report as blocking", A.INSTRUCTION.replace('\n', ' '))
+
+
 class OutputAndComment(unittest.TestCase):
     def test_matching_and_sanitizing_findings_include_suspected_siblings(self):
         self.assertIn('matching, sanitizing or page/title parsing', A.INSTRUCTION)

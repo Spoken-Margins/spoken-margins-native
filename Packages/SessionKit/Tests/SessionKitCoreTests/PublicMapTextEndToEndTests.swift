@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import SessionKit
+import SessionKitFeeds
 import SessionKitPersistence
 
 /// #3449, shown on a real SQLite Library and the engine's real export path (the Export screen's call), with the real
@@ -96,6 +97,88 @@ final class PublicMapTextEndToEndTests: XCTestCase {
                 XCTAssertNil(try store.loadItem(id: "paid").publicSourceMark, testCase.name)
                 XCTAssertTrue(probe.requests.allSatisfy { $0.hasPrefix("https://") && !$0.contains("auth=") }, testCase.name)
             }
+        }
+    }
+
+    // MARK: A feed known to be restricted (#3556)
+
+    /// An episode whose feed is known to be restricted (#5340's signals) earns no mark from its enclosure alone, even
+    /// when the enclosure is an ordinary link that answers anyone with audio. The probe here answers every request with
+    /// audio, so the only thing standing between each row and a mark is what is known about the feed.
+    func testARestrictedFeedEarnsNoMarkFromAnOrdinaryEnclosureThatAnswersWithAudio() async throws {
+        let link = "https://paidshow.example.com/episodes/45"
+        let enclosure = "https://cdn.paidshow.example.com/ep45.mp3"
+        // A real feed read by the real parser: the show asks directories not to list it, after its items.
+        let feed = try FeedParser().parse(data: Data("""
+            <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><title>Paid show</title>\
+            <item><title>Episode 45</title><guid>paid-45</guid><link>\(link)</link>\
+            <enclosure url="\(enclosure)" type="audio/mpeg"/></item>\
+            <itunes:block>Yes</itunes:block></channel></rss>
+            """.utf8))
+        let entry = try XCTUnwrap(SharedEpisodeFeedEntry.entry(for: try XCTUnwrap(feed.items.first)))
+        var fromBlockedFeed = podcastItem(id: "paid", link: link, enclosure: enclosure)
+        entry.fillEpisodeIdentity(of: &fromBlockedFeed, showTitle: feed.title)
+        XCTAssertEqual(fromBlockedFeed.publisherBlocked, true, "the feed's block reached the item, so the row is not vacuous")
+        // The same, when only this one episode is blocked and the show is not.
+        let episodeBlockedFeed = try FeedParser().parse(data: Data("""
+            <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><title>Paid show</title>\
+            <item><title>Episode 45</title><guid>paid-45</guid><link>\(link)</link>\
+            <enclosure url="\(enclosure)" type="audio/mpeg"/><itunes:block>yes</itunes:block></item></channel></rss>
+            """.utf8))
+        XCTAssertFalse(episodeBlockedFeed.publisherBlocked)
+        var fromBlockedEpisode = podcastItem(id: "paid", link: link, enclosure: enclosure)
+        try XCTUnwrap(SharedEpisodeFeedEntry.entry(for: try XCTUnwrap(episodeBlockedFeed.items.first)))
+            .fillEpisodeIdentity(of: &fromBlockedEpisode, showTitle: episodeBlockedFeed.title)
+        XCTAssertEqual(fromBlockedEpisode.publisherBlocked, true)
+
+        var fromPrivateFeedAddress = podcastItem(id: "paid", link: link, enclosure: enclosure)
+        fromPrivateFeedAddress.sourceURL = "https://feeds.paidshow.example.com/show.rss?auth=8f2c1a9b7d3e4f50a6b2c8d1e9f03a7b"
+        var recoveredFromPastedPrivateFeed = podcastItem(id: "paid", link: link, enclosure: enclosure)
+        recoveredFromPastedPrivateFeed.fromPrivateFeed = true
+        // A mark earned before the restriction was known stops counting once it is known.
+        var markedBeforeTheBlockWasKnown = fromBlockedFeed
+        markedBeforeTheBlockWasKnown.publicSourceMark = PublicSourceMark(url: link, checkedAt: Date())
+
+        let rows: [(name: String, item: Item)] = [
+            ("a show that blocks itself from directories", fromBlockedFeed),
+            ("an episode that blocks itself from directories", fromBlockedEpisode),
+            ("a feed whose address holds an access secret", fromPrivateFeedAddress),
+            ("a pasted private feed whose address was not kept", recoveredFromPastedPrivateFeed),
+            ("a mark from before the block was known", markedBeforeTheBlockWasKnown),
+        ]
+        for row in rows {
+            let probe = RecordingProbe { _ in .init(status: 200, contentType: "audio/mpeg") }
+            try await withStore { store, engine in
+                engine.publicSourceMarker = PublicSourceMarker(verifier: PublicSourceVerifier(probe: probe.probe))
+                try put(store, row.item)
+                try saveModelMap(store: store, itemId: "paid")
+                let (json, markdown) = try await export(store: store, engine: engine, itemId: "paid")
+                assertNoModelWords(json + markdown, row.name)
+                XCTAssertFalse(json.contains("On-device scene title"), "\(row.name): \(json)")
+                XCTAssertTrue(json.contains("Scene 1"), "\(row.name): the scene starts still travel")
+                XCTAssertEqual(probe.requests, [], "\(row.name): what the feed says is known, so nothing is fetched")
+                let outcome = await engine.publicSourceMarker!.ensureMark(itemId: "paid", repository: store)
+                XCTAssertEqual(outcome, .notPublic, row.name)
+                XCTAssertFalse(MapTextDisclosure.allowsModelText(of: try store.loadItem(id: "paid")), row.name)
+            }
+        }
+    }
+
+    /// The other side of the same rule: an unlisted, self-hosted feed with no tag and no secret in its address is no
+    /// evidence of anything, so its episode is checked and marked exactly like a listed one.
+    func testAnUnlistedSelfHostedFeedWithNoRestrictionStillEarnsTheMark() async throws {
+        let probe = RecordingProbe { _ in .init(status: 200, contentType: "audio/mpeg") }
+        try await withStore { store, engine in
+            engine.publicSourceMarker = PublicSourceMarker(verifier: PublicSourceVerifier(probe: probe.probe))
+            var item = podcastItem(id: "unlisted", link: "https://me.example.org/podcast/7", enclosure: "https://me.example.org/audio/7.mp3")
+            item.sourceURL = "https://me.example.org/podcast.xml"
+            item.showTitle = "A show in no directory"
+            try put(store, item)
+            try saveModelMap(store: store, itemId: "unlisted")
+            let (json, markdown) = try await export(store: store, engine: engine, itemId: "unlisted")
+            XCTAssertTrue(json.contains("On-device scene title 2") && markdown.contains("On-device scene title 2"), json)
+            XCTAssertEqual(probe.requests, ["https://me.example.org/audio/7.mp3"])
+            XCTAssertEqual(try store.loadItem(id: "unlisted").publicSourceMark?.url, "https://me.example.org/podcast/7")
         }
     }
 

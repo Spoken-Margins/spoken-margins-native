@@ -45,6 +45,15 @@ public protocol ItemAddressLookup {
     func listItems(withExternalReference address: String) throws -> [Item]
 }
 
+/// A repository that can find the podcast items that may be one episode without reading the whole Library (#5449). Both
+/// reads include trashed items; the caller compares the field again after decoding.
+public protocol ItemEpisodeLookup {
+    /// The items whose `media.url` is exactly `address`.
+    func listItems(withMediaURL address: String) throws -> [Item]
+    /// The items whose `episodeGUID` is exactly `guid`.
+    func listItems(withEpisodeGUID guid: String) throws -> [Item]
+}
+
 /// An item as the Library list needs it: every field of `Item` the rows read, and no `text` or `documentStructure`.
 /// Those two are most of an article's or book's bytes, and decoding them for every item made each tap that rebuilds the
 /// Library wait for the whole store (#2102). It is a type of its own, not an `Item` with the text left out, so a

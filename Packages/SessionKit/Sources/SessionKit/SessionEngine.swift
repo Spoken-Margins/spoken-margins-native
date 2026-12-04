@@ -1099,11 +1099,12 @@ public final class SessionEngine {
     @discardableResult
     public func importBrowserText(_ handoff: BrowserTextHandoff, structuredDocument: StructuredDocument? = nil) throws -> SessionSnapshot { // the listener's own import (#4178)
         try require("importBrowserText", category: "sync", capabilities: ["browser_session_handoff", "canonical_persistence"])
-        let (item, deterministicMap, document, persisted) = try browserTextImportRecords(handoff, structuredDocument: structuredDocument)
+        let (item, deterministicMap, document, persisted, draft) = try browserTextImportRecords(handoff, structuredDocument: structuredDocument)
         if !persisted {
             try saveItem(item)
             if let deterministicMap { try repository.saveListeningMap(deterministicMap) }
             try saveStructuredDocument(document, itemId: item.id)
+            try browserTextImporter().saveDraftLink(draft)
         } else { forgetDocumentCaches(itemId: item.id) }
         browserTextImporter().saveSourceElements(for: handoff, item: item)
         forgetFailure(unlessItemIs: item.id)
@@ -1134,17 +1135,26 @@ public final class SessionEngine {
     public func importBrowserTextInBackground(
         _ handoff: BrowserTextHandoff, structuredDocument: StructuredDocument? = nil, listenerAdded: Bool = true
     ) throws -> Item {
+        try importBrowserTextInBackgroundWithOutcome(handoff, structuredDocument: structuredDocument, listenerAdded: listenerAdded).item
+    }
+
+    /// The same import, and what it was to the drafts already here (#5523): `.added` for anything but a shared Markdown
+    /// or text file, which may be the same text again, a revised draft or a document asked about.
+    public func importBrowserTextInBackgroundWithOutcome(
+        _ handoff: BrowserTextHandoff, structuredDocument: StructuredDocument? = nil, listenerAdded: Bool = true
+    ) throws -> (item: Item, outcome: ImportOutcome) {
         try require("importBrowserText", category: "sync", capabilities: ["browser_session_handoff", "canonical_persistence"])
-        let (item, deterministicMap, document, persisted) = try browserTextImportRecords(
+        let (item, deterministicMap, document, persisted, draft) = try browserTextImportRecords(
             handoff, structuredDocument: structuredDocument, listenerAdded: listenerAdded)
         if !persisted {
             try saveItem(item)
             if let deterministicMap { try repository.saveListeningMap(deterministicMap) }
             try saveStructuredDocument(document, itemId: item.id)
+            try browserTextImporter().saveDraftLink(draft)
         } else { forgetDocumentCaches(itemId: item.id) }
         browserTextImporter().saveSourceElements(for: handoff, item: item)
         keepHeldItemInStep(with: item)
-        return item
+        return (item, draft?.outcome ?? .added)
     }
 
     /// The same import, except it never reads or writes the store on the main actor, so a long page, a long PDF or
@@ -2340,20 +2350,30 @@ public final class SessionEngine {
     private func interjectionAnchorPlaybackPlan(for requested: Interjection) throws -> InterjectionAnchorPlaybackPlan {
         guard let originalSession = try repository.loadSession(id: requested.sessionId),
               originalSession.itemId == requested.itemId,
-              let stored = try repository.loadInterjections(sessionId: requested.sessionId).first(where: {
+              let storedRow = try repository.loadInterjections(sessionId: requested.sessionId).first(where: {
                   $0.id == requested.id
                       && $0.sessionId == requested.sessionId
                       && $0.itemId == requested.itemId
               }),
-              stored.status == "active" else {
+              storedRow.status == "active" else {
             throw SessionKitError.invalidCommandForState("playInterjectionAnchor")
         }
         // A moved Margin with no saved place has no moment to go to. Say so before any publisher or narration lookup reads
         // its zero anchor as "the start of the item" (#4233).
-        guard stored.hasPlace else { throw MarginPlaceError.noPlace }
+        guard storedRow.hasPlace else { throw MarginPlaceError.noPlace }
 
         // An article playing its publisher's recording hears the Margin there too (#547).
         let item = try repository.loadItem(id: originalSession.itemId)
+        // A text written over before #5523: a Margin whose passage moved plays at its new place, and one whose passage is
+        // gone has no moment to go to (`MarginPlacementCheck`). Every other item's Margins play where they were saved.
+        var stored = storedRow
+        if stored.targetType == .item, let text = item.text {
+            switch MarginPlacementCheck.placement(of: stored, text: text, externalReference: item.externalReference) {
+            case .missing: throw MarginPlaceError.passageMissing
+            case .moved(let offset): stored = MarginPlacementCheck.moved(stored, to: offset, textLength: text.count)
+            case .placed: break
+            }
+        }
         // A place the recording doesn't reach (a sentence the map couldn't place) is heard with on-device speech.
         let publisher = publisherPlayback[originalSession.itemId].flatMap {
             $0.mediaTimeMs(textOffset: stored.anchor.startChar) == nil ? nil : $0
@@ -4291,28 +4311,9 @@ public final class SessionEngine {
         }
     }
 
-    static func generatedTextTimeline(_ timeline: TranscriptTimeline, using map: ListeningMap?) -> TranscriptTimeline {
-        guard let map, !map.chapters.isEmpty, !timeline.segments.isEmpty else {
-            return timeline
-        }
-        let chapters = map.chapters.compactMap { chapter -> MediaTimelineChapter? in
-            guard let segment = timeline.segments.last(where: { ($0.startChar ?? 0) <= chapter.startChar })
-                    ?? timeline.segments.first else {
-                return nil
-            }
-            return MediaTimelineChapter(
-                id: chapter.id,
-                title: chapter.title,
-                startMs: segment.startMs,
-                transcriptSegmentId: segment.id
-            )
-        }
-        guard !chapters.isEmpty else { return timeline }
-        return TranscriptTimeline(
-            segments: timeline.segments,
-            chapters: chapters,
-            durationMs: timeline.durationMs
-        )
+    /// The map's chapters placed on prepared narration's timeline (#5524 has the rule).
+    static func generatedTextTimeline(_ timeline: TranscriptTimeline, using map: ListeningMap?, text: String?) -> TranscriptTimeline {
+        GeneratedTextChapterPlacement.timeline(timeline, using: map, text: text)
     }
 
     private func itemPlaybackTargetId(for item: Item, targetType: TargetType) -> String {
@@ -4333,12 +4334,25 @@ public final class SessionEngine {
         // the next call reads again; it can never leave an older timeline under a newer stamp.
         guard let stamp = (try? repository.transcriptTimelineStamp(itemId: itemId)) ?? nil else {
             transcriptTimelineCache = nil
-            return try? repository.loadTranscriptTimeline(itemId: itemId)?.timeline
+            return (try? repository.loadTranscriptTimeline(itemId: itemId)).flatMap { $0.map(placingChaptersAgain) }
         }
         if let cached = transcriptTimelineCache, cached.itemId == itemId, cached.stamp == stamp { return cached.timeline }
-        guard let timeline = (try? repository.loadTranscriptTimeline(itemId: itemId))?.timeline else { return nil }
+        guard let timeline = ((try? repository.loadTranscriptTimeline(itemId: itemId)) ?? nil).map(placingChaptersAgain) else { return nil }
+        // A repair saved just now moved the stamp; the next read takes the saved timeline under the new stamp.
         transcriptTimelineCache = (itemId: itemId, stamp: stamp, timeline: timeline)
         return timeline
+    }
+
+    /// A prepared article saved before #5524 has its chapters at the old places: they are placed again and saved, so the
+    /// rows, the next-chapter button and the chapter shown all read the same times. A save that fails still plays right.
+    private func placingChaptersAgain(_ stored: SourceTranscriptTimeline) -> TranscriptTimeline {
+        guard let item = try? repository.loadItem(id: stored.itemId),
+              let repaired = GeneratedTextChapterPlacement.repaired(
+                stored, item: item, map: (try? repository.loadListeningMap(itemId: stored.itemId)) ?? nil) else {
+            return stored.timeline
+        }
+        try? repository.saveTranscriptTimeline(repaired)
+        return repaired.timeline
     }
 
     private func sourceTranscriptTimeline(for session: Session) -> TranscriptTimeline? {
@@ -4491,7 +4505,8 @@ public final class SessionEngine {
             publisherAudioUnavailable[item.id] = nil
         }
         // The map carries the article's chapters too, as generated narration's does.
-        return plan.with(timeline: Self.generatedTextTimeline(plan.timeline, using: try? repository.loadListeningMap(itemId: item.id)))
+        return plan.with(timeline: Self.generatedTextTimeline(
+            plan.timeline, using: try? repository.loadListeningMap(itemId: item.id), text: item.text))
     }
 
     /// `item`, a stored article, as a new session plays it: with its publisher's recording as its
@@ -4631,27 +4646,17 @@ public final class SessionEngine {
         // download and creation date; metadata is not permission to replace
         // audio underneath already-anchored sessions or private maps.
         do {
-            var existing = try repository.loadItem(id: id)
-            // Explicit import also restores a trashed item, without rebuilding
-            // it and discarding its existing media/transcript association.
-            existing.deletedAt = nil
-            // Episode identity added since the item was first saved fills in only
-            // where it is missing; nothing already stored is replaced (#177).
-            if existing.episodeGUID == nil { existing.episodeGUID = Self.nonEmpty(candidate.episodeGUID) }
-            if existing.showTitle == nil { existing.showTitle = Self.nonEmpty(candidate.showTitle) }
-            if existing.publishedAt == nil { existing.publishedAt = Self.nonEmpty(candidate.publishedAt) }
-            // A restriction only ever adds (#5340).
-            if candidate.publisherBlocked == true { existing.publisherBlocked = true }
-            // An episode the listener added again shows as just added and not finished, as an article does (#4178).
-            // One the engine holds with its session still going is left as it is.
-            if listenerAdded, !itemIdsStillListening.contains(id) {
-                existing = ItemFinishedRule.addedAgain(existing)
-                keepHeldItemInStep(with: existing)
-            }
-            return existing
+            let existing = try repository.loadItem(id: id)
+            return reimportedItem(existing, from: candidate, listenerAdded: listenerAdded)
         } catch SessionKitError.missingFixture(let key) where key == "item:\(id)" || key == id {
             // A new identity gets a fresh record, never a legacy title-slug's
             // derivatives. Ambiguous old records remain available for recovery.
+        }
+        // The same episode may already be here under the other path's id: a link import saves an episode by its audio
+        // address and Following by its feed entry, so search-then-follow (or the reverse) made two rows (#5449). That
+        // item is reused with its own id; no stored id or id rule changes.
+        if let existing = try sameEpisodeItem(as: candidate, sourceIdentity: sourceIdentity) {
+            return reimportedItem(existing, from: candidate, listenerAdded: listenerAdded)
         }
         let title = candidate.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (candidate.sourceLink.title ?? request.inputURL) : candidate.title
         var item = Item(
@@ -4676,12 +4681,99 @@ public final class SessionEngine {
         item.showTitle = Self.nonEmpty(candidate.showTitle)
         item.publishedAt = Self.nonEmpty(candidate.publishedAt)
         if candidate.publisherBlocked == true { item.publisherBlocked = true }
+        if !candidate.episodeLinks.isEmpty { item.episodeLinks = candidate.episodeLinks }
         return item
     }
 
     private static func nonEmpty(_ value: String?) -> String? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
         return trimmed
+    }
+
+    private func reimportedItem(_ found: Item, from candidate: LinkResolutionCandidate, listenerAdded: Bool) -> Item {
+        var existing = found
+        // Explicit import also restores a trashed item, without rebuilding
+        // it and discarding its existing media/transcript association.
+        existing.deletedAt = nil
+        // Episode identity added since the item was first saved fills in only
+        // where it is missing; nothing already stored is replaced (#177).
+        if existing.episodeGUID == nil { existing.episodeGUID = Self.nonEmpty(candidate.episodeGUID) }
+        if existing.showTitle == nil { existing.showTitle = Self.nonEmpty(candidate.showTitle) }
+        if existing.publishedAt == nil { existing.publishedAt = Self.nonEmpty(candidate.publishedAt) }
+        if existing.episodeLinks == nil, !candidate.episodeLinks.isEmpty { existing.episodeLinks = candidate.episodeLinks }
+        // A restriction only ever adds (#5340).
+        if candidate.publisherBlocked == true { existing.publisherBlocked = true }
+        // An episode the listener added again shows as just added and not finished, as an article does (#4178).
+        // One the engine holds with its session still going is left as it is.
+        if listenerAdded, !itemIdsStillListening.contains(existing.id) {
+            existing = ItemFinishedRule.addedAgain(existing)
+            keepHeldItemInStep(with: existing)
+        }
+        return existing
+    }
+
+    /// A podcast item already in the Library (trash included) that is this candidate's episode (#5449). Of several, a
+    /// live one before a trashed one, then the oldest, then the lowest id.
+    ///
+    /// One signal is never enough, because each one repeats somewhere: a feed can reuse one static enclosure
+    /// ("latest.mp3") or one `<guid>` for every episode, and two shows can share a name. So a match needs a lead (the same
+    /// stored audio address, or the same GUID under the same show) confirmed by a second, different signal (the same
+    /// title, or both the address and the GUID), and two different GUIDs always mean two episodes. And a feed entry
+    /// (`sourceIdentity`) only reuses an item a link added, never another feed entry's item.
+    private func sameEpisodeItem(as candidate: LinkResolutionCandidate, sourceIdentity: String?) throws -> Item? {
+        let podcast = TargetType.transcriptBackedMedia.rawValue
+        let audio = Self.nonEmpty(candidate.audioURL)
+        let guid = Self.nonEmpty(candidate.episodeGUID)
+        let show = Self.foldedShowTitle(candidate.showTitle)
+        let title = Self.foldedEpisodeTitle(candidate.title)
+        func isSameEpisode(_ item: Item) -> Bool {
+            guard item.mediaType == podcast else { return false }
+            if sourceIdentity != nil, item.media?.url.map({ item.id == Self.audioURLItemId($0) }) != true { return false }
+            let storedGUID = Self.nonEmpty(item.episodeGUID)
+            if let guid, let storedGUID, storedGUID != guid { return false }
+            let sameAddress = audio != nil && item.media?.url == audio
+            let sameGUID = guid != nil && storedGUID == guid && show != nil && Self.foldedShowTitle(item.showTitle) == show
+            let sameTitle = title != nil && Self.foldedEpisodeTitle(item.title) == title
+            guard sameAddress || sameGUID else { return false }
+            return sameTitle || (sameAddress && sameGUID)
+        }
+        var found: [String: Item] = [:]
+        if let audio {
+            for item in try itemsForEpisodeLookup(mediaURL: audio) where isSameEpisode(item) { found[item.id] = item }
+        }
+        if let guid, show != nil {
+            for item in try itemsForEpisodeLookup(episodeGUID: guid) where isSameEpisode(item) { found[item.id] = item }
+        }
+        return found.values.min { lhs, rhs in
+            if (lhs.deletedAt == nil) != (rhs.deletedAt == nil) { return lhs.deletedAt == nil }
+            let (l, r) = (lhs.createdAt ?? .distantFuture, rhs.createdAt ?? .distantFuture)
+            return l != r ? l < r : lhs.id < rhs.id
+        }
+    }
+
+    private func itemsForEpisodeLookup(mediaURL: String) throws -> [Item] {
+        if let lookup = repository as? any ItemEpisodeLookup { return try lookup.listItems(withMediaURL: mediaURL) }
+        return try repository.listItems(includeDeleted: true).filter { $0.media?.url == mediaURL }
+    }
+
+    private func itemsForEpisodeLookup(episodeGUID: String) throws -> [Item] {
+        if let lookup = repository as? any ItemEpisodeLookup {
+            // The GUID is stored trimmed, so the exact read finds it; the trimmed compare above settles it.
+            return try lookup.listItems(withEpisodeGUID: episodeGUID)
+        }
+        return try repository.listItems(includeDeleted: true).filter { Self.nonEmpty($0.episodeGUID) == episodeGUID }
+    }
+
+    private static func foldedShowTitle(_ title: String?) -> String? {
+        nonEmpty(title)?.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    /// An episode title's words, folded as search folds them, so punctuation and curly quotes don't tell two copies of
+    /// one title apart.
+    private static func foldedEpisodeTitle(_ title: String?) -> String? {
+        guard let title = nonEmpty(title) else { return nil }
+        let words = ITunesSearchSourceResolver.words(title)
+        return words.isEmpty ? nil : words.joined(separator: " ")
     }
 
     private func resolvedSourceItemId(
@@ -4694,6 +4786,15 @@ public final class SessionEngine {
         // path case and query parameters: either can distinguish episodes.
         let identity = sourceIdentity.map { "feed-entry:\($0)" }
             ?? "audio-url:\(candidate.audioURL ?? request.inputURL)"
+        return Self.sourceItemId(identity: identity)
+    }
+
+    /// The id a link import gives the episode at `audioURL`: how a link-added item is told from a feed entry's.
+    private static func audioURLItemId(_ audioURL: String) -> String {
+        sourceItemId(identity: "audio-url:\(audioURL)")
+    }
+
+    private static func sourceItemId(identity: String) -> String {
         let digest = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
         return "item-source-v2-\(digest)"
     }
@@ -5251,11 +5352,12 @@ public final class SessionEngine {
         _ handoff: BrowserTextHandoff,
         structuredDocument: StructuredDocument? = nil,
         listenerAdded: Bool = true
-    ) throws -> (Item, ListeningMap?, StructuredDocument?, Bool) {
-        guard case .records(let item, let map, let document, let persisted) = try browserTextImporter(listenerAdded: listenerAdded).outcome(handoff, structuredDocument: structuredDocument, upgrade: .inline) else {
+    ) throws -> (Item, ListeningMap?, StructuredDocument?, Bool, DraftImportResult?) {
+        let result = try browserTextImporter(listenerAdded: listenerAdded).outcomeWithDraft(handoff, structuredDocument: structuredDocument, upgrade: .inline)
+        guard case .records(let item, let map, let document, let persisted) = result.outcome else {
             throw SessionKitError.invalidCommandForState("importBrowserText")
         }
-        return (item, map, document, persisted)
+        return (item, map, document, persisted, result.draft)
     }
 
     /// `listenerAdded: false` is only for an import the listener didn't ask for; the source-elements save passes it

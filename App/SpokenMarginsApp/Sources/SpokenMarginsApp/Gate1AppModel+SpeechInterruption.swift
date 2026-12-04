@@ -51,11 +51,13 @@ extension Gate1AppModel {
                 snapshot = try engine.reconcileSystemInitiatedPause()
                 refreshSelectedItemInBackground()
                 diagnostics["mediaPlaybackInterruption"] = "paused"
+                watchForMusicTakeover { try $0.resumePlaybackAfterInterruption() } // music started over the item (#4677)
             } catch {
                 diagnostics["mediaPlaybackInterruption"] = "pause_failed:\(SafeErrorText.describe(error))"
                 reportWarning("Playback could not be paused cleanly after the audio route changed.")
             }
         case .endedResumeRequested:
+            endMusicTakeoverWatch()
             guard snapshot.status == .paused, let engine else {
                 diagnostics["mediaPlaybackInterruption"] = "resume_skipped"
                 return
@@ -133,11 +135,13 @@ extension Gate1AppModel {
                 snapshot = try engine.reconcileSystemInitiatedPause()
                 refreshSelectedItemInBackground()
                 diagnostics["speechPlaybackInterruption"] = "paused"
+                watchForMusicTakeover { try $0.resumePlayback() } // music started over the item (#4677)
             } catch {
                 diagnostics["speechPlaybackInterruption"] = "pause_failed:\(SafeErrorText.describe(error))"
                 reportWarning("Playback could not be paused cleanly after the audio route changed.")
             }
         case .endedResumeRequested:
+            endMusicTakeoverWatch()
             guard snapshot.status == .paused, let engine else {
                 noteSpeechInterruptionResume(.skipped)
                 return

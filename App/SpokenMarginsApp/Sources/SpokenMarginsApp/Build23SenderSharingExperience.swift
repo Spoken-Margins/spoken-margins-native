@@ -5,10 +5,16 @@ import SwiftUI
 
 @MainActor
 struct Build23SenderSharingExperience: View {
+    /// The sheet's only window on the model (#5600). The coordinator redraws the sheet when a sharing input changes or
+    /// when this item starts or stops playing, never for a position tick. The sheet used to watch the whole model as
+    /// well, so every playback publish ran this body, rebuilt the snapshot and laid the list out again while the
+    /// listener watched it: the sheet jumped, and `scripts/tests/test_share_sheet_observation.py` keeps it from coming back.
     @ObservedObject var coordinator: Build23SharingCoordinator
-    @EnvironmentObject private var model: Gate1AppModel
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// The listener's own text size: the send bar caps its text, so its layout and the More sheet read this one.
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var hasBegun = false
     @State private var isSystemSharePresented = false
     @State private var verifiedShareURLForPresentation: URL?
@@ -25,6 +31,9 @@ struct Build23SenderSharingExperience: View {
     #endif
 
     var body: some View {
+        #if DEBUG
+        let _ = ScreenRedrawProbe.record("shareSheet")
+        #endif
         withShareLink(screen)
     }
 
@@ -34,81 +43,57 @@ struct Build23SenderSharingExperience: View {
     private func withShareLink(_ content: some View) -> some View {
         #if SM_SHARE_LINK_CREATION
         content
-            .modifier(ShareLinkPresentation(sender: linkSender, packageURL: coordinator.verifiedShareFileURL) { packet in
+            .modifier(ShareLinkPresentation(sender: linkSender, packageURL: coordinator.verifiedShareFileURL, isSpokenNote: coordinator.sharedItemIsSpokenNote) { packet in
                 coordinator.recordSystemShareCompleted(packetURL: packet)
             })
             .onChange(of: linkSender.state) { _, state in
                 // The link's share sheet is about to show it: the star counts start again (#4173).
                 if case .ready = state { coordinator.recordSystemShareShown() }
             }
-            .task { isLinkOffered = await linkSender.isOffered() }
+            .task {
+                isLinkOffered = await linkSender.isOffered()
+                // Only once links are offered: at `onAppear` the switch is still unread (#1728 Design, flow 6).
+                if isLinkOffered { await linkSender.refreshStandingIfDue() }
+            }
+            .onChange(of: linkSender.standing) { _, standing in
+                // After a tap's answer stops links, say the row once; a later visit or a quiet check says nothing.
+                guard linkSender.standingChangedByTap, let label = ShareLinkStandingWords.accessibilityLabel(standing) else { return }
+                AccessibilityNotification.Announcement(label).post()
+            }
             .onDisappear { linkSender.takedownNoticeWasShown() }
         #else
         content
         #endif
     }
 
-    /// The heading with Cancel, and Export for the same item (#5306). With Export the row is an `AdaptiveStack`: side by
-    /// side while all three fit on one line each, otherwise the heading above Export and Cancel, and at accessibility
-    /// sizes each on its own line, so no label breaks mid-word and Cancel stays on screen. A reply sheet offers no
-    /// Export and keeps its row as it was.
-    @ViewBuilder
+    /// The heading with Cancel, and Export for the same item (#5306), pinned at the top of the sheet so they stay in
+    /// reach while a long list scrolls (#5314). A reply sheet offers no Export.
     private func senderHeader(_ snapshot: Build23SharingSnapshot) -> some View {
-        if ShareExportSwitch.offersExport(isReplyBack: snapshot.isReplyBack) {
-            AdaptiveStack(spacing: 12) {
-                senderHeading
-                AdaptiveSpacer()
-                AdaptiveStack(spacing: 16) {
-                    Button(ShareExportSwitch.exportButtonTitle, systemImage: "doc.text") {
-                        switchToExport()
-                    }
-                    .labelStyle(.titleAndIcon)
-                    .disabled(model.exportSessionForShareSwitch() == nil)
-                    .accessibilityHint(ShareExportSwitch.exportButtonHint)
-                    .accessibilityIdentifier("build23.sender.export")
-                    senderCancel
-                }
-            }
-        } else {
-            HStack(alignment: .center) {
-                senderHeading
-                Spacer()
-                senderCancel
-            }
+        Build23SenderHeaderBar(
+            heading: coordinator.senderHeading,
+            offersExport: ShareExportSwitch.offersExport(isReplyBack: snapshot.isReplyBack),
+            exportEnabled: coordinator.exportSessionForShareSwitch != nil,
+            compactHeight: verticalSizeClass == .compact,
+            onExport: switchToExport,
+            onCancel: { coordinator.send(.cancel) }
+        )
+    }
+
+    /// Replies arrive marked new, so the friend can hear just them (#4785). A sentence to read, not a control, so it
+    /// opens the scrolling content at full size rather than growing the pinned bar (#5314).
+    @ViewBuilder
+    private var senderCaption: some View {
+        if let caption = coordinator.senderCaption {
+            Text(caption)
+                .font(.footnote)
+                .foregroundStyle(AppColors.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("build23.sender.caption")
         }
     }
 
-    private var senderHeading: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(coordinator.senderHeading)
-                .font(.headline)
-                .foregroundStyle(AppColors.text)
-                .accessibilityIdentifier("build23.sender.heading")
-            // Replies arrive marked new, so the friend can hear just them (#4785).
-            if let caption = coordinator.senderCaption {
-                Text(caption)
-                    .font(.footnote)
-                    .foregroundStyle(AppColors.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("build23.sender.caption")
-            }
-        }
-    }
-
-    private var senderCancel: some View {
-        Button("Cancel", role: .cancel) {
-            coordinator.send(.cancel)
-        }
-        .accessibilityIdentifier("build23.sender.cancel")
-    }
-
-    /// The header's Export (#5306): close this sheet the way Cancel does, then open the Export screen on the same item.
-    /// The session is read first, while the sheet still names the one it was sharing from.
-    /// Nothing closes when Export could not open: no session to export, or a Margin being recorded.
     private func switchToExport() {
-        guard let sessionId = model.exportSessionForShareSwitch(), !model.recordingNavigationIsLocked else { return }
-        coordinator.send(.cancel)
-        model.openExportFromShareSheet(sessionId: sessionId)
+        coordinator.switchToExport()
     }
 
     /// Whether the main Share button makes a link. False in a build without links, while the server says no, and when this
@@ -118,6 +103,27 @@ struct Build23SenderSharingExperience: View {
         isLinkOffered && linkSender.shareLinkAfterwards != .hidden
         #else
         false
+        #endif
+    }
+
+    /// Which pinned bar to draw (#1728 Design): links as before, or paused or ended, which lead with Send as a file.
+    private var linkBarState: ShareLinkBarState {
+        #if SM_SHARE_LINK_CREATION
+        linkSender.barState(isLinkOffered: isLinkOffered)
+        #else
+        .today
+        #endif
+    }
+
+    /// A paused or ended sender: Send as a file is the filled action and Share link stays, dimmed, under it.
+    private var linksStopped: Bool { linkBarState.linksStopped }
+
+    /// The staged morph runs only when a tap's answer stopped links; anything else cross-fades.
+    private var linkBarAnimation: Animation {
+        #if SM_SHARE_LINK_CREATION
+        linkSender.standingChangedByTap ? .easeOut(duration: 0.4) : .easeInOut(duration: 0.2)
+        #else
+        .default
         #endif
     }
 
@@ -144,11 +150,15 @@ struct Build23SenderSharingExperience: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                senderHeader(snapshot)
+                senderCaption
                 backToSelectionLink(snapshot)
                 if let error = shareError(snapshot) {
                     FailureMessageLabel(error)
                         .accessibilityIdentifier("build23.sender.share.error")
+                }
+                // The compact bars leave the link's status lines out (#5411); they sit here, where each stage opens.
+                if !barMode.linkStatusInBar, snapshot.stage != .share {
+                    linkStatusLines(stage: snapshot.stage, inScrollingContent: true)
                 }
                 if Build23SenderPresentation.offersShareWithoutMatching(
                     previewState: snapshot.previewState, includesAcousticEvidence: snapshot.includesAcousticEvidence
@@ -183,45 +193,47 @@ struct Build23SenderSharingExperience: View {
                         .accessibilityIdentifier("build23.sender.map-text-stays-notice")
                 }
                 stageContent(snapshot)
+                // The compact bars leave the file caption out; it ends the scrolling content, full size (#5335).
+                if !barMode.fileCaptionInBar {
+                    fileCaption(snapshot)
+                }
             }
             .frame(maxWidth: 960, alignment: .leading)
             .padding(.horizontal, 20)
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity, alignment: .top)
         }
+        // Each stage opens on a fresh scroll view, at its top (#5313). One scroll view kept across stages carried the
+        // last stage's offset and insets: back from the system share sheet, which drops the pinned bar while it is up,
+        // the list drew a blank band above its heading and no cards until the next drag.
+        .id(snapshot.stage)
+        // The heading, Export and Cancel stay pinned at the top while the list scrolls (#5314). Outside `.id`, so the
+        // bar is not re-created per stage.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            senderHeader(snapshot)
+        }
         // Review and Share stay pinned at the bottom, within thumb reach, rather than scrolling away (#147).
         .safeAreaInset(edge: .bottom) {
             if snapshot.stage != .share {
-                VStack(alignment: .leading, spacing: 8) {
-                    // The step the sender can act on sits directly above the button that ends the task (#3839).
+                Build23SenderSendBar(
+                    mode: barMode,
+                    countText: barCountText(snapshot),
+                    waitCount: snapshot.stage == .review ? snapshot.sendWaitCount : nil,
+                    onStopWait: { coordinator.send(.stopSendWait) }
+                ) {
                     if let step = snapshot.pinnedStep {
-                        Build23PinnedStepLine(step: step)
+                        Build23PinnedStepLine(step: step, fullTypeSize: dynamicTypeSize, lineLimit: barMode.stepLineLimit)
                     }
-                    if snapshot.stage == .review, snapshot.showsList, !isOneMarginShare(snapshot) {
-                        // The top card scrolls away; the count stays in reach (#4647).
-                        Text(ShareReviewCardWords.barCount(included: snapshot.includedCount, total: snapshot.selectableCount))
-                            .font(.caption)
-                            .foregroundStyle(AppColors.secondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityIdentifier("build23.sender.bar.count")
-                    }
-                    linkStatusLines
-                    if let count = snapshot.sendWaitCount, snapshot.stage == .review {
-                        Build23SendWaitRow(count: count) {
-                            coordinator.send(.stopSendWait)
-                        }
-                    } else {
-                        primaryAction(snapshot)
-                            .controlSize(.large)
-                            .frame(maxWidth: .infinity)
-                        secondaryAction(snapshot)
-                    }
+                } status: {
+                    linkStatusLines(stage: snapshot.stage, inScrollingContent: false)
+                } primary: {
+                    primaryAction(snapshot)
+                } secondary: {
+                    secondaryAction(snapshot)
+                } caption: {
                     fileCaption(snapshot)
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .background(AppColors.bone)
+                .motionAnimation(linkBarAnimation, value: linkBarState)
             }
         }
         .background(AppColors.bone.ignoresSafeArea())
@@ -275,15 +287,14 @@ struct Build23SenderSharingExperience: View {
             Text(ShareReviewCardWords.failureMessage(count: snapshot.sendWaitFailedCount ?? 1))
         }
         // A first link while voices are made: the consent words, at the tap (#4647).
-        .alert(ShareLinkConsentCopy.title, isPresented: $isWaitConsentPresented) {
-            Button(ShareLinkConsentCopy.accept) {
-                ServerSendConsent.record(.shareLinks)
+        .modifier(ShareLinkConsentPrompt(
+            isPresented: $isWaitConsentPresented,
+            onAgree: {
+                ServerSendConsent.record(.shareLinks, repliesOffered: LinkReplies.offered)
                 coordinator.send(.beginSendWait(.link))
-            }
-            Button(ShareLinkConsentCopy.decline, role: .cancel) {}
-        } message: {
-            Text(ShareLinkConsentCopy.message)
-        }
+            },
+            onDecline: {}
+        ))
         .trackedSheet(isPresented: $isSystemSharePresented, onDismiss: finishSystemShare) {
             if let packageURL = verifiedShareURLForPresentation {
                 SharedSpokenMarginsPackageActivityView(
@@ -310,6 +321,20 @@ struct Build23SenderSharingExperience: View {
         }
     }
 
+    /// The send bar's layout for the listener's text size and orientation (#5335).
+    private var barMode: ShareSheetBarLayout.Mode {
+        ShareSheetBarLayout.mode(
+            accessibilityTextSize: dynamicTypeSize.isAccessibilitySize,
+            compactHeight: verticalSizeClass == .compact
+        )
+    }
+
+    /// "5 of 5 selected" on the list's bar; the top card scrolls away, the count stays in reach (#4647).
+    private func barCountText(_ snapshot: Build23SharingSnapshot) -> String? {
+        guard snapshot.stage == .review, snapshot.showsList, !isOneMarginShare(snapshot) else { return nil }
+        return ShareReviewCardWords.barCount(included: snapshot.includedCount, total: snapshot.selectableCount)
+    }
+
     @ViewBuilder
     private func primaryAction(_ snapshot: Build23SharingSnapshot) -> some View {
         let includedCount = snapshot.selectionSummary.packetCount
@@ -321,10 +346,19 @@ struct Build23SenderSharingExperience: View {
             .filledActionButton()
             .disabled(!snapshot.canAdvance)
             .accessibilityIdentifier("build23.sender.select.continue")
+        case .review where linksStopped:
+            Build23SendFileButton(
+                isEnabled: snapshot.canAdvance, identifier: "build23.sender.review.share.file", compact: barMode != .standard,
+                prominent: true
+            ) {
+                share(.file)
+            }
+            .motionTransition(Self.stoppedBarEntrance)
         case .review where sharesLink:
             linkShareButton(isWorking: Build23ShareRequestPolicy.showsMakingLink(isMakingLink: isMakingLink, pendingShare: coordinator.pendingShare))
                 .disabled(!snapshot.canAdvance || linkButtonBlocked)
                 .accessibilityIdentifier("build23.sender.review.share")
+                .motionTransition(.opacity.combined(with: .scale(scale: 0.92)))
         case .review:
             Button("Share \(includedCount)", systemImage: "square.and.arrow.up") {
                 shareVerifiedPackage()
@@ -332,10 +366,20 @@ struct Build23SenderSharingExperience: View {
             .filledActionButton()
             .disabled(!snapshot.canAdvance)
             .accessibilityIdentifier("build23.sender.review.share")
+        case .recipientPreview where linksStopped:
+            Build23SendFileButton(
+                isEnabled: snapshot.previewState == .ready && coordinator.verifiedShareFileURL != nil,
+                identifier: "build23.sender.share.present", compact: barMode != .standard, prominent: true,
+                isPreparing: snapshot.previewState == .building
+            ) {
+                sendPreviewedFile()
+            }
+            .motionTransition(Self.stoppedBarEntrance)
         case .recipientPreview where sharesLink:
             linkShareButton(isWorking: Build23ShareRequestPolicy.showsMakingLink(isMakingLink: isMakingLink, pendingShare: coordinator.pendingShare))
                 .disabled(snapshot.previewState != .ready || linkButtonBlocked)
                 .accessibilityIdentifier("build23.sender.preview.share")
+                .motionTransition(.opacity.combined(with: .scale(scale: 0.92)))
         case .recipientPreview:
             Button(
                 snapshot.previewState == .building ? "Getting ready…" : "Share \(includedCount)",
@@ -369,20 +413,68 @@ struct Build23SenderSharingExperience: View {
     }
 
     @ViewBuilder
-    private var linkStatusLines: some View {
+    private func linkStatusLines(stage: Build23SharingStage, inScrollingContent: Bool) -> some View {
         #if SM_SHARE_LINK_CREATION
+        if linksStopped {
+            // The row replaces the refusal line and the takedown line, on the steps with a Share button only (both
+            // positions also draw on select).
+            if stage == .review || stage == .recipientPreview {
+                ShareLinkStandingRow(
+                    standing: linkSender.standing, inScrollingContent: inScrollingContent,
+                    onDrawn: { linkSender.takedownNoticeWasDrawn() }
+                )
+                .motionTransition(Self.stoppedBarEntrance)
+            }
+        } else {
+            linkLines(inScrollingContent: inScrollingContent)
+        }
+        #endif
+    }
+
+    #if SM_SHARE_LINK_CREATION
+    @ViewBuilder
+    private func linkLines(inScrollingContent: Bool) -> some View {
         let lines = ShareLinkStatusLines(
             state: linkSender.state,
             companionNote: linkSender.companionNote,
             showsTakedownNotice: linkSender.showsTakedownNotice,
             onTakedownNoticeDrawn: { linkSender.takedownNoticeWasDrawn() },
             playCheckLine: linkSender.playCheckLine,
-            playCheckLinkID: linkSender.playCheckLinkID
+            playCheckLinkID: linkSender.playCheckLinkID,
+            inScrollingContent: inScrollingContent
         )
         // Below the minimum build the button is hidden, and the update line shows anyway (#4134).
         if sharesLink || linkSender.shareLinkAfterwards == .hidden, lines.hasLines {
             lines
         }
+    }
+    #endif
+
+    /// How a paused or ended bar's parts arrive (#1728 Design, Motion): the link capsule shrinks out, and the row, Send as
+    /// a file and the dimmed Share link rise 8 pt and fade in, under the bar's `motionAnimation`. Under Reduce Motion the
+    /// bar has no animation, so it appears settled at once.
+    static let stoppedBarEntrance = AnyTransition.asymmetric(
+        insertion: .opacity.combined(with: .offset(y: 8)),
+        removal: .opacity
+    )
+
+    /// "Share link" while links are paused or ended (#1728 Design, default 2): the same control, dimmed and disabled under
+    /// Send as a file, never removed or renamed. It keeps the main button's identifier on each step.
+    @ViewBuilder
+    private func stoppedLinkButton(identifier: String) -> some View {
+        #if SM_SHARE_LINK_CREATION
+        Button {} label: {
+            Label("Share link", systemImage: "link")
+                .font(barMode != .standard ? .subheadline.weight(.semibold) : .body)
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(AppColors.secondaryText)
+        .disabled(true)
+        .modifier(CompactBarLargeContentViewer(isOn: barMode != .standard))
+        .accessibilityHint(ShareLinkStandingWords.shareLinkHint(linkSender.standing) ?? "")
+        .accessibilityIdentifier(identifier)
+        .motionTransition(Self.stoppedBarEntrance)
         #endif
     }
 
@@ -409,10 +501,15 @@ struct Build23SenderSharingExperience: View {
     @ViewBuilder
     private func secondaryAction(_ snapshot: Build23SharingSnapshot) -> some View {
         switch snapshot.stage {
+        case .review where linksStopped:
+            stoppedLinkButton(identifier: "build23.sender.review.share")
+        case .recipientPreview where linksStopped:
+            stoppedLinkButton(identifier: "build23.sender.preview.share")
         case .review where sharesLink:
             Build23SendFileButton(
                 isEnabled: snapshot.canAdvance && !isMakingLink,
-                identifier: "build23.sender.review.share.file"
+                identifier: "build23.sender.review.share.file",
+                compact: barMode != .standard
             ) {
                 share(.file)
             }
@@ -420,7 +517,8 @@ struct Build23SenderSharingExperience: View {
             if snapshot.previewState == .ready, snapshot.verifiedPreview != nil {
                 Build23SendFileButton(
                     isEnabled: coordinator.verifiedShareFileURL != nil && !isMakingLink,
-                    identifier: "build23.sender.share.present"
+                    identifier: "build23.sender.share.present",
+                    compact: barMode != .standard
                 ) {
                     sendPreviewedFile()
                 }
@@ -437,8 +535,9 @@ struct Build23SenderSharingExperience: View {
     private func fileCaption(_ snapshot: Build23SharingSnapshot) -> some View {
         switch snapshot.stage {
         case .review:
-            Build23FileNeedsAppCaption(linksOffered: sharesLink)
-        case .recipientPreview where !sharesLink:
+            // Paused or ended keeps only the needs-the-app sentence: the half about links compares against a dimmed choice.
+            Build23FileNeedsAppCaption(linksOffered: sharesLink && !linksStopped)
+        case .recipientPreview where !sharesLink || linksStopped:
             Build23FileNeedsAppCaption(linksOffered: false)
         case .recipientPreview where snapshot.previewState == .ready && snapshot.verifiedPreview != nil:
             Build23FileNeedsAppCaption(linksOffered: true)
@@ -512,15 +611,10 @@ struct Build23SenderSharingExperience: View {
                             .accessibilityIdentifier("build23.sender.noPlace.all")
                     }
                     if !oneMargin {
-                        Build23WrappingLayout(spacing: 8) {
-                            Button("Select all shown") {
-                                setVisibleIncluded(true, margins: visibleMargins)
-                            }
-                            Button("Select none shown") {
-                                setVisibleIncluded(false, margins: visibleMargins)
-                            }
-                        }
-                        .buttonStyle(.bordered)
+                        Build23SelectShownButtons(
+                            selectAll: { setVisibleIncluded(true, margins: visibleMargins) },
+                            selectNone: { setVisibleIncluded(false, margins: visibleMargins) }
+                        )
                         .disabled(inert || visibleMargins.isEmpty)
                     }
                 }
@@ -857,7 +951,11 @@ struct Build23SenderSharingExperience: View {
             if visibleMargins.isEmpty {
                 marginList(visibleMargins, snapshot: snapshot)
             } else {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                // Eager, not lazy (#5600). A lazy stack guesses the height of cards it has not drawn, and the cards change
+                // height as their words are cleaned, so each guess corrected moved the list: the sheet jumped, drew a blank
+                // band above its heading, or lost the heading above a list that thought it was at its top, where a pull
+                // down closed the sheet instead of scrolling. A share holds tens of Margins, not thousands.
+                VStack(alignment: .leading, spacing: 12) {
                     ForEach(visibleMargins) { margin in
                         Build23MarginListCard(
                             margin: margin,
@@ -1174,7 +1272,7 @@ struct Build23SenderSharingExperience: View {
     /// disabled "Share link" can't leave another Share button doing nothing (#4134 audit).
     private var linkAllowedNow: Bool {
         #if SM_SHARE_LINK_CREATION
-        linkSender.shareLinkAfterwards.makesLink(offered: sharesLink)
+        linkSender.makesLink(offered: sharesLink)
         #else
         false
         #endif
@@ -1189,7 +1287,7 @@ struct Build23SenderSharingExperience: View {
         // A voice the share needs is still being made: wait for it, never send without it (#4647). A first link asks
         // for consent here, at the tap, so the sender answers while the voices are made.
         if snapshot.stage == .review, snapshot.readiness.isWaiting {
-            if kind == .link, !ServerSendConsent.hasConsented(to: .shareLinks) {
+            if kind == .link, !ServerSendConsent.hasConsented(to: .shareLinks, repliesOffered: LinkReplies.offered) {
                 isWaitConsentPresented = true
             } else {
                 coordinator.send(.beginSendWait(kind))
@@ -1254,7 +1352,9 @@ struct Build23SenderSharingExperience: View {
                 return
             }
             guard let packageURL = coordinator.verifiedShareFileURL else { return }
-            linkSender.makeLink(packageURL: packageURL)
+            linkSender.makeLink(
+                packageURL: packageURL, isSpokenNote: coordinator.sharedItemIsSpokenNote,
+                itemId: coordinator.sharedItemID, replyBoxes: coordinator.replyBoxes)
             #else
             presentVerifiedSystemShare()
             #endif

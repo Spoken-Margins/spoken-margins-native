@@ -28,7 +28,7 @@ public enum ListeningRuleScreens {
             if let showTitle { return "\(verb) \(showTitle) episodes about \(words)\(tail)" }
             return "\(verb) episodes about \(words) from a show you no longer follow\(tail)"
         case .list:
-            return "\(verb) episodes about \(words) in \(listName ?? "a deleted list")\(tail)"
+            return "\(verb) episodes about \(words) in \(listName ?? "a deleted collection")\(tail)"
         case .any:
             return "\(verb) episodes about \(words) from any show\(tail)"
         }

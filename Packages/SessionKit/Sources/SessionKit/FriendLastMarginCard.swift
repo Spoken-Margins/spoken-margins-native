@@ -4,6 +4,8 @@ import Foundation
 /// To answer him, add a Margin of your own." No new buttons; the card holds the pinned slot, and the answer is made with
 /// the player's own button. "Him" would be wrong for some senders, so the second line names the sender again. With no
 /// name it says "That was the last Margin" and never invents "your friend" (#3597); only several senders say "your friends".
+/// When every friend's layer came through an introduction link (#4784) it invites no answer to the sender: "Add a Margin
+/// of your own. It stays on this phone unless you share it."
 extension PinnedMarginCard {
     /// The card for an item that holds friends' Margins, once one has been heard and none is ahead. Nil on the listener's
     /// own items (no live friend layer), before any Margin was heard, and while `answerSaved` holds the slot: the news that
@@ -14,12 +16,13 @@ extension PinnedMarginCard {
         now: Date,
         heardAMargin: Bool,
         localMargins: [Interjection],
-        layers: [ImportedCommentaryLayer]
+        layers: [ImportedCommentaryLayer],
+        introLinkIDs: Set<String> = []
     ) -> PinnedMarginCard? {
         guard heardAMargin else { return nil }
-        let live = layers.filter { $0.deletedAt == nil }.sorted { $0.importedAt < $1.importedAt }
+        let live = layers.friendLayers.filter { $0.deletedAt == nil }.sorted { $0.importedAt < $1.importedAt }
         guard !live.isEmpty else { return nil }
-        guard answerSaved(now: now, localMargins: localMargins, layers: layers) == nil else { return nil }
+        guard answerSaved(now: now, localMargins: localMargins, layers: layers, introLinkIDs: introLinkIDs) == nil else { return nil }
         // One sender per name; the senders with no name count once between them, since nothing tells them apart.
         var names: [String] = []
         var hasUnnamed = false
@@ -32,7 +35,8 @@ extension PinnedMarginCard {
         }
         let senders = names.count + (hasUnnamed ? 1 : 0)
         let subject: Subject = senders == 1 ? .friend(names.first) : .friend(nil)
-        return PinnedMarginCard(subject: subject, stage: .lastMargin(senders: senders))
+        let intro = live.allSatisfy { $0.cameThroughIntroLink(introLinkIDs) }
+        return PinnedMarginCard(subject: subject, stage: .lastMargin(senders: senders, intro: intro))
     }
 }
 
@@ -49,8 +53,8 @@ public enum PlaybackShareStart: Equatable, Sendable {
     /// Margins screen (`ReplyBackOffer`), linked as a reply or not; the offer decides which start picked, so the sheet
     /// never opens with nothing chosen. The 20-second window that links a reply is untouched: a Margin made later
     /// travels back through the same sheet.
-    public static func start(localMargins: [Interjection], layers: [ImportedCommentaryLayer]) -> PlaybackShareStart {
-        guard let offer = ReplyBackOffer.make(localMargins: localMargins, layers: layers) else { return .defaults }
+    public static func start(localMargins: [Interjection], layers: [ImportedCommentaryLayer], introLinkIDs: Set<String> = []) -> PlaybackShareStart {
+        guard let offer = ReplyBackOffer.make(localMargins: localMargins, layers: layers, introLinkIDs: introLinkIDs) else { return .defaults }
         return .friendAnswersPicked(offer)
     }
 }

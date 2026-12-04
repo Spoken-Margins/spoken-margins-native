@@ -1,0 +1,110 @@
+# Test Desk working notes
+
+What a Test Desk session learned by doing, kept on disk so the desk can compact hard and start the next job from here
+instead of from its own long history. [SKILL.md](SKILL.md) is the rulebook; this file is the how-to and the traps.
+**After each job, add any new trap here** (one line under "Traps", with the date and the issue).
+
+## Simulator pool
+
+- The pool is in `~/Library/Caches/SpokenMarginsLane/desk-simulator-pool.json`. As of 2026-12-04 it holds
+  `SM Lane Desk pool 1` (`43D45FA0…`) and `SM Lane Desk pool 2` (`85681B4D…`), iPhone 17, both healthy.
+- Take one: `UDID=$(scripts/lane-sim-boot --pool 2>/tmp/pool.err)`. Stdout is only the UDID; the progress lines go
+  to stderr. A first boot after an erase takes 1 to 3 minutes. Run it in the foreground with a 10-minute timeout,
+  or in the background and wait for the task to end; don't poll it.
+- Give it back once: `scripts/lane-sim-boot --done "$UDID"` (prints `released: watcher stopped, shut down, erased and
+  kept in the desk pool`). A second `--done` can shut down another run that has since taken the device.
+- Build before you take the device: a simulator slot halves the build slots, and nothing runs while a device boots.
+- Mute before a run that might play audio (`osascript -e 'set volume with output muted'`), unmute at the end
+  (`... without output muted`). Never change the Mac's default input or output.
+
+## Two ways to check a screen
+
+1. **Real taps (journeys, proofs).** Install the app, drive it with AXe (`axe tap --id … --tap-style physical`),
+   read the screen with `scripts/ax-look "$UDID"`, and capture with `xcrun simctl io "$UDID" screenshot <png>`.
+   Text size: `xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large` (AX5) and back with
+   `large`. Use this whenever the request says "real use", a link, a file or a tap.
+2. **Look harness (a screen's look only).** For "how does screen X look in light/dark at default/AX5" when the
+   state is hard to reach by taps (a book club with a waiting post, a server answer). An XCTest mounts the SwiftUI
+   view in a `UIWindow` with seeded records and prints each picture into the test log. It is not a real-use proof;
+   say "look harness, seeded records, no taps" in the report.
+
+## Look harness
+
+Files: [look/ClubLookTests.swift.template](look/ClubLookTests.swift.template) (book club, PRs #5747 and #5790)
+and [look/look_decode.py](look/look_decode.py).
+
+1. In your own worktree, check out the PR head detached (`git checkout --detach <sha>`). The write guard lets a
+   session write only in its own worktree, `artifacts/` and its scratchpad, so a new `lane-<sha>` worktree for the
+   test file is refused: use the session's worktree and put it back afterwards.
+2. Copy the template to `App/SpokenMarginsAppTests/ClubLookTests.swift`, keep or write the one test you need, and
+   delete the header comment lines if you like. The project uses synchronized folders, so no `project.yml` or
+   `xcodegen` step is needed.
+3. Build: `../../../scripts/xcodebuild-lane -project SpokenMarginsNative.xcodeproj -scheme SpokenMarginsApp
+   -destination 'generic/platform=iOS Simulator' build-for-testing > build.log 2>&1` (from a worktree under
+   `.claude/worktrees/`). Check `grep -c "TEST BUILD SUCCEEDED" build.log`; a full build from clean is 5 to 8 min.
+4. Take a pool device, then run only that test:
+   `../../../scripts/xcodebuild-lane test-without-building -xctestrun .build/dd/Build/Products/SpokenMarginsApp_iphonesimulator27.2-arm64.xctestrun -destination "id=$UDID" -only-testing:SpokenMarginsAppTests/ClubLookTests/<test> > test.log 2>&1`.
+5. Decode: `python3 .claude/skills/journey/look/look_decode.py test.log <main checkout>/artifacts/lane/<id> <prefix>`.
+   It prints `ok <name>` per picture. Pictures are 2x; a `tall` mount is 804 x 4800, so crop before reading.
+6. `grep "SMNODE <shot>" test.log` lists every label and identifier on a shot with its frame: read it before the
+   picture, it is far cheaper and settles most "is X on screen" questions.
+7. Clean up: `--done` the device, delete the test file, `git checkout -- <any app file you edited>`, `rm -rf .build`,
+   switch back, `git status` clean.
+
+Harness recipes:
+- **Light and dark:** after `mount`, set `mounted.window.overrideUserInterfaceStyle = .light` or `.dark`.
+- **AX5:** `ContentSizeCategory.accessibilityExtraExtraExtraLarge` in `mount`.
+- **Before/after with no "before" screen on main:** revert just the changed line in the PR build, rebuild, rerun,
+  decode with prefix `before-`. Sample pixel colours with PIL to report the change in numbers.
+- **Seeding a club:** `makeModel()` in the template saves an episode, two friends' imported layers (Ana, Ben), own
+  Margins and a joined club "Thursday Readers". Add more `ClubRecord`s with `store.saveClub`, then
+  `await model.clubs.reloadRecords()`. A post waiting for its book is `waitingPosts: [ClubRecord.WaitingPost(seq:,
+  lastTried:, firstSeen:)]`. Own Margins made after `joinedAt` are postable, so the pinned button reads "Post N new
+  Margins" rather than "Invite friends" unless `joinedAt` is after them.
+- **Face colour:** a name's face tone is FNV-1a of the folded name, mod 3, into plum, ochre, slate: "Ben" is ochre,
+  "Ana" plum; an unnamed creator shows a "?" face.
+- **Following list:** call `PaperSourcesState.shared.load(model:)` and set `model.followingShowListLoaded = true`
+  before mounting `ExperienceSourcesScreen`, with a `CatalogDrawerModel(store: nil, …)` environment object.
+
+## Uploading pictures
+
+`SendUserFile` copies files into the project folder (`/mnt/project-files/`, flat, keeps the file name). Copy to
+scratchpad names with the requested prefix first (`5747-…png`). A thread message attaches at most 6 files; the
+rest stay in the folder. It can't make subfolders: a request for `/mnt/project-files/evidence/<id>/` lands flat as
+`/mnt/project-files/<id>-<name>.png`; say so in the report.
+
+## App-test attachments (XCTAttachment pictures)
+
+When a request names app tests and their attachments: build as in Look harness step 3, take a device, run
+`test-without-building ... -resultBundlePath <dir>/tests.xcresult -only-testing:SpokenMarginsAppTests/<Class>/<test>`,
+then `xcrun xcresulttool export attachments --path <dir>/tests.xcresult --output-path <dir>/att`. The exported files
+have generated names: map them with `manifest.json` (`suggestedHumanReadableName` to `exportedFileName`) and copy
+to the requested names before uploading.
+
+## Traps
+
+- 2026-12-03, #5773: an id shared by two elements (`writtenMargin.text`) makes `axe tap --id` fail; tap the
+  element's frame centre from `ax-look` instead.
+- 2026-12-03, #5537: the first listen on a fresh install opens the Terms sheet and swallows the next tap; tap
+  `terms.decline.button` ("Use iOS Voice"), then repeat the step.
+- 2026-12-03, #5537: at AX5 a swipe that starts on the Follow-playback overlay doesn't scroll; start near y 250.
+- 2026-12-04, #5747: the write guard refuses a command that writes a test file into a new worktree; the whole
+  command is refused, so nothing is created. Use the session's own worktree (Look harness, step 1).
+- 2026-12-04: `gh -R "$REPO"` with the repo in a quoted variable broke; pass `-R Spoken-Margins/spoken-margins-native`.
+- 2026-12-04, #5790: a request's "expected" can miss a code path (pinned "Invite friends" vs "Post N new Margins");
+  read the code, capture both cases, and report which one the request's state gives.
+- 2026-12-04, #5625: a coordinator's named head can lag the PR (it named 1083167; the head was 0961521, a `PR:`
+  request commit with no diff). Check `gh pr list -R Spoken-Margins/spoken-margins-native --head <branch>` and
+  test the real head; say which in the report.
+- 2026-12-04, #5625: a real Share as Link from a Debug build uploads to the live share server (Debug sets
+  `SM_SHARE_LINK_CREATION`). That is the owner's server, so the desk doesn't do it; report it as not run.
+- Never tap `playback.interject.button` or a Record button without a fresh `sim_input_guard.py` pass chained in the
+  same command (SKILL.md step 3a).
+
+## Queue state
+
+On 2026-12-04 17:30Z the desk had no open job. Done that day: #5773 (Margins filter widths), #5537 (grouped
+Timeline links, PASS on PR #5780), #5747 (ochre face, look harness), #5790 (club with a waiting post, PASS),
+#5625 (share link Messages card, two app tests PASS, attachments uploaded).
+Known and reported, not fixed: at AX5 the club screen hides the big club name and breaks the item title with an
+orphan comma; the club screen with only a waiting post is blank apart from its header and button.

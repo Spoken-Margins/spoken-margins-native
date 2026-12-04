@@ -54,7 +54,7 @@ enum OPMLRulePlanner {
             guard let key = FeedURLKey.make(feed.feedURL), seenKeys.insert(key).inserted else { continue }
             let member = ListMember(feedKey: key, podcastGUID: feed.podcastGUID)
             let name = feed.listNames.first.map(OPMLListPlanner.cut) ?? document.title.map(OPMLListPlanner.cut) ?? ""
-            let listName = name.isEmpty ? "a shared list" : name
+            let listName = name.isEmpty ? "a shared collection" : name
             for (action, raw) in [(ListeningRuleAction.skip, feed.sm.skip), (.more, feed.sm.more)] where !raw.isEmpty {
                 guard case .valid(let words) = ListeningRuleWords.validate(raw) else { continue }
                 planned.append(OPMLPlannedRule(member: member, action: action, words: words, listName: listName))
@@ -75,37 +75,40 @@ extension OPMLImportPreview {
 
 /// The import screen's words for lists (#4046 PR 5).
 public enum OPMLImportListWords {
-    public static let sectionTitle = "Lists in this file"
-    public static let footer = "Each list is your own copy. It won’t change when the sender changes theirs."
-    public static let includesTitle = "Lists that update"
+    public static let sectionTitle = "Collections in this file"
+    public static let footer = "Each collection is your own copy. It won’t change when the sender changes theirs."
+    public static let includesTitle = "Collections that update"
 
     /// "Commute · 3 shows".
     public static func row(_ list: OPMLPlannedList) -> String { "\(list.name) · \(FollowListWords.showCount(list.showCount))" }
 
-    /// "Adds to your list Commute", when the listener already has a list by that name.
+    /// "Adds to your collection Commute", when the listener already has a collection by that name.
     public static func mergeLine(_ list: OPMLPlannedList, existing: [FollowList]) -> String? {
         guard let id = list.mergesIntoListId, let name = existing.first(where: { $0.id == id })?.name else { return nil }
-        return "Adds to your list \(name)"
+        return "Adds to your collection \(name)"
     }
 
-    /// The import button. "Follow 3" while shows are ticked; "Add lists" when nothing needs following but a list that is
+    /// The import button. "Follow 3" while shows are ticked; "Add collections" when nothing needs following but a list that is
     /// on holds a show the listener already follows, so a friend's list of shows they follow can still be imported; else
     /// "Follow", disabled.
+    /// A named collection from the listener's AI (`source` `.assistantList`, #5474) says "Add collection": it holds one.
     public static func primaryButton(
-        ticked: Int, preview: OPMLImportPreview, listsOn: Set<String>
+        ticked: Int, preview: OPMLImportPreview, listsOn: Set<String>, source: OPMLImportPreviewWords.Source = .file
     ) -> (title: String, isEnabled: Bool) {
         if ticked > 0 { return ("Follow \(ticked)", true) }
         let followed = Set(preview.alreadyFollowed.compactMap { FeedURLKey.make($0.feedURL) })
         let addsToAList = preview.lists.contains { list in
             listsOn.contains(list.id) && list.members.contains { followed.contains($0.feedKey) }
         }
-        return addsToAList ? ("Add lists", true) : ("Follow", false)
+        let addTitle: String
+        if case .assistantList = source { addTitle = "Add collection" } else { addTitle = "Add collections" }
+        return addsToAList ? (addTitle, true) : ("Follow", false)
     }
 
-    /// The line after an import that saved lists: "Added 2 lists.", "Added shows to 1 list you had.", or
-    /// "Added 2 lists, and shows to 1 list you had."; nil when no list changed.
+    /// The line after an import that saved collections: "Added 2 collections.", "Added shows to 1 collection you had.", or
+    /// "Added 2 collections, and shows to 1 collection you had."; nil when none changed.
     public static func resultLine(_ result: OPMLListImportResult) -> String? {
-        func lists(_ count: Int) -> String { count == 1 ? "1 list" : "\(count) lists" }
+        func lists(_ count: Int) -> String { count == 1 ? "1 collection" : "\(count) collections" }
         switch (result.createdCount, result.mergedCount) {
         case (0, 0): return nil
         case (let created, 0): return "Added \(lists(created))."

@@ -21,12 +21,21 @@ final class LibraryCollectionImportTests: XCTestCase {
     private func nextID() -> String { counter += 1; return "item-\(counter)" }
 
     private func start(_ result: LibraryFolderWalk.Result, name: String = "Reading group", folders: [LibraryFolderRecord] = [],
-                       collections: [ItemCollection] = []) -> LibraryCollectionImport.Start {
+                       collections: [ItemCollection] = [], otherNames: [String] = []) -> LibraryCollectionImport.Start {
         LibraryCollectionImport.start(walk: result, pickedPath: path, bookmark: nil, name: name, folders: folders,
-                                      collections: collections, now: now, collectionID: "collection-new", makeItemID: { self.nextID() })
+                                      collections: collections, otherNames: otherNames, now: now, collectionID: "collection-new",
+                                      makeItemID: { self.nextID() })
     }
 
     // MARK: Starting
+
+    /// Taken means taken in either tab (#4343): a folder or link list named like a Following collection gets " 2", so it
+    /// never becomes that collection's Library part by its name.
+    func testANewPickNamedLikeAFollowingCollectionTakesTheNextNumber() {
+        XCTAssertEqual(start(walk([file("a.pdf", "1")]), name: "Commute", otherNames: ["commute"]).collection.name, "Commute 2")
+        XCTAssertEqual(start(walk([file("a.pdf", "1")]), name: "Café", otherNames: ["CAFE", "Cafe 2"]).collection.name, "Café 3")
+        XCTAssertEqual(start(walk([file("a.pdf", "1")]), name: "Commute", otherNames: ["Gym"]).collection.name, "Commute")
+    }
 
     func testANewPickMakesANamedCollectionWithEveryFileAsAJob() {
         let begun = start(walk([file("b.pdf", "1"), file("a.pdf", "2")]))

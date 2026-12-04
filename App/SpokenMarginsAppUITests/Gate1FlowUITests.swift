@@ -49,7 +49,8 @@ final class Gate1FlowUITests: XCTestCase {
     }
 
     func testListeningEditionPreviewShowsSuppliedScenesBeforeImport() throws {
-        openLibrarySettings()
+        // Import Listening Edition sits on the Notes & Files page since the Settings redesign (#5609, #5721).
+        openSettingsPage("notesAndFiles")
         scrollToButton(containingLabel: "Import Listening Edition").tap()
         let editor = app.textViews["Listening edition JSON"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
@@ -68,7 +69,8 @@ final class Gate1FlowUITests: XCTestCase {
 
     /// #2063: a failed import answers next to the Import button, with no scrolling.
     func testListeningEditionImportErrorShowsBesideTheImportButton() throws {
-        openLibrarySettings()
+        // Import Listening Edition sits on the Notes & Files page since the Settings redesign (#5609, #5721).
+        openSettingsPage("notesAndFiles")
         scrollToButton(containingLabel: "Import Listening Edition").tap()
         let editor = app.textViews["Listening edition JSON"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
@@ -111,7 +113,7 @@ final class Gate1FlowUITests: XCTestCase {
         app.launchEnvironment["SPOKEN_MARGINS_UI_TEST_SOURCE_TEXT"] = String(repeating: "A long source passage lets us seek forward and backward while playback continues. ", count: 115)
         app.launchEnvironment["SPOKEN_MARGINS_UI_TEST_SUPERTONIC"] = "1"
         launchAllowingOneStall()
-        openLibrarySettings()
+        openSettingsPage("developer")
         scrollToButton(containingLabel: "Developer tools").tap()
         let record = scrollToElement("settings.developer.recordDiagnostics")
         record.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
@@ -185,8 +187,8 @@ final class Gate1FlowUITests: XCTestCase {
         returnToNowPlayingFromTimelineIfNeeded()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
 
-        // The seeded article is one paragraph, so Next paragraph moves a sentence, or to the end, which finishes the
-        // article for good; Back then lands on a sentence. At every cut it reached the end (#3929).
+        // The seeded article is one paragraph, so Next moves a sentence (the default since #5535), or to the end,
+        // which finishes the article for good; Back then lands on a sentence. At every cut it reached the end (#3929).
         app.buttons["playback.forward.button"].tap()
         app.buttons["playback.back.button"].tap()
 
@@ -213,7 +215,8 @@ final class Gate1FlowUITests: XCTestCase {
         openLibrarySettings()
 
         XCTAssertTrue(element("settings.screen").waitForExistence(timeout: 4))
-        scrollToButton(containingLabel: "About & Legal").tap()
+        // The About & Legal fold is the About page since #5609.
+        openSettingsPage("about")
         XCTAssertTrue(scrollToElement("settings.ai.processing").exists)
         XCTAssertTrue(scrollToElement("settings.ai.releaseBoundary").exists)
         XCTAssertFalse(element("provider.name").exists)
@@ -332,8 +335,7 @@ final class Gate1FlowUITests: XCTestCase {
         XCTAssertTrue(element("item.screen").waitForExistence(timeout: 4))
         app.buttons["item.home.button"].tap()
         XCTAssertTrue(element("home.screen").waitForExistence(timeout: 4))
-        openLibrarySettings()
-        XCTAssertTrue(element("settings.screen").waitForExistence(timeout: 4))
+        openSettingsPage("developer")
 
         let editor = scrollToElement("settings.developer.mapJSON.editor")
         editor.tap()
@@ -548,7 +550,11 @@ final class Gate1FlowUITests: XCTestCase {
     func testShareDiagnosticsRowTakesATapBesideTheWords() throws {
         XCTAssertTrue(element("home.screen").waitForExistence(timeout: 8))
         openLibrarySettings()
-        let share = scrollToElement("settings.shareDiagnostics.button")
+        // Reached with no scroll from the Settings list itself (#4781, #5609): its toolbar button.
+        XCTAssertTrue(element("settings.shareDiagnostics.button").waitForExistence(timeout: 4))
+        XCTAssertTrue(element("settings.shareDiagnostics.button").isHittable, "Share Diagnostics needs a scroll on the Settings list")
+        openSettingsPage("help")
+        let share = scrollToElement("settings.help.shareDiagnostics.button")
         XCTAssertGreaterThan(
             share.frame.width, app.windows.firstMatch.frame.width * 0.55,
             "The Share Diagnostics button is only as wide as its words."
@@ -963,6 +969,7 @@ final class Gate1FlowUITests: XCTestCase {
         XCTAssertTrue(element("home.screen").waitForExistence(timeout: 8))
         openLibrarySettings()
         XCTAssertTrue(element("settings.screen").waitForExistence(timeout: 4))
+        openSettingsPage("storage")
 
         scrollToElement("settings.offlineStorage.button").tap()
 
@@ -1101,6 +1108,9 @@ final class Gate1FlowUITests: XCTestCase {
         let settings = app.buttons["Settings"].firstMatch
         guard settings.waitForExistence(timeout: 4) else { return "recentFailure: no Settings tab to read it from" }
         settings.tap()
+        // Developer tools are on the Developer page of the Settings list (#5609).
+        let developer = element("settings.group.developer")
+        if developer.waitForExistence(timeout: 2) { developer.tap() }
         let tools = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Developer tools")).firstMatch
         for _ in 0..<12 where !isReadyToTap(tools) {
             app.swipeUp()
@@ -1200,6 +1210,20 @@ final class Gate1FlowUITests: XCTestCase {
 
     private func openLibrarySettings() {
         tapRoot("Settings")
+    }
+
+    /// Settings opens on a short list of groups, each its own page (#5609). Opens one group's page, or stays on it when
+    /// the tab still shows it; another page showing goes back to the list first.
+    private func openSettingsPage(_ page: String) {
+        openLibrarySettings()
+        let pageScreen = element("settings.page.\(page)")
+        if pageScreen.waitForExistence(timeout: 1) { return }
+        let back = app.navigationBars.buttons["Settings"].firstMatch
+        if back.exists { back.tap() }
+        // Notes & Files is the in-and-out card at the top of the list, not a plain group row.
+        let row = page == "notesAndFiles" ? "settings.notesFlow.card" : "settings.group.\(page)"
+        scrollToElement(row).tap()
+        XCTAssertTrue(pageScreen.waitForExistence(timeout: 4), "The Settings page \(page) did not open")
     }
 
     private func openTimelineExperience() {

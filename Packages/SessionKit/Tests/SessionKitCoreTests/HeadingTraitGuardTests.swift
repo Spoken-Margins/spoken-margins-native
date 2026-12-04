@@ -28,14 +28,18 @@ final class HeadingTraitGuardTests: XCTestCase {
     }
 
     /// Every headline on the Live session screens is a section title, except the one marked as a field label.
-    /// The screen drawn like playback (#3491) keeps three: the setup field label, "Session ended" and "End Session".
+    /// The screen drawn like playback (#3491) keeps the setup field label, "End Session", and the ended cards' serif
+    /// titles, "Session ended" and "Practice done" (#4678), whose trait is on the line after the font.
     func testEveryLiveSessionHeadlineCarriesTheHeaderTrait() throws {
         let lines = try source(.appSources, "LiveSessionView.swift")
         let commented = try source(.appSources, "LiveSessionView.swift", keepComments: true)  // the field-label mark is a comment
-        let headlines = lines.indices.filter { lines[$0].contains(".font(.headline)") }
-        XCTAssertGreaterThanOrEqual(headlines.count, 3, "the scan must see the headlines")
+        let headlines = lines.indices.filter {
+            lines[$0].contains(".font(.headline)") || lines[$0].contains(".font(.system(.title3, design: .serif)")
+        }
+        XCTAssertGreaterThanOrEqual(headlines.count, 4, "the scan must see the headlines")
         for index in headlines where !commented[index].contains("a field label") {
-            XCTAssertTrue(lines[index].contains(".isHeader"), "LiveSessionView.swift:\(index + 1) is a headline without the heading trait")
+            let near = lines[index..<min(index + 3, lines.count)].joined(separator: "\n")
+            XCTAssertTrue(near.contains(".isHeader"), "LiveSessionView.swift:\(index + 1) is a headline without the heading trait")
         }
     }
 

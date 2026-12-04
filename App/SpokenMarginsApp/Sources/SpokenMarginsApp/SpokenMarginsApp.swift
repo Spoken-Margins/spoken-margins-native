@@ -1,24 +1,11 @@
 import SessionKit
 import SessionKitAudio
+import SessionKitPersistence
 import SessionKitSharing
 import SwiftUI
 import UserNotifications
 #if canImport(UIKit)
 import UIKit
-
-@MainActor
-enum PodcastBackgroundSessionEvents {
-    private static var completionHandler: (() -> Void)?
-
-    static func store(_ completionHandler: @escaping () -> Void) {
-        self.completionHandler = completionHandler
-    }
-
-    static func completeIfPending() {
-        completionHandler?()
-        completionHandler = nil
-    }
-}
 
 final class SpokenMarginsAppDelegate: NSObject, UIApplicationDelegate {
     func application(
@@ -72,6 +59,7 @@ struct SpokenMarginsApp: App {
     @StateObject private var model: Gate1AppModel
     @StateObject private var sharingCoordinator: Build23SharingCoordinator
     @StateObject private var catalogDrawer: CatalogDrawerModel
+    @StateObject private var firstRunGuide: FirstRunGuideModel
     @StateObject private var playbackStartCue: PlaybackStartCue
     @StateObject private var bridge: BridgeService
     @Environment(\.scenePhase) private var scenePhase
@@ -89,9 +77,16 @@ struct SpokenMarginsApp: App {
         if !runningTests {
             LaunchRecorder.shared = LaunchRecorder()
         }
-        // iOS's Speech Recognition prompt waits for the listener's Yes (#5016). Unit tests and scripted journeys have no card
-        // (it is hidden under the first-run suppression) and no way to say Yes, so they keep the gate open as before.
-        if !runningTests, !UITestingHooks.suppressesFirstRun { SpeechAskController.installGate() }
+        // iOS's Speech Recognition prompt waits for the listener's Yes (#5016). Scripted journeys have no card (it is hidden
+        // under the first-run suppression) and tap Allow on iOS's prompt, so they keep the gate open as before.
+        // Unit tests close it for good (#5398): nothing in an app-hosted test answers iOS's prompt, so the first spoken save's
+        // transcription raised it, the host app went inactive and stayed so, and every later test that needs the app active
+        // (hear it land, the footnote chime) failed. Closed, an undecided answer throws `speech_recognition_not_yet_asked`.
+        if runningTests {
+            SpeechAuthorizationAsk.setMayAskSystem { false }
+        } else if !UITestingHooks.suppressesFirstRun {
+            SpeechAskController.installGate()
+        }
         let model = Gate1AppModel.makeApplicationModel()
         // Memory use and memory kills, in Diagnostics (#122). Unit tests keep nothing on disk.
         let pinnedDiagnostics = PinnedDiagnostics(diagnostics: model.runtimeDiagnostics)
@@ -149,6 +144,8 @@ struct SpokenMarginsApp: App {
         _sharingCoordinator = StateObject(
             wrappedValue: Build23SharingCoordinator(model: model)
         )
+        let guide = FirstRunGuideModel()
+        _firstRunGuide = StateObject(wrappedValue: guide)
         let drawer = CatalogDrawerModel(
             store: CatalogDrawerModel.makeStore(),
             subscriptions: { [weak model] in model?.feedSubscriptions ?? [] },
@@ -156,21 +153,9 @@ struct SpokenMarginsApp: App {
                 guard let model else { throw CancellationError() }
                 return try await model.followCatalogFeed(feedURL)
             },
+            // One factory for every follow preview, so the drawer's and Your AI's New shows sheet behave alike (#5474).
             makeOPMLImport: { [weak model] in
-                let importer = OPMLImportModel(
-                    subscriptions: { model?.feedSubscriptions ?? [] },
-                    follow: { feedURL in
-                        guard let model else { throw CancellationError() }
-                        _ = try await model.followCatalogFeed(feedURL, refreshAfter: false)
-                    },
-                    didFollow: { model?.refreshFollowedSources(force: false, trigger: .afterFollow) }
-                )
-                // A show followed from any list leaves the AI's suggestions (#4683).
-                importer.onFollowed = { model?.aiFollowSuggestionsModel.remove(urls: $0) }
-                // A file's lists, includes and rules (#4046 PR 5, 8, 13).
-                importer.existingLists = { FollowListsState.shared.lists }
-                importer.saveExtras = { extras in await model?.saveOPMLImportExtras(extras) }
-                return importer
+                model?.makeOPMLImport() ?? OPMLImportModel(subscriptions: { [] }, follow: { _ in throw CancellationError() })
             },
             searcher: CatalogDrawerModel.makeSearcher(),
             startFirstListen: { [weak model] sourceIds, allowsWelcome in
@@ -199,10 +184,15 @@ struct SpokenMarginsApp: App {
                 },
                 showAgain: { [weak model] feedURL in await model?.showNotForMeSourceAgain(feedURL: feedURL) },
                 unfollow: { [weak model] feedURL, sourceId in await model?.unfollowCatalogFeed(feedURL, sourceId: sourceId) ?? false }
-            )
+            ),
+            episodes: .live(model),
+            guide: guide,
+            guidedListen: { [weak model] sourceId in await model?.startGuidedListen(sourceId: sourceId) ?? false }
         )
         model.notForMe.catalog = { [weak drawer] in drawer?.catalog }
         // A closed "Suggested by your AI" preview drops what it settled: what it followed, and what it couldn't offer.
+        // A banner's Review opens a waiting collection from the listener's AI in this drawer (#5474).
+        model.aiFollowListsModel.drawer = drawer
         drawer.importClosed = { [weak model] importer in
             guard importer.origin == .assistant else { return }
             model?.aiFollowSuggestionsModel.remove(urls: importer.settledFeedLinks())
@@ -254,6 +244,8 @@ struct SpokenMarginsApp: App {
                 .environmentObject(model)
                 .environmentObject(sharingCoordinator)
                 .environmentObject(catalogDrawer)
+                .environmentObject(firstRunGuide)
+                .environment(\.firstRunGuide, firstRunGuide)
                 .environmentObject(bridge)
                 // Nil outside a UI test that names an appearance: the app follows the device (#4017).
                 .preferredColorScheme(UITestingHooks.appearanceRequest.flatMap { $0 == "dark" ? ColorScheme.dark : ($0 == "light" ? .light : nil) })

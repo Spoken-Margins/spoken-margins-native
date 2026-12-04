@@ -23,10 +23,10 @@ final class LiveSessionFinish: ObservableObject {
         publish()
     }
 
-    func saved(_ saved: Gate1AppModel.SavedLiveSession, dismiss: () -> Void, open: (Gate1AppModel.SavedLiveSession) -> Void) {
+    func saved(_ saved: Gate1AppModel.SavedLiveSession, dismiss: () -> Void, announce: (Gate1AppModel.SavedLiveSession) -> Void) {
         // On a copy, so a closure that reads `showsSetup` or `isSaving` meets no overlapping access to `flow`.
         var next = flow
-        next.saved(saved, dismiss: dismiss, open: open)
+        next.saved(saved, dismiss: dismiss, announce: announce)
         flow = next
         publish()
     }
@@ -38,9 +38,9 @@ final class LiveSessionFinish: ObservableObject {
 
     func screenAppeared() { flow.screenAppeared() }
 
-    func screenGone(open: (Gate1AppModel.SavedLiveSession) -> Void) {
+    func screenGone(announce: (Gate1AppModel.SavedLiveSession) -> Void) {
         var next = flow
-        next.screenGone(open: open)
+        next.screenGone(announce: announce)
         flow = next
         publish()
     }

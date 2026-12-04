@@ -24,7 +24,8 @@ The contract other tools read (#4575's release gate):
   like a tick, so it never loses a tick or a release cut it replaces in the queue.
 
 Subcommands:
-- decide --sha SHA: print and write `run=true|false` to $GITHUB_OUTPUT.
+- decide --sha SHA [--retry-of RUN]: print and write `run=true|false` to $GITHUB_OUTPUT. `--retry-of` comes from
+  main-t3.yml's `retry` job, which starts one more run after a runner fault (#5671); it only adds to the reason.
 - kick [--floor-minutes N] [--ref REF]: dispatch main-t3.yml unless a run did simulator work inside the floor. Reads
   this workflow's recent runs and jobs; reads and writes no commit status.
 - run --sha SHA --run-url URL: set `pending`, run both app plans (AppBehavior and AudioAdapters, every test in them)
@@ -33,6 +34,11 @@ Subcommands:
   that issue with a note. Tests that failed and passed on a retry are logged on the flake tally (#2176) as the lane
   does. Exits 0 only on `success`.
 - lost --sha SHA --run-url URL: the job died after `pending`; set `error` so the next tick retries.
+- retry --sha SHA --run-id ID [--force] [--ref REF]: main-t3.yml's `retry` job after a runner fault (#5671). Dispatch
+  one more run of SHA, marked `retry_of`, unless another main-t3 run is already waiting in the concurrency group: GitHub
+  keeps one pending run per group and a new one cancels it, so a dispatch would push out a waiting tick (the 13:30 and
+  22:30 UTC runs before the owner's phone builds). The waiting run decides on main's head, and the one-`error` rule
+  retries the faulted commit there if it is still the head.
 
 Bisecting a red main is #4574's, in scripts/main_t3_bisect.py: this issue names the failing tests, the previous green
 SHA and the merges between; the bisection narrows them to one merge and opens a `ready` + `regression` issue for it.
@@ -111,6 +117,20 @@ def should_run(statuses: list, now: datetime.datetime, force: bool = False) -> t
             return True, f'its {CONTEXT} run hit a runner fault; one retry'
         return False, f'{errors} {CONTEXT} runner faults on this commit already; waiting for main to move'
     return False, f'already tested: {CONTEXT} {state}'
+
+
+def retry_note(retry_of: str) -> str:
+    """What a run started by main-t3.yml's `retry` job adds to its decision (#5671): which run's runner fault it
+    retries, so the evidence says this is the one self-retry and not a fresh tick."""
+    return f'; the one retry of run {retry_of} after its runner fault (#5671)' if retry_of else ''
+
+
+WAITING_STATES = ('queued', 'pending', 'waiting', 'requested')  # a run not started yet (GitHub's run `status`)
+
+
+def waiting_runs(runs: list, current: str = '') -> list:
+    """The main-t3 runs that have not started, other than `current`, from the workflow's run listing."""
+    return [r for r in runs if r.get('status') in WAITING_STATES and str(r.get('id')) != str(current)]
 
 
 def recent_work_start(runs: list, now: datetime.datetime, floor: datetime.timedelta, current: str = ''):
@@ -208,7 +228,8 @@ def truncate(text: str, limit: int) -> str:
 NEUTRAL_DETAIL = re.compile(
     r'^(shared build before simulator boot took |boot of the cloned simulator took |'
     r'template preparation and simulator clone took |test-scope |\w+: passed on retry|'
-    r'boot stall on the first clone |tolerated one SpringBoard change |\w+: recovered after 1 startup stall)')
+    r'boot stall on the first clone |tolerated one SpringBoard change |\w+: recovered after 1 startup stall|'
+    r'Template retry \(#5469\): )')
 
 
 def first_problem(details: list, default: str) -> str:
@@ -443,16 +464,56 @@ def read_manifests(evidence: Path) -> dict:
     return found
 
 
+# #5469: the template or clone faults that may get one more template. A fault that names a crash report, a device
+# marked unsafe (the watcher's SpringBoard stop, a late report) or a boot stall that boot_with_retry already retried
+# on a fresh device is never retried here: a crash that reaches these messages was already judged stop-worthy (lone
+# system-process crashes are only warnings), and AGENTS.md says not to switch devices to get around a flood.
+RETRYABLE_TEMPLATE_FAULT = re.compile(r'not ready after \d+s|gone from simctl\'s device list after release|'
+                                      r'state \w+ after release|no reason recorded')
+UNRETRYABLE_TEMPLATE_FAULT = re.compile(r'crash|\.ips\b|marked unsafe:|Boot stall, then|SpringBoard', re.IGNORECASE)
+
+
+def template_fault_retry(verdict: str, where: str, details: list, plans_started: bool = False) -> bool:
+    """True when a run ended before any test because the template or its clone failed in a way that names no crash:
+    such a run gets one more template in the same job (#5469).
+
+    On a fresh hosted Mac the template's first boot timed out or ended unusable twice in a row on the same commit
+    (runs 46202525033 and 46203035950, and on 9d1eafa on 2026-11-27), and the next tick's one `error` retry was then
+    spent too, so main went unchecked. No app was installed and no test ran, so a second template hides nothing about
+    main. `plans_started` (a verify-<plan> folder exists) rules out a fault raised after the tests, such as a
+    shutdown that hung at release: those plans must not run twice."""
+    if verdict != 'INCONCLUSIVE' or where != 'no simulator' or plans_started:
+        return False
+    faults = [d for d in details if d.startswith('Template or clone failed:')]
+    return bool(faults) and all(RETRYABLE_TEMPLATE_FAULT.search(d) and not UNRETRYABLE_TEMPLATE_FAULT.search(d)
+                                for d in faults)
+
+
+def plans_started(evidence: Path) -> bool:
+    """A test plan's output folder exists: the run got past the template and clone."""
+    return any(p.is_dir() and p.name != 'verify-build' for p in evidence.glob('verify-*'))
+
+
 def run_suite(sha: str, run_id: str, evidence: Path, grouped: dict | None = None, label: str = 'main',
               log_retries: bool = True):
     """lane_t3.py's T3 on a fresh clone with every test of both plans (no --only-testing), or the `grouped`
     selectors (branch_t3.py, #4839). Returns (verdict, ran, details, crashes, results). `log_retries` False makes no
-    GitHub call, for a run that holds no token."""
+    GitHub call, for a run that holds no token. A run whose template or clone failed before any test gets one more
+    template (template_fault_retry); the build is reused, and the first attempt's clone log is kept beside it."""
     lane = load_lane_t3()
     lane.T3_TIMEOUT = RUN_TIMEOUT
     if grouped is None:
         grouped = {plan: [] for plan in PLANS}  # an empty selector list runs the whole plan
-    verdict, where, ran, details, crashes, _ = lane._run_t3_grouped(grouped, f'{label}-{sha[:7]}-{run_id}', evidence)
+    request = f'{label}-{sha[:7]}-{run_id}'
+    verdict, where, ran, details, crashes, _ = lane._run_t3_grouped(grouped, request, evidence)
+    if template_fault_retry(verdict, where, details, plans_started(evidence)):
+        first = [d for d in details if d.startswith('Template or clone failed:')][0]
+        print(f'{CONTEXT}: {first}. No test ran, so one more template in this job (#5469).', flush=True)
+        clone_log = evidence / 'simulator-clone.log'
+        if clone_log.exists():
+            clone_log.replace(evidence / 'simulator-clone-attempt-1.log')
+        verdict, where, ran, details, crashes, _ = lane._run_t3_grouped(grouped, f'{request}-r', evidence)
+        details = [*details, f'Template retry (#5469): attempt 1 ended before any test: {first}']
     results = collect_results(pick_manifests(read_manifests(evidence)))
     if log_retries:
         try:
@@ -480,6 +541,7 @@ def write_summary(text: str) -> None:
 def command_decide(args) -> int:
     now = datetime.datetime.now(datetime.timezone.utc)
     run, why = should_run(statuses(args.sha), now, args.force)
+    why += retry_note(args.retry_of)
     print(f'{CONTEXT} on {args.sha[:7]}: {"run" if run else "skip"} ({why})')
     write_outputs(run=str(run).lower())
     write_summary(f'{CONTEXT} on `{args.sha[:7]}`: {"run" if run else "skip"}, {why}.')
@@ -503,8 +565,28 @@ def command_kick(args) -> int:
     return 0
 
 
+def command_retry(args) -> int:
+    """One more run after a runner fault (#5671), unless a run is already waiting: never cancel a queued tick."""
+    listing = json.loads(gh('api', f'repos/{repo()}/actions/workflows/main-t3.yml/runs?per_page=20'))
+    waiting = waiting_runs(listing.get('workflow_runs', []), args.run_id)
+    if waiting:
+        names = ', '.join(f'{r.get("id")} ({r.get("event")})' for r in waiting)
+        why = (f'runner fault on {args.sha[:7]}; no retry dispatched, because run {names} is already waiting and a new '
+               f'run would cancel it. It decides on main\'s head, and retries {args.sha[:7]} if that is still the head')
+        print(f'{CONTEXT}: {why}', flush=True)
+        write_summary(f'{CONTEXT}: {why} (#5671).')
+        return 0
+    gh('workflow', 'run', 'main-t3.yml', '-R', repo(), '--ref', args.ref, '-f', f'sha={args.sha}',
+       '-f', f'force={"true" if args.force else "false"}', '-f', f'retry_of={args.run_id}')
+    why = f'runner fault on {args.sha[:7]}: dispatched one retry of run {args.run_id} on a fresh runner'
+    print(f'{CONTEXT}: {why}', flush=True)
+    write_summary(f'{CONTEXT}: {why} (#5671). A second fault waits for the next tick.')
+    return 0
+
+
 def command_run(args) -> int:
     os.chdir(ROOT)
+    write_outputs(started='true')  # the suite began: a job that dies from here (a timeout) is not retried at once
     evidence = Path(args.evidence)
     evidence.mkdir(parents=True, exist_ok=True)
     set_status(args.sha, status_payload('pending', args.run_url, description('pending', {}, [])))
@@ -547,6 +629,7 @@ def main(argv=None) -> int:
     decide = sub.add_parser('decide')
     decide.add_argument('--sha', required=True)
     decide.add_argument('--force', action='store_true')
+    decide.add_argument('--retry-of', default='')
     kick = sub.add_parser('kick')
     kick.add_argument('--floor-minutes', type=int, default=FLOOR_MINUTES)
     kick.add_argument('--ref', default='main')
@@ -558,10 +641,16 @@ def main(argv=None) -> int:
     lost = sub.add_parser('lost')
     lost.add_argument('--sha', required=True)
     lost.add_argument('--run-url', required=True)
+    retry = sub.add_parser('retry')
+    retry.add_argument('--sha', required=True)
+    retry.add_argument('--run-id', required=True)
+    retry.add_argument('--force', action='store_true')
+    retry.add_argument('--ref', default='main')
     args = parser.parse_args(argv)
     if args.command != 'kick' and not re.fullmatch(r'[0-9a-f]{40}', args.sha):
         parser.error('--sha must be a full 40-character commit SHA')
-    return {'decide': command_decide, 'kick': command_kick, 'run': command_run, 'lost': command_lost}[args.command](args)
+    return {'decide': command_decide, 'kick': command_kick, 'run': command_run, 'lost': command_lost,
+            'retry': command_retry}[args.command](args)
 
 
 if __name__ == '__main__':

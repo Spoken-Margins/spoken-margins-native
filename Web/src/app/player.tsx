@@ -6,9 +6,10 @@ import type { Episode, Margin, PlaybackPosition } from '../shared/model.ts';
 import { useData, type DataApi } from './data.tsx';
 import { friendMargins, readingIntro, readsAloud } from './logic/arrival.ts';
 import { clipRejection, EPISODE_FAILED, failureNoticeShown, nextFailure, type FailureEvent } from './logic/episode-failure.ts';
-import { CrossingClock } from './logic/margin-autoplay.ts';
+import { CrossingClock, GoingBack } from './logic/margin-autoplay.ts';
 import { MarginTurns, endTurnWhenPlaying as endWhenPlaying, pauseUnderReading } from './logic/margin-turns.ts';
 import { arrival, hearingOf, pendingStart, startSurvivesSeek } from './logic/margins-control-center.ts';
+import { crossing as crossingOutcome, end as endQuiet, isQuiet, start as startQuiet, type QuietEpisodes } from './logic/quiet-listen.ts';
 import { MESSAGES, plainError } from './logic/messages.ts';
 import { attemptToast, attemptWithoutAudio } from './logic/episode-voice-words.ts';
 import { episodeVoice } from './logic/playability.ts';
@@ -19,7 +20,8 @@ import { FINISHED_WITHIN_SECONDS } from './logic/library.ts';
 import { services } from './services.ts';
 import { PaidPostNoVoice } from '../sources/read.ts';
 import { ended, NOTHING_HEARD, replyForComposer, started, type ReplyMemory } from './logic/reply-memory.ts';
-import { primeSpeech, readWrittenMargin, tone, type Reading } from './speech.ts';
+import { primeSpeech, readWrittenMargin, speakLine, tone, type Reading } from './speech.ts';
+import { contextLine, contextText } from './logic/arrival-card.ts';
 import { useRelay, useUi } from './ui.tsx';
 
 export const SKIP_SECONDS = 15;
@@ -33,6 +35,8 @@ const DUCKED_VOLUME = 0.25;
 export interface Arrived {
   margin: Margin;
   blocked: boolean;
+  /** The browser's voice is reading the episode's words before this Margin, in a run without the episode (#5265). */
+  context?: boolean;
 }
 
 /** What `open` takes besides the episode's id. */
@@ -45,8 +49,10 @@ export interface OpenOptions {
    * length of the voice that plays the post, and a Substack post's page often gives none (#4421).
    */
   placeMargins?: (episode: Episode, data: Pick<DataApi, 'margins' | 'addMargin'>) => Promise<void>;
-  /** A start the listener tapped on the arrival preview: these Margins play, in order, when playback reaches `atSeconds`. */
+  /** A start the listener tapped on the arrival preview: these Margins play, in order, when playback reaches `atSeconds`. It ends quiet. */
   start?: MarginStart;
+  /** "Episode first, Margins later" (#5689): this episode's Margins are off for this listen, from before it starts. */
+  quiet?: boolean;
 }
 
 /**
@@ -93,6 +99,14 @@ export interface PlayerApi {
    * `seekTo` and plays, and plays `start`'s Margins when playback reaches them.
    */
   startMargins(seekTo: number, start: MarginStart): void;
+  /**
+   * Whether the open episode's Margins are off for this listen (#5689, logic/quiet-listen.ts): crossing one plays
+   * nothing and sounds no tone. A start the listener asks for (`startMargins`, an `open` with a start) and the episode's
+   * end turn them back on.
+   */
+  quiet: boolean;
+  /** Turns an episode's Margins off for this listen, or back on (the Next Margin pill). */
+  setQuiet(episodeId: string, on: boolean): void;
   skip(seconds: number): void;
   seek(seconds: number): void;
   /**
@@ -130,7 +144,7 @@ export interface PlayerApi {
 const PlayerContext = createContext<PlayerApi | null>(null);
 
 /** A tenth of a second of silence, as a WAV address: what `primeClip` plays from a tap to ready the clip element. */
-const SILENCE_WAV = (() => {
+export const SILENCE_WAV = (() => {
   const samples = 800;
   const bytes = new Uint8Array(44 + samples);
   const view = new DataView(bytes.buffer);
@@ -194,6 +208,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const runId = useRef(0);
   // Where playback last was, for spotting a Margin's moment being crossed.
   const crossing = useRef(new CrossingClock());
+  // The stretches the listener went back over, whose friend's Margins play again though heard (#5688).
+  const goingBack = useRef(new GoingBack());
   // What to do after a blocked clip is played from the tap (the rest of a run of Margins without the episode).
   const blockedDone = useRef<(() => void) | undefined>(undefined);
   // `end` finishes the clip as if it had played out: what comes next (a queued Margin, the episode) follows.
@@ -216,6 +232,23 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const pendingStartRef = useRef<(MarginStart & { episodeId: string; seekTo: number }) | undefined>(undefined);
   const dataRef = useRef(data);
   dataRef.current = data;
+  // Which episodes are quiet (#5689). Once changed here, this copy is what counts for the rest of the page: the stored
+  // setting follows it, and a start tapped on the arrival must find its episode quiet at once, before the write settles.
+  const [quietHere, setQuietHere] = useState<QuietEpisodes>();
+  const quietEpisodes = quietHere ?? data.settings.quietEpisodeIds;
+  const quietRef = useRef(quietEpisodes);
+  quietRef.current = quietEpisodes;
+  const setQuiet = useCallback((id: string, on: boolean) => {
+    const current = quietRef.current;
+    const next = on ? startQuiet(current, id, Date.now()) : endQuiet(current, id);
+    if (next === current) return;
+    // A start already under way (a Margin the listener asked to hear when playback reaches it) gives way too: off
+    // means nothing plays at a Margin (#5689).
+    if (on && pendingStartRef.current?.episodeId === id) pendingStartRef.current = undefined;
+    quietRef.current = next;
+    setQuietHere(next);
+    void dataRef.current.setSetting('quietEpisodeIds', next);
+  }, []);
 
   const episode = data.episodes.find((e) => e.id === episodeId);
   const duration = mediaDuration ?? episode?.durationSeconds;
@@ -358,6 +391,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     clip.current = mine;
     detachClip(element);
     element.src = url;
+    // A friend's voice plays at the episode's speed (Cole, 2026-12-04, #5801). Loading a source resets `playbackRate` to
+    // `defaultPlaybackRate`, so both are set, after `src`.
+    applyRate(element, dataRef.current.settings.playbackRate);
     const finish = () => {
       if (clip.current !== mine) return;
       clip.current = null;
@@ -510,6 +546,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (list.length === 0) return;
     stopClip();
     const run = ++runId.current;
+    // The steps whose context line has been said, so a Margin is announced once.
+    const said = new Set<number>();
     setWithoutEpisode('playing');
     clearTimeout(shownTimer.current);
     const step = (index: number): void => {
@@ -521,6 +559,61 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         return;
       }
       const next = () => step(index + 1);
+      // Pause in a browser that can't hold speech (Chrome on Android) stops the voice instead (#5355). The run then waits
+      // here: Play says this Margin's line again, and Skip moves on, as with a held voice; nothing else starts.
+      const holdHere = (): Reading => {
+        let live = true;
+        const held: Reading = {
+          cancel() {
+            if (!live) return;
+            live = false;
+            if (run === runId.current) next();
+          },
+          pause() {},
+          resume() {
+            if (!live) return;
+            live = false;
+            if (reading.current === held) reading.current = undefined;
+            if (run === runId.current) step(index);
+          },
+        };
+        return held;
+      };
+      // The episode's words before it first, in the browser's voice, by the card's own rule (#5265): stored Margins carry
+      // the words before them, or the time. The pinned card already shows the coming Margin while it speaks.
+      const title = dataRef.current.episodes.find((e) => e.id === margin.episodeId)?.title ?? '';
+      const context = contextLine(
+        { margin, time: margin.atSeconds, ...(contextText(undefined, margin.leadIn) !== undefined && { context: contextText(undefined, margin.leadIn) }) },
+        { noun: 'episode', namedWords: true },
+        title,
+        margin.author,
+      );
+      if (context !== undefined && !said.has(index)) {
+        said.add(index);
+        setArrived({ margin, blocked: false, context: true });
+        const line = speakLine(context, {
+          onEnd: (ended) => {
+            if (run !== runId.current) return;
+            if (ended?.paused && reading.current === line) {
+              said.delete(index);
+              reading.current = holdHere();
+              setMarginPlaying(false);
+              return;
+            }
+            // Skip this Margin while its context is read clears the reading first: then the run moves past the Margin.
+            const skipped = reading.current !== line;
+            if (!skipped) reading.current = undefined;
+            setMarginPlaying(false);
+            step(skipped ? index + 1 : index);
+          },
+        });
+        if (line) {
+          reading.current = line;
+          // Pause holds the line, as it holds a reading (#4473).
+          setMarginPlaying(true);
+          return;
+        }
+      }
       if (margin.voice) {
         // The same clip path as a Margin that comes up in the episode: a refused clip waits for a tap, then carries on.
         playClip(margin, next);
@@ -529,8 +622,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // Not read aloud (#3445): the words show for the usual time, then the run moves on, as with no voice.
         const heard = readsAloud(margin) ? readWrittenMargin(readingIntro(margin), margin.text ?? '', {
           onStart: () => markHeard(margin),
-          onEnd: () => {
+          onEnd: (ended) => {
             if (run !== runId.current) return;
+            if (ended?.paused && reading.current === heard) {
+              reading.current = holdHere();
+              setMarginPlaying(false);
+              return;
+            }
             if (reading.current === heard) reading.current = undefined;
             setMarginPlaying(false);
             next();
@@ -549,7 +647,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // One effect on `arrived` tells the memory every start and end, whichever path set or cleared it: a clip ending, a
   // written card's timer, the voice finishing, another Margin, a seek away or a new episode. A clip the browser blocked
   // has not started (`blocked`) until the listener plays it.
-  const sounding = arrived && !arrived.blocked ? arrived.margin : undefined;
+  // The context line read before a Margin (#5265) is the episode's words, not the Margin: the Margin hasn't started (#5355).
+  const sounding = arrived && !arrived.blocked && !arrived.context ? arrived.margin : undefined;
   const soundingId = sounding?.id;
   const soundingEpisode = sounding?.episodeId;
   useEffect(() => {
@@ -656,6 +755,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const finished = target.durationSeconds && resume && resume >= target.durationSeconds - FINISHED_WITHIN_SECONDS;
       pendingSeek.current = options.at ?? (finished ? 0 : resume);
       crossing.current.reset();
+      // Opening it before where it was left (a finished episode starts again; "Start from the beginning") is going back.
+      goingBack.current.clear();
+      goingBack.current.wentBack(resume, pendingSeek.current ?? 0);
       loadedId.current = id;
       pendingStartRef.current = options.start && { ...options.start, episodeId: id, seekTo: pendingSeek.current ?? 0 };
       // Margins on the post's words are placed on the audio's own length, which only the audio can say (#4421).
@@ -679,11 +781,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const open = useCallback(
     async (id: string, options: OpenOptions = {}) => {
       primeClip();
+      // Before the audio loads, so nothing of this episode fires or opens on its Margins in between.
+      if (options.quiet) setQuiet(id, true);
+      else if (options.start) setQuiet(id, false);
       const result = await attemptOpen(id, options);
       const words = attemptToast(result);
       if (words) toast(words, 'problem');
     },
-    [attemptOpen, toast, primeClip],
+    [attemptOpen, toast, primeClip, setQuiet],
   );
 
   const openNewestPlayable = useCallback(
@@ -826,6 +931,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const audio = audioRef.current;
       const id = loadedId.current;
       if (!audio || !audio.src || !id) return;
+      // A start the listener asked for turns this episode's Margins back on (#5689).
+      setQuiet(id, false);
       // The listener chose where to go: whatever Margin is sounding stops, as a scrub would leave it.
       if (clip.current || reading.current) {
         stopClip();
@@ -837,11 +944,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       pendingStartRef.current = { ...start, episodeId: id, seekTo: audio.currentTime };
       play();
     },
-    [seek, play, stopClip],
+    [seek, play, stopClip, setQuiet],
   );
 
   const setRate = useCallback((value: number) => {
     if (audioRef.current) audioRef.current.playbackRate = value;
+    if (clip.current) applyRate(clip.current.element, value);
     void dataRef.current.setSetting('playbackRate', value);
   }, []);
 
@@ -899,9 +1007,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   }, [episode, playing, duration, rate, time]);
 
+  const quiet = episode !== undefined && isQuiet({ quietEpisodeIds: quietEpisodes }, episode.id, Date.now());
   const api = useMemo<PlayerApi>(
-    () => ({ episode, playing, loading, time, duration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, skip, seek, skipMargin, setRate, now, arrived, playArrived, replyParent, interruptForRecording, failed, withoutEpisode, playWithoutEpisode, registerFailureCard }),
-    [episode, playing, loading, time, duration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, skip, seek, skipMargin, setRate, now, arrived, playArrived, replyParent, interruptForRecording, failed, withoutEpisode, playWithoutEpisode, registerFailureCard],
+    () => ({ episode, playing, loading, time, duration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, quiet, setQuiet, skip, seek, skipMargin, setRate, now, arrived, playArrived, replyParent, interruptForRecording, failed, withoutEpisode, playWithoutEpisode, registerFailureCard }),
+    [episode, playing, loading, time, duration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, quiet, setQuiet, skip, seek, skipMargin, setRate, now, arrived, playArrived, replyParent, interruptForRecording, failed, withoutEpisode, playWithoutEpisode, registerFailureCard],
   );
 
   return (
@@ -933,6 +1042,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           stopReading();
           const asked = pendingStartRef.current;
           if (asked && !startSurvivesSeek(asked.seekTo, event.currentTarget.currentTime)) pendingStartRef.current = undefined;
+          goingBack.current.wentBack(crossing.current.position, event.currentTarget.currentTime);
           crossing.current.seeking(event.currentTarget.currentTime);
           comeUp.current.clear();
         }}
@@ -952,6 +1062,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         onEnded={() => {
           setPlaying(false);
           save();
+          // The episode's end ends a quiet listen: the second listen ("Skip to …'s Margins") has its Margins on (#5689).
+          if (loadedId.current) setQuiet(loadedId.current, false);
         }}
         onError={() => {
           setLoading(false);
@@ -976,11 +1088,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             // Every Margin's moment counts; the Margins tab's Autoplay says which play and which get a tone (part of #3216).
             const due = crossing.current.update(episodeMargins.filter((m) => !comeUp.current.has(m.id)), audio.currentTime, () => true);
             for (const m of due) comeUp.current.add(m.id);
+            // Off for this listen (#5689): a crossed Margin is marked as come up, but nothing fires and no tone sounds.
             const autoplay = dataRef.current.settings.marginAutoplay;
-            const plays = due.filter((m) => arrival({ hearing: hearingOf(m) }, autoplay) === 'plays');
-            const queued = [...started, ...plays];
-            if (queued.length > 0) fire(queued);
-            else if (due.length > 0) void tone();
+            // Going back over a friend's Margin plays it again under "unheard" Autoplay (#5688), unless off for this listen.
+            const again = goingBack.current;
+            const outcome = crossingOutcome({
+              quiet: isQuiet({ quietEpisodeIds: quietRef.current }, loadedId.current, Date.now()),
+              started,
+              due,
+              plays: (m) => arrival({ hearing: hearingOf(m) }, autoplay) === 'plays' || (autoplay === 'unheard' && again.replays(m)),
+            });
+            for (const m of outcome.fire) if (!started.includes(m)) again.played(m);
+            if (outcome.fire.length > 0) fire(outcome.fire);
+            else if (outcome.tone) void tone();
           }
           const now = Date.now();
           if (now - lastSave.current > SAVE_EVERY_MS) save();
@@ -995,4 +1115,10 @@ export function usePlayer(): PlayerApi {
   const api = useContext(PlayerContext);
   if (!api) throw new Error('usePlayer outside PlayerProvider');
   return api;
+}
+
+/** A clip's speed: `defaultPlaybackRate` survives a new source, `playbackRate` takes effect now. Pitch is kept (the default). */
+function applyRate(element: HTMLMediaElement, rate: number): void {
+  element.defaultPlaybackRate = rate;
+  element.playbackRate = rate;
 }

@@ -7,6 +7,10 @@ import SessionKit
 final class ShareLinkOpener {
     /// Tests swap in a stub transport.
     var downloader: ShareLinkPacketDownloader
+    /// Where the friend's side of opened marks is kept (#5275). Tests swap in their own defaults.
+    var signals = FriendLinkSignals()
+    /// Which opened links were introduction links (#4784). Tests swap in their own defaults.
+    var introMarks = ShareLinkIntroMarks()
     private var task: Task<Void, Never>?
 
     init(downloader: ShareLinkPacketDownloader = .live) {
@@ -29,14 +33,26 @@ final class ShareLinkOpener {
     ) {
         task?.cancel()
         let downloader = downloader
+        let signals = signals
+        let introMarks = introMarks
         task = Task { @MainActor in
             let directory = FileManager.default.temporaryDirectory
                 .appendingPathComponent("ShareLink-\(UUID().uuidString)", isDirectory: true)
             defer { try? FileManager.default.removeItem(at: directory) }
             do {
-                let file = try await downloader.download(link, into: directory)
+                let download = try await downloader.downloadOffering(link, into: directory)
                 try Task.checkCancellation()
-                await stage(file)
+                // Whether this is an introduction link (#4784): read from its sealed preview once the packet has opened, so
+                // a link that fails costs no second request. At most `ShareLinkIntroMark.ceiling` seconds; no answer counts
+                // as a conversation link. Read before the import, so the item screen never shows the opened notice first.
+                // A link already kept as an introduction stays one without asking again.
+                let intro = await introMarks.resolve(link, using: downloader)
+                try Task.checkCancellation()
+                // Whether this link's server keeps opened marks, and the token a start tap would send; nothing is sent here.
+                if let token = ShareLinkOpenedToken.make(for: link) {
+                    signals.recordArrival(id: link.id, token: token, offered: download.offersOpened, intro: intro, now: Date())
+                }
+                await stage(download.file)
             } catch is CancellationError {
                 return
             } catch let failure as ShareLinkPacketDownloader.Failure {

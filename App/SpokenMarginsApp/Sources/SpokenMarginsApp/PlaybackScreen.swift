@@ -43,9 +43,15 @@ struct PlaybackScreen: View {
     /// The chapter row's Next in queue follows the queue (#3914).
     @ObservedObject private var playQueue = PlayQueueState.shared
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.firstRunGuide) private var firstRunGuide
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selectedPane: PlaybackPane = .now
     @State private var timelineDock = TimelineEditingDock()
+    /// The height of the cards pinned over the panes (a friend's Margin, a footnote, the speech ask, the failure tag). The
+    /// dock gives way to them in a short window when it is above zero (#5483).
+    @State private var pinnedTopHeight: CGFloat = 0
+    /// The height the panes, the cards over them and the dock share under the navigation bar (#5483).
+    @State private var paneAreaHeight: CGFloat = 0
     @State private var selectedInterjection: Interjection?
     @State private var isPastingAssistantResponse = false
     @State private var mediaScrubState = PlaybackScrubState()
@@ -55,12 +61,24 @@ struct PlaybackScreen: View {
     @State private var sourceTextTarget: PlaybackTextReaderTarget?
     @State private var isPlaybackOptionsPresented = false
     @State private var pendingOptionsDestination: OptionsDestination?
+    /// Settings › About › Labs: "Find the good parts with your AI" (#5475).
+    @AppStorage(GoodPartsLabs.defaultsKey) private var goodPartsLabsOn = false
     @Environment(\.openURL) private var openURL
 
-    private enum OptionsDestination { case item, timeline, export, margins, paste, sourceText }
+    private enum OptionsDestination { case item, timeline, export, margins, paste, sourceText, findGoodParts }
     @State private var timelinePull = TimelinePullHolder()
     @State private var playbackTick = 0 // bumped by each progress tick, so this screen follows the clock (#2074)
-    @StateObject private var nowScene = NowSceneController()
+    @StateObject private var nowScene: NowSceneController
+
+    /// `nowScene` lets a layout test mount the real screen with a scene it can scroll away (#5457). The app passes nothing.
+    init(nowScene: @autoclosure @escaping () -> NowSceneController = NowSceneController()) {
+        _nowScene = StateObject(wrappedValue: nowScene())
+    }
+
+    /// A spoken note's own words for Now, read off the main actor (#4780).
+    @StateObject private var noteTranscript = SpokenNoteNowTranscript()
+    /// The note's own screen, opened from the no-words card or the part-missing line.
+    @State private var openedNote: SpokenNoteOpening?
     @State private var firstMarginPromptAnnounced = false // said once per showing (#5036)
 
     /// Back to the Library while playback goes on. The Library label lower down stays; this one is where a listener
@@ -78,9 +96,90 @@ struct PlaybackScreen: View {
         .accessibilityIdentifier(PlaybackLeadingControl.libraryExitIdentifier)
     }
 
+    /// The selected item is a spoken note (#4780). A note whose reference can't be read keeps the audio layout.
+    private var isSpokenNote: Bool { selectedNoteId != nil }
+    private var selectedNoteId: String? { SpokenNoteItem.noteId(fromReference: model.selectedItem.externalReference) }
+    /// The loaded words, only when they are the selected note's: a change of item never shows the last note's for a pass.
+    private var noteIsLoaded: Bool { selectedNoteId != nil && noteTranscript.noteId == selectedNoteId }
+
+    /// Which layout Now draws: a choice tested on the host (`SpokenNoteNowPassage.NowLayout.choose`).
+    private var nowLayout: SpokenNoteNowPassage.NowLayout {
+        SpokenNoteNowPassage.NowLayout.choose(
+            isNativeAudio: model.selectedItem.isNativeAudio, isSpokenNote: isSpokenNote,
+            availability: noteIsLoaded ? noteTranscript.availability : .loading)
+    }
+
+    private func reloadNoteWords() {
+        guard isSpokenNote else { return }
+        // The rows' times are on the clock of the file playing, which differs under Shorter pauses (#4779).
+        let playing = model.snapshot.itemId == model.selectedItem.id ? model.openSessionMediaURL : nil
+        noteTranscript.load(externalReference: model.selectedItem.externalReference, playingMediaURL: playing) {
+            try model.applicationSupportDirectory()
+        }
+    }
+
+    private func openNoteScreen() {
+        guard let noteId = SpokenNoteItem.noteId(fromReference: model.selectedItem.externalReference) else { return }
+        openedNote = SpokenNoteOpening(noteId: noteId, title: model.selectedItem.title, createdAt: nil)
+    }
+
+    @ViewBuilder
+    private var guidedCoach: some View {
+        if model.shouldShowGuidedOnboardingCoach {
+            GuidedOnboardingPlaybackCard {
+                openTimeline()
+            }
+        }
+    }
+
+    /// A note with no words yet: says so, and offers the note's own screen, where words are written down and a failed
+    /// take has Try again (#4780). Now itself never starts a transcription.
+    private var noteNoWordsCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("No words for this note yet").font(.headline).foregroundStyle(.white)
+            Text("Spoken Margins writes a note's words down on this device after you record it. Open the note to write them down, or to try again if it didn't work.")
+                .font(.subheadline)
+                .foregroundStyle(AppColors.watchSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Open the note", action: openNoteScreen)
+                .buttonStyle(.bordered)
+                .tint(AppColors.listeningAccent)
+                .accessibilityIdentifier("playback.now.note.open")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // The Now screen's own always-dark plate, the one the mixed audio card draws and the colour audit measures: the
+        // light-mode panel would put white words on a pale card here (#3733).
+        .background(AppColors.watchControl.opacity(0.72), in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("playback.now.note.noWords")
+    }
+
+    /// Some takes have words and some don't (#4780).
+    private var notePartialWordsLine: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Part of this note has no words yet.")
+                .font(.subheadline)
+                .foregroundStyle(AppColors.watchSecondary)
+            Button("Open the note", action: openNoteScreen)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(AppColors.listeningAccent)
+                .accessibilityIdentifier("playback.now.note.open")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("playback.now.note.partialWords")
+    }
+
     /// The first-Margin prompt is on screen: it is due and the Now pane, the only one that draws it, is showing (#5036).
     private var firstMarginPromptIsInView: Bool {
         model.isFirstMarginPromptShowing && selectedPane == .now
+    }
+
+    /// The prompt sits under what is playing, before the tour coach (#5602), not at the top of the stack.
+    @ViewBuilder
+    private var firstMarginPrompt: some View {
+        if model.isFirstMarginPromptShowing { FirstMarginPromptCard() }
     }
 
     private var leadingControlPane: PlaybackLeadingControl.Pane {
@@ -88,6 +187,142 @@ struct PlaybackScreen: View {
         case .now: .now
         case .timeline: .timeline
         case .margins: .margins
+        }
+    }
+
+    private var nowBandShowsBackToPlaying: Bool {
+        NowBackToPlayingBand.shows(
+            scene: nowScene, isText: nowLayout == .text, isNoteWords: nowLayout == .noteWords,
+            isThisItem: model.snapshot.itemId == model.selectedItem.id)
+    }
+
+    /// The Now pane: the page scroll view, with Back to playing in its own band along the bottom (#5457). A function of
+    /// its own so the body stays within what the compiler can type-check.
+    @ViewBuilder
+    private func nowPane(proxy: ScrollViewProxy) -> some View {
+        // While Back to playing shows, it has its own opaque band at the bottom edge, and the page's content ends above
+        // it, so no Recent Margins row, star or sentence is ever left under the button (#5457). The band is an inset of
+        // the scroll view, as the dock is: its coming and going changes the content's insets and never the scroll
+        // view's frame. With the band standing under the scroll view instead, in a stack
+        // or in a layout of our own, the app or its layout test hung while the scene's lazy list placed rows.
+        nowScrollView(proxy: proxy)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                // Only for this item's own scene: not for a podcast, nor while another item plays.
+                NowBackToPlayingBand(
+                    scene: nowScene, isText: nowLayout == .text, isNoteWords: nowLayout == .noteWords,
+                    isThisItem: model.snapshot.itemId == model.selectedItem.id)
+            }
+            // The text area's height: the most a card may take and what a held card has room for (#4588). Read outside
+            // the inset, so the band coming or going never moves it.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                nowScene.setVisibleHeight(Double(height))
+            }
+    }
+
+    private func nowScrollView(proxy: ScrollViewProxy) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if model.snapshot.phase == .finished {
+                    Text("Finished").font(.headline).foregroundStyle(AppColors.listeningAccent)
+                    ArrivalFollowCard()
+                }
+                playbackHeader
+                    .playbackMusicLine() // Play over music: the one-time hint, or the chip while mixing (#4677)
+                capturePermissionRecovery
+                importedCommentaryControl
+                switch nowLayout {
+                case .audio:
+                    PlaybackNowView()
+                    firstMarginPrompt
+                    guidedCoach
+                case .noteNoWords:
+                    noteNoWordsCard
+                    PlaybackNowView()
+                    firstMarginPrompt
+                    guidedCoach
+                case .noteLoading:
+                    // The note is being read: neither the card nor the words yet (#4780).
+                    recentMarginPreview
+                    firstMarginPrompt
+                    guidedCoach
+                case .noteWords:
+                    if noteIsLoaded, case .partial = noteTranscript.availability { notePartialWordsLine }
+                    recentMarginPreview
+                    firstMarginPrompt
+                    guidedCoach
+                    PlaybackLivePassageView(
+                        scene: nowScene, proxy: proxy,
+                        openReader: { _ in }, // a note has no reader: its rows play
+                        noteWords: noteIsLoaded ? noteTranscript.words : nil,
+                        noteRevision: noteTranscript.revision,
+                        openMargin: { id in
+                            selectedInterjection = model.marginRows.first { $0.interjection.id == id }?.interjection
+                                ?? model.selectedItem.interjections.first { $0.id == id }
+                        }
+                    )
+                case .text:
+                    // Below a long scene these would be out of reach, so they sit above the text (#4453).
+                    recentMarginPreview
+                    firstMarginPrompt
+                    guidedCoach
+                    PlaybackLivePassageView(scene: nowScene, proxy: proxy) { offset in
+                        sourceTextTarget = PlaybackTextReaderTarget.resolve(
+                            text: model.selectedItem.text,
+                            chapters: model.selectedItem.chapters,
+                            offset: offset,
+                            fallbackChapterId: model.currentChapter?.id
+                        )
+                    }
+                }
+            }
+            .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
+            .padding(.vertical, 18)
+            // Room for the last row to scroll clear of Next Margin, as content: a margin on this scroll view broke the
+            // pane's layout (`NextMarginPillClearance.pageEnd`, #5728).
+            .padding(.bottom, CGFloat(NextMarginPillClearance.pageEnd(dockHidden: timelineDock.hidesDock, onNow: true)))
+            .frame(maxWidth: 620)
+            .frame(maxWidth: .infinity, alignment: .top)
+        }
+        .scrollBounceBehavior(.always)
+        // A spoken note's words: read when Now appears, and again whenever the note may have changed (#4780).
+        .onAppear { reloadNoteWords() }
+        .onChange(of: model.selectedItem.id) { _, _ in reloadNoteWords() }
+        .onChange(of: model.snapshot.itemId == model.selectedItem.id) { _, isThisItem in
+            if isThisItem { reloadNoteWords() }
+        }
+        .onChange(of: model.openSessionMediaURL) { _, _ in reloadNoteWords() }
+        .onReceive(NotificationCenter.default.publisher(for: .spokenNoteChanged)
+            .receive(on: DispatchQueue.main)) { _ in reloadNoteWords() }
+        .trackedFullScreenCover(item: $openedNote, onDismiss: { reloadNoteWords() }) { opening in
+            SpokenNoteRecordingView(opening: opening).environmentObject(model)
+        }
+        // The sentences on screen, and the listener's own scrolling (a drag or a fling; a scroll the
+        // view makes itself reports `.animating`), which stops the scene following playback (#4453).
+        .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.1) { nowScene.sentencesOnScreen($0) }
+        .onScrollPhaseChange { _, phase in
+            // Only a finger still on the screen can pull past the bottom into Timeline (#4816).
+            timelinePull.tracker.dragChanged(isDragging: phase == .interacting)
+            switch phase {
+            case .interacting, .decelerating: nowScene.listenerScrolled()
+            case .idle: nowScene.scrollCameToRest()
+            default: break
+            }
+        }
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            // ScrollGeometry's container is the inset content viewport.
+            // The offset calculation below expects the whole viewport.
+            TimelinePullPresentation.overscrollDistance(
+                contentOffsetY: geometry.contentOffset.y,
+                contentHeight: geometry.contentSize.height,
+                containerHeight: geometry.containerSize.height
+                    + geometry.contentInsets.top + geometry.contentInsets.bottom,
+                bottomInset: geometry.contentInsets.bottom,
+                topInset: geometry.contentInsets.top
+            )
+        } action: { _, distance in
+            // A bounce after a fling, a scene that gets shorter, or the view scrolling itself never
+            // counts: scrolling to the bottom of Now must not change the tab (#4816).
+            if timelinePull.tracker.overscrollChanged(distance) { openTimeline() }
         }
     }
 
@@ -100,85 +335,7 @@ struct PlaybackScreen: View {
                     Group {
                         switch selectedPane {
                         case .now:
-                            ScrollView {
-                                VStack(alignment: .leading, spacing: 20) {
-                                    if model.snapshot.phase == .finished {
-                                        Text("Finished").font(.headline).foregroundStyle(AppColors.listeningAccent)
-                                        ArrivalFollowCard()
-                                    }
-                                    if model.isFirstMarginPromptShowing { FirstMarginPromptCard() }
-                                    playbackHeader
-                                    capturePermissionRecovery
-                                    importedCommentaryControl
-                                    if model.selectedItem.isNativeAudio {
-                                        PlaybackNowView()
-                                        if model.shouldShowGuidedOnboardingCoach {
-                                            GuidedOnboardingPlaybackCard {
-                                                openTimeline()
-                                            }
-                                        }
-                                    } else {
-                                        // Below a long scene these would be out of reach, so they sit above the text (#4453).
-                                        recentMarginPreview
-                                        if model.shouldShowGuidedOnboardingCoach {
-                                            GuidedOnboardingPlaybackCard {
-                                                openTimeline()
-                                            }
-                                        }
-                                        PlaybackLivePassageView(scene: nowScene, proxy: proxy) { offset in
-                                            sourceTextTarget = PlaybackTextReaderTarget.resolve(
-                                                text: model.selectedItem.text,
-                                                chapters: model.selectedItem.chapters,
-                                                offset: offset,
-                                                fallbackChapterId: model.currentChapter?.id
-                                            )
-                                        }
-                                    }
-                                }
-                                .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
-                                .padding(.vertical, 18)
-                                .frame(maxWidth: 620)
-                                .frame(maxWidth: .infinity, alignment: .top)
-                            }
-                            .scrollBounceBehavior(.always)
-                            // The sentences on screen, and the listener's own scrolling (a drag or a fling; a scroll the
-                            // view makes itself reports `.animating`), which stops the scene following playback (#4453).
-                            .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.1) { nowScene.sentencesOnScreen($0) }
-                            .onScrollPhaseChange { _, phase in
-                                // Only a finger still on the screen can pull past the bottom into Timeline (#4816).
-                                timelinePull.tracker.dragChanged(isDragging: phase == .interacting)
-                                switch phase {
-                                case .interacting, .decelerating: nowScene.listenerScrolled()
-                                case .idle: nowScene.scrollCameToRest()
-                                default: break
-                                }
-                            }
-                            // The text area's height: the most a card may take and what a held card has room for (#4588).
-                            .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, height in
-                                nowScene.setVisibleHeight(Double(height))
-                            }
-                            .overlay(alignment: .bottom) {
-                                // Only over this item's own scene: not over a podcast, nor while another item plays.
-                                if !model.selectedItem.isNativeAudio, model.snapshot.itemId == model.selectedItem.id {
-                                    NowBackToPlayingButton(scene: nowScene)
-                                }
-                            }
-                            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                                // ScrollGeometry's container is the inset content viewport.
-                                // The offset calculation below expects the whole viewport.
-                                TimelinePullPresentation.overscrollDistance(
-                                    contentOffsetY: geometry.contentOffset.y,
-                                    contentHeight: geometry.contentSize.height,
-                                    containerHeight: geometry.containerSize.height
-                                        + geometry.contentInsets.top + geometry.contentInsets.bottom,
-                                    bottomInset: geometry.contentInsets.bottom,
-                                    topInset: geometry.contentInsets.top
-                                )
-                            } action: { _, distance in
-                                // A bounce after a fling, a scene that gets shorter, or the view scrolling itself never
-                                // counts: scrolling to the bottom of Now must not change the tab (#4816).
-                                if timelinePull.tracker.overscrollChanged(distance) { openTimeline() }
-                            }
+                            nowPane(proxy: proxy)
 
                         case .timeline:
                             ExperienceTimelineRailScreen(
@@ -189,6 +346,16 @@ struct PlaybackScreen: View {
                         case .margins:
                             PlaybackMarginsView()
                         }
+                    }
+                    // Next Margin floats over the bottom right of every tab (owner's prototype v3, #3216). Not while the
+                    // Timeline editor has the keyboard, and not on Now while Back to playing holds the bottom band there
+                    // (#5457), which it would cover. Timeline's and Margins' lists leave room to scroll their last row
+                    // clear of it by a margin; Now by room at the end of its page, since a margin there broke its layout
+                    // (`NextMarginPillClearance`, #5728).
+                    .contentMargins(.bottom, CGFloat(NextMarginPillClearance.bottom(
+                        dockHidden: timelineDock.hidesDock, onNow: selectedPane == .now)), for: .scrollContent)
+                    .overlay(alignment: .bottomTrailing) {
+                        if !timelineDock.hidesDock, !(selectedPane == .now && nowBandShowsBackToPlaying) { NextMarginPill() }
                     }
                     // Pinned above every pane, not inside the Now pane's scrolling header: a failure about this
                     // listen hides the top banner, so the tag must stay in sight on Timeline and Margins too (#430).
@@ -212,20 +379,52 @@ struct PlaybackScreen: View {
                         // The whole pinned stack is opaque, so nothing added to it later can let the scrolling passage
                         // show through its words (#5016: the speech card was see-through).
                         .background(AppColors.listeningBackground)
+                        // Whether anything is pinned here: in a short window the dock then gives way to it, so a
+                        // friend's card keeps its Listen and Dismiss in view (#5483).
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedTopHeight = $0 }
                     }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         if !timelineDock.hidesDock { playbackControls }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paneAreaHeight = $0 }
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("playback.screen")
                 .announcesScreenChange()
                 .onChange(of: model.marginMoment?.target.marginId) { _, target in
-                    if target != nil { selectedPane = .now }
+                    // A jump from the Margins tab stays there, where its row shows it playing (prototype v3, #3216).
+                    if target != nil, selectedPane != .margins { selectedPane = .now }
                 }
+                // An item with a friend's Margins the listener hasn't heard opens on the Margins tab (#3216), unless a go-to
+                // asked for Now: a friend's silent Margin's card is only drawn there (#4934, `PlaybackOpeningPane`).
+                .task(id: model.selectedItem.id) {
+                    let itemId = model.selectedItem.id
+                    // The request is used up either way; with Margins off for this listen the screen stays on Now (#5689).
+                    // A friend's Margin already waiting or playing keeps the screen on Now, the only pane that draws its
+                    // card (#5728), and so does a review or moment the listener started ("Hear new Margins first", "Skip
+                    // to …"), whose lead-in and voice are on that card (#5764). A plain moment that has played its Margin
+                    // and only listens on is the slot's standing card. Those (up next, last, caught up) don't (#5738 audit).
+                    let cardHoldsNow = PlaybackOpeningPane.cardHoldsNow(
+                        friendsMarginWaiting: model.pendingImportedCommentary != nil,
+                        friendsMarginPlaying: model.playingImportedCommentary != nil,
+                        momentRunning: model.marginMoment.map { $0.isReview || $0.phase != .listening } ?? false,
+                        silentLandingShown: model.shownSilentMarginLanding != nil)
+                    let opensOnMargins = model.playbackOpening.opensOnMarginsTab(
+                        itemId: itemId, rows: MarginsTabSource(model: model).countedRows, cardShown: cardHoldsNow)
+                    if opensOnMargins, model.allowsAutomaticMargin(itemId: itemId) {
+                        selectedPane = .margins
+                    }
+                }
+                .onDisappear { model.playbackOpening.screenClosed() }
                 // "Go to this moment in the source" lands on Now for a written Margin too (#3961); a spoken one is also covered
                 // above, and both set the same pane. The first value is never acted on, so a later open never jumps panes.
-                .onChange(of: model.showNowRequests) { _, _ in selectedPane = .now }
+                .onChange(of: model.showNowRequests) { _, _ in
+                    let onMargins = selectedPane == .margins
+                    if PlaybackOpeningPane.nowRequestSwitchesPane(
+                        onMarginsTab: onMargins, landingCardShown: model.shownSilentMarginLanding != nil) {
+                        selectedPane = .now
+                    }
+                }
                 .onChange(of: PublisherAudioAttribution.PlayingVoice(itemId: model.snapshot.itemId, source: model.snapshot.publisherAudioSource)) { old, new in
                     // VoiceOver hears the automatic switches within one item; a tapped switch is announced by the row's
                     // redraw, and a new item or the end of playback is no switch (#4640).
@@ -267,6 +466,10 @@ struct PlaybackScreen: View {
                     pane: leadingControlPane, timelineEditorHasFocus: timelineDock.hidesDock,
                     returnToNow: { selectedPane = .now }
                 ) { libraryExitButton() }
+                // "Guided start · 2 of 3" while the guided start runs (#5602).
+                if let firstRunGuide {
+                    ToolbarItem(placement: .principal) { FirstRunGuideEyebrow(guide: firstRunGuide) }
+                }
                 if selectedPane == .timeline,
                    FindInTextPresentation.buttonState(isRecordedAudio: model.selectedItem.isNativeAudio, text: model.selectedItem.text) != .hidden {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -302,7 +505,6 @@ struct PlaybackScreen: View {
                             SpokenNoteAudioVersionControl(clean: model.spokenNoteClean, noteId: noteId, placement: .listeningOptions)
                         }
                         playbackRateControl
-                        mixedAudioControl
                         PlaybackFollowOptionsView()
                         PlaybackPreparedAudioView(
                             fraction: model.renderedFractionForPlayback,
@@ -311,6 +513,9 @@ struct PlaybackScreen: View {
                         ListeningOptionsVoiceRow()
                         onDeviceSpeechGenerationControl
                         reflectionOptions
+                        if GoodPartsLabs.offers(labsOn: goodPartsLabsOn, item: model.selectedItem) {
+                            FindGoodPartsOptionsRow { closeOptions(to: .findGoodParts) }
+                        }
                         conversation
                         sessionActionDock
                     }
@@ -355,8 +560,6 @@ struct PlaybackScreen: View {
     private var playbackControls: some View {
         // The scrubber's 44 pt bar reaches into the gaps either side of it (`PlaybackPositionSlider.rowGapOverlap`).
         VStack(spacing: PlaybackPositionSlider.rowGapOverlap) {
-            PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)
-                .id("playback.timeline")
             PlaybackChapterRowView(
                 title: model.playbackChapterHeaderTitle,
                 sourceTitle: model.playbackItemHeaderTitle,
@@ -376,29 +579,11 @@ struct PlaybackScreen: View {
                 }
             )
             playbackPosition
-            playbackTransport
-            // These are plain buttons, which take taps only on what they draw, and the speed and More frames sat
-            // outside their buttons: each was a target the size of its word (#430). The 44 pt target is the label's.
-            PlaybackSecondaryControlsRow {
-                Button(action: model.openLibrary) {
-                    if dynamicTypeSize.isAccessibilitySize {
-                        Image(systemName: "books.vertical").minimumTapTarget()
-                    } else {
-                        Text("Library").minimumTapTarget()
-                    }
-                }
-                .accessibilityLabel("Library")
-                .accessibilityIdentifier("playback.home.button")
-                Button(action: model.cyclePlaybackRate) {
-                    Text(model.compactPlaybackRateDescription).minimumTapTarget()
-                }
-                .accessibilityLabel("Playback speed, \(model.compactPlaybackRateDescription)")
-                .accessibilityIdentifier("playback.rate.button")
-                playbackShareButton
-                listeningOptionsButton
-            }
-            .foregroundStyle(.white)
-            .buttonStyle(.plain)
+            // At large text in a short landscape window, the transport and every row under it stay in view (#5458).
+            playbackTransport.dockKeepsInView()
+            playbackDockBottomRow
+                .foregroundStyle(.white)
+                .buttonStyle(.plain)
             if model.playingImportedCommentary != nil {
                 Button(action: model.returnToSourceFromImportedCommentary) {
                     Text("Return to Source").frame(maxWidth: .infinity)
@@ -431,16 +616,113 @@ struct PlaybackScreen: View {
                 PlaybackMarkCompleteButton(presence: completion)
             }
         }
+        // The pane switch is the dock's first row. At accessibility sizes it is pinned outside the dock's scroll, so a
+        // listener with large text can always reach Timeline and Margins (#5458); at other sizes it is stacked as before.
+        .boundedScrollDock(
+            dynamicTypeSize.isAccessibilitySize, spacing: PlaybackPositionSlider.rowGapOverlap,
+            outsideHeight: Self.dockTopPadding + Self.dockBottomPadding,
+            // In a short window a card pinned at the top (a friend's Margin with Listen and Dismiss) gets the room and
+            // the dock shrinks to play/pause; without one a little of the Now pane stays, down to play/pause (#5483).
+            cardShowing: pinnedTopHeight > 0.5, reserve: CGFloat(BoundedDockHeight.nowPaneReserve),
+            availableHeight: paneAreaHeight
+        ) {
+            PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)
+                .id("playback.timeline")
+        }
         .padding(.horizontal, 22)
-        .padding(.top, 6)
-        .padding(.bottom, 2)
+        .padding(.top, Self.dockTopPadding)
+        .padding(.bottom, Self.dockBottomPadding)
         .frame(maxWidth: 620)
         .frame(maxWidth: .infinity)
         .background(AppColors.listeningBackground)
         .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.18)).frame(height: 1) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.controls")
-        .boundedScrollDock(dynamicTypeSize.isAccessibilitySize)
+    }
+
+    private static let dockTopPadding: CGFloat = 6
+    private static let dockBottomPadding: CGFloat = 2
+
+    /// Library, speed, Share and More under the transport, and Next while a queued item waits (#5357). Without Next the
+    /// row is exactly as it was. With it, the row takes words where they fit and icons where they don't, and at
+    /// accessibility sizes Next gets a full-width line of its own under the row, so no text shrinks and no control is
+    /// pushed off the screen. These are plain buttons, which take taps only on what they draw, and the speed and More
+    /// frames sat outside their buttons: each was a target the size of its word (#430). The 44 pt target is the label's.
+    @ViewBuilder
+    private var playbackDockBottomRow: some View {
+        let words = !dynamicTypeSize.isAccessibilitySize
+        let queueSkip = model.queueSkipControl
+        if queueSkip != .hidden, let queuedNext = model.chapterRowQueuedNextId {
+            let next = { (style: PlaybackQueueNextButton.Style) in
+                PlaybackQueueNextButton(style: style, queuedTitle: model.queuedTitle(queuedNext),
+                                        isDisabled: queueSkip == .disabled) {
+                    model.playNextQueuedItem(expectedId: queuedNext) // the id drawn, so a late tap starts nothing
+                }
+            }
+            if words {
+                ViewThatFits(in: .horizontal) {
+                    PlaybackSecondaryControlsRow {
+                        libraryButton(words: true)
+                        playbackRateButton
+                        playbackShareButton
+                        listeningOptionsButton(words: true)
+                        next(.words)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("playback.secondaryRow.words")
+                    PlaybackSecondaryControlsRow(spacing: 20) {
+                        libraryButton(words: false)
+                        playbackRateButton
+                        playbackShareButton
+                        listeningOptionsButton(words: false)
+                        next(.icon)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("playback.secondaryRow.icons")
+                }
+            } else {
+                // The first line is the row a listener without a queue sees, unchanged; it stops growing at
+                // accessibility3 so it stays inside an iPhone SE (`PlaybackSecondaryControlsRow`, #5501).
+                VStack(spacing: 8) {
+                    PlaybackSecondaryControlsRow {
+                        libraryButton(words: false)
+                        playbackRateButton
+                        playbackShareButton
+                        listeningOptionsButton(words: false)
+                    }
+                    next(.line)
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("playback.secondaryRow.twoLines")
+            }
+        } else {
+            PlaybackSecondaryControlsRow {
+                libraryButton(words: words)
+                playbackRateButton
+                playbackShareButton
+                listeningOptionsButton(words: words)
+            }
+        }
+    }
+
+    private func libraryButton(words: Bool) -> some View {
+        Button(action: model.openLibrary) {
+            if words {
+                Text("Library").minimumTapTarget()
+            } else {
+                Image(systemName: "books.vertical").minimumTapTarget()
+            }
+        }
+        .accessibilityLabel("Library")
+        .accessibilityIdentifier("playback.home.button")
+    }
+
+    private var playbackRateButton: some View {
+        Button(action: model.cyclePlaybackRate) {
+            Text(model.compactPlaybackRateDescription).minimumTapTarget()
+        }
+        .accessibilityLabel("Playback speed, \(model.compactPlaybackRateDescription)")
+        .accessibilityIdentifier("playback.rate.button")
     }
 
     /// Add a Margin (spoken) with the pencil (written) beside it.
@@ -449,7 +731,8 @@ struct PlaybackScreen: View {
                          write: model.beginWrittenMargin,
                          recordIdentifier: "playback.interject.button",
                          writeIdentifier: "playback.write.button",
-                         isDisabled: !model.hasActiveSession)
+                         isDisabled: !model.hasActiveSession,
+                         ringsRecord: firstMarginPromptIsInView)
     }
 
     /// Share without opening More (#1507): the Share Margins sheet opens on its review, so Share here and Share
@@ -466,14 +749,15 @@ struct PlaybackScreen: View {
         .accessibilityIdentifier("playback.shareMargins.button")
     }
 
-    private var listeningOptionsButton: some View {
+    private func listeningOptionsButton(words: Bool) -> some View {
         Button {
             isPlaybackOptionsPresented = true
         } label: {
-            if dynamicTypeSize.isAccessibilitySize {
-                Image(systemName: "ellipsis").frame(minWidth: 52, minHeight: 52).contentShape(Rectangle())
-            } else {
+            if words {
                 Label("More", systemImage: "ellipsis").minimumTapTarget()
+            } else {
+                let side: CGFloat = dynamicTypeSize.isAccessibilitySize ? 52 : 44
+                Image(systemName: "ellipsis").frame(minWidth: side, minHeight: side).contentShape(Rectangle())
             }
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -497,24 +781,26 @@ struct PlaybackScreen: View {
         }
     }
 
-    /// One of the last two Margins under the player. The star (#4173) sits at the trailing edge, outside the button that opens
-    /// the detail sheet, and under the words at accessibility sizes. Only a Margin Share can send has one.
+    /// One of the last two Margins under the player. The star (#4173) sits at the trailing end of the place line, outside the
+    /// button that opens the detail sheet, so the words keep the full width. Only a Margin Share can send has one.
     @ViewBuilder
     private func recentMarginRow(_ note: Interjection) -> some View {
         let star = PlaybackMarginRowView.Star.ownMargin(note, place: .now, model: model)
         let preview = PlaybackMarginPreview.text(displayText: note.displayText, cleanedTranscript: note.cleanedTranscript,
                                                  transcript: note.transcript, transcriptionStatus: note.transcriptionStatus,
                                                  captureKind: note.captureKind)
-        let details = Button { selectedInterjection = note } label: {
+        let details = { (headerInset: CGFloat) in Button { selectedInterjection = note } label: {
             VStack(alignment: .leading, spacing: 6) {
                 Text(recentMarginCaption(note, isStarred: star?.isStarred == true))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(AppColors.watchSecondary)
+                    .marginHeaderLine(trailingInset: headerInset)
                 Text(preview)
                     .font(.system(.body, design: .serif))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.leading)
                     .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.leading, 12)
             .padding(.vertical, 8)
@@ -522,24 +808,16 @@ struct PlaybackScreen: View {
             .overlay(alignment: .leading) { Rectangle().fill(AppColors.captureBackground).frame(width: 2) }
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("playback.now.recent.\(note.id)") }
         if let star {
             let starButton = MarginShareStarButton(
                 isStarred: star.isStarred,
                 title: preview,
                 identifier: "playback.now.recent.\(note.id).star", action: star.action)
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 4) {
-                    details
-                    starButton.padding(.leading, 12)
-                }
-            } else {
-                HStack(alignment: .center, spacing: 8) {
-                    details
-                    starButton
-                }
-            }
+            // The words take the full width; the star sits at the end of the place line, as on the other Margin rows.
+            MarginControlsInHeader { details($0) } controls: { starButton }
         } else {
-            details
+            details(0)
         }
     }
 
@@ -598,6 +876,7 @@ struct PlaybackScreen: View {
         case .margins: model.openMargins()
         case .paste: isPastingAssistantResponse = true
         case .sourceText: openSourceText()
+        case .findGoodParts: model.openFindGoodParts()
         }
     }
 
@@ -782,6 +1061,7 @@ struct PlaybackScreen: View {
                         mediaScrubState.finish() // slid off the bar and lifted: no seek (#1930)
                     },
                     barContent: mediaBarContent,
+                    marksDimmed: model.isQuietListen(itemId: model.selectedItem.id), // Margins off for this listen (#5689)
                     barPositionUnit: .seconds,
                     positionAccessibilityValue: TimelinePositionLabel.appendingSpokenPercent(
                         to: "\(formatPlaybackTime(Int(scrubberDisplaySeconds * 1_000))) of \(formatPlaybackTime(mediaDurationMs))",
@@ -832,6 +1112,7 @@ struct PlaybackScreen: View {
                         textScrubState.finish() // slid off the bar and lifted: no seek (#1930)
                     },
                     barContent: textBarContent,
+                    marksDimmed: model.isQuietListen(itemId: model.selectedItem.id), // Margins off for this listen (#5689)
                     barPositionUnit: .characters,
                     positionAccessibilityValue: textTimeEstimate?.scrubberAccessibilityValue(percent: textScrubberPercent) ?? "\(textScrubberPercent) percent"
                 )
@@ -980,25 +1261,6 @@ struct PlaybackScreen: View {
             .accessibilityIdentifier("playback.sourceText.button")
         }
 
-        if model.showsMixWithOtherAudioOption {
-            Toggle(isOn: Binding(
-                get: { model.mixesWithOtherAudio },
-                set: { model.setMixesWithOtherAudio($0) }
-            )) {
-                PlaybackControlLabel(
-                    title: "Mix",
-                    systemImage: model.mixesWithOtherAudio ? "checkmark.circle.fill" : "circle"
-                )
-                .frame(minHeight: 32)
-                .expandedHitArea(vertical: 6)
-            }
-            .toggleStyle(.button)
-            .disabled(model.snapshot.isRecording)
-            .accessibilityLabel("Mix with Other Audio")
-            .accessibilityValue(model.mixesWithOtherAudio ? "On" : "Off")
-            .accessibilityIdentifier("playback.mixWithOtherAudio.toggle")
-        }
-
         Button {
             isSleepTimerPresented = true
         } label: {
@@ -1045,96 +1307,6 @@ struct PlaybackScreen: View {
                     }
                 }
             }
-        }
-    }
-
-    private var mixedAudioVolumeSlider: some View {
-        VStack(spacing: 4) {
-            Slider(
-                value: $model.mixedPlaybackVolume,
-                in: 0...Gate1AppModel.mixedPlaybackVolumeMaximum,
-                step: 0.05,
-                onEditingChanged: { isEditing in
-                    if !isEditing {
-                        model.mixedPlaybackVolumeChanged()
-                    }
-                }
-            )
-            .tint(AppColors.ochre)
-            .accessibilityLabel("Spoken Margins level")
-            .accessibilityValue(
-                Text(model.mixedPlaybackVolume, format: .percent.precision(.fractionLength(0)))
-            )
-            .accessibilityIdentifier("playback.mixedAudioVolume.slider")
-            HStack {
-                Text("Muted")
-                Spacer()
-                Text("100%")
-            }
-            .font(.caption2)
-            .foregroundStyle(AppColors.watchSecondary)
-        }
-    }
-
-    private var lowerBackgroundAudioToggle: some View {
-        // The icon swaps between a filled check and an empty circle, as the Mix toggle's does, so "on" doesn't
-        // rest on the tint alone (#1923).
-        Toggle(
-            isOn: Binding(
-                get: { model.lowersBackgroundAudio },
-                set: { model.setLowersBackgroundAudio($0) }
-            )
-        ) {
-            Label(
-                "Lower Background Audio",
-                systemImage: model.lowersBackgroundAudio ? "checkmark.circle.fill" : "circle"
-            )
-        }
-        .font(.subheadline.weight(.semibold))
-        .tint(AppColors.ochre)
-        .accessibilityIdentifier("playback.lowerBackgroundAudio.toggle")
-        .accessibilityHint("Lowers other apps’ audio while Spoken Margins plays. Starts off for each session.")
-        .toggleStyle(.button)
-    }
-
-    @ViewBuilder
-    private var mixedAudioControl: some View {
-        if model.showsMixWithOtherAudioOption && model.mixesWithOtherAudio {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Label("Spoken Margins level", systemImage: "speaker.wave.2")
-                    Spacer()
-                    Text(model.mixedPlaybackVolume, format: .percent.precision(.fractionLength(0)))
-                        .monospacedDigit()
-                }
-                .font(.caption.weight(.semibold))
-
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
-                        mixedAudioVolumeSlider.frame(minWidth: 120)
-                        lowerBackgroundAudioToggle.fixedSize(horizontal: true, vertical: false)
-                    }
-                    VStack(alignment: .leading, spacing: 10) {
-                        mixedAudioVolumeSlider
-                        lowerBackgroundAudioToggle
-                    }
-                }
-
-                Text("Make Spoken Margins easier to hear by lowering other apps while listening. Their volume returns when you pause or turn this off.")
-                    .font(.footnote)
-                    .foregroundStyle(AppColors.watchSecondary)
-
-                Text("Other audio can continue. Control Spoken Margins here; Lock Screen and headphone controls may control the other app.")
-                    .font(.footnote)
-                    .foregroundStyle(AppColors.watchSecondary)
-            }
-            .padding(14)
-            .foregroundStyle(.white)
-            .background(AppColors.watchControl.opacity(0.72))
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .disabled(model.snapshot.isRecording)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("playback.mixedAudio.control")
         }
     }
 
@@ -1347,7 +1519,8 @@ struct PlaybackScreen: View {
                 mediaChapters: model.selectedItem.mediaChapters,
                 scenes: model.selectedItem.listeningMapScenes
             ),
-            own: model.selectedItem.interjections,
+            // A written-over text's missing passages have no mark; a moved one's mark is at its new place (#5523).
+            own: model.selectedItem.drafts.placedForPositions(model.selectedItem.interjections),
             shared: activeImportedMargins
         )
     }
@@ -1361,9 +1534,17 @@ struct PlaybackScreen: View {
         return PlaybackBarContent.text(
             length: textLength,
             chapterStartChars: model.selectedItem.chapters.map(\.startChar),
-            own: model.selectedItem.interjections,
-            shared: activeImportedMargins
+            // A written-over text's missing passages have no mark; a moved one's mark is at its new place (#5523).
+            own: model.selectedItem.drafts.placedForPositions(model.selectedItem.interjections),
+            shared: activeImportedMargins.filter { margin in !stopLayerIds.contains(margin.layerId) },
+            stops: model.selectedItem.importedCommentaryLayers.filter(\.isLiveStopLayer)
+                .flatMap { model.selectedItem.importedCommentaryInterjections[$0.id] ?? [] }
         )
+    }
+
+    /// The item's stop sets (#5475): their stops are ticks on the text bar, not diamonds.
+    private var stopLayerIds: Set<String> {
+        Set(model.selectedItem.importedCommentaryLayers.filter(\.isStopLayer).map(\.id))
     }
 
     private var activeImportedMargins: [ImportedCommentaryInterjection] {

@@ -21,6 +21,8 @@ struct MarginAddButtons: View {
     let recordIdentifier: String
     let writeIdentifier: String
     var isDisabled = false
+    /// The first-Margin prompt's ring on the record button (#5602).
+    var ringsRecord = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -32,6 +34,7 @@ struct MarginAddButtons: View {
             .accessibilityLabel(MarginRecordNames.spoken)
             .accessibilityInputLabels(MarginRecordNames.inputLabels)
             .accessibilityIdentifier(recordIdentifier)
+            .modifier(FirstMarginRing(isOn: ringsRecord))
             Button(action: write) {
                 Image(systemName: "square.and.pencil")
                     .resizable()

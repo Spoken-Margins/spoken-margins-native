@@ -71,6 +71,76 @@ final class LiveSessionLinkTests: XCTestCase {
         XCTAssertNotNil(router.cover)
     }
 
+    /// #5465: on the Lock Screen path the link's cover waited behind the Add sheet's live session screen, which had
+    /// registered as running, and came up on the setup card over the Library once Save as Notes closed that screen.
+    func testALinkCoverWhoseScreenNeverAppearedIsDroppedEvenWithAnotherScreenRunning() throws {
+        let router = LiveSessionLinkRouter()
+        router.open(.open)
+        let linkCover = try XCTUnwrap(router.cover)
+        router.runningScreenAppeared() // the Add sheet's screen, not the link's
+
+        router.presentationGraceEnded(for: linkCover.id)
+
+        XCTAssertNil(router.cover, "a link cover that never showed stayed queued behind another screen")
+    }
+
+    func testALinkCoverWhoseScreenAppearedStaysPastTheGrace() throws {
+        let router = LiveSessionLinkRouter()
+        router.open(.open)
+        let linkCover = try XCTUnwrap(router.cover)
+        router.linkScreenAppeared()
+
+        router.presentationGraceEnded(for: linkCover.id)
+
+        XCTAssertEqual(router.cover, linkCover)
+    }
+
+    func testTheGraceNeverClosesALiveRowScreenOpenedSince() throws {
+        let router = LiveSessionLinkRouter()
+        router.open(.open)
+        let linkCover = try XCTUnwrap(router.cover)
+        router.openScreen(sessionId: "live", window: nil)
+
+        router.presentationGraceEnded(for: linkCover.id)
+
+        XCTAssertEqual(router.cover?.sessionId, "live")
+    }
+
+    // MARK: The meetings door (#4678)
+
+    func testTheMeetingsDoorOpensOneSetupCoverOnADoubleTap() throws {
+        let router = LiveSessionLinkRouter()
+        router.openSetup()
+        let first = try XCTUnwrap(router.cover)
+        router.openSetup()
+        XCTAssertEqual(router.cover, first, "a second tap must not present another screen")
+        XCTAssertEqual(first.fromDoor, true)
+        XCTAssertNil(first.sessionId)
+        XCTAssertNil(first.window)
+        XCTAssertFalse(first.quickRecording)
+    }
+
+    func testTheDoorsScreenIsNotALinksSoItStaysUpWithNoSessionRunning() throws {
+        let router = LiveSessionLinkRouter()
+        router.openSetup()
+        let door = try XCTUnwrap(router.cover)
+        XCTAssertFalse(LiveSessionLinkRouter.opensAsLink(door))
+        XCTAssertEqual(
+            LiveSessionLinkLanding.landing(openedByLink: LiveSessionLinkRouter.opensAsLink(door), didLoad: true, hasSession: false),
+            .show, "the door's setup closed itself the way a link's empty screen does (#5465)")
+        router.cover = nil
+        router.open(.open)
+        XCTAssertTrue(LiveSessionLinkRouter.opensAsLink(try XCTUnwrap(router.cover)), "a link's screen still closes when empty")
+    }
+
+    func testTheDoorLeavesAScreenAlreadyUpAlone() {
+        let router = LiveSessionLinkRouter()
+        router.openScreen(sessionId: "live", window: nil)
+        router.openSetup()
+        XCTAssertEqual(router.cover?.sessionId, "live")
+        XCTAssertEqual(router.cover?.fromDoor, false)
+    }
+
     func testALinkNobodyActsOnSoonIsDroppedAndDismissingTheScreenDropsIt() {
         let router = LiveSessionLinkRouter()
         let opened = Date(timeIntervalSince1970: 1_800_000_000)

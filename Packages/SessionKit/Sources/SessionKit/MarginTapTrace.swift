@@ -60,6 +60,9 @@ public enum MarginTapReason: String, CaseIterable, Equatable, Sendable {
     /// A Margin with no position in the source: a friend's that sent none, or your own moved from a live session
     /// with no place (#4233).
     case noPosition = "no_position"
+    /// Your own Margin on a text written over before #5523 whose passage is no longer in it: it has no moment, so its
+    /// details open instead, or the listener is told why.
+    case passageMissing = "passage_missing"
     /// A friend's Margin whose layer the listener has turned off.
     case marginsOff = "margins_off"
     /// A friend's Margin with no recording and no reading to play.

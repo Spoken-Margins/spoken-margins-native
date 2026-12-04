@@ -105,8 +105,11 @@ final class SpeechAskController: ObservableObject {
     }
 
     /// The first card is owed and unanswered: iOS undecided, a spoken Margin saved or a friend's packet held, no answer yet. It holds through a
-    /// relaunch (the waiting list arms it), so #4672's sheet waits on this and not on whether the card is on screen now.
+    /// relaunch (the waiting list arms it). #4672's sheet waits on `holdsOtherAsks`, which also covers iOS's prompt after Yes.
     var isOutstanding: Bool { ask.isOwed(access: access()) }
+
+    /// #4672's sheet waits on this: the card is owed, or Yes was tapped and iOS's prompt is up until the listener answers it.
+    var holdsOtherAsks: Bool { ask.holdsOtherAsks(access: access()) }
 
     /// Whether this Margin is a spoken one still waiting for the listener's answer: it reads "No transcript yet.".
     func isWaiting(marginIdentity: String) -> Bool {
@@ -135,10 +138,11 @@ final class SpeechAskController: ObservableObject {
         defaults.set(waiting.stored, forKey: SpeechAskWaitingList.storageKey)
         if SpeechAskSettling.settlesOnReport(access: access()) { return reconcile(model: model) }
         // A relaunch arms the card from this list; this launch is armed by the save, but a Margin that arrives here alone
-        // (a retry) arms it too.
+        // (a retry) arms it too. The save's own transcription lands here during its hear it land playback, so the card
+        // waits for that playback's end (#5423).
         if cardSurface == nil, ask.answer == .unanswered {
-            _ = ask.cardDue(at: .spokenMarginSaved(hearItLandWillRun: true), access: access(), shownThisLaunchForReAsk: false)
-            if ask.isOwed(access: access()) { cardSurface = .now }
+            ask.transcriptionHeld(.playerMargin)
+            if ask.mayShowOwedCard(access: access()) { cardSurface = .now }
         }
     }
 
@@ -155,7 +159,7 @@ final class SpeechAskController: ObservableObject {
             defaults.set(true, forKey: key)
         }
         if settleLateHold() { return }
-        if cardSurface == nil, ask.isOwed(access: access()) { cardSurface = .now }
+        if cardSurface == nil, ask.mayShowOwedCard(access: access()) { cardSurface = .now }
     }
 
     /// Transcription work met the hold (`HeldTranscription`): `retry` runs on Allow, whatever bookkeeping the caller kept.
@@ -165,7 +169,7 @@ final class SpeechAskController: ObservableObject {
         heldRetries.hold(kind, key: key, retry: retry)
         ask.transcriptionHeld(kind)
         if settleLateHold() { return }
-        if cardSurface == nil, ask.isOwed(access: access()) { cardSurface = .now }
+        if cardSurface == nil, ask.mayShowOwedCard(access: access()) { cardSurface = .now }
     }
 
     /// A hold the listener's answer has already overtaken (it was met while iOS was undecided and reached here after the

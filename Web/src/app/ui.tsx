@@ -59,7 +59,13 @@ export function UiProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const shownNotices = useRef<Record<string, string>>({});
   const notice = useCallback((key: string, text: string | undefined, onClose?: () => void) => {
+    // A new or changed problem replaces a pending note, as a problem toast does: otherwise the note stacks the card
+    // higher, over the row the listener is about to tap (#5648 moved storage failures here from toasts).
+    if (text !== undefined && shownNotices.current[key] !== text) setToasts((list) => list.filter((t) => t.tone === 'problem'));
+    if (text === undefined) delete shownNotices.current[key];
+    else shownNotices.current[key] = text;
     setNotices((now) => {
       if (text === undefined) {
         if (!(key in now)) return now;

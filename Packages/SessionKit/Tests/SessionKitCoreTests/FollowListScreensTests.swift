@@ -104,6 +104,6 @@ final class FollowListScreensTests: XCTestCase {
         XCTAssertEqual(FollowListWords.showCount(12), "12 shows")
         XCTAssertEqual(FollowListWords.addShowsTitle(listName: "News"), "Add shows to News")
         XCTAssertEqual(FollowListWords.showsHeader(count: 3), "Shows (3)")
-        XCTAssertEqual(FollowListWords.emptyListsTitle, "No lists yet")
+        XCTAssertEqual(FollowListWords.emptyListsTitle, "No collections yet")
     }
 }

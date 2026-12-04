@@ -65,7 +65,8 @@ final class SenderCollectionOfferPresenter: ObservableObject {
         guard let store = model.store else { return ItemCollectionEditing.Wording.saveFailed }
         isWorking = true
         defer { isWorking = false }
-        let made = await model.libraryCollections.createCollection(name: name, itemIDs: offer.itemIds, store: store)
+        // Taken means taken in either tab (#4343): a friend's collection never joins a Following one by its name.
+        let made = await model.createLibraryCollection(named: name, itemIDs: offer.itemIds, store: store)
         switch made.outcome {
         case .saved:
             guard let collection = made.collection else { return ItemCollectionEditing.Wording.saveFailed }

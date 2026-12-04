@@ -198,6 +198,33 @@ final class RealPlayerMarginMomentTests: XCTestCase {
         XCTAssertEqual(fixture.events, ["source.pause", "voice:shared", "source.resume"])
     }
 
+    /// #5701: a friend's voice that starts and is skipped a second in is not heard, so the Margin stays new.
+    func testAVoiceCutOffBeforeFiveSecondsIsNotHeard() throws {
+        let fixture = try ChimeFixture(chimed: false, voiceSeconds: 8)
+        defer { fixture.cleanUp() }
+
+        fixture.reachTheMargin()
+        XCTAssertEqual(fixture.events, ["source.pause", "voice:shared"])
+        fixture.pump(forSeconds: 1)
+        fixture.conductor.skipVoice()
+        fixture.pump(forSeconds: 0.5)
+        XCTAssertEqual(fixture.heard, [], "a second of the voice is not hearing it")
+        XCTAssertEqual(fixture.resumed, 1)
+    }
+
+    /// A voice shorter than five seconds is heard once it plays to its end, and only once.
+    func testAShortVoicePlayedToItsEndIsHeardOnce() throws {
+        let fixture = try ChimeFixture(chimed: false)
+        defer { fixture.cleanUp() }
+
+        fixture.reachTheMargin()
+        XCTAssertEqual(fixture.heard, [], "not heard at its first sound")
+        try fixture.pump(until: { fixture.resumed == 1 }, "the episode resumes when the voice ends")
+        XCTAssertEqual(fixture.heard, ["shared"])
+        fixture.pump(forSeconds: 0.5)
+        XCTAssertEqual(fixture.heard, ["shared"], "heard once")
+    }
+
     /// Skip during the chime stops it, never starts the voice, and the episode carries on.
     func testSkippingDuringTheChimeNeverStartsTheVoice() throws {
         let fixture = try ChimeFixture(chimed: true)
@@ -478,6 +505,7 @@ final class RealPlayerMarginMomentTests: XCTestCase {
             var resumed = 0
             var chimeStartedAt: Date?
             var voiceStartedAt: Date?
+            var heard: [String] = []
         }
 
         let conductor: MarginMomentConductor
@@ -488,13 +516,14 @@ final class RealPlayerMarginMomentTests: XCTestCase {
         var resumed: Int { log.resumed }
         var chimeStartedAt: Date? { log.chimeStartedAt }
         var voiceStartedAt: Date? { log.voiceStartedAt }
+        var heard: [String] { log.heard }
 
-        init(chimed: Bool) throws {
+        init(chimed: Bool, voiceSeconds: Double = 0.8) throws {
             let directory = FileManager.default.temporaryDirectory
                 .appending(path: "margin-chime-\(UUID().uuidString)", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let voiceURL = try RealPlayerMarginMomentTests.writeTone(
-                to: directory.appending(path: "shared.caf"), seconds: 0.8, hz: 440
+                to: directory.appending(path: "shared.caf"), seconds: voiceSeconds, hz: 440
             )
             let log = self.log
             self.directory = directory
@@ -514,6 +543,7 @@ final class RealPlayerMarginMomentTests: XCTestCase {
             if chimed { conductor.chimedMarginIds = ["shared"] }
             conductor.onChimeStarted = { log.chimeStartedAt = Date(); log.events.append("chime:\($0)") }
             conductor.onVoiceStarted = { log.voiceStartedAt = Date(); log.events.append("voice:\($0)") }
+            conductor.onVoiceHeard = { log.heard.append($0) }
         }
 
         func reachTheMargin() {

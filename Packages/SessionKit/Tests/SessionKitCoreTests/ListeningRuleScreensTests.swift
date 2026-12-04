@@ -43,7 +43,7 @@ final class ListeningRuleScreensTests: XCTestCase {
         XCTAssertEqual(text(.more, .list("L")), "Mark episodes about “a” or “b” in Commute as picks")
         XCTAssertEqual(text(.more, .any), "Mark episodes about “a” or “b” from any show as picks")
         XCTAssertEqual(text(.skip, .show(member(money)), subs: []), "Skip episodes about “a” or “b” from a show you no longer follow")
-        XCTAssertEqual(text(.skip, .list("L"), lists: []), "Skip episodes about “a” or “b” in a deleted list")
+        XCTAssertEqual(text(.skip, .list("L"), lists: []), "Skip episodes about “a” or “b” in a deleted collection")
     }
 
     func testOriginLinesAndThePausedLineOnlyForARuleThatIsOn() {

@@ -99,30 +99,67 @@ public enum LibraryRowWording {
     }
 }
 
+/// Where a row stands in an ordered list, a collection's screen (#5473): "3" on screen, "3 of 8" to VoiceOver.
+public struct LibraryRowPlace: Equatable, Sendable {
+    public let visible: String
+    public let spoken: String
+
+    public init(visible: String, spoken: String) {
+        self.visible = visible
+        self.spoken = spoken
+    }
+}
+
 /// A Library row's detail line, split so the item's length never truncates (#305 audit).
-/// The row shows `length` in its own text with room kept for it, then `rest` on the same line,
-/// which is what gives way to a long byline or status.
+/// The row shows its `lead` (a collection's place number and the length, #5473) in its own text with room kept for it,
+/// then `rest` on the same line, which is what gives way to a long byline or status.
 public struct LibraryRowDetail: Equatable, Sendable {
     /// "about 25 min" for a text item; nil when there's no length to show (podcasts).
     public let length: String?
+    /// The item's place in a collection, "3"; nil in the Library, where rows have no order of their own (#5473).
+    public let place: String?
     /// The match note, byline, kind, listening progress and status, joined with " · ".
     public let rest: String
 
     /// - Parameter matched: why a search listed the row when its title, source and author do not match, "From Sam and
     ///   2 friends" (#4649). It leads `rest`, so a long byline cuts itself, not the reason.
-    public init(byline: String?, kind: String, length: String?, listening: String?, status: String?, matched: String? = nil) {
+    /// - Parameter place: the row's place in a collection (#5473). It goes before the length in `lead`.
+    public init(
+        byline: String?, kind: String, length: String?, listening: String?, status: String?, matched: String? = nil,
+        place: String? = nil, draft: String? = nil
+    ) {
         self.length = Self.nonEmpty(length)
-        rest = [matched, byline, kind, listening, status].compactMap(Self.nonEmpty).joined(separator: Self.separator)
+        self.place = Self.nonEmpty(place)
+        rest = [matched, byline, kind, draft, listening, status].compactMap(Self.nonEmpty).joined(separator: Self.separator)
     }
 
-    /// The whole line as one string, for sizes where the row wraps instead of truncating.
+    /// "Draft 2" on a row whose document has several drafts, "New draft?" on one the listener is asked about (#5523), or
+    /// nil. It follows the kind: "19 min · Text · Draft 2".
+    public static func draftLabel(draftNumber: Int?, asked: Bool) -> String? {
+        if let draftNumber { return "Draft \(draftNumber)" }
+        return asked ? "New draft?" : nil
+    }
+
+    /// The part of the line that never truncates: the place and the length, "3 · 41 min"; nil when neither is there.
+    public var lead: String? {
+        let parts = [place, length].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: Self.separator)
+    }
+
+    /// The whole line as one string, for sizes where the row wraps instead of truncating. It starts with the lead.
     public var fullLine: String {
-        [length, rest].compactMap(Self.nonEmpty).joined(separator: Self.separator)
+        [lead, rest].compactMap(Self.nonEmpty).joined(separator: Self.separator)
     }
 
     /// The text that follows the length on the line: " · " and the rest, or nothing.
     public var restAfterLength: String {
         guard length != nil, !rest.isEmpty else { return rest }
+        return Self.separator + rest
+    }
+
+    /// The text that follows the lead on the line: " · " and the rest, or the rest alone when there is no lead.
+    public var restAfterLead: String {
+        guard lead != nil, !rest.isEmpty else { return rest }
         return Self.separator + rest
     }
 

@@ -130,15 +130,49 @@ public enum PaperSourceScreen {
         case open(URL?)
     }
 
+    /// The badge under a paper's citation: words and an SF Symbol, never colour alone.
+    public struct Badge: Equatable, Sendable {
+        public var title: String
+        public var symbol: String
+
+        public init(title: String, symbol: String) {
+            self.title = title
+            self.symbol = symbol
+        }
+
+        public init(_ status: PaperEntryStatus) {
+            self.init(title: PaperSourceScreen.statusTitle(status), symbol: PaperSourceScreen.statusSymbol(status))
+        }
+
+        /// #5415: a PubMed paper in this opening's check queue, or in flight.
+        public static let checkingForPDF = Badge(title: "Checking for PDF…", symbol: "ellipsis.circle")
+        /// #5415: a PubMed paper whose PDF hasn't answered yes or no: unsure, offline, past the cap or not yet checked.
+        public static let pdfMayBeAvailable = Badge(title: "PDF may be available", symbol: "doc")
+    }
+
     public struct Row: Identifiable, Equatable, Sendable {
         public var entry: PaperEntry
         public var status: PaperEntryStatus
         public var button: Button
+        public var badge: Badge
         public var id: String { entry.id }
 
-        /// "PDF", "Abstract only" or "Link only", always with an icon (never colour alone).
-        public var statusTitle: String { PaperSourceScreen.statusTitle(status) }
-        public var statusSymbol: String { PaperSourceScreen.statusSymbol(status) }
+        public init(entry: PaperEntry, status: PaperEntryStatus, button: Button, badge: Badge? = nil) {
+            self.entry = entry
+            self.status = status
+            self.button = button
+            self.badge = badge ?? Badge(status)
+        }
+
+        /// "PDF", "Abstract only", "Link only", or for a PubMed paper still being checked "Checking for PDF…" or
+        /// "PDF may be available", always with an icon (never colour alone).
+        public var statusTitle: String { badge.title }
+        public var statusSymbol: String { badge.symbol }
+
+        public var isInLibrary: Bool {
+            if case .inLibrary = button { return true }
+            return false
+        }
 
         public var buttonTitle: String {
             switch button {
@@ -196,13 +230,17 @@ public enum PaperSourceScreen {
     ///   - pdfFailed: papers whose PDF couldn't be fetched this time; with no abstract their button becomes Open.
     ///   - connectedUserID: a stored PDF of the listener's own library is reachable only while that user's key is
     ///     connected.
+    ///   - pdfAvailability: this app run's answers for PubMed papers' open-access PDFs, keyed by
+    ///     `PubMedPDFAvailability.checkKey` (#5415). A checkable paper is badged "PDF" only after a 200 or 206.
     public static func rows(
         record: PaperSourceRecord, index: PaperLibraryIndex?, added: [String: String] = [:], adding: Set<String>,
-        pdfFailed: Set<String>, connectedUserID: Int?
+        pdfFailed: Set<String>, connectedUserID: Int?, pdfAvailability: [String: PDFAvailability] = [:]
     ) -> [Row] {
         record.entries.map { stored in
             var entry = stored
             if entry.zoteroUserID == nil || entry.zoteroUserID != connectedUserID { entry.storedPDFReachable = false }
+            let checkKey = PubMedPDFAvailability.checkKey(for: entry)
+            let availability = checkKey.flatMap { pdfAvailability[$0] }
             let existing = added[entry.id] ?? index?.itemId(for: entry)
             let button: Button
             if let existing {
@@ -212,10 +250,22 @@ public enum PaperSourceScreen {
             } else {
                 let route = pdfFailed.contains(entry.id)
                     ? PaperEntryImportRoute.afterPDFFailed(for: entry)
-                    : PaperEntryImportRoute.route(for: entry, existingItemId: nil)
+                    : PaperEntryImportRoute.route(for: entry, existingItemId: nil, availability: availability)
                 if case .open(let url) = route { button = .open(url) } else { button = .add }
             }
-            return Row(entry: entry, status: entry.status, button: button)
+            guard checkKey != nil else { return Row(entry: entry, status: entry.status, button: button) }
+            switch availability {
+            case .available:
+                return Row(entry: entry, status: .pdf, button: button)
+            case .missing:
+                var withoutPDF = entry
+                withoutPDF.pdfURL = nil
+                return Row(entry: entry, status: withoutPDF.status, button: button)
+            case .checking:
+                return Row(entry: entry, status: entry.status, button: button, badge: .checkingForPDF)
+            case .unknown, nil:
+                return Row(entry: entry, status: entry.status, button: button, badge: .pdfMayBeAvailable)
+            }
         }
     }
 }

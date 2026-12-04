@@ -69,18 +69,29 @@ struct PasteAndGoBar: View {
         .frame(maxWidth: .infinity)
         .background(AppColors.bone)
         .background {
-            LinkListArrivalWatcher(
-                arrival: model.linkListArrival,
-                onAdded: {
+            // Only a list this bar's own Paste started moves it: the Library card and Your AI share the arrival, and the
+            // card's list once closed this sheet when the sheet was opened over it (#5472).
+            LinkListPhaseWatcher(arrival: model.linkListArrival, surface: .pasteAndGo) { phase in
+                guard isReadingLinkList else { return }
+                switch phase {
+                case .added:
                     isReadingLinkList = false
                     notAddedMessage = nil
+                    // A collection from the listener's AI opens its preview once this sheet has closed (#5474, Design 2d).
+                    if let key = model.linkListArrival.read?.aiListKey {
+                        model.aiFollowListsModel.pendingAIListReview = key
+                    }
                     onAdded()
-                },
-                onRefused: { message in
+                case .refused(let message):
                     isReadingLinkList = false
                     notAddedMessage = message
-                },
-                onIdle: { isReadingLinkList = false })
+                case .idle:
+                    // The text held no list and went the old way (a link import shows its own progress).
+                    isReadingLinkList = false
+                case .reading:
+                    break
+                }
+            }
         }
     }
 
@@ -90,7 +101,7 @@ struct PasteAndGoBar: View {
             // The sheet closes itself when the link import reports success.
             notAddedMessage = nil
         case .readingLinkList:
-            // The sheet closes when the list has arrived (`LinkListArrivalWatcher`); a refusal shows under the bar.
+            // The sheet closes when the list has arrived (`LinkListPhaseWatcher`); a refusal shows under the bar.
             notAddedMessage = nil
             isReadingLinkList = true
         case .addedText, .openingShareLink:
@@ -100,29 +111,6 @@ struct PasteAndGoBar: View {
         case .notAdded(let message):
             notAddedMessage = message
         }
-    }
-}
-
-/// Turns the arrival's phase into the bar's two moves: close the sheet, or show why nothing was added. A view of its
-/// own because `LinkListArrivalState` is a separate object the bar doesn't observe (#4683).
-private struct LinkListArrivalWatcher: View {
-    @ObservedObject var arrival: LinkListArrivalState
-    let onAdded: () -> Void
-    let onRefused: (String) -> Void
-    /// The text turned out not to hold a list and went the old way (a link import shows its own progress).
-    let onIdle: () -> Void
-
-    var body: some View {
-        Color.clear
-            .frame(width: 0, height: 0)
-            .onChange(of: arrival.phase) { _, phase in
-                switch phase {
-                case .added: onAdded()
-                case .refused(let message): onRefused(message)
-                case .idle: onIdle()
-                case .reading: break
-                }
-            }
     }
 }
 

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Twice a day (06:00 and 18:00, the Mac's local time), put main's newest commit with a green main-t3 on the owner's
+  iPhone over Wi-Fi, built here with no tests, when its app code changed since the last build (owner's ask,
+  2026-12-01). See scripts/phone-auto-install and ops/phone-auto-install/README.md.
+
+  Install or remove it with ops/install-launchd.py and the job name phone-auto-install, from the ops checkout
+  (~/SpokenMarginsOps/repo); ops/phone-auto-install/README.md has the exact lines.
+
+  It runs the ops checkout's copy, which every run first moves to origin/main (SM_PIN_CHECKOUT, #2372). A LaunchAgent
+  runs in the owner's login session, so signing can use his login keychain. A run missed while the Mac slept runs
+  when it wakes.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.spokenmargins.phone-auto-install</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@HOME@/.claude/bin/sm-agent-env</string>
+    <string>/usr/bin/python3</string>
+    <string>@HOME@/SpokenMarginsOps/repo/scripts/phone-auto-install</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>@HOME@/SpokenMarginsOps/repo</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>SM_AGENT_AS_APP</key>
+    <string>1</string>
+    <key>SM_TRUNK</key>
+    <string>main</string>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>SM_PIN_CHECKOUT</key>
+    <string>@HOME@/SpokenMarginsOps/repo</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict>
+      <key>Hour</key>
+      <integer>6</integer>
+      <key>Minute</key>
+      <integer>0</integer>
+    </dict>
+    <dict>
+      <key>Hour</key>
+      <integer>18</integer>
+      <key>Minute</key>
+      <integer>0</integer>
+    </dict>
+  </array>
+  <key>RunAtLoad</key>
+  <false/>
+  <key>Nice</key>
+  <integer>5</integer>
+  <key>StandardOutPath</key>
+  <string>@HOME@/SpokenMargins-phone/auto-install.log</string>
+  <key>StandardErrorPath</key>
+  <string>@HOME@/SpokenMargins-phone/auto-install.log</string>
+</dict>
+</plist>

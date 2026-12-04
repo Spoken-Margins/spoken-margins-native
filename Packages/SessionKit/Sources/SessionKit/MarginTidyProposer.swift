@@ -36,21 +36,26 @@ public struct MarginTidyRequest: Equatable, Sendable {
 ///   follows its instructions over its prompt, and nothing the listener said can then act as an instruction.
 /// - "Copy editor" and a light edit, not a rewrite: asked to rewrite, the model brought in names from the passage and
 ///   turned "this reminds me of what he said" into a claim.
-/// - Three short examples and an "Edited:" cue: they took the share of Margins it tidied well from 20 of 33 to 25.
-///   Long examples get copied: on a Margin of about 950 words it answered with the examples themselves.
+/// - Short examples and an "Edited:" cue: three took the share of Margins it tidied well from 20 of 33 to 25. A fourth,
+///   with a misheard phrase and a your/you're slip, was added for #5548 (2026-12-01). Long examples get copied: on a Margin of about 950 words it answered with the examples themselves.
 /// - Asking it to keep numbers "as said" made it spell out digits, so the guard compares numbers by value instead.
 /// - The passage stays at up to 500 characters a side. More of it (1,000 to 2,000 characters before) gained nothing and
 ///   cost up to half a second; it is kept because it is what the card's caption promises and it lets the model
 ///   understand "this" and "he".
 public enum MarginTidyPrompt {
-    /// The date of the wording, for the record on #4339.
-    public static let version = "2026-11-24"
+    /// The date of the wording, for the record on #4339 and #5548.
+    public static let version = "2026-12-01"
 
+    /// The 2026-11-24 wording only removed fillers and fixed punctuation and was told to keep the speaker's own words, so a
+    /// dictated Margin with few fillers came back nearly unchanged, its misheard words and grammar slips still in it
+    /// (#5548, the owner's phone, 2026-11-30). This wording also asks for grammar slips and clearly misheard words to be
+    /// fixed, using the passage and common phrases, and keeps every protection the guard checks.
     public static let instructions = """
-        You are a careful copy editor. A listener spoke a short note while listening to a text. Turn the note into clean written text.
+        You are a careful copy editor. A listener spoke a short note while listening to a text, and speech recognition wrote it down. Turn the note into clean written text.
 
-        Remove filler words (um, uh, you know), false starts and words said twice. Fix punctuation and capitals.
-        Keep the speaker's own words, meaning, person and language. Keep every number, name, quotation, question and "not".
+        Remove filler words (um, uh, you know), false starts and words said twice. Fix punctuation, capitals and grammar slips such as your/you're, there/their and its/it's.
+        Speech recognition sometimes writes a wrong word that sounds like the right one. When the text around the note or a common phrase makes the right word clear, write the right word. When it is not clear, keep the word.
+        Otherwise keep the speaker's own words, meaning, person and language. Keep every number, name, quotation, question and "not".
         Never add anything the speaker did not say. A short note stays short. Reply with the edited note only.
 
         Examples:
@@ -58,6 +63,8 @@ public enum MarginTidyPrompt {
         Edited: This is wrong.
         Note: I don't, I don't think uh 40 percent is right, you know
         Edited: I don't think 40 percent is right.
+        Note: for all intensive purposes you're author agrees
+        Edited: For all intents and purposes, your author agrees.
         Note: wait, is this, uh, is this per year
         Edited: Is this per year?
         """
@@ -69,7 +76,7 @@ public enum MarginTidyPrompt {
         if context.before.isEmpty && context.after.isEmpty {
             prompt = "Note: \(note)\nEdited:"
         } else {
-            prompt = "Text around the note, for reference only:\n\(context.before) … \(context.after)\n\nNote: \(note)\nEdited:"
+            prompt = "Text around the note, to help spot misheard words and names:\n\(context.before) … \(context.after)\n\nNote: \(note)\nEdited:"
         }
         // A cap only against a runaway reply (Apple: a tight cap cuts replies off mid-sentence): about three tokens a word.
         let words = note.split(whereSeparator: \.isWhitespace).count
@@ -154,7 +161,9 @@ public struct MarginTidyConditions: Equatable, Sendable {
 ///
 /// With no model, or one that is unavailable, throws, runs while the phone is hot or in Low Power Mode, or writes
 /// something the guard rejects, the proposal is `MarginTidy.fillerOnly`. With one, the proposal is the model's rewrite from
-/// the Margin's words and up to 500 characters of the passage on each side, if it keeps what was said.
+/// the Margin's words and up to 500 characters of the passage on each side, if it keeps what was said. Before the model
+/// is asked, misheard set phrases and names are put right by rule (`MarginTidyRespelling`, #5548); the model tidies those
+/// words and the guard holds its reply to them.
 ///
 /// The model is a closure so the rules are tested on the host with a scripted one; the app passes
 /// `AppleFoundationModelClient.tidyMargin`. Nothing here touches the network, and nothing is saved: a model rewrite is
@@ -195,11 +204,15 @@ public actor MarginTidyProposer {
         if let model, conditions().allowsModel {
             let context = BoundedAnchorContext.select(before: before, after: after)
             let passage = [context.before, context.after].filter { !$0.isEmpty }.joined(separator: " ")
-            let pieces = MarginTidyChunks.split(transcript)
+            // Misheard set phrases and names put right by rule first (#5548): the model is asked to tidy what was meant,
+            // and the guard holds its reply to those words.
+            let heard = MarginTidyRespelling.apply(transcript, before: before, after: after)
+            let pieces = MarginTidyChunks.split(heard)
             if pieces.count <= MarginTidyChunks.maximumPieces {
                 // Each piece in its own request; a piece whose rewrite fails the guard keeps its filler-only tidy.
                 var parts: [String] = []
                 var rewritten = false
+                var modelAnswered = false
                 var modelFailed = false
                 for piece in pieces {
                     let reply: String?
@@ -211,6 +224,7 @@ public actor MarginTidyProposer {
                     }
                     if Task.isCancelled { return nil }
                     if let reply {
+                        modelAnswered = true
                         let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !Self.sameWords(text, piece), MarginTidyGuard.accepts(original: piece, proposal: text, passage: passage) {
                             parts.append(text)
@@ -221,8 +235,10 @@ public actor MarginTidyProposer {
                     parts.append(MarginTidy.fillerOnly(piece).trimmingCharacters(in: .whitespacesAndNewlines))
                 }
                 let text = parts.joined(separator: " ")
-                if rewritten, !Self.sameWords(text, transcript),
-                   MarginTidyGuard.accepts(original: transcript, proposal: text, passage: passage) {
+                // A respelling alone counts once the model has answered: the card then says it was tidied on this
+                // iPhone using the passage, which is what happened. With no answer at all it stays the filler-only tidy.
+                if rewritten || (modelAnswered && heard != transcript), !Self.sameWords(text, transcript),
+                   MarginTidyGuard.accepts(original: heard, proposal: text, passage: passage) {
                     let proposal = MarginTidyProposal(text: text, source: .onDeviceAI)
                     // A piece the model could not answer (the phone hot, a refusal) is tried again next time.
                     if !modelFailed { remembered[key] = proposal }

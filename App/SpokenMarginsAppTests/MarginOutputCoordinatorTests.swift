@@ -257,6 +257,73 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         XCTAssertEqual(again.name, "Vault 2", "a second destination for the same name stays distinguishable")
     }
 
+    /// #5550: on first run the Test Desk saw the note in the folder as soon as it was picked, before Done. This drives
+    /// the sheet's own pick and Done (`MarginDestinationFolderPick`).
+    func testTheFirstMarginSheetsFolderPickWritesNothingUntilDone() async throws {
+        let f = try Fixture()
+        try f.addMargin("m-1", text: "First.")
+        let firstPick = try f.folder("Notes"), secondPick = try f.folder("Vault")
+        let coordinator = try f.makeCoordinator()
+        defer { coordinator.stop() }
+        var sheet = MarginDestinationFolderPick()
+
+        XCTAssertTrue(sheet.pick(firstPick, in: coordinator))
+        XCTAssertEqual(coordinator.destinations.map(\.isEnabled), [false], "the pick must not start delivery")
+        await coordinator.pass()
+        XCTAssertEqual(try f.notes(in: firstPick).count, 0, "the pick alone wrote a note")
+
+        // Picking again before Done replaces the first pick rather than leaving a second paused destination.
+        XCTAssertTrue(sheet.pick(secondPick, in: coordinator))
+        let repickedID = try XCTUnwrap(sheet.destinationID)
+        XCTAssertEqual(coordinator.destinations.map(\.id), [repickedID])
+        XCTAssertEqual(coordinator.destinations.first?.name, "Vault")
+        XCTAssertEqual(sheet.folderName, "Vault")
+        XCTAssertFalse(coordinator.offersRetry, "a paused, untouched folder has nothing to retry")
+
+        // From Settings, Done leaves it paused.
+        sheet.confirm(coordinator, fromSettings: true)
+        XCTAssertEqual(coordinator.destinations.map(\.isEnabled), [false])
+
+        // First run's Done starts delivery, and the note arrives.
+        sheet.confirm(coordinator, fromSettings: false)
+        try await pollUntil { try f.notes(in: secondPick).count == 1 }
+        XCTAssertEqual(try f.notes(in: secondPick).count, 1, coordinator.statuses.values.map(\.message).joined(separator: "\n"))
+        XCTAssertEqual(try f.notes(in: firstPick).count, 0, "nothing goes to the folder that was replaced")
+        XCTAssertEqual(try f.makeCoordinator(nil).destinations.map(\.id), [repickedID], "the replacement is saved")
+    }
+
+    /// #5550: "Retry Delivery" showed under "Delivering" with nothing failed. It shows only after a delivering
+    /// destination's attempt failed, and goes again once delivery works.
+    func testRetryDeliveryIsOfferedOnlyAfterAFailedDelivery() async throws {
+        let f = try Fixture()
+        try f.addMargin("m-1", text: "First.")
+        let target = try f.folder("Target")
+        let bookmark = try f.bookmark(target)
+        let coordinator = try f.makeCoordinator([MarginOutputDestination(id: "d", name: "Notes", bookmark: bookmark)])
+
+        XCTAssertFalse(coordinator.offersRetry, "before any pass: delivering, nothing failed")
+        await coordinator.pass()
+        XCTAssertEqual(try f.notes(in: target).count, 1)
+        XCTAssertFalse(coordinator.offersRetry, coordinator.statuses["d"]?.message ?? "")
+
+        f.revoked.revoke(bookmark)
+        await coordinator.pass()
+        XCTAssertTrue(coordinator.offersRetry, "the last attempt failed")
+
+        coordinator.setEnabled("d", false)
+        coordinator.stop()
+        XCTAssertFalse(coordinator.offersRetry, "paused: nothing to retry")
+
+        // Reselecting a folder (a new bookmark the fake doesn't revoke) and starting again: delivery works, no retry.
+        let regained = try f.folder("Regained")
+        coordinator.replaceFolder(of: "d", with: regained)
+        coordinator.setEnabled("d", true)
+        coordinator.stop() // this test runs its own passes
+        await coordinator.pass()
+        XCTAssertEqual(try f.notes(in: regained).count, 1)
+        XCTAssertFalse(coordinator.offersRetry, coordinator.statuses["d"]?.message ?? "")
+    }
+
     func testTodaysSingleFolderIsMigratedWithoutRewritingOrDuplicatingAnyNote() async throws {
         let f = try Fixture()
         try f.addMargin("m-1", text: "Before the update.")

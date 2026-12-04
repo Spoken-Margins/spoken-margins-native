@@ -104,6 +104,10 @@ public struct AppNavigationState: Equatable, Sendable {
     public var followingScroll = FollowingScrollMemory()
     /// The same for the Library list, whose rows are also destroyed when an item opens (#2395).
     public var libraryScroll = FollowingScrollMemory()
+    /// The collection whose screen is pushed in the Library (#5473). It lives here, not in the Library's own view state,
+    /// because opening an item destroys the tabs; Back from the item builds them again with the collection still open.
+    /// Screen state, like `libraryScroll`: not kept across launches.
+    public var libraryCollection: String?
 
     /// Where the listener is, without the scroll memory: scrolling the list while a tapped item is read keeps the
     /// tap; a change of place drops it (#2505).
@@ -112,12 +116,15 @@ public struct AppNavigationState: Equatable, Sendable {
         public let paths: [AppRoot: [AppRoute]]
         public let taskRoute: AppRoute?
         public let addSourceRoute: AddSourceRoute?
+        /// Opening or leaving a collection's screen is a pushed screen too, so it drops a tapped item still being read.
+        public let libraryCollection: String?
     }
 
     public init() {}
 
     public var place: Place {
-        Place(root: selectedRoot, paths: paths, taskRoute: taskRoute, addSourceRoute: addSourceRoute)
+        Place(root: selectedRoot, paths: paths, taskRoute: taskRoute, addSourceRoute: addSourceRoute,
+              libraryCollection: libraryCollection)
     }
 
     public mutating func select(_ root: AppRoot, recordingIsLocked: Bool) {

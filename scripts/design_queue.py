@@ -8,6 +8,13 @@ now runs a design pass when it has no PR or Mac issue to work on, and this scrip
 
   scripts/design_queue.py           print the next batch and what is waiting; change nothing
   scripts/design_queue.py --json    the same for scripts
+  scripts/design_queue.py --cloud   the batch a cloud Opus thread takes: only issues labelled over CLOUD_AFTER ago
+
+Who designs (2026-11-29): the Mac worker takes a batch only when it has no PR or `where:mac` issue to work on, and on
+2026-11-28 eight `where:mac` issues kept it from ever reaching 21 `needs-design` issues. So the hourly dispatch also
+runs `--cloud` and starts one cloud Opus thread on the batch it prints (.claude/skills/dispatch/SKILL.md, step 4,
+with ops/claude/design-pass-brief.md). An issue becomes cloud work once its `needs-design` label is CLOUD_AFTER old
+and the Mac has not taken it; the cloud thread claims each member with `in-progress`, which the Mac worker skips.
 
 The order:
   1. The batches in ops/claude/design-queue.json, in file order, each cut to the members still waiting. That list is
@@ -15,10 +22,15 @@ The order:
   2. Then everything else waiting: `priority` first, then oldest. The first such issue anchors a batch, joined by
      the waiting issues that share a parent with it (`Part of #N`) or that it names, so one flow is designed once.
 
-An issue is waiting when it is open, carries `needs-design`, has no trusted **Design** comment yet, is not held
+An issue is waiting when it is open, carries `needs-design`, has no current trusted **Design** comment, is not held
 (`blocked`, `deferred`, `in-progress`, `needs-owner`, `parked`, `tracker`, or the Later milestone), and is not on the file's `hold`
 list (issues a person is designing by hand). An issue with a trusted Design comment that still carries
 `needs-design` is listed as `designed_unlabelled`: the swap was missed, and `scripts/sm_sweep.py` reports it.
+
+A Design comment is current only when it is no older than the issue's newest `needs-design` label (`labeledAt`, from
+the issue's events). On 2026-11-24 #4343 got `needs-design` back for a half its 2026-11-15 Design never covered, and
+the old comment kept it in `designed_unlabelled`, so no pass ever took it. An issue with no `labeledAt` (an older
+caller) counts every Design comment, as before.
 
 The design pass's own stop note (`Thread "Claude Mac worker N" stopping: design pass, K of M designed`) is how a
 batch is paced. The note sits on the anchor and names every member (`Batch: #1, #2.`), so it paces each of them: none
@@ -27,7 +39,8 @@ designed nothing is passed over (`stuck`), and so is one in MAX_FAULTS fault not
 run`, the model never ran) in a day. A batch that keeps failing therefore stops after the same few runs as one
 issue would, instead of re-anchoring on each member in turn. `scripts/design_queue.py` prints the stuck ones.
 
-Reads one `gh issue list` (open `needs-design` issues with their comments); writes nothing.
+Reads the open `needs-design` issues, their comments and their label events through `gh api` (REST, so it also
+runs in a cloud session, where GraphQL is refused); writes nothing.
 """
 from __future__ import annotations
 
@@ -52,11 +65,17 @@ MAX_BATCH = 8                                   # the largest batch on #4187; a 
 FAULT_COOLDOWN = dt.timedelta(minutes=30)       # as the worker's own FAULT_COOLDOWN
 NO_PROGRESS_WINDOW = dt.timedelta(days=7)
 NO_PROGRESS_LIMIT = 2                           # runs in a row that designed nothing before an anchor is passed over
+CLOUD_AFTER = dt.timedelta(hours=4)             # a label this old that the Mac has not taken becomes cloud work (2026-11-29)
 
 # A Design comment's first line is its heading: "**Design**", "## Design", "**Design (batch 1, 2 of 8)**".
 # "Design pass: …", "Designed …" and "Design question" are not Design comments.
 DESIGN_HEAD = re.compile(r'^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*Design\s*(?:\*\*|__)?\s*(?:$|[(:—–-]|\*\*|__)')
-STOP_NOTE = re.compile(r'Thread "Claude Mac worker \d+" stopping: design pass, (\d+) of (\d+) designed')
+# A Design update replaces some values of the Design above it and leaves the rest standing: "**Design update
+# (2026-12-04): …**". It is not a Design on its own, so it never answers `needs-design` (#5780's audit missed one).
+DESIGN_UPDATE_HEAD = re.compile(
+    r'^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*Design\s+update\s*(?:\*\*|__)?\s*(?:$|[(:—–-]|\*\*|__)', re.I)
+# The Mac worker's note or a cloud design thread's (2026-11-29), so both pace a batch the same way.
+STOP_NOTE = re.compile(r'Thread "[^"\n]+" stopping: design pass, (\d+) of (\d+) designed')
 FAULT_NOTE = re.compile(r'Thread "Claude Mac worker \d+" stopping: design pass not run\b')   # never reached the model
 FAULT_WINDOW = dt.timedelta(hours=24)
 MAX_FAULTS = 3                                  # as the worker's MAX_FAULTS: past this the anchor waits for a person
@@ -87,6 +106,28 @@ def first_line(text: str) -> str:
 def is_design_comment(comment: dict) -> bool:
     """A trusted comment whose heading is **Design**."""
     return comment_trust.trusted(comment) and bool(DESIGN_HEAD.match(first_line(comment.get('body') or '')))
+
+
+def is_design_update(comment: dict) -> bool:
+    """A trusted comment whose heading is **Design update**."""
+    return comment_trust.trusted(comment) and bool(DESIGN_UPDATE_HEAD.match(first_line(comment.get('body') or '')))
+
+
+def comment_time(comment: dict) -> str:
+    return comment.get('createdAt') or comment.get('created_at') or ''
+
+
+def labelled_since(issue: dict) -> str:
+    """When the issue's newest `needs-design` label went on: `labeledAt` when known, else its filing date."""
+    return issue.get('labeledAt') or issue.get('createdAt') or issue.get('created_at') or ''
+
+
+def has_current_design(issue: dict) -> bool:
+    """A trusted Design comment no older than the newest `needs-design` label (#4343). With no `labeledAt` known,
+    any Design comment counts."""
+    since = issue.get('labeledAt')
+    return any(is_design_comment(c) and (not since or when(comment_time(c)) >= when(since))
+               for c in issue.get('comments') or [])
 
 
 def stop_notes(comments: list) -> list:
@@ -153,7 +194,7 @@ def classify(issues: list, queue: dict, now: dt.datetime) -> dict:
         if LABEL not in names or (issue.get('state') or 'OPEN').upper() != 'OPEN':
             continue
         comments = issue.get('comments') or []
-        if any(is_design_comment(c) for c in comments):
+        if has_current_design(issue):
             out['designed_unlabelled'].append(issue)
         elif names & HELD_LABELS or milestone_of(issue) == PARKED_MILESTONE or issue['number'] in queue['hold']:
             out['held'].append(issue)
@@ -202,19 +243,55 @@ def next_batch(issues: list, queue: dict, now: dt.datetime):
     return {'name': f"#{anchor['number']} {anchor.get('title') or ''}".strip(), 'issues': members, 'source': 'flow'}
 
 
-def fetch(repo: str = REPO) -> list:
-    """Open `needs-design` issues with labels, milestone, body and comments, through `gh`."""
-    out = subprocess.run(['gh', 'issue', 'list', '-R', repo, '--state', 'open', '--label', LABEL, '--limit', '300',
-                          '--json', 'number,title,body,labels,createdAt,milestone,state,comments'],
-                         capture_output=True, text=True, timeout=300)
+def cloud_batch(issues: list, queue: dict, now: dt.datetime, after: dt.timedelta = CLOUD_AFTER):
+    """The batch a cloud thread takes (2026-11-29): next_batch over only the issues whose `needs-design` label is at
+    least `after` old, so the Mac worker keeps the first hours. None when nothing has waited that long, or while a
+    cloud design thread holds a claim."""
+    # One cloud design thread at a time: it claims its batch with `in-progress` (the Mac worker changes no label),
+    # so an open needs-design issue carrying it means a thread is still at work.
+    if any(LABEL in labels_of(i) and 'in-progress' in labels_of(i) for i in issues):
+        return None
+    old = [i for i in issues if labelled_since(i) and now - when(labelled_since(i)) >= after]
+    return next_batch(old, queue, now)
+
+
+def gh_api(path: str) -> list:
+    """Every row of a paged REST list: `gh api --paginate --jq '.[]'` prints one JSON object a line, whatever the
+    page count (as the worker's Ops.gh_lines)."""
+    out = subprocess.run(['gh', 'api', '--paginate', path, '--jq', '.[]'], capture_output=True, text=True, timeout=300)
     if out.returncode != 0:
-        raise RuntimeError(f'gh issue list failed: {(out.stderr or out.stdout).strip()[:300]}')
-    return json.loads(out.stdout or '[]')
+        raise RuntimeError(f'gh api {path} failed: {(out.stderr or out.stdout).strip()[:300]}')
+    return [json.loads(line) for line in (out.stdout or '').splitlines() if line.strip()]
 
 
-def report(issues: list, queue: dict, now: dt.datetime) -> dict:
+def label_time(events: list) -> str:
+    """The newest time `needs-design` was added, from an issue's REST events ('' when never)."""
+    return max((e.get('created_at') or '' for e in events
+                if e.get('event') == 'labeled' and (e.get('label') or {}).get('name') == LABEL), default='')
+
+
+def stamp_label_times(issues: list, repo: str = REPO, events_of=None) -> list:
+    """Set `labeledAt` on each issue from its events, so a Design comment older than the label stops counting."""
+    events_of = events_of or (lambda n: gh_api(f'repos/{repo}/issues/{n}/events?per_page=100'))
+    for issue in issues:
+        issue['labeledAt'] = label_time(events_of(issue['number'])) or None
+    return issues
+
+
+def fetch(repo: str = REPO) -> list:
+    """Open `needs-design` issues with labels, milestone, body, comments and `labeledAt`, through REST."""
+    rows = gh_api(f'repos/{repo}/issues?state=open&labels={LABEL}&per_page=100')
+    issues = [{'number': r['number'], 'title': r.get('title') or '', 'body': r.get('body') or '',
+               'labels': r.get('labels') or [], 'createdAt': r.get('created_at') or '', 'state': r.get('state') or '',
+               'milestone': r.get('milestone'),
+               'comments': gh_api(f"repos/{repo}/issues/{r['number']}/comments?per_page=100")}
+              for r in rows if not r.get('pull_request')]
+    return stamp_label_times(issues, repo)
+
+
+def report(issues: list, queue: dict, now: dt.datetime, cloud: bool = False) -> dict:
     sorted_out = classify(issues, queue, now)
-    batch = next_batch(issues, queue, now)
+    batch = cloud_batch(issues, queue, now) if cloud else next_batch(issues, queue, now)
     return {'batch': batch, 'counts': {k: len(v) for k, v in sorted_out.items()},
             'designed_unlabelled': [i['number'] for i in sorted_out['designed_unlabelled']],
             'stuck': [i['number'] for i in sorted_out['stuck']]}
@@ -223,6 +300,8 @@ def report(issues: list, queue: dict, now: dt.datetime) -> dict:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--json', action='store_true')
+    parser.add_argument('--cloud', action='store_true',
+                        help=f'the batch for a cloud thread: labels at least {CLOUD_AFTER} old only')
     parser.add_argument('--repo', default=REPO)
     args = parser.parse_args(argv)
     try:
@@ -230,7 +309,7 @@ def main(argv=None) -> int:
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
         print(f'design_queue: GitHub unreadable: {error}', file=sys.stderr)
         return 2
-    out = report(issues, load_queue(), dt.datetime.now(dt.timezone.utc))
+    out = report(issues, load_queue(), dt.datetime.now(dt.timezone.utc), cloud=args.cloud)
     if args.json:
         print(json.dumps(out, indent=2))
         return 0
@@ -238,8 +317,9 @@ def main(argv=None) -> int:
     print(f"needs-design: {counts['waiting']} waiting, {counts['held']} held, {counts['cooling']} cooling, "
           f"{counts['stuck']} stuck, {counts['designed_unlabelled']} designed but still labelled")
     batch = out['batch']
-    print(f"Next batch ({batch['source']}): {batch['name']}: " + ', '.join(f'#{n}' for n in batch['issues'])
-          if batch else 'Next batch: none')
+    which = 'Cloud batch' if args.cloud else 'Next batch'
+    print(f"{which} ({batch['source']}): {batch['name']}: " + ', '.join(f'#{n}' for n in batch['issues'])
+          if batch else f'{which}: none')
     if out['designed_unlabelled']:
         print('Designed, label not swapped: ' + ', '.join(f'#{n}' for n in out['designed_unlabelled']))
     if out['stuck']:

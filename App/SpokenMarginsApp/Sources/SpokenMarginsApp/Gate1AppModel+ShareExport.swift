@@ -285,7 +285,7 @@ extension Gate1AppModel {
     }
 
     /// The length of each audio file, by URL; a file that will not open is left out. Opens each header off the main thread.
-    private nonisolated static func audioDurationsMs(of urls: [URL]) async -> [URL: Int] {
+    nonisolated static func audioDurationsMs(of urls: [URL]) async -> [URL: Int] {
         guard !urls.isEmpty else { return [:] }
         return await Task.detached(priority: .userInitiated) { () -> [URL: Int] in
             var durations: [URL: Int] = [:]

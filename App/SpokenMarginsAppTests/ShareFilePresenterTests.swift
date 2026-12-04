@@ -40,6 +40,18 @@ final class ShareFilePresenterTests: XCTestCase {
         XCTAssertEqual(ShareFilePresenter.activityItems(for: url).compactMap { $0 as? URL }, [url])
     }
 
+    /// #5472, Design 2a: Share with Your AI carries the prompt first, then the signals file only when there is one.
+    func testYourAIsSheetCarriesThePromptThenTheSignalsFile() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Spoken Margins listening signals.jsonl")
+        let both = ShareFilePresenter.yourAIItems(prompt: "the prompt", signalsFileURL: url)
+        XCTAssertEqual(both.count, 2)
+        XCTAssertEqual(both.first as? String, "the prompt")
+        XCTAssertEqual(both.last as? URL, url)
+        let promptOnly = ShareFilePresenter.yourAIItems(prompt: "the prompt", signalsFileURL: nil)
+        XCTAssertEqual(promptOnly.count, 1)
+        XCTAssertEqual(promptOnly.first as? String, "the prompt")
+    }
+
     /// A view controller set to `.popover` has a popover presentation controller on any device, so this runs everywhere
     /// (the lane counts a skipped test as a fault).
     func testThePopoverIsAnchoredAtTheCentreWithNoArrow() throws {
@@ -70,7 +82,7 @@ final class ShareFilePresenterTests: XCTestCase {
     /// The same `UIActivityViewController` must stay presented from the first look to the last: a rebuilt or re-presented
     /// sheet is a different controller (or one briefly not presented).
     ///
-    /// The sheet comes from activating the Share Diagnostics button itself, as VoiceOver does (#4312). An earlier version
+    /// The sheet comes from pressing the Share Diagnostics button itself, as VoiceOver or a finger does (#4312, #5660). An earlier version
     /// called `ShareFilePresenter.present` directly, so it still passed with Settings hosting the sheet in a `.sheet`; that
     /// sheet is not a `UIActivityViewController` presented over the window, so this finds none and fails. Export Listening
     /// Signals is not driven (it shares only once signals exist); it calls `ShareFilePresenter.present` too, and a
@@ -89,9 +101,11 @@ final class ShareFilePresenterTests: XCTestCase {
         let watch = model.objectWillChange.sink { modelPublishes += 1 }
         defer { watch.cancel() }
 
-        // Activation finds the element afresh, so a list cell rebuilt while the screen settled is not a dead one.
-        XCTAssertTrue(MountedTree(window: mounted.window, previousKeyWindow: nil).activate(isShareDiagnostics),
-                      "the Share Diagnostics button refused activation")
+        // The press finds the element afresh, so a view rebuilt while the screen settled is not a dead one. Since #5609
+        // Share Diagnostics is a Settings toolbar button, which refuses accessibility activation in a hosted test, so
+        // the press falls back to a tap on the control under it, the listener's own finger tap (#5660).
+        XCTAssertTrue(MountedTree(window: mounted.window, previousKeyWindow: nil).press(isShareDiagnostics),
+                      "neither activating nor tapping the Share Diagnostics toolbar button reached a control")
         let sheet = try await presentedActivitySheet(in: mounted.window)
         // Let the sheet finish coming up, so the looks below are of a settled sheet, not one still animating in.
         try await Task.sleep(for: .milliseconds(500))

@@ -9,6 +9,11 @@ import type { ParsedLink } from './logic/share-link.ts';
 import { PlayerProvider, usePlayer } from './player.tsx';
 import { FeedRefreshProvider } from './refresh.tsx';
 import { Arrival } from './screens/Arrival.tsx';
+import { ArrivalListen } from './screens/ArrivalListen.tsx';
+import { showIphoneStep } from './logic/arrival-card.ts';
+import type { PacketRead } from './ports.ts';
+import { capacitorBridge } from '../sources/native-http.ts';
+import { useData } from './data.tsx';
 import { Following } from './screens/Following.tsx';
 import { Library } from './screens/Library.tsx';
 import { Margins } from './screens/Margins.tsx';
@@ -35,6 +40,9 @@ function tabFromHash(): Tab {
 function Shell({ launchLink }: { launchLink: ParsedLink }) {
   const [tab, setTabState] = useState<Tab>(tabFromHash);
   const [nowPlaying, setNowPlaying] = useState(false);
+  // A start pressed on the arrival opens Now Playing on Now, with the whole transport (Cole, 2026-12-04, #5801). Any
+  // other way in, or Now Playing closing, clears it.
+  const [openOnNow, setOpenOnNow] = useState(false);
   const [followOpen, setFollowOpen] = useState(false);
   // The name a Following search found nothing for, which the Follow sheet opens looking for.
   const [followQuery, setFollowQuery] = useState<string>();
@@ -53,15 +61,22 @@ function Shell({ launchLink }: { launchLink: ParsedLink }) {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  const openPlayer = useCallback(() => setNowPlaying(true), []);
+  const openPlayer = useCallback(() => {
+    setOpenOnNow(false);
+    setNowPlaying(true);
+  }, []);
   const clearSearches = useClearSearches();
   const landed = useCallback((at: Landing) => {
     // Something new came in: an old search must not hide it once Now Playing closes.
     clearSearches();
     setLanding(at);
+    setOpenOnNow(false);
     setNowPlaying(true);
   }, [clearSearches]);
-  const openMarginFile = useOpenMarginFile(landed);
+  // A file of Margins on a text the web app can't play opens the card that plays them here (#5265).
+  const [listening, setListening] = useState<PacketRead>();
+  const openMarginFile = useOpenMarginFile(landed, setListening);
+  const data = useData();
   // Every way a file arrives goes through the same unpacking, so a backup `.zip` shared to the installed app, or
   // opened with the Android app, opens its packets as a picked one does.
   const openArrivedFile = useCallback<OpenMarginFile>((bytes, fileName) => openFileBytes(bytes, fileName, openMarginFile), [openMarginFile]);
@@ -73,7 +88,10 @@ function Shell({ launchLink }: { launchLink: ParsedLink }) {
   const [arriving, setArriving] = useState(launchLink.kind !== 'none');
   const arrived = useCallback((playing: boolean) => {
     setArriving(false);
-    if (playing) setNowPlaying(true);
+    if (playing) {
+      setOpenOnNow(true);
+      setNowPlaying(true);
+    }
     else setTabState('library');
   }, []);
 
@@ -100,7 +118,10 @@ function Shell({ launchLink }: { launchLink: ParsedLink }) {
   // being looked up, it shows when the episode arrives; asked for and nothing came, the request is dropped.
   const nowPlayingShown = nowPlaying && player.episode !== undefined;
   useEffect(() => {
-    if (nowPlaying && player.episode === undefined && !player.loading) setNowPlaying(false);
+    if (nowPlaying && player.episode === undefined && !player.loading) {
+      setNowPlaying(false);
+      setOpenOnNow(false);
+    }
   }, [nowPlaying, player.episode, player.loading]);
   const playingTitle = nowPlayingShown ? player.episode?.title : undefined;
   useEffect(() => {
@@ -119,7 +140,7 @@ function Shell({ launchLink }: { launchLink: ParsedLink }) {
       }}
       onDrop={onDrop}
     >
-      <nav className="tabbar" aria-label="Sections" inert={nowPlayingShown || arriving}>
+      <nav className="tabbar" aria-label="Sections" inert={nowPlayingShown || arriving || listening !== undefined}>
         <span className="brand" aria-hidden="true">
           <img src="./icons/icon.svg" alt="" width="28" height="28" />
           Spoken Margins
@@ -131,7 +152,7 @@ function Shell({ launchLink }: { launchLink: ParsedLink }) {
           </button>
         ))}
       </nav>
-      <main className="content" inert={nowPlayingShown || arriving}>
+      <main className="content" inert={nowPlayingShown || arriving || listening !== undefined}>
         {tab === 'library' && (
           <Library
             onPlay={openPlayer}
@@ -162,13 +183,30 @@ function Shell({ launchLink }: { launchLink: ParsedLink }) {
         {tab === 'margins' && <Margins onPlay={openPlayer} onOpenFile={openMarginFile} onOpenLink={openShareLink} />}
         {tab === 'settings' && <Settings />}
       </main>
-      {!nowPlayingShown && !arriving && <MiniPlayer onOpen={openPlayer} />}
+      {!nowPlayingShown && !arriving && !listening && <MiniPlayer onOpen={openPlayer} />}
       {arriving && <Arrival link={launchLink} onDone={arrived} />}
+      {listening && !arriving && (
+        <ArrivalListen
+          key={listening.contentDigest}
+          read={listening}
+          origin="file"
+          iphoneStep={showIphoneStep(capacitorBridge() !== undefined, navigator.userAgent)}
+          libraryFirst
+          heardBefore={new Set()}
+          setHeard={data.setHeard}
+          onLibrary={() => {
+            setListening(undefined);
+            setTab('library');
+          }}
+        />
+      )}
       {nowPlayingShown && (
         <NowPlaying
           landing={landing}
+          openOnNow={openOnNow}
           onClose={() => {
             setNowPlaying(false);
+            setOpenOnNow(false);
             setLanding(undefined);
           }}
         />

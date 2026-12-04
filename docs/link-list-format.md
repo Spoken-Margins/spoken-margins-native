@@ -29,16 +29,45 @@ The app knows a link list only by its `schemaVersion`. A `.txt`, `.md` or `.mark
 7. One file holds at most 50 entries and is at most 1 MB. A bigger file is refused whole, so a long list never half arrives.
 8. A link the app can't resolve is named after the list is read, and the other entries still arrive.
 9. An entry with `"follow": true` is a show the assistant suggests the listener follow, not an item to add (#4683). Only the JSON value `true` counts: `"true"`, `1`, `false` and a missing field mean an ordinary entry. A list whose only usable entries are follows is accepted. More than 10 usable follow entries (after skipping the ones that aren't `https`) refuses the whole list: "This list suggests more than 10 shows to follow. Ask for 10 or fewer."
+10. `followList` on the list (#5474) is the name of a Following collection for the list's `"follow": true` entries. Only a JSON string counts. It is cleaned as any collection name from outside the app (`FollowListName.importedName`): commas become spaces, characters that show nothing are dropped, whitespace is cleaned, and it is cut to 40 characters. Empty after cleaning, a non-string, or a list with no follow entries means no name, and the follows are ordinary suggestions. With a name, an entry's `title` is the show's name in the preview until the show is followed. The 10-follow limit is unchanged. An older build ignores the field (rule 4) and reads the same follows as suggestions.
 
 In a picked folder, the app reads every `.json` file it finds (up to 4 levels deep, 200 files) and adds the link lists; it recognizes them by `schemaVersion` alone, so the file can have any name. Other `.json` files in the folder go to the Listening Edition import as before.
 
-A `"follow": true` entry is never added as an item, on any route. It waits with the shows the listener's assistant suggested; nothing is followed until the listener says so. (A link list inside a picked folder skips its follow entries without suggesting them.)
+A `"follow": true` entry is never added as an item, on any route. It waits with the shows the listener's assistant suggested, or, in a list with `followList`, as that named collection on Following; nothing is followed until the listener says so. (A link list inside a picked folder skips its follow entries without suggesting them.)
 
 A build that doesn't know `follow` ignores it and adds the link as if pasted. A link list is not a packet, so that is acceptable.
 
+## Stops (#5475)
+
+A list may carry the passages of a long item worth hearing, as "stops". Every field below is optional, there is no new `schemaVersion`, and a build that doesn't know them reads the list as a plain list.
+
+```json
+{
+  "schemaVersion": "spoken-margins.link-list.v1",
+  "by": "Claude",
+  "entries": [
+    {
+      "url": "https://example.org/rsi-review",
+      "title": "How Close Is Recursive Self-Improvement?",
+      "stops": [
+        { "quote": "The case for a fast takeoff rests almost entirely on one assumption", "note": "The one-paragraph claim the whole review defends" }
+      ]
+    }
+  ]
+}
+```
+
+1. `by` names who chose the stops, trimmed and cut to 40 characters. Without it the app says "your AI". `madeBy` is `"ai"` (the default) or `"person"`; it is self-declared, and only changes the card's symbol.
+2. `stops` is per entry. `quote` is the passage's opening words, copied exactly: at least 24 characters (that works without spaces too, for text with none) and at most 1,000. `note` is one line on why, cut at a word to 200 characters with "…". The first 12 stops are kept. A stop missing either field is dropped and listed as "Not added. It came without its words."; a quote under 24 characters as "Not added. Its words are too few to find."
+3. An entry may leave out `url` only when it has `stops` and a `title`: it is for something the listener brought in as a file or as text. Such an entry is never an item to add, and isn't named as skipped. A list holding only such entries is accepted.
+4. Each quote is placed with the same resolver packets use (`PortableArticleAnchorResolver`). One exact place places the stop at the passage's start. More than one is "It matches more than one place", none is "Its words aren't in this article"; neither becomes a stop. Nothing is ever placed by guess.
+5. An entry finds its item by its link (the canonical-URL match the link import uses), or, without a link, by its title (NFC, case-folded, whitespace collapsed) when exactly one Library item has it.
+6. Stops are stored as a silent stop set on the item, one per item and contributor (`StopLayerPlan`, SessionKitSharing): no new table, column or packet field. The same set twice is one set. A set from the same contributor replaces the older one on the Find the good parts sheet; on a list's arrival, an older live set is kept and the new one skipped. A stop set is never sent in a packet, an export or a share link, and is never offered a reply.
+7. On the Find the good parts sheet the reply is previewed before anything is stored. On every other route the list arrives as usual, then each entry's stops go on that entry's item, waiting for the item's text when it isn't on the phone yet (placed when it comes in, or at the next launch). A list with one untitled entry with stops is a reply for one item that came the long way, and opens the sheet's Preview for its item.
+
 ## Pasted text
 
-A listener can paste the whole reply from their own assistant, which is prose around one JSON block (`LinkListText` in SessionKit, #4683). The app reads pasted text as a link list only when it holds the marker `spoken-margins.link-list.` (case-sensitive). Text without the marker is never a list and is never refused.
+A listener can paste the whole reply from their own assistant, which is prose around one JSON block (`LinkListText` in SessionKit, #4683). The app reads pasted text as a link list only when it holds the marker `spoken-margins.link-list.` (case-sensitive). Text without the marker is never a list. Its one refusal is in item 8: a JSON list that lost its marker.
 
 1. The block can be bare, in a ```` ```json ```` fence or in a bare fence, with prose before and after, CRLF line endings or a byte order mark.
 2. The app tries each `{ ... }` object that holds the marker, outermost and earliest first, up to 16 of them. The first link list wins; a later object, even one that is refused, never beats it. Another format's object before the list is skipped.
@@ -47,16 +76,20 @@ A listener can paste the whole reply from their own assistant, which is prose ar
 5. The same limits apply as to a file: at most 50 entries, and a reply over 1 MB (1,000,000 UTF-8 bytes) that holds the marker is refused with the size message. Without the marker it is not a list.
 6. Paste & go in the Add sheet reads a pasted list before it looks at links, so a friend's share link inside a brief doesn't take over. The sheet closes when the list has arrived; a refusal shows under the bar. Text that holds the marker but no list goes the way pasted text always did.
 7. The prompt the app gives the listener to copy into their AI holds the marker and an example list. If the listener pastes the prompt itself, Paste & go says so and adds nothing (`AssistantSetupPrompt.isPrompt`).
+8. No marker, but a JSON object with an `entries` array (bare, in a fence, with CRLF or a byte order mark, with prose around it): refused on every paste surface with "Your AI's list is missing its format line. Ask it for the JSON block again, in the format from the prompt." Nothing is added, and it is never guessed into a list: the marker decides (#5472, `LinkListText.looksLikeUnmarkedList`). Only a cheap check for `"entries"` runs on the main thread; the parse runs off it. `entries` that isn't an array, a top-level array, text over 1 MB and prose that only mentions "entries" are not refused this way; on Paste & go they go the way pasted text always did.
+9. Three surfaces read a pasted reply, through one function (`ClipboardLinkOffer.pasteResult(for:surface:)`, #5472): Paste & go; the Library's copied-link card, which takes a list or a single link and never adds text (it still shows only when iOS's link check fires, #1379); and Settings › Your AI's "Paste your AI's reply", which takes lists only. While a reply is expected (24 hours after Copy Prompt or Share with Your AI, ended by any arrival), the card reads "Your AI's reply" and has no auto-dismiss timer. Your AI's **Choose a File…** reads a chosen `.json` file by the file rules above.
 
 ## Arrival
 
-Every route (Quick Folder, Paste & go, the handoff folder) runs one arrival (`LinkListArrivalPlan`, #4683):
+Every route (Quick Folder, Paste & go, the Library card, Your AI's Paste row and Choose a File…, the handoff folder) runs one arrival (`LinkListArrivalPlan`, #4683):
 
 1. One arrival at a time. If another import is running, a Quick Folder list stays where it is and the tap says the app is busy; so does Paste & go.
 2. Offline, nothing is tried and no try is counted. The Quick Folder list stays; Paste & go asks the listener to paste it again online.
 3. The key is `linklist:` plus the SHA-256 of the title and the entries' links in file order, so the same list by two routes, or twice, is one collection, and the second arrival adds only what failed before. A file saved under the same name each day with new links is a new collection.
 4. A titled list is a collection; an untitled one is loose items. Nothing starts playing and the play queue is not changed.
 5. The banner is the collection's usual line, with an Undo when the arrival made items (for a titled list, when it made the collection). Undo moves only the items the arrival made to Recently Deleted, never an item that was already in the Library or the one now playing, then removes the collection and that list's suggestions. It is refused while a Margin is recording.
+6. Every attempted arrival, a failure included, is saved as Your AI's "Last list" with its banner line (`LinkListArrivalRecord.summary`, #5472).
+7. A list with `followList` (#5474): its follow entries wait as one named collection (`AIFollowLists`, at most 5 waiting; the same key or name replaces the one waiting), and the key gains the line `followList:<name>` after the last link (lists without one hash as before). Pasted in the foreground with follows only (Paste & go, the Library card, Your AI's Paste row, Your AI's New shows), its follow preview opens at once and no banner shows. From the Quick Folder, Shortcuts or the handoff folder, the banner reads "Your AI made a collection: “Space news”, 6 shows. It's waiting in Following." with **Review**. With items too, the items' banner says the collection is waiting, and its Undo takes the collection back. The preview names the collection first, merges into the listener's own collection of that name (never one that came from a web address, which gets "(2)"), and the collection leaves Following once a show is followed or it is saved; if every follow failed, it keeps waiting.
 
 ## Quick Folder
 

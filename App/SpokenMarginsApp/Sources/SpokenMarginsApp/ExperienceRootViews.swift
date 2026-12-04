@@ -25,7 +25,7 @@ struct ExperienceRootTabs: View {
 
     var body: some View {
         TabView(selection: rootSelection) {
-            MiniPlayerDock(showsMiniPlayer: showsMiniPlayer) { ExperienceLibraryScreen(addSourceRoute: addSourceRoute, scrollMemory: $navigation.libraryScroll) }
+            MiniPlayerDock(showsMiniPlayer: showsMiniPlayer) { ExperienceLibraryScreen(addSourceRoute: addSourceRoute, scrollMemory: $navigation.libraryScroll, openCollection: $navigation.libraryCollection) }
                 .tabItem {
                     Label("Library", systemImage: AppRoot.library.systemImage)
                         .accessibilityIdentifier("navigation.tab.library")
@@ -57,6 +57,11 @@ struct ExperienceRootTabs: View {
         .tint(AppColors.evergreen)
         .trackedSheet(item: addSourceRoute, onDismiss: {
             if navigation.takeCatalogRequest() { catalogDrawer.present() }
+            // A collection pasted from the listener's AI opens its preview now that the Add sheet is gone (#5474).
+            if let key = model.aiFollowListsModel.pendingAIListReview {
+                model.aiFollowListsModel.pendingAIListReview = nil
+                model.openAIFollowList(key, in: catalogDrawer)
+            }
         }) { route in
             ExperienceAddSourceFlow(initialRoute: route, onSearchPodcasts: {
                 navigation.searchPodcastsFromAddSheet()

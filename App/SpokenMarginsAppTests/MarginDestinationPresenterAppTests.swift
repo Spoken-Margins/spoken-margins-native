@@ -1,0 +1,139 @@
+import XCTest
+import SessionKit
+@testable import SpokenMarginsApp
+
+/// #4672: the root raises "Where should this go?" once, after the first Margin is heard on a cold install, and never
+/// again once it has been presented, even after the app is rebuilt over the same defaults. The rules are host-tested
+/// in `MarginDestinationQuestionTests`; this checks the app's wiring of them through the real model. Runs on `main-t3`.
+@MainActor
+final class MarginDestinationPresenterAppTests: XCTestCase {
+    private var priorOnboardingSteps: Any?
+    private var priorEntry: Any?
+    private var priorArrival: Any?
+    private var originalSpeech: SpeechAskController!
+    private var suites: [String] = []
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        let defaults = UserDefaults.standard
+        priorOnboardingSteps = defaults.object(forKey: Gate1AppModel.onboardingStepsKey)
+        priorEntry = defaults.object(forKey: Gate1AppModel.firstRunEntryKey)
+        priorArrival = defaults.object(forKey: FirstLaunchArrival.itemIdKey)
+        defaults.set(FirstRunEntry.coldInstall.rawValue, forKey: Gate1AppModel.firstRunEntryKey)
+        defaults.removeObject(forKey: FirstLaunchArrival.itemIdKey)
+        // iOS has answered Speech Recognition, so #4715's card is not owed and doesn't hold the sheet back.
+        originalSpeech = SpeechAskController.shared
+        SpeechAskController.shared = SpeechAskController(
+            defaults: makeDefaults(), access: { .authorized }, isSuppressed: { false }, askSystem: {})
+    }
+
+    override func tearDownWithError() throws {
+        SpeechAskController.shared = originalSpeech
+        for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let restored: [(Any?, String)] = [
+            (priorOnboardingSteps, Gate1AppModel.onboardingStepsKey),
+            (priorEntry, Gate1AppModel.firstRunEntryKey),
+            (priorArrival, FirstLaunchArrival.itemIdKey),
+        ]
+        for (value, key) in restored {
+            if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        try super.tearDownWithError()
+    }
+
+    private func makeDefaults() -> UserDefaults {
+        let suite = "MarginDestinationPresenterAppTests-\(UUID().uuidString)"
+        suites.append(suite)
+        return UserDefaults(suiteName: suite)!
+    }
+
+    private func freshModel(heard: Bool) -> Gate1AppModel {
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+        model.resetAndSeed()
+        model.resetOnboardingProgressForTesting()
+        if heard { model.markOnboardingSteps([.heardFirstMargin]) }
+        model.screen = .playback
+        return model
+    }
+
+    /// Two calm checks 2 seconds apart: the first starts the wait, the second presents.
+    private func checkCalm(_ presenter: MarginDestinationPresenter, _ model: Gate1AppModel, from start: Date = Date()) {
+        presenter.check(model: model, appActive: true, drawerShowing: false, liveCoverShowing: false, keyboardShowing: false, now: start)
+        presenter.check(model: model, appActive: true, drawerShowing: false, liveCoverShowing: false, keyboardShowing: false,
+                        now: start.addingTimeInterval(MarginDestinationPresenter.calmDelay + 0.1))
+    }
+
+    func testRisesOnceAfterTheFirstMarginIsHeardAndNotAgainAfterARebuild() {
+        let defaults = makeDefaults()
+        let model = freshModel(heard: true)
+        let presenter = MarginDestinationPresenter(defaults: defaults, isSuppressed: { false }, uiKitPresentation: { false })
+        checkCalm(presenter, model)
+        XCTAssertTrue(presenter.isPresented, "a cold install whose first Margin was heard is asked")
+
+        // The listener swipes it away; a relaunch builds a new presenter over the same defaults.
+        presenter.isPresented = false
+        presenter.dismissed(model: model, drawer: CatalogDrawerModel(store: nil, subscriptions: { [] }, follow: { _ in "" }))
+        let relaunched = MarginDestinationPresenter(defaults: defaults, isSuppressed: { false }, uiKitPresentation: { false })
+        XCTAssertFalse(relaunched.isOwed(model: model), "shown counts as asked")
+        checkCalm(relaunched, model)
+        XCTAssertFalse(relaunched.isPresented, "never presented twice")
+    }
+
+    func testWaitsForTheFirstMarginAndForTwoCalmSeconds() {
+        let defaults = makeDefaults()
+        let notHeard = freshModel(heard: false)
+        let presenter = MarginDestinationPresenter(defaults: defaults, isSuppressed: { false }, uiKitPresentation: { false })
+        checkCalm(presenter, notHeard)
+        XCTAssertFalse(presenter.isPresented, "nothing is asked before the first Margin")
+
+        let model = freshModel(heard: true)
+        let start = Date()
+        presenter.check(model: model, appActive: true, drawerShowing: false, liveCoverShowing: false, keyboardShowing: false, now: start)
+        presenter.check(model: model, appActive: true, drawerShowing: false, liveCoverShowing: false, keyboardShowing: false, now: start.addingTimeInterval(1))
+        XCTAssertFalse(presenter.isPresented, "not before 2 seconds of calm")
+        presenter.check(model: model, appActive: true, drawerShowing: true, liveCoverShowing: false, keyboardShowing: false, now: start.addingTimeInterval(2.5))
+        XCTAssertFalse(presenter.isPresented, "the drawer is up")
+        presenter.check(model: model, appActive: true, drawerShowing: false, liveCoverShowing: false, keyboardShowing: false, now: start.addingTimeInterval(3))
+        XCTAssertFalse(presenter.isPresented, "the drawer closing starts the wait again")
+        presenter.check(model: model, appActive: true, drawerShowing: false, liveCoverShowing: false, keyboardShowing: false, now: start.addingTimeInterval(5.1))
+        XCTAssertTrue(presenter.isPresented)
+    }
+
+    /// Test Desk run of PR #5487: the sheet rose while iOS's Speech Recognition prompt, raised by the card's Yes, was
+    /// still on screen. It now waits until iOS's prompt is answered.
+    func testWaitsBehindIOSsSpeechPromptAfterYesUntilItIsAnswered() async {
+        final class Access { var state: SpeechRecognitionAccessState = .notDetermined }
+        let access = Access()
+        let speech = SpeechAskController(
+            defaults: makeDefaults(), access: { access.state }, isSuppressed: { false }, askSystem: {})
+        SpeechAskController.shared = speech
+        speech.spokenMarginSaved(isWritten: false)
+        await speech.yes(model: nil).value // the card's Yes; iOS's prompt is now up and unanswered
+
+        let model = freshModel(heard: true)
+        let presenter = MarginDestinationPresenter(defaults: makeDefaults(), isSuppressed: { false }, uiKitPresentation: { false })
+        checkCalm(presenter, model)
+        XCTAssertFalse(presenter.isPresented, "not behind iOS's Speech Recognition prompt")
+
+        access.state = .authorized // Allow
+        checkCalm(presenter, model, from: Date().addingTimeInterval(10))
+        XCTAssertTrue(presenter.isPresented, "rises once iOS's prompt is answered")
+    }
+
+    func testAnUpgradeThatHeardItsFirstMarginUnderAnEarlierBuildIsNeverAsked() {
+        let defaults = makeDefaults()
+        let model = freshModel(heard: true)
+        let presenter = MarginDestinationPresenter(defaults: defaults, isSuppressed: { false }, uiKitPresentation: { false })
+        presenter.settleUpgrade(model: model)
+        checkCalm(presenter, model)
+        XCTAssertFalse(presenter.isPresented, "an existing Library is never asked")
+    }
+
+    func testAFriendsArrivalIsNeverAsked() {
+        UserDefaults.standard.set("item-pill", forKey: FirstLaunchArrival.itemIdKey)
+        let model = freshModel(heard: true)
+        let presenter = MarginDestinationPresenter(defaults: makeDefaults(), isSuppressed: { false }, uiKitPresentation: { false })
+        checkCalm(presenter, model)
+        XCTAssertFalse(presenter.isPresented, "a friend's arrival gets Follow this show, not the question")
+    }
+}

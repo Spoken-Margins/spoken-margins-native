@@ -187,7 +187,7 @@ struct ExperienceShowScreen: View {
     private func listsRow(for subscription: FeedSubscription) -> some View {
         Button { isShowingLists = true } label: {
             HStack(spacing: 8) {
-                Text("Lists")
+                Text("Collections")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(AppColors.text)
                 Spacer(minLength: 8)
@@ -204,7 +204,7 @@ struct ExperienceShowScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Choose which lists this show is in.")
+        .accessibilityHint("Choose which collections this show is in.")
         .accessibilityIdentifier("show.lists")
         .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
     }

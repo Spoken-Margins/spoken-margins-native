@@ -22,6 +22,9 @@ final class LiveSessionLinkRouter: ObservableObject {
         var window: UUID?
         /// Shows the recording screen for Record a Margin with nothing running (#4927), not a live session.
         var quickRecording = false
+        /// Opened by the meetings door on "Where should this go?" (#4678): setup with the 30-second practice, and the
+        /// screen stays up with no session running, as it does from the Add tile.
+        var fromDoor = false
     }
 
     /// How long a link waits for a screen to load before it is dropped.
@@ -31,12 +34,15 @@ final class LiveSessionLinkRouter: ObservableObject {
 
     /// Set when the root view should present the live session screen. Dismissing the screen drops any waiting link.
     @Published var cover: Cover? {
-        didSet { if cover == nil { pendingAction = nil } }
+        didSet { if cover == nil { pendingAction = nil; shownLinkCover = nil } }
     }
     /// What the link asked for, until the screen has a loaded session to act on.
     @Published private(set) var pendingAction: LiveSessionDeepLink.Action?
     private var pendingSince = Date.distantPast
     private var screensOpen = 0
+    /// The link cover whose screen has appeared (`linkScreenAppeared`). A link cover that never did is dropped after
+    /// `presentationGrace` (#5465).
+    private var shownLinkCover: UUID?
     /// The Record a Margin recording screen (`QuickMarginRecordingView`) is on screen (#4927).
     private var quickScreenShowing = false
 
@@ -56,10 +62,25 @@ final class LiveSessionLinkRouter: ObservableObject {
         cover = presented
         Task { [weak self] in
             try? await Task.sleep(for: Self.presentationGrace)
-            // Only the cover this link set: a screen the listener opened since is not the link's to close.
-            guard let self, screensOpen == 0, cover?.id == presented.id else { return }
-            cover = nil // nothing appeared: another cover blocked it, and the next link must try again
+            self?.presentationGraceEnded(for: presented.id)
         }
+    }
+
+    /// A link's cover whose screen hasn't appeared by now is dropped: another cover blocked it, and the next link must
+    /// try again. Only the cover this link set: a screen the listener opened since is not the link's to close.
+    ///
+    /// It used to stay whenever any running screen had registered meanwhile. On the Lock Screen path that screen was
+    /// the Add sheet's own live session screen, so the link's cover waited behind it and came up on the setup card over
+    /// the Library once Save as Notes closed it (#5465).
+    func presentationGraceEnded(for id: UUID) {
+        guard cover?.id == id, shownLinkCover != id else { return }
+        cover = nil
+    }
+
+    /// The screen of the link's cover appeared, so the grace leaves it up.
+    func linkScreenAppeared() {
+        guard let cover, cover.sessionId == nil, !cover.quickRecording else { return }
+        shownLinkCover = cover.id
     }
 
     /// Opens a session's screen from the Library's Live row, in the row's window. No link waits on it, so nothing closes
@@ -89,6 +110,15 @@ final class LiveSessionLinkRouter: ObservableObject {
         }
     }
 
+    /// Opens Live session for the meetings door (#4678), over the root and in every window: the first-run sheet sits
+    /// outside any window's Live row, so it has no window to pass (Design, Default 16). No link waits on it, so nothing
+    /// closes it but the screen. A cover already up (a double tap, a link) is left as it is.
+    func openSetup() {
+        guard cover == nil else { return }
+        pendingAction = nil
+        cover = Cover(sessionId: nil, window: nil, fromDoor: true)
+    }
+
     func quickScreenAppeared() { quickScreenShowing = true }
 
     func quickScreenDisappeared() { quickScreenShowing = false }
@@ -97,6 +127,11 @@ final class LiveSessionLinkRouter: ObservableObject {
     func runningScreenAppeared() { screensOpen += 1 }
 
     func runningScreenDisappeared() { screensOpen = max(0, screensOpen - 1) }
+
+    /// Whether the cover's screen is a Live Activity link's, which closes when it finds no running session.
+    static func opensAsLink(_ cover: Cover) -> Bool {
+        cover.sessionId == nil && !cover.fromDoor && !cover.quickRecording
+    }
 
     /// Hands over the waiting action once, unless it has waited too long.
     func takeAction(now: Date = Date()) -> LiveSessionDeepLink.Action? {
@@ -125,7 +160,13 @@ private struct LiveSessionLinkCover: ViewModifier {
                     QuickMarginRecordingView().environmentObject(model)
                 } else {
                     // `.equatable()` so the root's redraw on each model publish stops here (#4091).
-                    LiveSessionView(model: model, sessionId: cover.sessionId).equatable()
+                    // The door's cover is not a link's: a link's screen closes when no session runs (#5465), which is
+                    // exactly the door's case.
+                    LiveSessionView(
+                        model: model, sessionId: cover.sessionId,
+                        openedByLink: LiveSessionLinkRouter.opensAsLink(cover),
+                        offersPractice: cover.fromDoor
+                    ).equatable()
                 }
             }
     }

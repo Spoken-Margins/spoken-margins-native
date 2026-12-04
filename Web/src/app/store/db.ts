@@ -4,6 +4,7 @@
 import type { Episode, Margin, PlaybackPosition, Show } from '../../shared/model.ts';
 import { fromRow, toRow, type MarginRow } from './voice-rows.ts';
 import { DB_VERSION, upgrade, type SettingRow, type Settings, type Snapshot } from './schema.ts';
+import { isLostConnection } from '../logic/storage.ts';
 
 const DB_NAME = 'spoken-margins';
 
@@ -11,11 +12,39 @@ export { DEFAULT_SETTINGS, type Settings, type Snapshot } from './schema.ts';
 
 type StoreName = 'shows' | 'episodes' | 'margins' | 'positions' | 'settings';
 
+/** How long an open may go unanswered before a write fails and says so, rather than leaving a spinner up forever. */
+export const OPEN_TIMEOUT_MS = 8_000;
+
 let opening: Promise<IDBDatabase> | undefined;
+let connection: IDBDatabase | undefined;
+
+/** Drops the cached connection if it is still `db`, so the next call opens a fresh one. */
+function forget(db?: IDBDatabase): void {
+  if (db && connection !== db) return;
+  if (connection) {
+    try {
+      connection.close();
+    } catch {
+      // Already closed or closing: nothing to release.
+    }
+  }
+  connection = undefined;
+  opening = undefined;
+}
 
 function open(): Promise<IDBDatabase> {
-  opening ??= new Promise((resolve, reject) => {
+  if (opening) return opening;
+  const attempt = new Promise<IDBDatabase>((resolve, reject) => {
+    let settled = false;
     const request = indexedDB.open(DB_NAME, DB_VERSION);
+    // An open Safari never answers (its storage process gone) would otherwise hold every write, and the share link's
+    // arrival, on a spinner with no message (#5648).
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      if (opening === attempt) opening = undefined;
+      reject(new DOMException('This browser didn’t open its storage in time.', 'TimeoutError'));
+    }, OPEN_TIMEOUT_MS);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains('shows')) db.createObjectStore('shows', { keyPath: 'id' });
@@ -26,21 +55,48 @@ function open(): Promise<IDBDatabase> {
     };
     request.onsuccess = () => {
       const db = request.result;
+      clearTimeout(timer);
+      if (settled) {
+        db.close(); // Answered after the timeout: the caller has moved on, and the next write opens again.
+        return;
+      }
+      settled = true;
       // A newer copy of the app needs a new store: let it open rather than block it. This copy reopens on its
       // next write, and that write fails with a message rather than silently.
-      db.onversionchange = () => {
-        db.close();
-        opening = undefined;
-      };
+      db.onversionchange = () => forget(db);
+      // The browser closed it under us (#5648): Safari does when its storage process goes away, and every
+      // transaction on it then throws "The database connection is closing". The next write opens a fresh one.
+      db.onclose = () => forget(db);
+      connection = db;
       resolve(db);
     };
     request.onerror = () => {
+      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
       // Let the next write try again rather than fail forever on one bad open (a private window, a full disk).
-      opening = undefined;
+      if (opening === attempt) opening = undefined;
       reject(request.error);
     };
   });
-  return opening;
+  opening = attempt;
+  return attempt;
+}
+
+/**
+ * Runs `work` on the connection, and once more on a fresh one when the browser had dropped it (#5648). Before this,
+ * a dropped connection stayed cached, so every write until a reload failed and stacked its own card: a friend opening
+ * a share link saw three. Each write is a put or delete of whole records, so running it again stores the same thing.
+ */
+async function withDb<T>(work: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  const db = await open();
+  try {
+    return await work(db);
+  } catch (error) {
+    if (!isLostConnection(error)) throw error;
+    forget(db);
+    return work(await open());
+  }
 }
 
 function done(tx: IDBTransaction): Promise<void> {
@@ -62,14 +118,15 @@ function all<T>(db: IDBDatabase, store: StoreName): Promise<T[]> {
 }
 
 export async function loadAll(): Promise<Snapshot> {
-  const db = await open();
-  const [shows, episodes, margins, positions, settings] = await Promise.all([
-    all<Show>(db, 'shows'),
-    all<Episode>(db, 'episodes'),
-    all<MarginRow>(db, 'margins'),
-    all<PlaybackPosition>(db, 'positions'),
-    all<SettingRow>(db, 'settings'),
-  ]);
+  const [shows, episodes, margins, positions, settings] = await withDb((db) =>
+    Promise.all([
+      all<Show>(db, 'shows'),
+      all<Episode>(db, 'episodes'),
+      all<MarginRow>(db, 'margins'),
+      all<PlaybackPosition>(db, 'positions'),
+      all<SettingRow>(db, 'settings'),
+    ]),
+  );
   const upgraded = upgrade({ shows, episodes, margins: margins.map(fromRow), positions, settings });
   // Recording the shape is worth doing but not worth failing a load over: the rows read fine without it.
   if (upgraded.writes.length) await putMany('settings', upgraded.writes).catch(() => undefined);
@@ -77,11 +134,12 @@ export async function loadAll(): Promise<Snapshot> {
 }
 
 export async function putMany(store: StoreName, values: readonly object[]): Promise<void> {
-  const db = await open();
-  const tx = db.transaction(store, 'readwrite');
-  const os = tx.objectStore(store);
-  for (const value of values) os.put(value);
-  await done(tx);
+  await withDb(async (db) => {
+    const tx = db.transaction(store, 'readwrite');
+    const os = tx.objectStore(store);
+    for (const value of values) os.put(value);
+    await done(tx);
+  });
 }
 
 /** Saves a Margin. A voice Margin's audio goes in as bytes, since some browsers won't store a Blob (#3043). */
@@ -90,10 +148,11 @@ export async function putMargin(margin: Margin): Promise<void> {
 }
 
 export async function remove(store: StoreName, key: string): Promise<void> {
-  const db = await open();
-  const tx = db.transaction(store, 'readwrite');
-  tx.objectStore(store).delete(key);
-  await done(tx);
+  await withDb(async (db) => {
+    const tx = db.transaction(store, 'readwrite');
+    tx.objectStore(store).delete(key);
+    await done(tx);
+  });
 }
 
 /**
@@ -103,16 +162,17 @@ export async function remove(store: StoreName, key: string): Promise<void> {
  * calls are made from the `get`'s callback with no `await` between, or the transaction would commit early.
  */
 export async function putShowWithEpisodes(show: Show, episodes: readonly Episode[]): Promise<void> {
-  const db = await open();
-  const tx = db.transaction(['shows', 'episodes'], 'readwrite');
-  const shows = tx.objectStore('shows');
-  const stored = shows.get(show.id);
-  stored.onsuccess = () => {
-    const record = stored.result as Show | undefined;
-    if (!(record && Object.hasOwn(record, 'unfollowedAt'))) shows.put(show);
-    for (const episode of episodes) tx.objectStore('episodes').put(episode);
-  };
-  await done(tx);
+  await withDb(async (db) => {
+    const tx = db.transaction(['shows', 'episodes'], 'readwrite');
+    const shows = tx.objectStore('shows');
+    const stored = shows.get(show.id);
+    stored.onsuccess = () => {
+      const record = stored.result as Show | undefined;
+      if (!(record && Object.hasOwn(record, 'unfollowedAt'))) shows.put(show);
+      for (const episode of episodes) tx.objectStore('episodes').put(episode);
+    };
+    await done(tx);
+  });
 }
 
 export async function putSetting<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void> {

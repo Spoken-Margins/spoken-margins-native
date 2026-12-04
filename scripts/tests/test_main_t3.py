@@ -222,6 +222,103 @@ class LaneRunnerCouplingTests(unittest.TestCase):
         self.assertIn('1 passed', ran[0])
 
 
+# The two lines main-t3 ended on, on 2b42a32 on 2026-11-28 (runs 46202525033 and 46203035950).
+NOT_READY = ('Template or clone failed: not ready after 900s; shut down (not marked unsafe). '
+             'Memory pressure at boot: normal.')
+UNSAFE = 'Template or clone failed: The T3 template was unsafe or did not shut down; it was deleted and no clone was made.'
+BUILT = 'shared build before simulator boot took 3m1s (reused: True); evidence: x/manifest.json'
+
+
+class FakeLane:
+    """lane_t3.py with _run_t3_grouped replaced by scripted outcomes; records each request id."""
+
+    T3_TIMEOUT = 0
+
+    def __init__(self, *outcomes):
+        self.outcomes, self.requests = list(outcomes), []
+
+    def _run_t3_grouped(self, grouped, request_id, evidence):
+        self.requests.append(request_id)
+        (evidence / 'simulator-clone.log').write_text(f'clone log of {request_id}\n')
+        return self.outcomes.pop(0)
+
+
+class TemplateRetryTests(unittest.TestCase):
+    """#5469: a template or clone fault before any test gets one more template in the same job, never more."""
+
+    def test_which_runs_get_one_more_template(self):
+        def unsafe(why):
+            return UNSAFE.replace('shut down;', f'shut down ({why});')
+
+        cases = [
+            (('INCONCLUSIVE', 'no simulator', [BUILT, NOT_READY]), True),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, unsafe('state Booted after release')]), True),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, unsafe("gone from simctl's device list after release")]), True),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, unsafe('no reason recorded')]), True),
+            # A crash report, a watcher stop or an already-retried stall was judged stop-worthy: no second template.
+            (('INCONCLUSIVE', 'no simulator', [BUILT, unsafe('late crash report SpringBoard-1.ips')]), False),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, unsafe('marked unsafe: SpringBoard restarted (pid 1 -> 2) after boot')]), False),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, unsafe('marked unsafe: late crash report for template boot: x.ips; state Booted after release')]), False),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, 'Template or clone failed: SpringBoard-2.ips while booting. The device is shut down and marked unsafe.']), False),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, 'Template or clone failed: Boot stall, then the one retry on a fresh device (B) failed too: the device shut itself down 30s into its boot. First boot (A): not ready after 900s']), False),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, NOT_READY + ' Look: a possible crash flood.']), False),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, UNSAFE]), False),  # the old message, which said no reason
+            (('INCONCLUSIVE', 'no simulator', [BUILT, "Template or clone failed: Command '['xcrun', 'simctl', 'shutdown', 'X']' timed out after 120 seconds"]), False),
+            (('INCONCLUSIVE', 'no simulator', ['Build before simulator boot: timed out']), False),
+            (('INCONCLUSIVE', 'no simulator', ["The Mac's simulator slots stayed busy"]), False),
+            (('INCONCLUSIVE', 'cloned iPhone 17, iOS 26.5', [BUILT, 'XCTest never connected']), False),
+            (('FAIL', 'no simulator', [BUILT, NOT_READY]), False),
+            (('PASS', 'cloned iPhone 17, iOS 26.5', [BUILT]), False),
+            (('INCONCLUSIVE', 'no simulator', []), False),
+        ]
+        for (verdict, where, details), expected in cases:
+            with self.subTest(verdict=verdict, where=where, details=details):
+                self.assertEqual(M.template_fault_retry(verdict, where, details), expected)
+
+    def run_suite(self, lane):
+        import tempfile
+        from unittest import mock
+        folder = Path(tempfile.mkdtemp())
+        with mock.patch.object(M, 'load_lane_t3', return_value=lane), \
+                mock.patch.object(M, 'collect_results', return_value={'passed': 5, 'failed': [], 'retried': []}):
+            return M.run_suite(SHA, '42', folder, log_retries=False), folder
+
+    def test_a_template_fault_then_a_good_template_passes(self):
+        lane = FakeLane(('INCONCLUSIVE', 'no simulator', 'nothing', [BUILT, NOT_READY], 'none', ''),
+                        ('PASS', 'cloned iPhone 17, iOS 26.5', 'app: 5 passed', [BUILT], 'none', 'cc'))
+        (verdict, ran, details, _, _), folder = self.run_suite(lane)
+        self.assertEqual(verdict, 'PASS')
+        self.assertEqual(lane.requests, [f'main-{SHA[:7]}-42', f'main-{SHA[:7]}-42-r'])
+        self.assertIn('Template retry (#5469): attempt 1 ended before any test: ' + NOT_READY, details)
+        self.assertEqual((folder / 'simulator-clone-attempt-1.log').read_text(), f'clone log of main-{SHA[:7]}-42\n')
+        self.assertEqual(M.description('success', {'passed': 5}, details), '5 passed')
+
+    def test_two_template_faults_end_as_a_runner_fault_naming_the_second(self):
+        lane = FakeLane(('INCONCLUSIVE', 'no simulator', 'nothing', [BUILT, NOT_READY], 'none', ''),
+                        ('INCONCLUSIVE', 'no simulator', 'nothing', [BUILT, UNSAFE], 'none', ''))
+        (verdict, _, details, _, _), _ = self.run_suite(lane)
+        self.assertEqual(verdict, 'INCONCLUSIVE')
+        self.assertEqual(len(lane.requests), 2)  # one retry, never a third template
+        self.assertEqual(M.VERDICT_STATE[verdict], 'error')
+        self.assertTrue(M.description('error', {}, details).startswith('runner fault: Template or clone failed: The T3'))
+
+    def test_a_fault_after_the_plans_started_is_never_retried(self):
+        # A release that hung after both plans ran lands on the same 'no simulator' path (lane_t3.py); the plans
+        # must not run twice.
+        self.assertFalse(M.template_fault_retry('INCONCLUSIVE', 'no simulator', [BUILT, NOT_READY], plans_started=True))
+        import tempfile
+        folder = Path(tempfile.mkdtemp())
+        (folder / 'verify-build').mkdir()
+        self.assertFalse(M.plans_started(folder))
+        (folder / 'verify-app').mkdir()
+        self.assertTrue(M.plans_started(folder))
+
+    def test_a_real_failure_is_never_retried(self):
+        lane = FakeLane(('FAIL', 'cloned iPhone 17, iOS 26.5', 'app: 1 failed', [BUILT, 'A/testB failed'], 'none', ''))
+        (verdict, _, _, _, _), _ = self.run_suite(lane)
+        self.assertEqual((verdict, len(lane.requests)), ('FAIL', 1))
+
+
 def job(name, conclusion='success', hours_ago=1.0, status='completed'):
     started = NOW - datetime.timedelta(hours=hours_ago)
     return {'name': name, 'status': status, 'conclusion': conclusion, 'started_at': started.strftime('%Y-%m-%dT%H:%M:%SZ')}
@@ -344,7 +441,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn('push', self.load('main-t3.yml'))
         self.assertEqual(data['concurrency'], {'group': 'main-t3', 'cancel-in-progress': False})
         # The bisect job (#4574) runs in the same run, so the group holds every probe too; no job has a group of its own.
-        self.assertEqual(sorted(data['jobs']), ['bisect', 'decide', 't3'])
+        self.assertEqual(sorted(data['jobs']), ['bisect', 'decide', 'retry', 't3'])
         self.assertEqual([name for name, job in data['jobs'].items() if 'concurrency' in job], [])
         self.assertEqual(data['jobs']['decide']['permissions'], {'contents': 'read', 'statuses': 'read'})
 
@@ -373,12 +470,77 @@ class WorkflowTests(unittest.TestCase):
     def test_the_bisect_job_runs_only_after_a_red_t3_and_never_after_an_error(self):
         """#4574: `error` and `success` prove nothing about a culprit; only `failure` names merges to bisect."""
         jobs = self.jobs()
-        self.assertEqual(jobs['t3']['outputs'], {'state': '${{ steps.run.outputs.state }}'})
+        self.assertEqual(jobs['t3']['outputs']['state'], '${{ steps.run.outputs.state }}')
         bisect = jobs['bisect']
         self.assertEqual(bisect['needs'], ['decide', 't3'])  # t3 needs decide, so the trunk gate still holds
         # !cancelled(), not always(): a run the owner cancels must not hold a Mac and the concurrency group for
         # 4 hours or open a revert (audit on b0d3d2f). It still runs after the failed t3 job a red main makes.
         self.assertEqual(bisect['if'], "${{ !cancelled() && needs.t3.outputs.state == 'failure' }}")
+
+    def test_a_runner_fault_dispatches_one_retry_and_a_real_failure_never_does(self):
+        """#5671: two runner faults in a row on 12-02 left main unchecked for hours, each waiting for the next tick.
+        The retry job starts one more run after `error` or a setup step that died before the suite (no state, not
+        started), never after a test failure (that is the bisect job's), a green suite, a suite that began and was
+        killed (a timeout), or from a run that is itself the retry."""
+        jobs = self.jobs()
+        self.assertEqual(jobs['t3']['outputs']['started'], '${{ steps.run.outputs.started }}')
+        retry = jobs['retry']
+        self.assertEqual(retry['needs'], ['decide', 't3'])
+        self.assertEqual(retry['if'], "${{ !cancelled() && !inputs.retry_of && needs.decide.outputs.run == 'true' && "
+                         "needs.t3.result == 'failure' && (needs.t3.outputs.state == 'error' || "
+                         "(needs.t3.outputs.state == '' && needs.t3.outputs.started != 'true')) }}")
+        self.assertEqual(retry['runs-on'], 'ubuntu-latest')
+        self.assertEqual(retry['permissions'], {'contents': 'read', 'actions': 'write'})  # no status or issue write
+        self.assertEqual(retry['env']['SHA'], '${{ needs.decide.outputs.sha }}')  # the faulted commit, not a newer head
+        self.assertIn('scripts/main_t3.py retry --sha "$SHA" --run-id "$GITHUB_RUN_ID"', retry['steps'][-1]['run'])
+
+    def retry(self, runs, force=False):
+        import argparse
+        from unittest import mock
+        dispatched, summary = [], []
+
+        def fake_gh(*args, **kw):
+            if args[0] == 'api':
+                return json.dumps({'workflow_runs': runs})
+            dispatched.append(args)
+            return ''
+        with mock.patch.object(M, 'gh', fake_gh), mock.patch.object(M, 'repo', lambda: 'o/r'), \
+                mock.patch.object(M, 'write_summary', summary.append):
+            M.command_retry(argparse.Namespace(sha='a' * 40, run_id='9', force=force, ref='main'))
+        return dispatched, ' '.join(summary)
+
+    def test_the_retry_dispatches_the_faulted_commit_marked_as_the_retry(self):
+        dispatched, summary = self.retry([{'id': 9, 'status': 'in_progress', 'event': 'schedule'},
+                                          {'id': 8, 'status': 'completed', 'event': 'schedule'}])
+        self.assertEqual(dispatched, [('workflow', 'run', 'main-t3.yml', '-R', 'o/r', '--ref', 'main', '-f', 'sha=' + 'a' * 40,
+                                       '-f', 'force=false', '-f', 'retry_of=9')])
+        self.assertIn('dispatched one retry of run 9', summary)
+
+    def test_the_retry_never_cancels_a_waiting_run(self):
+        """Audit on 640e3d6: GitHub keeps one pending run per concurrency group and a new one cancels it, so a retry
+        dispatched while the 13:30 tick waits would push out the run before the owner's phone build."""
+        for status in M.WAITING_STATES:
+            dispatched, summary = self.retry([{'id': 9, 'status': 'in_progress'},
+                                              {'id': 10, 'status': status, 'event': 'schedule'}])
+            self.assertEqual(dispatched, [], status)
+            self.assertIn('10 (schedule) is already waiting', summary)
+
+    def test_the_retry_is_not_held_by_its_own_run(self):
+        self.assertEqual(M.waiting_runs([{'id': 9, 'status': 'queued'}], '9'), [])
+
+    def test_the_suite_marks_itself_started(self):
+        import inspect
+        source = inspect.getsource(M.command_run)
+        self.assertLess(source.index("write_outputs(started='true')"), source.index('set_status('))
+
+    def test_the_retry_run_says_so_in_its_decision(self):
+        inputs = self.load('main-t3.yml')['workflow_dispatch']['inputs']
+        self.assertEqual(inputs['retry_of']['default'], '')
+        decide = self.jobs()['decide']['steps'][-1]
+        self.assertEqual(decide['env']['RETRY_OF'], '${{ inputs.retry_of }}')
+        self.assertIn('${RETRY_OF:+--retry-of "$RETRY_OF"}', decide['run'])
+        self.assertEqual(M.retry_note(''), '')
+        self.assertIn('the one retry of run 46850538209 after its runner fault', M.retry_note('46850538209'))
 
     def test_the_bisect_job_has_its_own_clock_history_and_the_rights_it_uses(self):
         jobs = self.jobs()

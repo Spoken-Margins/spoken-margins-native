@@ -1,0 +1,223 @@
+import XCTest
+@testable import SessionKit
+import SessionKitPersistence
+@testable import SpokenMarginsApp
+import UIKit
+
+/// Card D and sheet E on a real model (#4675, `docs/design/reply-mailbox.md` piece 8): a report hides the answer through
+/// the Hide-this-Margin store and, with the toggle on, closes the box; a close that fails doesn't undo the report. The
+/// club routes are a stand-in; the store, the record and the hide are real.
+@MainActor
+final class ReplyBoxCoordinatorTests: XCTestCase {
+    private static let layerId = "layer-reply-box-answer"
+    private static let marginId = "margin-reply-box-answer"
+
+    final class Routes: @unchecked Sendable {
+        private let lock = NSLock()
+        private var answers: [String: (Int, String)] = [:]
+        private var offline: Set<String> = []
+        private(set) var paths: [String] = []
+
+        func answer(_ route: String, _ status: Int, _ body: String = "{}") { lock.withLock { answers[route] = (status, body) } }
+        func goOffline(_ route: String) { lock.withLock { _ = offline.insert(route) } }
+
+        var send: ClubClient.Send {
+            { [self] request, _ in
+                try lock.withLock {
+                    paths.append(request.path)
+                    let route = request.path.split(separator: "/").suffix(from: 4).joined(separator: "/")
+                    if offline.contains(route) { throw URLError(.notConnectedToInternet) }
+                    let (status, body) = answers[route] ?? (500, #"{"error":"internal"}"#)
+                    return (status, Data(body.utf8))
+                }
+            }
+        }
+    }
+
+    private var model: Gate1AppModel!
+
+    override func tearDown() async throws {
+        model?.showMargin(Self.marginId) // the hide store lives in Application Support; leave it as found
+        model = nil
+        try await super.tearDown()
+    }
+
+    /// A model with a friend's answer on an item and the reply box it came through.
+    private func makeModel(routes: Routes) throws -> (Gate1AppModel, SQLiteSessionStore, ReplyBoxRecord) {
+        let database = FileManager.default.temporaryDirectory.appendingPathComponent("reply-box-\(UUID().uuidString).sqlite")
+        addTeardownBlock { try? FileManager.default.removeItem(at: database) }
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: database)
+        self.model = model
+        let store = try model.requireStore()
+        let date = Date(timeIntervalSince1970: 1_777_000_000)
+        try store.saveImportedCommentaryLayer(ImportedCommentaryLayer(
+            id: Self.layerId, itemId: nil, packageDigest: "digest-answer", packageId: "package-answer",
+            itemIdentity: SharedItemIdentity(itemType: .text, title: "Essay"), displayLabel: "Ana", importedAt: date))
+        try store.saveImportedCommentaryInterjection(ImportedCommentaryInterjection(
+            id: Self.marginId, layerId: Self.layerId, packageScopedId: "margin-001", createdAt: date,
+            anchorEvidence: PortableAnchorEvidence(anchorType: .text, exactText: "quiet mornings"),
+            approvedTranscript: "An answer through the link"))
+        let record = ReplyBoxRecord(
+            box: .random(), linkId: String(repeating: "b", count: 32), itemId: "item-shared", sharedPackageDigest: "sha256:shared",
+            createdAt: date, expiresAt: Date().addingTimeInterval(30 * 86_400), cursor: 1,
+            answers: [.init(seq: 1, layerId: Self.layerId)])
+        try store.saveReplyBox(record)
+        model.replyBoxes.send = routes.send
+        return (model, store, record)
+    }
+
+    /// The sheet's own steps: choose, send, and the completion the sheet closes with.
+    private func reportThroughTheSheet(_ model: Gate1AppModel, record: ReplyBoxRecord) async throws -> ReplyReportForm.Completion {
+        var form = ReplyReportForm()
+        form.category = .harassment
+        XCTAssertTrue(form.alsoStop, "on by default")
+        XCTAssertNotNil(form.beginSending())
+        let result = await model.replyBoxes.report(
+            boxId: record.boxId, seq: 1, category: .harassment, reason: form.trimmedReason, alsoStop: form.alsoStop)
+        let completion = try XCTUnwrap(form.finishReport(result), "the sheet closes")
+        await model.replyBoxes.finishReport(completion, layerId: Self.layerId)
+        return completion
+    }
+
+    func testCardDFindsOnlyTheAnswerThatCameThroughTheBox() async throws {
+        let (model, _, record) = try makeModel(routes: Routes())
+        model.replyBoxes.loadRecordsIfNeeded()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while model.replyBoxes.records.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertEqual(model.replyBoxes.answer(carrying: Self.layerId)?.record.boxId, record.boxId)
+        XCTAssertEqual(model.replyBoxes.answer(carrying: Self.layerId)?.seq, 1)
+        XCTAssertNil(model.replyBoxes.answer(carrying: "layer-from-a-file"))
+    }
+
+    /// #5416: after a relaunch the item is restored before the box records are read, so the friends' cards were worked out
+    /// with none and offered "Tell Ana you got it" for an answer that came through the link, until the item changed. The
+    /// sharing coordinator reads the records itself and redoes the cards when they land; an answer from a file keeps its
+    /// offer on its card.
+    func testAnAnswerThroughTheBoxLosesItsReceiptWhenTheRecordsLand() async throws {
+        let (model, _, _) = try makeModel(routes: Routes())
+        let date = Date(timeIntervalSince1970: 1_777_000_000)
+        let mine = MarginPacketIdentity(packageDigest: String(repeating: "a", count: 64), packageScopedId: "a-1")
+        let identity = SharedItemIdentity(itemType: .text, title: "Essay")
+        func layer(_ id: String, _ label: String, importedAt: Double) -> ImportedCommentaryLayer {
+            ImportedCommentaryLayer(
+                id: id, packageDigest: "digest-\(id)", packageId: "package-\(id)", itemIdentity: identity, displayLabel: label,
+                importedAt: date.addingTimeInterval(importedAt))
+        }
+        func answer(_ id: String, layer: String) -> ImportedCommentaryInterjection {
+            ImportedCommentaryInterjection(
+                id: id, layerId: layer, packageScopedId: "\(id)-scoped", createdAt: date,
+                anchorEvidence: PortableAnchorEvidence(anchorType: .text), approvedTranscript: "Words",
+                replyLinks: [MarginReplyLink.replying(to: mine, parentConversationId: nil)])
+        }
+        var item = ItemDetailState()
+        item.id = "item-shared"
+        item.title = "Essay"
+        item.interjections = [Interjection(
+            id: "mine", itemId: item.id, sessionId: "session", targetType: .item, targetId: item.id, createdAt: date,
+            roughPercent: 0, anchor: Anchor(anchorType: .text, startChar: 0, endChar: 1, anchorBefore: "", anchorAfter: ""),
+            audioPath: nil, audioStatus: "none", transcriptionStatus: "complete", transcript: "Words", cleanedTranscript: nil,
+            displayText: "Words", status: "active", captureKind: .written
+        ).recordingShare(as: mine)]
+        // Ben answered with a file; Ana's newer answer came through the box.
+        item.importedCommentaryLayers = [layer("layer-from-a-file", "Ben", importedAt: 10), layer(Self.layerId, "Ana", importedAt: 20)]
+        item.importedCommentaryInterjections = [
+            "layer-from-a-file": [answer("b1", layer: "layer-from-a-file")],
+            Self.layerId: [answer(Self.marginId, layer: Self.layerId)],
+        ]
+        model.selectedItem = item
+        XCTAssertTrue(model.replyBoxes.records.isEmpty, "a relaunch starts with no records read")
+
+        let coordinator = Build23SharingCoordinator(model: model)
+        XCTAssertEqual(coordinator.introReceipt?.title, "Tell Ana you got it", "worked out before the records land")
+
+        try await pollUntil { coordinator.importedLayers.first { $0.id == Self.layerId }?.receipt == nil }
+        XCTAssertFalse(model.replyBoxes.records.isEmpty, "read without card D's About on screen")
+        XCTAssertNil(coordinator.importedLayers.first { $0.id == Self.layerId }?.receipt, "Ana's page already said it was sent")
+        XCTAssertNil(coordinator.introReceipt, "the newest answer came through the box, so the intro offers none (ItemOffers.excluding)")
+        XCTAssertEqual(coordinator.importedLayers.first { $0.id == "layer-from-a-file" }?.receipt?.replyCount, 1)
+    }
+
+    /// #5402: on the Test Desk an answer was picked up with Share Margins open, and its banner went to the root, under the
+    /// sheet, and timed out there unseen. It waits for the sheet and shows once the sheet goes, through the real tracker.
+    func testABannerThatLandsUnderASheetShowsWhenTheSheetCloses() async throws {
+        let (model, _, _) = try makeModel(routes: Routes())
+        let banner = try XCTUnwrap(ReplyArrivalWords.banner(for: [ReplyArrival(
+            boxId: "box", seq: 1, layerId: Self.layerId, itemId: "item-shared", itemTitle: "Essay", senderLabel: "Ana",
+            newMarginCount: 1)]))
+        XCTAssertFalse(PresentationTracker.shared.isShowingAny, "a screen left showing would hold the banner past the sheet")
+        let sheet = UUID()
+        PresentationTracker.shared.appeared(place: "ReplyBoxCoordinatorTests.sheet", item: nil, instance: sheet)
+        model.replyBoxes.frontWindowIsCovered = { true } // the sheet is in the window in front
+
+        model.replyBoxes.show(banner)
+        XCTAssertNotEqual(model.feedbackEvent?.message, banner.text, "nothing is drawn under the sheet")
+
+        PresentationTracker.shared.disappeared(instance: sheet)
+        try await pollUntil(timeout: .seconds(5)) { model.feedbackEvent?.message == banner.text }
+        XCTAssertEqual(model.feedbackEvent?.message, banner.text, "the held banner shows once the sheet is gone")
+        XCTAssertEqual(model.feedbackEvent?.action?.identifier, "replyBox.arrival.open")
+    }
+
+    /// #5402 audit: on an iPad a sheet left open in another window must not hold the banner in the window in front, where
+    /// nothing covers it. Before the front-window check it was held until the listener went back and closed that sheet.
+    func testASheetInAnotherWindowDoesNotHoldTheBanner() async throws {
+        let (model, _, _) = try makeModel(routes: Routes())
+        let banner = try XCTUnwrap(ReplyArrivalWords.banner(for: [ReplyArrival(
+            boxId: "box", seq: 1, layerId: Self.layerId, itemId: "item-shared", itemTitle: "Essay", senderLabel: "Ana",
+            newMarginCount: 1)]))
+        let otherWindowSheet = UUID()
+        PresentationTracker.shared.appeared(place: "ReplyBoxCoordinatorTests.otherWindow", item: nil, instance: otherWindowSheet)
+        defer { PresentationTracker.shared.disappeared(instance: otherWindowSheet) }
+        model.replyBoxes.frontWindowIsCovered = { false }
+
+        model.replyBoxes.show(banner)
+        XCTAssertEqual(model.feedbackEvent?.message, banner.text, "nothing covers the window in front, so the banner shows")
+    }
+
+    /// #5402 audit: a banner held under a sheet in one window shows when the listener moves to a window with nothing over
+    /// it, while that sheet stays open.
+    func testAHeldBannerShowsWhenTheListenerMovesToAnUncoveredWindow() async throws {
+        let (model, _, _) = try makeModel(routes: Routes())
+        let banner = try XCTUnwrap(ReplyArrivalWords.banner(for: [ReplyArrival(
+            boxId: "box", seq: 1, layerId: Self.layerId, itemId: "item-shared", itemTitle: "Essay", senderLabel: "Ana",
+            newMarginCount: 1)]))
+        let sheet = UUID()
+        PresentationTracker.shared.appeared(place: "ReplyBoxCoordinatorTests.firstWindow", item: nil, instance: sheet)
+        defer { PresentationTracker.shared.disappeared(instance: sheet) }
+        model.replyBoxes.frontWindowIsCovered = { true }
+        model.replyBoxes.show(banner)
+        XCTAssertNotEqual(model.feedbackEvent?.message, banner.text, "nothing is drawn under the sheet")
+
+        model.replyBoxes.frontWindowIsCovered = { false }
+        NotificationCenter.default.post(name: UIWindow.didBecomeKeyNotification, object: nil)
+        try await pollUntil(timeout: .seconds(5)) { model.feedbackEvent?.message == banner.text }
+        XCTAssertEqual(model.feedbackEvent?.message, banner.text, "the held banner shows in the uncovered window")
+    }
+
+    func testReportWithTheToggleHidesTheAnswerAndClosesTheBox() async throws {
+        let routes = Routes()
+        routes.answer("report", 200, #"{"filed":true,"reasonOutstanding":false,"ref":"R-1"}"#)
+        routes.answer("close", 204)
+        let (model, store, record) = try makeModel(routes: routes)
+
+        let completion = try await reportThroughTheSheet(model, record: record)
+
+        XCTAssertEqual(completion.banner, "Report sent. Reference R-1.")
+        XCTAssertEqual(routes.paths.map { String($0.split(separator: "/").last!) }, ["report", "close"])
+        XCTAssertTrue(model.hiddenSenders.isMarginHidden(Self.marginId), "hidden through the Hide-this-Margin store")
+        XCTAssertEqual(try store.loadReplyBox(id: record.boxId)?.closed, true, "answers through the link are stopped")
+    }
+
+    func testAFailingCloseStillReports() async throws {
+        let routes = Routes()
+        routes.answer("report", 200, #"{"filed":true,"reasonOutstanding":false,"ref":"R-2"}"#)
+        routes.goOffline("close")
+        let (model, store, record) = try makeModel(routes: routes)
+
+        let completion = try await reportThroughTheSheet(model, record: record)
+
+        XCTAssertEqual(completion.banner, "Report sent. Reference R-2. Couldn't stop answers. Try again from the card.")
+        XCTAssertTrue(model.hiddenSenders.isMarginHidden(Self.marginId), "the report stands, so the answer is hidden")
+        XCTAssertEqual(try store.loadReplyBox(id: record.boxId)?.closed, false, "the box is still open, for a retry from the card")
+    }
+}

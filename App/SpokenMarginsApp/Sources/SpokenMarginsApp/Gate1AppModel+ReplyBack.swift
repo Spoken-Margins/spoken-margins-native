@@ -14,7 +14,8 @@ extension Gate1AppModel {
         guard !layers.isEmpty else { return nil }
         return ReplyBackOffer.make(
             localMargins: marginRows.filter { $0.interjection.itemId == itemID }.map(\.interjection),
-            layers: Array(layers.values)
+            layers: Array(layers.values),
+            introLinkIDs: ShareLinkIntroMarks().all()
         )
     }
 

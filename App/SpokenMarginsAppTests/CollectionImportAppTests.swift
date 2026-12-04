@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 import SessionKit
 import SessionKitPersistence
@@ -125,6 +126,64 @@ final class CollectionImportAppTests: XCTestCase {
         XCTAssertNotNil(record.members[1].reason)
     }
 
+    /// #5475 audit: a titled list with no stops, picked in Files, showed its banner twice (the import presented it, then
+    /// the stops step presented the same summary again as a new event). It is presented once.
+    func testATitledListPickedInFilesShowsItsBannerOnce() async throws {
+        let model = try makeModel(resolver: PerAddressResolver(playable: [
+            "https://example.com/one": "https://audio.example/one.mp3",
+        ]))
+        let url = try makeDirectory("lists").appending(path: "week.json")
+        let list = LinkListFile(title: "Week 4 listening", entries: [.init(url: "https://example.com/one", title: "One")])
+        var presented: [String] = []
+        let recording = model.$feedbackEvent.sink { event in
+            if let event { presented.append(event.message) }
+        }
+        defer { recording.cancel() }
+
+        let summary = await model.importLinkListAsCollection(url, list: list, title: "Week 4 listening")
+
+        let message = try XCTUnwrap(summary?.message)
+        XCTAssertEqual(presented.filter { $0 == message }.count, 1, "\(presented)")
+        XCTAssertEqual(model.feedbackEvent?.message, message)
+    }
+
+    /// #5475: a titled brief with stops, picked in Files, goes the collection route. Its stops used to be dropped there,
+    /// because only the arrival and the untitled Files route attached them.
+    func testATitledBriefPickedInFilesKeepsItsStopsAndSaysSoInOneBanner() async throws {
+        let model = try makeModel(resolver: PerAddressResolver(playable: [
+            "https://example.com/one": "https://audio.example/one.mp3",
+        ]))
+        let folder = try makeDirectory("briefs")
+        let url = folder.appending(path: "brief.json")
+        let json = """
+        {"schemaVersion": "spoken-margins.link-list.v1", "title": "Evening brief", "by": "Claude", "entries": [
+          {"url": "https://example.com/one", "title": "One", "stops": [
+            {"quote": "The case for a fast takeoff rests almost entirely on one assumption", "note": "The claim it defends"},
+            {"quote": "Every measured gain so far came from more compute rather than better ideas", "note": "The evidence"}
+          ]}
+        ]}
+        """
+        guard case .linkList(let list) = LinkListFile.recognize(Data(json.utf8)) else { return XCTFail("not a link list") }
+        XCTAssertNotNil(list.stopReply)
+
+        let summary = await model.importLinkListAsCollection(url, list: list, title: "Evening brief")
+
+        let message = try XCTUnwrap(summary?.message)
+        XCTAssertTrue(message.hasPrefix("Made \u{201C}Evening brief\u{201D}"), message)
+        XCTAssertTrue(message.contains("With 2 stops from Claude for \u{201C}"), message)
+        XCTAssertEqual(model.feedbackEvent?.message, message, "one banner says both")
+        let collection = try XCTUnwrap(model.libraryCollections.collections.first { $0.name == "Evening brief" })
+        let itemID = try XCTUnwrap(collection.itemIDs.first)
+        let store = try XCTUnwrap(model.store)
+        XCTAssertEqual(try store.loadImportedCommentaryLayers(itemId: itemID).filter(\.isStopLayer).count, 1)
+
+        // Picking it again adds nothing new, and says so without a stops failure.
+        let again = await model.importLinkListAsCollection(url, list: list, title: "Evening brief")
+        XCTAssertFalse(again?.message.contains("Couldn't tell") ?? true, again?.message ?? "")
+        XCTAssertNotEqual(again?.kind, .failure)
+        XCTAssertEqual(try store.loadImportedCommentaryLayers(itemId: itemID).filter(\.isStopLayer).count, 1)
+    }
+
     func testAnImportEndedMidWayIsSettledAtTheNextLaunch() async throws {
         let root = try makeDirectory("db")
         let databaseURL = root.appending(path: "library.sqlite")
@@ -171,7 +230,7 @@ final class CollectionImportAppTests: XCTestCase {
         }
         guard case .saved = added else { return XCTFail("the import's write should save, got \(added)") }
         // The row the listener renames was drawn before that file landed.
-        let renamed = await model.libraryCollections.rename(older, to: "Week three", store: store)
+        let renamed = await model.libraryCollections.rename(older, to: "Week three", otherNames: [], store: store)
         guard case .saved = renamed else { return XCTFail("rename should save, got \(renamed)") }
 
         let stored = try XCTUnwrap(try store.loadItemCollections().first { $0.id == older.id })
@@ -219,7 +278,7 @@ final class CollectionImportAppTests: XCTestCase {
         stored = try XCTUnwrap(try store.loadItemCollections().first { $0.id == drawn.id })
         XCTAssertTrue(stored.itemIDs.contains(fromImport))
 
-        let renamed = await model.libraryCollections.rename(drawn, to: "Week two", store: store)
+        let renamed = await model.libraryCollections.rename(drawn, to: "Week two", otherNames: [], store: store)
         guard case .saved = renamed else { return XCTFail("rename should save, got \(renamed)") }
         stored = try XCTUnwrap(try store.loadItemCollections().first { $0.id == drawn.id })
         XCTAssertEqual(stored.name, "Week two")

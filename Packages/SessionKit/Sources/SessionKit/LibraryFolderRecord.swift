@@ -141,18 +141,18 @@ public struct LibraryFolderRecord: Codable, Equatable, Sendable, Identifiable {
 /// so passing every collection covers folders, deleted ones included.
 public enum LibraryFolderNaming {
     /// `raw` as `ItemCollectionEditing` would save it, or with " 2", " 3" and so on added until no collection has that
-    /// name (ignoring case and accents). The base is cut when the suffix would push the name past the limit. Nil when
-    /// `raw` is empty.
-    public static func uniqueName(_ raw: String, in collections: [ItemCollection]) -> String? {
+    /// name (ignoring case and accents), nor any of `otherNames` (Following's collections, #4343). The base is cut when
+    /// the suffix would push the name past the limit. Nil when `raw` is empty.
+    public static func uniqueName(_ raw: String, in collections: [ItemCollection], otherNames: [String] = []) -> String? {
         guard let base = ItemCollectionEditing.normalizedName(raw) else { return nil }
-        if !ItemCollectionEditing.isNameTaken(base, in: collections) { return base }
+        if !ItemCollectionEditing.isNameTaken(base, in: collections, otherNames: otherNames) { return base }
         var number = 2
         while true {
             let suffix = " \(number)"
             let room = ItemCollectionEditing.maximumNameCharacters - suffix.count
             let trimmed = String(base.prefix(max(room, 1))).trimmingCharacters(in: .whitespaces)
             let candidate = trimmed + suffix
-            if !ItemCollectionEditing.isNameTaken(candidate, in: collections) { return candidate }
+            if !ItemCollectionEditing.isNameTaken(candidate, in: collections, otherNames: otherNames) { return candidate }
             number += 1
         }
     }

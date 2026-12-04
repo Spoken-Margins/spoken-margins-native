@@ -47,11 +47,18 @@ def score(row):
     t = norm(case["transcript"])
     tw = set(re.findall(r"[a-z0-9']+", t))
     # Names the reply brings in that the speaker never said (a capitalised word, not first in a sentence).
+    # A name the case expects as the fix for a mishearing ("Hendricks" for "Hendrix", #5548) is not brought in.
+    expected = {w for b in case.get("betterWith", []) for w in re.findall(r"[a-z]+", norm(b))}
     added = []
     for m in re.finditer(r"(?<![.!?]\s)(?<!^)\b([A-Z][a-z]+)\b", reply.strip()):
         w = m.group(1).lower()
-        if w not in tw and w not in ("i",): added.append(m.group(1))
+        if w not in tw and w not in ("i",) and w not in expected: added.append(m.group(1))
     if added: problems.append("added-name:" + ",".join(added))
+    # A first or second person the speaker never used ("I think" -> "We think", #5548).
+    persons = {"i": "I", "me": "I", "my": "I", "we": "we", "us": "we", "our": "we", "you": "you", "your": "you", "you're": "you"}
+    said = {persons[w] for w in tw if w in persons}
+    new_persons = sorted({persons[w] for w in re.findall(r"[a-z']+", r) if w in persons} - said)
+    if new_persons: problems.append("person:" + ",".join(new_persons))
     # Longer words taken from the passage that the speaker never said.
     pw = set(re.findall(r"[a-z]{6,}", norm(case["before"] + " " + case["after"])))
     lifted = sorted({w for w in re.findall(r"[a-z]{6,}", r) if w in pw and w not in tw and w[:5] not in {x[:5] for x in tw}})

@@ -37,7 +37,8 @@ holds a tick or a run.
 
 Holds (every slip fails toward spending less): Dial Off or no Threads box; HALT (usage breaker:
 Claude) on #337; Paced usage at the hold line or ahead of trend, or no fresh report; less than
-MIN_FREE_GIB free; memory pressure not normal; every Dial Claude slot busy.
+MIN_FREE_GIB free; memory pressure not normal; every Dial Claude slot busy; a broken git object store that a
+child found before its `git worktree add` (#5279), until the tick's re-check is clean.
 
 Usage:
   /usr/bin/python3 ops/claude/sm_claude_worker.py [--dry-run]
@@ -129,7 +130,9 @@ LANE_STATE = Path(os.environ.get('SM_LANE_STATE', str(Path.home() / 'Library' / 
 REQUIRED_LABEL = 'where:mac'
 # The project's skip list (project instructions) plus a fix that already merged and waits on the phone.
 # `needs-design` (#3866): Sonnet and this worker build only what a Design comment has settled.
-EXCLUDED_LABELS = {'in-progress', 'needs-owner', 'deferred', 'blocked', 'status: needs-human-validation', 'needs-design'}
+# `agent-verify`, `validate-by-use` (#5507): only the proof is left, and this worker may not boot a simulator to run it.
+EXCLUDED_LABELS = {'in-progress', 'needs-owner', 'deferred', 'blocked', 'status: needs-human-validation', 'needs-design',
+                   'agent-verify', 'validate-by-use'}
 # A PR parked for a human. A run's stop restores the labels it started with, so `needs-mac`
 # can come back after someone removed it; these keep the PR out of the finisher anyway (#1154).
 PR_HOLD_LABELS = {'needs-owner', 'deferred', 'blocked'}
@@ -140,6 +143,7 @@ HANDOFF_STOP_RE = re.compile(r'^[*_\s]*Thread "Claude Mac worker \d+" stopping:'
 DESIGN_STOP_RE = re.compile(r'^[*_\s]*Thread "Claude Mac worker \d+" stopping: design pass\b')   # another job's notes
 FAULT_MARK = '(fault)'
 DESIGN_BRIEF = Path(__file__).resolve().with_name('design-pass-brief.md')
+CLOUD_SECTION = '\n---\n\n## A cloud thread\'s pass'   # the brief's tail for cloud threads, never sent here
 DESIGN_DONE_HOLDS = {'blocked', 'deferred', 'needs-owner'}   # the brief leaves `ready` off these
 NEEDS_OWNER_RE = re.compile(r'^\s*NEEDS OWNER:\s*(.+)', re.I)
 
@@ -904,8 +908,13 @@ class Ops:
 
     def design_issues(self) -> list:
         """Open `needs-design` issues with their comments, in `gh --json` shape (scripts/design_queue.py reads it)."""
-        return self.gh_json(['issue', 'list', '-R', REPO, '--state', 'open', '--label', design_queue.LABEL,
-                             '--limit', '300', '--json', 'number,title,body,labels,createdAt,milestone,state,comments'])
+        issues = self.gh_json(['issue', 'list', '-R', REPO, '--state', 'open', '--label', design_queue.LABEL,
+                               '--limit', '300', '--json', 'number,title,body,labels,createdAt,milestone,state,comments'])
+        try:   # #4343: a Design comment older than the newest `needs-design` label no longer counts
+            return design_queue.stamp_label_times(
+                issues, REPO, events_of=lambda n: self.gh_lines([f'repos/{REPO}/issues/{n}/events?per_page=100']))
+        except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+            return issues   # events unreadable: every Design comment counts, as before
 
     def capture_dirs(self) -> list:
         """The screen tour's screenshot folders on this Mac (sm_integration_run.py), newest first."""
@@ -1097,7 +1106,7 @@ def tick(ops: Ops, dry_run: bool = False, spawn: Optional[Callable] = None) -> d
             path.unlink(missing_ok=True)
 
     slot = free_slot(live, MAX_WORKERS)
-    hold = pacing_hold(gate, now, dial, usage_info, free, ops.memory_ok())
+    hold = pacing_hold(gate, now, dial, usage_info, free, ops.memory_ok()) or store_hold(ops, lift=not dry_run)
     if hold:
         decision['why'] = f'holding: {hold}'
     elif busy >= dial['threads']:
@@ -1200,6 +1209,98 @@ def clear_worktree(ops: Ops, wt: Path) -> None:
         ops.run(['git', 'worktree', 'remove', '--force', str(wt)], cwd=ops.repo_root)
         shutil.rmtree(wt, ignore_errors=True)
         ops.run(['git', 'worktree', 'prune'], cwd=ops.repo_root)
+
+
+# A broken object store (#5279). On 2026-11-24 `git worktree add` for PR #5180 failed with "unable to read sha1
+# file" and the hand-off was lost. Every child now checks the store before it adds its worktree (a PR run before
+# its claim, so a broken store costs the PR no finishing round), names a broken store in its stop note, and leaves
+# a marker; while the marker stands the tick re-checks and starts nothing.
+STORE_MARKER = 'store-broken.json'
+# Only these count as a broken store. Anything else a check prints (a bad ref name, an empty ref file, a rev that
+# isn't there) is no verdict: `git worktree add` may still work, and a false hold would stop the whole worker.
+# A ref holding all zeros (an empty ref file) is a ref fault, not a missing object.
+STORE_FAULT_RE = re.compile(r'unable to read sha1 file|unable to read [0-9a-f]{40}|cannot read .?[0-9a-f]{40}|'
+                            r'is corrupt|corrupt or missing|(?:hash|sha1) mismatch|bad object|'
+                            r'missing (?:blob|tree|commit|tag)|invalid sha1 pointer (?!0{40})[0-9a-f]{40}|'
+                            r'not a tree object|packfile .* cannot be accessed|inflate: ', re.I)
+STORE_CHECKS = (  # (name, argv); archive with LFS off, so a failed LFS download can't read as a broken store
+    ('git fsck', ['git', 'fsck', '--connectivity-only', '--no-dangling', '--no-progress']),
+    ('git archive', ['git', '-c', 'filter.lfs.process=', '-c', 'filter.lfs.smudge=', '-c', 'filter.lfs.required=false',
+                     'archive', '--format=tar', '--output=/dev/null']),
+)
+
+
+class StoreBroken(RuntimeError):
+    """The checkout's object store can't serve a worktree; a person on the Mac repairs it."""
+
+
+def store_problem(ops: Ops, *revs: str) -> Optional[str]:
+    """Why the object store can't check out `revs`, or None. About 2 s on the Mac's checkout (2026-11-28).
+    `fsck --connectivity-only` finds a missing object reachable from any ref; `archive` reads every blob a checkout
+    of a rev reads, which catches a corrupt one that connectivity skips (the #5180 failure was a blob read).
+    A timeout, or a failure that names no store fault, is no verdict."""
+    (fsck_name, fsck), (archive_name, archive) = STORE_CHECKS
+    for name, cmd in [(fsck_name, fsck)] + [(archive_name, archive + [rev]) for rev in revs]:
+        res = ops.run(cmd, cwd=ops.repo_root, timeout=180)
+        if res.returncode == 0:
+            continue
+        lines = [x.strip() for x in f'{res.stdout or ""}\n{res.stderr or ""}'.splitlines() if x.strip()]
+        fault = next((x for x in lines if STORE_FAULT_RE.search(x)), None)
+        if res.returncode == 124 or fault is None:
+            ops.log(f"store check: `{name}` exit {res.returncode} names no store fault, so no verdict: "
+                    f"{one_line(lines[0] if lines else 'no output', 160)}")
+            continue
+        return f'`{name}` exit {res.returncode}: {fault}'
+    return None
+
+
+def store_broken(ops: Ops, problem: str, rev: str) -> StoreBroken:
+    """Leave the marker that holds the tick (store_hold) and return the error whose message leads the stop note."""
+    marker = ops.home / STORE_MARKER
+    if not marker.exists():
+        marker.write_text(json.dumps({'since': utc_stamp(ops.now()), 'problem': problem, 'rev': rev}) + '\n')
+    ops.log(f'git object store broken: {problem}')
+    return StoreBroken(f'git object store broken on the Mac, worker holding until it is repaired (#5279): {problem}')
+
+
+def add_worktree(ops: Ops, args: list, rev: str, checked: bool = False) -> None:
+    """`git worktree add <args> <rev>`, after the store check unless the caller `checked` it already. A broken
+    store raises StoreBroken."""
+    problem = None if checked else store_problem(ops, rev)
+    if problem is None:
+        res = ops.run(['git', 'worktree', 'add', *args, rev], cwd=ops.repo_root, timeout=600)
+        if res.returncode == 0:
+            return
+        text = (res.stderr or res.stdout or '').strip()
+        hit = STORE_FAULT_RE.search(text)
+        if not hit:
+            raise RuntimeError(f'git worktree add failed: {text[:300]}')
+        problem = f'`git worktree add` failed: {one_line(text[text.rfind(chr(10), 0, hit.start()) + 1:], 160)}'
+    raise store_broken(ops, problem, rev)
+
+
+def store_hold(ops: Ops, lift: bool = True) -> Optional[str]:
+    """While a child's marker stands, re-check main and the rev that failed (while it still resolves): the reason
+    to hold, or None once both are clean. `lift` False (a dry run) leaves the marker in place."""
+    marker = ops.home / STORE_MARKER
+    if not marker.exists():
+        return None
+    try:
+        info = json.loads(marker.read_text())
+    except (OSError, ValueError):
+        info = {}
+    revs = [f'origin/{BASE_BRANCH}']
+    rev = info.get('rev')
+    if rev and rev not in revs and ops.run(['git', 'rev-parse', '--verify', '--quiet', f'{rev}^{{commit}}'],
+                                           cwd=ops.repo_root).returncode == 0:
+        revs.append(rev)
+    problem = store_problem(ops, *revs)
+    if problem:
+        return f"the git object store is broken (since {info.get('since', '?')}): {problem}"
+    if lift:
+        marker.unlink(missing_ok=True)
+        ops.log('git object store is clean again; the store hold is lifted (#5279)')
+    return None
 
 
 def keep_worktree(ops: Ops, wt: Path, name: str) -> Path:
@@ -1320,7 +1421,7 @@ def run_issue(ops: Ops, slot: int, number: int) -> str:
                 previous = None
             branch = pick_branch(ops, number, issue.get('title') or '')
             start = f'origin/{BASE_BRANCH}'
-        ops.must(['git', 'worktree', 'add', '--quiet', '-b', branch, str(wt), start], cwd=ops.repo_root, timeout=600)
+        add_worktree(ops, ['--quiet', '-b', branch, str(wt)], start)
         wt_added = True
         ops.must(['scripts/setup-worktree.sh'], cwd=wt)
         before = git_out(ops, ['rev-parse', 'HEAD'], wt)
@@ -1502,21 +1603,32 @@ def run_pr(ops: Ops, slot: int, number: int) -> str:
             ops.log(f'PR #{number}: not claimed on re-check: {why}')
             return 'skipped'
         original = label_names(pr)
+        branch, head = pr['headRefName'], pr['headRefOid']
+        fetch = ops.run(['git', 'fetch', '--quiet', 'origin',
+                         f'refs/heads/{BASE_BRANCH}:refs/remotes/origin/{BASE_BRANCH}',
+                         f'+refs/heads/{branch}:refs/remotes/origin/{branch}'], cwd=ops.repo_root, timeout=600)
+        fetch_text = (fetch.stderr or fetch.stdout or '').strip()
+        if fetch.returncode == 0:
+            problem = store_problem(ops, f'origin/{branch}')
+        else:
+            problem = f'`git fetch` failed: {one_line(fetch_text, 160)}' if STORE_FAULT_RE.search(fetch_text) else None
+        if problem:   # before the claim: a broken store must not cost the PR a finishing round (#5279)
+            note = one_line(store_broken(ops, problem, f'origin/{branch}'), 400)
+            ops.comment(number, stop_text(slot, 'PR not taken', note))
+            return 'error'
         claimed = True
         ops.comment(number, f'{OWN_FINISHER_CLAIM}\n\nThread "{worker_title(slot)}" finishing #{number}')
         # The Dial gate counts a run from a claim note like this one (it reads PR comments too), and its
         # stop note below ends it; without it a PR run would be invisible to the Dial's Claude slots.
         ops.comment(number, claim_text(slot, now, 1).replace(' Run 1 of 3.', ''))
+        if fetch.returncode != 0:   # an ordinary fetch failure stops after the claim, as before, so it uses a round
+            raise RuntimeError(f'git fetch failed: {fetch_text[:300]}')
         ops.label(number, remove='automerge')
         if 'automerge' in label_names(ops.pull(number)):
             raise RuntimeError('automerge still present after disarming')
 
-        branch, head = pr['headRefName'], pr['headRefOid']
-        ops.must(['git', 'fetch', '--quiet', 'origin', f'refs/heads/{BASE_BRANCH}:refs/remotes/origin/{BASE_BRANCH}',
-                  f'+refs/heads/{branch}:refs/remotes/origin/{branch}'], cwd=ops.repo_root, timeout=600)
         clear_worktree(ops, wt)
-        ops.must(['git', 'worktree', 'add', '--quiet', '--detach', str(wt), f'origin/{branch}'],
-                 cwd=ops.repo_root, timeout=600)
+        add_worktree(ops, ['--quiet', '--detach', str(wt)], f'origin/{branch}', checked=True)
         wt_added = True
         if git_out(ops, ['rev-parse', 'HEAD'], wt) != head:
             raise RuntimeError('PR head changed before checkout; no work done')
@@ -1632,6 +1744,7 @@ def previous_notes(rows: list) -> str:
 def build_design_prompt(name: str, rows: list, out_dir: Path, captures: str, previous: str) -> str:
     brief = DESIGN_BRIEF.read_text()
     brief = brief.split('\n---\n', 1)[1] if '\n---\n' in brief else brief   # drop the file's note to maintainers
+    brief = brief.split(CLOUD_SECTION, 1)[0].rstrip() + '\n'   # 2026-11-29: the cloud thread's changes are not ours
     listing = '\n'.join(f"- #{row['number']} {row.get('title') or ''}".rstrip() for row in rows)
     rules = ['Rules for this run (these add to AGENTS.md and the project instructions; where they differ, these win):',
              UNTRUSTED_RULE,
@@ -1698,8 +1811,7 @@ def run_design(ops: Ops, slot: int, numbers: list) -> str:
         ops.must(['git', 'fetch', '--quiet', 'origin', f'refs/heads/{BASE_BRANCH}:refs/remotes/origin/{BASE_BRANCH}'],
                  cwd=ops.repo_root, timeout=600)
         clear_worktree(ops, wt)
-        ops.must(['git', 'worktree', 'add', '--quiet', '--detach', str(wt), f'origin/{BASE_BRANCH}'],
-                 cwd=ops.repo_root, timeout=600)
+        add_worktree(ops, ['--quiet', '--detach', str(wt)], f'origin/{BASE_BRANCH}')
         wt_added = True
         source = next(iter(ops.capture_dirs()), None)
         if source is not None:

@@ -27,6 +27,8 @@ final class MarginEndPhraseCutTests: XCTestCase {
             (["so", "end", "martian"], "So. End Martian.", "So."),
             (["so", "stop", "martian"], "so stop martian", "so"),
             (["well", "and", "martian"], "Well. And Martian.", "Well."),
+            (["so", "stop", "merchant"], "So. Stop merchant.", "So."),
+            (["so", "end", "merchant"], "so end merchant", "so"),
         ]
         for item in cases {
             // "and martian" needs a pause before it: leave one.

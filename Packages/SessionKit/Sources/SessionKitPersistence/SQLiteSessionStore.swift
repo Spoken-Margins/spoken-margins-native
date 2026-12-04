@@ -331,6 +331,8 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         case "listening_rule": return columns(ListeningRule.self, item: { _ in nil })
         case "show_less_mark": return columns(ShowLessMark.self, item: { _ in nil })
         case TranscriptTimes.recordKind: return columns(TranscriptTimes.self, item: { $0.itemId })
+        case ReplyBoxRecord.recordKind: return columns(ReplyBoxRecord.self, item: { _ in nil })
+        case DraftLink.recordKind: return columns(DraftLink.self, item: { $0.itemId })
         default: return nil
         }
     }
@@ -1640,6 +1642,41 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         }
     }
 
+    /// A reply box (#4675, `docs/design/reply-mailbox.md` piece 3): its own record kind with no item_id, so no table or
+    /// index changes and schema 5 stays, an older build never queries the kind, and deleting an item never deletes one.
+    /// The record id is the box id.
+    public func saveReplyBox(_ record: ReplyBoxRecord) throws {
+        try save(kind: ReplyBoxRecord.recordKind, id: record.boxId, sessionId: nil, itemId: nil, value: record)
+    }
+
+    /// Oldest first, then by id, so the order is the same on every read.
+    public func loadReplyBoxes() throws -> [ReplyBoxRecord] {
+        let records: [ReplyBoxRecord] = try query(
+            "SELECT kind, id, payload FROM records WHERE kind = ? ORDER BY id;",
+            [ReplyBoxRecord.recordKind]
+        )
+        return records.sorted { ($0.createdAt, $0.boxId) < ($1.createdAt, $1.boxId) }
+    }
+
+    public func loadReplyBox(id: String) throws -> ReplyBoxRecord? {
+        try loadOptional(kind: ReplyBoxRecord.recordKind, id: id)
+    }
+
+    public func deleteReplyBox(id: String) throws {
+        try deleteRecord(kind: ReplyBoxRecord.recordKind, id: id)
+    }
+
+    /// The read and the save in one transaction, so a pickup's cursor and a Stop Answers tap never undo each other.
+    @discardableResult
+    public func updateReplyBox(id: String, _ change: (inout ReplyBoxRecord) throws -> Void) throws -> ReplyBoxRecord? {
+        try withTransaction {
+            guard var record = try loadReplyBox(id: id) else { return nil }
+            try change(&record)
+            try saveReplyBox(record)
+            return record
+        }
+    }
+
     /// A Library folder's own details (#3769), beside its `ItemCollection` under the same ID. A new record kind with no
     /// item_id: no table or index changes and schema 5 stays, an older build never queries the kind, and deleting an item
     /// never deletes one.
@@ -1862,6 +1899,25 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
             ["item", needle]
         )
         return items.filter { $0.externalReference == address }
+    }
+
+    /// The items whose `media.url` is exactly `address`, deleted ones included (#5449), found the way
+    /// `listItems(withExternalReference:)` finds an address: plain text in the payload first, then an exact compare.
+    public func listItems(withMediaURL address: String) throws -> [Item] {
+        try itemsNaming(address).filter { $0.media?.url == address }
+    }
+
+    /// The items whose `episodeGUID` is exactly `guid`, deleted ones included (#5449).
+    public func listItems(withEpisodeGUID guid: String) throws -> [Item] {
+        try itemsNaming(guid).filter { $0.episodeGUID == guid }
+    }
+
+    private func itemsNaming(_ value: String) throws -> [Item] {
+        guard !value.isEmpty, let needle = (try? encoder.encode(value)).flatMap({ String(data: $0, encoding: .utf8) }) else { return [] }
+        return try query(
+            "SELECT kind, id, payload FROM records WHERE kind = ? AND instr(payload, ?) > 0 ORDER BY updated_at DESC, id;",
+            ["item", needle]
+        )
     }
 
     /// Whether `id` is an item in the Library that is not in the trash: the yes or no a caller wants when it would
@@ -2678,6 +2734,7 @@ extension SQLiteSessionStore: MovedMarginOriginRepository {
 
 extension SQLiteSessionStore: ItemRevisionReading {}
 extension SQLiteSessionStore: ItemAddressLookup {}
+extension SQLiteSessionStore: ItemEpisodeLookup {}
 extension SQLiteSessionStore: ItemArtworkKeyListing {}
 
 /// The pictures, embeds and links an imported Substack page carries (#2032), in the existing records table as kind
@@ -2801,7 +2858,8 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
 
     /// Margins other people shared, counted per item for the Library rows (#1792). One query in SQL:
     /// opening the Library must not decode every imported recording, transcript and anchor. Only a
-    /// layer the listener hasn't deleted counts, as on the Margins screens (which ignore the on/off switch).
+    /// layer the listener hasn't deleted counts, as on the Margins screens (which ignore the on/off switch). A stop set
+    /// (#5475) is nobody's Margins and never counts, here or in the reads below (`notAStopLayerSQL`).
     ///
     /// Each Margin's payload is parsed once, and its layer is found by the primary key `(kind, id)`: the
     /// layer match must stay a plain equality on `layer.id`, or SQLite scans every layer for every Margin
@@ -2821,7 +2879,7 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
          AND layer.id = CASE WHEN json_valid(note.payload) THEN json_extract(note.payload, '$.layerId') END
         WHERE note.kind = ?1 AND layer.item_id IS NOT NULL
           AND CASE WHEN json_valid(layer.payload) THEN json_extract(layer.payload, '$.deletedAt') IS NULL ELSE 0 END
-        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)
+        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)\(ImportedCommentaryLayer.notAStopLayerSQL)
         GROUP BY layer.item_id;
         """
 
@@ -2838,7 +2896,7 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
          AND layer.id = CASE WHEN json_valid(note.payload) THEN json_extract(note.payload, '$.layerId') END
         WHERE note.kind = ?1 AND layer.item_id IS NOT NULL
           AND CASE WHEN json_valid(layer.payload) THEN json_extract(layer.payload, '$.deletedAt') IS NULL ELSE 0 END
-        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)
+        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)\(ImportedCommentaryLayer.notAStopLayerSQL)
         GROUP BY layer.item_id, layer.id;
         """
 
@@ -2873,7 +2931,7 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
                   ELSE 0 END
         WHERE note.kind = ?1 AND layer.item_id IS NOT NULL
           AND CASE WHEN json_valid(layer.payload) THEN json_extract(layer.payload, '$.deletedAt') IS NULL ELSE 0 END
-        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)
+        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)\(ImportedCommentaryLayer.notAStopLayerSQL)
         GROUP BY layer.item_id;
         """
 
@@ -2889,7 +2947,7 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
         WHERE note.kind = ?1 AND layer.item_id IS NOT NULL
           AND CASE WHEN json_valid(note.payload) THEN json_extract(note.payload, '$.firstHeardAt') IS NULL AND json_extract(note.payload, '$.audioPath') IS NULL ELSE 0 END
           AND CASE WHEN json_valid(layer.payload) THEN json_extract(layer.payload, '$.deletedAt') IS NULL ELSE 0 END
-        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)
+        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)\(ImportedCommentaryLayer.notAStopLayerSQL)
         ;
         """
 
@@ -3004,7 +3062,7 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
          AND layer.id = CASE WHEN json_valid(note.payload) THEN json_extract(note.payload, '$.layerId') END
         WHERE note.kind = ?1 AND layer.item_id IS NOT NULL
           AND CASE WHEN json_valid(layer.payload) THEN json_extract(layer.payload, '$.deletedAt') IS NULL ELSE 0 END
-        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)
+        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)\(ImportedCommentaryLayer.notAStopLayerSQL)
         GROUP BY layer.item_id;
         """
 
@@ -3152,3 +3210,25 @@ extension SQLiteSessionStore: CommunityMapUploadRepository {
 extension SQLiteSessionStore: ConcurrentSessionRepository {}
 
 extension SQLiteSessionStore: PaperSourceStoring {}
+extension SQLiteSessionStore: ReplyBoxStoring {}
+
+/// Revised drafts' links (#5523): their own record kind, one row per later draft, with that draft's id as the row's id
+/// and `item_id`, so deleting the draft for good deletes its link. No table or column changes and schema 5 stays: an
+/// older build reads every record by a kind it knows and never this one.
+extension SQLiteSessionStore: DraftLinkRepository {
+    public func saveDraftLink(_ link: DraftLink) throws {
+        try save(kind: DraftLink.recordKind, id: link.itemId, sessionId: nil, itemId: link.itemId, value: link)
+    }
+
+    public func loadDraftLinks() throws -> [DraftLink] {
+        try query("SELECT kind, id, payload FROM records WHERE kind = ? ORDER BY id;", [DraftLink.recordKind])
+    }
+}
+
+/// The draft matcher's candidates (#5523): file-imported text items, Recently Deleted included. The Library's summaries
+/// say which they are without decoding any text; only those few items are read whole.
+extension SQLiteSessionStore: FileTextItemLookup {
+    public func listFileTextItems() throws -> [Item] {
+        try listItemSummaries(includeDeleted: true).filter(DraftMatch.takesPart).compactMap { try? loadItem(id: $0.id) }
+    }
+}

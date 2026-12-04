@@ -61,13 +61,13 @@ struct Gate1RootView: View {
             LaunchRecorder.shared?.markRootAppeared(); MainThreadOperationLabels.shared.scoped("launch.bootstrapLibrary") { model.bootstrapLibraryIfNeeded() }
             catalogDrawer.noteLaunch(of: model)
         }
-        .firstLaunchWelcomeOrder(model: model, drawer: catalogDrawer)
+        .firstLaunchWelcomeOrder(model: model, drawer: catalogDrawer).firstRunPick(model: model)
         .onChange(of: model.requestedExperienceRoot) { _, root in
             guard let root else { return }
             navigation.select(root, recordingIsLocked: model.recordingNavigationIsLocked)
             model.requestedExperienceRoot = nil
         }
-        .tracksKeyboard($keyboardIsPresented).liveSessionLinkCover(model).timesLaunchUsable(model)
+        .tracksKeyboard($keyboardIsPresented).liveSessionLinkCover(model).timesLaunchUsable(model).marginDestinationQuestion(model, keyboardShowing: keyboardIsPresented)
         .trackedSheet(isPresented: $model.isTermsOfUsePresented) {
             NavigationStack {
                 SpokenMarginsTermsView(allowsAcceptance: true)
@@ -91,6 +91,7 @@ struct Gate1RootView: View {
             Build23SenderSharingHost(coordinator: sharingCoordinator)
                 .environmentObject(model)
         }
+        .modifier(FindGoodPartsPresentation(goodParts: model.goodParts, model: model)) // #5475
         .modifier(SharedPacketImportSheet(model: model) {
             Build23RecipientSharingHost(coordinator: sharingCoordinator)
                 .environmentObject(model)
@@ -100,8 +101,8 @@ struct Gate1RootView: View {
 }
 
 @MainActor
-private struct Build23SenderSharingHost: View {
-    @EnvironmentObject private var model: Gate1AppModel
+struct Build23SenderSharingHost: View {
+    /// Watches the coordinator only, never the whole model (#5600): see `Build23SenderSharingExperience.coordinator`.
     @ObservedObject var coordinator: Build23SharingCoordinator
     #if DEBUG
     private static let showsRecipientTestTool = true
@@ -114,21 +115,43 @@ private struct Build23SenderSharingHost: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 // QA tool only: TestFlight and App Store builds use the Release configuration.
                 if Self.showsRecipientTestTool, coordinator.verifiedShareFileURL != nil {
-                    VStack(spacing: 10) {
-                        Divider()
-                        Button("Create recipient test session", systemImage: "person.2.badge.plus") {
-                            model.createRecipientTestSessionFromLastSharedPackage()
-                        }
-                        .buttonStyle(.bordered)
-                        .accessibilityHint("Stages this exact verified package in the recipient import experience")
-                        .accessibilityIdentifier("build23.sender.recipient-test-session")
+                    Build23RecipientTestToolBar {
+                        coordinator.createRecipientTestSessionFromLastSharedPackage()
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 12)
-                    .background(.ultraThinMaterial)
                 }
             }
+    }
+}
+
+/// The Debug-only "Create recipient test session" bar, pinned under the send bar. Its text stops where the send bar's
+/// does (#5411): uncapped at AX5 its label wrapped to about 300 pt, and with the send bar above it the Share Margins
+/// review and preview steps kept a scroll area about 30 pt high, with "Back to selection" out of reach.
+struct Build23RecipientTestToolBar: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    let action: () -> Void
+
+    private var mode: ShareSheetBarLayout.Mode {
+        ShareSheetBarLayout.mode(
+            accessibilityTextSize: dynamicTypeSize.isAccessibilitySize,
+            compactHeight: verticalSizeClass == .compact
+        )
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Divider()
+            Button("Create recipient test session", systemImage: "person.2.badge.plus", action: action)
+                .buttonStyle(.bordered)
+                .modifier(CompactBarLargeContentViewer(isOn: mode != .standard))
+                .accessibilityHint("Stages this exact verified package in the recipient import experience")
+                .accessibilityIdentifier("build23.sender.recipient-test-session")
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(.ultraThinMaterial)
+        .dynamicTypeSize(...mode.barTypeSizeCap)
     }
 }
 
@@ -150,6 +173,13 @@ private struct Build23RecipientSharingHost: View {
     }
 
     private func resumePendingImport() {
+        // A collection pasted from the listener's AI can't open its preview over this sheet: it waits on Following (#5474).
+        if let key = model.aiFollowListsModel.pendingAIListReview {
+            model.aiFollowListsModel.pendingAIListReview = nil
+            if let waiting = model.aiFollowListsModel.list(key: key) {
+                model.reportConfirmation(LinkListArrivalPlan.waitingCollectionMessage(waiting))
+            }
+        }
         coordinator.send(.resumeAfterAddingSource)
     }
 

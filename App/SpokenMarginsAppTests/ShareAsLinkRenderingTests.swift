@@ -1,5 +1,6 @@
 #if SM_SHARE_LINK_CREATION
 import DeviceCheck
+import LinkPresentation
 import SessionKit
 import SwiftUI
 import XCTest
@@ -31,7 +32,8 @@ final class ShareAsLinkRenderingTests: XCTestCase {
     /// reports a completed share, and only a completed one.
     func testTheLinkSheetReportsACompletedShareOnly() {
         var shared = 0
-        let sheet = ShareLinkActivityView(link: URL(string: "https://example.test/l/abc#k")!, companionFile: nil) { shared += 1 }
+        let box = ShareLinkMessageBox(text: "https://example.test/l/abc#k")
+        let sheet = ShareLinkActivityView(message: box, companionFile: nil) { shared += 1 }
         let controller = sheet.makeController()
         controller.completionWithItemsHandler?(nil, false, nil, nil)
         XCTAssertEqual(shared, 0, "a cancelled sheet is not a share")
@@ -40,19 +42,80 @@ final class ShareAsLinkRenderingTests: XCTestCase {
     }
 
     /// #3787: a link goes out with a sentence, so the friend does not get a bare address. The sentence and the whole
-    /// link, key included, are one text, so no app can keep one and drop the other.
+    /// link, key included, are one text, so no app can keep one and drop the other. #5264: the text comes from an item
+    /// source that reads the sender's box when asked, so a check that finished while the sheet was open reaches the send.
     func testTheLinkSheetCarriesTheSentenceAndTheWholeLinkAsOneText() throws {
         let link = URL(string: "https://example.test/l/abc#k")!
-        let alone = ShareLinkActivityView.activityItems(link: link, companionFile: nil)
+        let first = ShareLinkMessage.text(
+            for: link, item: .episode, notes: .init(count: 1, allVoice: true), hasAudioOrPage: true, playability: .unknown
+        )
+        let box = ShareLinkMessageBox(text: first)
+        let controller = UIActivityViewController(activityItems: [], applicationActivities: nil)
+
+        let alone = ShareLinkActivityView.activityItems(message: box, companionFile: nil)
         XCTAssertEqual(alone.count, 1)
-        let text = try XCTUnwrap(alone.first as? String)
-        XCTAssertTrue(text.hasPrefix(ShareLinkMessage.sentence))
-        XCTAssertTrue(text.hasSuffix("https://example.test/l/abc#k"))
+        let source = try XCTUnwrap(alone.first as? ShareLinkMessageItemSource)
+        let placeholder = try XCTUnwrap(source.activityViewControllerPlaceholderItem(controller) as? String)
+        XCTAssertEqual(placeholder, first)
+        XCTAssertTrue(placeholder.hasPrefix(ShareLinkMessage.sentence))
+        XCTAssertTrue(placeholder.hasSuffix("https://example.test/l/abc#k"))
+        XCTAssertEqual(source.activityViewController(controller, itemForActivityType: .message) as? String, first)
+        XCTAssertEqual(source.activityViewController(controller, itemForActivityType: .copyToPasteboard) as? String, first)
+
+        // The check finds the browser can't play it after the sheet opened: the pick gets the newer text.
+        let newer = ShareLinkMessage.text(
+            for: link, item: .episode, notes: .init(count: 1, allVoice: true), hasAudioOrPage: true, playability: .cannot
+        )
+        box.text = newer
+        XCTAssertEqual(source.activityViewController(controller, itemForActivityType: .message) as? String, newer)
+        XCTAssertNotEqual(newer, first)
 
         let file = URL(fileURLWithPath: "/tmp/margins.spokenmargins")
-        let withFile = ShareLinkActivityView.activityItems(link: link, companionFile: file)
+        let withFile = ShareLinkActivityView.activityItems(message: box, companionFile: file)
         XCTAssertEqual(withFile.count, 2, "the file still goes in the same message as the link")
-        XCTAssertEqual(withFile.first as? String, text)
+        let firstOfTwo = try XCTUnwrap(withFile.first as? ShareLinkMessageItemSource)
+        XCTAssertEqual(firstOfTwo.activityViewController(controller, itemForActivityType: .mail) as? String, newer)
+    }
+
+    /// #5354 audit: a check that finished while the sheet was open never changed the text, because the sender read the
+    /// checker's `@Published` property inside its own subscriber, which runs before the new value is stored. The writer
+    /// must take the outcome its subscription delivers. Driven through a real `@Published`, as the checker publishes.
+    func testACheckThatFinishesAfterTheLinkChangesTheTextAtOnce() throws {
+        let source = PublishedOutcomes()
+        let writer = ShareLinkMessageWriter(outcomes: source.$outcomes.eraseToAnyPublisher())
+        let link = URL(string: "https://example.test/l/abc#k")!
+        let facts = ShareLinkMessage.Facts(
+            itemType: .text, notes: .init(count: 1, allVoice: true), hasAudioOrPage: true
+        )
+        func expected(_ playability: ShareLinkMessage.Playability) -> String {
+            ShareLinkMessage.text(for: link, item: .article, notes: facts.notes, hasAudioOrPage: true, playability: playability)
+        }
+
+        writer.newLink(replacingLinkID: nil)
+        writer.prepared(facts: facts, isSpokenNote: false)
+        source.outcomes["abc"] = .checking
+        writer.linkReady(link, linkID: "abc")
+        XCTAssertEqual(writer.box.text, expected(.unknown))
+
+        // The page answers while the sheet is open: an article page can play (a Substack post's voice, #4421).
+        source.outcomes["abc"] = .plays
+        XCTAssertEqual(writer.box.text, expected(.plays), "the text must follow the outcome just published, not the one before it")
+
+        source.outcomes["abc"] = .problem(.article)
+        XCTAssertEqual(writer.box.text, expected(.cannot))
+
+        // A second link on the same selection: the first link's verdict carries while the new check is unknown.
+        writer.newLink(replacingLinkID: "abc")
+        source.outcomes["def"] = .checking
+        writer.linkReady(URL(string: "https://example.test/l/def#k")!, linkID: "def")
+        XCTAssertTrue(writer.box.text.contains("You'll need Spoken Margins on iPhone"), writer.box.text)
+
+        // A new selection forgets it.
+        writer.selectionChanged()
+        writer.newLink(replacingLinkID: nil)
+        writer.linkReady(URL(string: "https://example.test/l/ghi#k")!, linkID: "ghi")
+        source.outcomes["ghi"] = .plays
+        XCTAssertTrue(writer.box.text.contains("nothing to install"), writer.box.text)
     }
 
     func testTheStatusLinesAreEmptyUntilALinkFailsOrNeedsItsFile() throws {
@@ -123,6 +186,86 @@ final class ShareAsLinkRenderingTests: XCTestCase {
     /// #4454, #4783: the hidden web view may load only the hosts it names (the link's, the web listener's, the link
     /// servers'), and the rule list that says so must be valid JSON with each host escaped, or WebKit refuses it and no
     /// check can run.
+    /// #5625: Messages drew our generic page card for every link, so a friend couldn't tell what the episode was.
+    /// With a card, Messages gets the sentence alone plus the link as its own URL item carrying the phone's metadata
+    /// (episode and show, and a picture); every other destination still gets the one text with the sentence and link.
+    func testMessagesGetsTheLinkWithTheEpisodesCardAndOthersGetTheOneText() throws {
+        let link = URL(string: "https://example.test/l/abc#k")!
+        let sentence = "I left you a voice note on a podcast. Tap the link, then Play. It works in your browser, nothing to install."
+        let full = "\(sentence)\n\n\(link.absoluteString)"
+        let card = ShareLinkMessageCard(
+            card: ShareLinkCard(
+                itemTitle: "Fixing the House with Proportional Representation with Lee Drutman", show: "The Ezra Klein Show",
+                title: "Fixing the House with Proportional Representation with Lee Drutman · The Ezra Klein Show",
+                pill: "5 Margins from Cole", hook: "Cole said:", promise: "Tap to read them and hear Cole’s voice."),
+            link: link, artworkURL: nil)
+        let box = ShareLinkMessageBox(text: full, sentence: sentence, card: card)
+        let controller = UIActivityViewController(activityItems: [], applicationActivities: nil)
+
+        let items = ShareLinkActivityView.activityItems(message: box, companionFile: nil)
+        XCTAssertEqual(items.count, 2)
+        let text = try XCTUnwrap(items[0] as? ShareLinkMessageItemSource)
+        let linkItem = try XCTUnwrap(items[1] as? ShareLinkCardItemSource)
+
+        XCTAssertEqual(text.activityViewController(controller, itemForActivityType: .message) as? String, sentence)
+        XCTAssertEqual(linkItem.activityViewController(controller, itemForActivityType: .message) as? URL, link)
+        for other: UIActivity.ActivityType in [.mail, .copyToPasteboard, UIActivity.ActivityType("net.whatsapp.WhatsApp.ShareExtension")] {
+            XCTAssertEqual(text.activityViewController(controller, itemForActivityType: other) as? String, full, "\(other.rawValue)")
+            XCTAssertNil(linkItem.activityViewController(controller, itemForActivityType: other), "\(other.rawValue)")
+        }
+
+        let metadata = try XCTUnwrap(linkItem.activityViewControllerLinkMetadata(controller))
+        XCTAssertEqual(metadata.title, "Fixing the House with Proportional Representation with Lee Drutman · The Ezra Klein Show")
+        XCTAssertEqual(metadata.url, link)
+        XCTAssertEqual(metadata.originalURL, link)
+        let provider = try XCTUnwrap(metadata.imageProvider)
+        let loaded = expectation(description: "the card's picture loads")
+        nonisolated(unsafe) var picture: UIImage?
+        provider.loadObject(ofClass: UIImage.self) { image, _ in
+            picture = image as? UIImage
+            loaded.fulfill()
+        }
+        wait(for: [loaded], timeout: 30)
+        let image = try XCTUnwrap(picture, "the card's picture provider gave no image")
+        XCTAssertEqual(image.size, CGSize(width: ShareLinkCardPicture.side, height: ShareLinkCardPicture.side))
+        let attachment = XCTAttachment(image: image)
+        attachment.name = "share-link-messages-card-no-artwork"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        let sheet = ShareLinkActivityView(message: box, companionFile: nil).makeController()
+        XCTAssertEqual(sheet.excludedActivityTypes, [.addToReadingList], "a reading list would get the sentence without the link")
+    }
+
+    /// #5625: until a link's card exists, Messages gets today's one text, link included, and no second item.
+    func testWithNoCardMessagesKeepsTheOneText() throws {
+        let full = "Sentence.\n\nhttps://example.test/l/abc#k"
+        let box = ShareLinkMessageBox(text: full, sentence: "Sentence.")
+        let controller = UIActivityViewController(activityItems: [], applicationActivities: nil)
+        let items = ShareLinkActivityView.activityItems(message: box, companionFile: nil)
+        XCTAssertEqual(items.count, 1)
+        let text = try XCTUnwrap(items.first as? ShareLinkMessageItemSource)
+        XCTAssertEqual(text.activityViewController(controller, itemForActivityType: .message) as? String, full)
+    }
+
+    /// #5625: the picture with artwork at three shapes, attached for a look; the check is that drawing doesn't fail.
+    func testTheCardPictureDrawsOnWideAndTallArtwork() {
+        let card = ShareLinkCard(
+            itemTitle: "Are mushroom supplements legit?", show: "Short Wave", title: "Are mushroom supplements legit? · Short Wave",
+            pill: "12 Margins from Bartholomew Wint…", hook: "Bartholomew Wint… said:", promise: "Tap to read what Bartholomew Wint… wrote.")
+        for (name, size) in [("square", CGSize(width: 300, height: 300)), ("wide", CGSize(width: 640, height: 360)), ("tall", CGSize(width: 360, height: 640))] {
+            let art = UIGraphicsImageRenderer(size: size).image { ctx in
+                UIColor.systemTeal.setFill(); ctx.fill(CGRect(origin: .zero, size: size))
+            }
+            let image = ShareLinkCardPicture.draw(card: card, artwork: art)
+            XCTAssertEqual(image.size, CGSize(width: ShareLinkCardPicture.side, height: ShareLinkCardPicture.side))
+            let attachment = XCTAttachment(image: image)
+            attachment.name = "share-link-messages-card-\(name)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
+
     func testThePlayCheckWebViewBlocksEverythingButItsOwnHosts() throws {
         let rules = ShareLinkPlayCheckRunner.contentRules(hosts: ["spokenmargins.com", "app.spokenmargins.com"])
         let parsed = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(rules.utf8)) as? [[String: Any]])
@@ -200,5 +343,12 @@ final class ShareAsLinkRenderingTests: XCTestCase {
         add(attachment)
         return CGSize(width: image.size.width, height: image.size.height)
     }
+}
+
+/// Publishes like `ShareLinkPlayChecker.outcomes`: a `@Published` property, whose subscribers run before it stores the
+/// new value.
+@MainActor
+private final class PublishedOutcomes: ObservableObject {
+    @Published var outcomes: [String: ShareLinkPlayCheck.Outcome] = [:]
 }
 #endif

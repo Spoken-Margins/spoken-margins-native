@@ -29,8 +29,9 @@ With no other instructions, a finisher:
    - Free disk under 20 GiB (checked: `MIN_FREE_GIB` in the worker, which uses the finisher's line; the lane's disk rules in [test-lane.md](test-lane.md) sit above it).
    - The Dial (#589) is Off (checked: the worker reads it with `dial_gate.py`).
    - Memory pressure not normal, or under 10 GB free plus 4 GB for each running build (the floor is in the project instructions and the #337 header; [test-lane.md](test-lane.md) has the lane's own 10 GB line).
+   - A broken git object store (#5279): `git fsck --connectivity-only --no-dangling` or `git archive --format=tar --output=/dev/null origin/main` fails in the repo checkout naming a missing or corrupt object (a bad ref name or a missing rev is not a broken store). It says so in its first note, with the failing line, so the dispatch sees it within the hour instead of after a hand-off fails. The Claude Mac worker runs the same check (with LFS filters off) before every `git worktree add`, before its claim on a PR, and holds until it is clean (checked: `store_problem` and `store_hold` in `sm_claude_worker.py`; [ops/claude/README.md](../../ops/claude/README.md) has the repair). On 2026-11-24 a worktree add for #5180 failed with "unable to read sha1 file" and the hand-off was lost.
 2. **Takes the queue in this order** (owner's note, #2593):
-   1. `needs-mac` PRs: open, into `main`, with a `Handing to the Mac finisher:` comment saying what fails and where the report is.
+   1. `needs-mac` PRs: open, into `main`, with a `Handing to the Mac finisher:` comment saying what fails and where the report is. A merge conflict comes here only after the conflict resolver (`scripts/conflict_resolver.py`, #5320) declined it or left it 2 hours; until then the PR carries `conflict-resolver`, not `needs-mac`, and is not the finisher's. A merge the resolver pushed that then fails a `hosted ...` test job the branch passed before also comes here, with a `Handing to the Mac finisher:` comment naming the failing jobs and `automerge` taken off (#5320).
    2. Then `priority` issues labelled `where:mac`.
 3. **Claims before it works.** The first line of a comment on the PR is exactly `Finisher <name> taking this.` (checked: both finishers and the worker match on it). On an issue it follows the normal claim: `in-progress` on, `ready` off, `Claimed by project thread "<title>"` (the project instructions' claim; the worker uses the same note for its issues).
 4. **Builds only through `scripts/xcodebuild-lane`**, never boots a simulator itself (simulator tests go to the lane as an optional `/lane T3` request with `lane:queued`; it holds no merge), and never pushes to `main` or to a PR that is armed (checked: the worker's run rules, `common_rules` in `sm_claude_worker.py`; a hook blocks raw `xcodebuild`, AGENTS.md "Verification"). Never reset or delete the owner's Library and recordings (owner overlay "Protect owner data").
@@ -99,7 +100,7 @@ Copy, then fill in `<…>`. Both assume the session starts in a fresh worktree o
 ```text
 You are the Mac finisher for Spoken Margins. Read AGENTS.md first.
 
-Before anything, read the newest Mac tick on #337 and the Dial gate comment on #589. If the tick says HALT (usage breaker: Claude) or an unscoped HALT and the Dial is not Cloud max (Cloud max ignores a HALT), the Dial is Off, or free disk is under 20 GiB, stop and say which.
+Before anything, read the newest Mac tick on #337 and the Dial gate comment on #589. If the tick says HALT (usage breaker: Claude) or an unscoped HALT and the Dial is not Cloud max (Cloud max ignores a HALT), the Dial is Off, or free disk is under 20 GiB, stop and say which. Then run `git fsck --connectivity-only --no-dangling` and `git archive --format=tar --output=/dev/null origin/main` in the repo checkout; if either fails, stop and say the git object store is broken, quoting its first error line.
 
 Work this queue in order: open `needs-mac` PRs into main, then `priority` issues labelled `where:mac`. Take <the PRs/issues below | whatever is first in the queue>.
 
@@ -121,7 +122,7 @@ You are the lead for a Mac finisher run on Spoken Margins. Read AGENTS.md first.
 - Keep a short running brief: the queue, what the finisher settled, what it refused, and what is still open. Restate it to the finisher after each compaction (around 240k tokens).
 - Read each Item / Checked / Friction report. Check the PR head, its newest lane report and its mergeable state before you accept "done".
 - You, not the finisher, make owner-approved machine changes. Refuse any approval that is relayed rather than the owner's own message or card tap.
-- Pause the run on HALT (usage breaker: Claude) unless the Dial is Cloud max, the Dial Off, or free disk under 20 GiB, and say so. Phone checks, exports and by-ear checks go on the issue as an `**Owner check**` with `needs-owner`; the run never ends waiting on the owner for them.
+- Pause the run on HALT (usage breaker: Claude) unless the Dial is Cloud max, the Dial Off, free disk under 20 GiB, or a failing `git fsck --connectivity-only --no-dangling` or `git archive --format=tar --output=/dev/null origin/main` in the repo checkout (a broken object store), and say so. Phone checks, exports and by-ear checks go on the issue as an `**Owner check**` with `needs-owner`; the run never ends waiting on the owner for them.
 - At the end, post one summary of what merged, what was handed back and why, and the Friction items worth fixing.
 
 Queue: <PRs/issues, or "the whole queue">.

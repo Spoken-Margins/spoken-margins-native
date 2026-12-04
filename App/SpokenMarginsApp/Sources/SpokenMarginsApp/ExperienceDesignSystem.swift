@@ -327,6 +327,27 @@ struct SMExperienceEmptyState: View {
     }
 }
 
+/// The Follow control in a show row: a small filled pill drawn to the size of its word, inside a clear 44 pt target.
+/// `filledActionButton()` puts the label's 44 pt frame inside the system's bordered padding, so a row's Follow became a
+/// 120 × 58 pt pill that squeezed the show's title into hyphenated scraps on the Pack screen. Here the target is the
+/// clear frame around the pill, so the hit area stays 44 pt and the row's text keeps its width. The label colour is
+/// `onEvergreen` on evergreen, the pair the contrast audit checks (#537).
+struct RowFollowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(AppColors.onEvergreen)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(Capsule().fill(AppColors.evergreen))
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .frame(minWidth: TapTarget.minimum, minHeight: TapTarget.minimum)
+            .contentShape(Rectangle())
+    }
+}
+
 extension View {
     /// The filled action button. It sets the label to `onEvergreen`: the system's white label on
     /// dark-mode evergreen is about 1.8:1, which the owner couldn't read on Add to Library (#537).

@@ -1,9 +1,13 @@
 import SwiftUI
 import SessionKit
 
-/// A detail target and a separate, full-size play target. Both stay available to VoiceOver.
+/// A detail target and separate, full-size star and play targets. Both stay available to VoiceOver.
+///
+/// One line above the words carries everything but the words (owner, 2026-12-01): an icon for whose Margin it is, the
+/// place and day, and the star and Play at its trailing end. The words take the full width under it (#5301). Before,
+/// "My Margin", the place and the controls each took a mostly empty line of their own. VoiceOver still reads the
+/// row, then the star, then Play.
 struct PlaybackMarginRowView: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: String
     let detail: String
     var countdown: String? = nil
@@ -20,7 +24,7 @@ struct PlaybackMarginRowView: View {
     /// A live session's photo beside the words (#2708); its Margin's row also reads "with a photo".
     var thumbnail: AnyView? = nil
     /// The sharing star (#4173). Only the listener's own rows pass it; a friend's row and a live session's row pass nil
-    /// and look as before.
+    /// and show Play alone on the controls line.
     var star: Star? = nil
     let showDetails: () -> Void
     let play: () -> Void
@@ -31,23 +35,9 @@ struct PlaybackMarginRowView: View {
     }
 
     var body: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize && star != nil {
-                // A row with a star: the words take the full width; the star and Play sit under them, as the detail sheet's actions do.
-                VStack(alignment: .leading, spacing: 8) {
-                    detailsButton
-                    HStack(spacing: 12) {
-                        starButton
-                        playButton
-                    }
-                }
-            } else {
-                HStack(alignment: .center, spacing: 12) {
-                    detailsButton
-                    starButton
-                    playButton
-                }
-            }
+        MarginControlsInHeader { inset in detailsButton(headerInset: inset) } controls: {
+            starButton
+            playButton
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
@@ -55,6 +45,7 @@ struct PlaybackMarginRowView: View {
         .overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.16)).frame(height: 1) }
     }
 
+    /// What VoiceOver calls the row; the screen shows its icon only.
     private var label: String {
         if isShared { return "Shared Margin" }
         return star?.isStarred == true ? "My Margin · Starred" : "My Margin"
@@ -67,21 +58,29 @@ struct PlaybackMarginRowView: View {
         }
     }
 
-    private var detailsButton: some View {
+    private func detailsButton(headerInset: CGFloat) -> some View {
         Button(action: showDetails) {
             HStack(alignment: .top, spacing: 10) {
                 if let thumbnail { thumbnail }
                 VStack(alignment: .leading, spacing: 6) {
-                    Label(label, systemImage: isShared ? "person.2" : "quote.bubble")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppColors.watchSecondary)
+                    // One line above the words: whose Margin (by its icon), where it is and the day it was made, with the
+                    // star and Play at its end (owner, 2026-12-01). The icon stands for "My Margin" or "Shared Margin";
+                    // VoiceOver still says the words, below.
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: isShared ? "person.2" : "quote.bubble")
+                            .font(.caption.weight(.semibold))
+                        Text(detail)
+                            .font(.caption)
+                    }
+                    .foregroundStyle(AppColors.watchSecondary)
+                    .marginHeaderLine(trailingInset: headerInset)
                     Text(title)
                         .font(.system(.body, design: .serif))
                         .foregroundStyle(.white)
                         .lineLimit(3)
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(AppColors.watchSecondary)
+                        // Always its own height, up to three lines: when the place line re-wraps once the controls are
+                        // measured, the list must grow the row, not squeeze the words to one line (Test Desk, AX5, #5622).
+                        .fixedSize(horizontal: false, vertical: true)
                     if let countdown {
                         Text(countdown)
                             .font(.caption.monospacedDigit().weight(.semibold))
@@ -95,6 +94,8 @@ struct PlaybackMarginRowView: View {
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
+        // Read as before the label left the screen: whose Margin (and Starred), the words, the place, the countdown.
+        .accessibilityLabel([label, title, detail, countdown].compactMap { $0 }.joined(separator: ", "))
         .modifier(OptionalAccessibilityValue(value: thumbnail == nil ? nil : LiveSessionPhotoMargin.rowAccessibilityValue))
         .accessibilityIdentifier(identifier)
     }
@@ -109,6 +110,72 @@ struct PlaybackMarginRowView: View {
         .accessibilityHint(goesTo ? SilentMarginWords.hint(noun: sourceNoun)
             : playHint ?? (canPlay ? "Plays the source lead-in and this Margin" : "Open details to review this Margin’s audio and position"))
         .accessibilityIdentifier("\(identifier).play")
+    }
+}
+
+/// The one layout for a Margin row with controls on the playback screen: the words take the full width, and the
+/// controls (the sharing star, Play or Go-to) sit at the trailing end of the row's first line, its place and day
+/// (owner, 2026-12-01; #5301 had them on a line of their own under the words). The Margins tab, Now's nearby
+/// list, a live session's list and Now's recent Margins under a text item all use it.
+///
+/// The words mark their first line with `marginHeaderLine(trailingInset:)`, passing the inset this view hands them, so
+/// that line wraps before it reaches the controls instead of running under them. The controls keep 44 pt targets: the
+/// line is at least `marginHeaderLineMinHeight` tall, and the targets reach the rest of the way into the row's top padding
+/// and the space under the line. The row grows by that line's few extra points, not by a 44 pt line of controls.
+struct MarginControlsInHeader<Words: View, Controls: View>: View {
+    @ViewBuilder let words: (_ headerTrailingInset: CGFloat) -> Words
+    @ViewBuilder let controls: () -> Controls
+
+    /// Two 44 pt targets until the controls have been measured.
+    @State private var controlsWidth: CGFloat = TapTarget.minimum * 2
+
+    var body: some View {
+        words(controlsWidth)
+            .overlay(alignment: Alignment(horizontal: .trailing, vertical: .marginHeaderLine)) {
+                HStack(spacing: 0) { controls() }
+                    .alignmentGuide(.marginHeaderLine) { $0[VerticalAlignment.center] }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { controlsWidth = $0 }
+            }
+    }
+}
+
+/// The least height of a Margin row's first line when controls share it: 24 pt, so a 44 pt target reaches 10 pt above
+/// and below it, into the row's top padding and the space before the words.
+let marginHeaderLineMinHeight: CGFloat = 24
+
+extension VerticalAlignment {
+    /// The middle of a Margin row's first line, where its controls are centred. Without a marked line it falls back to
+    /// the middle of a `marginHeaderLineMinHeight` line at the top of the words.
+    private enum MarginHeaderLine: AlignmentID {
+        static func defaultValue(in d: ViewDimensions) -> CGFloat { d[.top] + marginHeaderLineMinHeight / 2 }
+    }
+
+    static let marginHeaderLine = VerticalAlignment(MarginHeaderLine.self)
+}
+
+extension View {
+    /// Marks the first line of a Margin row's words for `MarginControlsInHeader`. With an inset it keeps clear of the
+    /// controls (the line wraps, it never truncates) and stands at least `marginHeaderLineMinHeight` tall.
+    func marginHeaderLine(trailingInset: CGFloat) -> some View {
+        modifier(MarginHeaderLineMark(trailingInset: trailingInset))
+    }
+}
+
+/// Centres the controls on the first line of the place line, also when large text wraps it onto several lines.
+private struct MarginHeaderLineMark: ViewModifier {
+    let trailingInset: CGFloat
+    /// Half a caption line, growing with the listener's text size.
+    @ScaledMetric(relativeTo: .caption) private var halfLine: CGFloat = 8
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.trailing, trailingInset)
+            .frame(minHeight: trailingInset > 0 ? marginHeaderLineMinHeight : nil, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .alignmentGuide(.marginHeaderLine) { d in
+                // One line sits centred in its frame; a wrapped one starts at the top, so take the middle of its first line.
+                d.height <= max(marginHeaderLineMinHeight, halfLine * 2) + 1 ? d[VerticalAlignment.center] : d[.top] + halfLine
+            }
     }
 }
 

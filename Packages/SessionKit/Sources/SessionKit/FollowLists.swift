@@ -96,17 +96,17 @@ public enum FollowListName {
     public enum Problem: Equatable, Sendable {
         case empty
         case tooLong
-        /// "A list name can’t contain a comma or a slash."
+        /// "A collection that holds shows can’t have a comma or a slash in its name."
         case containsCommaOrSlash
-        /// "You already have a list called <name>." Carries the existing list's name.
+        /// "You already have a collection with that name." Carries the existing name (either tab's).
         case duplicate(existingName: String)
 
         public var message: String {
             switch self {
-            case .empty: "Give the list a name."
-            case .tooLong: "A list name can be at most \(FollowListName.maxLength) characters."
-            case .containsCommaOrSlash: "A list name can’t contain a comma or a slash."
-            case .duplicate(let name): "You already have a list called \(name)."
+            case .empty: "Type a name for the collection."
+            case .tooLong: "A collection that holds shows can have at most \(FollowListName.maxLength) characters in its name."
+            case .containsCommaOrSlash: "A collection that holds shows can’t have a comma or a slash in its name."
+            case .duplicate(let name): "You already have a collection with that name."
             }
         }
     }
@@ -133,16 +133,44 @@ public enum FollowListName {
         return result
     }
 
+    /// A name that arrives from outside the app (an OPML file's folder or category, a reply's `followList`, #5474), as
+    /// it is saved: a comma becomes a space, as the export writes it, characters that show nothing are dropped, whitespace
+    /// is cleaned, and the name is cut to `maxLength` characters. It keeps its slashes (it is not typed in the app). Nil
+    /// when nothing is left.
+    public static func importedName(_ raw: String) -> String? {
+        var name = cleaned(visible(raw).replacingOccurrences(of: ",", with: " "))
+        if name.count > maxLength { name = cleaned(String(name.prefix(maxLength))) }
+        return name.isEmpty ? nil : name
+    }
+
+    /// `raw` without the characters that are all format or control scalars, so a name can't look blank. An emoji joiner
+    /// inside a sequence is part of a character that has visible scalars, so it stays; a line break or tab stays for
+    /// `cleaned` to turn into the space it stands for.
+    public static func visible(_ raw: String) -> String {
+        String(raw.filter { character in
+            !character.unicodeScalars.allSatisfy {
+                [.format, .control].contains($0.properties.generalCategory) && !CharacterSet.whitespacesAndNewlines.contains($0)
+            }
+        })
+    }
+
     /// - Parameters:
     ///   - existing: the listener's lists, for the duplicate check.
     ///   - renaming: the list being renamed, which may keep its own name (or change only its case).
-    public static func validate(_ raw: String, existing: [FollowList] = [], renaming id: String? = nil) -> Outcome {
+    ///   - otherNames: the Library's collection names, less the one paired with this list (#4343): taken means taken in
+    ///     either tab (`CollectionNames.libraryNames(exceptPairOf:)`).
+    public static func validate(
+        _ raw: String, existing: [FollowList] = [], renaming id: String? = nil, otherNames: [String] = []
+    ) -> Outcome {
         let name = cleaned(raw)
         if name.isEmpty { return .invalid(.empty) }
         if name.unicodeScalars.contains(where: { $0 == "," || $0 == "/" }) { return .invalid(.containsCommaOrSlash) }
         if name.count > maxLength { return .invalid(.tooLong) }
         if let clash = existing.first(where: { $0.id != id && sameName($0.name, name) }) {
             return .invalid(.duplicate(existingName: clash.name))
+        }
+        if let clash = otherNames.first(where: { CollectionNames.key($0) == CollectionNames.key(name) }) {
+            return .invalid(.duplicate(existingName: clash))
         }
         return .valid(name)
     }

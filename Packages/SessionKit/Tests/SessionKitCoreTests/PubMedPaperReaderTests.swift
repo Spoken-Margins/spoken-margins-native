@@ -227,7 +227,13 @@ final class PubMedPaperReaderTests: XCTestCase {
         XCTAssertEqual(row.detail, "PubMed · 15 papers", "followed now: nothing is new yet")
         XCTAssertEqual(PaperSourceScreen.kindLine(record.source), "PubMed search")
         let rows = PaperSourceScreen.rows(record: record, index: PaperLibraryIndex(items: []), adding: [], pdfFailed: [], connectedUserID: nil)
-        XCTAssertEqual(rows.filter { $0.statusTitle == "PDF" }.count, 6)
+        // #5415: a PMC paper isn't badged PDF until its open-access PDF has answered.
+        XCTAssertEqual(rows.filter { $0.statusTitle == "PDF may be available" }.count, 6)
+        XCTAssertEqual(rows.filter { $0.statusTitle == "PDF" }.count, 0)
+        let answered = Dictionary(uniqueKeysWithValues: record.entries.compactMap(PubMedPDFAvailability.checkKey).map { ($0, PDFAvailability.available) })
+        let checked = PaperSourceScreen.rows(record: record, index: PaperLibraryIndex(items: []), adding: [], pdfFailed: [],
+                                             connectedUserID: nil, pdfAvailability: answered)
+        XCTAssertEqual(checked.filter { $0.statusTitle == "PDF" }.count, 6, "each one PDF once its store answered")
         XCTAssertEqual(rows.filter { $0.statusTitle == "Link only" }.map(\.entry.pmid), ["43070160"])
         XCTAssertEqual(rows.filter { $0.button == .add }.count, 14)
     }

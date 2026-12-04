@@ -11,7 +11,7 @@ extension Gate1AppModel {
         /// A friend's share link opened as a tapped one does (#3782); its progress and failure show as a tapped link's do.
         case openingShareLink
         /// The text holds a link list from the listener's own AI (#4683). It is read and added by a task; Paste & go's bar
-        /// watches `linkListArrival.phase` and closes the sheet when the list has arrived.
+        /// watches its read in `linkListArrival.read` and closes the sheet when the list has arrived.
         case readingLinkList
         /// Nothing was created; the message says why.
         case notAdded(String)
@@ -28,10 +28,17 @@ extension Gate1AppModel {
             switch LinkListArrivalPlan.classifyPaste(content) {
             case .notALinkList:
                 break
+            case .aiRules:
+                // A reply from the listener's AI with its rules block (#4050): never added as text, read for Rules.
+                guard !linkListArrivalIsBusy else { return .notAdded(Self.collectionImportBusyMessage) }
+                beginAIRulesReply(content, surface: .pasteAndGo)
+                return .readingLinkList
             case .assistantPrompt:
                 // The prompt the app gave the listener holds an example list; it must never be added as a brief.
                 return .notAdded(LinkListArrivalPlan.assistantPromptMessage)
-            case .mightBeLinkList:
+            case .mightBeLinkList, .mightBeUnmarkedList:
+                // An unmarked JSON list is refused off the main actor rather than read aloud as text (#5472); other
+                // text that names "entries" comes back to the route below.
                 guard !linkListArrivalIsBusy else { return .notAdded(Self.collectionImportBusyMessage) }
                 beginPastedLinkList(content, html: html, startSession: startSession)
                 return .readingLinkList

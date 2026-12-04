@@ -293,7 +293,11 @@ final class MarginTidyProposerTests: XCTestCase {
         XCTAssertTrue(request.instructions.hasPrefix("You are a careful copy editor."))
         XCTAssertTrue(request.instructions.contains("Keep every number, name, quotation, question and \"not\"."))
         XCTAssertFalse(request.instructions.contains("um it held"), "the listener's words never go in the instructions")
-        XCTAssertEqual(request.prompt, "Text around the note, for reference only:\nBefore text. … After text.\n\nNote: um it held\nEdited:")
+        // #5548: grammar slips and clearly misheard words are fixed, not kept as said.
+        XCTAssertTrue(request.instructions.contains("grammar slips such as your/you're"))
+        XCTAssertTrue(request.instructions.contains("When it is not clear, keep the word."))
+        XCTAssertTrue(request.instructions.contains("Never add anything the speaker did not say."))
+        XCTAssertEqual(request.prompt, "Text around the note, to help spot misheard words and names:\nBefore text. … After text.\n\nNote: um it held\nEdited:")
         XCTAssertEqual(request.maximumResponseTokens, 64)
     }
 

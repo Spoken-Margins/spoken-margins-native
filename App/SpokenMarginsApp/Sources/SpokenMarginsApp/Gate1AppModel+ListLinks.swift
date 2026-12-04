@@ -114,7 +114,7 @@ extension Gate1AppModel {
             ListLinksState.shared.publish(added.links)
             return added.listID
         } catch {
-            reportFailure(error, context: "Adding the list failed")
+            reportFailure(error, context: "Adding the collection failed")
             return nil
         }
     }
@@ -130,7 +130,7 @@ extension Gate1AppModel {
         }
         let key = FeedURLKey.make(fetch.url)
         if ListLinkScreens.links(ofList: listID, in: ListLinksState.shared.links).contains(where: { FeedURLKey.make($0.url) == key }) {
-            reportConfirmation("That list is already included.")
+            reportConfirmation("That collection is already included.")
             return true
         }
         let followed = await followProposedShows(plan.toFollow.filter { ticked.contains($0.id) }.map(\.show))
@@ -145,7 +145,7 @@ extension Gate1AppModel {
             ListLinksState.shared.publish(result.links)
             return true
         } catch {
-            reportFailure(error, context: "Including the list failed")
+            reportFailure(error, context: "Including the collection failed")
             return false
         }
     }
@@ -302,7 +302,7 @@ extension Gate1AppModel {
                 }
             }
         } catch {
-            reportFailure(error, context: "Saving the file’s lists failed")
+            reportFailure(error, context: "Saving the file’s collections failed")
         }
         return line
     }

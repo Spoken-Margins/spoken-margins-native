@@ -18,6 +18,12 @@ public enum MarginNoteCoverage {
         SessionExportMarkdownRenderer.writesMarginNote(captureKind: captureKind, text: text)
     }
 
+    /// Under "Link notes for Obsidian" while it is on (#4727).
+    public static let linkedNotesFooter = "Each note links to its source, and each source to its publisher, so your Margins connect in Obsidian’s graph. Notes get readable names instead of codes. Notes this app wrote are renamed; notes you edited stay as they are."
+
+    /// Under "Create notes for people" (#4727). The number is `VaultPeople.minimumMargins`.
+    public static let personNotesFooter = "A person or organization you mention in at least \(VaultPeople.minimumMargins) Margins gets a note, so Margins about them connect. Names are found on this device. A Margin always links to a note already in this folder with that name or alias."
+
     /// Readwise gets a Margin once it has words, spoken or written.
     public static func sendsReadwiseHighlight(text: String?) -> Bool {
         ReadwiseHighlight.hasWords(text)

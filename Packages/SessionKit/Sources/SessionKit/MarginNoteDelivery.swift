@@ -56,6 +56,28 @@ public enum MarginNoteDelivery {
         return "\(count(summary.saved, "Margin", "Margins")) delivered; \(summary.failures.count) \(verb) attention.\(keptEditsSentence(summary)) \(first)"
     }
 
+    /// One destination as the "Retry Delivery" rule sees it.
+    public struct RetryState: Equatable, Sendable {
+        /// Delivering, not paused.
+        public var isDelivering: Bool
+        /// The destination's latest status is a failure: its last pass or test note couldn't write, its folder can't be
+        /// reached, or another destination already delivers to the same folder.
+        public var lastFailed: Bool
+
+        public init(isDelivering: Bool, lastFailed: Bool) {
+            self.isDelivering = isDelivering
+            self.lastFailed = lastFailed
+        }
+    }
+
+    /// Whether Settings offers "Retry Delivery" (#5550). Only a delivering destination whose last attempt failed has
+    /// something to retry. One delivering fine already retries on its own (each minute and on each new Margin), and a
+    /// paused one isn't meant to write at all, so offering it there says delivery broke when it didn't.
+    /// A note the listener edited and that was kept is not a failure (#581), so it never brings the button back.
+    public static func offersRetry(_ destinations: [RetryState]) -> Bool {
+        destinations.contains { $0.isDelivering && $0.lastFailed }
+    }
+
     private static func keptEditsSentence(_ summary: Summary) -> String {
         switch summary.keptEdits {
         case 0: return ""

@@ -47,4 +47,30 @@ final class LibraryRowDetailTests: XCTestCase {
         XCTAssertEqual(without.rest, "A Very Long Publication Name · Article · Offline")
         XCTAssertEqual(LibraryRowDetail(byline: nil, kind: "Text", length: nil, listening: nil, status: nil, matched: "").rest, "Text", "an empty note adds no separator")
     }
+
+    /// #5473: on a collection's screen the place leads the line with the length, and neither truncates.
+    func testThePlaceAndTheLengthFormTheLead() {
+        let detail = LibraryRowDetail(byline: "The Atlantic", kind: "Article", length: "41 min", listening: nil, status: nil, place: "3")
+        XCTAssertEqual(detail.lead, "3 · 41 min")
+        XCTAssertEqual(detail.restAfterLead, " · The Atlantic · Article")
+        XCTAssertEqual(detail.fullLine, "3 · 41 min · The Atlantic · Article")
+        XCTAssertFalse(detail.rest.contains("3"), "the truncating part never carries the place: \(detail.rest)")
+    }
+
+    func testAPlaceWithNoLengthIsTheLeadAlone() {
+        let detail = LibraryRowDetail(byline: "Radiolab", kind: "Podcast", length: nil, listening: nil, status: nil, place: "5")
+        XCTAssertEqual(detail.lead, "5")
+        XCTAssertEqual(detail.fullLine, "5 · Radiolab · Podcast")
+        XCTAssertEqual(detail.restAfterLead, " · Radiolab · Podcast")
+    }
+
+    func testALengthWithNoPlaceReadsAsItDidBefore() {
+        let detail = LibraryRowDetail(byline: "arxiv.org", kind: "PDF", length: "about 1 hr 5 min", listening: nil, status: "Offline")
+        XCTAssertEqual(detail.lead, "about 1 hr 5 min")
+        XCTAssertEqual(detail.restAfterLead, detail.restAfterLength)
+        XCTAssertEqual(detail.fullLine, "about 1 hr 5 min · arxiv.org · PDF · Offline")
+        let bare = LibraryRowDetail(byline: nil, kind: "Text", length: nil, listening: nil, status: nil, place: "")
+        XCTAssertNil(bare.lead, "an empty place adds nothing")
+        XCTAssertEqual(bare.restAfterLead, "Text")
+    }
 }

@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 import SessionKit
 import SessionKitAudio
@@ -5,7 +6,12 @@ import SessionKitAudio
 
 /// #4713 (the visible PR) and #4715: after a new listener saves a spoken Margin the app plays it back in place, then the
 /// speech-recognition card shows. Each test records a Margin on the seeded item through the real model, with a recorder that
-/// hands back a real file so the saved Margin has a voice to play. They run on `main-t3`, not per PR.
+/// hands back a real, playable file so the saved Margin has a voice to play. They run on `main-t3`, not per PR.
+///
+/// The voice must decode (#5488). The item plays on under the moment and the model's progress ticker fires every half
+/// second; a Margin saved near the start of the item has almost no run-up, so a tick can reach its voice while a test is
+/// still looking at the lead-in. With an unreadable file the conductor then gives the voice up at once, which ends the
+/// playback and lets the speech card out. A long silent voice just plays on until the test ends it, as a real one would.
 @MainActor
 final class HearItLandAppTests: XCTestCase {
     private var priorOnboardingSteps: Any?
@@ -75,8 +81,7 @@ final class HearItLandAppTests: XCTestCase {
     /// A fresh-install model with the seeded item open and a spoken Margin recording on it. `sourcePaused` pauses the
     /// source first, as a listener who taps Add a Margin while paused does.
     private func recordingModel(sourcePaused: Bool = false, heardFirstMargin: Bool = false) throws -> Gate1AppModel {
-        let voice = root.appending(path: "margin-\(UUID().uuidString).m4a")
-        try Data(repeating: 0, count: 64).write(to: voice)
+        let voice = try silentVoice()
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), recordingClient: FileRecordingClient(fileURL: voice))
         model.captureWatcher = MarginCaptureWatcher(autoPoll: false, readyCue: SilentReadyCue())
         model.resetAndSeed()
@@ -89,12 +94,31 @@ final class HearItLandAppTests: XCTestCase {
         return model
     }
 
+    /// Thirty seconds of silence that AVAudioPlayer can open and play, far longer than any test here runs.
+    private func silentVoice() throws -> URL {
+        let url = root.appending(path: "margin-\(UUID().uuidString).wav")
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8_000, channels: 1))
+        let frames = AVAudioFrameCount(8_000 * 30)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+        buffer.frameLength = frames
+        if let samples = buffer.floatChannelData?[0] { samples.update(repeating: 0, count: Int(frames)) } // silence, not leftovers
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        try file.write(from: buffer)
+        return url
+    }
+
     /// Saves the recording and waits for the playback's start, which reads the Margins off the main thread.
     private func finish(_ model: Gate1AppModel) async {
         model.finishInterjection()
         XCTAssertFalse(model.snapshot.isRecording, "precondition: the Margin saved")
         await HearItLandState.shared.pendingStart?.value
     }
+
+    /// Which input refused the playback, as the save wrote it (#5398), for the failure message.
+    private func skipped(_ model: Gate1AppModel) -> String { model.diagnostics["hearItLandSkipped"] ?? "nothing recorded" }
+
+    /// A voice the moment could not play, which ends its playback early, for the failure message (#5488).
+    private func voiceUnavailable(_ model: Gate1AppModel) -> String { model.diagnostics["marginMoment.voiceUnavailable"] ?? "none" }
 
     // MARK: the Design's four
 
@@ -105,7 +129,7 @@ final class HearItLandAppTests: XCTestCase {
         defer { model.endMarginMoment(); model.pause() }
         await finish(model)
 
-        let moment = try XCTUnwrap(model.marginMoment, "the saved Margin plays back in place")
+        let moment = try XCTUnwrap(model.marginMoment, "the saved Margin plays back in place; skipped for: \(skipped(model))")
         XCTAssertEqual(model.diagnostics["hearItLand"], "playBack")
         XCTAssertEqual(moment.unplayed, [moment.target], "only the new Margin: nothing keeps the card after the voice")
         XCTAssertLessThanOrEqual(moment.startMediaTimeMs, moment.target.mediaTimeMs, "the run-up starts before the Margin's place")
@@ -129,7 +153,7 @@ final class HearItLandAppTests: XCTestCase {
         defer { model.endMarginMoment(); model.pause() }
         await finish(model)
 
-        XCTAssertNotNil(model.marginMoment)
+        XCTAssertNotNil(model.marginMoment, "skipped for: \(skipped(model))")
         XCTAssertEqual(model.diagnostics["hearItLand"], "playBack")
     }
 
@@ -154,7 +178,7 @@ final class HearItLandAppTests: XCTestCase {
         HearItLandState.shared.reset()
 
         XCTAssertFalse(model.hearItLandWillPlayBack(hadSavedMarginBefore: false, heldVoice: true))
-        XCTAssertTrue(model.hearItLandWillPlayBack(hadSavedMarginBefore: false, heldVoice: false), "the same save without a held voice does")
+        XCTAssertTrue(model.hearItLandWillPlayBack(hadSavedMarginBefore: false, heldVoice: false), "the same save without a held voice does; skipped for: \(skipped(model))")
         model.hearItLandAfterSpokenSave(willPlayBack: false, savedId: nil)
         XCTAssertNil(model.marginMoment, "no playback starts over a held voice")
     }
@@ -171,8 +195,8 @@ final class HearItLandAppTests: XCTestCase {
         defer { model.endMarginMoment(); model.pause() }
         await finish(model)
 
-        let moment = try XCTUnwrap(model.marginMoment, "the playback runs first")
-        XCTAssertNil(speech.cardSurface, "the card waits for the playback")
+        let moment = try XCTUnwrap(model.marginMoment, "the playback runs first; skipped for: \(skipped(model))")
+        XCTAssertNil(speech.cardSurface, "the card waits for the playback; voice unavailable: \(voiceUnavailable(model))")
         XCTAssertTrue(speech.isOutstanding, "but it is owed")
 
         model.marginMomentVoiceEnded(moment.target, itemId: moment.itemId, reachedEnd: true)
@@ -195,7 +219,7 @@ final class HearItLandAppTests: XCTestCase {
         await HearItLandState.shared.pendingStart?.value
 
         let second = try XCTUnwrap(model.marginMoment, "the second playback replaced it")
-        XCTAssertNil(speech.cardSurface, "cutting the first short must not let the card out")
+        XCTAssertNil(speech.cardSurface, "cutting the first short must not let the card out; voice unavailable: \(voiceUnavailable(model))")
         XCTAssertTrue(HearItLandState.shared.aftermath.isPlaying)
 
         model.marginMomentVoiceEnded(second.target, itemId: second.itemId, reachedEnd: true)

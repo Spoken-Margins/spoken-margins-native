@@ -57,6 +57,13 @@ struct ExperienceTimelineRailScreen: View {
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
     }
 
+    /// The scheme of every sheet this screen opens (#5414). Inside Now Playing the screen draws dark through
+    /// `.environment(\.colorScheme, .dark)`, which a sheet's content inherits while the sheet itself follows the device:
+    /// in light mode the Link details sheet drew light with the dark scheme's white text, so the link's title vanished.
+    /// Asking the sheet for dark makes the whole sheet dark, as the player's other sheets are (Listening options, Find
+    /// in text). On its own, the Timeline and its sheets follow the device as before (nil asks for nothing).
+    private var presentedColorScheme: ColorScheme? { onReturnToPlayback != nil ? .dark : nil }
+
     private var content: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -82,7 +89,7 @@ struct ExperienceTimelineRailScreen: View {
                     }
 
                     if !sharingCoordinator.importedLayers.isEmpty {
-                        DisclosureGroup(FriendArrivalWords.sectionTitle(senderLabels: sharingCoordinator.importedLayers.map(\.senderLabel))) {
+                        DisclosureGroup(importedLayersTitle(sharingCoordinator.importedLayers)) {
                             Build23ImportedMarginPresentation(coordinator: sharingCoordinator, showsMargins: false)
                         }
                         .padding(.top, 16)
@@ -217,19 +224,24 @@ struct ExperienceTimelineRailScreen: View {
         }
         .trackedSheet(item: $selectedSource) { entry in
             PlaybackTimelineSourceView(selection: entry)
+                .preferredColorScheme(presentedColorScheme)
         }
         .trackedSheet(item: $selectedElement) { element in
             PlaybackTimelineElementView(element: element)
+                .preferredColorScheme(presentedColorScheme)
         }
         .trackedFullScreenCover(item: $selectedClip) { clip in
             TimelineClipViewer(selection: clip)
+                .preferredColorScheme(presentedColorScheme)
         }
         .trackedSheet(item: $selectedSharedMargin) { row in
             SharedMarginDetailView(row: row).environmentObject(model)
+                .preferredColorScheme(presentedColorScheme)
         }
         .trackedSheet(item: $selectedMargin) { row in
             ExperienceMarginDetailView(row: row)
                 .environmentObject(model)
+                .preferredColorScheme(presentedColorScheme)
         }
     }
 
@@ -239,6 +251,14 @@ struct ExperienceTimelineRailScreen: View {
                                  currentPosition: currentPosition,
                                  perform: perform, openClip: openClip, details: details)
             .environment(\.timelineClips, clipSource)
+    }
+
+    /// The friends' title, or for an item whose only layers are stop sets (#5475) the set's own title: never a friend's.
+    private func importedLayersTitle(_ layers: [Build23ImportedLayerSnapshot]) -> String {
+        let stopTitles = layers.compactMap(\.stopSetTitle)
+        return FriendArrivalWords.sectionTitle(
+            senderLabels: layers.filter { $0.stopSetTitle == nil }.map(\.senderLabel), stopSets: stopTitles.count)
+            ?? (stopTitles.count == 1 ? stopTitles[0] : "Stops")
     }
 
     private func openClip(_ entry: TimelineSourceContent.Entry) {
@@ -478,7 +498,11 @@ struct ExperienceTimelineRailScreen: View {
 
         let margins = currentSessionMargins(in: item, sessionID: sessionID)
         for row in margins where row.interjection.targetType == .item {
-            let placed = placedMargins[row.interjection.sessionScopedId] ?? row.interjection
+            // A passage no longer in a written-over text stays off the Timeline; a moved one sits at its new place (#5523).
+            let draftPlacement = item.drafts.placement(of: row.interjection.id)
+            if draftPlacement == .missing { continue }
+            var placed = placedMargins[row.interjection.sessionScopedId] ?? row.interjection
+            placed = item.drafts.placed(placed)
             let position = InterjectionPositionPresentation.sortPercent(
                 for: placed,
                 durationMs: item.mediaDurationMs
@@ -658,11 +682,13 @@ struct ExperienceTimelineRailScreen: View {
 
     /// Replies sit directly under the Margin they answer, indented, at that Margin's place on the rail (#473).
     /// The thread is the one `MarginThreadPresentation` builds for the Margins list, so both screens agree.
+    /// It is given every session's own Margins with the open session's: a copy of the listener's own Margin is left out
+    /// of the friend layers (#4910), so a reply to an earlier session's Margin finds its parent in the original instead.
     static func threadingReplies(in entries: [TimelineRailEntry], item: ItemDetailState) -> [TimelineRailEntry] {
         guard entries.contains(where: { $0.reference != nil }) else { return entries }
         let rows = MarginThreadPresentation.rows(
             itemId: item.id,
-            localMargins: item.interjections,
+            localMargins: SharedMarginReview.ownMargins(itemId: item.id, openItem: item.interjections, rows: item.itemOwnMargins),
             layers: item.importedCommentaryLayers,
             importedMargins: item.importedCommentaryLayers.flatMap { item.importedCommentaryInterjections[$0.id, default: []] }
         )
@@ -735,7 +761,8 @@ struct ExperienceTimelineRailScreen: View {
         guard !visited.contains(turn.id) else { return 100 }
         let visited = visited.union([turn.id])
         let sourceIDs = Set(turn.sourceInterjectionIds)
-        let sources = item.interjections.filter { $0.sessionId == turn.sessionId && sourceIDs.contains($0.id) }
+        let sources = item.drafts.placedForPositions(
+            item.interjections.filter { $0.sessionId == turn.sessionId && sourceIDs.contains($0.id) })
         // A reflection on Margins that all have no place (#4233) sits with them, after every placed entry.
         if !sources.isEmpty, sources.allSatisfy({ $0.targetType == .item && !$0.hasPlace }) {
             return Double(MarginPlacePresentation.timelineSortPosition)

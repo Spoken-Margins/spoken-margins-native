@@ -83,7 +83,7 @@ public struct BulkShareDraftPreparation {
         guard let index = host.bulkShareDrafts.firstIndex(where: { $0.id == id }),
               host.bulkShareDrafts[index].interjection.alignedTranscript != nil,
               !host.bulkShareDrafts[index].currentEditState.automaticCleanupEnabled else { return false }
-        host.bulkShareDrafts[index].preparationMessage = nil
+        host.bulkShareDrafts[index].clearPreparationNote()
         recordEdit(for: id, host: host) { $0.automaticCleanupEnabled = true }
         return true
     }
@@ -141,7 +141,7 @@ public struct BulkShareDraftPreparation {
             return .fellBack
         }
         guard !Self.leftTheRun(host.bulkShareDrafts[initialIndex]) else { return .skipped }
-        host.bulkShareDrafts[initialIndex].preparationMessage = nil
+        host.bulkShareDrafts[initialIndex].clearPreparationNote()
 
         let audioPath = host.bulkShareDrafts[initialIndex].interjection.audioPath
         let sourceURL = audioPath.flatMap(host.bulkShareAudioURL(forAudioPath:))
@@ -165,6 +165,7 @@ public struct BulkShareDraftPreparation {
             host.bulkShareDrafts[current].acousticPauseDecisions = analysis.0
             if let reason = analysis.1 {
                 analysisFailure = .pauseAnalysisUnavailable
+                host.bulkShareDrafts[current].pauseAnalysisFailed = true
                 host.recordBulkShareCleanupFailure("pause_analysis:\(reason)", for: host.bulkShareDrafts[current].interjection)
             }
             Self.applyEditState(at: current, host: host)

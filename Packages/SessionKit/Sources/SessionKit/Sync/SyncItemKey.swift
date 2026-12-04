@@ -35,12 +35,15 @@ public enum SyncItemKey {
     }
 
     /// The key for a Library item. `digests` is what the store keeps beside the item (`ItemTextDigests`).
+    /// Text imported from a file is keyed by its digest, never by an address (#5523): each revised draft is its own item,
+    /// and drafts often carry the same `source:` line in their front matter, so an address would give two drafts one
+    /// record and attach one draft's Margins to the other's text.
     public static func derive(item: Item, digests: ItemTextDigests?) -> String? {
         derive(
             noteId: SpokenNoteItem.noteId(of: item),
             episodeGUID: item.episodeGUID,
             showTitle: item.showTitle,
-            sourceURL: item.sourceURL ?? httpReference(item.externalReference),
+            sourceURL: DraftMatch.takesPart(item) ? nil : item.sourceURL ?? httpReference(item.externalReference),
             normalizedContentSHA256: digests?.normalizedContentSHA256
         )
     }

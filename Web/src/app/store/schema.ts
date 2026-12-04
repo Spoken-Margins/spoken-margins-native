@@ -26,8 +26,12 @@
 //    #4426: a show record may carry `unfollowedAt` (the listener unfollowed it; the record and its episodes stay), and
 //    one settings row per dismissed episode, under the key `dismissed:<episode id>` with the value `{ dismissed, at }`.
 //    An older copy ignores both. Still shape 2.
+//    #5419: one settings row per episode whose link carried a reply box, under the key `replyBox:<episode id>`, so
+//    "Send to <sender>" survives a reload. Its value is read by `readReplyBoxRow` (logic/reply-box.ts); here it passes
+//    through as it is. An older copy ignores it. Still shape 2.
+//    #5689: settings `quietEpisodeIds`, episode id to the time "Margins off for this listen" started
+//    (logic/quiet-listen.ts). Defaults to none when missing; an older copy ignores it. Still shape 2.
 import type { Episode, Margin, PlaybackPosition, Show } from '../../shared/model.ts';
-
 export const DB_VERSION = 1;
 export const SCHEMA_VERSION = 2;
 export const SCHEMA_KEY = 'schemaVersion';
@@ -68,6 +72,22 @@ export interface Settings {
    * Cleared by Got it. Anything that is not an array of strings reads as empty.
    */
   libraryMovedOut: readonly string[];
+  /**
+   * Web Settings' "Tell friends when I open Margins they sent by link" (#5275). On by default; off means no opened mark
+   * ever leaves this browser and the arrival shows no notice. A backup never carries it.
+   */
+  openedReceipts: boolean;
+  /**
+   * The links this browser already told the server were opened (#5275): link id to the ISO date it was sent, so a link
+   * is signalled once. Entries older than 31 days are dropped. A backup never carries it.
+   */
+  openedSignalled: Readonly<Record<string, string>>;
+  /**
+   * The episodes whose Margins are off for this listen (#5689): episode id to when that started, in ms since 1970.
+   * Cleared per episode at its end, by the Next Margin pill or by a start the listener asks for; lapses after 14 days
+   * (logic/quiet-listen.ts). Kept in this browser only: never in a Margin, a packet or a backup.
+   */
+  quietEpisodeIds: Readonly<Record<string, number>>;
 }
 
 export const DEFAULT_SETTINGS: Settings = Object.freeze({
@@ -81,6 +101,9 @@ export const DEFAULT_SETTINGS: Settings = Object.freeze({
   marginAutoplay: 'unheard',
   libraryModel: '',
   libraryMovedOut: Object.freeze([]) as readonly string[],
+  openedReceipts: true,
+  openedSignalled: Object.freeze({}) as Readonly<Record<string, string>>,
+  quietEpisodeIds: Object.freeze({}) as Readonly<Record<string, number>>,
 });
 
 /** The settings-store key prefix of a Library membership row (#4425): `library:<episode id>`. */
@@ -114,6 +137,9 @@ export interface DismissedRow {
 /** Dismissal rows by episode id. An episode with no row is not dismissed. */
 export type Dismissals = Readonly<Record<string, DismissedRow>>;
 
+/** The settings-store key prefix of an episode's kept reply box (#5419): `replyBox:<episode id>`. */
+export const REPLY_BOX_PREFIX = 'replyBox:';
+
 export interface Snapshot {
   shows: Show[];
   episodes: Episode[];
@@ -124,6 +150,8 @@ export interface Snapshot {
   library: LibraryMembership;
   /** Dismissals by episode id (#4426), read from the `dismissed:` setting rows. */
   dismissed: Dismissals;
+  /** Kept reply boxes by episode id (#5419), the `replyBox:` rows' values as stored; reply-boxes.ts reads them. */
+  replyBoxes?: Readonly<Record<string, unknown>>;
 }
 
 export interface SettingRow {
@@ -165,6 +193,18 @@ export function readSettings(rows: readonly SettingRow[]): Settings {
     if (row.key === 'transcription' && !['', 'on', 'off'].includes(row.value as string)) continue;
     if (row.key === 'marginAutoplay' && !['unheard', 'all', 'none'].includes(row.value as string)) continue;
     if (row.key === 'libraryModel' && !['', 'added'].includes(row.value as string)) continue;
+    if (row.key === 'openedSignalled') {
+      const value = row.value as Record<string, unknown>;
+      if (value === null || Array.isArray(value) || !Object.values(value).every((at) => typeof at === 'string')) continue;
+      target[row.key] = Object.fromEntries(Object.entries(value));
+      continue;
+    }
+    if (row.key === 'quietEpisodeIds') {
+      const value = row.value as Record<string, unknown>;
+      if (value === null || Array.isArray(value) || !Object.values(value).every((at) => typeof at === 'number' && Number.isFinite(at))) continue;
+      target[row.key] = Object.fromEntries(Object.entries(value));
+      continue;
+    }
     if (row.key === 'libraryMovedOut') {
       if (!Array.isArray(row.value) || !row.value.every((id) => typeof id === 'string')) continue;
       target[row.key] = [...(row.value as string[])];
@@ -214,6 +254,17 @@ export function readDismissed(rows: readonly SettingRow[]): Dismissals {
   return dismissed;
 }
 
+/** The `replyBox:<episode id>` rows' values by episode id (#5419), unread: `readReplyBoxRow` checks each. No prototype. */
+export function readReplyBoxRows(rows: readonly SettingRow[]): Readonly<Record<string, unknown>> {
+  const boxes: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  for (const row of rows) {
+    if (typeof row.key !== 'string' || !row.key.startsWith(REPLY_BOX_PREFIX)) continue;
+    const id = row.key.slice(REPLY_BOX_PREFIX.length);
+    if (id) boxes[id] = row.value;
+  }
+  return boxes;
+}
+
 /**
  * Reads stored rows of any shape into the current one. Records pass through as they are, unknown fields
  * included, so a write back keeps what a newer copy added. A store from a newer copy is read the same way and
@@ -229,6 +280,7 @@ export function upgrade(rows: StoredRows): Upgraded {
     settings: readSettings(rows.settings),
     library: readMembership(rows.settings),
     dismissed: readDismissed(rows.settings),
+    replyBoxes: readReplyBoxRows(rows.settings),
   };
   // 1 to 2 changed no record, only added the version row (and settings that default when missing).
   const writes = from < SCHEMA_VERSION ? [{ key: SCHEMA_KEY, value: SCHEMA_VERSION }] : [];

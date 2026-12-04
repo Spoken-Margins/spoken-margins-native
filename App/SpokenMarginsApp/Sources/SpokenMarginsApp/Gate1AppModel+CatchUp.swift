@@ -31,7 +31,7 @@ extension Gate1AppModel {
         switch startItem(id: itemId, catchUp: true) { // `startItem`'s own read of the sessions, no second one
         case .resume(let session)?:
             guard snapshot.itemId == itemId, snapshot.sessionId == session.id else { return nil }
-            return CatchUpStart(returnToMediaTimeMs: snapshot.currentMediaTimeMs)
+            return CatchUpStart(returnToMediaTimeMs: reviewSourcePositionMs) // on the review's clock (#5409)
         case .startNew?:
             guard snapshot.itemId == itemId, let started = snapshot.sessionId, started != before else { return nil }
             return CatchUpStart(returnToMediaTimeMs: nil)
@@ -95,21 +95,21 @@ extension Gate1AppModel {
         }
     }
 
-    /// A voice of the run started: that friend Margin is heard.
-    func noteCatchUpVoiceStarted(_ marginId: String) {
+    /// A voice of the run played long enough to count as heard (#5701): that friend Margin is heard.
+    func noteCatchUpVoiceHeard(_ marginId: String) {
         guard var current = catchUp, current.run.isRunning, current.run.friendMarginIds.contains(marginId) else { return }
         current.heardMarginIds.insert(marginId)
         catchUp = current
     }
 
     /// The conductor saw its last Margin end. Only the run's own conductor counts. What stays new is the run's friend
-    /// Margins whose voice never started (they couldn't play, or were skipped first); the listener's own parents never count.
+    /// Margins whose voice never played long enough to count as heard (#5701): cut off, unplayable, or skipped first; the listener's own parents never count.
     /// A re-listen's place ahead of the reply stays owed, held where the run stopped (#5238): one decision, which the
     /// card's sentence and the kept note both use.
     func catchUpRunReachedItsEnd(_ conductor: MarginMomentConductor) {
         guard let catchUp, catchUp.run.isRunning, catchUp.conductor == ObjectIdentifier(conductor) else { return }
         let stillNew = catchUp.run.friendMarginIds.filter { !catchUp.heardMarginIds.contains($0) }.count
-        let held = CatchUpPlace.hold(reviewPlaces.owed(itemId: catchUp.run.itemId), sourceAtMediaTimeMs: snapshot.currentMediaTimeMs)
+        let held = CatchUpPlace.hold(reviewPlaces.owed(itemId: catchUp.run.itemId), sourceAtMediaTimeMs: reviewSourcePositionMs)
         if let held {
             reviewPlaces.owe(held)
             diagnostics["catchUp.place"] = "owed"

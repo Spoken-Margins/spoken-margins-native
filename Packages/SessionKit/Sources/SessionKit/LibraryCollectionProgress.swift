@@ -9,28 +9,12 @@ import Foundation
 /// in its old place. Finished means `ItemFinishedRule` (`LibraryItemRow.isCompleted`); part way means not finished with a
 /// continuation percent above 0.
 public struct LibraryCollectionProgress: Equatable, Sendable {
+    /// Where an item stands, for the play plan and the counts. The row shows it the Library's way: no ring, a ring, or
+    /// the check, each with spoken words (#5473).
     public enum ItemState: Equatable, Sendable {
         case notStarted
         case partWay(percent: Int)
         case finished
-
-        /// The word always shown beside the glyph, so meaning never rests on colour: "Not started", "40%", "Finished".
-        public var word: String {
-            switch self {
-            case .notStarted: return "Not started"
-            case .partWay(let percent): return "\(percent)%"
-            case .finished: return "Finished"
-            }
-        }
-
-        /// The SF Symbol drawn with the word. Shape differs per state (empty, half, ticked), never only colour.
-        public var symbol: String {
-            switch self {
-            case .notStarted: return "circle"
-            case .partWay: return "circle.lefthalf.filled"
-            case .finished: return "checkmark.circle.fill"
-            }
-        }
     }
 
     /// One live item of the collection, numbered in the collection's order.
@@ -38,13 +22,22 @@ public struct LibraryCollectionProgress: Equatable, Sendable {
         public var id: String { itemID }
         /// From 1, counting only live items.
         public var number: Int
+        /// The item the row shows and plays.
         public var itemID: String
+        /// The ids the collection stores for this slot: `itemID` itself, or an older draft of it, or both (#5523). Remove
+        /// from Collection takes these out, never `itemID` alone.
+        public var memberIDs: [String]
         public var row: LibraryItemRow
         public var state: ItemState
 
-        /// What VoiceOver reads for the row on the collection's screen: "3 of 24, Finished, <title>".
-        public func accessibilityLabel(of total: Int) -> String {
-            "\(number) of \(total), \(state.word), \(row.title)"
+        /// The item's place, "3" on the row's detail line and "3 of 8" to VoiceOver (#5473).
+        public func place(of total: Int) -> LibraryRowPlace {
+            LibraryRowPlace(visible: "\(number)", spoken: "\(number) of \(total)")
+        }
+
+        /// What VoiceOver reads for the row's tick in Select: "3 of 8, <title>".
+        public func selectLabel(of total: Int) -> String {
+            "\(number) of \(total), \(row.title)"
         }
     }
 
@@ -63,13 +56,24 @@ public struct LibraryCollectionProgress: Equatable, Sendable {
     ///   - imported: the record of the folder or link list this collection was imported from, if any (same ID). A deleted
     ///     record is ignored.
     ///   - rows: the Library's rows by item ID. An item that is not a row is not live.
+    ///
+    /// An older draft of a document (#5523) is listed as the document's newest draft, in the older one's place; when the
+    /// collection holds both, the first place wins and the item is listed once. The collection itself is not changed.
     public init(collection: ItemCollection, imported: LibraryFolderRecord? = nil, rows: [String: LibraryItemRow]) {
         collectionID = collection.id
         name = collection.name
         var entries: [Entry] = []
-        for itemID in collection.itemIDs {
-            guard let row = rows[itemID] else { continue }
-            entries.append(Entry(number: entries.count + 1, itemID: itemID, row: row, state: Self.state(of: row)))
+        var placeByItemID: [String: Int] = [:]
+        for memberID in collection.itemIDs {
+            guard let member = rows[memberID] else { continue }
+            let row = member.newestDraftId.flatMap { rows[$0] } ?? member
+            if let place = placeByItemID[row.id] {
+                entries[place].memberIDs.append(memberID)
+                continue
+            }
+            placeByItemID[row.id] = entries.count
+            entries.append(Entry(
+                number: entries.count + 1, itemID: row.id, memberIDs: [memberID], row: row, state: Self.state(of: row)))
         }
         self.entries = entries
         var adding = 0
@@ -101,6 +105,20 @@ public struct LibraryCollectionProgress: Equatable, Sendable {
 
     public var itemCount: Int { entries.count }
     public var itemIDs: [String] { entries.map(\.itemID) }
+
+    /// The ids to take out of a collection for the rows a listener picked in it, for Remove from Collection, from the
+    /// collection screen and from Select alike: a newest draft listed in an older draft's place (#5523) takes the stored
+    /// older one out too. `newestDraftId` is the Library row's (`LibraryItemRow.newestDraftId`).
+    public static func storedIDs(
+        of pickedIDs: [String], in collectionItemIDs: [String], newestDraftId: (String) -> String?
+    ) -> [String] {
+        let picked = Set(pickedIDs)
+        var result = pickedIDs
+        for id in collectionItemIDs where !picked.contains(id) {
+            if let newest = newestDraftId(id), picked.contains(newest) { result.append(id) }
+        }
+        return result
+    }
     public var unfinishedCount: Int { entries.filter { $0.state != .finished }.count }
     public var isImporting: Bool { addingCount > 0 }
     /// Every live item is finished, and there is at least one.
@@ -151,7 +169,7 @@ public struct LibraryCollectionProgress: Equatable, Sendable {
 }
 
 /// Where a collection's Play all starts and what it lines up behind it (#3769). The row's ▶, the collection screen's
-/// button and a row's "Play from Here" all read this, so they cannot disagree.
+/// button and a row's ▶ on the collection screen (#5473) all read this, so they cannot disagree.
 ///
 /// The start item is the first that applies:
 ///
@@ -210,8 +228,8 @@ public struct LibraryCollectionPlayPlan: Equatable, Sendable {
             queuedItemIDs: queue(after: start, in: entries, everyItem: replaysAll))
     }
 
-    /// "Play from Here" on one item: it starts, and the unfinished items after it follow. When every item is finished they
-    /// all follow, as in a replay. Nil when `itemID` is not a live item of the collection.
+    /// A row's ▶ on the collection screen (#5473): that item starts, and the unfinished items after it follow. When every
+    /// item is finished they all follow, as in a replay. Nil when `itemID` is not a live item of the collection.
     public static func playFrom(itemID: String, _ progress: LibraryCollectionProgress) -> LibraryCollectionPlayPlan? {
         guard let start = progress.entries.first(where: { $0.itemID == itemID }) else { return nil }
         let replaysAll = progress.isAllFinished

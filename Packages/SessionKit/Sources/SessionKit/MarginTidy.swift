@@ -261,6 +261,9 @@ public enum MarginTidyGuard {
         case nameMissing(String)
         case quotationMissing(String)
         case negationDropped
+        /// The proposal speaks as a person the speaker never used: "I think" becoming "We think" (#5548, Apple's model on
+        /// the eval's asr-name Margin, 2026-12-01).
+        case personChanged(String)
         /// A capitalised word, not first in its sentence, that the speaker never said: a name the model brought in,
         /// usually from the passage ("the colonel" becoming "Colonel Varga").
         case nameAdded(String)
@@ -271,8 +274,11 @@ public enum MarginTidyGuard {
         case copiedFromPassage
     }
 
-    /// Words of 40% to 110% of the original's.
+    /// Words of 40% to 110% of the original's, or, for a note of up to `shortNoteWords`, up to `shortNoteSlack` more.
     static let lengthRange = 0.4...1.1
+    static let shortNoteSlack = 2
+    /// The slack applies only to a note of at most this many spoken words; a longer one already has room in its 110%.
+    static let shortNoteWords = 10
     /// A run this long that is in the passage and not in the original was lifted from the passage.
     static let copiedRunLength = 8
 
@@ -315,9 +321,22 @@ public enum MarginTidyGuard {
 
         // Every capitalised word that is not the first of a sentence.
         // "Sarah's" and "Sarah" are the same name, and "Jean-Luc" is kept when either part is.
+        // A name speech recognition misheard may come back spelled as the passage spells it ("Hendrix" -> "Hendricks", #5548).
         let proposalNames = Set(proposalWords.flatMap(nameStems))
+        // Only a name the passage does not hold can be misheard, and only into one the speaker did not also say: "Sarah"
+        // stays "Sarah" when the passage names her, and "Hendrix" does not merge into a "Hendricks" said beside it.
+        let passageNames = capitalisedWords(in: passage)
+        let passageLower = Set(words(passage).flatMap(nameStems).map { $0.lowercased() })
+        let originalNameLower = Set(originalWords.flatMap(nameStems).map { $0.lowercased() })
+        let proposalMidSentenceNames = Set(capitalisedMidSentenceWords(in: proposal).flatMap(nameStems))
         for name in capitalisedMidSentenceWords(in: original) where !nameStems(name).contains(where: proposalNames.contains) {
-            return .nameMissing(name)
+            let respelled = nameStems(name).contains { stem in
+                !calendarWords.contains(stem.lowercased()) && !passageLower.contains(stem.lowercased()) && passageNames.contains { candidate in
+                    proposalMidSentenceNames.contains(candidate) && !originalNameLower.contains(candidate.lowercased())
+                        && soundsAlike(stem, candidate)
+                }
+            }
+            if !respelled { return .nameMissing(name) }
         }
 
         // Every quoted span, verbatim.
@@ -329,6 +348,13 @@ public enum MarginTidyGuard {
         // "no no no") counts once: tidying it away is the point.
         if negationCount(in: proposalWords) < negationCount(in: originalWords, collapsingRepeats: true) { return .negationDropped }
 
+        // No first or second person the speaker never used. "I" may not become "we", and no "you" or "I" appears from
+        // nowhere. One that goes away is not checked: removing a "you know" or a false start is what a tidy does.
+        let originalPersons = Set(originalWords.compactMap(person))
+        if let added = proposalWords.first(where: { person($0).map { !originalPersons.contains($0) } ?? false }) {
+            return .personChanged(added)
+        }
+
         // No name the speaker did not say.
         let originalLowerSet = Set(originalWords.flatMap { word in
             [word.lowercased()] + word.lowercased().split(separator: "-").map(String.init) + nameStems(word).map { $0.lowercased() }
@@ -339,15 +365,23 @@ public enum MarginTidyGuard {
             let bare = name.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
             if let spoken = spokenTitles[bare], originalLowerSet.contains(spoken) || originalLowerSet.contains(bare) { continue }
             let stems = nameStems(name).map { $0.lowercased() } + [name.lowercased()]
-            if !stems.contains(where: originalLowerSet.contains) { return .nameAdded(name) }
+            if stems.contains(where: originalLowerSet.contains) { continue }
+            // A name the passage spells that speech recognition wrote as ordinary words ("doctor oak for" -> "Dr. Okafor").
+            if nameStems(name).allSatisfy({ stem in passageNames.contains(stem) && misheardAsWords(stem, originalWords) }) { continue }
+            return .nameAdded(name)
         }
 
         // Said in another language, answered in English.
         if MarginTidy.isForeign(original), !MarginTidy.isForeign(proposal), MarginTidy.isEnglish(proposal) { return .languageChanged }
 
-        let ratio = Double(spokenWordCount(proposalWords)) / Double(spokenWordCount(originalWords))
+        let spokenOriginal = spokenWordCount(originalWords), spokenProposal = spokenWordCount(proposalWords)
+        let ratio = Double(spokenProposal) / Double(spokenOriginal)
         if ratio < lengthRange.lowerBound { return .tooShort }
-        if ratio > lengthRange.upperBound { return .tooLong }
+        // A short note may grow by a couple of words when a misheard phrase is fixed ("too tango" -> "two to tango") or a
+        // word becomes a contraction ("there" -> "they're"), #5548.
+        if ratio > lengthRange.upperBound, spokenOriginal > shortNoteWords || spokenProposal > spokenOriginal + shortNoteSlack {
+            return .tooLong
+        }
 
         // No stretch taken from the passage that the speaker did not say.
         if !passage.isEmpty {
@@ -367,8 +401,84 @@ public enum MarginTidyGuard {
 
     // MARK: Pieces
 
+    enum Person { case firstSingular, firstPlural, second }
+
+    /// Which first or second person `word` speaks as, or nil. "Your" and "you're" are the same person, so a grammar fix
+    /// between them is never a change of person.
+    static func person(_ word: String) -> Person? {
+        guard word != "US" else { return nil } // the country
+        switch word.lowercased().replacingOccurrences(of: "’", with: "'") {
+        // "im" and "ive" are how speech recognition sometimes writes "I'm" and "I've"; "let's" is "let us".
+        case "i", "me", "my", "mine", "myself", "i'm", "i've", "i'd", "i'll", "im", "ive": return .firstSingular
+        case "we", "us", "our", "ours", "ourselves", "we're", "we've", "we'd", "we'll", "let's": return .firstPlural
+        case "you", "your", "yours", "yourself", "yourselves", "you're", "you've", "you'd", "you'll", "y'all", "ya", "yer": return .second
+        default: return nil
+        }
+    }
+
+    /// Every capitalised word of `text`, wherever it stands, without a possessive: a passage's names include the one that
+    /// starts a sentence ("Hendricks and colleagues argued").
+    private static func capitalisedWords(in text: String) -> Set<String> {
+        Set(words(text).flatMap(nameStems).filter { $0.first?.isUppercase == true && $0.count >= minimumRespelledLength })
+    }
+
+    /// Months and days are capitalised in mid-sentence but are not names a listener could have misheard: "March" never
+    /// becomes a passage's "Marsh" (#5548 review).
+    static let calendarWords: Set<String> = [
+        "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
+        "december", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    ]
+
+    /// Names shorter than this are never respelled: "Tom" and "Tim" are different people, not one misheard.
+    static let minimumRespelledLength = 4
+
+    /// Whether `heard` and `name` are one name spelled two ways: the same first letter, both at least
+    /// `minimumRespelledLength` long, and once "ck", "x" and "ph" are written one way, at most one edit apart, or two for
+    /// a name of seven letters or more ("Hendrix" and "Hendricks", "oak for" and "Okafor").
+    static func soundsAlike(_ heard: String, _ name: String) -> Bool {
+        let rawA = heard.lowercased().filter(\.isLetter), rawB = name.lowercased().filter(\.isLetter)
+        guard rawA.count >= minimumRespelledLength, rawB.count >= minimumRespelledLength, rawA.first == rawB.first, rawA != rawB else { return false }
+        let a = Array(spelledAsSaid(rawA)), b = Array(spelledAsSaid(rawB))
+        return editDistance(a, b) <= (max(rawA.count, rawB.count) >= 7 ? 2 : 1)
+    }
+
+    /// Whether `name` is what two or three of the speaker's words in a row sound like: "oak for" for "Okafor". One word
+    /// is never enough: "a grand total" must not become "a Grant total" because the passage names a Grant.
+    private static func misheardAsWords(_ name: String, _ spoken: [String]) -> Bool {
+        let parts = spoken.map { word -> String in nameStems(word).joined().lowercased().filter(\.isLetter) }
+        for start in parts.indices {
+            for length in 2...3 where start + length <= parts.count {
+                let joined = parts[start..<start + length].joined()
+                if soundsAlike(joined, name) { return true }
+            }
+        }
+        return false
+    }
+
+    /// Letters that spell one sound written one way, so "Hendrix" and "Hendricks" compare as the same.
+    private static func spelledAsSaid(_ word: String) -> String {
+        word.replacingOccurrences(of: "ck", with: "k").replacingOccurrences(of: "x", with: "ks")
+            .replacingOccurrences(of: "ph", with: "f")
+    }
+
+    /// Edits between `a` and `b`, a swap of two neighbouring letters counting as one ("oakfor" and "okafor").
+    private static func editDistance(_ a: [Character], _ b: [Character]) -> Int {
+        guard !a.isEmpty, !b.isEmpty else { return max(a.count, b.count) }
+        var d = Array(repeating: Array(repeating: 0, count: b.count + 1), count: a.count + 1)
+        for i in 0...a.count { d[i][0] = i }
+        for j in 0...b.count { d[0][j] = j }
+        for i in 1...a.count {
+            for j in 1...b.count {
+                let cost = a[i - 1] == b[j - 1] ? 0 : 1
+                d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+                if i > 1, j > 1, a[i - 1] == b[j - 2], a[i - 2] == b[j - 1] { d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1) }
+            }
+        }
+        return d[a.count][b.count]
+    }
+
     /// The name without a possessive, and its hyphenated parts: "Sarah's" -> ["Sarah"], "Jean-Luc" -> ["Jean", "Luc"].
-    private static func nameStems(_ word: String) -> [String] {
+    static func nameStems(_ word: String) -> [String] {
         var base = word
         for suffix in ["'s", "'"] where base.hasSuffix(suffix) { base = String(base.dropLast(suffix.count)); break }
         return base.split(separator: "-").map(String.init).filter { !$0.isEmpty }
@@ -386,7 +496,7 @@ public enum MarginTidyGuard {
 
     /// Whitespace-separated words with the punctuation around them trimmed (inner apostrophes and hyphens stay;
     /// a curly apostrophe becomes a straight one).
-    private static func words(_ text: String) -> [String] {
+    static func words(_ text: String) -> [String] {
         text.replacingOccurrences(of: "’", with: "'").split(whereSeparator: \.isWhitespace).map { piece in
             piece.trimmingCharacters(in: CharacterSet.alphanumerics.inverted.subtracting(CharacterSet(charactersIn: "'’")))
                 .trimmingCharacters(in: CharacterSet(charactersIn: "'’"))

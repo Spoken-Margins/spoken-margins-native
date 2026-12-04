@@ -8,6 +8,8 @@ struct FollowListsScreen: View {
     let model: Gate1AppModel
     let subscriptions: [FeedSubscription]
     let artwork: FollowingArtworkCache
+    /// Whether Rules is pushed. A binding, so a reply from the listener's AI can open Rules from Following (#4050).
+    @Binding var showsRules: Bool
 
     @ObservedObject private var listsState = FollowListsState.shared
     @ObservedObject private var rulesState = ListeningRulesState.shared
@@ -45,7 +47,7 @@ struct FollowListsScreen: View {
                     systemImage: "list.bullet",
                     title: FollowListWords.emptyListsTitle,
                     detail: FollowListWords.emptyListsDetail,
-                    actionTitle: "New list"
+                    actionTitle: "New collection"
                 ) { beginNaming() }
                 .listRowBackground(Color.clear)
                 .accessibilityIdentifier("followLists.empty")
@@ -78,7 +80,7 @@ struct FollowListsScreen: View {
                 }
                 Section {
                     Button { beginNaming() } label: {
-                        Label("New list", systemImage: "plus.circle")
+                        Label("New collection", systemImage: "plus.circle")
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     }
                     .accessibilityIdentifier("followLists.new")
@@ -110,12 +112,17 @@ struct FollowListsScreen: View {
             }
             // Rules apply to any show, not only to shows in a list, so the row is here with no lists too.
             Section {
-                NavigationLink {
-                    RulesScreen(model: model, subscriptions: subscriptions)
-                        .miniPlayerKeepOut()
-                } label: {
-                    LabeledContent(ListeningRuleScreens.title, value: ListeningRuleScreens.rowValue(rules: rulesState.rules))
-                        .frame(minHeight: 44)
+                Button { showsRules = true } label: {
+                    HStack {
+                        LabeledContent(ListeningRuleScreens.title, value: ListeningRuleScreens.rowValue(rules: rulesState.rules))
+                            .foregroundStyle(AppColors.text)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(AppColors.secondaryText)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("followLists.rules")
             }
@@ -123,13 +130,17 @@ struct FollowListsScreen: View {
         .scrollContentBackground(.hidden)
         .background(AppColors.bone)
         .navigationTitle(FollowListWords.listsTitle)
+        .navigationDestination(isPresented: $showsRules) {
+            RulesScreen(model: model, subscriptions: subscriptions, artwork: artwork)
+                .miniPlayerKeepOut()
+        }
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await model.reloadFollowLists()
             await model.reloadListeningRules()
             await model.reloadListLinks()
         }
-        .alert("New list", isPresented: $isNaming) {
+        .alert("New collection", isPresented: $isNaming) {
             TextField("Name", text: $newName)
             Button("Cancel", role: .cancel) {}
             Button("Create") { create() }
@@ -137,17 +148,17 @@ struct FollowListsScreen: View {
         // `presenting:` hands the button the list itself, so it never depends on the order in which the binding is
         // reset and the action runs.
         .confirmationDialog(
-            FollowListWords.deleteQuestion(listName: deleting?.name ?? "this list"),
+            FollowListWords.deleteQuestion(listName: deleting?.name ?? "this collection"),
             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
             titleVisibility: .visible,
             presenting: deleting
         ) { list in
-            Button("Delete list", role: .destructive) {
+            Button("Delete collection", role: .destructive) {
                 deleting = nil
-                Task { await model.deleteFollowList(id: list.id) }
+                Task { await model.deleteFollowingCollection(listID: list.id) }
             }
-        } message: { _ in
-            Text(FollowListWords.deleteMessage)
+        } message: { list in
+            Text(CollectionNamesWords.followingDeleteBody(alsoInLibrary: model.libraryPart(ofList: list.id) != nil))
         }
         .trackedSheet(item: $addingShows) { list in
             FollowListAddShowsSheet(model: model, subscriptions: subscriptions, listID: list.id)

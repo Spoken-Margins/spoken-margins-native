@@ -15,7 +15,7 @@ extension Gate1AppModel {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
     }
 
-    /// What a saved session became, for `openSavedLiveSession` once the live session screen has gone.
+    /// What a saved session became, for `announceSavedLiveSession` once the live session screen has gone.
     struct SavedLiveSession: Equatable {
         let itemId: String
         let title: String
@@ -24,7 +24,7 @@ extension Gate1AppModel {
 
     /// Writes the session as a Library item. It doesn't open the item: the live session screen is a cover over the
     /// screen this would replace, and replacing it under the cover left the cover up on its setup card (#4168). The
-    /// screen calls `openSavedLiveSession` once it has gone.
+    /// screen calls `announceSavedLiveSession` once it has gone.
     @discardableResult
     func saveLiveSession(
         _ session: LiveSession, transcript: ImportedTranscript?, placed: [LiveSessionAlignment.Placed], recordingURL: URL?
@@ -92,7 +92,24 @@ extension Gate1AppModel {
         return SavedLiveSession(itemId: itemId, title: title, marginCount: linked.count)
     }
 
-    /// Opens the item a session was saved as, on its detail screen, and says it was saved. The save has already
+    /// Says a session was saved, on the screen the listener is on, with Open for its item (#5465). The listener stays
+    /// where they were: the Library on the + path, or the tab under the Live row's cover. Starting another session
+    /// takes their own tap.
+    func announceSavedLiveSession(_ saved: SavedLiveSession) {
+        reportConfirmation(
+            Self.liveSessionSavedLine(saved),
+            action: UserFeedbackEvent.Action(
+                title: "Open", accessibilityLabel: "Open \(saved.title)", identifier: "liveSession.saved.open",
+                perform: { [weak self] in self?.openSavedLiveSession(saved) }
+            )
+        )
+    }
+
+    static func liveSessionSavedLine(_ saved: SavedLiveSession) -> String {
+        "Saved \(saved.title) with \(saved.marginCount) Margin\(saved.marginCount == 1 ? "" : "s")."
+    }
+
+    /// Opens the item a session was saved as, on its detail screen: the saved banner's Open. The save has already
     /// happened, so a failure here reports that it couldn't open, not that it couldn't save. Tests await the task.
     @discardableResult
     func openSavedLiveSession(_ saved: SavedLiveSession) -> Task<Void, Never> {
@@ -111,7 +128,6 @@ extension Gate1AppModel {
                     selectedItem = detail
                     activeItemId = saved.itemId
                     screen = .item
-                    reportConfirmation("Saved \(saved.title) with \(saved.marginCount) Margin\(saved.marginCount == 1 ? "" : "s").")
                 }
             } catch {
                 reportFailure(error, context: "Saved \(saved.title), but couldn't open it")

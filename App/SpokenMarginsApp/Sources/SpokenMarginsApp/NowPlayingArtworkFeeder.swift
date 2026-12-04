@@ -50,7 +50,8 @@ final class NowPlayingArtworkFeeder {
     private func feed(itemId: String, coordinator: FollowedSourceCoordinator?) async {
         await artwork.loadIfNeeded()
         var url = artwork.url(forItem: itemId)
-        if url == nil {
+        // An item recorded with only its site's icon has nothing for this card; a refresh would not change that.
+        if url == nil, !artwork.hasRecord(forItem: itemId) {
             // The Library screen may not have been open since the item was added: bring the record up to date once.
             await artwork.refresh(using: coordinator)
             url = artwork.url(forItem: itemId)

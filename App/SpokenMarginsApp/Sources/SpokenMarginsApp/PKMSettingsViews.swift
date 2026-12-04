@@ -31,26 +31,38 @@ struct StatusMessageText: View {
     }
 }
 
-/// Margin Output in Settings (#492): the listener's notes destinations, each opening to its own settings.
-struct MarginOutputSettingsSection: View {
-    @EnvironmentObject private var model: Gate1AppModel
+/// Margin Output in Settings (#492): the listener's notes destinations, each opening to its own settings. Since #5609
+/// it is the "Margins go out to" section of Notes & Files, with the "Where your Margins go" row as its first row.
+///
+/// It watches the coordinator only, never `Gate1AppModel`: a section that watched the model was drawn again on every
+/// playback tick, and each pass churned Settings' Form under the "Where your Margins go" row while its sheet was
+/// open (#5610: 239 rebuilds on the Test Desk while playing, none while idle). `scripts/tests/test_settings_form_observation.py`.
+struct MarginOutputSettingsSection<Leading: View>: View {
+    let model: Gate1AppModel
+    /// Settings' open explanations, so the Notes Folder ⓘ follows the same rule as the rest (#5339).
+    @Binding var info: SettingsInfoDisclosure
+    @ViewBuilder var leading: () -> Leading
     var body: some View {
-        MarginOutputDestinationsSection(coordinator: model.marginOutput)
+        MarginOutputDestinationsSection(coordinator: model.marginOutput, info: $info, leading: leading)
     }
 }
 
-struct MarginOutputDestinationsSection: View {
+struct MarginOutputDestinationsSection<Leading: View>: View {
     private enum FolderPick: Equatable {
         case add
         case reselect(String)
     }
 
     @ObservedObject var coordinator: MarginOutputCoordinator
+    @Binding var info: SettingsInfoDisclosure
+    /// Rows drawn above the folders, in the same section.
+    @ViewBuilder var leading: () -> Leading
     @State private var pick = FolderPick.add
     @State private var choosingFolder = false
 
     var body: some View {
-        Section("Notes Folder") {
+        Section {
+            leading()
             ForEach(coordinator.rows) { row in
                 NavigationLink {
                     MarginOutputDestinationScreen(coordinator: coordinator, id: row.id)
@@ -62,15 +74,27 @@ struct MarginOutputDestinationsSection: View {
                     Button("Reselect Folder", systemImage: "folder.badge.questionmark") { choose(.reselect(row.id)) }
                 }
             }
-            Button { choose(.add) } label: {
-                Label(coordinator.destinations.isEmpty ? "Choose Notes Folder" : "Add Destination", systemImage: "folder.badge.plus")
+            // The explanation sits under the add button behind ⓘ (#5339). The button is borderless with a full-width
+            // label, so a tap on the shown words or on ⓘ never opens the folder picker (a plain button in a Form row
+            // takes the whole row's taps).
+            SettingsExplained(
+                topic: .notesFolder, info: $info,
+                explanation: MarginNoteCoverage.notesFolderLead + " Add more than one to send different Margins to different places. It doesn’t change how Margins play. Notes are written while the app is active and retried when you return. Existing Margins are included. Audio recordings and full source text are not part of Margin notes. A spoken note you mark complete is saved here as an audio file and a text file. Your folder provider may sync files to its cloud."
+            ) {
+                Button { choose(.add) } label: {
+                    Label(coordinator.destinations.isEmpty ? "Choose Notes Folder" : "Add Destination", systemImage: "folder.badge.plus")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("settings.marginOutput.add")
             }
-            .accessibilityIdentifier("settings.marginOutput.add")
             if let notice = coordinator.notice { StatusMessageText(message: notice.message, isFailure: notice.isFailure) }
-            if coordinator.destinations.contains(where: \.isEnabled) {
+            if coordinator.offersRetry {
                 Button("Retry Delivery") { Task { await coordinator.retry() } }
             }
-            Text(MarginNoteCoverage.notesFolderLead + " Add more than one to send different Margins to different places. It doesn’t change how Margins play. Notes are written while the app is active and retried when you return. Existing Margins are included. Audio recordings and full source text are not part of Margin notes. A spoken note you mark complete is saved here as an audio file and a text file. Your folder provider may sync files to its cloud.").font(.footnote).foregroundStyle(AppColors.secondaryText)
+        } header: {
+            Label(SettingsNotesFlow.outLabel, systemImage: "tray.and.arrow.up")
         }
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
             switch result {
@@ -140,6 +164,27 @@ struct MarginOutputDestinationScreen: View {
                     .pickerStyle(.inline)
                     if row.destination.shape == .itemOnCompletion {
                         Text("One note per source, written when you mark it complete. It holds every Margin from your listening, with the source’s properties. Sources you finished before choosing this don’t get one. Finishing a source by listening is picked up within about half an hour.")
+                            .font(.footnote).foregroundStyle(AppColors.secondaryText)
+                    }
+                    // Linked notes (#4727): links to the source, its publisher and people, for Obsidian's graph.
+                    Toggle("Link notes for Obsidian", isOn: Binding(
+                        get: { row.destination.linksNotes },
+                        set: { coordinator.setLinks(of: id, linksNotes: $0) }
+                    ))
+                    .accessibilityIdentifier("settings.marginOutput.linkNotes")
+                    if row.destination.linksNotes {
+                        Text(MarginNoteCoverage.linkedNotesFooter)
+                            .font(.footnote).foregroundStyle(AppColors.secondaryText)
+                    }
+                }
+                if row.destination.linksNotes {
+                    Section("People") {
+                        Toggle("Create notes for people", isOn: Binding(
+                            get: { row.destination.createsPersonNotes },
+                            set: { coordinator.setLinks(of: id, createsPersonNotes: $0) }
+                        ))
+                        .accessibilityIdentifier("settings.marginOutput.personNotes")
+                        Text(MarginNoteCoverage.personNotesFooter)
                             .font(.footnote).foregroundStyle(AppColors.secondaryText)
                     }
                 }
@@ -389,9 +434,7 @@ struct ReadLaterScreen: View {
                 Picker("Service", selection: $connection.service) {
                     ForEach(ReadLaterService.allCases, id: \.self) { Text($0.title).tag($0) }
                 }.onChange(of: connection.service) { _, _ in connection.selectService() }
-                AppSecureField("Access token", text: $connection.token).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Link("Get an access token", destination: URL(string: connection.service == .reader ? "https://readwise.io/access_token" : "https://app.raindrop.io/settings/integrations")!)
-                Button("Connect", action: connection.connect).disabled(connection.isLoading)
+                ReadLaterTokenRows(connection: connection)
                 if connection.connected {
                     Button("Refresh") { connection.refresh() }.disabled(connection.isLoading)
                     Button("Disconnect", role: .destructive) {
@@ -435,6 +478,22 @@ struct ReadLaterScreen: View {
                 }
             }
         }.navigationTitle("Read Later")
+    }
+}
+
+/// The token field and Connect, shared by Read Later and the "My notes, Readwise" step of #4672, which shows only these.
+struct ReadLaterTokenRows: View {
+    @ObservedObject var connection: ReadLaterModel
+    var onConnect: () -> Void = {}
+
+    var body: some View {
+        AppSecureField("Access token", text: $connection.token).textInputAutocapitalization(.never).autocorrectionDisabled()
+        Link("Get an access token", destination: URL(string: connection.service == .reader ? "https://readwise.io/access_token" : "https://app.raindrop.io/settings/integrations")!)
+        Button("Connect") {
+            onConnect()
+            connection.connect()
+        }
+        .disabled(connection.isLoading)
     }
 }
 

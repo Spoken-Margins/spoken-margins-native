@@ -44,12 +44,15 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         /// A meeting transcript file (`.vtt`, `.srt`, `.docx`), copied into the App Group unread with the name it was
         /// shared under; the app imports it (#2997).
         case transcriptFile(name: String)
+        /// An MP3, M4A or M4B file, copied into the App Group unread under the name it was shared with; the app imports it
+        /// through the same import as a pick from Files (#5683).
+        case audioFile(name: String)
 
         /// A link the app would download again, rather than content the share carried.
         var isLink: Bool {
             switch self {
             case .sourceLink, .remotePDF: true
-            case .localPDF, .browserText, .sharedText, .spokenMarginsPackage, .transcriptFile: false
+            case .localPDF, .browserText, .sharedText, .spokenMarginsPackage, .transcriptFile, .audioFile: false
             }
         }
     }
@@ -221,6 +224,18 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
             }
             return
         }
+        // An audio file is copied as it is, never decoded here: the app imports it (#5683). Matched by its type or by the
+        // name the share gave it, so an MP3 a share registers only as generic data still goes.
+        if isAudioCandidate(candidate) {
+            candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, _ in
+                if let url {
+                    report(audioOutcome(copying: url, candidate: candidate))
+                } else {
+                    loadCandidateItem(candidate, detail: detail, report: report)
+                }
+            }
+            return
+        }
         // A meeting transcript file is copied as it is, never read here: the app parses it. A `.vtt`, `.srt` or `.docx`
         // is named by the share, whatever type it is registered as (#2997).
         if let name = transcriptFileName(of: candidate) {
@@ -267,6 +282,14 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
             if let url = SourceLinkShareRepresentation.url(from: item), url.isFileURL,
                let name = transcriptFileName(suggestedName: candidate.provider.suggestedName, fileURL: url) {
                 report(transcriptOutcome(copying: url, name: name))
+                return
+            }
+            // An audio file the provider hands over by address (`public.file-url`, or an audio type that loads as a URL).
+            if let url = SourceLinkShareRepresentation.url(from: item), url.isFileURL,
+               SharedAudioHandoffFolder.fileName(
+                   suggestedName: candidate.provider.suggestedName, providerFileURL: url,
+                   fallbackExtension: audioExtension(of: candidate.identifier)) != nil {
+                report(audioOutcome(copying: url, candidate: candidate))
                 return
             }
             let presentsPDF = candidate.provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
@@ -351,6 +374,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 showSaved("Sent shared session to Spoken Margins. Open Spoken Margins to import it.")
             case .success(.transcriptFile(let name)):
                 showSaved("Sent \(Self.transcriptTitle(name)) to Spoken Margins.")
+            case .success(.audioFile(let name)):
+                showSaved("Sent \(Self.transcriptTitle(name)) to Spoken Margins.")
             case .failure(let error):
                 throw error
             }
@@ -374,6 +399,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         case .success(.sharedText): route = "shared_text"
         case .success(.spokenMarginsPackage): route = "spoken_margins_package"
         case .success(.transcriptFile): route = "transcript_file"
+        case .success(.audioFile): route = "audio_file"
         case .failure: route = "failed"
         }
         var failureError = failure
@@ -437,6 +463,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         titleLabel.accessibilityTraits.insert(.header)
 
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
+        // The Safari share journey script reads the result here (#5522).
+        statusLabel.accessibilityIdentifier = "shareExtension.status.label"
         statusLabel.textAlignment = .left
         statusLabel.numberOfLines = 0
         statusLabel.font = .preferredFont(forTextStyle: .subheadline)
@@ -635,6 +663,40 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
             return .failed(message)
         } catch {
             // Another representation of the same file may still copy (a typed one after an address), so the walk goes on.
+            return .nothing
+        }
+    }
+
+    /// Whether a candidate is an audio file to copy: an audio type, or any typed representation of a file the share names
+    /// `.mp3`, `.m4a`, `.m4b` or `.mp4`. The address representations are read as items instead (`loadCandidateItem`).
+    nonisolated private static func isAudioCandidate(_ candidate: ProviderCandidate) -> Bool {
+        let addressIdentifiers = [
+            ShareSheetRepresentationOrder.fileURLIdentifier,
+            ShareSheetRepresentationOrder.urlIdentifier,
+            ShareSheetRepresentationOrder.propertyListIdentifier
+        ]
+        guard !addressIdentifiers.contains(candidate.identifier) else { return false }
+        if UTType(candidate.identifier)?.conforms(to: .audio) == true { return true }
+        return SharedAudioHandoffFolder.isAudioFile(named: candidate.provider.suggestedName)
+    }
+
+    /// The file extension a type identifier names (`public.mp3` is `mp3`), for a share whose name has none.
+    nonisolated private static func audioExtension(of identifier: String) -> String? {
+        UTType(identifier)?.preferredFilenameExtension
+    }
+
+    /// Copies an audio file into the App Group under the name the share gave it. Anything that isn't one of the app's audio
+    /// files (a `.wav`, say) or that can't be copied lets the next representation try.
+    nonisolated private static func audioOutcome(copying url: URL, candidate: ProviderCandidate) -> ShareSheetCandidateOutcome<SharedImport> {
+        guard let name = SharedAudioHandoffFolder.fileName(
+            suggestedName: candidate.provider.suggestedName, providerFileURL: url,
+            fallbackExtension: audioExtension(of: candidate.identifier)
+        ) else { return .nothing }
+        do {
+            let folder = SharedAudioHandoffFolder(baseDirectory: try SourceLinkHandoffStore.appGroup().rootDirectory)
+            try folder.save(from: url, fileName: name)
+            return .content(.audioFile(name: name))
+        } catch {
             return .nothing
         }
     }
@@ -861,7 +923,7 @@ private enum SourceLinkShareError: Error, LocalizedError {
             return "No shared input was provided."
         case .unsupportedInput(let identifiers):
             let representationNote = identifiers.isEmpty ? "" : " The share offered: \(identifiers)."
-            return "Spoken Margins could not read this share, so nothing was added. Share a .spokenmargins session, web page, podcast link, PDF, text, a Markdown or text file, or a meeting transcript (.vtt, .srt or .docx). Or copy the text and use Paste & go.\(representationNote)"
+            return "Spoken Margins could not read this share, so nothing was added. Share a .spokenmargins session, web page, podcast link, PDF, text, a Markdown or text file, a meeting transcript (.vtt, .srt or .docx), or an audio file (.mp3, .m4a or .m4b). Or copy the text and use Paste & go.\(representationNote)"
         }
     }
 }

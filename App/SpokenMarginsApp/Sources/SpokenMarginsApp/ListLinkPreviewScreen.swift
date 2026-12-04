@@ -73,7 +73,7 @@ struct ListLinkPreviewScreen: View {
             }
             Section {
                 if plan.toFollow.isEmpty {
-                    Text("Nothing new to follow in this list.")
+                    Text("Nothing new to follow in this collection.")
                 }
                 ForEach(plan.toFollow) { row in
                     Toggle(isOn: Binding(

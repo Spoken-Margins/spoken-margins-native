@@ -34,10 +34,16 @@ extension Gate1AppModel {
     }
 
     /// The coach waits for the prompt even while a friend listen hides it (#3790): hiding the prompt there must not
-    /// bring the coach up under the friend's Margin. The coach is otherwise as it was.
+    /// bring the coach up under the friend's Margin. Since #5602 the prompt comes later than audio's start, so the coach
+    /// waits while the prompt is unseen at all, not only while it is due.
     var shouldShowGuidedOnboardingCoach: Bool {
-        !isFirstMarginPromptDue
+        !isFirstMarginPromptUnseen
             && onboardingProgress.shouldShowCoach(guidedItemIsSelected: selectedItem.id == Self.guidedOnboardingItemId)
+    }
+
+    /// The prompt is still to come for this listener: no Margin yet and the prompt never tapped or dismissed.
+    private var isFirstMarginPromptUnseen: Bool {
+        onboardingProgress.shouldShowFirstMarginPrompt(hasActiveSession: hasActiveSession, suppressed: isFirstRunSuppressed)
     }
 
     /// One thing asks for attention at a time (#2852): the prompt and the coach share the Now Playing screen, so the
@@ -47,11 +53,12 @@ extension Gate1AppModel {
         isFirstMarginPromptDue && !friendListenState.isInProgress
     }
 
-    /// The prompt's own rule, before a friend listen is taken into account.
+    /// The prompt's own rule, before a friend listen is taken into account. Since #5602 it waits for the first natural
+    /// pause in what is playing (`FirstMarginPromptClock`), read only once the rest of the rule says it is due.
     private var isFirstMarginPromptDue: Bool {
         onboardingProgress.shouldShowFirstMarginPrompt(
             hasActiveSession: hasActiveSession, suppressed: isFirstRunSuppressed
-        )
+        ) && FirstMarginPromptClock.reached(self)
     }
 
     private var isFirstRunSuppressed: Bool { Self.isRunningUnitTests || UITestingHooks.suppressesFirstRun }
@@ -63,8 +70,11 @@ extension Gate1AppModel {
         // friend listen. This runs on every playback tick, so the cheap answers come before the card is built.
         let layers = selectedItem.importedCommentaryLayers
         guard !layers.isEmpty, selectedItem.id == snapshot.itemId else { return .none }
-        let entries = SharedMarginReview.entriesInMemory(
-            layers: layers, records: selectedItem.importedCommentaryInterjections, durationMs: selectedItem.mediaDurationMs)
+        // Only the Margins placed on the playing clock (#5409): an article playing its recording can't compare a Margin
+        // placed by characters with its playhead (audit on #5422).
+        let entries = SharedMarginReview.placeable(SharedMarginReview.entriesInMemory(
+            layers: layers, records: selectedItem.importedCommentaryInterjections, durationMs: selectedItem.mediaDurationMs),
+            on: reviewSourceClock)
         let entryCount = FriendListenState.aheadCount(
             entries, mediaTimeMs: isMediaPlaybackSnapshot ? (snapshot.currentMediaTimeMs ?? 0) : nil,
             textStart: snapshot.currentTextStart,

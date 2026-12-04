@@ -1,3 +1,4 @@
+import SessionKit
 import SwiftUI
 import XCTest
 @testable import SpokenMarginsApp
@@ -74,6 +75,97 @@ final class AdaptiveStackFitTests: XCTestCase {
         }
     }
 
+    /// #5334: at the largest text size the share sheet's back button read "Back to", with "selection" dropped and no
+    /// ellipsis, so it no longer said where it went. Its title is too long for one line at that size on the narrowest
+    /// phone, so it needs two lines. Rendered on its own with no height limit the button already took two lines (a
+    /// hosted run of this file without the fix passed), so the sheet must have offered it less height than that and
+    /// the label took it. Here it is offered one line's height, as a squeezed container would, and must still keep its
+    /// whole title: at least two lines high. "Back" alone is one line. The offer goes through `OfferedHeight`, which
+    /// reports the button's own answer: an `ImageRenderer` given a height draws exactly that height whatever the view
+    /// answers (a hosted run with the fix came back 63.5 pt for a 63.5 pt offer), so it can't be the one offering.
+    func testTheShareSheetBackButtonKeepsItsWholeTitleWhenOfferedOneLine() {
+        let size = DynamicTypeSize.accessibility5
+        let oneLine = height(of: Build23BackToSelectionButton(identifier: "back", title: "Back", action: {}), size: size)
+        XCTAssertGreaterThan(oneLine, 0, "the back button did not render")
+        for title in ["Back to selection", ShareReviewCardWords.backToYourMargins] {
+            let button = Build23BackToSelectionButton(identifier: "back", title: title, action: {})
+            let whole = height(of: OfferedHeight(height: oneLine) { button }, size: size)
+            XCTAssertGreaterThan(
+                whole, oneLine * 1.5,
+                "\(size): offered one line (\(oneLine) pt), \"\(title)\" took \(whole) pt, so the rest of its title was cut off"
+            )
+        }
+    }
+
+    /// #5412: at the largest text size the Share Margins select step's "Select all shown" and "Select none shown" were
+    /// cut at the right edge. Each label is wider than the card there, and the wrapping layout placed each button at its
+    /// one-line width, past the edge. Here each button is placed by the real layout, 343 pt wide, through
+    /// `PlacementProbe`, which records the size it was placed at and the height it needs at that width. At AX5 each
+    /// must fit inside the width and get the whole height its label needs; at the ordinary sizes each must keep its
+    /// one-line size, as before the fix.
+    func testTheSelectShownButtonsWrapInsideTheWidthAtTheLargestTextSize() {
+        let titles = [Build23SelectShownButtons.selectAllTitle, Build23SelectShownButtons.selectNoneTitle]
+        for size in [DynamicTypeSize.accessibility5] + Self.ordinarySizes {
+            let record = PlacementRecord()
+            _ = height(
+                of: Build23WrappingLayout(spacing: 8) {
+                    ForEach(titles, id: \.self) { title in
+                        PlacementProbe(name: title, record: record) { Button(title) {}.buttonStyle(.bordered) }
+                    }
+                },
+                size: size
+            )
+            for title in titles {
+                guard let placement = record.placements[title] else {
+                    XCTFail("\(size): \"\(title)\" was not placed")
+                    continue
+                }
+                XCTAssertLessThanOrEqual(
+                    placement.frame.maxX, Self.width + 0.5,
+                    "\(size): \"\(title)\" was placed at \(placement.frame), past the \(Self.width) pt width, so it is cut at the edge"
+                )
+                XCTAssertGreaterThanOrEqual(
+                    placement.frame.height, placement.needed.height - 0.5,
+                    "\(size): \"\(title)\" was placed \(placement.frame.height) pt high but needs \(placement.needed.height) pt at that width, so its label is cut"
+                )
+                if size == .accessibility5 {
+                    XCTAssertGreaterThan(
+                        placement.oneLine.width, Self.width,
+                        "\(size): \"\(title)\" fits on one line, so this no longer tests a label wider than the card"
+                    )
+                } else {
+                    XCTAssertEqual(
+                        placement.frame.size.width, placement.oneLine.width, accuracy: 0.5,
+                        "\(size): \"\(title)\" is not at its one-line width, so the ordinary sizes changed"
+                    )
+                    XCTAssertEqual(
+                        placement.frame.size.height, placement.oneLine.height, accuracy: 0.5,
+                        "\(size): \"\(title)\" is not at its one-line height, so the ordinary sizes changed"
+                    )
+                }
+            }
+        }
+    }
+
+    /// The probe above wraps the same buttons the app draws: the real `Build23SelectShownButtons` renders as high as the
+    /// probed layout at every size.
+    func testTheRealSelectShownButtonsMatchTheProbedLayout() {
+        let titles = [Build23SelectShownButtons.selectAllTitle, Build23SelectShownButtons.selectNoneTitle]
+        for size in [DynamicTypeSize.accessibility5] + Self.ordinarySizes {
+            let real = height(of: Build23SelectShownButtons(selectAll: {}, selectNone: {}), size: size)
+            let probed = height(
+                of: Build23WrappingLayout(spacing: 8) {
+                    ForEach(titles, id: \.self) { title in
+                        PlacementProbe(name: title, record: PlacementRecord()) { Button(title) {}.buttonStyle(.bordered) }
+                    }
+                },
+                size: size
+            )
+            XCTAssertGreaterThan(real, 0, "\(size): the select buttons did not render")
+            XCTAssertEqual(real, probed, accuracy: 0.5, "\(size): the app's select buttons are not the ones the probe measures")
+        }
+    }
+
     // MARK: - Rendering
 
     @ViewBuilder
@@ -106,4 +198,49 @@ final class AdaptiveStackFitTests: XCTestCase {
         renderer.scale = 2
         return renderer.uiImage?.size.height ?? 0
     }
+}
+
+/// Offers its one subview a fixed height, as a squeezed container in a sheet would, and takes the height the subview
+/// answers with, so a rendering's height is the subview's own answer, not the offer.
+private struct OfferedHeight: Layout {
+    let height: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: height)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: height))
+    }
+}
+
+/// Places its one subview where it is placed and records that frame, the size the subview needs at that width, and its
+/// one-line size, so a test can tell a label that runs past the edge or is cut short from a whole one.
+private struct PlacementProbe: Layout {
+    let name: String
+    let record: PlacementRecord
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(proposal) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let subview = subviews.first else { return }
+        subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        record.placements[name] = PlacementRecord.Placement(
+            frame: bounds,
+            needed: subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)),
+            oneLine: subview.sizeThatFits(.unspecified)
+        )
+    }
+}
+
+private final class PlacementRecord: @unchecked Sendable {
+    struct Placement {
+        let frame: CGRect
+        let needed: CGSize
+        let oneLine: CGSize
+    }
+
+    var placements: [String: Placement] = [:]
 }

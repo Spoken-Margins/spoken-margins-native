@@ -12,6 +12,9 @@ struct ExperienceLibraryScreen: View {
     @Binding var addSourceRoute: AddSourceRoute?
     /// The place in the list, kept by the root view because opening an item destroys this screen (#2395).
     @Binding var scrollMemory: FollowingScrollMemory
+    /// The collection whose screen is pushed (#3769), kept by the root view so Back from an item opened in it lands on
+    /// the collection again, not on the Library (#5473).
+    @Binding var openCollection: String?
     @State private var scrollTracker = ListScrollTracker()
     @State private var restoredScroll = false
     @State private var isAudioPreparationQueuePresented = false
@@ -23,9 +26,6 @@ struct ExperienceLibraryScreen: View {
     @ObservedObject private var itemArtwork = ItemArtworkModel.shared
     /// The item whose Continue is waiting on the "hear new Margins first?" question (#474).
     @State private var pendingNewMarginsOffer: NewMarginsOfferRequest?
-    @State private var collectionItem: LibraryItemRow?
-    /// The collection whose screen is pushed (#3769).
-    @State private var openedCollection: LibraryCollectionRoute?
     @State private var renamingCollection: ItemCollection?
     @State private var collectionRenameText = ""
     /// The collection waiting on Delete Collection's confirmation.
@@ -35,14 +35,11 @@ struct ExperienceLibraryScreen: View {
     /// Select (#4720): whether the rows show tick circles, and which are ticked.
     @State private var isSelecting = false
     @State private var selection = LibrarySelection()
-    /// A spoken note opened from its row: it has its own screen, not the text item screen (#3108).
+    /// A spoken note opened from its row, here or on a pushed collection's screen: it has its own screen, not the text
+    /// item screen (#3108).
     @State private var openedNote: SpokenNoteOpening?
-    /// Export of a spoken note from its row: its words alone, or its audio and words, through the share sheet (#3660).
-    @StateObject private var noteExport = SpokenNoteExportModel()
-    /// A spoken note whose name is being changed from its row (#3663).
-    @State private var renamingNote: SpokenNoteRenameTarget?
-    /// Play on a spoken note's row plays the whole note (#3662).
-    @StateObject private var notePlay = SpokenNoteWholePlayModel()
+    /// How item rows are built and what their actions open: a note's export, rename and play, Add to Collection (#5473).
+    @StateObject private var rowFlows = LibraryItemRowFlows()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isEdgeSwipePreview) private var isEdgeSwipePreview
     /// A copied link on offer at the top of the Library (#1379).
@@ -134,6 +131,15 @@ struct ExperienceLibraryScreen: View {
                         LibraryPreparationLine(line: line) { isAudioPreparationQueuePresented = true }
                     }
                 }
+                // When this row's height changes (the queue entry coming or going), the list's cell and its content
+                // seem to reach their new heights at different moments (read from the Test Desk's frames on 55d399b, not
+                // traced in UIKit): the search box and chips dropped and came back, by about 50 pt at the largest text
+                // size, as content centred in a cell of the wrong height would, and the entry drew over the next row,
+                // with Reduce Motion on too (#5360). Pinned to the top and cut a little past its edge, the header stays put and the entry is
+                // uncovered as the cell grows. The 4 pt margin is this row's own inset, so nothing is cut that the
+                // row draws today (no shadows here), and nothing spills onto the item rows, whose insets are 0.
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .clipShape(Rectangle().inset(by: -4))
                 .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
                 .onChange(of: queuedRows.isEmpty, initial: true) { wasEmpty, isEmpty in
                     queueEmptinessChanged(isQueued: !isEmpty, onAppear: wasEmpty == isEmpty)
@@ -164,8 +170,10 @@ struct ExperienceLibraryScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbarContent }
             .librarySelectActions(isSelecting: isSelecting, selectedRows: selectedRows, done: endSelecting)
-            .navigationDestination(item: $openedCollection) { route in
-                LibraryCollectionScreen(collectionID: route.id)
+            .navigationDestination(item: openedCollection) { route in
+                // A spoken note opened on the collection's screen comes back here, which hosts its cover; that works
+                // because the collection's screen is pushed inside this one.
+                LibraryCollectionScreen(collectionID: route.id, openNote: { openedNote = $0 })
                     .environmentObject(model)
                     .miniPlayerKeepOut()
             }
@@ -182,19 +190,16 @@ struct ExperienceLibraryScreen: View {
         .trackedFullScreenCover(item: $openedNote) { opening in
             SpokenNoteRecordingView(opening: opening).environmentObject(model)
         }
-        .spokenNoteExportFlow(noteExport)
-        .spokenNoteRenameAlert($renamingNote)
-        .spokenNotePlayFlow(notePlay)
-        .overlay {
-            if noteExport.isPreparing { SpokenNoteExportProgress() }
-            if notePlay.isPreparing { SpokenNotePlayProgress() }
-        }
-        .trackedSheet(item: $collectionItem) { item in
-            ItemCollectionSheet(item: item)
-                .environmentObject(model)
+        .libraryItemRowFlows(rowFlows, model: model)
+        // A collection deleted while its screen is the route (or before the tabs are built again) closes the route.
+        .onChange(of: model.libraryCollections.collections.map(\.id), initial: true) { _, ids in
+            if let open = openCollection, !ids.contains(open), !isEdgeSwipePreview { openCollection = nil }
         }
         // On the screen, not on the collection row: the row lives in a list cell the list may recycle.
-        .collectionRenameAlert(collection: $renamingCollection, text: $collectionRenameText, commit: commitCollectionRename)
+        .collectionRenameAlert(
+            collection: $renamingCollection, text: $collectionRenameText,
+            message: CollectionNames.renameMessage(hasBothParts: renamingCollection.flatMap { model.followingPart(ofCollection: $0.id) } != nil),
+            commit: commitCollectionRename)
         .confirmationDialog(
             "Delete “\(deletingCollection?.name ?? "")”?",
             isPresented: Binding(get: { deletingCollection != nil }, set: { if !$0 { deletingCollection = nil } }),
@@ -206,8 +211,15 @@ struct ExperienceLibraryScreen: View {
             }
             Button("Cancel", role: .cancel) { deletingCollection = nil }
         } message: {
-            Text(ItemCollectionEditing.Wording.deleteKeepsEverything)
+            Text(ItemCollectionEditing.Wording.deleteBody(
+                alsoInFollowing: deletingCollection.flatMap { model.followingPart(ofCollection: $0.collectionID) } != nil))
         }
+        // Following's "In your Library" line opens this collection's screen here (#4343). Not in the swipe's preview copy.
+        .onReceive(CollectionLinkRouter.shared.$pending) { target in openLinkedCollection(target) }
+        .onAppear { openLinkedCollection(CollectionLinkRouter.shared.pending) }
+        // A collection row's rename and delete need Following's parts on a cold launch, so their words and the pair are
+        // right before Following was ever built (#4343).
+        .task { if !isEdgeSwipePreview { await model.reloadFollowLists() } }
         .newMarginsOffer($pendingNewMarginsOffer)
         .task { if !isEdgeSwipePreview { await clipboardLink.refresh() } } // the swipe's preview reads nothing (#106)
         // Pictures of items from followed feeds: recorded off the main thread, and again whenever the Library's items change (#3864).
@@ -581,7 +593,7 @@ struct ExperienceLibraryScreen: View {
             LibraryCollectionRowView(
                 row: collection,
                 isCurrent: isCurrent,
-                open: { openedCollection = LibraryCollectionRoute(id: collection.collectionID) },
+                open: { openCollection = collection.collectionID },
                 play: {
                     if let plan = collection.playPlan {
                         model.playCollection(plan, name: collection.name) { pendingNewMarginsOffer = $0 }
@@ -610,46 +622,34 @@ struct ExperienceLibraryScreen: View {
     }
 
     private func itemRow(_ row: LibraryItemRow, isCurrent: Bool) -> some View {
-                ExperienceLibraryCompactRow(
-                    row: row,
-                    artworkURL: itemArtwork.url(forItem: row.id),
-                    isLoadedItem: isCurrent && model.activePlaybackItemId == row.id,
-                    isPlayingNow: isCurrent && model.activePlaybackItemId == row.id && model.activePlaybackIsPlaying,
-                    showsFinishedCheck: model.libraryQuery.listeningState != .unfinished,
-                    matchedSender: LibraryQueryEngine.matchedSenderLine(row, query: model.libraryQuery),
-                    matchedSenderSpoken: LibraryQueryEngine.matchedSenderLine(row, query: model.libraryQuery, spoken: true),
-                    playbackSpeed: model.speechPlaybackRateMultiplier,
-                    spokenNoteFolders: model.marginOutput.spokenNotes,
-                    onOpen: { openRow(row) },
-                    onPlay: {
-                        // The item sounding now pauses, as the mini player's button does (#4698).
-                        if isCurrent && model.activePlaybackItemId == row.id && model.activePlaybackIsPlaying {
-                            model.playPauseTapped()
-                            return
-                        }
-                        // A note plays whole, start to finish, like any item; its own screen is where a sentence is picked.
-                        if let noteId = row.spokenNoteId { notePlay.play(noteId: noteId, app: model) } else { model.continueListening(itemId: row.id, offersCatchUp: true) { pendingNewMarginsOffer = $0 } }
-                    },
-                    onComplete: { model.markItemCompleted(id: row.id) },
-                    onMarkUnfinished: { model.markItemUnfinished(id: row.id) },
-                    onMarkMarginsHeard: { model.markItemMarginsHeard(id: row.id) },
-                    onPrepareOffline: { model.prioritizeOfflinePreparation(id: row.id) },
-                    onPlayNext: { model.queuePlayNext(itemId: row.id) },
-                    queueAction: QueueRowAction.action(forItem: row.id, queuedItemIds: playQueue.itemIds),
-                    onAddToQueue: { model.toggleQueue(itemId: row.id) },
-                    onAddToCollection: { collectionItem = row },
-                    onExport: row.spokenNoteId.map { noteId -> () -> Void in
-                        { noteExport.export(noteId: noteId, title: row.title, applicationSupport: try? model.applicationSupportDirectory()) }
-                    },
-                    onRename: row.spokenNoteId.map { _ -> () -> Void in
-                        { renamingNote = SpokenNoteRenameTarget(itemId: row.id, currentTitle: row.title) }
-                    },
-                    onSaveToFolder: row.spokenNoteId.flatMap { noteId -> (() -> Void)? in
-                        guard row.isCompleted else { return nil }
-                        return { model.saveSpokenNoteToExportFolder(noteId: noteId, title: row.title) }
-                    },
-                    onDelete: { model.moveItemToTrash(id: row.id) }
-                )
+        rowFlows.row(
+            row, in: .library, model: model, artworkURL: itemArtwork.url(forItem: row.id, includingSiteIcon: true), queuedItemIds: playQueue.itemIds,
+            mayShowLoaded: isCurrent,
+            showsFinishedCheck: model.libraryQuery.listeningState != .unfinished,
+            matchedSender: LibraryQueryEngine.matchedSenderLine(row, query: model.libraryQuery),
+            matchedSenderSpoken: LibraryQueryEngine.matchedSenderLine(row, query: model.libraryQuery, spoken: true),
+            offer: { pendingNewMarginsOffer = $0 },
+            onOpen: { openRow(row) })
+    }
+
+    /// Opens the collection a link row on Following asked for (#4343), in either view mode. A different open collection is
+    /// replaced: the route is cleared first and the target set after this turn, so the push happens again.
+    private func openLinkedCollection(_ target: CollectionLinkRouter.Target?) {
+        guard !isEdgeSwipePreview, case .library(let id)? = target else { return }
+        // Cleared after this turn: `onReceive` runs inside the publisher's send, before the new value is stored, so
+        // clearing it here would be overwritten and the collection would open again on the tab's next appearance.
+        Task { @MainActor in if CollectionLinkRouter.shared.pending == target { CollectionLinkRouter.shared.pending = nil } }
+        guard model.libraryCollections.collections.contains(where: { $0.id == id }) else { return }
+        if isSelecting { endSelecting() }
+        openCollection = nil
+        Task { @MainActor in openCollection = id }
+    }
+
+    /// The pushed collection, as `navigationDestination` wants it; Back sets it to nil.
+    private var openedCollection: Binding<LibraryCollectionRoute?> {
+        Binding(
+            get: { openCollection.map(LibraryCollectionRoute.init(id:)) },
+            set: { openCollection = $0?.id })
     }
 
     private func openRow(_ row: LibraryItemRow) {
@@ -690,7 +690,8 @@ struct ExperienceLibraryScreen: View {
     }
 }
 
-/// A Library row. Internal so the app-hosted height test can lay it out (#4062); the screen is its only caller.
+/// A Library row. Internal so the app-hosted height test can lay it out (#4062). The Library and a collection's screen
+/// both build it through `LibraryItemRowFlows.row`, so the two can't drift apart again (#5473).
 struct ExperienceLibraryCompactRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     // The icon tile scales with the text, up to twice its size, so a large glyph is not cut by a fixed frame (#1937).
@@ -741,6 +742,15 @@ struct ExperienceLibraryCompactRow: View {
     /// A finished spoken note's "Save to Export Folder" (#3661), the way to try again after the folder was set up.
     var onSaveToFolder: (() -> Void)?
     let onDelete: () -> Void
+    /// The row's place on a collection's screen: "3" leads the detail line, "3 of 8" leads VoiceOver (#5473). Nil in the
+    /// Library.
+    var place: LibraryRowPlace?
+    /// What ▶ does beyond the row's own label, on a collection's screen: "Then plays the rest of Daily Brief in order."
+    var playHint: String?
+    /// Remove from Collection, on a collection's screen (#5473): the trailing swipe's first button in place of Delete, so
+    /// "out of this collection" never takes the item out of the whole Library, and a menu item above Move to Recently
+    /// Deleted. Nil in the Library.
+    var onRemoveFromCollection: (() -> Void)?
 
     /// At accessibility sizes the title gets its own full-width line, with the icon and the play button together on a line
     /// below it. Beside them the title was left about half the row and broke letter by letter (#2056). The open button
@@ -882,6 +892,7 @@ struct ExperienceLibraryCompactRow: View {
         .buttonStyle(.plain)
         .accessibilityLabel(playActionTitle)
         .accessibilityValue(playAccessibilityValue)
+        .accessibilityHint(playHint ?? "")
         .accessibilityIdentifier("queue.start.\(row.id)")
     }
 
@@ -930,6 +941,10 @@ struct ExperienceLibraryCompactRow: View {
                 Button("Save to Export Folder", systemImage: "folder.badge.plus", action: onSaveToFolder)
                     .accessibilityIdentifier("library.saveToFolder.\(row.id)")
             }
+            if let onRemoveFromCollection {
+                Button("Remove from Collection", systemImage: "folder.badge.minus", action: onRemoveFromCollection)
+                    .accessibilityIdentifier("library.removeFromCollection.\(row.id)")
+            }
             if row.canDelete {
                 Button("Move to Recently Deleted", systemImage: "trash", role: .destructive, action: onDelete)
             }
@@ -960,7 +975,12 @@ struct ExperienceLibraryCompactRow: View {
                 .accessibilityIdentifier("library.queueSwipe.\(row.id)")
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            if row.canDelete {
+            // On a collection's screen the full swipe takes the item out of the collection only (#5473); Move to Recently
+            // Deleted stays in the menu.
+            if let onRemoveFromCollection {
+                Button(role: .destructive, action: onRemoveFromCollection) { Label("Remove", systemImage: "folder.badge.minus") }
+                    .accessibilityIdentifier("library.removeSwipe.\(row.id)")
+            } else if row.canDelete {
                 Button(role: .destructive, action: onDelete) { Label("Delete", systemImage: "trash") }
             }
             if let onExport {
@@ -1000,6 +1020,9 @@ struct ExperienceLibraryCompactRow: View {
             if let onSaveToFolder {
                 Button("Save to Export Folder", action: onSaveToFolder)
             }
+            if let onRemoveFromCollection {
+                Button("Remove from Collection", action: onRemoveFromCollection)
+            }
             if row.canDelete {
                 Button("Move to Recently Deleted", action: onDelete)
             }
@@ -1020,12 +1043,14 @@ struct ExperienceLibraryCompactRow: View {
         // "· in Daily Brief" on the end while a search or filter lists a collection's items on their own (#3769).
         LibraryRowDetail(byline: sourceByline, kind: mediaLabel, length: lines.progress, listening: nil,
                          status: LibraryCollectionListEngine.detailLine(statusDetail ?? "", collectionNames: row.collectionNames),
-                         matched: matched)
+                         matched: matched, place: place?.visible,
+                         draft: LibraryRowDetail.draftLabel(draftNumber: row.draftNumber, asked: row.draftAsked)) // #5523
     }
 
     private var openAccessibilityLabel: String {
         let rest = detail(matched: matchedSenderSpoken).rest
-        return [row.title, lines.progressSpoken, rest.isEmpty ? nil : rest, lines.marginsSpoken]
+        // On a collection's screen the place comes first: "3 of 8. <title>. …" (#5473).
+        return [place?.spoken, row.title, lines.progressSpoken, rest.isEmpty ? nil : rest, lines.marginsSpoken]
             .compactMap { $0 }.joined(separator: ". ")
     }
 
@@ -1043,15 +1068,16 @@ struct ExperienceLibraryCompactRow: View {
     /// Live voice available" may take two instead of being cut off (#1937). Default sizes keep the compact row.
     private var detailLineLimit: Int { dynamicTypeSize >= .xxxLarge ? 2 : 1 }
 
-    /// The length keeps its room on the line; a long byline or status truncates instead (#305).
+    /// The lead (a collection's place and the length) keeps its room on the line; a long byline or status truncates
+    /// instead (#305, #5473).
     @ViewBuilder private var detailLineView: some View {
         let detail = detail
         if dynamicTypeSize.isAccessibilitySize {
             Text(detail.fullLine)
-        } else if let length = detail.length {
+        } else if let lead = detail.lead {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text(length).fixedSize().layoutPriority(1)
-                Text(detail.restAfterLength).lineLimit(detailLineLimit)
+                Text(lead).fixedSize().layoutPriority(1)
+                Text(detail.restAfterLead).lineLimit(detailLineLimit)
             }
         } else {
             Text(detail.rest).lineLimit(detailLineLimit)
@@ -1118,7 +1144,8 @@ struct ExperienceLibraryCompactRow: View {
     }
 }
 
-private extension View {
+extension View {
+    /// The Library's row insets, also used by a collection's screen (#5473).
     func libraryRowLayout(horizontalSizeClass: UserInterfaceSizeClass?) -> some View {
         listRowInsets(EdgeInsets(
             top: 0,

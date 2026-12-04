@@ -10,6 +10,7 @@ extension Gate1AppModel {
     /// `allowsWelcomeSample` is false when a friend's file held the first-run drawer back (#3796): then a pick that
     /// can't start plays nothing, and the friend's episode stays what the listener sees.
     func startFirstListen(pickedSourceIds: [String], allowsWelcomeSample: Bool = true) async {
+        guard !listenerAlreadyChoseAPlay else { return } // a Start tapped while the sheet closed wins (#5547)
         if !pickedSourceIds.isEmpty {
             reportConfirmation("Getting your first listen ready.")
             var entry = await firstListenEntry(pickedSourceIds: pickedSourceIds)
@@ -21,13 +22,35 @@ extension Gate1AppModel {
                 entry = await firstListenEntry(pickedSourceIds: pickedSourceIds)
             }
             if let entry {
+                guard !listenerAlreadyChoseAPlay else { return } // the waits above give the listener time to tap Start
                 importFollowedSourceEntry(entry, playWhenFinished: true)
                 return
             }
         }
         guard allowsWelcomeSample else { return }
-        guard libraryItems.contains(where: { $0.id == Self.welcomeSampleItemId }) else { return }
+        guard libraryItems.contains(where: { $0.id == Self.welcomeSampleItemId }), !listenerAlreadyChoseAPlay else { return }
         startItem(id: Self.welcomeSampleItemId)
+    }
+
+    /// The guided drawer's Listen (#5602): the newest episode of one show the listener just followed, through the same
+    /// path as ▶ on a Following row. False when the show has nothing to play, so the drawer can say so and stay.
+    func startGuidedListen(sourceId: String) async -> Bool {
+        var entry = await firstListenEntry(pickedSourceIds: [sourceId])
+        if entry == nil {
+            // As above: a follow whose refresh was skipped has no entries yet.
+            for _ in 0..<150 where isRefreshingFollowedSources { try? await Task.sleep(for: .milliseconds(100)) }
+            await performFollowedSourceRefresh(force: true, trigger: .afterFollow)
+            entry = await firstListenEntry(pickedSourceIds: [sourceId])
+        }
+        guard let entry else { return false }
+        importFollowedSourceEntry(entry, playWhenFinished: true)
+        return true
+    }
+
+    /// A play the listener chose since Done: one waiting on the Terms sheet, or one already playing (#5547).
+    private var listenerAlreadyChoseAPlay: Bool {
+        FirstListenPickOrder.listenerAlreadyChose(
+            playWaitingOnTerms: pendingPlaybackAfterTerms != nil, somethingPlaying: snapshot.status.isPlaybackActive)
     }
 
     private func firstListenEntry(pickedSourceIds: [String]) async -> FeedEntry? {

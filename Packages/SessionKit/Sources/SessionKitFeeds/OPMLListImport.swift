@@ -56,22 +56,15 @@ enum OPMLListPlanner {
 
     /// A name from a file keeps its slashes (it is not typed in the app) but not more than 40 characters. A comma becomes a
     /// space, as the export writes it, so a list shared and opened again is the same list and no list name holds a comma.
-    /// Characters that show nothing (a zero-width space, a lone joiner) are dropped, so a name can't look blank.
+    /// Characters that show nothing (a zero-width space, a lone joiner) are dropped, so a name can't look blank. The rules
+    /// live in `FollowListName.importedName`, which a reply's `followList` uses too (#5474).
     static func cut(_ raw: String) -> String {
-        let cleaned = FollowListName.cleaned(visible(raw).replacingOccurrences(of: ",", with: " "))
-        guard cleaned.count > FollowListName.maxLength else { return cleaned }
-        return FollowListName.cleaned(String(cleaned.prefix(FollowListName.maxLength)))
+        FollowListName.importedName(raw) ?? ""
     }
 
-    /// `raw` without the characters that are all format or control scalars. An emoji joiner inside a sequence is part of a
-    /// character that has visible scalars, so it stays.
+    /// `raw` without the characters that are all format or control scalars (`FollowListName.visible`).
     static func visible(_ raw: String) -> String {
-        String(raw.filter { character in
-            // A line break or tab is a control scalar too, but `FollowListName.cleaned` turns it into the space it stands for.
-            !character.unicodeScalars.allSatisfy {
-                [.format, .control].contains($0.properties.generalCategory) && !CharacterSet.whitespacesAndNewlines.contains($0)
-            }
-        })
+        FollowListName.visible(raw)
     }
 }
 

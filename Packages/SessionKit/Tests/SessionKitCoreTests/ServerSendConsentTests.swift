@@ -37,6 +37,67 @@ final class ServerSendConsentTests: XCTestCase {
         XCTAssertFalse(ServerSendConsent.hasConsented(to: .shareLinks, in: defaults))
     }
 
+    /// Version 2's alert never said a friend's open leaves a mark on the server, so whoever agreed to it reads the
+    /// alert once more (#5275).
+    func testAnAgreementBeforeOpenedMarksDoesNotCoverThem() {
+        XCTAssertGreaterThanOrEqual(ServerSendConsent.disclosureVersion, 3)
+        let defaults = freshDefaults()
+        defaults.set(2, forKey: "serverSendConsent.share-links.version")
+        XCTAssertFalse(ServerSendConsent.hasConsented(to: .shareLinks, in: defaults))
+        let text = ShareLinkConsentCopy.message
+        for phrase in ["their browser or app tells our server the link was opened", "your app shows \"Opened\"", "Nothing else is kept, and it is deleted with the link", "Either of you can turn this off in Settings"] {
+            XCTAssertTrue(text.contains(phrase), "the consent text should say: \(phrase)")
+        }
+    }
+
+    /// Versions 3 and 4 never said Apple keeps a mark for a phone whose links were reported, which outlives the app
+    /// (#1728). Whoever agreed to them reads the words once more, and no number already shipped is reused.
+    func testAnAgreementBeforeTheDeviceCheckMarkDoesNotCoverIt() {
+        XCTAssertEqual(ServerSendConsent.disclosureVersion(repliesOffered: false), 5)
+        XCTAssertEqual(ServerSendConsent.disclosureVersion(repliesOffered: true), 6)
+        for replies in [false, true] {
+            for old in [1, 2, 3, 4] {
+                let defaults = freshDefaults()
+                defaults.set(old, forKey: "serverSendConsent.share-links.version")
+                XCTAssertFalse(ServerSendConsent.hasConsented(to: .shareLinks, repliesOffered: replies, in: defaults), "v\(old), replies \(replies)")
+            }
+            XCTAssertTrue(ShareLinkConsentCopy.message(repliesOffered: replies).contains("our server asks Apple to keep a mark for this iPhone"))
+            XCTAssertTrue(ShareLinkConsentCopy.message(repliesOffered: replies).contains("a short-lived code from Apple when you make a link"),
+                          "a check that carries the flag may be asked for a token: the words say so")
+            XCTAssertTrue(ShareLinkConsentCopy.summary(repliesOffered: replies).contains("Apple keeps a mark for this iPhone"))
+        }
+    }
+
+    /// A paused or ended phone checks once, quietly, when Share Margins opens (`ShareLinkSender.refreshStandingIfDue`),
+    /// and that check can send the Apple code with no link made: the words name it. The 90-day sentence names the
+    /// app's random code, so it can't be read as the Apple code the server "keeps nothing" of (#1728 audit).
+    func testTheWordsNameTheQuietCheckAndWhichCodeTheServerDeletes() {
+        for replies in [false, true] {
+            let text = ShareLinkConsentCopy.message(repliesOffered: replies)
+            XCTAssertTrue(text.contains("when you make a link, or when Share Margins checks whether a pause has ended"), "replies \(replies)")
+            XCTAssertTrue(text.contains("Our server deletes the app's random code after 90 days without use"), "replies \(replies)")
+            XCTAssertFalse(text.contains("keeps nothing. Our server deletes the code"), "replies \(replies)")
+        }
+    }
+
+    /// The DeviceCheck bump asks again before the next link, but answers to links already sent keep arriving: they wait
+    /// on the server only until the link ends, and the pickup sends nothing new (#1728 review).
+    func testAnAnswersAgreementFromBeforeTheBumpStillCollectsAnswers() {
+        for (stored, agreed) in [(4, true), (6, true), (3, false), (5, false), (7, false)] {
+            let defaults = freshDefaults()
+            defaults.set(stored, forKey: "serverSendConsent.share-links.version")
+            XCTAssertEqual(ServerSendConsent.hasAgreedToAnswers(in: defaults), agreed, "v\(stored)")
+        }
+        let defaults = freshDefaults()
+        XCTAssertFalse(ServerSendConsent.hasAgreedToAnswers(in: defaults), "never asked")
+        ServerSendConsent.record(.shareLinks, repliesOffered: true, in: defaults)
+        XCTAssertTrue(ServerSendConsent.hasAgreedToAnswers(in: defaults))
+        ServerSendConsent.withdraw(.shareLinks, in: defaults)
+        XCTAssertFalse(ServerSendConsent.hasAgreedToAnswers(in: defaults), "withdrawn")
+        defaults.set("4", forKey: "serverSendConsent.share-links.version")
+        XCTAssertFalse(ServerSendConsent.hasAgreedToAnswers(in: defaults), "a value of the wrong type is not an agreement")
+    }
+
     func testAnAgreementToEarlierWordsNoLongerCounts() {
         let defaults = freshDefaults()
         let current = ServerSendConsent.disclosureVersion
@@ -56,6 +117,48 @@ final class ServerSendConsentTests: XCTestCase {
         }
         XCTAssertFalse(ShareLinkConsentCopy.title.isEmpty)
         XCTAssertNotEqual(ShareLinkConsentCopy.accept, ShareLinkConsentCopy.decline)
+    }
+
+    /// The alert is short lines a listener reads, not a block they scroll past (2026-12-01); the full words stay one tap
+    /// away behind Learn More. Each short line names a fact the full words state, so the two can't disagree.
+    func testTheAlertIsShortLinesAndEachIsAFactTheFullWordsState() {
+        for replies in [false, true] {
+            let summary = ShareLinkConsentCopy.summary(repliesOffered: replies)
+            let full = ShareLinkConsentCopy.message(repliesOffered: replies)
+            XCTAssertLessThan(summary.count * 2, full.count, "the alert should be under half the full words")
+            let lines = summary.components(separatedBy: "\n\n")
+            for line in lines {
+                XCTAssertLessThanOrEqual(line.count, 150, "an alert line is a sentence or two, not a paragraph: \(line)")
+            }
+            // Every alert line, word for word, with the phrases of the full words that state the same fact. A new or
+            // changed line fails here until it is matched to what the full words say.
+            var covered: [String: [String]] = [
+                "Your Margins, a short excerpt of the source, its title and address, and your name if you typed one go to our server.":
+                    ["Margins", "excerpt of the source", "title and address", "sender name if you typed one", "our server"],
+                "They're locked with a key only the link has. We can't read them. Anyone with the link can.":
+                    ["key that is only in the link", "We can't read them", "Anyone who has the link"],
+                "The link stops working after 30 days.": ["The link stops working after 30 days"],
+                "When your friend opens it, our server tells your app. Either of you can turn this off in Settings.":
+                    ["tells our server the link was opened", "your app shows \"Opened\"", "Either of you can turn this off in Settings"],
+                "A random code with no name ties your links to this phone's copy of the app.":
+                    ["random code for this app", "holds no name", "tie each link to this install"],
+                "Or send the file. It never touches our server.": ["send the file instead", "never touches our server"],
+                "If your links are reported, Apple keeps a mark for this iPhone for us, even after you delete the app.":
+                    ["reported, our server asks Apple to keep a mark for this iPhone", "stays after the app is deleted"],
+            ]
+            if replies { covered["Your friend can answer through the link."] = ["Your friend can answer through the link"] }
+            XCTAssertEqual(Set(lines), Set(covered.keys), "each alert line needs its matching phrases in the full words")
+            for (line, phrases) in covered {
+                for phrase in phrases {
+                    XCTAssertTrue(full.contains(phrase), "the full words should back \"\(line)\" with: \(phrase)")
+                }
+            }
+            XCTAssertEqual(summary.contains("answer through the link"), replies)
+            XCTAssertEqual(full.contains("answer through the link"), replies)
+        }
+        XCTAssertNotEqual(ShareLinkConsentCopy.learnMore, ShareLinkConsentCopy.accept)
+        XCTAssertNotEqual(ShareLinkConsentCopy.learnMore, ShareLinkConsentCopy.decline)
+        XCTAssertFalse(ShareLinkConsentCopy.detailsTitle.isEmpty)
     }
 
     /// A club is a different send from a share link, so agreeing to links does not cover it, and the other way round.

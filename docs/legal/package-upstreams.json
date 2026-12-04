@@ -15,19 +15,19 @@
     "mlx-swift": {
       "newer": {
         "through": "0.33.0",
-        "why": "not pinned in project.yml; it comes in through xn-ptts 0.4.2 (exactVersion), so it moves when xn-ptts does (#4579, 2026-11-18)."
+        "why": "not pinned in project.yml; MisakiSwift 3a27756 pins it exactly, and kokoro-coreml e8bf3d4 brings MisakiSwift in, so it moves when the Kokoro pin moves (#4579, 2026-11-18; source corrected #5567, 2026-12-01)."
       }
     },
     "mlxutilslibrary": {
       "newer": {
         "through": "0.0.7",
-        "why": "not pinned in project.yml; it comes in through xn-ptts 0.4.2 (exactVersion), so it moves when xn-ptts does (#4579, 2026-11-18)."
+        "why": "not pinned in project.yml; MisakiSwift 3a27756 pins it exactly, and kokoro-coreml e8bf3d4 brings MisakiSwift in, so it moves when the Kokoro pin moves (#4579, 2026-11-18; source corrected #5567, 2026-12-01)."
       }
     },
     "xn-ptts": {
       "newer": {
-        "through": "v0.7.1",
-        "why": "project.yml pins it exactly (exactVersion 0.4.2); a bump is its own change, with the speech model tests (#4579, 2026-11-18)."
+        "through": "v0.8.0",
+        "why": "project.yml pins it exactly (exactVersion 0.4.2), and the downloadable Phonon voice is the Core ML bundle exported for v0.4.2 (Contracts/voice-models/sources.json). A bump is its own change: re-export or re-check the bundle, update the signed catalog, and a by-ear check. Since v0.4.2 the Swift API only gains calls (more languages, temperature, seed) while the compiled core changes too; v0.8.0 fades in each chunk to remove a click (#4579, 2026-11-18; #5567, 2026-12-01)."
       }
     }
   }

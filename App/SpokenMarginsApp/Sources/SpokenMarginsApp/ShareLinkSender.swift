@@ -1,4 +1,5 @@
 import Combine
+import os
 import SwiftUI
 import SessionKit
 import SessionKitSharing
@@ -20,7 +21,7 @@ import WebKit
 enum ShareLinkAttestation {
     static let client = AttestedServerClient(
         provider: AppAttestDeviceProvider(),
-        consent: { ServerSendConsent.hasConsented(to: .shareLinks) },
+        consent: { ServerSendConsent.hasConsented(to: .shareLinks, repliesOffered: LinkReplies.offered) },
         post: AttestedTransport.post
     )
 }
@@ -48,6 +49,18 @@ final class ShareLinkSender: ObservableObject {
         return .enabled
     }
 
+    /// Whether a Share tap may make a link now, with links `offered` by the server and this build. Every route that would
+    /// make one reads this (#4134 audit), so a paused or ended sender's taps send the file instead (#1728).
+    func makesLink(offered: Bool) -> Bool {
+        standing.makesLink(offered: offered, afterwards: shareLinkAfterwards)
+    }
+
+    /// Which pinned bar Share Margins draws (#1728 Design).
+    func barState(isLinkOffered: Bool) -> ShareLinkBarState {
+        ShareLinkBarState.resolve(
+            standing: standing, afterwards: shareLinkAfterwards, isLinkOffered: isLinkOffered, noticePending: showsTakedownNotice)
+    }
+
     /// Refuse mode, from this build's Info.plist (#4134). The key is absent today, which is off; it is set in Release only,
     /// with the App Attest entitlement, so Debug and Simulator builds keep making links.
     private static let faultPolicy = ShareLinkFaultPolicy.fromInfoPlist(Bundle.main.infoDictionary)
@@ -60,6 +73,15 @@ final class ShareLinkSender: ObservableObject {
     /// A link this install made was taken down after a report (#2239). One line, no button, kept until a screen has
     /// shown it: the server marks it shown the moment it sends it.
     @Published private(set) var showsTakedownNotice: Bool
+    /// The sender's standing for links as the server last gave it (#1728), read from `standingMemory` at init and after
+    /// every answer. A reinstall starts it open; the strike comes back from Apple's bits at the next check.
+    @Published private(set) var standing: ShareLinkLinkStanding
+    /// The last change to `standing` came from a Share tap's answer, so the bar morphs and VoiceOver hears it; a change
+    /// from the quiet check or a later visit only cross-fades.
+    private(set) var standingChangedByTap = false
+    private let standingMemory: ShareLinkStandingMemory
+    private let deviceCheck: DeviceCheckTokenProviding
+    private let now: () -> Date
     private let bridge = BridgeService.makeStore()
     private let noticeStore = ShareLinkTakedownNoticeStore()
     private var noticeDrawn = false
@@ -72,13 +94,30 @@ final class ShareLinkSender: ObservableObject {
     private let playChecker = ShareLinkPlayChecker.shared
     private(set) var playCheckLinkID: String?
     private var playCheckObservation: AnyCancellable?
+    /// The record kept once the share sheet says the link was sent (#5275). A cancelled sheet keeps nothing.
+    private(set) var pendingSentLink: SentShareLink?
     /// A problem found while the share sheet was open is announced when the sheet closes, once.
     private var announcementWaitsForSheet = false
     private var announcedLinkID: String?
+    /// The text the share sheet hands over (#5264): the sentence for this share, then the link. Kept current here, on
+    /// the main actor, whenever it could change; the sheet's item source reads it at the moment a destination is
+    /// picked, so a finished check reaches the send and nothing ever waits on the check.
+    var messageBox: ShareLinkMessageBox { message.box }
+    /// Keeps `messageBox` current from the link, the packet's facts and the check's outcomes as they are published.
+    private let message: ShareLinkMessageWriter
     private static let companionLine = "This has no public web page, so the file goes in the same message as the link."
 
-    init() {
+    init(
+        standingMemory: ShareLinkStandingMemory = .standard,
+        deviceCheck: DeviceCheckTokenProviding = DeviceCheckTokenProvider(),
+        now: @escaping () -> Date = Date.init
+    ) {
+        self.standingMemory = standingMemory
+        self.deviceCheck = deviceCheck
+        self.now = now
+        standing = standingMemory.current(now: now())
         showsTakedownNotice = noticeStore.isPending
+        message = ShareLinkMessageWriter(outcomes: ShareLinkPlayChecker.shared.$outcomes.eraseToAnyPublisher())
         playCheckObservation = playChecker.$outcomes.sink { [weak self] outcomes in
             self?.playOutcomesChanged(outcomes)
         }
@@ -99,28 +138,47 @@ final class ShareLinkSender: ObservableObject {
         return links.isOn
     }
 
-    /// Seals and uploads the packet at `packageURL`, the file the sender would otherwise share.
-    func makeLink(packageURL: URL) {
-        guard state != .making, shareLinkAfterwards.allowsShareLink else { return }
+    /// The shared item in the sender's Library, kept for the consent alert's agreeing tap. A reply box's record names it,
+    /// so only answers placed on it get in (#4675).
+    private var itemId: String?
+    /// Where a reply box's record is kept once the server made the box.
+    private weak var replyBoxes: ReplyBoxCoordinator?
+
+    /// Seals and uploads the packet at `packageURL`, the file the sender would otherwise share. `isSpokenNote` says
+    /// whether the shared item is a Spoken Note, which the packet's item type alone can't tell (#5264). `itemId` is the
+    /// item the packet was made from; in a build whose links take answers (`LinkReplies`) the link gets a reply box for
+    /// it, kept by `replyBoxes`. The same item gets "Link sent" under it on the Margins tab (#5275).
+    func makeLink(packageURL: URL, isSpokenNote: Bool, itemId: String?, replyBoxes: ReplyBoxCoordinator?) {
+        guard state != .making, shareLinkAfterwards.allowsShareLink, standing.allowsLinks else { return }
+        self.itemId = itemId
+        self.replyBoxes = replyBoxes
         // Before anything is read, sealed or sent, and before any key is made: the first link asks (#2842).
-        guard ServerSendConsent.hasConsented(to: .shareLinks) else {
+        guard ServerSendConsent.hasConsented(to: .shareLinks, repliesOffered: LinkReplies.offered) else {
             state = .needsConsent
             return
         }
+        // Before the new link replaces it: the screen's current link's verdict carries over until the new one's own
+        // check says plays or cannot (#5264).
+        message.newLink(replacingLinkID: playCheckLinkID)
+        // The previous link's card is for the previous link; the new one gets its own when it exists (#5625).
+        messageBox.card = nil
         state = .making
         let ticket = requests.begin()
         let bridge = self.bridge
         Task {
             // The packet is read, sealed and posted off the main thread: it can be 20 MB.
-            let prepared = await Task.detached(priority: .userInitiated) { () -> Result<(Data, ShareLinkPreview), ShareLinkFallback> in
+            let prepared = await Task.detached(priority: .userInitiated) { () -> Result<PreparedPacket, ShareLinkFallback> in
                 Self.prepare(packageURL: packageURL)
             }.value
             guard requests.accepts(ticket) else { return }
             let packet: Data
             let preview: ShareLinkPreview
+            let packageDigest: String?
+            let card: ShareLinkCard
             switch prepared {
             case .success(let made):
-                (packet, preview) = made
+                (packet, preview, packageDigest, card) = (made.packet, made.preview, made.digest, made.card)
+                message.prepared(facts: made.facts, isSpokenNote: isSpokenNote)
                 companionNote = preview.needsCompanionFile ? Self.companionLine : nil
             case .failure(let fallback):
                 state = .useFile(fallback)
@@ -133,29 +191,40 @@ final class ShareLinkSender: ObservableObject {
                 linksState = await bridge.state(of: ServerService.links)
             }
             guard requests.accepts(ticket) else { return }
-            let attested = self.attested
-            let noticeStore = self.noticeStore
-            let client = ShareLinkClient(
-                consent: { ServerSendConsent.hasConsented(to: .shareLinks) },
-                senderCheck: { await ShareLinkSenderCheck.check(using: attested) },
-                takedownNotice: { [weak self] in
-                    // Kept first, so a notice the screen never gets to show is not lost.
-                    noticeStore.setPending()
-                    guard let sender = self else { return }
-                    Task { @MainActor in sender.showsTakedownNotice = true }
-                },
-                post: ShareLinkTransport.postWithHeaders
-            )
-            let result = await client.makeLink(packet: packet, preview: preview, linksState: linksState, faultPolicy: Self.faultPolicy)
+            let client = makeClient()
+            // A build whose links take answers sends a fresh reply box with the link (#4675); any other build sends exactly
+            // today's request. The box is kept only when the server says it made it, and only with the item and the
+            // uploaded package's digest to admit answers by.
+            let replyBox: ReplyBox? = LinkReplies.offered && itemId != nil && packageDigest != nil && replyBoxes != nil
+                ? ReplyBox.random() : nil
+            let made = await client.makeLink(
+                packet: packet, preview: preview, linksState: linksState, faultPolicy: Self.faultPolicy, replyBox: replyBox)
+            let result = made.result
+            // Before the ticket guards: a stale answer still tells the bar the sender's standing (#1728).
+            readStanding(byTap: true)
+            if let itemId, let packageDigest, let record = made.replyBoxRecord(itemId: itemId, sharedPackageDigest: packageDigest) {
+                replyBoxes?.keep(record)
+            }
             // The listener went back or changed the selection meanwhile: this link is for a packet the screen no
             // longer shows, so no sheet opens for it.
             guard requests.accepts(ticket) else { return }
             switch result {
-            case .link(let url, _):
-                state = .ready(url, companionFile: preview.needsCompanionFile ? packageURL : nil, packet: packageURL)
-                // The share sheet opens at once; the check runs beside it and never delays it (#4454).
+            case .link(let url, let expiresAt):
+                // The item's picture link, from the Library's own record (a file read); the picture loads only when Messages asks (#5625).
+                var artworkURL: URL?
+                if let itemId {
+                    await ItemArtworkModel.shared.loadIfNeeded()
+                    artworkURL = ItemArtworkModel.shared.url(forItem: itemId)
+                }
+                guard requests.accepts(ticket) else { return }
+                messageBox.card = ShareLinkMessageCard(card: card, link: url, artworkURL: artworkURL)
+                pendingSentLink = itemId.flatMap { SentShareLink(link: url, serverExpiresAt: expiresAt, itemID: $0, createdAt: Date()) }
+                // The check starts first so its id is known, then the text is written, all before the sheet opens:
+                // the sheet never sees an empty or stale text. The check runs beside the sheet and never delays it (#4454).
                 playCheckLinkID = playChecker.check(link: url, title: preview.source.title, packetBytes: packet.count)
                 announcedLinkID = nil
+                message.linkReady(url, linkID: playCheckLinkID)
+                state = .ready(url, companionFile: preview.needsCompanionFile ? packageURL : nil, packet: packageURL)
                 playOutcomesChanged(playChecker.outcomes)
             case .useFile(let fallback):
                 // No link, so nothing goes with it: the file share beside the button is the way.
@@ -168,9 +237,50 @@ final class ShareLinkSender: ObservableObject {
         }
     }
 
+    /// The one client every link and quiet check goes through: consent, the sender check with Apple's DeviceCheck token
+    /// when the server asks (#1728), the takedown notice and the remembered standing.
+    private func makeClient() -> ShareLinkClient {
+        let attested = self.attested
+        let noticeStore = self.noticeStore
+        let deviceCheck = self.deviceCheck
+        return ShareLinkClient(
+            consent: { ServerSendConsent.hasConsented(to: .shareLinks, repliesOffered: LinkReplies.offered) },
+            senderCheck: { await ShareLinkSenderCheck.check(using: attested, deviceCheck: deviceCheck) },
+            takedownNotice: { [weak self] in
+                // Kept first, so a notice the screen never gets to show is not lost.
+                noticeStore.setPending()
+                guard let sender = self else { return }
+                Task { @MainActor in sender.showsTakedownNotice = true }
+            },
+            standingMemory: standingMemory,
+            post: ShareLinkTransport.postWithHeaders
+        )
+    }
+
+    private func readStanding(byTap: Bool) {
+        let read = standingMemory.current(now: now())
+        guard read != standing else { return }
+        standingChangedByTap = byTap
+        standing = read
+    }
+
+    /// The sheet opened with links offered. A paused or ended phone whose last check is a day old asks once, quietly, so a
+    /// pause or end cleared on the server comes back without the sender doing anything; any phone re-reads the memory,
+    /// so a pause whose date passed reads as open. Only with the current link consent (#1728 Design, flow 6).
+    func refreshStandingIfDue() async {
+        readStanding(byTap: false)
+        let consented = ServerSendConsent.hasConsented(to: .shareLinks, repliesOffered: LinkReplies.offered)
+        guard state == .idle, standingMemory.needsQuietCheck(now: now(), hasConsent: consented), let bridge else { return }
+        let links = await bridge.state(of: ServerService.links)
+        await makeClient().refreshStanding(linksState: links)
+        readStanding(byTap: false)
+    }
+
     /// The takedown line was drawn on the sender screen. Only then may it be cleared: a screen that never drew it
     /// (links not offered, or left before the switch was read) leaves it for the next one.
     func takedownNoticeWasDrawn() {
+        // Only a notice on show can be drawn: the paused row reports itself drawn whether or not one is pending.
+        guard showsTakedownNotice else { return }
         noticeDrawn = true
     }
 
@@ -186,6 +296,8 @@ final class ShareLinkSender: ObservableObject {
     /// check's line, which is about the link that was made, goes too.
     func reset() {
         requests.cancel()
+        // The selection changed, so the previous link's verdict is about something else (#5264).
+        message.selectionChanged()
         // A line that took "Share link" away stays for as long as this sheet is open: going back to the selection
         // doesn't make a refusal pass (#4134). A new sheet is a new sender and tries once more.
         if !shareLinkAfterwards.allowsShareLink {
@@ -238,20 +350,45 @@ final class ShareLinkSender: ObservableObject {
         #endif
     }
 
-    /// The listener tapped the agreeing button on the consent alert: remember it, then make the link they asked for.
-    func agreeAndMakeLink(packageURL: URL) {
-        ServerSendConsent.record(.shareLinks)
-        state = .idle
-        makeLink(packageURL: packageURL)
+    /// The share sheet reported the link sent: keep its record, which holds the id and opened-token, never the link
+    /// (#5275).
+    func recordShared() {
+        guard let record = pendingSentLink else { return }
+        pendingSentLink = nil
+        SentLinkStatus.shared.add(record)
     }
 
-    /// The packet's bytes and the preview read from it. The audio the read extracts is only for the read, and goes.
-    nonisolated private static func prepare(packageURL: URL) -> Result<(Data, ShareLinkPreview), ShareLinkFallback> {
+    /// The listener tapped the agreeing button on the consent alert: remember it, then make the link they asked for.
+    func agreeAndMakeLink(packageURL: URL, isSpokenNote: Bool) {
+        ServerSendConsent.record(.shareLinks, repliesOffered: LinkReplies.offered)
+        state = .idle
+        makeLink(packageURL: packageURL, isSpokenNote: isSpokenNote, itemId: itemId, replyBoxes: replyBoxes)
+    }
+
+    private struct PreparedPacket: Sendable {
+        let packet: Data
+        let preview: ShareLinkPreview
+        /// The facts the share sentence needs (#5264).
+        let facts: ShareLinkMessage.Facts
+        /// The words on the card Messages draws for the link (#5625).
+        let card: ShareLinkCard
+        /// The package's content digest, which an answer's parent must name (#4675). Nil when the manifest has none.
+        let digest: String?
+    }
+
+    /// The packet's bytes, the preview read from it, the facts the sentence needs and its digest, from one read of the
+    /// archive. The audio the read extracts is only for the read, and goes.
+    nonisolated private static func prepare(packageURL: URL) -> Result<PreparedPacket, ShareLinkFallback> {
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("share-link-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
         do {
             let packet = try Data(contentsOf: packageURL)
-            return .success((packet, try ShareLinkPacketPreview.preview(ofPackageAt: packageURL, scratch: scratch)))
+            let package = try SpokenMarginsPackageArchive.read(from: packageURL, extractingAssetsTo: scratch)
+            let preview = try ShareLinkPacketPreview.preview(of: package)
+            return .success(PreparedPacket(
+                packet: packet, preview: preview, facts: ShareLinkPacketPreview.facts(of: package, preview: preview),
+                card: ShareLinkPacketPreview.card(of: package, preview: preview),
+                digest: package.manifest.contentDigest))
         } catch ShareLinkPreviewBuilder.Failure.nothingToSay {
             return .failure(.nothingToSay)
         } catch {
@@ -266,33 +403,108 @@ final class ShareLinkSender: ObservableObject {
 struct ShareLinkPresentation: ViewModifier {
     @ObservedObject var sender: ShareLinkSender
     let packageURL: URL?
+    /// Whether the shared item is a Spoken Note, for the sentence beside the link (#5264).
+    let isSpokenNote: Bool
     /// The link's share sheet sent it: the same share signal the file sheet records (#483).
     let onShared: (URL) -> Void
 
     func body(content: Content) -> some View {
         content
-            .alert(ShareLinkConsentCopy.title, isPresented: Binding(
-                get: { sender.state == .needsConsent },
-                set: { if !$0, sender.state == .needsConsent { sender.reset() } }
-            )) {
-                Button(ShareLinkConsentCopy.accept) {
-                    if let packageURL { sender.agreeAndMakeLink(packageURL: packageURL) } else { sender.reset() }
-                }
-                .accessibilityIdentifier("build23.sender.share.link.consent.agree")
-                Button(ShareLinkConsentCopy.decline, role: .cancel) { sender.reset() }
-                    .accessibilityIdentifier("build23.sender.share.link.consent.decline")
-            } message: {
-                Text(ShareLinkConsentCopy.message)
-            }
+            // Learn More closes the alert, which resets the sender; the agreeing tap in the full words still makes the
+            // link, because the sender keeps the item it was asked for.
+            .modifier(ShareLinkConsentPrompt(
+                isPresented: Binding(
+                    get: { sender.state == .needsConsent },
+                    set: { if !$0, sender.state == .needsConsent { sender.reset() } }
+                ),
+                onAgree: {
+                    if let packageURL { sender.agreeAndMakeLink(packageURL: packageURL, isSpokenNote: isSpokenNote) } else { sender.reset() }
+                },
+                onDecline: { sender.reset() }
+            ))
             .trackedSheet(isPresented: Binding(
                 get: { if case .ready = sender.state { return true } else { return false } },
                 set: { if !$0 { sender.closeSheet() } }
             )) {
-                if case .ready(let url, let file, let packet) = sender.state {
-                    ShareLinkActivityView(link: url, companionFile: file) { onShared(packet) }
+                if case .ready(_, let file, let packet) = sender.state {
+                    ShareLinkActivityView(message: sender.messageBox, companionFile: file) {
+                        sender.recordShared()
+                        onShared(packet)
+                    }
                         .presentationDetents([.medium, .large])
                 }
             }
+    }
+}
+
+/// The question before a listener's first share link (#2842): a short alert with one line per fact, and Learn More
+/// for the full words (`ShareLinkConsentCopy.message`) with the same two answers. Both places that ask use it, so the
+/// words and buttons can't drift apart.
+struct ShareLinkConsentPrompt: ViewModifier {
+    @Binding var isPresented: Bool
+    let onAgree: () -> Void
+    let onDecline: () -> Void
+    @State private var showsDetails = false
+    /// Agreeing in the full words acts once that sheet has gone, so the link's own share sheet never meets it closing.
+    @State private var agreedInDetails = false
+
+    func body(content: Content) -> some View {
+        content
+            .alert(ShareLinkConsentCopy.title, isPresented: $isPresented) {
+                Button(ShareLinkConsentCopy.accept) { onAgree() }
+                    .accessibilityIdentifier("build23.sender.share.link.consent.agree")
+                Button(ShareLinkConsentCopy.learnMore) { showsDetails = true }
+                    .accessibilityIdentifier("build23.sender.share.link.consent.learnMore")
+                Button(ShareLinkConsentCopy.decline, role: .cancel) { onDecline() }
+                    .accessibilityIdentifier("build23.sender.share.link.consent.decline")
+            } message: {
+                Text(ShareLinkConsentCopy.summary(repliesOffered: LinkReplies.offered))
+            }
+            .trackedSheet(isPresented: $showsDetails, onDismiss: {
+                if agreedInDetails {
+                    agreedInDetails = false
+                    onAgree()
+                } else {
+                    onDecline()
+                }
+            }) {
+                ShareLinkConsentDetails(
+                    onAgree: { agreedInDetails = true; showsDetails = false },
+                    onDecline: { showsDetails = false }
+                )
+            }
+    }
+}
+
+/// The full share-link words behind Learn More, with the alert's two answers.
+private struct ShareLinkConsentDetails: View {
+    let onAgree: () -> Void
+    let onDecline: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(ShareLinkConsentCopy.message(repliesOffered: LinkReplies.offered))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                    .accessibilityIdentifier("build23.sender.share.link.consent.details")
+            }
+            .miniPlayerKeepOut()
+            .navigationTitle(ShareLinkConsentCopy.detailsTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 8) {
+                    Button(ShareLinkConsentCopy.accept, action: onAgree)
+                        .filledActionButton()
+                        .frame(maxWidth: .infinity)
+                        .accessibilityIdentifier("build23.sender.share.link.consent.details.agree")
+                    Button(ShareLinkConsentCopy.decline, action: onDecline)
+                        .accessibilityIdentifier("build23.sender.share.link.consent.details.decline")
+                }
+                .padding()
+                .background(.bar)
+            }
+        }
     }
 }
 
@@ -309,6 +521,10 @@ struct ShareLinkStatusLines: View {
     var playCheckLine: ShareLinkPlayCheck.Line?
     /// The link that line is about, so the checker knows which link's line is on screen.
     var playCheckLinkID: String?
+    /// Drawn in scrolling content (#5411): the takedown line and the play check's line count as on screen only once they
+    /// are scrolled into view. The takedown line is cleared for good once seen, and a play-check problem that arrives
+    /// while the sender has scrolled away still goes to the banner.
+    var inScrollingContent = false
 
     /// Whether there is anything to draw, so the screen leaves no gap above its button when there isn't.
     var hasLines: Bool {
@@ -321,12 +537,22 @@ struct ShareLinkStatusLines: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if showsTakedownNotice {
-                Text(ShareLinkTakedownNotice.text)
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("build23.sender.share.link.takedown")
-                    .onAppear(perform: onTakedownNoticeDrawn)
+                // The only thing the sender is ever told (#1728 Design, state D): a flag and body colour so it isn't
+                // missed, leading-aligned, wrapping and never truncated. The full stop is the view's: the constant
+                // matches the server's `SenderNotice`.
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "flag")
+                        .foregroundStyle(AppColors.ochreText)
+                        .accessibilityHidden(true)
+                    Text(ShareLinkTakedownNotice.text + ".")
+                        .foregroundStyle(AppColors.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.subheadline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("build23.sender.share.link.takedown")
+                .modifier(ShareLinkDrawnWhenSeen(inScrollingContent: inScrollingContent, onSeen: onTakedownNoticeDrawn))
             }
             if let companionNote {
                 Text(companionNote)
@@ -339,10 +565,28 @@ struct ShareLinkStatusLines: View {
                 ShareLinkFallbackLine(message: fallback.message)
             }
             if let playCheckLine {
-                ShareLinkPlayCheckLineView(line: playCheckLine, linkID: playCheckLinkID)
+                ShareLinkPlayCheckLineView(line: playCheckLine, linkID: playCheckLinkID, inScrollingContent: inScrollingContent)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Reports a line as seen (#5411). In the pinned bar a line on screen is seen, so it reports on appearing. In scrolling
+/// content a non-lazy stack makes every row appear when laid out, below the fold included, so it reports only once at
+/// least half the line has been scrolled into view.
+struct ShareLinkDrawnWhenSeen: ViewModifier {
+    let inScrollingContent: Bool
+    let onSeen: () -> Void
+
+    func body(content: Content) -> some View {
+        if inScrollingContent {
+            content.onScrollVisibilityChange(threshold: 0.5) { visible in
+                if visible { onSeen() }
+            }
+        } else {
+            content.onAppear(perform: onSeen)
+        }
     }
 }
 
@@ -842,7 +1086,10 @@ extension ShareLinkPlayChecker {
 struct ShareLinkPlayCheckLineView: View {
     let line: ShareLinkPlayCheck.Line
     let linkID: String?
+    /// Counts as drawn only while scrolled into view, not merely while in the view tree (#5411).
+    var inScrollingContent = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var isScrolledIntoView = false
 
     var body: some View {
         let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
@@ -866,13 +1113,31 @@ struct ShareLinkPlayCheckLineView: View {
         .accessibilityLabel(line.accessibilityLabel)
         .accessibilityIdentifier("build23.sender.share.link.playcheck")
         // The checker needs to know which link's line a screen is drawing, to send a problem to the banner when none is.
-        .onAppear { ShareLinkPlayChecker.shared.lineDrawn(linkID) }
+        .onAppear { if counts { ShareLinkPlayChecker.shared.lineDrawn(linkID) } }
         .onChange(of: linkID) { old, new in
+            guard counts else { return }
             ShareLinkPlayChecker.shared.lineHidden(old)
             ShareLinkPlayChecker.shared.lineDrawn(new)
         }
-        .onDisappear { ShareLinkPlayChecker.shared.lineHidden(linkID) }
+        .onScrollVisibilityChange(threshold: 0.5) { visible in
+            guard inScrollingContent, visible != isScrolledIntoView else { return }
+            isScrolledIntoView = visible
+            if visible {
+                ShareLinkPlayChecker.shared.lineDrawn(linkID)
+            } else {
+                ShareLinkPlayChecker.shared.lineHidden(linkID)
+            }
+        }
+        .onDisappear {
+            guard counts else { return }
+            ShareLinkPlayChecker.shared.lineHidden(linkID)
+            // A late "not visible" after the line left the tree must not take the count down a second time.
+            isScrolledIntoView = false
+        }
     }
+
+    /// Whether the line is counted as drawn now: always in the bar, only while scrolled into view in scrolling content.
+    private var counts: Bool { !inScrollingContent || isScrolledIntoView }
 
     @ViewBuilder
     private var icon: some View {
@@ -889,9 +1154,139 @@ struct ShareLinkPlayCheckLineView: View {
     }
 }
 
+/// The share text, readable from any thread (#5264). The sender writes it on the main actor; the share sheet's item
+/// source reads it when iOS asks, and reading waits on nothing but the lock.
+final class ShareLinkMessageBox: Sendable {
+    private struct Contents {
+        var text = ""
+        var sentence = ""
+        var card: ShareLinkMessageCard?
+    }
+
+    private let storage = OSAllocatedUnfairLock(initialState: Contents())
+
+    init(text: String = "", sentence: String = "", card: ShareLinkMessageCard? = nil) {
+        storage.withLock { $0 = Contents(text: text, sentence: sentence, card: card) }
+    }
+
+    /// The sentence, a blank line, then the whole link: what every destination but Messages gets (#3787).
+    var text: String {
+        get { storage.withLock { $0.text } }
+        set { storage.withLock { $0.text = newValue } }
+    }
+
+    /// The sentence alone, for Messages when the link goes beside it as its own item with a card (#5625).
+    var sentence: String {
+        get { storage.withLock { $0.sentence } }
+        set { storage.withLock { $0.sentence = newValue } }
+    }
+
+    /// The card Messages draws for the link, set when the link is made; nil while there is none (#5625).
+    var card: ShareLinkMessageCard? {
+        get { storage.withLock { $0.card } }
+        set { storage.withLock { $0.card = newValue } }
+    }
+
+    /// Messages is the one destination that takes the link apart from the sentence: it draws the URL item's card from
+    /// the phone's metadata (#5625). Everywhere else the two stay one text, so no app can keep one and drop the other.
+    static func splitsLink(for activityType: UIActivity.ActivityType?) -> Bool {
+        activityType == .message
+    }
+
+    /// What the text item hands a destination: the sentence alone when Messages gets the link as its own item.
+    func textItem(for activityType: UIActivity.ActivityType?) -> String {
+        storage.withLock { contents in
+            Self.splitsLink(for: activityType) && contents.card != nil && !contents.sentence.isEmpty
+                ? contents.sentence : contents.text
+        }
+    }
+}
+
+/// Writes the share text into its box (#5264): the sentence for the link the screen made, from the packet's facts and
+/// the check's outcome, kept current as outcomes are published.
+///
+/// It reads outcomes only from the values its subscription delivers, never from the checker's property: a `@Published`
+/// subscriber runs in the property's `willSet`, when the property still holds the old value, so reading it there
+/// leaves the text one outcome behind and a check that finishes while the sheet is open never reaches the send.
+@MainActor
+final class ShareLinkMessageWriter {
+    let box: ShareLinkMessageBox
+    private var latest: [String: ShareLinkPlayCheck.Outcome] = [:]
+    private var subscription: AnyCancellable?
+    private var facts: ShareLinkMessage.Facts?
+    private var kind: ShareLinkMessage.SharedKind?
+    private var link: URL?
+    private var linkID: String?
+    /// The verdict of the screen's previous link, used while the newest link's own check reads as unknown.
+    private var carried = ShareLinkMessage.CarriedVerdict()
+
+    init(box: ShareLinkMessageBox = ShareLinkMessageBox(), outcomes: AnyPublisher<[String: ShareLinkPlayCheck.Outcome], Never>) {
+        self.box = box
+        subscription = outcomes.sink { [weak self] outcomes in
+            self?.latest = outcomes
+            self?.write()
+        }
+    }
+
+    /// A new link is about to be made on the same selection; `previous` is the link the screen shows now. Its verdict
+    /// carries over, and the box keeps the old text until the new link exists (nothing reads it while no sheet is open).
+    func newLink(replacingLinkID previous: String?) {
+        carried.newLink(replacing: previous.flatMap { latest[$0] })
+        link = nil
+        linkID = nil
+    }
+
+    /// The packet the link is made from has been read.
+    func prepared(facts: ShareLinkMessage.Facts, isSpokenNote: Bool) {
+        self.facts = facts
+        kind = ShareLinkMessage.SharedKind(itemType: facts.itemType, isSpokenNote: isSpokenNote)
+    }
+
+    /// The link exists. Called before the sheet opens, so the sheet never sees an empty or stale text.
+    func linkReady(_ url: URL, linkID: String?) {
+        link = url
+        self.linkID = linkID
+        write()
+    }
+
+    /// The selection changed, so the previous link's verdict is about something else.
+    func selectionChanged() {
+        carried.clear()
+    }
+
+    private func write() {
+        guard let link, let facts, let kind else { return }
+        let playability = carried.playability(newest: linkID.flatMap { latest[$0] })
+        box.sentence = ShareLinkMessage.chooseSentence(
+            item: kind, notes: facts.notes, hasAudioOrPage: facts.hasAudioOrPage, playability: playability
+        )
+        box.text = ShareLinkMessage.text(
+            for: link, item: kind, notes: facts.notes, hasAudioOrPage: facts.hasAudioOrPage, playability: playability
+        )
+    }
+}
+
 #if canImport(UIKit)
+/// The share sheet's text item. It hands over the box's current text both as the placeholder and for whichever
+/// destination is picked, so the sentence chosen from a check that finished while the sheet was open reaches the send.
+final class ShareLinkMessageItemSource: NSObject, UIActivityItemSource {
+    let box: ShareLinkMessageBox
+
+    init(box: ShareLinkMessageBox) {
+        self.box = box
+    }
+
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+        box.text
+    }
+
+    func activityViewController(_ activityViewController: UIActivityViewController, itemForActivityType activityType: UIActivity.ActivityType?) -> Any? {
+        box.textItem(for: activityType)
+    }
+}
+
 struct ShareLinkActivityView: UIViewControllerRepresentable {
-    let link: URL
+    let message: ShareLinkMessageBox
     /// The `.spokenmargins` file for an item with no web address: the same share, so one message holds both.
     let companionFile: URL?
     var onShared: () -> Void = {}
@@ -902,7 +1297,9 @@ struct ShareLinkActivityView: UIViewControllerRepresentable {
 
     /// The sheet itself, apart from SwiftUI's context so a test can check what it carries and what it reports.
     func makeController() -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: Self.activityItems(link: link, companionFile: companionFile), applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: Self.activityItems(message: message, companionFile: companionFile), applicationActivities: nil)
+        // The link item is there for Messages' card only; a reading list would get the sentence without the link.
+        if message.card != nil { controller.excludedActivityTypes = [.addToReadingList] }
         controller.completionWithItemsHandler = { _, completed, _, _ in
             if completed { onShared() }
         }
@@ -911,10 +1308,14 @@ struct ShareLinkActivityView: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 
-    /// What the sheet carries (#3787): one text holding the sentence and the link, then the companion file if there is
-    /// one. A test reads this; `UIActivityViewController` doesn't give its items back.
-    static func activityItems(link: URL, companionFile: URL?) -> [Any] {
-        var items: [Any] = [ShareLinkMessage.text(for: link)]
+    /// What the sheet carries (#3787): one text holding the sentence and the link, served by an item source that reads
+    /// the sender's box when asked (#5264), then the companion file if there is one. A test reads this;
+    /// `UIActivityViewController` doesn't give its items back.
+    /// With a card (#5625), the link also goes as its own item that only Messages takes, so Messages draws the episode's
+    /// card from the phone instead of our generic page.
+    static func activityItems(message: ShareLinkMessageBox, companionFile: URL?) -> [Any] {
+        var items: [Any] = [ShareLinkMessageItemSource(box: message)]
+        if let card = message.card { items.append(ShareLinkCardItemSource(box: message, card: card)) }
         if let companionFile { items.append(SpokenMarginsPackageActivityItem(packageURL: companionFile)) }
         return items
     }

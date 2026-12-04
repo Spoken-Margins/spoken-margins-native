@@ -49,6 +49,10 @@ Map uploads can require one of those tokens (#743, DESIGN.md §10): `smserver sw
 
 `/api/v1/clubs/*` is the club mailbox: a box of sealed packets that members of a club read and add to, with the club's key only in the invite link (`docs/design/club-mailbox.md`, section 5 has the wire format). Nothing is stored but the club id, two hashes of proofs, the sealed header and the sealed posts, in `<state>/clubs/`, with every file time at midnight UTC. It is off until `smserver switch -public DIR clubs on`, and answers 503 `disabled` until then. The request log names every club path as one route, `/api/v1/clubs/*` (and `/c/*` for the invitation page, `GET /c/<id>`: one shell for every well-formed id, never a lookup, no key), and Caddy's error log reduces those paths to the same names (`deploy/caddy-global.caddy`), so deploy that before switching clubs on. The daily sweep ends clubs with no post in their first 7 days or no use in 90, and a disabled club 30 days after it was disabled. `POST /api/v1/clubs/<id>/report` (and `.../report/reason`) reports a club or one post: a post-level report carries the read proof and disables that post (its bytes move to `disabled/<n>`, its place stays as an empty file so numbers keep no gaps); a whole-club report needs only the id and disables the club; an abuse-material report holds the club's ciphertext and the reported invite link for a year in `<state>/clubs-held/` and ends the club (`smserver club ...`, `docs/legal/cybertipline-runbook.md`, "Clubs").
 
+## Reply boxes (#4675)
+
+A share link made by the phone can bring a reply box with it: a club of two that a friend's browser posts sealed answers into and only the sender's phone reads (`docs/design/reply-mailbox.md`; store in `internal/clubs/reply.go`, routes in `internal/api/reply_box.go`). The upload carries the box in four headers (`X-SM-Reply-Id`, `-Read-Hash`, `-Post-Hash`, `-Part`); with all four well formed and the `replies` switch on, the server makes the box after the link stands and is bound to its sender, stores the sealed reply part as `reply` in the link's folder (served at `GET /l/<id>/reply` under the link's CORS, deleted with the link), and answers `"replyBox": true`. Anything else makes the link as before. For a box of kind reply every club route (post, list, fetch, report, report reason, and `POST /api/v1/clubs/<id>/close` with the read proof) answers to `replies` instead of `clubs`, so reply boxes work with clubs off and `POST /api/v1/clubs` stays closed. The post route of a reply box, and only it, answers CORS to the `-link-origins` origins, before every check, and refuses posts with `410` once the link has ended, been reported, held or taken down. Caps: 20 answers, 50 MB, 10 MB an answer, inside the clubs' 5 GB. The daily sweep ends a box seven days after its link. It is off until `smserver switch -public DIR replies on`; switching it off stops new boxes, hides every reply part (404) and answers `503 disabled` on the box routes. `smserver replies count -state DIR` prints how many boxes there are and how many have an answer, naming none.
+
 ## Feed relay (#2985)
 
 `GET /api/v1/relay?url=<http(s) URL>` fetches one feed or page for the web app when the publisher sends no CORS header, and keeps nothing: no URL in any log (the request log names the route only), no cache, and no cookies or listener headers in either direction. It answers the upstream body with its content type, or `{"error": code}`. It needs both `serve -relay-origins https://<web app origin>[,…]` (the origins that get `Access-Control-Allow-Origin`; a request with any other `Origin`, or none, is refused before the hourly limit counts it, so a cross-site `<img>` can't drive the relay, and the web app must be served from a listed origin other than this host) and `smserver switch ... relay on`; with either missing it answers 503 `disabled`. Limits, all in `internal/relay`: ports 80 and 443, public addresses only after resolution (the checked address is the one dialed, and every redirect is re-checked, at most 5), 10 s, 5 MB, feed and HTML types only, 4 fetches in flight, and 120 per client per hour. Caddy already proxies `/api/*`. Its error log (a 502 while smserver is down) drops every query string, so the fetched URL never reaches journald; that filter is in `deploy/caddy-global.caddy`, so deploy it before switching the relay on.
@@ -129,25 +133,29 @@ are on and says the old ones are gone.
 
 DeviceCheck (#1728) keeps the ladder step across a reinstall. Off by default; start
 `serve -devicecheck-key AuthKey_XXXX.p8 -devicecheck-key-id XXXX` (the team id is read
-from `-app-id`; `-devicecheck-development` for debug builds) to turn it on. Do not turn it on yet: once someone has been struck, an app that does not send the token gets no permit (and reads the answer as "busy", see #4134). Until some
+from `-app-id`; `-devicecheck-development` for debug builds) to turn it on. Deploy a server with the `deviceCheck` flag (below) before turning it on. Until some
 sender has been struck, nothing changes and nobody is asked for anything (the marker is
-the empty file `state/senders/ladder`). After the first strike, a sender check with no
-token is answered `{"deviceCheckWanted": true}` and nothing else, no permit. The app
-repeats it with `{"deviceCheckToken": "<base64>"}` in the signed body; the server reads
+the empty file `state/senders/ladder`). After the first strike, a sender check whose signed body
+says `{"deviceCheck": true}` (the app can make a token) and carries none is answered
+`{"deviceCheckWanted": true}` and nothing else, no permit. The app repeats it with
+`{"deviceCheck": true, "deviceCheckToken": "<base64>"}`; the server reads
 the device's two bits at Apple and, bit 0 the low one, 00 clean, 01 strike 1, 10 strike 2,
 11 ended: bits above this install's step raise it (a reinstall cannot skip a step, and 11
 stays ended), and a step above the bits is written (a failed write is tried again at the
 next check). The token is used for those calls and dropped: not stored, not logged, not
 in an error. Apple unreachable or refusing the server's own key: the check is answered
 from this server's record and counted as `devicecheck_unavailable` in the abuse log; a
-token Apple refuses is 400 `bad_device_token`. The 11 bits end link sharing only; the
+token Apple refuses is 400 `bad_device_token`. A check without the flag (every build shipped before it, which can't read
+`deviceCheckWanted`) is never asked and is answered from this server's record, so a
+reinstalled struck phone on such a build starts clean until `minimumBuild` moves past it.
+The 11 bits end link sharing only; the
 reporter rule in #1728's 2026-11-05 comment (turn off *receiving*, not reporting) has no
-bit and is not built. Known limits: the bits are written at the struck install's next check (the server has no token when a report arrives), so a struck listener who reinstalls before that install checks again starts clean; once any sender is struck, every sender check is asked for a token and read at Apple (one call each); Apple's reply for a bad token is taken as a 400, and a plain-text 200 that is neither bits nor "Failed to find bit state" fails open (not checked against Apple's live error table). A pause is a second record here, not in the bits, so a reinstall
+bit and is not built. Known limits: the bits are written at the struck install's next check (the server has no token when a report arrives), so a struck listener who reinstalls before that install checks again starts clean; once any sender is struck, every sender check that carries the `deviceCheck` flag is asked for a token and read at Apple (one call each), while a check without it (every build shipped before #1728) is answered from the server's own record; Apple's reply for a bad token is taken as a 400, and a plain-text 200 that is neither bits nor "Failed to find bit state" fails open (not checked against Apple's live error table). A pause is a second record here, not in the bits, so a reinstall
 clears a running pause but not the strike.
 
-What this does not do: the server-signed "sharing paused until" token is the app's
-side; a reinstall makes a new install key and so a new sender here. The app does not
-yet ask for or send a device token (Swift, a Mac slice), and sealed-sender tags
+What this does not do: there is no server-signed "sharing paused until" token; the
+pause date lives here beside the keyed sender hash and the app only shows it. A reinstall
+makes a new install key and so a new sender here. Sealed-sender tags
 (#1728, 2026-11-05) are not built. The daily sweep deletes ties past link expiry, drops reported links
 past 90 days, and deletes a clean sender's file; a sender on the ladder keeps theirs.
 

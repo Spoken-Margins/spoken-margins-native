@@ -8,7 +8,7 @@ The app has no analytics, advertising or crash-reporting library. Its Swift depe
 
 - **Listening to saved articles, PDFs and text.** Imported text is stored in the Library. `{kit}/SessionKit/OfflinePlayability.swift` holds the rules for what plays offline and how the app explains it when something cannot.
 - **Narration.** The Kitten fallback voice, the Supertonic voices (James and Lily) and the installed iOS voices all run on the phone. Kitten is bundled in the app (`App/SpokenMarginsApp/Resources/Kitten`). Supertonic is a free download from Settings › Voices (#1819, #1820), fetched only when the listener taps Download; until then Kitten reads.
-- **Podcasts that are downloaded.** A podcast item with a saved file plays offline. Streaming needs a network. Items added to the Library download on Wi-Fi only; a download on cellular happens only when the listener asks for it (`{app}/PodcastDownloadCoordinator.swift`).
+- **Podcasts that are downloaded.** A podcast item with a saved file plays offline. Streaming needs a network. Items added to the Library download on Wi-Fi only; a download on cellular happens only when the listener asks for it (`{kit}/SessionKitPersistence/PodcastDownloadCoordinator.swift`).
 - **Recording Margins.** Spoken Margins are transcribed on the device. The older recogniser path is set to require on-device recognition and fails rather than send audio away; the newer one uses Apple's on-device speech transcriber (`{kit}/SessionKitAudio/AudioAdapters.swift`). iOS itself may download a speech model from Apple.
 - **Summaries.** Summaries use Apple's on-device model where the phone supports it (`{app}/LocalFoundationModels.swift`).
 - **Exporting and importing packets.** Both are local file operations (`{kit}/SessionKitSharing/`, which contains no networking code). Sending the file is up to you.
@@ -54,7 +54,7 @@ All of these default to off and are set in Settings.
 
 - The Library database, your Margins, recordings and transcripts (`{app}/Gate1AppModel.swift` chooses the file in Application Support).
 - A log of listening time, Margins and finishes for followed sources, kept as a local file (`{kit}/SessionKit/ListeningSignalRecorder.swift`). It holds source titles and categories, times, counts, and events such as shares, exports and dismissals (`{kit}/SessionKit/ListeningSignals.swift` lists the fields; the schema is `Contracts/schemas/i4-engagement.schema.json`). It never holds Margin text, transcripts, audio or feed addresses, and has no upload code. It leaves the phone only if you export it.
-- Rendered voice audio and downloaded podcast files are excluded from backups (`{app}/PodcastDownloadCoordinator.swift`, `{kit}/SessionKitSupertonic/RenderedSpeechDiskCache.swift`).
+- Rendered voice audio and downloaded podcast files are excluded from backups (`{kit}/SessionKitPersistence/PodcastDownloadCoordinator.swift`, `{kit}/SessionKitSupertonic/RenderedSpeechDiskCache.swift`).
 
 ## What is encrypted end to end
 

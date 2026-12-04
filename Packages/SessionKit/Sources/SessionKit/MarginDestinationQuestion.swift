@@ -23,7 +23,9 @@ public enum MarginDestinationSetup: Equatable, Sendable {
     case none
     case notesStep
     case personStep(sendThisMargin: Bool, findSomething: Bool, note: PersonNote?)
-    case aiExport
+    /// "Your AI": the listener's own assistant, set up on the same screen as Settings › Your AI. Never a one-off export
+    /// (#5610: An AI used to open Export, which set nothing up).
+    case yourAIStep
 }
 
 /// Rows under "More to try". They record no answer.
@@ -41,6 +43,7 @@ public final class MarginDestinationQuestion {
     static let answerKey = "marginDestinationV1"
     static let presentedKey = "marginDestinationPresentedV1"
     static let skippedValue = "skipped"
+    static let upgradeCheckedKey = "marginDestinationUpgradeCheckedV1"
 
     /// What the screen knows about the Margin and where the sheet was opened from.
     public struct Context: Equatable, Sendable {
@@ -67,6 +70,8 @@ public final class MarginDestinationQuestion {
 
     private let defaults: UserDefaults
     private var answeredThisSheet = false
+    /// The listener came back to the list from this sheet's own answer's step, so they may pick again (#5610).
+    private var backFromOwnAnswer = false
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -79,8 +84,9 @@ public final class MarginDestinationQuestion {
     ///
     /// `speechAskOutstanding` is true while the in-app Speech Recognition card (#4715, condition 6) is due and
     /// not yet answered, whether or not it is on screen right now, and it stays true across a relaunch until the
-    /// listener answers: the inline card first, this sheet after. The caller derives it from the card's own
-    /// stored state; this type keeps none of it.
+    /// listener answers: the inline card first, this sheet after. After a Yes it stays true until iOS's own prompt
+    /// has been answered (`SpeechRecognitionAsk.holdsOtherAsks`). The caller derives it from the card's own stored
+    /// state; this type keeps none of it.
     public func shouldPresent(
         firstMarginHeardColdInstall: Bool,
         appActive: Bool,
@@ -99,6 +105,30 @@ public final class MarginDestinationQuestion {
             && storedAnswer == nil
     }
 
+    /// Condition 1 of `shouldPresent`: "first Margin heard" is marked and this install began as a cold install.
+    ///
+    /// The app stores `firstRunEntryV1` as `cold_install` for every fresh install, at the launch's first Library read,
+    /// before a friend's file or link can arrive, so the stored entry alone can't tell a friend's arrival apart. A
+    /// friend's arrival is the item `FirstLaunchArrival` remembers on the first launch; with one remembered, the
+    /// question is never asked (Design section 1: the friend gets "Follow <Show>?" instead). Nil entry is an upgrade or a
+    /// returning listener, who is never asked.
+    public static func firstMarginHeardOnColdInstall(
+        heardFirstMargin: Bool,
+        entry: FirstRunEntry?,
+        friendArrivalItemRemembered: Bool
+    ) -> Bool {
+        heardFirstMargin && entry == .coldInstall && !friendArrivalItemRemembered
+    }
+
+    /// Run once per install at the first launch of a build that has the sheet. An install that heard its first Margin
+    /// under an earlier build (#4711 shipped before the sheet) counts as asked, so an upgrade never meets the question
+    /// over an old Library. A cold install of this build hasn't heard one yet at its first launch, so nothing changes.
+    public func settleUpgrade(heardFirstMarginAlready: Bool) {
+        guard !defaults.bool(forKey: Self.upgradeCheckedKey) else { return }
+        defaults.set(true, forKey: Self.upgradeCheckedKey)
+        if heardFirstMarginAlready { markPresented() }
+    }
+
     public func markPresented() {
         defaults.set(true, forKey: Self.presentedKey)
     }
@@ -111,20 +141,23 @@ public final class MarginDestinationQuestion {
         MarginDestination.allCases.filter { isVisible($0, context: context) }
     }
 
+    /// The doors under "More to try", two to a row of tiles. Meetings comes before Find something, so a third door
+    /// wraps and Meetings stays in view when the sheet opens (#4678 Design, Default 4).
     public func moreToTry(quizAvailable: Bool, meetingsAvailable: Bool) -> [MoreToTryRow] {
         var rows: [MoreToTryRow] = [.bringMyShows]
-        if quizAvailable { rows.append(.findSomething) }
         if meetingsAvailable { rows.append(.meetings) }
+        if quizAvailable { rows.append(.findSomething) }
         return rows
     }
 
     // MARK: Answering
 
     /// Records the answer and returns its one setup. Returns `.none` and records nothing for an answer that is
-    /// hidden, for a second tap in the same sheet, and, outside Settings, once an answer is already stored.
+    /// hidden, for a second tap in the same sheet, and, outside Settings, once an answer is already stored (unless it
+    /// was this sheet's own and the listener came back to the list: `backToList`).
     public func answer(_ destination: MarginDestination, context: Context) -> MarginDestinationSetup {
         guard !answeredThisSheet else { return .none }
-        guard context.fromSettings || storedAnswer == nil else { return .none }
+        guard context.fromSettings || storedAnswer == nil || backFromOwnAnswer else { return .none }
         guard isVisible(destination, context: context) else { return .none }
         answeredThisSheet = true
         defaults.set(destination.rawValue, forKey: Self.answerKey)
@@ -134,7 +167,7 @@ public final class MarginDestinationQuestion {
         case .notes:
             return .notesStep
         case .ai:
-            return .aiExport
+            return .yourAIStep
         case .person:
             let note: PersonNote? = context.isWelcomeItem
                 ? .welcomeStaysHere
@@ -145,6 +178,15 @@ public final class MarginDestinationQuestion {
                 note: note
             )
         }
+    }
+
+    /// The listener tapped Back from an answer's step to the list. The burst is over, so the next tap is a new answer
+    /// that replaces this sheet's own one, on first run too (#5610: An AI, Back, then My notes did nothing). Does nothing
+    /// before an answer in this sheet.
+    public func backToList() {
+        guard answeredThisSheet else { return }
+        answeredThisSheet = false
+        backFromOwnAnswer = true
     }
 
     /// Not now, or swipe down. Records "skipped" and never replaces an answer. In Settings, Cancel records nothing.

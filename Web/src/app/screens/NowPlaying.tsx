@@ -5,14 +5,15 @@ import { capacitorBridge } from '../../sources/native-http.ts';
 import { useData } from '../data.tsx';
 import { downloadFile } from '../download.ts';
 import { useRestoreFocus } from '../focus.ts';
-import { BackIcon, CloseIcon, DownIcon, DownloadIcon, ForwardIcon, MicIcon, PauseIcon, PenIcon, PlayIcon, ShareIcon, SkipIcon, StopIcon } from '../icons.tsx';
+import { BackIcon, CloseIcon, DownIcon, DownloadIcon, ForwardIcon, MicIcon, PauseIcon, PenIcon, PlayIcon, ShareIcon, StopIcon } from '../icons.tsx';
 import { withCopyLength } from '../logic/copy-length.ts';
-import { arrivedLengthNote, cueFor, friendMargins, leading, possessive, readingNote, readsAloud, senderName, speakingLine } from '../logic/arrival.ts';
+import { arrivedLengthNote, cueFor, friendMargins, leading, marginSenderName, possessive, readingNote, readsAloud, senderName, speakingLine } from '../logic/arrival.ts';
+import { contextTitle } from '../logic/arrival-card.ts';
 import { landingOffer, type Landing } from '../logic/import.ts';
 import { marginRows, nextMargin, opensOnMarginsTab, playQueue, startFor, unheardCount, type NextMargin, type Row } from '../logic/margins-control-center.ts';
 import { nextSpeed, timelineFraction, timelinePosts } from '../logic/library.ts';
 import {
-  allPicked, candidateLabel, currentPicks, pickedFromList, pickedMargins, preselected, nowCard, replyBackOffer, savedFileNextStep, selectAllLabel, selectAllTap,
+  allPicked, candidateLabel, currentPicks, pickedFromList, pickedMargins, preselected, nowCard, replyBackOffer, savedFileNextStep, shareCaption, selectAllLabel, selectAllTap,
   starredPicks, starredShareList, whyNotShared,
 } from '../logic/reply-back.ts';
 import { plainError } from '../logic/messages.ts';
@@ -23,12 +24,20 @@ import { browserStorage } from '../logic/position-mirror.ts';
 import { SENDER_NAME_LIMIT, senderForPacket, senderNameHint, sendFile, sendRefusedNextStep } from '../logic/share-send.ts';
 import { NotSavedError } from '../logic/storage.ts';
 import { shareNativePacket } from '../logic/native-packets.ts';
+import { postAnswer, type ReplyFailure } from '../logic/reply-box.ts';
+import {
+  REPLY_SEND_WORDS, everythingSent, failureLine, fileInsteadLabel, forgetTicks, isSent, replyCaption, sendToLabel, sendsThroughLink, sentLine,
+  splitForLink, withoutSent,
+  type FileFallback,
+} from '../logic/reply-send.ts';
+import { forgetReplyBox, useReplyBox } from '../reply-boxes.ts';
 import { SKIP_SECONDS, usePlayer } from '../player.tsx';
 import type { RecordedVoice, VoiceRecording } from '../ports.ts';
 import { services } from '../services.ts';
 import { useUi } from '../ui.tsx';
 import { voicePlaceholder } from '../../shared/placeholder.ts';
 import { MarginsControlList, NextMarginPill } from './MarginsTab.tsx';
+import { secondListen, type SecondListen } from '../logic/quiet-listen.ts';
 import { isPlaceholder, prefillOverPlaceholder, voiceMarginOnStop, withWords } from '../logic/voice-words.ts';
 import { TranscriptionNote, useTranscription } from '../transcription.tsx';
 import { MarginRow } from './Margins.tsx';
@@ -87,33 +96,57 @@ function ArrivedMargin({ margins }: { margins: readonly Margin[] }) {
   if (!arrived) return null;
   const { margin, blocked } = arrived;
   const words = margin.text ?? (margin.voice ? 'A spoken Margin' : '');
-  const line = speakingLine(margin, margins, friendMargins(margins)[0]?.author);
-  const voiced = readsAloud(margin) && typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const spoken = speakingLine(margin, margins, friendMargins(margins)[0]?.author);
+  // While the voice reads the episode's words before it (a run without the episode, #5265), the card says so.
+  const line = arrived.context ? { ...spoken, title: contextTitle(marginSenderName(margin, friendMargins(margins)[0]?.author), { noun: 'episode', namedWords: true }) } : spoken;
+  const voiced = !arrived.context && readsAloud(margin) && typeof window !== 'undefined' && 'speechSynthesis' in window;
   // A friend's Margin only (the listener's own carry no author): the listener's copy may differ from the sender's (#4614).
   // Outside the status region, so a screen reader doesn't repeat it with every Margin.
   const lengthNote = arrivedLengthNote(margin, margins, player.measuredLengthSeconds);
+  const head = (
+    <p className="arrived-margin-head">
+      <strong>{line.title}</strong>
+      {line.position && <span> · {line.position}</span>}
+    </p>
+  );
+  const text = (
+    <p className="arrived-margin-text">
+      {margin.author ? <strong>{margin.author}</strong> : null} {formatClock(margin.atSeconds)}: {words}
+    </p>
+  );
+  // Playing: no card (Cole, 2026-12-04, #5801: "get rid of the massive card that says Ada is speaking 1 of 4"). The
+  // floating Next Margin pill stays, the Margins tab shows the row, and a screen reader still hears who and what. A
+  // written Margin still says the browser's voice reads it, so a synthetic voice never passes for the sender's.
+  if (!blocked) {
+    return (
+      <>
+        <div className="visually-hidden" role="status" data-testid="arrived-margin">
+          {head}
+          {text}
+        </div>
+        {voiced && (
+          <p className="arrived-margin-note arrived-margin-quiet" data-testid="arrived-margin-voice-note">
+            {readingNote(margin)}
+          </p>
+        )}
+        {lengthNote && (
+          <p className="arrived-margin-note arrived-margin-quiet" data-testid="arrived-margin-length-note">
+            {lengthNote}
+          </p>
+        )}
+      </>
+    );
+  }
+  // The browser wouldn't start the clip: the episode waits here, with a Play for it above the words (owner, 2026-11-18).
   return (
     <>
       <div className="arrived-margin" role="status" data-testid="arrived-margin">
-        <p className="arrived-margin-head">
-          <strong>{line.title}</strong>
-          {line.position && <span> · {line.position}</span>}
-        </p>
-        {/* Above the words, so a long Margin never pushes it off the screen (owner, 2026-11-18). */}
-        {blocked ? (
-          <button type="button" className="button button-primary" onClick={player.playArrived}>
-            <PlayIcon size={18} />
-            Play {margin.author ? `${leading(possessive(senderName(margin.author)))}` : 'this'} Margin
-          </button>
-        ) : (
-          // Pause only holds a Margin; this is how to be done with it and carry on with the episode (#4473).
-          <button type="button" className="button" data-testid="skip-margin" onClick={player.skipMargin}>
-            Skip this Margin
-          </button>
-        )}
-        <p className="arrived-margin-text">
-          {margin.author ? <strong>{margin.author}</strong> : null} {formatClock(margin.atSeconds)}: {words}
-        </p>
+        {head}
+        <button type="button" className="button button-primary" onClick={player.playArrived}>
+          <PlayIcon size={18} />
+          Play {margin.author ? `${leading(possessive(senderName(margin.author)))}` : 'this'} Margin
+        </button>
+        {text}
         {voiced && <p className="arrived-margin-note">{readingNote(margin)}</p>}
       </div>
       {lengthNote && (
@@ -126,19 +159,23 @@ function ArrivedMargin({ margins }: { margins: readonly Margin[] }) {
 }
 
 /**
- * The countdown to the next Margin a friend left, always in reach while the episode plays (owner, 2026-11-02: "it is
+ * What the Now page says between Margins (the countdown itself is the floating Next Margin pill, #5801). Older notes:
  * clear that there's a countdown to the friend's margins" and "obvious what the user can do to skip directly to the
  * margin"). The first Skip lands 20 seconds before it, so the episode's own lead-in is heard; inside the lead-in the
  * Skip goes straight to the Margin. After the last, it points at the Margin buttons below, which are how to answer.
  */
 function MarginCue({ margins, saved }: { margins: readonly Margin[]; /** The listener just saved a Margin (2026-11-06 card). */ saved: boolean }) {
   const player = usePlayer();
+  // The link carried a reply part (#4675): the saved card names "Send to <sender>".
+  const replyState = useReplyBox(player.episode?.id);
   const sender = friendMargins(margins)[0]?.author;
-  const cue = cueFor(margins, player.time, sender, {
+  const told = cueFor(margins, player.time, sender, {
     failed: player.failed,
     heardWithoutEpisode: player.withoutEpisode === 'done',
     measuredLengthSeconds: player.measuredLengthSeconds,
   });
+  // Off for this listen (#5689): no countdown and no "That was X's last Margin". An episode that can't play still says so.
+  const cue = player.quiet && told && told.kind !== 'unplayable' && told.kind !== 'unplayable-done' ? undefined : told;
   // While this card says the episode can't play, the player shows no toast of its own for it (#3356).
   // A Margin card on top of it hides the sentence, unless the Margins are playing without the episode (it was said first).
   const sayingFailure = (cue?.kind === 'unplayable' || cue?.kind === 'unplayable-done') && (!player.arrived || player.withoutEpisode !== 'idle');
@@ -148,7 +185,7 @@ function MarginCue({ margins, saved }: { margins: readonly Margin[]; /** The lis
   if (player.arrived) return null;
   // After a save on a friend's item: what Share does with it, above the countdown (so Skip stays, #4092) and in place
   // of "That was X's last Margin", until a friend's Margin plays (2026-11-06).
-  const shown = nowCard(margins, cue, saved);
+  const shown = nowCard(margins, cue, saved, replyState.kind === 'ready' ? { sender: replyState.sender } : undefined);
   if (shown.saved !== undefined && shown.cue === undefined) {
     return (
       <section className="margin-cue" aria-label="Your Margin is saved" data-testid="margin-cue">
@@ -186,50 +223,16 @@ function MarginCue({ margins, saved }: { margins: readonly Margin[]; /** The lis
       </section>
     );
   }
+  // The countdown itself is the floating Next Margin pill now (Cole, 2026-12-04, #5801): no card, no second Skip.
+  // What's left is the sentence after a save and the note that this copy runs differently from the sender's (#4614).
+  if (shown.saved === undefined && !cue.lengthNote) return null;
   return (
-    <section className={`margin-cue${cue.leadIn ? ' margin-cue-lead-in' : ''}`} aria-label={`Next Margin from ${senderName(sender)}`} data-testid="margin-cue">
+    <section className="margin-cue" aria-label={shown.saved !== undefined ? 'Your Margin is saved' : `${leading(possessive(senderName(sender)))} Margins`} data-testid="margin-cue">
       {shown.saved !== undefined && (
         <p className="margin-cue-line">
           <strong>{shown.saved}</strong>
         </p>
       )}
-      <p className="margin-cue-line">
-        <span aria-hidden="true">{cue.label}</span>
-        <span className="margin-cue-clock" aria-hidden="true" data-testid="margin-cue-clock">
-          {cue.clock}
-        </span>
-        <span className="visually-hidden">{cue.spoken}</span>
-      </p>
-      {cue.leadIn && (
-        <div className="margin-cue-meter" aria-hidden="true">
-          <i style={{ width: `${cue.leadInLeft * 100}%` }} />
-        </div>
-      )}
-      <button
-        type="button"
-        className="button button-primary margin-cue-skip"
-        onClick={() => {
-          player.seek(cue.skip.to);
-          player.play();
-        }}
-      >
-        <SkipIcon />
-        {cue.skip.label}
-      </button>
-      {cue.startEarlier && (
-        <button
-          type="button"
-          className="button margin-cue-skip"
-          data-testid="margin-cue-earlier"
-          onClick={() => {
-            player.seek((cue.startEarlier as { to: number }).to);
-            if (!player.playing) player.toggle();
-          }}
-        >
-          Start a minute earlier
-        </button>
-      )}
-      {/* Last, so its arrival never moves a button (#4614). */}
       {cue.lengthNote && (
         <p className="margin-cue-note" data-testid="margin-cue-length-note">
           {cue.lengthNote}
@@ -239,7 +242,16 @@ function MarginCue({ margins, saved }: { margins: readonly Margin[]; /** The lis
   );
 }
 
-export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?: Landing }) {
+export function NowPlaying({
+  onClose,
+  landing,
+  openOnNow = false,
+}: {
+  onClose: () => void;
+  landing?: Landing;
+  /** Opened by a start pressed on the arrival: open on Now, with the whole transport, not on Margins (#5801). */
+  openOnNow?: boolean;
+}) {
   const player = usePlayer();
   const data = useData();
   // `reply`: the friend's Margin this Margin answers, and whether it still does (#4107). It lives here so it carries from
@@ -250,6 +262,8 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
   const closeRef = useRef<HTMLButtonElement>(null);
   const writeRef = useRef<HTMLButtonElement>(null);
   const recordRef = useRef<HTMLButtonElement>(null);
+  // The composer opens in the page while its buttons sit in the dock: bring it into view (#5801).
+  const composerRef = useRef<HTMLDivElement>(null);
   const episode = player.episode;
   useRestoreFocus('.mini-open');
   // The track's width, so posts closer than one 44 px target share a post instead of covering each other.
@@ -264,6 +278,10 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
   }, [episode?.id]);
 
   useEffect(() => closeRef.current?.focus(), []);
+  const composerKind = composer?.kind;
+  useEffect(() => {
+    if (composerKind) composerRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [composerKind]);
   useEffect(() => {
     if (!closedKind) return;
     (closedKind === 'write' ? writeRef : recordRef).current?.focus();
@@ -312,7 +330,8 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
   const show = data.shows.find((s) => s.id === episode.showId);
   const margins = data.margins.filter((m) => m.episodeId === episode.id).sort((a, b) => a.atSeconds - b.atSeconds);
   const rows = marginRows(margins);
-  let tab: PlaybackTab = opensOnMarginsTab(rows) ? 'margins' : 'now';
+  // Off for this listen, it opens on Now (#5689), and so it does after a start pressed on the arrival (#5801).
+  let tab: PlaybackTab = opensOnMarginsTab(rows) && !player.quiet && !openOnNow ? 'margins' : 'now';
   if (pinnedTab?.episodeId === episode.id) tab = pinnedTab.tab;
   // Settled once the Margins are in, or once the episode plays (an episode with none, or an article's placed later).
   else if (margins.length > 0 || player.playing) setPinnedTab({ episodeId: episode.id, tab });
@@ -327,6 +346,9 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
   };
   const pressNext = (pressed: NextMargin) =>
     player.startMargins(pressed.destinationMs / 1000, { atSeconds: pressed.marginTimeMs / 1000, queue: playQueue(rows, pressed.firstToPlayId, autoplay) });
+  // With nothing ahead, the second listen (#5689): "Skip to Sam's Margins · 2 min", the arrival's unheard start.
+  const again = !player.quiet && !next ? secondListen(rows, margins, autoplay) : null;
+  const pressAgain = (chosen: SecondListen) => player.startMargins(chosen.seekToMs / 1000, { atSeconds: chosen.atMs / 1000, queue: chosen.queue });
   const unheard = unheardCount(rows);
   const duration = player.duration;
   const remaining = duration ? Math.max(0, duration - player.time) : undefined;
@@ -348,7 +370,7 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
   };
 
   return (
-    <div className={`now-playing np-on-${tab}`} role="dialog" aria-modal="true" aria-labelledby="np-title">
+    <div className={`now-playing np-on-${tab}${player.quiet ? ' np-quiet' : ''}`} role="dialog" aria-modal="true" aria-labelledby="np-title">
       <header className="np-header">
         <button ref={closeRef} type="button" className="icon-button" aria-label="Close Now Playing" onClick={onClose}>
           <DownIcon />
@@ -459,7 +481,8 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
         <ArrivedMargin margins={margins} />
 
         {composer ? (
-          composer.kind === 'write' ? (
+          <div ref={composerRef} className="np-composer">
+          {composer.kind === 'write' ? (
             <WriteMargin at={composer.at} episodeId={episode.id} reply={composer.reply} onToggleReply={toggleReply} onDone={closeComposer('write')} />
           ) : (
             <RecordMargin
@@ -471,19 +494,9 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
               onDone={closeComposer('record')}
               onWriteInstead={() => setComposer({ kind: 'write', at: composer.at, ...(composer.reply && { reply: composer.reply }) })}
             />
-          )
-        ) : (
-          <div className="margin-actions">
-            <button ref={writeRef} type="button" className="button button-margin" onClick={() => startComposer('write')}>
-              <PenIcon />
-              Write a Margin
-            </button>
-            <button ref={recordRef} type="button" className="button button-margin" onClick={() => startComposer('record')}>
-              <MicIcon />
-              Record a Margin
-            </button>
+          )}
           </div>
-        )}
+        ) : null}
 
         <section className="np-margins" aria-labelledby="np-margins-title">
           <h3 id="np-margins-title">Margins in this episode</h3>
@@ -504,18 +517,49 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
       )}
 
       {/* The dock (owner's prototype v3): on Margins, where the episode is and Play/Pause, since the transport is on Now;
-          on both, the switch between the two tabs. Next Margin floats over whichever tab shows. */}
+          on both, the switch between the two tabs. Next Margin floats just above the dock on both (Cole, 2026-12-04). */}
       <div className="np-dock">
-        <NextMarginPill next={next} onPress={pressNext} />
+        <NextMarginPill
+          next={next}
+          quiet={player.quiet}
+          again={again}
+          onPress={pressNext}
+          onQuiet={(on) => player.setQuiet(episode.id, on)}
+          onAgain={pressAgain}
+          onSkip={player.arrived && !player.arrived.blocked ? player.skipMargin : undefined}
+        />
+        {/* Making a Margin is one tap from anywhere on Now, as the tabs are (Cole, 2026-12-04, #5801). The composer opens
+            in the page, under the transport. */}
+        {tab === 'now' && !composer && (
+          <div className="margin-actions np-dock-actions">
+            <button ref={writeRef} type="button" className="button button-margin" onClick={() => startComposer('write')}>
+              <PenIcon />
+              Write a Margin
+            </button>
+            <button ref={recordRef} type="button" className="button button-margin" onClick={() => startComposer('record')}>
+              <MicIcon />
+              Record a Margin
+            </button>
+          </div>
+        )}
         {tab === 'margins' && (
           <div className="mc-dock-line">
             <span className="mc-dock-time" data-testid="elapsed">
               {formatClock(player.time)}
               {duration ? ` / ${formatClock(duration)}` : ''}
             </span>
+            {/* Back and forward beside Play/Pause, as on Now (Cole, 2026-12-04, #5801). */}
+            <span className="mc-dock-transport">
+              <button type="button" className="icon-button transport-skip" aria-label={`Back ${SKIP_SECONDS} seconds`} onClick={() => player.skip(-SKIP_SECONDS)}>
+                <BackIcon />
+              </button>
             <button type="button" className="mc-dock-play" aria-label={player.playing ? 'Pause' : 'Play'} onClick={player.toggle}>
               {player.playing ? <PauseIcon size={24} /> : <PlayIcon size={24} />}
             </button>
+              <button type="button" className="icon-button transport-skip" aria-label={`Forward ${SKIP_SECONDS} seconds`} onClick={() => player.skip(SKIP_SECONDS)}>
+                <ForwardIcon />
+              </button>
+            </span>
           </div>
         )}
         <div className="np-tabs" role="tablist" aria-label="Now Playing">
@@ -560,6 +604,9 @@ function canSendFiles(): boolean {
 function ShareMargins({ episode, margins, show }: { episode: Episode; margins: Margin[]; show: Show | undefined }) {
   const { toast } = useUi();
   const data = useData();
+  // The link this came from carried a reply part (#4675): Share leads with "Send to <sender>". Until its fetch settles (at
+  // most 5 seconds) the section waits; with none, it is today's section.
+  const replyState = useReplyBox(episode.id);
   // "Your name (optional)": what the friend sees on the file (#4107). Typed once and kept in this browser; empty signs nothing.
   const [typedName, setTypedName] = useState<string>();
   const name = typedName ?? data.settings.senderName;
@@ -578,14 +625,23 @@ function ShareMargins({ episode, margins, show }: { episode: Episode; margins: M
   const starredList = starredShareList(margins);
   // The one list with a tick on each row, whichever of the two it is; none leaves Share as it was, every Margin written.
   const listed = offer ? offer.candidates : starredList;
+  // Screen B (#4675) needs a reply offer: with none of the listener's own Margins there is nothing to answer with, and an
+  // introduction link never carries a box. Every other case is today's section.
+  const box = replyState.kind === 'ready' && offer && !offer.intro ? replyState : undefined;
+  const boxSender = box?.sender;
   // The listener's own changes sit over the starting picks, so a reply made while this is open starts picked too.
   const [changed, setChanged] = useState<Readonly<Record<string, boolean>>>({});
-  const starting = offer ? preselected(offer, PAGE_OPENED_AT) : starredList ? starredPicks(starredList) : new Set<string>();
+  const firstPicks = offer ? preselected(offer, PAGE_OPENED_AT) : starredList ? starredPicks(starredList) : new Set<string>();
+  // A Margin already sent back through a link starts unticked; a later one starts ticked as usual (#4675).
+  const starting = box && listed ? withoutSent(firstPicks, listed) : firstPicks;
   const picked = currentPicks(listed ?? [], changed, starting);
   const toWrite = offer ? pickedMargins(offer, picked) : starredList ? pickedFromList(starredList, picked) : margins;
   const replyIds = new Set((offer?.replies ?? []).map((m) => m.id));
+  // The sender's phone keeps an answer only when each reply in it answers a Margin from this link's packet (#4675,
+  // ReplyBoxRecord.check): a reply to another link's or file's Margins goes only as a file, never through the box.
+  const forBox = box ? splitForLink(toWrite, box.packetDigest) : undefined;
   // Greyed buttons say why (#3784), and point at the sentence so a screen reader reads it too.
-  const whyNot = whyNotShared(listed, toWrite.length);
+  const whyNot = box && toWrite.length === 0 && listed && everythingSent(listed) ? REPLY_SEND_WORDS.allSent : whyNotShared(listed, toWrite.length);
   // Nothing ticked, or more ticked than the writer takes (#4093): the buttons are greyed, and the sentence says why.
   const blocked = whyNot !== undefined;
   // What to do with a saved file, kept on the panel: a toast is gone in six seconds.
@@ -601,9 +657,56 @@ function ShareMargins({ episode, margins, show }: { episode: Episode; margins: M
     markInviteSeen(browserStorage());
     setInvite(false);
   };
+  // "Send to <sender>" (#4675): the error row of the last try, whether the last try went, and a guard so a double tap
+  // posts once (state alone lets a second tap in before the first re-renders).
+  const [boxFailure, setBoxFailure] = useState<ReplyFailure>();
+  const [sentToBox, setSentToBox] = useState(false);
+  const [sendingToBox, setSendingToBox] = useState(false);
+  const sendingRef = useRef(false);
+
+  const sendToBox = async () => {
+    if (!box || sendingRef.current) return;
+    sendingRef.current = true;
+    setBusy(true);
+    setSendingToBox(true);
+    setBoxFailure(undefined);
+    setSentToBox(false);
+    setNextStep(undefined);
+    try {
+      await keepName();
+      // The same packet "Send as a file" writes, so the sender's phone opens it with the importer it already has.
+      const through = forBox?.through ?? [];
+      if (through.length === 0) return;
+      const written = await services.packets.writePacket(episode, through, show, senderForPacket(name));
+      const result = await postAnswer(box.box, written.bytes);
+      if (result.kind === 'failed') {
+        setBoxFailure(result.failure);
+        // Kept for a reload no longer (#5419): the next visit shows today's section. This page keeps the line below.
+        if (result.failure === 'ended') forgetReplyBox(episode.id, box.box.linkId);
+        // The box can't take answers: Send goes, so focus moves to the file button that now leads.
+        if (result.failure === 'ended') requestAnimationFrame(() => document.getElementById('share-save')?.focus());
+        return;
+      }
+      // Marked after the server took it, so a reopened link shows what went. A mark that isn't kept has already said so.
+      await data.markSentThrough(written.included, box.box.linkId).catch((error: unknown) => console.warn('Could not mark which Margins were sent.', error));
+      // As a file send does, so an answer to an answer still threads (#4174).
+      data.addSharedAs(written).catch((error: unknown) => console.warn('Could not keep which packet a Margin was shared in.', error));
+      setChanged((current) => forgetTicks(current, written.included));
+      setSentToBox(true);
+      offerApp('sent');
+      if (written.notice) toast(written.notice);
+    } catch (error) {
+      toast(`These Margins weren’t sent. ${plainError(error)}`, 'problem');
+    } finally {
+      sendingRef.current = false;
+      setSendingToBox(false);
+      setBusy(false);
+    }
+  };
 
   const share = async (how: 'save' | 'send') => {
     setBusy(true);
+    setSentToBox(false);
     try {
       // The typed name goes on this file whether or not the browser could keep it; a failed save has already said so, and
       // never throws. It is awaited so a page closed or reloaded the moment the file lands still has the name (#4107).
@@ -646,6 +749,9 @@ function ShareMargins({ episode, margins, show }: { episode: Episode; margins: M
     }
   };
 
+  // The reply fetch hasn't settled (at most 5 seconds): draw nothing rather than a section that changes under the listener.
+  if (replyState.kind === 'waiting') return null;
+
   return (
     <div className="share-margins">
       {listed && (
@@ -674,6 +780,8 @@ function ShareMargins({ episode, margins, show }: { episode: Episode; margins: M
                   <span className="margin-time">{formatClock(margin.atSeconds)}</span>
                   {replyIds.has(margin.id) && <span className="tag tag-quiet">Reply</span>}
                   {isStarred(margin) && <span className="tag tag-quiet">Starred</span>}
+                  {box && isSent(margin) && <span className="tag tag-quiet">{REPLY_SEND_WORDS.sentTag}</span>}
+                  {box && !sendsThroughLink(margin, box.packetDigest) && <span className="tag tag-quiet">{REPLY_SEND_WORDS.fileOnlyTag}</span>}
                   <span className="margin-text">{candidateLabel(margin, formatClock)}</span>
                 </label>
               </li>
@@ -693,34 +801,112 @@ function ShareMargins({ episode, margins, show }: { episode: Episode; margins: M
           onChange={(event) => setTypedName(event.target.value)}
           onBlur={() => void keepName()}
         />
-        <p id="share-name-hint" className="muted">{senderNameHint(offer?.friendLabels ?? [])}</p>
+        <p id="share-name-hint" className="muted">{senderNameHint(offer?.friendLabels ?? [], offer?.intro)}</p>
       </div>
-      <p className="muted">Share them as a file. Your friend opens it in Spoken Margins and hears each one at its moment.</p>
-      {/* The live region stays mounted and only its words change, so a screen reader announces them. */}
-      <div role="status" id="share-why-not">
-        {whyNot ? <p className="muted">{whyNot}</p> : nextStep ? <p className="muted">{nextStep}</p> : null}
-      </div>
-      <div className="share-actions">
-        {bridge ? (
-          <button type="button" className="button" disabled={busy || blocked} aria-describedby={whyNot ? 'share-why-not' : undefined} onClick={() => void share('send')}>
-            <ShareIcon />
-            Save or send
-          </button>
-        ) : (
-          <button type="button" id="share-save" className="button" disabled={busy || blocked} aria-describedby={whyNot || nextStep ? 'share-why-not' : undefined} onClick={() => void share('save')}>
-            <DownloadIcon />
-            Save as a file
-          </button>
-        )}
-        {!bridge && sendable && !sendRefused && (
-          <button type="button" className="button" disabled={busy || blocked} aria-describedby={whyNot ? 'share-why-not' : undefined} onClick={() => void share('send')}>
-            <ShareIcon />
-            Send
-          </button>
-        )}
-      </div>
+      {box ? (
+        <ReplyBoxActions
+          sender={boxSender}
+          busy={busy}
+          sending={sendingToBox}
+          blocked={blocked}
+          sendBlocked={(forBox?.through.length ?? 0) === 0}
+          fileOnlyLine={forBox && forBox.fileOnly.length > 0 ? REPLY_SEND_WORDS.otherPacket : undefined}
+          whyNot={whyNot}
+          nextStep={nextStep}
+          failure={boxFailure}
+          sent={sentToBox}
+          fallback={bridge ? 'native' : sendable && !sendRefused ? 'send' : 'save'}
+          onSend={() => void sendToBox()}
+          onFile={(how) => void share(how)}
+        />
+      ) : (
+        <>
+          <p className="muted">{shareCaption(offer)}</p>
+          {/* The live region stays mounted and only its words change, so a screen reader announces them. */}
+          <div role="status" id="share-why-not">
+            {whyNot ? <p className="muted">{whyNot}</p> : nextStep ? <p className="muted">{nextStep}</p> : null}
+          </div>
+          <div className="share-actions">
+            {bridge ? (
+              <button type="button" className="button" disabled={busy || blocked} aria-describedby={whyNot ? 'share-why-not' : undefined} onClick={() => void share('send')}>
+                <ShareIcon />
+                Save or send
+              </button>
+            ) : (
+              <button type="button" id="share-save" className="button" disabled={busy || blocked} aria-describedby={whyNot || nextStep ? 'share-why-not' : undefined} onClick={() => void share('save')}>
+                <DownloadIcon />
+                Save as a file
+              </button>
+            )}
+            {!bridge && sendable && !sendRefused && (
+              <button type="button" className="button" disabled={busy || blocked} aria-describedby={whyNot ? 'share-why-not' : undefined} onClick={() => void share('send')}>
+                <ShareIcon />
+                Send
+              </button>
+            )}
+          </div>
+        </>
+      )}
       {invite && <AppInvite onDismiss={dismissInvite} />}
     </div>
+  );
+}
+
+/**
+ * Screen B's caption, status line and buttons (#4675): "Send to <sender>" leads, and today's file button follows as a
+ * text button under its "instead" name. A box that can't take answers hides Send and puts the file button first.
+ */
+function ReplyBoxActions({
+  sender, busy, sending, blocked, sendBlocked, fileOnlyLine, whyNot, nextStep, failure, sent, fallback, onSend, onFile,
+}: {
+  sender: string | undefined;
+  busy: boolean;
+  sending: boolean;
+  blocked: boolean;
+  /** Nothing ticked can go through the link (every ticked row is a reply to another packet's Margin): Send is greyed. */
+  sendBlocked: boolean;
+  /** Some ticked rows can go only as a file: the line that says so, beside whatever else the status says. */
+  fileOnlyLine: string | undefined;
+  whyNot: string | undefined;
+  nextStep: string | undefined;
+  failure: ReplyFailure | undefined;
+  sent: boolean;
+  fallback: FileFallback;
+  onSend: () => void;
+  onFile: (how: 'save' | 'send') => void;
+}) {
+  const ended = failure === 'ended';
+  const lead = failure ? failureLine(failure, sender) : sent ? sentLine(sender) : undefined;
+  const tail = whyNot ?? nextStep;
+  const fileOnly = whyNot ? undefined : fileOnlyLine;
+  const described = lead || tail || fileOnly ? 'share-why-not' : undefined;
+  return (
+    <>
+      <p className="muted">{replyCaption(sender)}</p>
+      {/* The live region stays mounted and only its words change, so a screen reader announces them. */}
+      <div role="status" id="share-why-not">
+        {lead && <p className="muted">{lead}</p>}
+        {tail && <p className="muted">{tail}</p>}
+        {fileOnly && <p className="muted" id="share-file-only">{fileOnly}</p>}
+      </div>
+      <div className="share-actions">
+        {!ended && (
+          <button type="button" id="share-send-box" className="button button-primary" disabled={busy || blocked || sendBlocked} aria-describedby={described} onClick={onSend}>
+            {sending ? REPLY_SEND_WORDS.sending : failure === 'retry' ? REPLY_SEND_WORDS.tryAgain : sendToLabel(sender)}
+          </button>
+        )}
+        <button
+          type="button"
+          id="share-save"
+          className={ended ? 'button button-primary' : 'button button-text'}
+          disabled={busy || blocked}
+          aria-describedby={described}
+          onClick={() => onFile(fallback === 'save' ? 'save' : 'send')}
+        >
+          {fileInsteadLabel(fallback)}
+        </button>
+      </div>
+    </>
   );
 }
 

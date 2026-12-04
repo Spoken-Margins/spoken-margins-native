@@ -854,9 +854,13 @@ final class SessionKitCoreTests: XCTestCase {
         let a = try resolve("https://audio.example/default.mp3?episode=A", title: longTitle + "A", using: restored)
         let b = try resolve("https://audio.example/default.mp3?episode=B", title: longTitle + "B", using: restored)
         XCTAssertNotEqual(a.id, b.id)
-        let followed = try resolve(firstURL, identity: "subscription:entry", using: restored)
+        // A feed entry keeps its own identity when its signed URL rotates, and two entries stay two items.
+        let feedOnlyURL = "https://audio.example/feed-only/default.mp3?episode=3"
+        let followed = try resolve(feedOnlyURL, identity: "subscription:entry", using: restored)
         XCTAssertEqual(unstamped(try resolve("https://audio.example/new-signed-url.mp3", title: "Updated title", identity: "subscription:entry", using: restored)), unstamped(followed))
-        XCTAssertNotEqual(try resolve(firstURL, identity: "subscription:other-entry", using: restored).id, followed.id)
+        XCTAssertNotEqual(try resolve(feedOnlyURL, identity: "subscription:other-entry", using: restored).id, followed.id)
+        // #5449: an entry whose audio a link already added lands on that item, not a second row.
+        XCTAssertEqual(try resolve(firstURL, identity: "subscription:first-entry", using: restored).id, first.id)
     }
 
     func testSpeechNormalizationReducesDefuddleSocialCardToAuthoredPost() throws {

@@ -67,6 +67,25 @@ final class PresentationLedgerTests: XCTestCase {
         XCTAssertEqual(ledger.rebuildCount, 0)
     }
 
+    func testSomethingShowsUntilTheLastPresentationGoes() {
+        // #5402: banner C waits under a sheet and shows once nothing is up. Two sheets, the same build twice, and a
+        // stray disappear must not end the wait early.
+        var ledger = PresentationLedger()
+        let share = UUID()
+        let nested = UUID()
+        XCTAssertFalse(ledger.isShowingAny)
+
+        ledger.appeared(place: place, instance: share, at: 0)
+        ledger.appeared(place: "ShareSheet:12", instance: nested, at: 1)
+        ledger.appeared(place: place, instance: share, at: 1.5)
+        ledger.disappeared(instance: UUID(), at: 2)
+        ledger.disappeared(instance: nested, at: 3)
+        XCTAssertTrue(ledger.isShowingAny, "the first sheet is still up")
+
+        ledger.disappeared(instance: share, at: 4)
+        XCTAssertFalse(ledger.isShowingAny)
+    }
+
     func testAnotherItemInTheSamePlaceIsNotARebuild() {
         var ledger = PresentationLedger()
         let first = UUID()

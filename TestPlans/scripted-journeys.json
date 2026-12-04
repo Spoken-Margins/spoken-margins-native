@@ -34,10 +34,6 @@
       "journey": "J10"
     },
     {
-      "test": "SpokenMarginsAppUITests/J11FirstMinuteJourneyUITests",
-      "journey": "J11"
-    },
-    {
       "test": "SpokenMarginsAppUITests/Gate1FlowUITests/testLiveSessionPencilOpensTheWritingSheetAndSaveAddsARow",
       "journey": "Live session: the pencil opens the writing sheet with the keyboard up, and Save adds a row (#3491)"
     },
@@ -140,9 +136,21 @@
     {
       "test": "SpokenMarginsAppUITests/Gate1FlowUITests/testWrittenMarginSaveSearchStarAndDiscardPreserveTheSource",
       "journey": "Written Margin: save, search, star and discard leave the source untouched (#1184)"
+    },
+    {
+      "test": "SpokenMarginsAppUITests/Gate1FlowUITests/testLibraryUnfinishedCompletionUndoAndSearchDiscovery",
+      "journey": "Library: marking an item finished can be undone, and Search finds finished items (#1149, #123)"
+    },
+    {
+      "test": "SpokenMarginsAppUITests/Gate1FlowUITests/testSeededGate1FlowHasPlaybackMiniPlayerExportAndSettings",
+      "journey": "Seeded flow: playback, timeline, export, mini-player clear of the Library, Settings privacy copy (#1938)"
     }
   ],
   "probation": [
+    {
+      "test": "SpokenMarginsAppUITests/J1SafariShareJourneyUITests",
+      "journey": "J1 step 1 by the Safari share sheet: example.com shared from Safari reaches the Library, not \"could not read this share ... com.apple.property-list\" (#5522, #5338)"
+    },
     {
       "test": "SpokenMarginsAppUITests/VoiceOverAuditUITests",
       "journey": "VoiceOver audit of J1, J3, J5 and adding an item (#207); the Library search field and Settings tab have spoken names (#5036)"
@@ -156,19 +164,13 @@
       "journey": "J12 steps 2-6: record two Margins, send, a friend's Margin on the Margins tab and heard first (#3222); an answer opens the reply sheet on its receipt (#3792); the item screen's Share in two taps and its friend-only alert (#4688)"
     },
     {
-      "test": "SpokenMarginsAppUITests/Gate1FlowUITests/testLibraryUnfinishedCompletionUndoAndSearchDiscovery",
-      "journey": "Library: marking an item finished can be undone, and Search finds finished items (#1149, #123)",
-      "batch": 2
-    },
-    {
       "test": "SpokenMarginsAppUITests/Gate1FlowUITests/testPlaybackPullsIntoTimelineAndReflectionControlsClearTheMiniPlayerAndKeyboard",
       "journey": "Timeline reflection: the editor and its Done button clear the mini-player and the keyboard",
       "batch": 2
     },
     {
-      "test": "SpokenMarginsAppUITests/Gate1FlowUITests/testSeededGate1FlowHasPlaybackMiniPlayerExportAndSettings",
-      "journey": "Seeded flow: playback, timeline, export, mini-player clear of the Library, Settings privacy copy (#1938)",
-      "batch": 2
+      "test": "SpokenMarginsAppUITests/J11FirstMinuteJourneyUITests",
+      "journey": "J11: a fresh install opens on \"What do you want to hear first?\" and How it works reaches the Welcome and a first Margin (#5602)"
     }
   ]
 }
