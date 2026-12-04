@@ -103,6 +103,26 @@ final class SpotCheckAlignerTests: XCTestCase {
         timeline.segments.compactMap { segment in reading.sentenceStarts[segment.text].map { abs(segment.startMs - $0) } }
     }
 
+    /// The probe hears three windows from the middle of a long episode, none at its very start or end, and all of a
+    /// short one's windows when there are three or fewer (#5712 audit: a wrong page cost a whole first pass).
+    func testProbeTakesThreeMiddleWindowsOfTheFirstPass() {
+        let long = SpotCheckAligner.firstPassStarts(durationMs: 2 * 60 * 60 * 1_000)
+        let probe = SpotCheckAligner.probeStarts(from: long)
+        XCTAssertEqual(probe.count, 3)
+        XCTAssertTrue(probe.allSatisfy(long.contains))
+        XCTAssertFalse(probe.contains(long.first!))
+        XCTAssertFalse(probe.contains(long.last!))
+        XCTAssertEqual(probe, probe.sorted())
+        XCTAssertEqual(SpotCheckAligner.probeStarts(from: [0, 10, 20]), [0, 10, 20])
+        XCTAssertEqual(SpotCheckAligner.probeStarts(from: []), [])
+    }
+
+    func testAnchoredWindowsReadsBothOutcomes() {
+        XCTAssertEqual(SpotCheckAlignment.noMatch(anchoredWindows: 1, totalWindows: 3).anchoredWindows, 1)
+        let timeline = TranscriptTimeline(segments: [], chapters: [], durationMs: 1)
+        XCTAssertEqual(SpotCheckAlignment.aligned(timeline, anchoredWindows: 4, totalWindows: 5).anchoredWindows, 4)
+    }
+
     func testFirstPassSpreadsWindowsFromStartToEnd() {
         let starts = SpotCheckAligner.firstPassStarts(durationMs: 7_772_000)
         XCTAssertEqual(starts.first, 0)

@@ -65,6 +65,10 @@ enum LinkedPageTranscriptMapper {
         }
         let pages = EpisodeLinkedTextPage.candidates(for: item)
         guard !pages.isEmpty else { return Outcome(status: "skipped: no linked page", isVerdict: true) }
+        // A launch before already found that none of these pages is the episode's text: hear nothing again.
+        if NoMatchVerdicts.holds(itemId: itemId, pages: pages) {
+            return Outcome(status: "skipped: no page lined up before", isVerdict: true)
+        }
         // Never prompt for Speech Recognition from here: the listener allows it elsewhere, and the next open tries.
         guard SpeechRecognitionAccess.isAuthorized else { return Outcome(status: "waiting_for_speech_recognition", isVerdict: false) }
         if !audioURL.isFileURL, await !NetworkPath.isUnmetered() {
@@ -105,8 +109,22 @@ enum LinkedPageTranscriptMapper {
                 )
             }
         }
+        // A few windows first: when no page holds any of their words, the page isn't the episode's text, and the rest
+        // of the first pass is never transcribed.
+        let firstPassStarts = SpotCheckAligner.firstPassStarts(durationMs: durationMs)
+        let probeStarts = SpotCheckAligner.probeStarts(from: firstPassStarts)
         do {
-            windows = try await collect(SpotCheckAligner.firstPassStarts(durationMs: durationMs))
+            windows = try await collect(probeStarts)
+            let probe = windows
+            let anyPageHeard = await Task.detached(priority: .utility) {
+                texts.contains { SpotCheckAligner.align(articleText: $0.text, windows: probe, durationMs: durationMs).alignment.anchoredWindows > 0 }
+            }.value
+            guard anyPageHeard else {
+                NoMatchVerdicts.record(itemId: itemId, pages: pages)
+                return Outcome(status: "no_match: no page holds the first \(probe.count) windows", isVerdict: true)
+            }
+            let probed = Set(probeStarts)
+            windows += try await collect(firstPassStarts.filter { !probed.contains($0) })
         } catch {
             if OfflineFailure.isConnectivity(error) { return Outcome(status: "waiting_for_network", isVerdict: false) }
             return Outcome(status: "failed: \(SafeErrorText.describe(error))", isVerdict: false)
@@ -123,6 +141,7 @@ enum LinkedPageTranscriptMapper {
         }.max { $0.anchored < $1.anchored }
         guard var chosen = best else {
             let statuses = ranked.map(\.1.alignment.status).joined(separator: "; ")
+            NoMatchVerdicts.record(itemId: itemId, pages: pages)
             return Outcome(status: "no_match: \(statuses)", isVerdict: true)
         }
 
@@ -136,9 +155,13 @@ enum LinkedPageTranscriptMapper {
             }
             let current = windows
             let text = chosen.text
-            result = await Task.detached(priority: .utility) {
+            let refined = await Task.detached(priority: .utility) {
                 SpotCheckAligner.align(articleText: text, windows: current, durationMs: durationMs)
             }.value
+            // New windows in an unread stretch (an aside, an ad) can drop the share found below the line; the pass
+            // that lined up is kept then, never thrown away.
+            guard refined.alignment.timeline != nil else { break }
+            result = refined
             chosen.result = result
         }
         guard let timeline = result.alignment.timeline, !timeline.segments.isEmpty else {
@@ -151,6 +174,28 @@ enum LinkedPageTranscriptMapper {
         }
         await services.attach(timeline, itemId)
         return Outcome(status: "attached: \(result.alignment.status)", isVerdict: true)
+    }
+
+    /// Items whose linked pages were heard and none lined up, kept across launches with the pages tried, so the same
+    /// pages are never transcribed against the episode again. A new page link (the feed changed) tries again.
+    enum NoMatchVerdicts {
+        static let defaultsKey = "linkedPageTranscript.noMatchVerdicts"
+        /// The most verdicts kept; past it one is dropped to make room (a dropped item is only heard again once).
+        static let limit = 500
+
+        static func signature(_ pages: [URL]) -> String { pages.map(\.absoluteString).joined(separator: "\n") }
+
+        static func holds(itemId: String, pages: [URL], defaults: UserDefaults = .standard) -> Bool {
+            let stored = defaults.dictionary(forKey: defaultsKey) as? [String: String] ?? [:]
+            return stored[itemId] == signature(pages)
+        }
+
+        static func record(itemId: String, pages: [URL], defaults: UserDefaults = .standard) {
+            var stored = defaults.dictionary(forKey: defaultsKey) as? [String: String] ?? [:]
+            if stored.count >= limit, stored[itemId] == nil, let drop = stored.keys.sorted().first { stored[drop] = nil }
+            stored[itemId] = signature(pages)
+            defaults.set(stored, forKey: defaultsKey)
+        }
     }
 
     /// The spot checks' audio is scratch, deleted once the map is made or abandoned. A window folder that was already

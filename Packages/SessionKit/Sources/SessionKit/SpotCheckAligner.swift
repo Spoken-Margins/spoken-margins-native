@@ -26,6 +26,13 @@ public enum SpotCheckAlignment: Equatable, Sendable {
         return nil
     }
 
+    /// How many windows were found in the text, aligned or not.
+    public var anchoredWindows: Int {
+        switch self {
+        case .aligned(_, let anchored, _), .noMatch(let anchored, _): return anchored
+        }
+    }
+
     /// A short reason for diagnostics.
     public var status: String {
         switch self {
@@ -72,6 +79,17 @@ public enum SpotCheckAligner {
         let usable = durationMs - windowLengthMs
         let count = max(2, Int((Double(durationMs) / Double(firstPassSpacingMs)).rounded(.up)) + 1)
         return (0..<count).map { usable * $0 / (count - 1) }
+    }
+
+    /// The few first-pass windows heard before the rest (#5712): spread through the middle of the episode, where an
+    /// intro, an outro or an ad is least likely, so a page none of them is found in costs these and no more.
+    public static let probeCount = 3
+
+    public static func probeStarts(from firstPass: [Int]) -> [Int] {
+        guard firstPass.count > probeCount else { return firstPass }
+        let picks = (1...probeCount).map { firstPass[firstPass.count * $0 / (probeCount + 1)] }
+        var seen = Set<Int>()
+        return picks.filter { seen.insert($0).inserted }
     }
 
     /// Transcribes the windows at `starts`, in order. A window that fails (silence, music, a start past the real end
