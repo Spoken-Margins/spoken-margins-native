@@ -438,20 +438,25 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
               {unheardMarginMs === null ? LABELS.startWithUnheard : startWithUnheardLabel(rows, unheardMarginMs)}
             </button>
           )}
-          <button
-            ref={unheardAt === null ? playRef : undefined}
-            type="button"
-            className={`button arrival-play${unheardAt === null ? ' button-primary' : ''}`}
-            disabled={busy}
-            onClick={() => play(read, 0)}
-          >
-            {LABELS.startFromBeginning}
-          </button>
-          {/* A whole first listen with the Margins off (#5689): from the beginning, as the start above. */}
-          <button type="button" className="button arrival-play" disabled={busy} aria-label={quietStartSpoken(who)} onClick={() => play(read, 0, undefined, true)}>
-            <BubbleOffIcon size={22} />
-            {QUIET_START.episode}
-          </button>
+          {unheardAt === null ? (
+            <button ref={playRef} type="button" className="button button-primary arrival-play" disabled={busy} onClick={() => play(read, 0)}>
+              {LABELS.startFromBeginning}
+            </button>
+          ) : null}
+          {/* Side by side under the suggested start, in short words (Cole, 2026-12-04, #5801). Their spoken names keep
+              the full words, and each contains the words shown. */}
+          <div className="arrival-starts-pair">
+            {unheardAt !== null && (
+              <button type="button" className="button arrival-play" disabled={busy} aria-label={LABELS.startFromBeginning} onClick={() => play(read, 0)}>
+                From the beginning
+              </button>
+            )}
+            {/* A whole first listen with the Margins off (#5689): from the beginning, as the start above. */}
+            <button type="button" className="button arrival-play" disabled={busy} aria-label={quietStartSpoken(who)} onClick={() => play(read, 0, undefined, true)}>
+              <BubbleOffIcon size={22} />
+              Margins later
+            </button>
+          </div>
         </div>
       </div>
     );

@@ -1948,6 +1948,16 @@ body:not(:has(.mini-player)) .toasts {
   color: var(--muted);
 }
 
+.arrival-preview .arrival-opened {
+  /* On the preview's dark ground the page's muted ink was 2.3:1 and the link's 1.3:1; these are 6.5:1 and 10:1
+     (WCAG 1.4.3 asks 4.5:1; Cole, 2026-12-04, #5801). */
+  color: var(--listening-secondary);
+}
+
+.arrival-preview .arrival-dont-tell {
+  color: var(--listening-accent);
+}
+
 .arrival-dont-tell {
   min-height: 44px;
   padding: 0 4px;
@@ -2197,8 +2207,7 @@ body:not(:has(.mini-player)) .toasts {
   border-top: 1px solid var(--rule);
 }
 
-/* On Now the dock also holds Write and Record a Margin (#5801). On both tabs Next Margin sits in the dock, on its own
-   line, instead of floating over the page, so it never covers a button ("Jump to this Margin", Record). */
+/* On Now the dock also holds Write and Record a Margin (#5801), so the floating Next Margin pill covers no Margin button. */
 .np-on-now {
   --np-dock-h: 136px;
 }
@@ -2215,11 +2224,6 @@ body:not(:has(.mini-player)) .toasts {
   flex: 1 1 0;
   min-width: 0;
   min-height: 48px;
-}
-
-.np-dock .mc-pill {
-  position: static;
-  justify-self: end;
 }
 
 .np-on-margins .np-dock {
@@ -2322,7 +2326,7 @@ body:not(:has(.mini-player)) .toasts {
   color: #141a14;
 }
 
-/* Next Margin: a small pill in the dock, on its own line above the tabs (#5801), on whichever tab shows. It also says the Margins' state
+/* Next Margin: a small pill floating just above the dock, on whichever tab shows (Cole, 2026-12-04: floating). It also says the Margins' state
    (#5689): a leading bubble segment turns them off for this listen; off, it reads "Margins off"; with nothing ahead,
    a filled "Skip to Sam's Margins" rises in. */
 .mc-pill {
@@ -2805,6 +2809,25 @@ body:not(:has(.mini-player)) .toasts {
   background: var(--tray);
   color: #fff;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
+}
+
+/* The two secondary starts share a line under the suggested one (Cole, 2026-12-04, #5801); they stack again only at
+   large text, where their words no longer fit side by side. */
+.arrival-starts-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 480px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.arrival-starts-pair .arrival-play {
+  flex: 1 1 9em;
+  width: auto;
+  margin: 0;
+  padding: 0 10px;
+  font-size: 1rem;
 }
 
 .arrival-starts .arrival-play.button-primary {

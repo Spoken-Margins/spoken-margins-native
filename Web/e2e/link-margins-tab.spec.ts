@@ -152,9 +152,10 @@ test('Episode first, Margins later: crossing a Margin plays nothing, and the pil
   await expect(arrival.getByRole('button', { name: 'Start from the beginning' })).toBeVisible();
   const quietStart = arrival.getByRole('button', { name: /^Episode first, Margins later\. .+ Margins stay quiet for this listen\.$/ });
   await expect(quietStart).toBeVisible();
-  await expect(quietStart).toHaveText('Episode first, Margins later');
+  await expect(quietStart).toHaveText('Margins later');
   const starts = await page.locator('.arrival-starts .arrival-play').allTextContents();
-  expect(starts.map((s) => s.trim())).toEqual([UNHEARD_START_WORDS, 'Start from the beginning', 'Episode first, Margins later']);
+  // The two secondary starts share a line, in short words; their spoken names keep the full words (#5801).
+  expect(starts.map((s) => s.trim())).toEqual([UNHEARD_START_WORDS, 'From the beginning', 'Margins later']);
   await shot(page, 'quiet-1-arrival');
 
   // 2. It starts at the beginning, on Now (not the Margins tab), and the pill says the Margins are off.

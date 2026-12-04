@@ -186,6 +186,10 @@ export function MarginRow({
   const stoppable = replyLine !== undefined && parent !== undefined;
   const replying = margin.replyToId !== undefined;
   const replyable = onReply !== undefined && firesByItself(margin);
+  // The second Reply is only for a Margin too long to see whole on one screen (Cole, 2026-12-04, #5801): its words
+  // taller than half the window.
+  const wordsRef = useRef<HTMLButtonElement>(null);
+  const long = useTallerThan(wordsRef, 0.5, replyable);
   const change = async () => {
     try {
       await data.addMargin(replying ? stopReplying(margin) : resumeReplying(margin));
@@ -212,6 +216,7 @@ export function MarginRow({
   return (
     <li className={`margin${newest ? ' is-newest' : ''}${indented ? ' is-reply' : ''}`}>
       <button
+        ref={wordsRef}
         type="button"
         className="margin-open"
         aria-label={`${threadLine ? `${threadLine}. ` : ''}Play from ${formatClock(margin.atSeconds)}: ${label}${details ? `. ${details}` : ''}`}
@@ -259,7 +264,7 @@ export function MarginRow({
       </span>
       {/* A second Reply where a long Margin ends, for a thumb that has just read it. The same control as the one above,
           so a screen reader and the keyboard meet it once (the one above). */}
-      {replyable && (
+      {replyable && long && (
         <span className="margin-foot">
           <button type="button" className="margin-reply" aria-hidden="true" tabIndex={-1} disabled={replyDisabled} onClick={() => onReply(margin)} data-testid="margin-reply-below">
             Reply
@@ -268,4 +273,23 @@ export function MarginRow({
       )}
     </li>
   );
+}
+
+/** Whether the element is taller than `share` of the window, kept current as either changes size. Off: always false. */
+function useTallerThan(ref: { current: HTMLElement | null }, share: number, on: boolean): boolean {
+  const [taller, setTaller] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!on || !el) return;
+    const check = () => setTaller(el.getBoundingClientRect().height > window.innerHeight * share);
+    check();
+    window.addEventListener('resize', check);
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(check);
+    observer?.observe(el);
+    return () => {
+      window.removeEventListener('resize', check);
+      observer?.disconnect();
+    };
+  }, [ref, share, on]);
+  return on && taller;
 }
