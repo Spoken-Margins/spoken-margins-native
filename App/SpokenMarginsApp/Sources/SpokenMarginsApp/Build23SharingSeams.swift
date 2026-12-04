@@ -291,6 +291,10 @@ struct Build23ImportedLayerSnapshot: Identifiable, Equatable {
     /// "Tell Sam you got it" on this card, when this packet answers one of the listener's own Margins (#3902). Nil for a
     /// first share.
     var receipt: ReplyReceipt.Offer? = nil
+    /// "✦ 5 stops from Claude" for a stop set (#5475), whose card is that one line and opens Manage. Nil for a friend's layer.
+    var stopSetTitle: String? = nil
+    /// A person's stops, not an AI's: the card's symbol.
+    var stopsByPerson = false
 }
 
 /// Canonical sender actions. Ultra UI work should call these actions rather
@@ -362,6 +366,8 @@ enum Build23RecipientAction: Equatable {
     case hideSender(layerID: String)
     /// Hides this one Margin, on this phone only (#2846).
     case hideMargin(layerID: String, marginID: String)
+    /// A stop set's card (#5475): Find the good parts opens on Manage.
+    case manageStops
 }
 
 @MainActor
@@ -784,7 +790,12 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
                     margins: margins,
                     reportURL: layer.shareLinkId.flatMap(ShareLinkReport.pageURL(forLinkId:)),
                     senderId: SenderID.valid(layer.senderId),
-                    receipt: receipts.byLayer[layer.id]
+                    receipt: receipts.byLayer[layer.id],
+                    stopSetTitle: layer.isStopLayer ? StopLayerPlan.setTitle(
+                        count: item.importedCommentaryInterjections[layer.id, default: []]
+                            .filter { StopLayerPlan.placement($0.resolution).isPlaced }.count,
+                        contributor: layer.stopContributorName) : nil,
+                    stopsByPerson: layer.stopMaker == .person
                 )
             }
     }
@@ -926,6 +937,8 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
 
     func send(_ action: Build23RecipientAction) {
         switch action {
+        case .manageStops:
+            model.openFindGoodParts()
         case .requestMissingSource:
             guard let review = model.spokenMarginsPackageImportReview,
                   review.requiresRecipientItem else { return }

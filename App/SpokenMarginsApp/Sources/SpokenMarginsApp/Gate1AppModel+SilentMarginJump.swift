@@ -111,6 +111,18 @@ extension Gate1AppModel {
         silentMarginLanding = landing
     }
 
+    /// "3 of 5": the stop's place among its layer's placed stops, in article order.
+    private func stopPosition(of row: SharedMarginRow) -> String? {
+        let placed = sharedMarginRows.filter { $0.layer.id == row.layer.id }
+            .compactMap { other in SharedMarginReplyPlace(other.interjection).flatMap { place -> (String, Int)? in
+                if case .text(let offset) = place { return (other.interjection.id, offset) }
+                return nil
+            } }
+            .sorted { $0.1 < $1.1 }
+        guard let index = placed.firstIndex(where: { $0.0 == row.interjection.id }) else { return nil }
+        return "\(index + 1) of \(placed.count)"
+    }
+
     /// Seek to the landing's place, play on, show its card and, for a friend's Margin when the details sheet's own rule says so, mark
     /// it heard (a note reading was turned off for is met by landing, #3427; one with no voice on this phone stays unmarked, #3402: a
     /// voice downloaded later still has it to read). The listener's own note (`friend` nil) has nothing to mark. False when the seek
@@ -124,6 +136,9 @@ extension Gate1AppModel {
         }
         guard moved else { return false }
         if !snapshot.status.isPlaybackActive { resumePlayback() }
+        var landing = landing
+        // A stop from a stop layer says where it is in its set: "3 of 5" (#5475).
+        if let row, row.layer.isStopLayer { landing.stopPosition = stopPosition(of: row) }
         silentMarginLanding = landing
         guard let margin = row?.interjection else { return true }
         if margin.isWritten, margin.isNewToListener, !margin.readAloudChoice { markSharedMarginHeard(margin) }

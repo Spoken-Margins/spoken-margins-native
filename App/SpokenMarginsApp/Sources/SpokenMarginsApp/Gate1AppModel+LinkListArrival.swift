@@ -1,5 +1,6 @@
 import Foundation
 import SessionKit
+import SessionKitSharing
 
 // A link list from the listener's own AI reaches the app (#4683, Design section 2f). Four entries lead here: the Quick
 // Folder (on its own, or tapped), Paste & go, and the handoff folder. `LinkListArrivalPlan` in SessionKit decides what a
@@ -88,6 +89,13 @@ extension Gate1AppModel {
     func runLinkListArrival(
         _ list: LinkListFile, route: LinkListArrivalPlan.Route, quickFolderFileID: String? = nil, handoffEntry: LinkListHandoffFolder.Entry? = nil
     ) async -> LinkListArrivalResult {
+        // A reply for one item that came back the long way (iOS ended the app during the chat, #5475): Find the good parts
+        // opens on Preview for its item. An item not in the Library yet goes through the arrival, and its stops wait.
+        if let reply = list.stopReply, reply.isPerItemReply(listTitle: list.title, listEntryCount: list.entries.count),
+           await openGoodPartsPreview(reply: reply, preferredItemId: nil) {
+            AIReplyExpectation.end()
+            return LinkListArrivalResult(attempted: true, notTried: nil, allLanded: true, changedAnything: false, message: nil, kind: nil)
+        }
         let plan = LinkListArrivalPlan.make(list: list, followedFeedKeys: followedFeedKeys, isOffline: connectivity.isOffline)
         guard plan.attempt == .attempt else { return .skipped(.offline) }
         // The entry checked the gate before it started, but a Files folder import can begin while it waited on a file read;
@@ -146,9 +154,23 @@ extension Gate1AppModel {
             return LinkListArrivalResult(
                 attempted: true, notTried: nil, allLanded: false, changedAnything: suggested > 0, message: nil, kind: nil)
         }
-        let banner = LinkListArrivalPlan.banner(
+        var banner = LinkListArrivalPlan.banner(
             base: base, suggested: suggested, madeItems: madeItems, isTitled: plan.isTitled, collectionIsNew: collectionIsNew,
             mentionsFollowing: true) // Following's "Suggested by your AI" row shows them
+        // The list's stops (#5475) go on the items its links name, after the items are in; the line says so.
+        if let reply = list.stopReply, reply.stopCount > 0 {
+            if let suffix = await attachArrivalStops(reply) {
+                // A list of stops alone has no other line to add them to.
+                if base == nil, suggested == 0 { banner.message = suffix.trimmingCharacters(in: .whitespaces) } else { banner.message += suffix }
+                if banner.kind == .failure, failed == 0 { banner.kind = .success }
+            } else if base == nil, suggested == 0 {
+                // Stops for something brought in whose title names no Library item (or two): say so, never a line about shows.
+                banner.message = StopLayerPlan.unknownItemMessage
+                banner.kind = .failure
+                banner.offersUndo = false
+            }
+            placePendingStopsInBackground() // stops an earlier list left waiting, now that more text may be in
+        }
         // Saved on every attempted arrival with its banner's words (#5472, Design 2a), not only when something was made.
         LinkListArrivalRecord(title: plan.title, date: Date(), summary: banner.message).save()
         let result = LinkListArrivalResult(

@@ -227,7 +227,9 @@ struct PinnedMarginCardBody: View {
     }
 
     private var icon: String {
-        switch card.stage {
+        // A stop someone marked (#5475): sparkles for an AI's, a person for a person's, whatever the stage.
+        if case .stop(_, let maker) = card.subject { return maker == .person ? "person.crop.circle" : "sparkles" }
+        return switch card.stage {
         case .speaking, .reading, .voicePaused, .loading: "waveform"
         case .failed: "exclamationmark.triangle"
         case .comingUp, .waitingForTap, .silentHere, .upNext: "text.bubble"

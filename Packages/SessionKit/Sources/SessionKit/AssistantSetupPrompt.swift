@@ -34,12 +34,15 @@ public enum AssistantSetupPrompt {
     ///   - timeZone: the phone's time zone, which decides what day it is.
     ///   - notes: what the listener's brief is for, or nil. Left out when it is empty after cleaning.
     ///   - quickFolderName: the chosen Quick Folder's name, or nil when none is chosen.
+    ///   - offersStops: the Labs switch "Find the good parts with your AI" is on (#5475): the AI may add stops to long
+    ///     items, and the example names the AI in `by`. Off, the prompt is exactly as before.
     public static func make(
         date: Date,
         locale: Locale = .current,
         timeZone: TimeZone = .current,
         notes: String? = nil,
-        quickFolderName: String? = nil
+        quickFolderName: String? = nil,
+        offersStops: Bool = false
     ) -> String {
         var lines: [String] = []
         lines.append("\(firstSentence) Please help me build a daily brief: a short list of things worth my time.")
@@ -51,6 +54,7 @@ public enum AssistantSetupPrompt {
         lines.append("3. When you have what you need, or I say \"make the list\", give me the list: \(briefItemCount) things unless I ask for a different number. Articles, newsletter posts, podcast episodes or PDFs. Use each one's own page; for a podcast episode, an Apple Podcasts episode link if you can. Open each link if you can browse, and leave out any that don't load.")
         lines.append("4. If you find a show or newsletter I'd like to follow, you may add its RSS feed link with \"follow\": true, at most \(LinkListFile.maxFollows). Use the feed itself (for many newsletters, the address ending in /feed), never a podcasts.apple.com link. Spoken Margins asks me before following anything.")
         lines.append("5. On later days, or on a schedule I set up with you, skip the questions and make that day's list, unless I tell you something changed.")
+        if offersStops { lines.append(GoodPartsPrompt.briefParagraph) }
         if let notes = cleanedNotes(notes) {
             lines.append("What my brief is for: \(notes)")
         }
@@ -60,6 +64,7 @@ public enum AssistantSetupPrompt {
         lines.append("```json")
         lines.append("{")
         lines.append("  \"schemaVersion\": \"\(LinkListFile.schemaVersion)\",")
+        if offersStops { lines.append("  \"by\": \"Claude\",") }
         lines.append("  \"title\": \"Morning brief, \(dayName(date, locale: locale, timeZone: timeZone))\",")
         lines.append("  \"entries\": [")
         lines.append("    { \"url\": \"https://example.com/article\" },")

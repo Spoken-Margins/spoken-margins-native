@@ -36,6 +36,34 @@ A `"follow": true` entry is never added as an item, on any route. It waits with 
 
 A build that doesn't know `follow` ignores it and adds the link as if pasted. A link list is not a packet, so that is acceptable.
 
+## Stops (#5475)
+
+A list may carry the passages of a long item worth hearing, as "stops". Every field below is optional, there is no new `schemaVersion`, and a build that doesn't know them reads the list as a plain list.
+
+```json
+{
+  "schemaVersion": "spoken-margins.link-list.v1",
+  "by": "Claude",
+  "entries": [
+    {
+      "url": "https://example.org/rsi-review",
+      "title": "How Close Is Recursive Self-Improvement?",
+      "stops": [
+        { "quote": "The case for a fast takeoff rests almost entirely on one assumption", "note": "The one-paragraph claim the whole review defends" }
+      ]
+    }
+  ]
+}
+```
+
+1. `by` names who chose the stops, trimmed and cut to 40 characters. Without it the app says "your AI". `madeBy` is `"ai"` (the default) or `"person"`; it is self-declared, and only changes the card's symbol.
+2. `stops` is per entry. `quote` is the passage's opening words, copied exactly: at least 24 characters (that works without spaces too, for text with none) and at most 1,000. `note` is one line on why, cut at a word to 200 characters with "…". The first 12 stops are kept. A stop missing either field is dropped and listed as "Not added. It came without its words."; a quote under 24 characters as "Not added. Its words are too few to find."
+3. An entry may leave out `url` only when it has `stops` and a `title`: it is for something the listener brought in as a file or as text. Such an entry is never an item to add, and isn't named as skipped. A list holding only such entries is accepted.
+4. Each quote is placed with the same resolver packets use (`PortableArticleAnchorResolver`). One exact place places the stop at the passage's start. More than one is "It matches more than one place", none is "Its words aren't in this article"; neither becomes a stop. Nothing is ever placed by guess.
+5. An entry finds its item by its link (the canonical-URL match the link import uses), or, without a link, by its title (NFC, case-folded, whitespace collapsed) when exactly one Library item has it.
+6. Stops are stored as a silent stop set on the item, one per item and contributor (`StopLayerPlan`, SessionKitSharing): no new table, column or packet field. The same set twice is one set. A set from the same contributor replaces the older one on the Find the good parts sheet; on a list's arrival, an older live set is kept and the new one skipped. A stop set is never sent in a packet, an export or a share link, and is never offered a reply.
+7. On the Find the good parts sheet the reply is previewed before anything is stored. On every other route the list arrives as usual, then each entry's stops go on that entry's item, waiting for the item's text when it isn't on the phone yet (placed when it comes in, or at the next launch). A list with one untitled entry with stops is a reply for one item that came the long way, and opens the sheet's Preview for its item.
+
 ## Pasted text
 
 A listener can paste the whole reply from their own assistant, which is prose around one JSON block (`LinkListText` in SessionKit, #4683). The app reads pasted text as a link list only when it holds the marker `spoken-margins.link-list.` (case-sensitive). Text without the marker is never a list. Its one refusal is in item 8: a JSON list that lost its marker.

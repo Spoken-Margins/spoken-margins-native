@@ -636,6 +636,7 @@ struct SettingsScreen: View, Equatable {
 
     @ViewBuilder
     private var aboutSection: some View {
+        GoodPartsLabsSection()
         Section {
                 LabeledContent("Processing", value: "On device")
                     .accessibilityIdentifier("settings.ai.processing")

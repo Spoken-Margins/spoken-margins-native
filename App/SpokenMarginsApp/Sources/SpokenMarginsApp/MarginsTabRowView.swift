@@ -111,6 +111,9 @@ struct MarginsTabRowView: View {
             if isUnheard {
                 Circle().fill(Self.unheardBlue).frame(width: 8, height: 8).accessibilityHidden(true)
             }
+            if row.isStop {
+                Image(systemName: "sparkles").accessibilityLabel("Stop") // a stop from a stop set (#5475)
+            }
             Text(row.shownName)
                 .font(isHeard ? .subheadline.weight(.semibold) : .body.weight(.semibold))
                 .foregroundStyle(isHeard ? AppColors.watchSecondary : .white)

@@ -95,7 +95,7 @@ private struct Build23ImportedLayerList: View, Equatable {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if !hidesHeading {
-                Text(FriendArrivalWords.sectionTitle(senderLabels: layers.map(\.senderLabel)))
+                Text(FriendArrivalWords.sectionTitle(senderLabels: layers.filter { $0.stopSetTitle == nil }.map(\.senderLabel)))
                     .font(.title3.weight(.bold))
                     .screenTitle()
                     .foregroundStyle(AppColors.text)
@@ -107,13 +107,43 @@ private struct Build23ImportedLayerList: View, Equatable {
                 // A plain stack: nothing on the item screen is lazy; a lazy stack there froze the screen on scroll (#3781).
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(layers) { layer in
-                        layerCard(layer)
+                        if let title = layer.stopSetTitle {
+                            stopSetCard(layer, title: title)
+                        } else {
+                            layerCard(layer)
+                        }
                     }
                 }
             }
         }
         .frame(maxWidth: 760, alignment: .leading)
         .padding(.vertical, 12)
+    }
+
+    /// A stop set (#5475): one line that opens Find the good parts on Manage. No Mute, play mode, Report or Hide this
+    /// sender: the stops are the listener's own choice, silent, and never from a sender.
+    private func stopSetCard(_ layer: Build23ImportedLayerSnapshot, title: String) -> some View {
+        Button { coordinator.send(.manageStops) } label: {
+            ExperienceSurface(tint: AppColors.plum.opacity(0.08)) {
+                HStack(spacing: 10) {
+                    Image(systemName: layer.stopsByPerson ? "person.crop.circle" : "sparkles")
+                        .foregroundStyle(AppColors.plum)
+                        .accessibilityHidden(true)
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(AppColors.text)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(AppColors.secondaryText)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows where the stops are, and lets you remove them")
+        .accessibilityIdentifier("build23.imported.layer.\(layer.id).stops")
     }
 
     private func layerCard(_ layer: Build23ImportedLayerSnapshot) -> some View {

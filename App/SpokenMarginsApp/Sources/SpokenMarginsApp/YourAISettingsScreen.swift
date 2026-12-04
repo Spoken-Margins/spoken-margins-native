@@ -147,7 +147,8 @@ struct YourAISettingsScreen: View {
     /// The prompt as of now: today's date, the listener's notes, and the Quick Folder's name once one is chosen.
     private func promptText() -> String {
         let status = folderStatus
-        return AssistantSetupPrompt.make(date: Date(), notes: notes, quickFolderName: status.hasFolder ? status.name : nil)
+        return AssistantSetupPrompt.make(
+            date: Date(), notes: notes, quickFolderName: status.hasFolder ? status.name : nil, offersStops: GoodPartsLabs.isOn())
     }
 
     /// Copies the prompt and starts expecting the AI's reply, with the change count of this copy, so the prompt itself

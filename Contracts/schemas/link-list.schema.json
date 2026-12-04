@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spokenmargins.local/schemas/link-list.schema.json",
+  "title": "LinkList",
+  "description": "A link list from a listener's own AI (docs/link-list-format.md), with the optional stops of #5475. The reader is more forgiving than this schema: unknown keys are ignored, an entry it can't use is skipped and named, and a stop missing its words is listed as not added.",
+  "type": "object",
+  "required": ["schemaVersion", "entries"],
+  "properties": {
+    "schemaVersion": { "const": "spoken-margins.link-list.v1" },
+    "title": { "type": "string" },
+    "by": { "type": "string", "maxLength": 40 },
+    "madeBy": { "enum": ["ai", "person"] },
+    "entries": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "properties": {
+          "url": { "type": "string", "pattern": "^https://" },
+          "title": { "type": "string" },
+          "follow": { "type": "boolean" },
+          "stops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["quote", "note"],
+              "properties": {
+                "quote": { "type": "string", "minLength": 24, "maxLength": 1000 },
+                "note": { "type": "string" }
+              }
+            }
+          }
+        },
+        "anyOf": [
+          { "required": ["url"] },
+          { "required": ["title", "stops"] }
+        ]
+      }
+    }
+  }
+}
