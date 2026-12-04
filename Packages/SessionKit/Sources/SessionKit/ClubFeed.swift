@@ -86,6 +86,8 @@ public enum ClubFeed {
             faces.append(face)
             if faces.count == limit { break }
         }
+        // As in ``people(of:hidden:)``: a post waiting for its book has a sender this phone can't name yet.
+        if faces.isEmpty, !record.waitingPosts.isEmpty { faces.append(face(senderId: nil, label: nil)) }
         return faces
     }
 
@@ -157,10 +159,11 @@ public enum ClubFeed {
             let who = namesLine(newSenders)
             return who.isEmpty ? newestTitle : "\(who) · \(newestTitle)"
         }
-        // A post waiting for its book still counts: only a club with none at all is "Just you so far".
-        guard let last = record.lastPostAt ?? record.lastAnyPostAt else { return ClubWords.justYou }
+        // A post waiting for its book still counts: only a club with none at all is "Just you so far". When the newest
+        // post is one waiting for its book, its title is sealed in it, so the line names no title rather than an older one.
+        guard let last = record.lastAnyPostAt else { return ClubWords.justYou }
         let date = dateWords(last, now: now, calendar: calendar, locale: locale)
-        guard let lastTitle else { return "Last post \(date)" }
+        guard let lastTitle, record.lastPostAt == last else { return "Last post \(date)" }
         return "Last post \(date) · \(lastTitle)"
     }
 
@@ -223,8 +226,8 @@ public enum ClubFeed {
         return own.filter { $0.canShare && !record.hasPosted($0) }
     }
 
-    /// The items the Post sheet ticks: those holding N's Margins, and in a club with no posts (none waiting either), the item of the
-    /// listener's newest offerable Margin too.
+    /// The items the Post sheet ticks: those holding N's Margins, and in a club with no posts (none waiting either),
+    /// the item of the listener's newest offerable Margin too.
     public static func tickedItemIds(_ own: [OwnMargin], in record: ClubRecord) -> Set<String> {
         var ticked = Set(postable(own, in: record).map(\.itemId))
         if !record.hasAnyPost, let newest = offerable(own, in: record).max(by: { $0.createdAt < $1.createdAt }) {

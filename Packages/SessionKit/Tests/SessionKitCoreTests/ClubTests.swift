@@ -544,6 +544,15 @@ final class ClubTests: XCTestCase {
         XCTAssertTrue(line.hasPrefix("Last post "), line)
         XCTAssertEqual(ClubFeed.sortDate(of: record), seen)
 
+        // An older imported post doesn't lend its title to a newer waiting one.
+        var mixed = record
+        mixed = mixed.adding(.init(seq: 0, packageDigest: "d0", layerId: "l0", senderId: nil, senderLabel: "Ana", itemId: "i", receivedAt: joined))
+        XCTAssertEqual(
+            ClubFeed.rowSubtitle(record: mixed, newCount: 0, newSenders: [], newestTitle: nil, lastTitle: "Ch. 1", now: tenDays, calendar: calendar),
+            ClubFeed.rowSubtitle(record: record, newCount: 0, newSenders: [], newestTitle: nil, lastTitle: nil, now: tenDays, calendar: calendar)
+        )
+
+        XCTAssertEqual(ClubFeed.faces(of: record, hidden: HiddenSenders()).map(\.name), ["A friend"])
         let people = ClubFeed.people(of: record, hidden: HiddenSenders())
         XCTAssertEqual(people.map(\.name), ["A friend"])
         XCTAssertNotEqual(ClubFeed.peopleLine(people), ClubWords.justYou)
