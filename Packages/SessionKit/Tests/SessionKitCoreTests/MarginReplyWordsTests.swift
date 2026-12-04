@@ -25,7 +25,7 @@ final class MarginReplyWordsTests: XCTestCase {
     }
 
     private func caption(label: String?, text: String, timeMs: Int?) -> String {
-        MarginReplyDraft(parent: parent(text: text, timeMs: timeMs), in: layer(label: label)).caption
+        MarginReplyDraft(parent: parent(text: text, timeMs: timeMs), in: layer(label: label))!.caption
     }
 
     private let stand = "Voice Margin at 1:45 in \u{201C}More Perfect: Cruel and Unusual\u{201D}, recorded 9 Nov 2026"

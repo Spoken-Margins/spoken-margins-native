@@ -11,12 +11,22 @@ public struct PinnedMarginCard: Equatable, Sendable {
         case yours
         /// A friend's Margin, with the name on their layer when it has one.
         case friend(String?)
+        /// A stop someone marked as worth hearing (#5475): the contributor's name (`by`), nil for "your AI", and who made it.
+        case stop(String?, StopLayerReply.Maker)
+
+        /// Whether this is a stop, not a Margin.
+        public var isStop: Bool {
+            if case .stop = self { return true }
+            return false
+        }
 
         /// The sender's cleaned name, nil for your own Margin and for a sender with no name.
         public var name: String? {
             switch self {
             case .yours: nil
             case .friend(let name): Self.cleaned(name)
+            case .stop(let name, _):
+                name.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             }
         }
 
@@ -51,6 +61,7 @@ public struct PinnedMarginCard: Equatable, Sendable {
             switch self {
             case .yours: "Your Margin"
             case .friend: name.map { "Margin from \($0)" } ?? "Shared Margin"
+            case .stop(_, let maker): "Stop from \(name ?? (maker == .person ? "a friend" : "your AI"))"
             }
         }
 
@@ -59,6 +70,7 @@ public struct PinnedMarginCard: Equatable, Sendable {
             switch self {
             case .yours: "Loading your Margin"
             case .friend: name.map { "Loading \($0)'s Margin" } ?? "Loading this Margin"
+            case .stop: "Loading this stop"
             }
         }
 
@@ -67,6 +79,7 @@ public struct PinnedMarginCard: Equatable, Sendable {
             switch self {
             case .yours: "your words"
             case .friend: name.map { "\($0)'s words" } ?? "this Margin"
+            case .stop: "this stop's note"
             }
         }
     }

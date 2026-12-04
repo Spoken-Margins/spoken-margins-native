@@ -20,9 +20,10 @@ public enum FirstLaunchFriendLinkCard {
         isFirstRunOpening && !libraryHoldsFriendPacket
     }
 
-    /// A friend's packet is in the Library: any layer that is not deleted, enabled or not, whoever sent it.
+    /// A friend's packet is in the Library: any layer that is not deleted, enabled or not, whoever sent it. A stop layer
+    /// (#5475) is no friend's packet.
     public static func libraryHoldsFriendPacket(layers: [ImportedCommentaryLayer]) -> Bool {
-        layers.contains { $0.deletedAt == nil }
+        layers.friendLayers.contains { $0.deletedAt == nil }
     }
 
     public enum PasteResult: Equatable, Sendable {

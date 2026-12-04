@@ -1,24 +1,42 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Spoken Margins link list (docs/link-list-format.md)",
+  "$id": "https://spokenmargins.local/schemas/link-list.schema.json",
+  "title": "LinkList",
+  "description": "A Spoken Margins link list from a listener's own AI (docs/link-list-format.md), with the optional followList of #5474 and the optional stops of #5475. The reader is more forgiving than this schema: unknown keys are ignored, an entry it can't use is skipped and named, and a stop missing its words is listed as not added.",
   "type": "object",
   "required": ["schemaVersion", "entries"],
   "properties": {
-    "schemaVersion": {"const": "spoken-margins.link-list.v1"},
-    "title": {"type": "string"},
-    "followList": {"type": "string"},
+    "schemaVersion": { "const": "spoken-margins.link-list.v1" },
+    "title": { "type": "string" },
+    "followList": { "type": "string" },
+    "by": { "type": "string", "maxLength": 40 },
+    "madeBy": { "enum": ["ai", "person"] },
     "entries": {
       "type": "array",
       "minItems": 1,
       "maxItems": 50,
       "items": {
         "type": "object",
-        "required": ["url"],
         "properties": {
-          "url": {"type": "string", "pattern": "^https://[^/]+"},
-          "title": {"type": "string"},
-          "follow": {"type": "boolean"}
+          "url": { "type": "string", "pattern": "^https://[^/]+" },
+          "title": { "type": "string" },
+          "follow": { "type": "boolean" },
+          "stops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["quote", "note"],
+              "properties": {
+                "quote": { "type": "string", "minLength": 24, "maxLength": 1000 },
+                "note": { "type": "string" }
+              }
+            }
+          }
         },
+        "anyOf": [
+          { "required": ["url"] },
+          { "required": ["title", "stops"] }
+        ],
         "additionalProperties": true
       }
     }

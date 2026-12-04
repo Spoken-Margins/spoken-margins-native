@@ -91,6 +91,7 @@ struct Gate1RootView: View {
             Build23SenderSharingHost(coordinator: sharingCoordinator)
                 .environmentObject(model)
         }
+        .modifier(FindGoodPartsPresentation(goodParts: model.goodParts, model: model)) // #5475
         .modifier(SharedPacketImportSheet(model: model) {
             Build23RecipientSharingHost(coordinator: sharingCoordinator)
                 .environmentObject(model)

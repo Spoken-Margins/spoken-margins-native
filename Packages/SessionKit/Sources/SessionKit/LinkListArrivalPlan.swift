@@ -160,6 +160,34 @@ public struct LinkListArrivalPlan: Equatable, Sendable {
         return Banner(message: message, kind: base.kind, offersUndo: offersUndo)
     }
 
+    // MARK: - Stops beside the rest of a pick (#5475)
+
+    /// One banner for a Files pick that said something of its own (made a collection, shows waiting in Following) and
+    /// carried stops too: its line, then the stops line, so neither replaces the other. Stops that failed beside a line
+    /// that went fine make a warning.
+    public static func withStops(
+        _ said: LibraryCollectionImport.Summary?, stops: LibraryCollectionImport.Summary?
+    ) -> LibraryCollectionImport.Summary? {
+        guard let stops else { return said }
+        guard let said else { return stops }
+        let kind: LibraryCollectionImport.Summary.Kind
+        switch (said.kind, stops.kind) {
+        case (.success, .success): kind = .success
+        case (.failure, .failure): kind = .failure
+        default: kind = .warning
+        }
+        return LibraryCollectionImport.Summary(message: said.message + " " + stops.message, kind: kind)
+    }
+
+    /// The Files route's line for untitled lists: "Added N links from your list." when links went in, else the follows
+    /// line when the lists held shows to follow and nothing failed; then the stops lines. Empty when there is nothing to
+    /// say (a reply for one item opened Find the good parts instead).
+    public static func filesPickLine(added: Int, followsLine: String?, stopLines: [String], hasProblems: Bool) -> String {
+        let lead = added > 0 ? "Added \(added) \(added == 1 ? "link" : "links") from your list."
+            : (hasProblems ? nil : followsLine)
+        return ([lead].compactMap { $0 } + stopLines).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
     // MARK: - A named collection from the listener's AI (#5474, Design 2d)
 
     /// "Your AI made a collection: “Space news”, 6 shows. It's waiting in Following."

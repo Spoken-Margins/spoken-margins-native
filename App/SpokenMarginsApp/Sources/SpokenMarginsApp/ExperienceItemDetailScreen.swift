@@ -18,6 +18,8 @@ struct ExperienceItemDetailScreen: View {
     /// Saved live-session photos for Recent Margins (#4180), observed directly so they appear once the launch load finishes.
     @ObservedObject private var photoIndex = SavedMarginPhotoIndex.shared
 
+    /// Settings › About › Labs: "Find the good parts with your AI" (#5475).
+    @AppStorage(GoodPartsLabs.defaultsKey) private var goodPartsLabsOn = false
     /// The followed show this item came from, for **Show less like this** (#4046 PR 12); nil for an item from no followed show.
     @State private var showLessTarget: ShowLessTarget?
     @State private var confirmsTrash = false
@@ -243,6 +245,11 @@ struct ExperienceItemDetailScreen: View {
                                 .accessibilityIdentifier("item.menu.exportWord.button")
                         }
                         quickActionButtons
+                        // Find the good parts (#5475): Labs on, a long text item.
+                        if GoodPartsLabs.offers(labsOn: goodPartsLabsOn, item: model.selectedItem) {
+                            Button(GoodPartsSheetWords.menuTitle, systemImage: GoodPartsSheetWords.menuSymbol) { model.openFindGoodParts() }
+                                .accessibilityIdentifier("item.menu.findGoodParts")
+                        }
                         // A missed match (a renamed file, a heavy rewrite) is linked by hand (#5523).
                         if offersMakeDraftOf {
                             Button("Make it a draft of…", systemImage: "doc.on.doc") { makesDraftOf = true }

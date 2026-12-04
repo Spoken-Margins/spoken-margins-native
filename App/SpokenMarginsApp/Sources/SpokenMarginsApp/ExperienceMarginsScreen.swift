@@ -999,14 +999,15 @@ struct SharedMarginDetailView: View {
         NavigationStack {
             List {
                 Section {
-                    Label("Shared · \(row.collectionLabel)", systemImage: "person.2")
+                    Label("Shared · \(row.collectionLabel)", systemImage: row.layer.isStopLayer ? "sparkles" : "person.2")
                         .font(.subheadline)
                     Text(row.interjection.approvedTranscript)
                         .font(.system(.title3, design: .serif))
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if current.interjection.isWritten {
+                // A stop (#5475) stays silent: it has no read-aloud switch.
+                if current.interjection.isWritten, !current.layer.isStopLayer {
                     // The listener's say on whether the phone's voice reads this one (#3427). The words are above, so a
                     // Margin that is not read aloud is still read here, and on the Timeline.
                     Section {
@@ -1034,7 +1035,8 @@ struct SharedMarginDetailView: View {
                             .accessibilityIdentifier("sharedMargin.replyMissingParent.label")
                     }
                 }
-                if current.layer.itemId != nil, SharedMarginReplyPlace(current.interjection) != nil {
+                // No reply to a stop (#5475): it came from no one's packet.
+                if current.layer.itemId != nil, !current.layer.isStopLayer, SharedMarginReplyPlace(current.interjection) != nil {
                     Section {
                         Button("Reply", systemImage: "arrowshape.turn.up.left.fill") { reply(inWriting: false) }
                             .accessibilityIdentifier("sharedMargin.reply.button")

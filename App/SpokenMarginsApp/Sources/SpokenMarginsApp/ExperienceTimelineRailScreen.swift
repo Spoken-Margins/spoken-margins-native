@@ -89,7 +89,7 @@ struct ExperienceTimelineRailScreen: View {
                     }
 
                     if !sharingCoordinator.importedLayers.isEmpty {
-                        DisclosureGroup(FriendArrivalWords.sectionTitle(senderLabels: sharingCoordinator.importedLayers.map(\.senderLabel))) {
+                        DisclosureGroup(importedLayersTitle(sharingCoordinator.importedLayers)) {
                             Build23ImportedMarginPresentation(coordinator: sharingCoordinator, showsMargins: false)
                         }
                         .padding(.top, 16)
@@ -251,6 +251,14 @@ struct ExperienceTimelineRailScreen: View {
                                  currentPosition: currentPosition,
                                  perform: perform, openClip: openClip, details: details)
             .environment(\.timelineClips, clipSource)
+    }
+
+    /// The friends' title, or for an item whose only layers are stop sets (#5475) the set's own title: never a friend's.
+    private func importedLayersTitle(_ layers: [Build23ImportedLayerSnapshot]) -> String {
+        let stopTitles = layers.compactMap(\.stopSetTitle)
+        return FriendArrivalWords.sectionTitle(
+            senderLabels: layers.filter { $0.stopSetTitle == nil }.map(\.senderLabel), stopSets: stopTitles.count)
+            ?? (stopTitles.count == 1 ? stopTitles[0] : "Stops")
     }
 
     private func openClip(_ entry: TimelineSourceContent.Entry) {
