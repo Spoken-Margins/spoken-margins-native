@@ -34,7 +34,7 @@ extension Gate1AppModel {
         case .text(let charOffset): guard seekText(toCharOffset: charOffset) else { return }
         }
         screen = .playback
-        let reply = MarginReplyDraft(parent: row.interjection, in: row.layer)
+        guard let reply = MarginReplyDraft(parent: row.interjection, in: row.layer) else { return }
         if inWriting {
             beginWrittenMargin(answering: reply)
             return
@@ -122,8 +122,9 @@ extension Gate1AppModel {
     func restoredReplyChoice(for link: MarginReplyLink?) -> MarginReplyChoice {
         guard let link else { return MarginReplyChoice() }
         for row in sharedMarginRows {
-            let draft = MarginReplyDraft(parent: row.interjection, in: row.layer)
-            if draft.link == link { return MarginReplyChoice(suggested: draft) }
+            if let draft = MarginReplyDraft(parent: row.interjection, in: row.layer), draft.link == link {
+                return MarginReplyChoice(suggested: draft)
+            }
         }
         diagnostics["writtenMarginDraftReply"] = "dropped:parent_not_found"
         return MarginReplyChoice()

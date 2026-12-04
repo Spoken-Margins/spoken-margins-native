@@ -183,7 +183,13 @@ extension Gate1AppModel {
                 mixedPlaybackVolume: mixedPlaybackVolume
             )
             recordMarginVoiceEvent("start", player: "shared") // after the start call, so a start that throws logs no start
-            if let itemId = prompt.layer.itemId { marginCapture.sharedMarginBegan(MarginReplyDraft(parent: prompt.interjection, in: prompt.layer), itemId: itemId) } // a Margin recorded over it answers it (#473)
+            if let itemId = prompt.layer.itemId {
+                if let draft = MarginReplyDraft(parent: prompt.interjection, in: prompt.layer) {
+                    marginCapture.sharedMarginBegan(draft, itemId: itemId) // a Margin recorded over it answers it (#473)
+                } else {
+                    marginCapture.forgetSharedReply() // a stop answers nothing (#5475), nor does the Margin before it
+                }
+            }
             pendingImportedCommentary = nil
             (sessionAudioPlaybackClient ?? audioPlaybackClientOverride)?.setRemoteCommandHandlingEnabled(false)
             gate2CompactControls.setNowPlayingEnabled(false)

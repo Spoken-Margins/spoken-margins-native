@@ -239,7 +239,10 @@ public struct MarginReplyDraft: Equatable, Sendable {
     /// Where the sender was in their source when they left the Margin, for naming one that has no words (#3890).
     public let parentTimeMs: Int?
 
-    public init(parent: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer) {
+    /// Nil for a stop (#5475): it came from no one's packet, so nothing answers it, from any route (the reply button, a
+    /// moment's or the shared player's 20 s window, a reopened draft).
+    public init?(parent: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer) {
+        guard !layer.isStopLayer else { return nil }
         link = parent.replyLink(in: layer)
         parentSenderLabel = MarginLayerSynthesis.label(layer.displayLabel)
         parentText = parent.approvedTranscript
