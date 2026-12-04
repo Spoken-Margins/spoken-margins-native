@@ -50,6 +50,8 @@ final class OwnMarginEchoCallSiteGuardTests: XCTestCase {
         "UITestingLaunchSeedWriter.swift importCoopLayerIfRequested": (.readsToWrite, "a UI-test seed: adds its layer once, by digest"),
         "SpokenMarginsPackageImportCoordinator.swift stageClubPost": (.notAListenerSurface,
             "a club post (#1799): finds an earlier import of the same packet by digest, and the item a new layer landed on; it counts no Margins, and the listener's own post is caught by its sender id first"),
+        "Gate1AppModel+StopLayer.swift placePendingStopsInBackground": (.readsToWrite,
+            "places each stop set (#5475) still waiting for its text; it returns only the ids of items that changed, no Margins"),
     ]
 
     func testEveryAppReadOfImportedMarginsFromTheStoreIsClassified() throws {

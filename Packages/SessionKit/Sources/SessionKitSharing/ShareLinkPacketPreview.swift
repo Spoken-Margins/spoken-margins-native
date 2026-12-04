@@ -39,9 +39,11 @@ public enum ShareLinkPacketPreview {
     /// The words on the card Messages draws for the link (#5625): from the same verified packet, so the card counts
     /// every Margin going and names the sender the packet names.
     public static func card(of package: VerifiedSpokenMarginsPackage, preview: ShareLinkPreview) -> ShareLinkCard {
-        ShareLinkCard.make(
+        let kinds = package.commentaryLayers.flatMap(\.interjections).map { $0.defaultRepresentation?.kind }
+        return ShareLinkCard.make(
             preview: preview,
-            marginCount: package.commentaryLayers.flatMap(\.interjections).count,
+            marginCount: kinds.count,
+            voiceCount: kinds.filter(ShareLinkMessage.Notes.isSendersVoice).count,
             senderName: package.manifest.senderDisplayLabel
         )
     }

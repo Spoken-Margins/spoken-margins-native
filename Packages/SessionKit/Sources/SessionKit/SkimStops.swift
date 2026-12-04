@@ -122,9 +122,14 @@ public struct SkimStops: Sendable, Equatable {
     /// In playback order: position, then chapter before Margin, then id.
     public let stops: [SkimStop]
     public let unit: PositionUnit
+    /// The item has stops a listener's AI or a friend marked as the good parts (#5475, Design Default 7): Skim goes stop
+    /// to stop and leaves chapters out in a direction that has any Margin stop left, falling back to chapters past the
+    /// last one.
+    public let prefersMarginStops: Bool
 
-    public init(chapters: [SkimStop], margins: [SkimStop], unit: PositionUnit = .milliseconds) {
+    public init(chapters: [SkimStop], margins: [SkimStop], unit: PositionUnit = .milliseconds, prefersMarginStops: Bool = false) {
         self.unit = unit
+        self.prefersMarginStops = prefersMarginStops
         let sorted = (chapters + margins).sorted { lhs, rhs in
             if lhs.position != rhs.position { return lhs.position < rhs.position }
             if lhs.kind != rhs.kind { return lhs.kind < rhs.kind }
@@ -139,6 +144,7 @@ public struct SkimStops: Sendable, Equatable {
     /// The next stop after the playhead. A stop at the playhead itself is not next, unless it
     /// comes after `current` (the stop the last Skim went to) at the same position.
     public func next(playhead: Int, current: SkimStop? = nil, leadInMs: Int = minimumLeadInMs) -> Target? {
+        if let marginsOnly, let target = marginsOnly.next(playhead: playhead, current: current, leadInMs: leadInMs) { return target }
         let index: Int?
         if let currentIndex = anchoredIndex(of: current, playhead: playhead, leadInMs: leadInMs, untilNextPosition: true) {
             if playhead < stops[currentIndex].position {
@@ -155,6 +161,7 @@ public struct SkimStops: Sendable, Equatable {
 
     /// The last stop before the playhead, or before `current` when the playhead is at it or in its lead-in.
     public func previous(playhead: Int, current: SkimStop? = nil, leadInMs: Int = minimumLeadInMs) -> Target? {
+        if let marginsOnly, let target = marginsOnly.previous(playhead: playhead, current: current, leadInMs: leadInMs) { return target }
         let index: Int?
         if let currentIndex = anchoredIndex(of: current, playhead: playhead, leadInMs: leadInMs, untilNextPosition: false) {
             index = currentIndex - 1
@@ -171,6 +178,14 @@ public struct SkimStops: Sendable, Equatable {
     }
 
     // MARK: Private
+
+    /// The same list without its chapters, when `prefersMarginStops` is set and there is a Margin stop at all.
+    private var marginsOnly: SkimStops? {
+        guard prefersMarginStops else { return nil }
+        let margins = stops.filter { $0.kind == .margin }
+        guard !margins.isEmpty else { return nil }
+        return SkimStops(chapters: [], margins: margins, unit: unit)
+    }
 
     /// `current`'s index when the playhead is in its lead-in or at it, else nil. Going forward it
     /// stays current while playback continues past it, until the next position with a stop, so a

@@ -15,12 +15,19 @@ extension Gate1AppModel {
         let usesText = source.usesTextPositions
         let unit: SkimStops.PositionUnit = usesText
             ? .characters(perSecond: ListeningTimeEstimator.defaultCharactersPerSecond) : .milliseconds
+        // A set of stops the listener's AI or a friend marked (#5475): silent stops, kept even with Margins off (they never
+        // interrupt), and while it has placed stops Skim goes stop to stop instead of chapter to chapter.
+        let stopLayerStops = sharedMarginRows.filter {
+            $0.layer.itemId == itemId && $0.layer.isStopLayer && SharedMarginListPlay.isSilentSkimStop($0.interjection, in: $0.layer)
+        }.map(\.interjection)
+        let prefersStops = !stopLayerStops.isEmpty
         // Margins off for this listen (#5689): Skim keeps its chapters and scenes and leaves every Margin stop out.
         guard allowsAutomaticMargin(itemId: itemId) else {
             return SkimStopRouting.stops(
                 textChapters: selectedItem.chapters,
                 mediaChapters: selectedItem.mediaChapters.isEmpty ? selectedItem.listeningMapScenes : selectedItem.mediaChapters,
-                ownMargins: [], sharedMargins: [], silentSharedMargins: [], silentOwnMargins: [], unit: unit)
+                ownMargins: [], sharedMargins: [], silentSharedMargins: stopLayerStops, silentOwnMargins: [], unit: unit,
+                prefersMarginStops: prefersStops)
         }
         // A written-over text's missing passages are no stop; a moved one's stop is at its new place (#5523).
         let own = selectedItem.drafts.placedForPositions(
@@ -43,7 +50,7 @@ extension Gate1AppModel {
             mediaChapters: selectedItem.mediaChapters.isEmpty ? selectedItem.listeningMapScenes : selectedItem.mediaChapters,
             ownMargins: own, sharedMargins: shared, silentSharedMargins: silent,
             // The listener's own written Margins are silent stops too: a Mark, a Siri note, a live-session note (#4938).
-            silentOwnMargins: ownWrittenSkimMargins(itemId: itemId), unit: unit)
+            silentOwnMargins: ownWrittenSkimMargins(itemId: itemId), unit: unit, prefersMarginStops: prefersStops)
     }
 
     /// The open item's own written Margins that are Skim stops (`SilentMarginWords.ownWrittenGoesTo`, #4938).

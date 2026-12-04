@@ -31,7 +31,7 @@ public struct FriendLinkArrival: Equatable, Sendable {
                             ownMargins: [Interjection] = [], signals: [String: FriendLinkSignal],
                             receiptsOn: Bool, ownLinkIDs: Set<String>) -> FriendLinkArrival {
         let own = OwnMarginEchoes.identities(of: ownMargins)
-        let arrived = layers.filter { layer in
+        let arrived = layers.friendLayers.filter { layer in
             OwnMarginEchoes.withoutEchoes(records[layer.id] ?? [], in: layer, ownIdentities: own).contains(where: \.isNewToListener)
         }
         return make(layers: arrived, signals: signals, receiptsOn: receiptsOn, ownLinkIDs: ownLinkIDs)

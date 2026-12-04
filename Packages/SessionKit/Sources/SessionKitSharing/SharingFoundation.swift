@@ -348,8 +348,9 @@ public enum SpokenMarginsPackageBuilder {
         // Only a packet with a reply gets the artifact, so every other packet stays exactly as
         // Build 29 wrote it. It is optional and adds no required capability: Build 29 skips it and
         // imports the replies as ordinary Margins (#472).
+        // A reply to a stop (#5475) goes out as an ordinary Margin: a stop is never a packet's parent.
         let replies = selections.compactMap { selection in
-            selection.replyTo.map { MarginConversationArtifact.Reply(packageScopedId: selection.packageScopedId, link: $0) }
+            selection.replyTo.flatMap { $0.namesAStop ? nil : MarginConversationArtifact.Reply(packageScopedId: selection.packageScopedId, link: $0) }
         }
         if !replies.isEmpty {
             let conversation = MarginConversationArtifact(replies: replies)

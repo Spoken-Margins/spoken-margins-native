@@ -53,6 +53,22 @@ class DesignHeading(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertFalse(dq.is_design_comment(comment(body)))
 
+    def test_design_updates_are_their_own_kind(self):
+        updates = ('**Design update (2026-12-04): link run tints and phrase length**', '## Design update',
+                   '**Design update**\n\n1. Lit word', '**Design Update:** tints', '__Design update__ — v2',
+                   '  **Design  update**  \n')
+        not_updates = ('**Design**', '**Design updated by hand**', 'Design updates are below', '**Design updates**',
+                       '> **Design update**', 'The **Design update** is above', '**Design question: update?**',
+                       '**Update to the Design**', '')
+        for body in updates:
+            with self.subTest(body=body):
+                self.assertTrue(dq.is_design_update(comment(body)))
+                self.assertFalse(dq.is_design_comment(comment(body)))
+        for body in not_updates:
+            with self.subTest(body=body):
+                self.assertFalse(dq.is_design_update(comment(body)))
+        self.assertFalse(dq.is_design_update(comment('**Design update**', association='NONE', login='someone')))
+
     def test_only_trusted_authors_design(self):
         self.assertFalse(dq.is_design_comment(comment('**Design**', association='NONE', login='someone')))
         self.assertFalse(dq.is_design_comment(comment('**Design**', association='CONTRIBUTOR', login='someone')))

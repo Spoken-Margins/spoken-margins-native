@@ -46,6 +46,8 @@ public struct SilentMarginLanding: Equatable, Sendable {
     public let showsUntil: Int
     /// The listener tapped Dismiss: the card is gone, but the landing stays so a Skim press still never meets this stop again.
     public private(set) var isDismissed = false
+    /// "3 of 5" for a stop from a stop layer (#5475): its place within its set. Nil for a Margin.
+    public var stopPosition: String?
 
     public init(
         itemId: String, marginId: String, subject: PinnedMarginCard.Subject, words: String?, isApproximate: Bool,
@@ -147,8 +149,14 @@ public struct SilentMarginLanding: Equatable, Sendable {
         }
         self.init(
             itemId: itemId, marginId: margin.id,
-            subject: .friend(SharedPacketArrival.senderName(layer.displayLabel)),
+            subject: Self.subject(for: layer),
             words: words.isEmpty ? nil : words, isApproximate: approximate, position: position, unit: unit)
+    }
+
+    /// Whose Margin the card names for a friend's `layer`: a stop for a stop layer (#5475), else the friend.
+    public static func subject(for layer: ImportedCommentaryLayer) -> PinnedMarginCard.Subject {
+        if let maker = layer.stopMaker { return .stop(layer.displayLabel, maker) }
+        return .friend(SharedPacketArrival.senderName(layer.displayLabel))
     }
 
     /// This landing after Dismiss: no card, same place for `skimTarget`.
@@ -174,7 +182,7 @@ public struct SilentMarginLanding: Equatable, Sendable {
     }
 
     private func card(words: String?, noun: SourceNoun) -> PinnedMarginCard {
-        PinnedMarginCard(subject: subject, stage: .silentHere(words: words, isApproximate: isApproximate), noun: noun)
+        PinnedMarginCard(subject: subject, stage: .silentHere(words: words, isApproximate: isApproximate), position: stopPosition, noun: noun)
     }
 
     /// Whether the card still shows with the source at `playhead` (in `unit`): from `seekSlackMs` before the first note to

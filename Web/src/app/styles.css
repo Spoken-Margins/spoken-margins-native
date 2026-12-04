@@ -602,15 +602,42 @@ button:disabled {
    listener's words in the serif. */
 .margin {
   position: relative;
-  display: flex;
-  /* The reply buttons (#4107) wrap under the words on a narrow screen rather than squeezing them. */
-  flex-wrap: wrap;
+  /* Two lines and a foot (Cole, 2026-12-04, #5801): the moment and the controls (Hear, Reply, the star) on top, the
+     words under them across the card's whole width, and for a friend's Margin a second Reply where the words end. */
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 4px;
-  padding-left: 14px;
+  column-gap: 8px;
+  padding: 4px 6px 0 14px;
   background: var(--surface);
   border-radius: 4px var(--panel-radius) var(--panel-radius) 4px;
   box-shadow: inset 0 0 0 1px var(--rule);
+}
+
+.margin > .margin-time {
+  grid-row: 1;
+  grid-column: 1;
+}
+
+.margin-controls {
+  grid-row: 1;
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 44px;
+}
+
+.margin-controls > * {
+  margin-right: 0;
+}
+
+.margin-foot {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  /* Off the card's edge, so the button doesn't run into the gap between cards. */
+  padding: 0 0 12px;
 }
 
 /* A reply listed under the Margin it answers on the Margins screen (#4174): one step in. */
@@ -630,13 +657,12 @@ button:disabled {
 }
 
 .margin-open {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  flex: 1 1 14em;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  display: block;
   min-width: 0;
-  min-height: 52px;
-  padding: 12px 12px 12px 0;
+  min-height: 44px;
+  padding: 2px 8px 12px 0;
   text-align: left;
 }
 
@@ -980,14 +1006,23 @@ button:disabled {
   text-align: center;
 }
 
+
+
 .arrived-margin-head,
 .arrived-margin-note {
   margin: 0;
   text-align: center;
 }
 
+
 .arrived-margin-note {
   font-size: 0.875rem;
+}
+
+/* While a Margin plays there is no card (#5801): only this one line when the browser's voice reads it. */
+.arrived-margin-quiet {
+  color: var(--listening-secondary);
+  padding: 0 14px;
 }
 
 /* The countdown to a friend's next Margin, and the Skip toward it (#2168). The orange edge and the sender's name
@@ -1904,6 +1939,16 @@ body:not(:has(.mini-player)) .toasts {
   color: var(--muted);
 }
 
+.arrival-preview .arrival-opened {
+  /* On the preview's dark ground the page's muted ink was 2.3:1 and the link's 1.3:1; these are 6.5:1 and 10:1
+     (WCAG 1.4.3 asks 4.5:1; Cole, 2026-12-04, #5801). */
+  color: var(--listening-secondary);
+}
+
+.arrival-preview .arrival-dont-tell {
+  color: var(--listening-accent);
+}
+
 .arrival-dont-tell {
   min-height: 44px;
   padding: 0 4px;
@@ -2153,6 +2198,25 @@ body:not(:has(.mini-player)) .toasts {
   border-top: 1px solid var(--rule);
 }
 
+/* On Now the dock also holds Write and Record a Margin (#5801), so the floating Next Margin pill covers no Margin button. */
+.np-on-now {
+  --np-dock-h: 136px;
+}
+
+.np-dock .np-dock-actions {
+  padding-top: 2px;
+  max-width: 560px;
+  width: 100%;
+  margin: 0 auto;
+  flex-wrap: nowrap;
+}
+
+.np-dock-actions .button-margin {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 48px;
+}
+
 .np-on-margins .np-dock {
   background: var(--listening-bg);
   border-top-color: rgb(255 255 255 / 0.18);
@@ -2226,6 +2290,23 @@ body:not(:has(.mini-player)) .toasts {
   font-variant-numeric: tabular-nums;
 }
 
+.mc-dock-transport {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mc-dock-transport .transport-skip {
+  width: 44px;
+  height: 44px;
+  color: #fff;
+}
+
+.mc-dock-transport .transport-skip .icon {
+  width: 26px;
+  height: 26px;
+}
+
 .mc-dock-play {
   display: grid;
   place-items: center;
@@ -2236,7 +2317,7 @@ body:not(:has(.mini-player)) .toasts {
   color: #141a14;
 }
 
-/* Next Margin: a small pill floating just above the dock, on whichever tab shows. It also says the Margins' state
+/* Next Margin: a small pill floating just above the dock, on whichever tab shows (Cole, 2026-12-04: floating). It also says the Margins' state
    (#5689): a leading bubble segment turns them off for this listen; off, it reads "Margins off"; with nothing ahead,
    a filled "Skip to Sam's Margins" rises in. */
 .mc-pill {
@@ -2721,6 +2802,25 @@ body:not(:has(.mini-player)) .toasts {
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
 }
 
+/* The two secondary starts share a line under the suggested one (Cole, 2026-12-04, #5801); they stack again only at
+   large text, where their words no longer fit side by side. */
+.arrival-starts-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 480px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.arrival-starts-pair .arrival-play {
+  flex: 1 1 9em;
+  width: auto;
+  margin: 0;
+  padding: 0 10px;
+  font-size: 1rem;
+}
+
 .arrival-starts .arrival-play.button-primary {
   background: var(--listening-accent);
   color: #141a14;
@@ -2844,4 +2944,9 @@ body:not(:has(.mini-player)) .toasts {
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* The composer opens in the page while Write and Record sit in the dock (#5801): scrolled into view above the dock. */
+.np-composer {
+  scroll-margin-bottom: calc(var(--np-dock-h, 76px) + 64px + env(safe-area-inset-bottom));
 }

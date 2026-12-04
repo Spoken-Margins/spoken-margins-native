@@ -61,9 +61,11 @@ struct PlaybackScreen: View {
     @State private var sourceTextTarget: PlaybackTextReaderTarget?
     @State private var isPlaybackOptionsPresented = false
     @State private var pendingOptionsDestination: OptionsDestination?
+    /// Settings › About › Labs: "Find the good parts with your AI" (#5475).
+    @AppStorage(GoodPartsLabs.defaultsKey) private var goodPartsLabsOn = false
     @Environment(\.openURL) private var openURL
 
-    private enum OptionsDestination { case item, timeline, export, margins, paste, sourceText }
+    private enum OptionsDestination { case item, timeline, export, margins, paste, sourceText, findGoodParts }
     @State private var timelinePull = TimelinePullHolder()
     @State private var playbackTick = 0 // bumped by each progress tick, so this screen follows the clock (#2074)
     @StateObject private var nowScene: NowSceneController
@@ -511,6 +513,9 @@ struct PlaybackScreen: View {
                         ListeningOptionsVoiceRow()
                         onDeviceSpeechGenerationControl
                         reflectionOptions
+                        if GoodPartsLabs.offers(labsOn: goodPartsLabsOn, item: model.selectedItem) {
+                            FindGoodPartsOptionsRow { closeOptions(to: .findGoodParts) }
+                        }
                         conversation
                         sessionActionDock
                     }
@@ -871,6 +876,7 @@ struct PlaybackScreen: View {
         case .margins: model.openMargins()
         case .paste: isPastingAssistantResponse = true
         case .sourceText: openSourceText()
+        case .findGoodParts: model.openFindGoodParts()
         }
     }
 
@@ -1530,8 +1536,15 @@ struct PlaybackScreen: View {
             chapterStartChars: model.selectedItem.chapters.map(\.startChar),
             // A written-over text's missing passages have no mark; a moved one's mark is at its new place (#5523).
             own: model.selectedItem.drafts.placedForPositions(model.selectedItem.interjections),
-            shared: activeImportedMargins
+            shared: activeImportedMargins.filter { margin in !stopLayerIds.contains(margin.layerId) },
+            stops: model.selectedItem.importedCommentaryLayers.filter(\.isLiveStopLayer)
+                .flatMap { model.selectedItem.importedCommentaryInterjections[$0.id] ?? [] }
         )
+    }
+
+    /// The item's stop sets (#5475): their stops are ticks on the text bar, not diamonds.
+    private var stopLayerIds: Set<String> {
+        Set(model.selectedItem.importedCommentaryLayers.filter(\.isStopLayer).map(\.id))
     }
 
     private var activeImportedMargins: [ImportedCommentaryInterjection] {

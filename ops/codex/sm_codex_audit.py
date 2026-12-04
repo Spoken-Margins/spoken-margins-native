@@ -661,16 +661,28 @@ def issue_sections(body: str) -> dict[str, str]:
 
 def design_text(comments: list[dict]) -> str | None:
     """The issue's newest Design comment (design_queue.is_design_comment: trusted, headed **Design**), capped, with
-    when it was posted. None when the issue has none. The audit holds the PR to it (#3866, Done when 4)."""
+    when it was posted, then each Design update posted after it (trusted, headed **Design update**), oldest first:
+    an update replaces some of the Design's values and leaves the rest standing, so the audit needs both (#5780).
+    None when the issue has neither. The audit holds the PR to them (#3866, Done when 4)."""
     designs = [c for c in comments or [] if design_queue.is_design_comment(c)]
-    if not designs:
+    newest = max(designs, key=design_queue.comment_time) if designs else None
+    since = design_queue.comment_time(newest) if newest else ""
+    updates = sorted((c for c in comments or []
+                      if design_queue.is_design_update(c) and design_queue.comment_time(c) > since),
+                     key=design_queue.comment_time)
+    if newest is None and not updates:
         return None
-    newest = max(designs, key=design_queue.comment_time)
-    body = (newest.get("body") or "").strip()
-    if len(body) > DESIGN_CHARS:
-        body = (body[:DESIGN_CHARS] + f"\n[Design truncated at {DESIGN_CHARS} of {len(body)} characters. A part may be "
-                "in the text not shown: say so rather than calling it missing from the Design.]")
-    return f"(posted {design_queue.comment_time(newest) or 'at an unknown time'})\n{body}"
+    parts = []
+    for c in ([newest] if newest else []) + updates:
+        body = (c.get("body") or "").strip()
+        if len(body) > DESIGN_CHARS:
+            body = (body[:DESIGN_CHARS] + f"\n[Design truncated at {DESIGN_CHARS} of {len(body)} characters. A part "
+                    "may be in the text not shown: say so rather than calling it missing from the Design.]")
+        parts.append(f"(posted {design_queue.comment_time(c) or 'at an unknown time'})\n{body}")
+    if updates:
+        parts.append("Each Design update replaces only the values it names; where it differs from the Design above, "
+                     "the update is the Design.")
+    return "\n\n".join(parts)
 
 
 _PR_HEADING_RE = re.compile(r"(?im)^\s*#{1,6}\s*\**\s*PR\s*#(\d+)\b.*$")
