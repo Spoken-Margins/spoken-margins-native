@@ -398,6 +398,19 @@ final class MarginDestinationQuestionTests: XCTestCase {
         }
     }
 
+    /// Audit on dc9d695, finding 4: a cold install that a club invite opened was asked on top of the friend's arrival,
+    /// because only a friend's item counted.
+    func testAColdInstallThatJoinedAClubIsNotAsked() {
+        let defaults = makeDefaults()
+        var arrival = FirstLaunchArrival(defaults: defaults)
+        XCTAssertFalse(arrival.friendArrived)
+        arrival.recordClubJoin()
+        XCTAssertTrue(FirstLaunchArrival(defaults: defaults).friendArrived)
+        XCTAssertNil(FirstLaunchArrival(defaults: defaults).itemId, "a join names no item, so no Follow card")
+        XCTAssertFalse(MarginDestinationQuestion.firstMarginHeardOnColdInstall(
+            heardFirstMargin: true, entry: .coldInstall, friendArrivalItemRemembered: FirstLaunchArrival(defaults: defaults).friendArrived))
+    }
+
     // MARK: Upgrade
 
     func testAnUpgradeThatHeardItsFirstMarginBeforeIsNeverAsked() {

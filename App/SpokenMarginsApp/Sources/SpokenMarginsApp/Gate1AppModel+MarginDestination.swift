@@ -4,12 +4,12 @@ import SessionKit
 /// "Where should this go?" (#4672): call sites only. The rules are `MarginDestinationQuestion` in SessionKit; the sheet
 /// and its presenter are `MarginDestinationSheet.swift`. Nothing here is stored on the model.
 extension Gate1AppModel {
-    /// Condition 1: "first Margin heard" on a cold install that no friend's file or link opened.
+    /// Condition 1: "first Margin heard" on a cold install that no friend's file, link or club invite opened.
     var marginDestinationOwedByFirstRun: Bool {
         MarginDestinationQuestion.firstMarginHeardOnColdInstall(
             heardFirstMargin: isOnboardingStepComplete(.heardFirstMargin),
             entry: firstRunEntry,
-            friendArrivalItemRemembered: FirstLaunchArrival().itemId != nil
+            friendArrivalItemRemembered: FirstLaunchArrival().friendArrived
         )
     }
 

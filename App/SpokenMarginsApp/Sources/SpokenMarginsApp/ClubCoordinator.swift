@@ -328,6 +328,9 @@ final class ClubCoordinator: ObservableObject {
         if let closed = await isOpenForActions() { throw ClubActionError(ClubActions.Failure.client(closed), joining: true) }
         do {
             let record = try await makeActions().join(invite)
+            // A friend's arrival: "Where should this go?" doesn't ask on top of it (Design, Join sheet, "Cold install").
+            var arrival = FirstLaunchArrival()
+            arrival.recordClubJoin()
             await reloadRecords()
             Task { await refresh(clubId: record.clubId) }
             return record
