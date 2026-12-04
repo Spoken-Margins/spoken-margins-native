@@ -461,4 +461,85 @@ final class SubstackSourceElementsTests: XCTestCase {
         let json = try XCTUnwrap(String(data: data, encoding: .utf8))
         XCTAssertFalse(json.contains("\"rows\":null"), "a picture writes no rows key, as before tables")
     }
+
+    /// #5537: the issue's paragraph, four adjacent anchors on one host. Each keeps its own words, address and start, so
+    /// "of" really is a link of its own, to Project Glasswing, and the Timeline can group them without merging any.
+    func testFourAdjacentAnchorsKeepTheirWordsAddressesAndStarts() throws {
+        let urls = [
+            "https://www.anthropic.com/news/anthropics-responsible-scaling-policy",
+            "https://www.anthropic.com/news/activating-asl3-protections",
+            "https://www.anthropic.com/glasswing",
+            "https://www.anthropic.com/news/core-views-on-ai-safety"
+        ]
+        let words = ["long", "history", "of", "implementing"]
+        let anchors = zip(words, urls).map { "[\($0)](\($1))" }.joined(separator: " ")
+        let markdown = "# Pace\n\n\(prose("First"))\n\nAnthropic has a \(anchors) safeguards before any rule required them.\n"
+        let parsed = try parse(markdown)
+        let links = parsed.elements.filter { $0.kind == .link }
+        XCTAssertEqual(links.map(\.label), words)
+        XCTAssertEqual(links.map(\.url), urls)
+        let text = Array(parsed.text)
+        for link in links {
+            XCTAssertEqual(String(text[link.start..<(link.start + link.label.count)]), link.label, link.label)
+        }
+        XCTAssertEqual(links.map(\.start), [try start(of: "long history", in: parsed.text), try start(of: "history of", in: parsed.text),
+                                            try start(of: "of implementing", in: parsed.text), try start(of: "implementing safeguards", in: parsed.text)])
+    }
+
+    /// #5537 outcome 3: a multi-word anchor with formatting inside stays one link, named by the words as the text reads
+    /// them and anchored on them. The text keeps `_` emphasis as written, so that label keeps it too: before, the label
+    /// lost only its first `_` ("long_ history") and named different words from the text's.
+    func testAMultiWordAnchorWithFormattingInsideIsOneLink() throws {
+        let table: [(String, String)] = [
+            ("[**long** history](https://example.com/h)", "long history"),
+            ("[*long* history](https://example.com/h)", "long history"),
+            ("[`long` history](https://example.com/h)", "long history"),
+            ("[long history](https://example.com/h)", "long history"),
+            ("[_long_ history](https://example.com/h)", "_long_ history"),
+            ("[long _history_](https://example.com/h)", "long _history_")
+        ]
+        for (anchor, label) in table {
+            let parsed = try parse("# Pace\n\n\(prose("First"))\n\nWe have a \(anchor) of care.\n")
+            let links = parsed.elements.filter { $0.kind == .link }
+            XCTAssertEqual(links.map(\.label), [label], anchor)
+            let link = try XCTUnwrap(links.first, anchor)
+            XCTAssertEqual(link.start, try start(of: "\(label) of care", in: parsed.text), anchor)
+        }
+        XCTAssertEqual(SourceElementCapture.cleanedLabel("*foo"), "foo", "a stray mark at the edge still goes")
+        XCTAssertEqual(SourceElementCapture.cleanedLabel("foo__"), "foo")
+    }
+
+    /// The same address twice, far apart, is one link at its first place (#2032's rule, kept by #5537).
+    func testTheSameAddressTwiceFarApartIsOneLinkAtTheFirst() throws {
+        let markdown = "# Pace\n\nRead [the study](https://example.com/s) first.\n\n\(prose("Second"))\n\nThen [the study](https://example.com/s) again.\n"
+        let parsed = try parse(markdown)
+        let links = parsed.elements.filter { $0.kind == .link }
+        XCTAssertEqual(links.count, 1)
+        XCTAssertEqual(links.first?.start, try start(of: "the study first", in: parsed.text))
+    }
+
+    /// #5537, device conditions `relaunch` and `store`: a record saved by today's import, reopened from SQLite with no
+    /// re-import, gives the Timeline its run. Nothing new is stored: runs are made from the elements on read.
+    func testARunComesFromAStoredRecordWithNoReimport() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("runs-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("test.sqlite").path
+        let markdown = "# Pace\n\n\(prose("First"))\n\nIt did so by publishing [system cards](https://www.anthropic.com/system-cards) and [risk reports](https://assets.claude.com/r.pdf).\n"
+        let parsed = try parse(markdown)
+        let store = try SQLiteSessionStore(path: path)
+        try store.saveItem(Item(id: "item-a", title: "Pace", mediaType: "text", text: parsed.text, externalReference: sourceURL,
+                                status: "ready", externalReferenceType: "url", createdAt: Date()))
+        try store.saveSourceElements(SourceElementsRecord(text: parsed.text, elements: parsed.elements), itemId: "item-a")
+
+        let reopened = try SQLiteSessionStore(path: path)
+        let record = try XCTUnwrap(try reopened.loadSourceElements(itemId: "item-a"))
+        let content = TimelineSourceContent(text: parsed.text, elements: record.elements(for: parsed.text))
+        let runs = TimelineLinkRuns.groups(in: content).compactMap { group -> TimelineLinkRun? in
+            if case .run(let run) = group { return run } else { return nil }
+        }
+        XCTAssertEqual(runs.count, 1)
+        XCTAssertEqual(runs.first?.elements.map(\.label), ["system cards", "risk reports"])
+        XCTAssertEqual(runs.first?.phrase, "…so by publishing system cards and risk reports.")
+    }
 }

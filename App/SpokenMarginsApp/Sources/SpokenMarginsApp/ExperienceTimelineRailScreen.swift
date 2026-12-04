@@ -36,6 +36,9 @@ struct ExperienceTimelineRailScreen: View {
     /// Which chapters are folded (#3895): all but the playing one when the Timeline opens, then following playback
     /// unless the listener handled a chapter by hand (#4586). Kept for this item while the screen is open.
     @State private var folding = TimelineChapterFolding()
+    /// The link runs whose "N more links" row was opened (#5537), by run id. Kept here, beside `folding`, so an open run
+    /// survives chapter folding and row refreshes; cleared when the item changes.
+    @State private var expandedLinkRuns: Set<String> = []
     @State private var playbackTick = 0 // bumped by each progress tick: the current row follows the playhead (#2074)
     @FocusState private var responseEditorFocused: Bool
     @State private var composerAnchor = TimelineComposerAnchor()
@@ -151,6 +154,7 @@ struct ExperienceTimelineRailScreen: View {
             .onChange(of: model.selectedItem.id) { _, _ in
                 // A new item starts again: only its playing chapter open, no hand toggles carried over (#4586).
                 folding = TimelineChapterFolding()
+                expandedLinkRuns = []
                 refreshEntries(from: model.selectedItem)
                 followsPlayback = true
                 focusTimeline(using: proxy)
@@ -249,6 +253,7 @@ struct ExperienceTimelineRailScreen: View {
         PlaybackTimelineListView(entries: entries, currentIDs: currentEntryIDs,
                                  folding: folding, toggleChapter: toggleChapter,
                                  currentPosition: currentPosition,
+                                 expandedLinkRuns: expandedLinkRuns, toggleLinkRun: toggleLinkRun,
                                  perform: perform, openClip: openClip, details: details)
             .environment(\.timelineClips, clipSource)
     }
@@ -287,6 +292,13 @@ struct ExperienceTimelineRailScreen: View {
         // The listener is working the rail by hand: don't pull it back to the playing row under their finger.
         followsPlayback = false
         withMotion(.snappy) { folding.toggle(id, in: foldingRows) }
+    }
+
+    /// Opens or closes the rest of a long link run in place (#5537). No animation under Reduce Motion.
+    private func toggleLinkRun(_ id: String) {
+        withMotion(.snappy) {
+            if expandedLinkRuns.contains(id) { expandedLinkRuns.remove(id) } else { expandedLinkRuns.insert(id) }
+        }
     }
 
     private var reflectionComposer: some View {
@@ -378,14 +390,26 @@ struct ExperienceTimelineRailScreen: View {
                 action: .sourceText(entry), precisePosition: position))
         }
 
-        // Pictures, embeds and links the import kept from the page (#2032), at the place they sit in the text.
-        for element in item.timelineSource.elements {
-            let position = Double(element.start) / Double(max(1, item.timelineSource.characterCount)) * 100
-            result.append(TimelineRailEntry(
-                id: "source.element.\(element.id)", position: Int(position.rounded()), rank: 0, provenance: .source,
-                // The kind and a link's host are the row's first line now (#4778), so the detail stays empty.
-                title: element.label, detail: "",
-                action: .sourceElement(element), precisePosition: position))
+        // Pictures, embeds and links the import kept from the page (#2032), at the place they sit in the text. Links the
+        // writer put side by side in one sentence are one card, at the first link's place (#5537): grouped from the elements
+        // in hand, with no store read and nothing fetched.
+        for group in TimelineLinkRuns.groups(in: item.timelineSource, chapterStarts: item.chapters.map(\.startChar)) {
+            switch group {
+            case .single(let element):
+                let position = Double(element.start) / Double(max(1, item.timelineSource.characterCount)) * 100
+                result.append(TimelineRailEntry(
+                    id: "source.element.\(element.id)", position: Int(position.rounded()), rank: 0, provenance: .source,
+                    // The kind and a link's host are the row's first line now (#4778), so the detail stays empty.
+                    title: element.label, detail: "",
+                    action: .sourceElement(element), precisePosition: position))
+            case .run(let run):
+                let position = Double(run.elements[0].start) / Double(max(1, item.timelineSource.characterCount)) * 100
+                result.append(TimelineRailEntry(
+                    id: "source.linkRun.\(run.id)", position: Int(position.rounded()), rank: 0, provenance: .source,
+                    // VoiceOver reads the phrase after the count and place; the card draws it with its words marked.
+                    title: run.spokenPhrase, detail: "",
+                    action: .linkRun(run), precisePosition: position))
+            }
         }
 
         let sourceAlreadyStartsAtBeginning = item.chapters.contains { $0.percent == 0 }
@@ -782,6 +806,10 @@ struct ExperienceTimelineRailScreen: View {
         switch action {
         case .sourceText(let entry):
             selectedSource = .init(entry: entry, sourceReference: model.selectedItem.externalReference)
+        case .linkRun:
+            // The card's header and phrase do nothing on tap; each of its rows opens its own link (#5537), through
+            // `.sourceElement`, as a lone link row does.
+            break
         case .sourceElement(let element):
             // A link row is the link: one tap opens it (owner, 2026-11-14). Its details stay on long-press.
             if let url = element.linkDestination {
@@ -925,6 +953,8 @@ struct TimelineRailEntry: Identifiable, Equatable {
     enum Action: Equatable {
         case sourceText(TimelineSourceContent.Entry)
         case sourceElement(SourceElement)
+        /// Links side by side in one sentence, drawn as one card with a row per link (#5537).
+        case linkRun(TimelineLinkRun)
         case beginning
         case chapter(Chapter)
         case mediaChapter(MediaTimelineChapter)
@@ -969,6 +999,7 @@ struct TimelineRailEntry: Identifiable, Equatable {
     var provenanceLabel: String {
         if case .sourceText = action { return "Source" }
         if case .sourceElement(let element) = action { return element.kind.timelineName }
+        if case .linkRun = action { return "Links" }
         if case .footnote = action { return "Footnote" }
         return provenance.label
     }
@@ -992,6 +1023,7 @@ struct TimelineRailEntry: Identifiable, Equatable {
         case .chapter, .mediaChapter: .chapter
         case .beginning: .beginning
         case .sourceElement(let element): .sourceElement(kind: element.kind, linkHost: element.timelineLinkHost)
+        case .linkRun(let run): .linkRun(count: run.elements.count, sharedHost: run.sharedHost)
         case .sourceText, .footnote, .listeningMapScene, .margin, .sharedMargin, .turn, .turnChapter: .full
         }
     }
@@ -1009,6 +1041,8 @@ struct TimelineRailEntry: Identifiable, Equatable {
         case .beginning: "timeline.source.beginning"
         case .sourceText(let entry): "timeline.sourceText.\(entry.id)"
         case .sourceElement(let element): "timeline.sourceElement.\(element.id)"
+        // Each row inside keeps its link's own identifier, `timeline.sourceElement.<id>`.
+        case .linkRun(let run): "timeline.linkRun.\(run.id)"
         }
     }
 }

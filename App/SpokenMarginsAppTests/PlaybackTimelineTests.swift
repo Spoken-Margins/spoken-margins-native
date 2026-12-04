@@ -235,6 +235,54 @@ final class PlaybackTimelineTests: XCTestCase {
         XCTAssertEqual(folding.foldedChapterIDs, [c1], "playback entered the second chapter")
     }
 
+    /// #5537: four links side by side on one host ("a long history of implementing") are one Timeline row, a link run,
+    /// at the first link's place, holding all four elements in order with their own URLs; a lone link keeps today's row.
+    /// The run's rows open through `.sourceElement`, so "of" opens Project Glasswing as its own row did.
+    func testAdjacentLinksAreOneRunRowAndEachKeepsItsDestination() throws {
+        let text = "Intro.\n\nOver the years the lab has built a long history of implementing safeguards before any rule required them. See the policy page."
+        let urls = [
+            "https://www.anthropic.com/news/anthropics-responsible-scaling-policy",
+            "https://www.anthropic.com/news/activating-asl3-protections",
+            "https://www.anthropic.com/glasswing",
+            "https://www.anthropic.com/news/core-views-on-ai-safety"
+        ]
+        var elements: [SourceElement] = []
+        for (index, word) in ["long", "history", "of", "implementing"].enumerated() {
+            let range = try XCTUnwrap(text.range(of: " \(word) ")).lowerBound
+            elements.append(SourceElement(id: String(format: "e%05d", index), kind: .link,
+                                          start: text.distance(from: text.startIndex, to: range) + 1, label: word, url: urls[index]))
+        }
+        let policy = try XCTUnwrap(text.range(of: "the policy page")).lowerBound
+        elements.append(SourceElement(id: "e00004", kind: .link, start: text.distance(from: text.startIndex, to: policy),
+                                      label: "the policy page", url: "https://www.anthropic.com/policy"))
+        let item = ItemDetailState(id: "pace", title: "Pace", text: text)
+            .includingTimelineSource(nil, elements: SourceElementsRecord(text: text, elements: elements))
+        let rows = ExperienceTimelineRailScreen.makeEntries(from: item, sessionID: nil)
+        let runRows = rows.filter { if case .linkRun = $0.action { return true } else { return false } }
+        XCTAssertEqual(runRows.count, 1)
+        let runRow = try XCTUnwrap(runRows.first)
+        guard case .linkRun(let run) = runRow.action else { return XCTFail("not a run") }
+        XCTAssertEqual(run.elements.map(\.id), ["e00000", "e00001", "e00002", "e00003"])
+        XCTAssertEqual(runRow.id, "source.linkRun.e00000")
+        XCTAssertEqual(runRow.accessibilityIdentifier, "timeline.linkRun.e00000")
+        XCTAssertEqual(runRow.rowRole, .linkRun(count: 4, sharedHost: "anthropic.com"))
+        XCTAssertEqual(runRow.precisePosition, Double(elements[0].start) / Double(text.count) * 100)
+        XCTAssertEqual(run.elements[2].linkDestination?.absoluteString, "https://www.anthropic.com/glasswing")
+        XCTAssertEqual(run.destinations[2], "/glasswing")
+
+        let lone = rows.filter { if case .sourceElement = $0.action { return true } else { return false } }
+        XCTAssertEqual(lone.map(\.title), ["the policy page"], "a link standing alone keeps today's row")
+        XCTAssertEqual(rows.firstIndex(of: runRow).map { $0 < rows.firstIndex(of: lone[0])! }, true, "source order kept")
+
+        // A chapter that starts between two links splits the run.
+        var chaptered = item
+        chaptered.chapters = [Chapter(id: "c1", title: "Two", startChar: elements[2].start, endChar: text.count, percent: 50)]
+        let split = ExperienceTimelineRailScreen.makeEntries(from: chaptered, sessionID: nil).compactMap { row -> TimelineLinkRun? in
+            if case .linkRun(let run) = row.action { return run } else { return nil }
+        }
+        XCTAssertEqual(split.map { $0.elements.count }, [2, 2])
+    }
+
     /// #2032: pictures, embeds and links an imported Substack page kept are Timeline rows, in text order and
     /// labelled; a page that kept none shows none, and ordinary paragraphs still get no row of their own.
     func testTimelineShowsKeptPicturesEmbedsAndLinksAndNoEmptyRows() throws {

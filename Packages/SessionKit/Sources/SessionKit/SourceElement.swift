@@ -150,8 +150,22 @@ enum SourceElementCapture {
         value = value.replacingOccurrences(of: #"(?<!\*)\*([^*]+)\*(?!\*)"#, with: "$1", options: .regularExpression)
         value = value.replacingOccurrences(of: #"`([^`]+)`"#, with: "$1", options: .regularExpression)
         value = value.replacingOccurrences(of: #"\\([\\`*{}\[\]()#+\-.!_>])"#, with: "$1", options: .regularExpression)
-        value = value.replacingOccurrences(of: #"^[*_]+|[*_]+$"#, with: "", options: .regularExpression)
+        value = trimmingStrayEmphasisMarks(value)
         return SpeechTextNormalizer.normalizeImportedText(value)
+    }
+
+    /// Drops an emphasis mark left at the edge of a label by emphasis that opened or closed outside the link (`*foo`,
+    /// `foo**`), but not one with a partner inside: the text keeps `_long_ history` as it is, so trimming the first `_` gave
+    /// the label "long_ history", which named the wrong words (#5537).
+    private static func trimmingStrayEmphasisMarks(_ raw: String) -> String {
+        var value = Substring(raw)
+        for mark: Character in ["*", "_"] {
+            let leading = value.prefix { $0 == mark }
+            if !leading.isEmpty, !value.dropFirst(leading.count).contains(mark) { value = value.dropFirst(leading.count) }
+            let trailing = value.reversed().prefix { $0 == mark }
+            if !trailing.isEmpty, !value.dropLast(trailing.count).contains(mark) { value = value.dropLast(trailing.count) }
+        }
+        return String(value)
     }
 
     static let maximumCaptionLength = 140
