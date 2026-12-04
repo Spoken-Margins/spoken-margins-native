@@ -13,12 +13,13 @@ extension Gate1AppModel {
     // MARK: Opening the sheet
 
     /// The ⋯ row on Now's Listening options or the item screen: the sheet for the open item. Manage when the item already
-    /// has a live set, Paste within a day of an ask, Ask otherwise.
-    func openFindGoodParts() {
+    /// has a live set, Paste within a day of an ask, Ask otherwise. A stop set's card passes its `layerId`, so Manage (and
+    /// its Remove) is that set even when the item has another.
+    func openFindGoodParts(layerId: String? = nil) {
         let item = selectedItem
         guard !item.id.isEmpty else { return }
         let sheet = makeGoodPartsSheet(item: item, phase: .ask)
-        if let live = liveStopSet(in: item) {
+        if let live = liveStopSet(in: item, layerId: layerId) {
             let managed = StopLayerPlan.managed(layer: live.layer, records: live.records, item: goodPartsItemText(item))
             goodParts.sheet = GoodPartsModel.Sheet(sheet, phase: .manage(managed))
         } else if let ask = GoodPartsAsk.recent(itemId: item.id) {
@@ -40,9 +41,9 @@ extension Gate1AppModel {
             phase: phase)
     }
 
-    /// The item's newest live stop set, from the detail already loaded (no store read on the main actor).
-    private func liveStopSet(in item: ItemDetailState) -> (layer: ImportedCommentaryLayer, records: [ImportedCommentaryInterjection])? {
-        item.importedCommentaryLayers.filter(\.isLiveStopLayer).max { $0.importedAt < $1.importedAt }
+    /// The item's live stop set `layerId`, else its newest, from the detail already loaded (no store read on the main actor).
+    private func liveStopSet(in item: ItemDetailState, layerId: String?) -> (layer: ImportedCommentaryLayer, records: [ImportedCommentaryInterjection])? {
+        ImportedCommentaryLayer.stopSetToManage(in: item.importedCommentaryLayers, layerId: layerId)
             .map { ($0, item.importedCommentaryInterjections[$0.id] ?? []) }
     }
 

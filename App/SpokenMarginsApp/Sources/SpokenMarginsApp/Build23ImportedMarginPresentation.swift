@@ -125,7 +125,7 @@ private struct Build23ImportedLayerList: View, Equatable {
     /// A stop set (#5475): one line that opens Find the good parts on Manage. No Mute, play mode, Report or Hide this
     /// sender: the stops are the listener's own choice, silent, and never from a sender.
     private func stopSetCard(_ layer: Build23ImportedLayerSnapshot, title: String) -> some View {
-        Button { coordinator.send(.manageStops) } label: {
+        Button { coordinator.send(.manageStops(layerID: layer.id)) } label: {
             ExperienceSurface(tint: AppColors.plum.opacity(0.08)) {
                 HStack(spacing: 10) {
                     Image(systemName: layer.stopsByPerson ? "person.crop.circle" : "sparkles")

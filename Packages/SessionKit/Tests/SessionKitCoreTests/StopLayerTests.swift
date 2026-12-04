@@ -593,6 +593,27 @@ final class StopLayerIsNotAFriendTests: XCTestCase {
         XCTAssertEqual(FriendArrivalWords.sectionTitle(senderLabels: [], stopSets: 0), "From a friend", "the empty state")
     }
 
+    /// Two live sets on one item (a brief's "Claude" and the sheet's "your AI"): the card tapped is the set Manage shows,
+    /// so its Remove removes that set. With no card (the ⋯ row) or a tapped set gone since, the newest live set.
+    func testManageOpensTheStopSetWhoseCardWasTapped() {
+        func set(_ id: String, minutes: Double, enabled: Bool = true, deleted: Bool = false) -> ImportedCommentaryLayer {
+            let digest = "ai-stops:\(id)"
+            return ImportedCommentaryLayer(
+                id: digest, itemId: "item", packageDigest: digest, packageId: digest,
+                itemIdentity: SharedItemIdentity(itemType: .text, title: "Essay"), displayLabel: "Claude",
+                importedAt: now.addingTimeInterval(minutes * 60), isEnabled: enabled, deletedAt: deleted ? now : nil)
+        }
+        let older = set("older", minutes: 1), newer = set("newer", minutes: 2)
+        let friend = layer("sha256:friend")
+        let layers = [older, newer, friend]
+        XCTAssertEqual(ImportedCommentaryLayer.stopSetToManage(in: layers, layerId: older.id)?.id, older.id)
+        XCTAssertEqual(ImportedCommentaryLayer.stopSetToManage(in: layers, layerId: newer.id)?.id, newer.id)
+        XCTAssertEqual(ImportedCommentaryLayer.stopSetToManage(in: layers, layerId: nil)?.id, newer.id)
+        XCTAssertEqual(ImportedCommentaryLayer.stopSetToManage(in: layers, layerId: friend.id)?.id, newer.id, "a friend's layer is never managed")
+        XCTAssertEqual(ImportedCommentaryLayer.stopSetToManage(in: [set("gone", minutes: 3, deleted: true), older], layerId: "ai-stops:gone")?.id, older.id)
+        XCTAssertNil(ImportedCommentaryLayer.stopSetToManage(in: [set("off", minutes: 1, enabled: false), friend], layerId: "ai-stops:off"))
+    }
+
     func testTheCardSaysStopFromItsContributor() {
         let ai = SilentMarginLanding.subject(for: layer("ai-stops:abc"))
         XCTAssertEqual(ai.title, "Stop from Claude")

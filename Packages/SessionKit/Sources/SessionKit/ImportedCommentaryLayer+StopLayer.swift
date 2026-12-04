@@ -41,6 +41,14 @@ extension ImportedCommentaryLayer {
     /// Whether this layer is live and switched on: a stop layer that Skim, the ticks and the card use.
     public var isLiveStopLayer: Bool { isStopLayer && deletedAt == nil && isEnabled }
 
+    /// The stop set Find the good parts manages among an item's `layers`: the one whose card was tapped (`layerId`) while
+    /// it is live, else the newest live set (the ⋯ row, or a tapped set removed since).
+    public static func stopSetToManage(in layers: [ImportedCommentaryLayer], layerId: String?) -> ImportedCommentaryLayer? {
+        let live = layers.filter(\.isLiveStopLayer)
+        if let layerId, let tapped = live.first(where: { $0.id == layerId }) { return tapped }
+        return live.max { $0.importedAt < $1.importedAt }
+    }
+
     /// `isStopLayer` for the store's grouped reads, which count friends' Margins in SQL and never decode a layer: a
     /// condition on a layer row aliased `layer` that keeps only friends' layers. A layer with no digest is a friend's.
     public static let notAStopLayerSQL: String = {

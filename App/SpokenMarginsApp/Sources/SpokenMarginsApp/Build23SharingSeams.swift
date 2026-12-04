@@ -366,8 +366,8 @@ enum Build23RecipientAction: Equatable {
     case hideSender(layerID: String)
     /// Hides this one Margin, on this phone only (#2846).
     case hideMargin(layerID: String, marginID: String)
-    /// A stop set's card (#5475): Find the good parts opens on Manage.
-    case manageStops
+    /// A stop set's card (#5475): Find the good parts opens on Manage for that set.
+    case manageStops(layerID: String)
 }
 
 @MainActor
@@ -935,8 +935,8 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
 
     func send(_ action: Build23RecipientAction) {
         switch action {
-        case .manageStops:
-            model.openFindGoodParts()
+        case .manageStops(let layerID):
+            model.openFindGoodParts(layerId: layerID)
         case .requestMissingSource:
             guard let review = model.spokenMarginsPackageImportReview,
                   review.requiresRecipientItem else { return }
