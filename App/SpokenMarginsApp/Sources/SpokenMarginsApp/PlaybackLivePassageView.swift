@@ -454,8 +454,9 @@ struct PlaybackLivePassageView: View {
             return
         }
         let length = scene.state?.characterCount ?? 0
-        margins = model.marginRows.compactMap {
-            PlaybackLivePassage.Margin(own: $0.interjection, itemID: input.itemID, textLength: length)
+        // A written-over text's missing passages are not marked; a moved one at its new place (#5523).
+        margins = model.selectedItem.drafts.placedForPositions(model.marginRows.map(\.interjection)).compactMap {
+            PlaybackLivePassage.Margin(own: $0, itemID: input.itemID, textLength: length)
         } + model.sharedMarginRows.compactMap {
             PlaybackLivePassage.Margin(shared: $0.interjection, layer: $0.layer, itemID: input.itemID, textLength: length)
         }
@@ -761,7 +762,11 @@ struct NowBackToPlayingBand: View {
     /// target's height on the smallest phone.
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
-    private var shows: Bool {
+    private var shows: Bool { Self.shows(scene: scene, isText: isText, isNoteWords: isNoteWords, isThisItem: isThisItem) }
+
+    /// Whether the band holds Back to playing. The Next Margin pill steps aside while it does (#5658).
+    @MainActor
+    static func shows(scene: NowSceneController, isText: Bool, isNoteWords: Bool, isThisItem: Bool) -> Bool {
         guard isThisItem, isText || (isNoteWords && scene.showsLit), let state = scene.state else { return false }
         return state.offersBackToPlaying && state.playingSentenceID != nil
     }

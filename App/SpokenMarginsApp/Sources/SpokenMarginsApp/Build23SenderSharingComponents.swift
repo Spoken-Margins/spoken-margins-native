@@ -285,26 +285,42 @@ struct Build23BackToSelectionButton: View {
 /// "Send as a file" in the pinned bar, under the filled "Share link" (#3896): a plain full-width text button, so the
 /// bar still holds one main action. In the compact bars (#5335) its text is smaller and capped with the bar, with the
 /// Large Content Viewer for a long press, and the same name, icon and identifier; sideways the bar sizes it to its label.
+///
+/// `prominent` makes it the bar's filled main action, for a sender whose links are paused or ended (#1728 Design): the
+/// same name, icon, hint and identifier. `isPreparing` shows "Getting ready…" while the preview builds, as the links-off
+/// Share button does.
 struct Build23SendFileButton: View {
     let isEnabled: Bool
     let identifier: String
     var compact = false
+    var prominent = false
+    var isPreparing = false
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            if compact {
-                label.font(.subheadline.weight(.semibold))
-            } else {
-                label
+        if prominent {
+            Button(action: action) {
+                Label(isPreparing ? "Getting ready…" : "Send as a file", systemImage: isPreparing ? "hourglass" : "doc")
             }
+            .filledActionButton()
+            .disabled(!isEnabled || isPreparing)
+            .accessibilityHint("Opens the share sheet with your Margins as a file")
+            .accessibilityIdentifier(identifier)
+        } else {
+            Button(action: action) {
+                if compact {
+                    label.font(.subheadline.weight(.semibold))
+                } else {
+                    label
+                }
+            }
+            .buttonStyle(.borderless)
+            .tint(AppColors.evergreen)
+            .disabled(!isEnabled)
+            .modifier(CompactBarLargeContentViewer(isOn: compact))
+            .accessibilityHint("Opens the share sheet with your Margins as a file")
+            .accessibilityIdentifier(identifier)
         }
-        .buttonStyle(.borderless)
-        .tint(AppColors.evergreen)
-        .disabled(!isEnabled)
-        .modifier(CompactBarLargeContentViewer(isOn: compact))
-        .accessibilityHint("Opens the share sheet with your Margins as a file")
-        .accessibilityIdentifier(identifier)
     }
 
     private var label: some View {
@@ -416,6 +432,99 @@ struct Build23SenderSendBar<Step: View, Status: View, Primary: View, Secondary: 
                     .accessibilityShowsLargeContentViewer()
             }
         }
+    }
+}
+
+/// The Share Margins sheet's pinned top bar (#5314): the heading, Export (#5306) and Cancel. With #4647 every card shows
+/// all its words, so the list can be long, and inside the scroll view the heading and Cancel scrolled away with it. The
+/// bar sits in the sheet's top inset, like a navigation bar, and stays while the list scrolls under it.
+///
+/// Its text stops growing at xxxLarge upright and at the default Large sideways, the iOS bar standard, so it stays at most
+/// two text lines (≤ 100 pt upright, ≤ 52 pt sideways) and leaves the list at least half the sheet beside #5335's send
+/// bar. Export and Cancel carry the Large Content Viewer, and the heading is the sheet's VoiceOver heading.
+/// - Upright with Export: one row while it fits, otherwise the heading above the Export and Cancel row.
+/// - Upright without Export (the reply sheet): the heading on up to two lines, Cancel trailing.
+/// - Sideways: one row, the heading truncated to one line.
+struct Build23SenderHeaderBar: View {
+    let heading: String
+    let offersExport: Bool
+    let exportEnabled: Bool
+    /// The vertical size class is compact (an iPhone turned sideways).
+    let compactHeight: Bool
+    let onExport: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            rows
+                .frame(maxWidth: 960, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
+            Divider()
+        }
+        .background(AppColors.bone)
+        // Outside the `AdaptiveStack`, so the stack sees the capped size and keeps its fitting row.
+        .dynamicTypeSize(...Self.typeSizeCap(compactHeight: compactHeight))
+    }
+
+    /// The largest text size the bar's text grows to.
+    static func typeSizeCap(compactHeight: Bool) -> DynamicTypeSize {
+        compactHeight ? .large : .xxxLarge
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        if compactHeight {
+            HStack(spacing: 16) {
+                headingText.lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 8)
+                buttons
+            }
+        } else if offersExport {
+            AdaptiveStack(spacing: 8) {
+                headingText.lineLimit(1)
+                AdaptiveSpacer()
+                buttons
+            }
+        } else {
+            HStack(alignment: .center) {
+                headingText.lineLimit(2)
+                Spacer()
+                cancel
+            }
+        }
+    }
+
+    private var headingText: some View {
+        Text(heading)
+            .font(.headline)
+            .foregroundStyle(AppColors.text)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityShowsLargeContentViewer()
+            .accessibilityIdentifier("build23.sender.heading")
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 16) {
+            if offersExport {
+                Button(ShareExportSwitch.exportButtonTitle, systemImage: "doc.text", action: onExport)
+                    .labelStyle(.titleAndIcon)
+                    .fixedSize()
+                    .disabled(!exportEnabled)
+                    .accessibilityShowsLargeContentViewer()
+                    .accessibilityHint(ShareExportSwitch.exportButtonHint)
+                    .accessibilityIdentifier("build23.sender.export")
+            }
+            cancel
+        }
+    }
+
+    private var cancel: some View {
+        Button("Cancel", role: .cancel, action: onCancel)
+            .fixedSize()
+            .accessibilityShowsLargeContentViewer()
+            .accessibilityIdentifier("build23.sender.cancel")
     }
 }
 
@@ -1197,6 +1306,9 @@ struct Build23AudioPreviewControls: View {
     /// The version without ums is shown while its voice is still being made (#4647): its Listen waits, with a line that
     /// says so. It is one of only two controls on the list that wait for a voice.
     var isVoicePending = false
+    /// Goes up when the list card holding these controls leaves the screen, which stops what plays (#5600). The Review
+    /// editor leaves it at 0 and stops only on disappearing, as before.
+    var stopCount = 0
 
     @StateObject private var player = Build23AudioPreviewPlayer()
 
@@ -1245,6 +1357,8 @@ struct Build23AudioPreviewControls: View {
             // Switching version stops whatever was playing, so "Stop" never sits on a button for the other version.
             .onCompatibleChange(of: representation) { _ in player.stop() }
             .onDisappear { player.stop() }
+            // The list card counts each time it is scrolled wholly out of view (#5600).
+            .onCompatibleChange(of: stopCount) { _ in player.stop() }
         }
     }
 }

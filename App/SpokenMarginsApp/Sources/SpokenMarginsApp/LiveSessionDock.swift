@@ -26,6 +26,8 @@ struct LiveSessionDockClock: Equatable {
     let main: String
     let caption: String?
     let accessibility: String
+    /// How much of a practice has gone, 0 to 1 (#4678): a ring left of the clock fills clockwise. Nil draws no ring.
+    var progress: Double?
 }
 
 /// The bottom of the live session screen, drawn like the playback screen's dock (#3491): the pane switch, then the
@@ -129,17 +131,20 @@ struct LiveSessionDock: View {
         return layout {
             TimelineView(.periodic(from: .now, by: 0.5)) { context in
                 let line = clock(context.date)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(line.main)
-                        .font(.system(size: clockFontSize, weight: .semibold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                    if let caption = line.caption {
-                        Text(caption)
-                            .font(.caption)
-                            .foregroundStyle(AppColors.watchSecondary)
+                HStack(spacing: 10) {
+                    if let progress = line.progress { PracticeRing(progress: progress) }
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(line.main)
+                            .font(.system(size: clockFontSize, weight: .semibold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.white)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                        if let caption = line.caption {
+                            Text(caption)
+                                .font(.caption)
+                                .foregroundStyle(AppColors.watchSecondary)
+                                .lineLimit(1)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -177,6 +182,24 @@ struct LiveSessionDock: View {
                 }
             }
         }
+    }
+}
+
+/// The practice's countdown ring (#4678): lime filling clockwise on a faint white track. Decoration: the clock beside it
+/// carries the time, and VoiceOver reads the clock's line.
+private struct PracticeRing: View {
+    let progress: Double
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.14), lineWidth: 5)
+            Circle()
+                .trim(from: 0, to: progress)
+                .stroke(AppColors.listeningAccent, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: 44, height: 44)
+        .accessibilityHidden(true)
     }
 }
 

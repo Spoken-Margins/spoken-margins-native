@@ -149,7 +149,7 @@ public enum LinkListText {
     }
 
     /// The contents of each ``` fenced block, with or without a language word after the opening fence.
-    private static func fencedBlocks(in text: String) -> [String] {
+    static func fencedBlocks(in text: String) -> [String] {
         let parts = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "```")
         guard parts.count >= 3 else { return [] }
         var blocks: [String] = []
@@ -173,7 +173,7 @@ public enum LinkListText {
     /// One pass with a stack, so nested and sibling objects cost one scan together. Quotes only matter inside an
     /// object, so an apostrophe or a stray quote mark in the prose around the block changes nothing, and a stray quote
     /// after an unclosed `{` in the prose is forgotten at the end of its line.
-    private static func scanObjects(in bytes: [UInt8]) -> (closed: [ClosedRange<Int>], unclosedStarts: [Int]) {
+    static func scanObjects(in bytes: [UInt8]) -> (closed: [ClosedRange<Int>], unclosedStarts: [Int]) {
         let openBrace = UInt8(ascii: "{"), closeBrace = UInt8(ascii: "}")
         let quote = UInt8(ascii: "\""), backslash = UInt8(ascii: "\\")
         var stack: [Int] = []
@@ -210,7 +210,7 @@ public enum LinkListText {
     }
 
     /// Whether the marker at `index` opens a JSON string value: a quote, before it (past spaces) a colon.
-    private static func startsAJSONValue(at index: Int, in bytes: [UInt8]) -> Bool {
+    static func startsAJSONValue(at index: Int, in bytes: [UInt8]) -> Bool {
         guard index > 0, bytes[index - 1] == UInt8(ascii: "\"") else { return false }
         var before = index - 2
         while before >= 0, [UInt8(ascii: " "), UInt8(ascii: "\t"), UInt8(ascii: "\n"), UInt8(ascii: "\r")].contains(bytes[before]) {
@@ -229,7 +229,7 @@ public enum LinkListText {
         return low
     }
 
-    private static func offsets<Bytes: RandomAccessCollection>(of needle: [UInt8], in haystack: Bytes) -> [Int]
+    static func offsets<Bytes: RandomAccessCollection>(of needle: [UInt8], in haystack: Bytes) -> [Int]
     where Bytes.Element == UInt8, Bytes.Index == Int {
         var found: [Int] = []
         var from = 0

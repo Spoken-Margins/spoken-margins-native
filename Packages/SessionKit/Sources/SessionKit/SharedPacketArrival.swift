@@ -86,7 +86,8 @@ public enum SharedPacketArrival {
     public static func hadFriendMargins(
         layers: [ImportedCommentaryLayer], records: [String: [ImportedCommentaryInterjection]], ownMargins: [Interjection]
     ) -> Bool {
-        !OwnMarginEchoes.friendMargins(layers: layers, records: records, ownMargins: ownMargins).layers.isEmpty
+        // A stop set (#5475) is no friend's.
+        !OwnMarginEchoes.friendMargins(layers: layers.friendLayers, records: records, ownMargins: ownMargins).layers.isEmpty
     }
 
     /// Said for a file that added only the listener's own Margins.

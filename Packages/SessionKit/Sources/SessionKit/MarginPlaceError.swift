@@ -8,12 +8,15 @@ import Foundation
 /// the error it had; the app words this one on its own ("This Margin has no place in the source.").
 public enum MarginPlaceError: Error, Equatable, Sendable, LocalizedError {
     case noPlace
+    /// The Margin's passage is no longer in its item's text, which was written over before #5523 (`MarginPlacementCheck`).
+    case passageMissing
 
     /// The sentence the banner shows. `ListenerErrorText.message(for:)` keeps an error's own plain sentence, so no
     /// listener sees the case name (#1965).
     public var errorDescription: String? {
         switch self {
         case .noPlace: "This Margin has no place in the source."
+        case .passageMissing: "This Margin's passage is not in this text any more."
         }
     }
 }

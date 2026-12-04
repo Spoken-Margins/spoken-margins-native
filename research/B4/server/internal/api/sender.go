@@ -110,19 +110,22 @@ type DeviceChecker interface {
 // maxDeviceToken bounds what is passed on to Apple. Real tokens are a few KB of base64.
 const maxDeviceToken = 16 << 10
 
-// deviceTokenIn reads the optional token from the signed body. ok is false for a body that is not
+// deviceTokenIn reads the optional token from the signed body, and whether the app said it can send one
+// (`"deviceCheck": true`). Builds shipped before that flag send an empty body and can't read a
+// `deviceCheckWanted` answer, so only an app that sets it is ever asked. ok is false for a body that is not
 // the one JSON shape.
-func deviceTokenIn(body []byte) (token string, ok bool) {
+func deviceTokenIn(body []byte) (token string, canSend bool, ok bool) {
 	if len(body) == 0 {
-		return "", true
+		return "", false, true
 	}
 	var in struct {
-		Token string `json:"deviceCheckToken"`
+		Token   string `json:"deviceCheckToken"`
+		CanSend bool   `json:"deviceCheck"`
 	}
 	if json.Unmarshal(body, &in) != nil || len(in.Token) > maxDeviceToken {
-		return "", false
+		return "", false, false
 	}
-	return in.Token, true
+	return in.Token, in.CanSend || in.Token != "", true
 }
 
 // reconcileBits brings this server's step and Apple's bits for the device into line (see the package
@@ -195,26 +198,31 @@ func (s *Server) linkSender(w http.ResponseWriter, r *http.Request, body []byte)
 		return
 	}
 	if s.DeviceCheck != nil && s.Senders.Active() {
-		token, ok := deviceTokenIn(body)
+		token, canSend, ok := deviceTokenIn(body)
 		if !ok {
 			fail(w, http.StatusBadRequest, "bad_request")
 			return
 		}
-		if token == "" {
+		switch {
+		case token != "":
+			var status int
+			st, status, err = s.reconcileBits(r.Context(), handle, st, token, now, store.Tag(keyID))
+			if err != nil {
+				fail(w, status, "internal")
+				return
+			}
+			if status != 0 {
+				fail(w, status, "bad_device_token")
+				return
+			}
+		case canSend:
 			// Nothing else is said, so the notice is not marked shown and waits for the repeat.
 			writeJSON(w, http.StatusOK, map[string]any{"deviceCheckWanted": true})
 			return
 		}
-		var status int
-		st, status, err = s.reconcileBits(r.Context(), handle, st, token, now, store.Tag(keyID))
-		if err != nil {
-			fail(w, status, "internal")
-			return
-		}
-		if status != 0 {
-			fail(w, status, "bad_device_token")
-			return
-		}
+		// With neither, the build can't send a token and is answered from this server's own record, as when
+		// Apple can't answer: a reinstalled struck phone on such a build starts clean until minimumBuild
+		// moves past it.
 	}
 	out := map[string]any{"sharingAllowed": st.SharingAllowed, "sharingEnded": st.View.SharingEnded}
 	if st.View.Notice != "" {

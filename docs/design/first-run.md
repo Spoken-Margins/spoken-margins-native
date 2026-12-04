@@ -67,6 +67,8 @@ Paths are under `App/SpokenMarginsApp/Sources/SpokenMarginsApp/` unless they sta
 
 ## 2. The direction (2026-11-18), and what it changes here
 
+> **Superseded in part (2026-12-01, #5602).** Cole chose "Yes, one pick first": a cold install now opens on one screen, "What do you want to hear first?", with four tiles (a podcast, an article, a PDF or doc, how it works). The drawer no longer opens on launch, as below, but it is what the podcast tile opens, not something after the first Margin. "How it works" plays the Welcome, and Cole's welcome Margin once #4712 ships. The first-Margin prompt comes at the first natural pause in what was picked. #4714's "the drawer no longer opens on launch" is done there. The Design is on #5602.
+
 From #4679, Cole and Claude:
 
 1. **Every first run is an arrival.** A share link is an arrival from a friend; a cold download is an arrival from Cole. Personas are handled by which Margin is waiting, not by branches in the app.

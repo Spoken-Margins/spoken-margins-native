@@ -115,7 +115,8 @@ public enum SkimStopRouting {
     /// inline. `sharedMargins` is only Margins with a voice to play; `silentSharedMargins` is a friend's Margins that
     /// are never spoken (`!SharedMarginAudio.canOffer`), which Skim goes to and plays on from (#4934). `silentOwnMargins` is the
     /// listener's own written Margins, silent stops of the same kind (#4938); only those `SilentMarginWords.ownWrittenGoesTo`
-    /// keeps are stops.
+    /// keeps are stops. `prefersMarginStops` is set while the item has a live stop layer with placed stops (#5475): Skim then
+    /// goes stop to stop and skips chapters while a Margin stop is left in that direction.
     public static func stops(
         textChapters: [Chapter],
         mediaChapters: [MediaTimelineChapter],
@@ -123,7 +124,8 @@ public enum SkimStopRouting {
         sharedMargins: [ImportedCommentaryInterjection],
         silentSharedMargins: [ImportedCommentaryInterjection] = [],
         silentOwnMargins: [Interjection] = [],
-        unit: SkimStops.PositionUnit
+        unit: SkimStops.PositionUnit,
+        prefersMarginStops: Bool = false
     ) -> SkimStops {
         let chapters: [SkimStop]
         switch unit {
@@ -137,7 +139,7 @@ public enum SkimStopRouting {
         let silent = silentStops(silentSharedMargins, besides: chapters + margins, unit: unit)
         // Worked out after a friend's, so on a tie the friend's stop is kept and the listener's own note is dropped (#4938, Default 7).
         let ownWritten = ownWrittenStops(silentOwnMargins, besides: chapters + margins + silent, unit: unit)
-        return SkimStops(chapters: chapters, margins: margins + silent + ownWritten, unit: unit)
+        return SkimStops(chapters: chapters, margins: margins + silent + ownWritten, unit: unit, prefersMarginStops: prefersMarginStops)
     }
 
     /// How close a silent stop may sit to another stop (a millisecond item) before it is dropped: no press should land

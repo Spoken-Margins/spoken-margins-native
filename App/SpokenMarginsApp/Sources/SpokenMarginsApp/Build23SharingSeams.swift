@@ -291,6 +291,10 @@ struct Build23ImportedLayerSnapshot: Identifiable, Equatable {
     /// "Tell Sam you got it" on this card, when this packet answers one of the listener's own Margins (#3902). Nil for a
     /// first share.
     var receipt: ReplyReceipt.Offer? = nil
+    /// "✦ 5 stops from Claude" for a stop set (#5475), whose card is that one line and opens Manage. Nil for a friend's layer.
+    var stopSetTitle: String? = nil
+    /// A person's stops, not an AI's: the card's symbol.
+    var stopsByPerson = false
 }
 
 /// Canonical sender actions. Ultra UI work should call these actions rather
@@ -362,6 +366,8 @@ enum Build23RecipientAction: Equatable {
     case hideSender(layerID: String)
     /// Hides this one Margin, on this phone only (#2846).
     case hideMargin(layerID: String, marginID: String)
+    /// A stop set's card (#5475): Find the good parts opens on Manage for that set.
+    case manageStops(layerID: String)
 }
 
 @MainActor
@@ -475,7 +481,9 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
                    model.$spokenMarginsPackageImportReview.map { _ in () },
                    model.$isImportingSpokenMarginsPackage.map { _ in () },
                    model.$spokenMarginsPackageImportError.map { _ in () },
-                   model.$sharedSpokenMarginsPackageURL.map { _ in () })
+                   model.$sharedSpokenMarginsPackageURL.map { _ in () },
+                   // The header's Export reads it; the sheet no longer watches the whole model (#5600).
+                   model.$exportSessionId.map { _ in () })
             .sink { [weak self] in self?.scheduleModelChange() }
             .store(in: &modelChangeCancellables)
         // Which words the moment step says depends on whether this item is playing. The model does not publish for a
@@ -692,6 +700,24 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
     /// names a Spoken Note as "something I wrote" (#5264). Read from the item this sheet shares, never the playing one.
     var sharedItemIsSpokenNote: Bool { model.selectedItem.isSpokenNote }
 
+    /// The session the header's Export opens (#5306), or nil when there is none. The sheet reads the model only through
+    /// the coordinator (#5600): a view that watched the whole model ran its body on every playback publish.
+    var exportSessionForShareSwitch: String? { model.exportSessionForShareSwitch() }
+
+    /// The header's Export (#5306): close this sheet the way Cancel does, then open the Export screen on the same item.
+    /// The session is read first, while the sheet still names the one it was sharing from. Nothing closes when Export
+    /// could not open: no session to export, or a Margin being recorded.
+    func switchToExport() {
+        guard let sessionId = model.exportSessionForShareSwitch(), !model.recordingNavigationIsLocked else { return }
+        send(Build23SenderAction.cancel)
+        model.openExportFromShareSheet(sessionId: sessionId)
+    }
+
+    /// The Debug-only recipient test tool under the send bar.
+    func createRecipientTestSessionFromLastSharedPackage() {
+        model.createRecipientTestSessionFromLastSharedPackage()
+    }
+
     /// One friend's Margin as the item screen shows it. Whether it can be listened to is `SharedMarginAudio`'s answer (a
     /// recording, or a note the phone's voice reads), never the recording's path alone (#3412).
     static func importedMarginSnapshot(
@@ -764,7 +790,10 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
                     margins: margins,
                     reportURL: layer.shareLinkId.flatMap(ShareLinkReport.pageURL(forLinkId:)),
                     senderId: SenderID.valid(layer.senderId),
-                    receipt: receipts.byLayer[layer.id]
+                    receipt: receipts.byLayer[layer.id],
+                    stopSetTitle: layer.isStopLayer ? StopLayerPlan.setTitle(
+                        layer: layer, records: item.importedCommentaryInterjections[layer.id, default: []]) : nil,
+                    stopsByPerson: layer.stopMaker == .person
                 )
             }
     }
@@ -906,6 +935,8 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
 
     func send(_ action: Build23RecipientAction) {
         switch action {
+        case .manageStops(let layerID):
+            model.openFindGoodParts(layerId: layerID)
         case .requestMissingSource:
             guard let review = model.spokenMarginsPackageImportReview,
                   review.requiresRecipientItem else { return }

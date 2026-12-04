@@ -10,6 +10,7 @@ extension Gate1AppModel {
             let store = try requireStore()
             // Completion is an item-level fact, not fabricated listening history.
             guard let item = try ManualItemCompletion.markComplete(itemId: id, in: store) else { return }
+            endQuietListen(itemId: id, reason: .markedComplete) // the listen is over, so Margins are on again (#5689)
             listeningSignals.finish(itemId: id)
             marginOutput.noteCompletion(ofItem: id) // One note per item mode (#587).
             refreshLibraryRowsInBackground(mustPublish: true)

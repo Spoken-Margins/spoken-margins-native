@@ -264,7 +264,7 @@ final class MarginDestinationQuestionTests: XCTestCase {
         XCTAssertEqual(q.moreToTry(quizAvailable: true, meetingsAvailable: false), [.bringMyShows, .findSomething])
         XCTAssertEqual(q.moreToTry(quizAvailable: false, meetingsAvailable: true), [.bringMyShows, .meetings])
         XCTAssertEqual(q.moreToTry(quizAvailable: true, meetingsAvailable: true),
-                       [.bringMyShows, .findSomething, .meetings])
+                       [.bringMyShows, .meetings, .findSomething])
     }
 
     func testMoreToTryRecordsNothing() {

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stop margin cue</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+.rec { background: var(--listening-bg); color: #fff; }
+.rec .status { color: #fff; }
+.rec .home-indicator { background: #fff; }
+.rec .content { padding: 0 24px; }
+.rlabel { color: var(--listening-accent); font: 600 17px var(--sans); display:flex; gap:8px; align-items:center; margin-top: 24px; }
+.dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--listening-accent); display:grid; place-items:center; }
+.dot::after { content:""; width:6px; height:6px; border-radius:50%; background: var(--listening-accent); }
+.timer { font: 600 34px var(--mono); margin-top: 24px; }
+.hint-old { font: 400 13px var(--sans); color: rgba(255,255,255,.75); margin-top: 8px; }
+.anchor { background: var(--capture-bg); color: var(--listening-bg); border-radius: 12px; padding: 16px; margin-top: 24px; }
+.anchor .cap { font: 700 12px var(--sans); }
+.anchor .t { font: 600 20px/1.25 var(--sans); margin-top: 8px; }
+.anchor .s { font: 400 15px var(--sans); margin-top: 8px; }
+.jh { margin-top: 24px; }
+.jh .cap { color: var(--listening-accent); font: 700 12px var(--sans); }
+.jh .b { font: 400 17px/1.29 var(--sans); margin-top: 6px; }
+.rdock { position:absolute; left:0; right:0; bottom:0; padding: 12px 24px 34px; border-top: 1px solid rgba(255,255,255,.18); background: var(--listening-bg); display:flex; flex-direction:column; gap:8px; align-items:center; }
+.write { color:#fff; font: 400 17px var(--sans); min-height: 44px; display:flex; align-items:center; gap:8px; }
+.row2 { display:flex; gap:12px; width:100%; align-items:center; }
+.cancel { color:#fff; font: 400 15px var(--sans); min-width:44px; min-height:52px; display:flex; align-items:center; gap:6px; }
+.save { flex:1; background: var(--capture-bg); color: var(--capture-text); border-radius: 8px; min-height: 52px; display:flex; flex-direction:column; align-items:center; justify-content:center; padding: 6px 10px; }
+.save .l1 { font: 600 17px var(--sans); }
+.save .l2 { font: 400 13px var(--sans); color: rgba(20,26,20,.72); display:flex; gap:6px; align-items:center; margin-top: 1px; }
+.save .l2 .wave { height: 12px; color: var(--ochre-text); }
+.save .l2 .wave i { width: 2px; }
+.notes { color:#1d241f; }
+.chiprow { width:100%; display:flex; justify-content:flex-end; padding-right:12px; }
+.chip2 { display:inline-flex; gap:6px; align-items:center; color: var(--listening-accent); border:1px solid var(--listening-accent); border-radius: 16px; padding: 5px 12px; font: 600 15px var(--sans); }
+.big .chip2 { font-size: 22px; padding: 7px 14px; border-radius: 22px; }
+.wv { display:inline-flex; gap:2px; align-items:center; height:14px; } .wv i{display:block;width:2px;background:currentColor;border-radius:1px}
+[data-theme="dark"] .notes, [data-theme="dark"] .caption-under { color: #d8e0d8; }
+.big .timer { font-size: 44px; }
+.big .save .l1 { font-size: 26px; } .big .save .l2 { font-size: 20px; } .big .save .l2 .wave{height:18px}
+.big .rlabel { font-size: 26px; }
+</style>
+</head>
+<body>
+
+<div>
+<div class="phone rec" data-shot="today">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="content">
+    <div class="rlabel"><span class="dot"></span>Recording Margin</div>
+    <div class="timer">00:07</div>
+    <div class="hint-old">Say “stop margin” to finish</div>
+    <div class="anchor"><div class="cap">🎧 ANCHORED AT 12:48</div><div class="t">The Quiet Engine</div><div class="s">Harbor Review · Episode 14</div></div>
+    <div class="jh"><div class="cap">❝ JUST HEARD</div><div class="b">…and the turbines kept turning long after the town had gone quiet.</div></div>
+  </div>
+  <div class="rdock">
+    <div class="write">✎ Write instead</div>
+    <div class="row2"><div class="cancel">✕ Cancel</div><div class="save"><div class="l1">✓ Save &amp; resume</div></div></div>
+  </div>
+  <div class="home-indicator"></div>
+</div>
+<div class="caption-under">Today (reconstructed from MarginRecordingScreen.swift on main e813d157; not a capture). The hint is a faint footnote under the timer, a screen away from the button that ends the Margin.</div>
+</div>
+
+<div>
+<div class="phone rec" data-shot="listening">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="content">
+    <div class="rlabel"><span class="dot"></span>Recording Margin</div>
+    <div class="timer">00:07</div>
+    <div class="anchor"><div class="cap">🎧 ANCHORED AT 12:48</div><div class="t">The Quiet Engine</div><div class="s">Harbor Review · Episode 14</div></div>
+    <div class="jh"><div class="cap">❝ JUST HEARD</div><div class="b">…and the turbines kept turning long after the town had gone quiet.</div></div>
+  </div>
+  <div class="rdock">
+    <div class="write">✎ Write instead</div>
+    <div class="chiprow"><span class="chip2 rise"><span class="wv"><i style="height:5px"></i><i style="height:11px"></i><i style="height:14px"></i><i style="height:8px"></i><i style="height:4px"></i></span>“stop margin”</span></div>
+    <div class="row2"><div class="cancel">✕ Cancel</div><div class="save"><div class="l1">✓ Save &amp; resume</div></div></div>
+  </div>
+  <div class="home-indicator"></div>
+</div>
+<div class="caption-under">After, listening: a small chip just above Save &amp; resume shows the words to say, with a waveform glyph. The button keeps one line; the footnote under the timer goes.</div>
+</div>
+
+<div>
+<div class="phone rec" data-shot="finishing">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="content">
+    <div class="rlabel"><span class="dot"></span>Recording Margin</div>
+    <div class="timer">00:12</div>
+    <div class="anchor"><div class="cap">🎧 ANCHORED AT 12:48</div><div class="t">The Quiet Engine</div><div class="s">Harbor Review · Episode 14</div></div>
+    <div class="jh"><div class="cap">❝ JUST HEARD</div><div class="b">…and the turbines kept turning long after the town had gone quiet.</div></div>
+  </div>
+  <div class="rdock">
+    <div class="write">✎ Write instead</div>
+    <div class="chiprow"><span class="chip2 rise">✓ “stop margin”</span></div>
+    <div class="row2"><div class="cancel">✕ Cancel</div><div class="save"><div class="l1">✓ Save &amp; resume</div></div></div>
+  </div>
+  <div class="home-indicator"></div>
+</div>
+<div class="caption-under">After, phrase heard: for the confirming second the waveform turns into a checkmark. Say another word and it turns back.</div>
+</div>
+
+<div>
+<div class="phone rec big" data-shot="largest-text">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="content">
+    <div class="rlabel"><span class="dot"></span>Recording</div>
+    <div class="timer">00:07</div>
+    <div class="anchor"><div class="cap">🎧 ANCHORED AT 12:48</div><div class="t" style="font-size:28px">The Quiet Engine</div></div>
+  </div>
+  <div class="rdock">
+    <div class="write" style="font-size:24px">✎ Write instead</div>
+    <div class="chiprow"><span class="chip2 rise"><span class="wv"><i style="height:5px"></i><i style="height:11px"></i><i style="height:14px"></i><i style="height:8px"></i><i style="height:4px"></i></span>“stop margin”</span></div>
+    <div class="row2"><div class="cancel" style="font-size:24px">✕ Cancel</div><div class="save"><div class="l1">✓ Save &amp; resume</div></div></div>
+  </div>
+  <div class="home-indicator"></div>
+</div>
+<div class="caption-under">After, at a large text size: the chip grows with the text; the button and Cancel are as they are today.</div>
+</div>
+
+<div class="notes">
+<h3>What changes</h3>
+<ol>
+<li>The words leave the timer and sit in a chip just above Save &amp; resume, so the tap and the spoken way to finish are in one place. The chip is not a button and is outside the button.</li>
+<li>Motion is honest: the chip rises in when listening starts, and its waveform turns into a checkmark when the phrase is heard. The waveform does not pulse, because nothing here follows the microphone's level. Under Reduce Motion it just fades.</li>
+<li>Shown every time listening is on, never otherwise. Its absence is the only sign the phrase won't work right now (Settings off, Speech Recognition not allowed, another language, phone too hot).</li>
+<li>VoiceOver reads the chip as "Say stop margin to finish", and "Heard stop margin. Finishing" while it confirms. The one-time spoken announcement stays.</li>
+</ol>
+</div>
+
+</body>
+</html>

@@ -283,4 +283,84 @@ final class MainThreadHangProbeTests: XCTestCase {
         }
         XCTAssertEqual(MainThreadHangProbe.leewayMs(forInterval: 100), 10, "the app's pace")
     }
+
+    // MARK: - A stall that has not ended (#5611)
+
+    private final class StuckReports: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [MainThreadHangProbe.Stuck] = []
+        private var threads: [Bool] = []
+        func add(_ stuck: MainThreadHangProbe.Stuck, onWatched: Bool) {
+            lock.lock(); all.append(stuck); threads.append(onWatched); lock.unlock()
+        }
+        var value: [MainThreadHangProbe.Stuck] { lock.lock(); defer { lock.unlock() }; return all }
+        var ranOnWatched: [Bool] { lock.lock(); defer { lock.unlock() }; return threads }
+    }
+
+    /// On Build 39 the owner's main thread never answered again after Share, and the watchdog killed the app 27 s
+    /// later. A hang is reported only when it ends, so nothing was written. The stuck marks must be heard while the
+    /// queue is still blocked, each once, off the blocked queue, with the label it is in.
+    func testAStallStillGoingOnIsReportedAtEachMarkWhileItLastsOffTheBlockedQueue() {
+        let hangs = Hangs()
+        let stuck = StuckReports()
+        let key = DispatchSpecificKey<Bool>()
+        watched.setSpecific(key: key, value: true)
+        let probe = MainThreadHangProbe(
+            thresholdMs: 250, watched: watched, labels: labels, stuckReportsAfterMs: [300, 700],
+            onStuck: { [watched] report in
+                _ = watched
+                stuck.add(report, onWatched: DispatchQueue.getSpecific(key: key) == true)
+            }
+        ) { hangs.add($0) }
+        probe.start(intervalMs: 20)
+        defer { probe.stop() }
+        settle(100)
+
+        let release = DispatchSemaphore(value: 0)
+        let blocked = expectation(description: "blocked queue let go")
+        let labels = labels
+        watched.async {
+            labels.scoped("shareSheetOpen") { _ = release.wait(timeout: .now() + 5) }
+            blocked.fulfill()
+        }
+        // Both marks while the queue is still blocked: neither waits for it to answer.
+        let deadline = Date().addingTimeInterval(4)
+        while stuck.value.count < 2, Date() < deadline { usleep(10_000) }
+        let seenWhileBlocked = stuck.value
+        XCTAssertTrue(hangs.value.isEmpty, "no hang is reported while the stall lasts")
+        release.signal()
+        wait(for: [blocked], timeout: 5)
+        settle(200)
+
+        XCTAssertEqual(seenWhileBlocked.map(\.report), [1, 2], "each mark once, while the queue was still blocked")
+        XCTAssertEqual(seenWhileBlocked.map(\.operation), ["shareSheetOpen", "shareSheetOpen"])
+        XCTAssertGreaterThanOrEqual(seenWhileBlocked.first?.waitedMs ?? 0, 300)
+        XCTAssertGreaterThanOrEqual(seenWhileBlocked.last?.waitedMs ?? 0, 700)
+        XCTAssertEqual(stuck.ranOnWatched, [false, false], "the blocked queue can't run the report")
+        XCTAssertEqual(stuck.value.count, 2, "no third report for the same stall")
+        XCTAssertEqual(hangs.value.count, 1, "the stall is still one hang once it ends")
+
+        // A second stall gets its own marks.
+        let again = expectation(description: "second stall over")
+        watched.async { usleep(450_000); again.fulfill() }
+        wait(for: [again], timeout: 5)
+        settle(200)
+        XCTAssertEqual(stuck.value.map(\.report), [1, 2, 1], "the next stall starts its marks again")
+    }
+
+    func testAShortHangReachesNoStuckMark() {
+        let hangs = Hangs()
+        let stuck = StuckReports()
+        let probe = MainThreadHangProbe(
+            thresholdMs: 250, watched: watched, labels: labels, stuckReportsAfterMs: [2_000],
+            onStuck: { stuck.add($0, onWatched: false) }
+        ) { hangs.add($0) }
+        probe.start(intervalMs: 20)
+        defer { probe.stop() }
+        settle(100)
+        block(400)
+        settle(200)
+        XCTAssertEqual(hangs.value.count, 1)
+        XCTAssertTrue(stuck.value.isEmpty, "a 400 ms hang is not a stuck main thread")
+    }
 }

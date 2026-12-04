@@ -20,6 +20,8 @@ struct ExperienceSourcesScreen: View, Equatable {
     @ObservedObject private var playQueue = PlayQueueState.shared
     /// The shows the listener's own AI suggested (#4683): its own object, so a new suggestion redraws the row.
     @ObservedObject private var aiSuggestions: AIFollowSuggestionsModel
+    /// Named collections the listener's AI made, waiting for the listener to choose their shows (#5474).
+    @ObservedObject private var aiLists: AIFollowListsModel
 
     /// Following's follow flow lives on its own sheet so this tab stays a list of shows (#141, #3205).
     @State private var isShowingFollowSheet = false
@@ -45,6 +47,8 @@ struct ExperienceSourcesScreen: View, Equatable {
     @State private var listsSheetShow: FeedSubscription?
     /// The Lists screen is pushed from the toolbar's Lists button, and a list's own screen from a chip's Edit list (PR 3).
     @State private var isShowingLists = false
+    /// The Lists screen pushes Rules on its own (#4050): a reply from the listener's AI opens it there.
+    @State private var isShowingRules = false
     @State private var editingList: FollowListEditTarget?
     /// The empty list whose "Add shows to <list>" sheet is open.
     @State private var addingShowsToList: FollowList?
@@ -65,6 +69,7 @@ struct ExperienceSourcesScreen: View, Equatable {
         self.model = model
         _feed = StateObject(wrappedValue: ScreenInputsFeed(model: model, read: Inputs.init))
         _aiSuggestions = ObservedObject(wrappedValue: model.aiFollowSuggestionsModel)
+        _aiLists = ObservedObject(wrappedValue: model.aiFollowListsModel)
     }
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
@@ -174,6 +179,11 @@ struct ExperienceSourcesScreen: View, Equatable {
                 if let suggestionsRow = AIFollowSuggestionsRow.make(pending: aiSuggestions.pending(
                     excluding: Set(inputs.subscriptions.compactMap { FeedURLKey.make($0.source.canonicalURL) }))) {
                     aiSuggestionsRow(suggestionsRow)
+                        .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
+                }
+                // One row per collection the listener's AI made, newest first, under the suggestions (#5474, Design 2f).
+                ForEach(aiLists.lists) { list in
+                    aiListRow(list)
                         .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
                 }
                 // A folder is listed with new files, and also when it can't be opened: a silent broken folder is what #3770 answers.
@@ -329,7 +339,7 @@ struct ExperienceSourcesScreen: View, Equatable {
                 FollowListAddShowsSheet(model: model, subscriptions: feed.inputs.subscriptions, listID: list.id)
             }
             .navigationDestination(isPresented: $isShowingLists) {
-                FollowListsScreen(model: model, subscriptions: inputs.subscriptions, artwork: artwork)
+                FollowListsScreen(model: model, subscriptions: inputs.subscriptions, artwork: artwork, showsRules: $isShowingRules)
                     .miniPlayerKeepOut()
             }
             .navigationDestination(item: $editingList) { target in
@@ -560,6 +570,7 @@ struct ExperienceSourcesScreen: View, Equatable {
     /// Opens the collection the Library's "In Following" line asked for (#4343): its Following screen, pushed over a
     /// cleared stack, which works even when Following shows its empty state. A collection deleted meanwhile opens nothing.
     private func openLinkedList(_ target: CollectionLinkRouter.Target?) {
+        if !isEdgeSwipePreview, target == .rules { return openRules() }
         guard !isEdgeSwipePreview, case .following(let listID)? = target else { return }
         // Cleared after this turn: `onReceive` runs inside the publisher's send, before the new value is stored, so
         // clearing it here would be overwritten and the collection would open again on the tab's next appearance.
@@ -567,10 +578,25 @@ struct ExperienceSourcesScreen: View, Equatable {
         guard listsState.lists.contains(where: { $0.id == listID }) else { return }
         path = []
         isShowingLists = false
+        isShowingRules = false
         openFriend = nil
         openPapers = nil
         shownQuickFolderID = nil
         editingList = FollowListEditTarget(id: listID)
+    }
+
+    /// Opens the Rules screen, where a reply from the listener's AI waits (#4050): Collections, then Rules, pushed over a
+    /// cleared stack. It works when the listener follows nothing too, since the destination is there without the button.
+    private func openRules() {
+        Task { @MainActor in if CollectionLinkRouter.shared.pending == .rules { CollectionLinkRouter.shared.pending = nil } }
+        path = []
+        editingList = nil
+        openFriend = nil
+        openPapers = nil
+        shownQuickFolderID = nil
+        isShowingLists = true
+        // Pushed a turn later, from the Lists screen once it is on the stack, so the two pushes don't race.
+        Task { @MainActor in isShowingRules = true }
     }
 
     /// **Share collection** from a chip: straight to the share sheet, or the rules switch first when the list has rules to offer.
@@ -645,6 +671,47 @@ struct ExperienceSourcesScreen: View, Equatable {
         .accessibilityIdentifier("sources.aiSuggestions")
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button { model.dismissAIFollowSuggestionsWithUndo() } label: {
+                Label("Dismiss", systemImage: "xmark")
+            }
+            .tint(AppColors.swipePlum)
+        }
+    }
+
+    /// A collection the listener's AI made, waiting (#5474, Design 2f): the suggestions row's look. A tap opens its follow
+    /// preview; a swipe's Dismiss drops it, with Undo.
+    private func aiListRow(_ list: AIFollowLists.WaitingList) -> some View {
+        Button { model.openAIFollowList(list.key, in: catalogDrawer) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: AIFollowListRow.symbol)
+                    .foregroundStyle(AppColors.evergreen)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(list.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(AppColors.text)
+                    Text(AIFollowListRow.detail(list))
+                        .font(.caption)
+                        .foregroundStyle(AppColors.secondaryText)
+                        .lineLimit(2)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppColors.secondaryText)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(AIFollowListRow.accessibilityLabel(list))
+        .accessibilityHint(AIFollowListRow.accessibilityHint)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: "Dismiss") { model.dismissAIFollowListWithUndo(list.key) }
+        .accessibilityIdentifier(AIFollowListRow.identifier(list))
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button { model.dismissAIFollowListWithUndo(list.key) } label: {
                 Label("Dismiss", systemImage: "xmark")
             }
             .tint(AppColors.swipePlum)
@@ -977,6 +1044,7 @@ struct ShowArtworkView: View {
     let url: URL?
     let title: String
     let size: CGFloat
+    var cornerRadius: CGFloat = 13
 
     var body: some View {
         Group {
@@ -987,13 +1055,13 @@ struct ShowArtworkView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .accessibilityHidden(true)
     }
 
     private var initial: some View {
         Text(title.first.map { String($0).uppercased() } ?? "?")
-            .font(.title2.weight(.semibold))
+            .font(size < 40 ? .caption2.weight(.semibold) : .title2.weight(.semibold))
             .foregroundStyle(AppColors.evergreen)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppColors.softGreen)

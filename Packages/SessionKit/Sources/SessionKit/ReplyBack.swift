@@ -81,7 +81,8 @@ public struct ReplyBackOffer: Equatable, Sendable {
         layers: [ImportedCommentaryLayer],
         introLinkIDs: Set<String> = []
     ) -> ReplyBackOffer? {
-        let liveLayers = layers.filter { $0.deletedAt == nil }
+        // A stop layer is no friend (#5475): nothing is offered back to a stop.
+        let liveLayers = layers.filter { $0.deletedAt == nil && !$0.isStopLayer }
         guard let firstImport = liveLayers.map(\.importedAt).min() else { return nil }
         let layerByDigest = Dictionary(liveLayers.map { ($0.packageDigest, $0) }, uniquingKeysWith: { first, _ in first })
 

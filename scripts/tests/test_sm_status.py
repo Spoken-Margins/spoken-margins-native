@@ -91,6 +91,7 @@ class FakeAPI:
 
 def routes_for(*bundles, tip=HEAD):
     routes = {'pulls?state=open&base=main&sort=created&direction=asc': [b['pull'] for b in bundles],
+              'pulls?state=open&per_page=100': [dict(b['pull'], base={'ref': 'main'}) for b in bundles],
               'git/ref/heads/main': {'object': {'sha': tip}}}
     for b in bundles:
         n, sha = b['pull']['number'], b['pull']['head']['sha']
@@ -495,6 +496,47 @@ class Snapshot(unittest.TestCase):
         self.assertRegex(text, r'!! #1 aaaaaaa \| lane FAIL \(auto\)')
         self.assertIn('#1 red-on-head (red)', text)
         self.assertIn('none on head', text.splitlines()[-1])
+
+    def test_prs_into_other_bases_are_listed_after_the_trunk_prs(self):
+        # #5696: the Margins tab screens (#4496) sat ten days stacked on #4466's branch and never showed here.
+        routes = routes_for(bundle())
+        routes['pulls?state=open&per_page=100'] = routes['pulls?state=open&per_page=100'] + [
+            {'number': 4496, 'base': {'ref': 'margins-tab-logic'}, 'draft': True, 'title': 'Margins tab'}]
+        snap = status.snapshot(FakeAPI(routes), NOW, sleep=lambda s: None)
+        self.assertEqual(snap['off_base'], [{'number': 4496, 'base': 'margins-tab-logic', 'draft': True,
+                                             'title': 'Margins tab'}])
+        text = status.render(snap)
+        self.assertIn('Open PRs into other bases (1)', text)
+        self.assertIn('#4496 into margins-tab-logic (draft) | Margins tab', text)
+        routes['pulls?state=open&per_page=100'] = status.GitHubError('HTTP 502')
+        self.assertIn('Open PRs into other bases: unreadable', status.render(status.snapshot(FakeAPI(routes), NOW, sleep=lambda s: None)))
+
+    def test_every_pr_waiting_for_the_owners_tap_is_listed_from_both_repos(self):
+        # #5696: ops-private #6 to #18 and native #4441 waited up to 19 days, announced only on GitHub.
+        tap = bundle(labels=(), files=('.github/workflows/x.yml',))
+        tap['pull'] = dict(tap['pull'], number=4441, created_at=status.stamp(NOW - dt.timedelta(days=15)))
+        tapped = bundle(labels=('owner-tap',), files=('.github/workflows/y.yml',))
+        tapped['pull'] = dict(tapped['pull'], number=3)
+        plain = bundle(labels=())
+        plain['pull'] = dict(plain['pull'], number=4)
+        listed = bundle(labels=('needs-owner-tap',))      # owner_tap_alert.py's label counts even when scope is unknown
+        listed['pull'] = dict(listed['pull'], number=5)
+        ops = FakeAPI({'pulls?state=open&per_page=100': [
+            {'number': 18, 'title': 'OWNER.md: queue state', 'html_url': 'https://x/18', 'draft': False,
+             'created_at': status.stamp(NOW - dt.timedelta(days=1))},
+            {'number': 19, 'title': 'draft note', 'html_url': 'https://x/19', 'draft': True, 'created_at': ''}]})
+        snap = status.snapshot(FakeAPI(routes_for(tap, tapped, plain, listed)), NOW, sleep=lambda s: None, ops_api=ops)
+        taps = snap['owner_taps']
+        self.assertEqual([(r['repo'], r['number']) for r in taps['native'] + taps['ops']],
+                         [('native', 4441), ('native', 5), ('ops-private', 18)])
+        self.assertEqual([taps['native'][0]['age_days'], taps['ops'][0]['age_days']], [15, 1])
+        text = status.render(snap)
+        self.assertIn("Waiting for the owner's merge tap (3)", text)
+        self.assertIn('ops-private #18, 1d old | OWNER.md: queue state | https://x/18', text)
+        unread = status.snapshot(FakeAPI(routes_for(tap)), NOW, sleep=lambda s: None,
+                                 ops_api=FakeAPI({'pulls?state=open&per_page=100': status.GitHubError('HTTP 403')}))
+        self.assertIsNone(unread['owner_taps']['ops'])
+        self.assertIn('ops-private PRs: HTTP 403', status.render(unread))
 
     def test_only_filters_by_number(self):
         a, b = bundle(), bundle()

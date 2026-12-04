@@ -23,7 +23,7 @@ final class SharedMarginReplyMemoryTests: XCTestCase {
             anchorEvidence: PortableAnchorEvidence(anchorType: .media), approvedTranscript: "Words \(id)",
             resolution: ImportedAnchorResolution(evidenceClass: .exactEdition, localMediaTimeMs: 1_000)
         )
-        return MarginReplyDraft(parent: margin, in: layer)
+        return MarginReplyDraft(parent: margin, in: layer)!
     }
 
     func testRecordingWhileTheSharedMarginPlaysAnswersIt() {

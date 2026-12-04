@@ -24,10 +24,15 @@ An issue is built whole, in one PR, by one thread (Cole, 2026-11-23). Don't writ
 - `bug` for failures.
 - Exactly one area label from [docs/areas.md](../../../docs/areas.md): `area: get it in`, `area: hear it well`, `area: answer it`, `area: pass it on`, `area: groundwork`, `area: housekeeping`. Flaky tests, speed and pipeline work are `area: groundwork`.
 - `ready` only when every heading above is filled in and the issue fits the standing calls. Fill missing headings yourself when the issue honestly supports it.
+- `needs-design`, not `ready`, on an issue that changes what a listener sees or hears (a new or changed screen, control, words, sound or flow) and has no **Design** comment yet (#3866; OWNER.md, "Design comes before building"). The design pass (`scripts/design_queue.py`) takes it, posts the Design and swaps the label for `ready`. A bug whose fix only restores what a Design or the shipped app already shows goes straight to `ready`.
 - `where:mac` only when it needs Mac hardware, signed-in Mac accounts or a physical device, not merely an iOS build. One more case (owner, 2026-11-23): an issue that changes what a listener sees or taps on an app screen in the sharing flow, so a session that can see it builds it (`AGENTS.md`, "A sharing change to an app screen").
 - `owner-asked` when the owner asked for it himself.
 - `priority`: add it when the owner has called the issue his top priority (owner, 2026-11-22: "yes", agents may set it then), quoting his words on the issue. Otherwise never add it, and never remove it; only the owner or the lead session does.
 - An outsider's issue (not OWNER, MEMBER or COLLABORATOR) gets `needs-triage-review` and a short reply, never `ready`.
+
+## An approved design gets its own issue the same day (2026-12-02, #5696)
+
+When the owner approves a design or a prototype (in the chat, on a design board or on a tracker), the session that hears it files the issue that builds it that day: the five headings, the area it changes (never `area: groundwork`, so it closes only with a real-use proof), `ready` and the Design (or a link to it) in its body. Never leave the build hanging off a `tracker`: threads claim issues, and nothing claims a tracker's sub-work. Prototype v3 of the Margins tab was approved on 2026-11-17 under tracker #3216, built as drafts that named only the tracker, and sat ten days until #5658 was filed. `scripts/sm_sweep.py` rule 19 flags a Design comment posted on a tracker, and rule 16 files an issue for a stalled PR that names no open issue of its own.
 
 ## Queue state: every open issue has exactly one (2026-12-01)
 

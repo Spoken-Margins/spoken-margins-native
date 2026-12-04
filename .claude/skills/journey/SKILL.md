@@ -7,6 +7,8 @@ description: How the Spoken Margins Test Desk runs a journey from docs/journeys.
 
 The journeys themselves are in [docs/journeys.md](../../../docs/journeys.md), and the report format is in [docs/workstreams/test-lane.md](../../../docs/workstreams/test-lane.md). Read both before the first run in a session.
 
+**Working notes:** [desk-notes.md](desk-notes.md) has the pool, the look harness for checking a screen's look, seeding recipes, traps and the queue state. Read it at the start of each job and add any new trap to it when the job ends.
+
 ## Who can do this
 
 Only the Test Desk: a Claude Code session opened on the `spoken-margins-native-test-desk` folder, the worktree next to the main checkout (in the desktop app, or a terminal `claude` started there), or a terminal session started with `SM_LANE_ROLE=test-desk`. The lane guard hook in `~/.claude/settings.json` blocks simulator commands in every other session, and `cd` into that folder doesn't count. If a simulator command is blocked here, this session wasn't opened as the Test Desk. Stop and say so; don't try to get around it.
@@ -41,6 +43,7 @@ The Test Desk takes **T4 and T5** requests. T2 and T3 go to the self-hosted runn
    - Only run `xcodebuild` or `verify-tests.py --device` against a device the helper booted. The guard sends a raw `simctl boot` to the helper.
    - After the boot, a background watcher checks the device's SpringBoard process every second. At the first SpringBoard crash it shuts the device down and marks it unsafe. Crash report files arrive about 80 s late, so they can't catch a flood in time. **If the device shuts down on its own, stop and report**; its reason is in `~/Library/Caches/SpokenMarginsLane/watch-<udid>.log`.
    - When the request is done: `scripts/lane-sim-boot --done "$UDID"`, once. It stops the watcher first, so the shutdown isn't counted as a crash, then shuts the device down, erases it and keeps it in the pool (a device marked unsafe is deleted instead).
+3a. **Before any recording screen, pin the microphone and run the guard (#5731).** A Simulator's microphone follows the Mac's default input, the owner's own microphone. So before a step that opens the Margin recording screen (or anything else that records), the lead runs `python3 ops/audio-loopback/sim_input_guard.py --pin "$UDID"` after the boot and the install. It points only that Simulator's input at BlackHole and exits 0 only when both the live read and the saved setting say BlackHole. On any other exit, open no recording screen: mark those steps INCONCLUSIVE ("microphone not pinned", with the guard's lines) and go on with the rest. Never change the Mac's default input or output to get around it. Speak test phrases with `say -a "BlackHole 2ch" "<phrase>"`; never aloud. The pin lasts until the device is erased, so run it again after every `--pool`. **Every tap that opens a recording screen is chained on a fresh guard pass in the same command**, never on an earlier one: `python3 ops/audio-loopback/sim_input_guard.py "$UDID" && axe tap ... --udid "$UDID"` (with the simulator tool, run the guard in the step just before the tap, and don't tap if it didn't print `PINNED`). On 2026-12-03 a helper opened the recording screen twice without one. When the installed pin predates the input commands, the guard builds its own copy into `~/Library/Caches/SpokenMarginsLane/` (about 10 s, once per source change); a desk never needs to run the installer for it.
 4. **Install the build.** An erased device starts with an empty Library, so a lane journey builds the history it needs within the job (J2, J3 and J5 do this). J4 installs the previous shipped build first. Journeys over real long-lived history belong to the owner's device pass.
 5. Evidence goes in `artifacts/lane/<id>/` in the main checkout. It is git-ignored, so the PR gets paths, not images.
 
@@ -77,6 +80,10 @@ run scripts/lane-sim-boot. If a simulator call is blocked, stop and say "blocked
 Rules: .claude/skills/journey/SKILL.md, "Screenshot budget" and "Simulator pitfalls".
 Crash check after each step: find ~/Library/Logs/DiagnosticReports -name '*.ips' -newer <marker>.
 Stop at the first failed step. You cannot hear audio: mark audible content "owner to confirm".
+Every tap that opens a recording screen goes in the same command as a fresh guard, from the main checkout:
+python3 ops/audio-loopback/sim_input_guard.py <udid> && axe tap ... . No PINNED, no tap: mark the step
+INCONCLUSIVE "microphone not pinned". An earlier guard pass never counts.
+Speak phrases only with say -a "BlackHole 2ch" "<phrase>".
 Journey <Jn>: <steps>
 Reply in at most 150 words: PASS | FAIL | INCONCLUSIVE; the failing step with expected and observed;
 what each step showed, one line each; crashes; one screenshot path; screenshots used.

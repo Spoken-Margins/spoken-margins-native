@@ -49,6 +49,18 @@ final class ShareLinkSender: ObservableObject {
         return .enabled
     }
 
+    /// Whether a Share tap may make a link now, with links `offered` by the server and this build. Every route that would
+    /// make one reads this (#4134 audit), so a paused or ended sender's taps send the file instead (#1728).
+    func makesLink(offered: Bool) -> Bool {
+        standing.makesLink(offered: offered, afterwards: shareLinkAfterwards)
+    }
+
+    /// Which pinned bar Share Margins draws (#1728 Design).
+    func barState(isLinkOffered: Bool) -> ShareLinkBarState {
+        ShareLinkBarState.resolve(
+            standing: standing, afterwards: shareLinkAfterwards, isLinkOffered: isLinkOffered, noticePending: showsTakedownNotice)
+    }
+
     /// Refuse mode, from this build's Info.plist (#4134). The key is absent today, which is off; it is set in Release only,
     /// with the App Attest entitlement, so Debug and Simulator builds keep making links.
     private static let faultPolicy = ShareLinkFaultPolicy.fromInfoPlist(Bundle.main.infoDictionary)
@@ -61,6 +73,15 @@ final class ShareLinkSender: ObservableObject {
     /// A link this install made was taken down after a report (#2239). One line, no button, kept until a screen has
     /// shown it: the server marks it shown the moment it sends it.
     @Published private(set) var showsTakedownNotice: Bool
+    /// The sender's standing for links as the server last gave it (#1728), read from `standingMemory` at init and after
+    /// every answer. A reinstall starts it open; the strike comes back from Apple's bits at the next check.
+    @Published private(set) var standing: ShareLinkLinkStanding
+    /// The last change to `standing` came from a Share tap's answer, so the bar morphs and VoiceOver hears it; a change
+    /// from the quiet check or a later visit only cross-fades.
+    private(set) var standingChangedByTap = false
+    private let standingMemory: ShareLinkStandingMemory
+    private let deviceCheck: DeviceCheckTokenProviding
+    private let now: () -> Date
     private let bridge = BridgeService.makeStore()
     private let noticeStore = ShareLinkTakedownNoticeStore()
     private var noticeDrawn = false
@@ -86,7 +107,15 @@ final class ShareLinkSender: ObservableObject {
     private let message: ShareLinkMessageWriter
     private static let companionLine = "This has no public web page, so the file goes in the same message as the link."
 
-    init() {
+    init(
+        standingMemory: ShareLinkStandingMemory = .standard,
+        deviceCheck: DeviceCheckTokenProviding = DeviceCheckTokenProvider(),
+        now: @escaping () -> Date = Date.init
+    ) {
+        self.standingMemory = standingMemory
+        self.deviceCheck = deviceCheck
+        self.now = now
+        standing = standingMemory.current(now: now())
         showsTakedownNotice = noticeStore.isPending
         message = ShareLinkMessageWriter(outcomes: ShareLinkPlayChecker.shared.$outcomes.eraseToAnyPublisher())
         playCheckObservation = playChecker.$outcomes.sink { [weak self] outcomes in
@@ -120,7 +149,7 @@ final class ShareLinkSender: ObservableObject {
     /// item the packet was made from; in a build whose links take answers (`LinkReplies`) the link gets a reply box for
     /// it, kept by `replyBoxes`. The same item gets "Link sent" under it on the Margins tab (#5275).
     func makeLink(packageURL: URL, isSpokenNote: Bool, itemId: String?, replyBoxes: ReplyBoxCoordinator?) {
-        guard state != .making, shareLinkAfterwards.allowsShareLink else { return }
+        guard state != .making, shareLinkAfterwards.allowsShareLink, standing.allowsLinks else { return }
         self.itemId = itemId
         self.replyBoxes = replyBoxes
         // Before anything is read, sealed or sent, and before any key is made: the first link asks (#2842).
@@ -162,19 +191,7 @@ final class ShareLinkSender: ObservableObject {
                 linksState = await bridge.state(of: ServerService.links)
             }
             guard requests.accepts(ticket) else { return }
-            let attested = self.attested
-            let noticeStore = self.noticeStore
-            let client = ShareLinkClient(
-                consent: { ServerSendConsent.hasConsented(to: .shareLinks, repliesOffered: LinkReplies.offered) },
-                senderCheck: { await ShareLinkSenderCheck.check(using: attested) },
-                takedownNotice: { [weak self] in
-                    // Kept first, so a notice the screen never gets to show is not lost.
-                    noticeStore.setPending()
-                    guard let sender = self else { return }
-                    Task { @MainActor in sender.showsTakedownNotice = true }
-                },
-                post: ShareLinkTransport.postWithHeaders
-            )
+            let client = makeClient()
             // A build whose links take answers sends a fresh reply box with the link (#4675); any other build sends exactly
             // today's request. The box is kept only when the server says it made it, and only with the item and the
             // uploaded package's digest to admit answers by.
@@ -183,6 +200,8 @@ final class ShareLinkSender: ObservableObject {
             let made = await client.makeLink(
                 packet: packet, preview: preview, linksState: linksState, faultPolicy: Self.faultPolicy, replyBox: replyBox)
             let result = made.result
+            // Before the ticket guards: a stale answer still tells the bar the sender's standing (#1728).
+            readStanding(byTap: true)
             if let itemId, let packageDigest, let record = made.replyBoxRecord(itemId: itemId, sharedPackageDigest: packageDigest) {
                 replyBoxes?.keep(record)
             }
@@ -218,9 +237,50 @@ final class ShareLinkSender: ObservableObject {
         }
     }
 
+    /// The one client every link and quiet check goes through: consent, the sender check with Apple's DeviceCheck token
+    /// when the server asks (#1728), the takedown notice and the remembered standing.
+    private func makeClient() -> ShareLinkClient {
+        let attested = self.attested
+        let noticeStore = self.noticeStore
+        let deviceCheck = self.deviceCheck
+        return ShareLinkClient(
+            consent: { ServerSendConsent.hasConsented(to: .shareLinks, repliesOffered: LinkReplies.offered) },
+            senderCheck: { await ShareLinkSenderCheck.check(using: attested, deviceCheck: deviceCheck) },
+            takedownNotice: { [weak self] in
+                // Kept first, so a notice the screen never gets to show is not lost.
+                noticeStore.setPending()
+                guard let sender = self else { return }
+                Task { @MainActor in sender.showsTakedownNotice = true }
+            },
+            standingMemory: standingMemory,
+            post: ShareLinkTransport.postWithHeaders
+        )
+    }
+
+    private func readStanding(byTap: Bool) {
+        let read = standingMemory.current(now: now())
+        guard read != standing else { return }
+        standingChangedByTap = byTap
+        standing = read
+    }
+
+    /// The sheet opened with links offered. A paused or ended phone whose last check is a day old asks once, quietly, so a
+    /// pause or end cleared on the server comes back without the sender doing anything; any phone re-reads the memory,
+    /// so a pause whose date passed reads as open. Only with the current link consent (#1728 Design, flow 6).
+    func refreshStandingIfDue() async {
+        readStanding(byTap: false)
+        let consented = ServerSendConsent.hasConsented(to: .shareLinks, repliesOffered: LinkReplies.offered)
+        guard state == .idle, standingMemory.needsQuietCheck(now: now(), hasConsent: consented), let bridge else { return }
+        let links = await bridge.state(of: ServerService.links)
+        await makeClient().refreshStanding(linksState: links)
+        readStanding(byTap: false)
+    }
+
     /// The takedown line was drawn on the sender screen. Only then may it be cleared: a screen that never drew it
     /// (links not offered, or left before the switch was read) leaves it for the next one.
     func takedownNoticeWasDrawn() {
+        // Only a notice on show can be drawn: the paused row reports itself drawn whether or not one is pending.
+        guard showsTakedownNotice else { return }
         noticeDrawn = true
     }
 
@@ -477,12 +537,22 @@ struct ShareLinkStatusLines: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if showsTakedownNotice {
-                Text(ShareLinkTakedownNotice.text)
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("build23.sender.share.link.takedown")
-                    .modifier(ShareLinkDrawnWhenSeen(inScrollingContent: inScrollingContent, onSeen: onTakedownNoticeDrawn))
+                // The only thing the sender is ever told (#1728 Design, state D): a flag and body colour so it isn't
+                // missed, leading-aligned, wrapping and never truncated. The full stop is the view's: the constant
+                // matches the server's `SenderNotice`.
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "flag")
+                        .foregroundStyle(AppColors.ochreText)
+                        .accessibilityHidden(true)
+                    Text(ShareLinkTakedownNotice.text + ".")
+                        .foregroundStyle(AppColors.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.subheadline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("build23.sender.share.link.takedown")
+                .modifier(ShareLinkDrawnWhenSeen(inScrollingContent: inScrollingContent, onSeen: onTakedownNoticeDrawn))
             }
             if let companionNote {
                 Text(companionNote)

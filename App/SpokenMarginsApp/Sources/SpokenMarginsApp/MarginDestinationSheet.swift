@@ -270,17 +270,20 @@ struct MarginDestinationSheet: View {
     @State private var answered = false
 
     static let title = "Where should this go?"
-    static let firstBody = "Your Margin is saved. Pick one and the app sets up only that. You can change it later in Settings."
     static let settingsBody = "Pick where your Margins go. Each choice sets up only that."
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                Section {
-                    Text(context.fromSettings ? Self.settingsBody : Self.firstBody)
-                        .font(.subheadline)
-                        .foregroundStyle(AppColors.secondaryText)
-                        .listRowBackground(Color.clear)
+                // First run shows no paragraph: the card behind the sheet already says "Your Margin is saved" (#4678
+                // Design, Default 3). Settings keeps its line.
+                if context.fromSettings {
+                    Section {
+                        Text(Self.settingsBody)
+                            .font(.subheadline)
+                            .foregroundStyle(AppColors.secondaryText)
+                            .listRowBackground(Color.clear)
+                    }
                 }
                 Section {
                     ForEach(question.visibleAnswers(context: context), id: \.self) { answer in
@@ -292,16 +295,11 @@ struct MarginDestinationSheet: View {
                     }
                 }
                 Section("More to try") {
-                    ForEach(question.moreToTry(quizAvailable: context.quizAvailable, meetingsAvailable: false), id: \.self) { more in
-                        switch more {
-                        case .bringMyShows:
-                            row(symbol: "antenna.radiowaves.left.and.right", title: "Bring my shows",
-                                detail: "Follow what you already listen to.", isCurrent: false,
-                                identifier: "marginDestination.more.bringMyShows") { hand(.bringMyShows) }
-                        case .findSomething, .meetings:
-                            EmptyView() // #4709 PR 1 and #4678 add these rows; hidden until built, never disabled
-                        }
-                    }
+                    MarginDestinationMoreToTry(
+                        rows: question.moreToTry(quizAvailable: context.quizAvailable, meetingsAvailable: true),
+                        hand: hand)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                 }
             }
             .navigationTitle(Self.title)
@@ -334,8 +332,14 @@ struct MarginDestinationSheet: View {
                 }
             }
         }
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        // 0.62, not medium: both More to try tiles are in view when it opens, and the saved card still shows above it.
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.fraction(0.62), .large])
         .presentationDragIndicator(.visible)
+        // A rules reply pasted on Your AI here opens Rules on the tab under this sheet; close it, so the listener lands
+        // there instead of on a paste row that says nothing (#4050 audit).
+        .onReceive(CollectionLinkRouter.shared.$pending.dropFirst()) { target in
+            if target == .rules { dismiss() }
+        }
         .accessibilityIdentifier("marginDestination.sheet")
     }
 

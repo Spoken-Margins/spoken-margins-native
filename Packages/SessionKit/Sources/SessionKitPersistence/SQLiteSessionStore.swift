@@ -332,6 +332,7 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         case "show_less_mark": return columns(ShowLessMark.self, item: { _ in nil })
         case TranscriptTimes.recordKind: return columns(TranscriptTimes.self, item: { $0.itemId })
         case ReplyBoxRecord.recordKind: return columns(ReplyBoxRecord.self, item: { _ in nil })
+        case DraftLink.recordKind: return columns(DraftLink.self, item: { $0.itemId })
         default: return nil
         }
     }
@@ -2857,7 +2858,8 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
 
     /// Margins other people shared, counted per item for the Library rows (#1792). One query in SQL:
     /// opening the Library must not decode every imported recording, transcript and anchor. Only a
-    /// layer the listener hasn't deleted counts, as on the Margins screens (which ignore the on/off switch).
+    /// layer the listener hasn't deleted counts, as on the Margins screens (which ignore the on/off switch). A stop set
+    /// (#5475) is nobody's Margins and never counts, here or in the reads below (`notAStopLayerSQL`).
     ///
     /// Each Margin's payload is parsed once, and its layer is found by the primary key `(kind, id)`: the
     /// layer match must stay a plain equality on `layer.id`, or SQLite scans every layer for every Margin
@@ -2877,7 +2879,7 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
          AND layer.id = CASE WHEN json_valid(note.payload) THEN json_extract(note.payload, '$.layerId') END
         WHERE note.kind = ?1 AND layer.item_id IS NOT NULL
           AND CASE WHEN json_valid(layer.payload) THEN json_extract(layer.payload, '$.deletedAt') IS NULL ELSE 0 END
-        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)
+        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)\(ImportedCommentaryLayer.notAStopLayerSQL)
         GROUP BY layer.item_id;
         """
 
@@ -2894,7 +2896,7 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
          AND layer.id = CASE WHEN json_valid(note.payload) THEN json_extract(note.payload, '$.layerId') END
         WHERE note.kind = ?1 AND layer.item_id IS NOT NULL
           AND CASE WHEN json_valid(layer.payload) THEN json_extract(layer.payload, '$.deletedAt') IS NULL ELSE 0 END
-        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)
+        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)\(ImportedCommentaryLayer.notAStopLayerSQL)
         GROUP BY layer.item_id, layer.id;
         """
 
@@ -2929,7 +2931,7 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
                   ELSE 0 END
         WHERE note.kind = ?1 AND layer.item_id IS NOT NULL
           AND CASE WHEN json_valid(layer.payload) THEN json_extract(layer.payload, '$.deletedAt') IS NULL ELSE 0 END
-        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)
+        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)\(ImportedCommentaryLayer.notAStopLayerSQL)
         GROUP BY layer.item_id;
         """
 
@@ -2945,7 +2947,7 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
         WHERE note.kind = ?1 AND layer.item_id IS NOT NULL
           AND CASE WHEN json_valid(note.payload) THEN json_extract(note.payload, '$.firstHeardAt') IS NULL AND json_extract(note.payload, '$.audioPath') IS NULL ELSE 0 END
           AND CASE WHEN json_valid(layer.payload) THEN json_extract(layer.payload, '$.deletedAt') IS NULL ELSE 0 END
-        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)
+        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)\(ImportedCommentaryLayer.notAStopLayerSQL)
         ;
         """
 
@@ -3060,7 +3062,7 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
          AND layer.id = CASE WHEN json_valid(note.payload) THEN json_extract(note.payload, '$.layerId') END
         WHERE note.kind = ?1 AND layer.item_id IS NOT NULL
           AND CASE WHEN json_valid(layer.payload) THEN json_extract(layer.payload, '$.deletedAt') IS NULL ELSE 0 END
-        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)
+        \(SQLiteSessionStore.notAnEchoOfOwnMarginSQL)\(ImportedCommentaryLayer.notAStopLayerSQL)
         GROUP BY layer.item_id;
         """
 
@@ -3209,3 +3211,24 @@ extension SQLiteSessionStore: ConcurrentSessionRepository {}
 
 extension SQLiteSessionStore: PaperSourceStoring {}
 extension SQLiteSessionStore: ReplyBoxStoring {}
+
+/// Revised drafts' links (#5523): their own record kind, one row per later draft, with that draft's id as the row's id
+/// and `item_id`, so deleting the draft for good deletes its link. No table or column changes and schema 5 stays: an
+/// older build reads every record by a kind it knows and never this one.
+extension SQLiteSessionStore: DraftLinkRepository {
+    public func saveDraftLink(_ link: DraftLink) throws {
+        try save(kind: DraftLink.recordKind, id: link.itemId, sessionId: nil, itemId: link.itemId, value: link)
+    }
+
+    public func loadDraftLinks() throws -> [DraftLink] {
+        try query("SELECT kind, id, payload FROM records WHERE kind = ? ORDER BY id;", [DraftLink.recordKind])
+    }
+}
+
+/// The draft matcher's candidates (#5523): file-imported text items, Recently Deleted included. The Library's summaries
+/// say which they are without decoding any text; only those few items are read whole.
+extension SQLiteSessionStore: FileTextItemLookup {
+    public func listFileTextItems() throws -> [Item] {
+        try listItemSummaries(includeDeleted: true).filter(DraftMatch.takesPart).compactMap { try? loadItem(id: $0.id) }
+    }
+}

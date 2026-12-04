@@ -190,7 +190,7 @@ final class MarginCaptureCoordinatorTests: XCTestCase {
             anchorEvidence: PortableAnchorEvidence(anchorType: .media), approvedTranscript: "Words",
             resolution: ImportedAnchorResolution(evidenceClass: .exactEdition, localMediaTimeMs: 1_000)
         )
-        return MarginReplyDraft(parent: margin, in: layer)
+        return MarginReplyDraft(parent: margin, in: layer)!
     }
 
     /// The switch redraws the recording screen, keeps the parent for the way back, and goes with the context.

@@ -126,6 +126,106 @@ final class MarginEndPhraseTests: XCTestCase {
         assertDoesNotEnd("the stop merchant sailed on")
     }
 
+    // MARK: "and margin" (owner's phone, 2026-12-01, #5593, #5729)
+
+    func testAndMarginEndsOnlyAfterAPause() {
+        // The phone wrote his "end margin" as "And margin?": after a pause it ends, like "and martian".
+        let heard = say("that is my point", at: 5_000)
+        for spelling in ["and margin", "And margin?", "AND MARGIN.", "\u{201C}and margin\u{201D}"] {
+            let afterPause = say(spelling, at: heard.endMs + 600)
+            XCTAssertEqual(MarginEndPhrase.evaluate(words: heard.words + afterPause.words, audioNowMs: afterPause.endMs + 1_000),
+                           .end(cutAtMs: heard.endMs + 450), spelling)
+        }
+        // Run on from the word before, it is a sentence ("revenue and margin").
+        let runOn = say("and margin", at: heard.endMs + 200)
+        XCTAssertEqual(MarginEndPhrase.evaluate(words: heard.words + runOn.words, audioNowMs: runOn.endMs + 1_000), .none)
+        assertDoesNotEnd("revenue and margin")
+        // Said on its own as the first words after the first second, it ends.
+        assertEnds("and margin")
+    }
+
+    func testAndMarginLookalikesDoNotEndEvenAfterAPause() {
+        let heard = say("that is my point", at: 5_000)
+        for sentence in ["and margins", "and marginal", "and margin notes", "an margin", "in the margin", "and merchant"] {
+            let afterPause = say(sentence, at: heard.endMs + 600)
+            XCTAssertEqual(MarginEndPhrase.evaluate(words: heard.words + afterPause.words, audioNowMs: afterPause.endMs + 1_000),
+                           .none, "\"\(sentence)\" must not end the Margin")
+        }
+    }
+
+    func testRepeatedAndMarginTriesAreOneEndAndTheCutTakesThemAll() {
+        // His transcript: "And margin? And margin?" said a moment apart, then nothing.
+        let heard = say("that is my point", at: 5_000)
+        let first = say("And margin?", at: heard.endMs + 600)
+        let second = say("And margin?", at: first.endMs + 700)
+        let words = heard.words + first.words + second.words
+        XCTAssertEqual(MarginEndPhrase.evaluate(words: words, audioNowMs: second.endMs + 1_000), .end(cutAtMs: heard.endMs + 450))
+    }
+
+    // MARK: What Apple's recogniser wrote for the phrase on the Mac (#5729, 516 spoken test files)
+
+    /// `text` said after a 0.6 s pause that follows "that is my point", evaluated a second after its last word.
+    private func afterAPause(_ text: String) -> MarginEndPhrase.Outcome {
+        let heard = say("that is my point", at: 5_000)
+        let phrase = say(text, at: heard.endMs + 600)
+        return MarginEndPhrase.evaluate(words: heard.words + phrase.words, audioNowMs: phrase.endMs + 1_000)
+    }
+
+    /// The same words run straight on from the word before (0.2 s), as in an ordinary sentence.
+    private func runOn(_ text: String) -> MarginEndPhrase.Outcome {
+        let heard = say("that is my point", at: 5_000)
+        let phrase = say(text, at: heard.endMs + 200)
+        return MarginEndPhrase.evaluate(words: heard.words + phrase.words, audioNowMs: phrase.endMs + 1_000)
+    }
+
+    func testStopSpellingsTheRecogniserWroteEnd() {
+        // "stop" or "end" with the phrase's own word, or a word no one says after them in passing: no pause needed.
+        for spelling in ["stop martian", "end merchant"] {
+            if case .end = runOn(spelling) {} else { XCTFail("\"\(spelling)\" should end the Margin") }
+        }
+        // Everyday words: only after a pause, as the phrase said on its own.
+        for spelling in ["stock margin", "Stock margin.", "stop marching", "stop martin", "stop imagine", "end martin",
+                         "end imagine", "end marching"] {
+            if case .end = afterAPause(spelling) {} else { XCTFail("\"\(spelling)\" after a pause should end the Margin") }
+            XCTAssertEqual(runOn(spelling), .none, "\"\(spelling)\" run on is a sentence")
+        }
+    }
+
+    func testAndInAndEnSpellingsEndOnlyAfterAPause() {
+        for spelling in ["and the margin", "And the margin.", "and martin", "and imagine", "in margin", "en margin",
+                         "In margin."] {
+            if case .end = afterAPause(spelling) {} else { XCTFail("\"\(spelling)\" after a pause should end the Margin") }
+            XCTAssertEqual(runOn(spelling), .none, "\"\(spelling)\" run on is a sentence")
+        }
+    }
+
+    func testOrdinarySentencesNearTheNewSpellingsDoNotEnd() {
+        // Straight on, as people say them; neighbours from the earnings-call and meeting transcripts (#5729).
+        for sentence in ["revenue and margin", "we saw growth in margin", "pierrette and martin", "and imagine that",
+                         "just imagine", "the stock market", "a stock margin call later", "they kept marching",
+                         "stop marching band", "in the margin", "I wrote it in the margin", "and the margins",
+                         "stop the marching", "end of the margin", "stock the margin", "in the imagine",
+                         // the same words as the last ones, spoken straight on
+                         "I'm worried about the stock margin", "the order came to stop marching", "someone had to stop Martin",
+                         "we can only end imagine", "revenue went up and margin"] {
+            XCTAssertEqual(outcome(sentence), .none, "\"\(sentence)\" must not end the Margin")
+        }
+        // "in the margin" is what a listener says about margins: never a phrase, even after a pause.
+        XCTAssertEqual(afterAPause("in the margin"), .none)
+        XCTAssertEqual(afterAPause("stock the margin"), .none)
+        XCTAssertEqual(afterAPause("and the martin"), .none)
+        XCTAssertEqual(afterAPause("emoji"), .none)
+    }
+
+    func testOrdinaryWordsJustBeforeTheRealPhraseAreNotCut() {
+        // "…the stock margin. Stop margin." The run-on "stock margin" is the listener's own words: only the real phrase
+        // is the end, so the cut starts at "Stop", not at "stock".
+        let heard = say("worried about the stock margin", at: 5_000)
+        let phrase = say("Stop margin.", at: heard.endMs + 500)
+        XCTAssertEqual(MarginEndPhrase.evaluate(words: heard.words + phrase.words, audioNowMs: phrase.endMs + 1_000),
+                       .end(cutAtMs: heard.endMs + 350))
+    }
+
     // MARK: Lookalikes and other sentences
 
     func testLookalikeWordsDoNotEnd() {
@@ -140,7 +240,7 @@ final class MarginEndPhraseTests: XCTestCase {
         assertDoesNotEnd("point stopmargin")
         assertDoesNotEnd("point stop")
         assertDoesNotEnd("point margin")
-        assertDoesNotEnd("point and margin")
+        assertDoesNotEnd("point and margin") // run on, with no pause before "and"
         assertDoesNotEnd("point and the margin")
         assertDoesNotEnd("point do not stop the the margin")
     }
@@ -289,9 +389,10 @@ final class MarginEndPhraseTests: XCTestCase {
         var window = MarginEndPhraseWindow()
         let guess = say("stop margin", at: 5_000)
         _ = window.advance(audioNowMs: 6_000, hearing: guess.words)
-        let final = say("stop marching", at: 5_000)
+        // "stop marking" is not a phrase ("stop marching" is: the recogniser writes "stop margin" that way, #5729).
+        let final = say("stop marking", at: 5_000)
         XCTAssertEqual(window.advance(audioNowMs: 7_500, hearing: final.words, isFinal: true), .none)
-        XCTAssertEqual(window.words.map(\.text), ["stop", "marching"])
+        XCTAssertEqual(window.words.map(\.text), ["stop", "marking"])
     }
 
     func testAGuessRevisedToNothingRetractsTheOldPhrase() {

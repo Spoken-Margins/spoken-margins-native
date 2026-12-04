@@ -61,7 +61,7 @@ struct Gate1RootView: View {
             LaunchRecorder.shared?.markRootAppeared(); MainThreadOperationLabels.shared.scoped("launch.bootstrapLibrary") { model.bootstrapLibraryIfNeeded() }
             catalogDrawer.noteLaunch(of: model)
         }
-        .firstLaunchWelcomeOrder(model: model, drawer: catalogDrawer)
+        .firstLaunchWelcomeOrder(model: model, drawer: catalogDrawer).firstRunPick(model: model)
         .onChange(of: model.requestedExperienceRoot) { _, root in
             guard let root else { return }
             navigation.select(root, recordingIsLocked: model.recordingNavigationIsLocked)
@@ -91,6 +91,7 @@ struct Gate1RootView: View {
             Build23SenderSharingHost(coordinator: sharingCoordinator)
                 .environmentObject(model)
         }
+        .modifier(FindGoodPartsPresentation(goodParts: model.goodParts, model: model)) // #5475
         .modifier(SharedPacketImportSheet(model: model) {
             Build23RecipientSharingHost(coordinator: sharingCoordinator)
                 .environmentObject(model)
@@ -101,7 +102,7 @@ struct Gate1RootView: View {
 
 @MainActor
 struct Build23SenderSharingHost: View {
-    @EnvironmentObject private var model: Gate1AppModel
+    /// Watches the coordinator only, never the whole model (#5600): see `Build23SenderSharingExperience.coordinator`.
     @ObservedObject var coordinator: Build23SharingCoordinator
     #if DEBUG
     private static let showsRecipientTestTool = true
@@ -115,7 +116,7 @@ struct Build23SenderSharingHost: View {
                 // QA tool only: TestFlight and App Store builds use the Release configuration.
                 if Self.showsRecipientTestTool, coordinator.verifiedShareFileURL != nil {
                     Build23RecipientTestToolBar {
-                        model.createRecipientTestSessionFromLastSharedPackage()
+                        coordinator.createRecipientTestSessionFromLastSharedPackage()
                     }
                 }
             }
@@ -172,6 +173,13 @@ private struct Build23RecipientSharingHost: View {
     }
 
     private func resumePendingImport() {
+        // A collection pasted from the listener's AI can't open its preview over this sheet: it waits on Following (#5474).
+        if let key = model.aiFollowListsModel.pendingAIListReview {
+            model.aiFollowListsModel.pendingAIListReview = nil
+            if let waiting = model.aiFollowListsModel.list(key: key) {
+                model.reportConfirmation(LinkListArrivalPlan.waitingCollectionMessage(waiting))
+            }
+        }
         coordinator.send(.resumeAfterAddingSource)
     }
 

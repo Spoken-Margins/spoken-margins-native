@@ -452,6 +452,34 @@ final class LinkListArrivalPlanTests: XCTestCase {
         XCTAssertEqual(Set(LinkListArrivalPlan.Route.allCases.map(\.rawValue)),
                        ["quickFolderAutomatic", "quickFolderTapped", "pasteAndGo", "handoffFolder"])
     }
+
+    /// A Files pick carrying follows and stops for brought-in items (#5475): the banner said only the stops, never that
+    /// the shows wait in Following. Each line is said, on the collection route and the untitled route alike.
+    func testStopsAreSaidBesideTheFollowsLineNotInsteadOfIt() {
+        typealias Summary = LibraryCollectionImport.Summary
+        let follows = Summary(message: "Your AI suggested 2 shows. They're at the top of Following.", kind: .success)
+        let stops = Summary(message: "With 3 stops from Claude for \u{201C}Essay\u{201D}.", kind: .success)
+        let unknown = Summary(message: "Couldn't tell which article those stops are for.", kind: .failure)
+        XCTAssertEqual(LinkListArrivalPlan.withStops(follows, stops: stops),
+                       Summary(message: "Your AI suggested 2 shows. They're at the top of Following. With 3 stops from Claude for \u{201C}Essay\u{201D}.", kind: .success))
+        XCTAssertEqual(LinkListArrivalPlan.withStops(follows, stops: unknown)?.kind, .warning, "the shows went in")
+        XCTAssertEqual(LinkListArrivalPlan.withStops(Summary(message: "Nope.", kind: .failure), stops: unknown)?.kind, .failure)
+        XCTAssertEqual(LinkListArrivalPlan.withStops(Summary(message: "Some.", kind: .warning), stops: stops)?.kind, .warning)
+        XCTAssertEqual(LinkListArrivalPlan.withStops(nil, stops: stops), stops)
+        XCTAssertEqual(LinkListArrivalPlan.withStops(follows, stops: nil), follows)
+        XCTAssertNil(LinkListArrivalPlan.withStops(nil, stops: nil))
+
+        let line = stops.message
+        XCTAssertEqual(LinkListArrivalPlan.filesPickLine(added: 0, followsLine: follows.message, stopLines: [line], hasProblems: false),
+                       follows.message + " " + line)
+        XCTAssertEqual(LinkListArrivalPlan.filesPickLine(added: 0, followsLine: follows.message, stopLines: [], hasProblems: false), follows.message)
+        XCTAssertEqual(LinkListArrivalPlan.filesPickLine(added: 2, followsLine: follows.message, stopLines: [line], hasProblems: false),
+                       "Added 2 links from your list. " + line)
+        XCTAssertEqual(LinkListArrivalPlan.filesPickLine(added: 1, followsLine: nil, stopLines: [], hasProblems: false), "Added 1 link from your list.")
+        XCTAssertEqual(LinkListArrivalPlan.filesPickLine(added: 0, followsLine: follows.message, stopLines: [], hasProblems: true), "",
+                       "a failed pick says its problems, as before")
+        XCTAssertEqual(LinkListArrivalPlan.filesPickLine(added: 0, followsLine: nil, stopLines: [], hasProblems: false), "")
+    }
 }
 
 /// A clock that hands out the given times in order (the last one repeats), safe to read from the folder's `@Sendable` closure.

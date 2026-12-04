@@ -11,6 +11,7 @@ extension Gate1AppModel {
     /// passage of the open item's text, the passage and then the Margin (`playSharedMarginFromMarginsList`). A Margin that
     /// is never read aloud moves the source to its place and plays on.
     func goToSharedMargin(_ row: SharedMarginRow) {
+        endQuietListenOnExplicitStart(itemId: row.layer.itemId) // a Margin the listener went to turns Margins on (#5689)
         guard !SharedMarginAudio.canOffer(row.interjection) else { return playSharedMarginFromMarginsList(row) }
         goToSilentSharedMargin(row)
     }
@@ -62,18 +63,22 @@ extension Gate1AppModel {
             textUnit: .characters(perSecond: ListeningTimeEstimator.defaultCharactersPerSecond)) else { return }
         guard land(on: landing, friend: row) else { return } // the seek reported why; no card for a place the source didn't reach
         screen = .playback
-        showNowRequests += 1 // the playback screen switches to Now, where the card is
+        playbackOpening.requestNow(itemId: itemID) // a rebuilt playback screen opens on Now, where the card is
+        showNowRequests += 1 // one already showing switches to Now
     }
 
     /// A Skim press that went to a silent Margin stop (#4934): the source moves to the stop's place and plays on, nothing is
     /// spoken, and the card on Now says what is there. The same landing steps as a list's go-to, on the open item, with no
-    /// switch of screen: the press came from where Skim is. It ends no voice of its own: `skimGo` already gave way to a friend's.
+    /// switch of screen: the press came from where Skim is. Skim is in the dock under every tab, though, and only Now draws
+    /// the card, so a landing pressed from Timeline or Margins asks for Now as a list's go-to does
+    /// (`PlaybackOpeningPane.nowRequestSwitchesPane`, landing card shown). On Margins, where a friend's item now opens (#5680),
+    /// the words were shown nowhere (#5766, J9). It ends no voice of its own: `skimGo` already gave way to a friend's.
     func goToSilentSkimStop(_ stop: SkimStop, itemId: String) {
         // The listener's own written Margin (#4938): the landing gathers the notes just after it, so a burst takes one press.
         if stop.isOwnWritten {
             guard let stops = skimStopList, let landing = SilentMarginLanding(
                 own: stop, in: stops, margins: ownWrittenSkimMargins(itemId: itemId), itemId: itemId) else { return }
-            land(on: landing, friend: nil)
+            if land(on: landing, friend: nil) { showNowRequests += 1 }
             return
         }
         guard let source = skimSource, let row = sharedMarginRows.first(where: { $0.interjection.id == stop.id && $0.layer.itemId == itemId })
@@ -82,7 +87,7 @@ extension Gate1AppModel {
             ? .characters(perSecond: ListeningTimeEstimator.defaultCharactersPerSecond) : .milliseconds
         guard let landing = SilentMarginLanding(skipping: stop, margin: row.interjection, in: row.layer, itemId: itemId, unit: unit)
         else { return }
-        land(on: landing, friend: row)
+        if land(on: landing, friend: row) { showNowRequests += 1 } // a screen already showing switches to Now, where the card is
     }
 
     /// A go-to on the listener's own written Margin from a list (the Margins tab, the details sheet, the Timeline, the Library) that
@@ -109,6 +114,18 @@ extension Gate1AppModel {
         silentMarginLanding = landing
     }
 
+    /// "3 of 5": the stop's place among its layer's placed stops, in article order.
+    private func stopPosition(of row: SharedMarginRow) -> String? {
+        let placed = sharedMarginRows.filter { $0.layer.id == row.layer.id }
+            .compactMap { other in SharedMarginReplyPlace(other.interjection).flatMap { place -> (String, Int)? in
+                if case .text(let offset) = place { return (other.interjection.id, offset) }
+                return nil
+            } }
+            .sorted { $0.1 < $1.1 }
+        guard let index = placed.firstIndex(where: { $0.0 == row.interjection.id }) else { return nil }
+        return "\(index + 1) of \(placed.count)"
+    }
+
     /// Seek to the landing's place, play on, show its card and, for a friend's Margin when the details sheet's own rule says so, mark
     /// it heard (a note reading was turned off for is met by landing, #3427; one with no voice on this phone stays unmarked, #3402: a
     /// voice downloaded later still has it to read). The listener's own note (`friend` nil) has nothing to mark. False when the seek
@@ -122,6 +139,9 @@ extension Gate1AppModel {
         }
         guard moved else { return false }
         if !snapshot.status.isPlaybackActive { resumePlayback() }
+        var landing = landing
+        // A stop from a stop layer says where it is in its set: "3 of 5" (#5475).
+        if let row, row.layer.isStopLayer { landing.stopPosition = stopPosition(of: row) }
         silentMarginLanding = landing
         guard let margin = row?.interjection else { return true }
         if margin.isWritten, margin.isNewToListener, !margin.readAloudChoice { markSharedMarginHeard(margin) }

@@ -20,7 +20,7 @@ extension PinnedMarginCard {
         introLinkIDs: Set<String> = []
     ) -> PinnedMarginCard? {
         guard heardAMargin else { return nil }
-        let live = layers.filter { $0.deletedAt == nil }.sorted { $0.importedAt < $1.importedAt }
+        let live = layers.friendLayers.filter { $0.deletedAt == nil }.sorted { $0.importedAt < $1.importedAt }
         guard !live.isEmpty else { return nil }
         guard answerSaved(now: now, localMargins: localMargins, layers: layers, introLinkIDs: introLinkIDs) == nil else { return nil }
         // One sender per name; the senders with no name count once between them, since nothing tells them apart.

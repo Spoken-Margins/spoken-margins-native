@@ -32,19 +32,24 @@ extension Gate1AppModel {
 
     /// #828: Safari shares imported at launch or foreground. One item gets the usual confirmation with Play now;
     /// several share one message with no button. Nothing plays by itself.
-    func reportPendingHandoffsAdded(itemIds: [String]) {
+    /// `outcomes` names the shared files that were a new draft, the same text again or asked about (#5523): one of those
+    /// on its own gets its own banner; in a batch it counts as added, and the same text again is counted apart.
+    func reportPendingHandoffsAdded(itemIds: [String], outcomes: [String: ImportOutcome] = [:]) {
         // The same page shared twice before foreground saves one item twice.
         var seen = Set<String>()
         let itemIds = itemIds.filter { seen.insert($0).inserted }
-        guard let first = itemIds.first else { return }
+        guard !itemIds.isEmpty else { return }
         // A share that drains while a folder or link list arrives keeps its own item and its own banner: left to the
         // import's capture, it would be counted as one of the list's links and its banner held (#4683).
         reportPastImportCapture {
-            if itemIds.count == 1 {
-                let title = libraryItems.first { $0.id == first }?.title ?? "Shared source"
-                reportAddedToLibrary(title: title, itemId: first)
-            } else {
-                reportConfirmation(AddedToLibraryConfirmation.message(addedCount: itemIds.count, nowPlayingIsEmpty: nowPlayingIsEmpty))
+            switch AddedToLibraryConfirmation.batchBanner(outcomes: itemIds.map { outcomes[$0] ?? .added }) {
+            case .single(let index, let outcome):
+                let itemId = itemIds[index]
+                let title = libraryItems.first { $0.id == itemId }?.title ?? "Shared source"
+                reportImportOutcome(outcome, title: title, itemId: itemId)
+            case .counted(let added, let alreadyHere):
+                reportConfirmation(AddedToLibraryConfirmation.message(
+                    addedCount: added, alreadyHere: alreadyHere, nowPlayingIsEmpty: nowPlayingIsEmpty))
             }
         }
     }

@@ -2,9 +2,9 @@ import XCTest
 
 // J11: a fresh install reaches audio, then a first Margin, the way a new listener does (#2854).
 // The launch wipes the app's defaults and the Library and seeds nothing (SPOKEN_MARGINS_UI_TEST_FIRST_RUN),
-// so the Welcome sample, the first-run drawer, the Terms screen and the first Margin prompt run as shipped.
-// The script takes the path that needs no network: Done with nothing picked plays the Welcome sample. Picking a
-// show or a Substack hits the network and stays with the agent run (docs/journeys.md, J11).
+// so the Welcome sample, the pick screen (#5602), the Terms screen and the first Margin prompt run as shipped.
+// The script takes the path that needs no network: How it works plays the Welcome sample. A podcast, an article
+// or a PDF needs the network or Files and stays with the agent run (docs/journeys.md, J11).
 // Microphone and speech recognition are stand-ins here; whether the real prompts behave, and whether anything is
 // audible, is "owner to confirm". Each run attaches the taps and seconds it took, for the desk to compare.
 final class J11FirstMinuteJourneyUITests: XCTestCase {
@@ -32,15 +32,16 @@ final class J11FirstMinuteJourneyUITests: XCTestCase {
     }
 
     func testANewListenerReachesAudioAndAFirstMargin() throws {
-        XCTContext.runActivity(named: "J11 step 1: First launch opens the drawer of shows") { _ in
+        XCTContext.runActivity(named: "J11 step 1: First launch opens on \"What do you want to hear first?\"") { _ in
             launchedAt = Date()
             app.launch()
-            XCTAssertTrue(element("catalog.drawer").waitForExistence(timeout: 20), "The first-run drawer did not open")
-            note("drawer open")
+            XCTAssertTrue(element("firstRun.pick").waitForExistence(timeout: 20), "The pick screen did not open")
+            XCTAssertFalse(element("catalog.drawer").exists, "The drawer must not open by itself on launch")
+            note("pick screen open")
         }
 
-        XCTContext.runActivity(named: "J11 step 2: Done with nothing picked starts the Welcome sample") { _ in
-            tap("catalog.drawer.done")
+        XCTContext.runActivity(named: "J11 step 2: How it works starts the Welcome sample") { _ in
+            tap("firstRun.tile.howItWorks")
         }
 
         XCTContext.runActivity(named: "J11 step 3: The Terms are one short screen with both buttons in view") { _ in
@@ -59,7 +60,8 @@ final class J11FirstMinuteJourneyUITests: XCTestCase {
         }
 
         XCTContext.runActivity(named: "J11 step 5: One prompt asks for a first Margin, and the Margin is saved") { _ in
-            XCTAssertTrue(element("playback.firstMargin.prompt").waitForExistence(timeout: 10), "The first Margin prompt did not appear")
+            // The prompt waits for the Welcome's first paragraph break (#5602), a few sentences in at most.
+            XCTAssertTrue(element("playback.firstMargin.prompt").waitForExistence(timeout: 90), "The first Margin prompt did not appear")
             XCTAssertFalse(element("playback.onboarding.card").exists, "The tour coach must stay out of the way of the prompt")
             tap("playback.firstMargin.prompt")
             XCTAssertTrue(element("recording.screen").waitForExistence(timeout: 8), "Recording did not open")

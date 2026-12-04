@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "spoken-margins.link-list.v1",
+  "title": "Evening brief, December 3",
+  "by": "Claude",
+  "entries": [
+    {
+      "url": "https://example.org/rsi-review",
+      "title": "How Close Is Recursive Self-Improvement? A Review of the Evidence",
+      "stops": [
+        {
+          "quote": "The case for a fast takeoff rests almost entirely on one assumption",
+          "note": "The one-paragraph claim the whole review defends"
+        },
+        {
+          "quote": "Automated research assistants already shorten the loop from idea to result",
+          "note": "The strongest evidence for speed-up, in one paragraph"
+        },
+        {
+          "quote": "Table B3 shows the doubling time of effective compute across fourteen frontier training runs",
+          "note": "The appendix table the argument actually rests on"
+        },
+        {
+          "quote": "We return to this question in the closing section of the review.",
+          "note": "A signpost that appears twice"
+        },
+        {
+          "quote": "This sentence was never written anywhere in the essay at all",
+          "note": "A passage the AI imagined"
+        }
+      ]
+    },
+    {
+      "url": "https://example.org/episode-1"
+    },
+    {
+      "url": "https://example.org/article-2",
+      "title": "A short article"
+    },
+    {
+      "url": "https://example.org/article-3"
+    },
+    {
+      "url": "https://example.org/episode-4"
+    },
+    {
+      "url": "https://example.org/article-5"
+    },
+    {
+      "url": "https://example.org/article-6"
+    },
+    {
+      "url": "https://example.org/feed",
+      "follow": true
+    }
+  ]
+}

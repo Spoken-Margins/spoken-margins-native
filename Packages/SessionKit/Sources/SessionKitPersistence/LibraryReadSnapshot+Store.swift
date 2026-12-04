@@ -14,6 +14,7 @@ extension LibraryReadSnapshot {
         // Library's rows with it, and never makes a folder's items appear flat.
         snapshot.collections = try? store.loadItemCollections()
         snapshot.libraryFolders = try? store.loadLibraryFolders()
+        snapshot.draftLinks = (try? store.loadDraftLinks()) ?? []
         return snapshot
     }
 }

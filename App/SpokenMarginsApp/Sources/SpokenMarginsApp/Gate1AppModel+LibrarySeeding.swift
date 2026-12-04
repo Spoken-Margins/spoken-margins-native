@@ -101,6 +101,7 @@ extension Gate1AppModel {
             let hadMargin = try reconcileOnboardingEvidence(items: launchData.liveItems, store: store)
             WatchReturnToAppTipNotice.shared.noteLibraryLoaded(hadMargin: hadMargin)
             try recoverInterruptedAIJobs(store: store); settleOrphanedTranscriptions(store: store)
+            placePendingStopsInBackground() // stop sets still waiting for their text, off the main thread (#5475)
             libraryItems = rows
             if let stored = launchData.collections { libraryCollections.publish(stored, folders: launchData.libraryFolders) }
             recentlyDeletedItems = deletedRows
