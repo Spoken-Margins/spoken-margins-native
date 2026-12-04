@@ -37,7 +37,7 @@ extension Gate1AppModel {
     /// Takes a draft out of its document: it becomes its own document, and a later draft follows the one before it.
     /// Nothing is deleted and nothing asks first; "Make it a draft of…" puts it back.
     func keepDraftSeparate(itemId: String) {
-        changeDraftLinks(context: "Keep separate failed") { links in DraftLinkEdit.separate(itemId, links: links) }
+        changeDraftLinks(context: "Keep separate failed") { links, _ in DraftLinkEdit.separate(itemId, links: links) }
     }
 
     /// The question panel's answers on an asked item: Add as draft links it to the document it shares a title with;
@@ -47,7 +47,7 @@ extension Gate1AppModel {
         if addAsDraft {
             linkDraft(itemId: itemId, to: other)
         } else {
-            changeDraftLinks(context: "Keep separate failed") { _ in
+            changeDraftLinks(context: "Keep separate failed") { _, _ in
                 [DraftLink(itemId: itemId, previousItemId: other, state: .separate, decidedBy: .listener)]
             }
         }
@@ -58,52 +58,74 @@ extension Gate1AppModel {
     func linkDraft(itemId: String, to previousItemId: String) {
         guard itemId != previousItemId else { return }
         // Always after the newest draft, so a document that gained a draft since the question was asked never branches.
-        let summaries = (try? store?.listItemSummaries(includeDeleted: true)) ?? []
-        changeDraftLinks(context: "Make it a draft failed") { links in
+        changeDraftLinks(context: "Make it a draft failed", needsSummaries: true) { links, summaries in
             let newest = DraftChains(links: links, items: summaries).newestLiveDraft(of: previousItemId)
             return [DraftLinkEdit.link(itemId, to: newest == itemId ? previousItemId : newest, links: links)]
         }
     }
 
     /// The documents "Make it a draft of…" offers: text imported from a file, newest drafts only, not this one's own.
-    func draftLinkTargets(for itemId: String) -> [LibraryItemRow] {
+    /// The links and the Library's summaries are read off the main thread; the rows come from the Library already shown.
+    func draftLinkTargets(for itemId: String) async -> [LibraryItemRow] {
         guard let store else { return [] }
-        let links = (try? store.loadDraftLinks()) ?? []
-        let summaries = (try? store.listItemSummaries(includeDeleted: false)) ?? []
-        let chains = DraftChains(links: links, items: summaries)
-        let ownRoot = chains.root(of: itemId)
-        return libraryItems.filter { row in
+        let candidates = libraryItems.filter { row in
             row.id != itemId && row.sourceReferenceType == "file" && row.mediaType == "text" && !row.isOlderDraft
-                && chains.root(of: row.id) != ownRoot
         }
+        let candidateIds = candidates.map(\.id)
+        let otherDocuments = (try? await Self.offMain { () -> Set<String> in
+            let links = (try? store.loadDraftLinks()) ?? []
+            let summaries = (try? store.listItemSummaries(includeDeleted: false)) ?? []
+            let chains = DraftChains(links: links, items: summaries)
+            let ownRoot = chains.root(of: itemId)
+            return Set(candidateIds.filter { chains.root(of: $0) != ownRoot })
+        }) ?? []
+        return candidates.filter { otherDocuments.contains($0.id) }
     }
 
     /// The Library row's delete: a document with several drafts moves all of them to Recently Deleted, and Undo brings
     /// them all back. Any other row moves only itself, as before. The item screen's own delete always moves one draft.
+    /// Which drafts belong together is read off the main thread.
     func moveDocumentToTrash(row: LibraryItemRow) {
-        guard row.draftNumber != nil, let store,
-              let links = try? store.loadDraftLinks(),
-              let summaries = try? store.listItemSummaries(includeDeleted: true) else {
+        guard row.draftNumber != nil, let store else {
             moveItemToTrash(id: row.id)
             return
         }
-        let live = Set(summaries.filter { $0.deletedAt == nil }.map(\.id))
-        let ids = DraftChains(links: links, items: summaries).allDraftIds(of: row.id).filter(live.contains)
-        guard ids.count > 1 else {
-            moveItemToTrash(id: row.id)
-            return
+        let rowId = row.id
+        Task {
+            let ids = (try? await Self.offMain { () -> [String] in
+                let links = try store.loadDraftLinks()
+                let summaries = try store.listItemSummaries(includeDeleted: true)
+                let live = Set(summaries.filter { $0.deletedAt == nil }.map(\.id))
+                return DraftChains(links: links, items: summaries).allDraftIds(of: rowId).filter(live.contains)
+            }) ?? []
+            hangTelemetry.labels.scoped("moveDocumentToTrash") {
+                if ids.count > 1 { moveItemsToTrash(ids) } else { moveItemToTrash(id: rowId) }
+            }
         }
-        moveItemsToTrash(ids)
     }
 
-    private func changeDraftLinks(context: String, _ edit: ([DraftLink]) -> [DraftLink]) {
-        do {
-            let store = try requireStore()
-            for link in edit(try store.loadDraftLinks()) { try store.saveDraftLink(link) }
-            refreshLibraryRowsInBackground(mustPublish: true)
-            refreshSelectedItemInBackground()
-        } catch {
-            reportFailure(error, context: context)
+    /// Reads the draft links (and, when the edit needs them, the Library's summaries) and saves the edit's links, all
+    /// off the main thread, then refreshes the screens.
+    private func changeDraftLinks(
+        context: String, needsSummaries: Bool = false,
+        _ edit: @escaping @Sendable ([DraftLink], [LibraryItemSummary]) -> [DraftLink]
+    ) {
+        let store: SQLiteSessionStore
+        do { store = try requireStore() } catch { reportFailure(error, context: context); return }
+        Task {
+            do {
+                try await Self.offMain {
+                    let links = try store.loadDraftLinks()
+                    let summaries = needsSummaries ? try store.listItemSummaries(includeDeleted: true) : []
+                    for link in edit(links, summaries) { try store.saveDraftLink(link) }
+                }
+                hangTelemetry.labels.scoped("changeDraftLinks") {
+                    refreshLibraryRowsInBackground(mustPublish: true)
+                    refreshSelectedItemInBackground()
+                }
+            } catch {
+                reportFailure(error, context: context)
+            }
         }
     }
 }

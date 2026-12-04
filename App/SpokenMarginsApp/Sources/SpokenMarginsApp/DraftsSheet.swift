@@ -278,7 +278,7 @@ struct MakeDraftOfSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
-        .task { targets = model.draftLinkTargets(for: itemId) }
+        .task { targets = await model.draftLinkTargets(for: itemId) }
     }
 
     private var filtered: [LibraryItemRow] {
