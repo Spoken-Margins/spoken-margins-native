@@ -30,6 +30,11 @@ struct YourAISettingsScreen: View {
     @State private var sharedWithoutSignals = false
     @State private var paste = PasteRow.idle
     @State private var isChoosingFile = false
+    /// The New shows sheet (#5474): three questions, the brief, and the Paste that brings the collection back.
+    @State private var isShowingBrief = false
+    /// A pasted collection's follow preview, pushed on this screen's own stack (#5474). Not the catalog drawer: this
+    /// screen is also pushed inside "Where should this go?", a sheet the root can't present the drawer over.
+    @State private var collectionPreview: OPMLImportModel?
 
     /// What the "Paste your AI's reply" row shows.
     private enum PasteRow: Equatable {
@@ -46,6 +51,7 @@ struct YourAISettingsScreen: View {
 
     var body: some View {
         Form {
+            newShowsSection
             Section {
                 Text(YourAIWords.intro)
             }
@@ -61,7 +67,11 @@ struct YourAISettingsScreen: View {
             LinkListPhaseWatcher(arrival: model.linkListArrival, surface: .yourAI) { phase in
                 guard paste == .reading else { return }
                 switch phase {
-                case .added: paste = .added
+                case .added:
+                    paste = .added
+                    // A collection from the listener's AI opens its preview at once (#5474, Design 2d), unless the New
+                    // shows sheet pasted it and shows the preview itself.
+                    if !isShowingBrief, let key = model.linkListArrival.read?.aiListKey { openCollection(key) }
                 case .refused(let message): paste = .refused(message)
                 case .idle: paste = .idle
                 case .reading: break
@@ -71,6 +81,75 @@ struct YourAISettingsScreen: View {
         .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: [.json, .plainText]) { result in
             guard case .success(let url) = result else { return }
             begin(model.importAIReplyFile(url))
+        }
+        // A sheet with the large detent covers the mini-player and the tab bar, so its pinned buttons stay clear.
+        .navigationDestination(isPresented: Binding(
+            get: { collectionPreview != nil },
+            set: { if !$0 { collectionPreview = nil } }
+        )) {
+            if let collectionPreview {
+                OPMLImportScreen(importer: collectionPreview, onDone: { self.collectionPreview = nil })
+                    .id(ObjectIdentifier(collectionPreview))
+                    .miniPlayerKeepOut()
+            }
+        }
+        .trackedSheet(isPresented: $isShowingBrief) {
+            AIBriefFlow(model: model)
+                .presentationDetents([.large])
+        }
+    }
+
+    /// Opens the waiting collection `key` that this screen's Paste row brought in.
+    private func openCollection(_ key: String) {
+        guard let importer = model.makeAIFollowListImport(key: key) else { return }
+        importer.onShowCollection = { listID in
+            collectionPreview = nil
+            model.showFollowingCollection(listID)
+        }
+        collectionPreview = importer
+    }
+
+    // MARK: New shows (#5474, Design 2026-12-03)
+
+    /// The first thing on Your AI names the result: "New shows · Ask your AI for a collection to follow".
+    private var newShowsSection: some View {
+        Section {
+            Button {
+                isShowingBrief = true
+            } label: {
+                HStack(spacing: 12) {
+                    Circle()
+                        .fill(AppColors.softGreen)
+                        .frame(width: 40, height: 40)
+                        .overlay {
+                            Image(systemName: AIBriefJob.rowSymbol)
+                                .foregroundStyle(AppColors.evergreen)
+                        }
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(AIBriefJob.rowTitle)
+                            .font(.headline)
+                            .foregroundStyle(AppColors.text)
+                        Text(AIBriefJob.rowDetail)
+                            .font(.footnote)
+                            .foregroundStyle(AppColors.secondaryText)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(AppColors.secondaryText)
+                        .accessibilityHidden(true)
+                }
+                // A borderless button in a `Form` row only takes taps on its label's own size (#1436).
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(AIBriefJob.rowAccessibilityLabel)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("yourAI.newShows")
         }
     }
 

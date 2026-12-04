@@ -36,8 +36,8 @@ final class Gate1AppModel: ObservableObject {
     static let onboardingCardDismissedKey = "onboardingCardDismissedV1"
     private static let supertonicTTSMigrationKey = "supertonicTTSMigrationV1"
     static let supertonicVoicePendingTermsKey = "supertonicVoicePendingTermsV1"
-    static let showsMixWithOtherAudioOptionKey = "showsMixWithOtherAudioOption"
-    static let mixedPlaybackVolumeKey = "mixedPlaybackVolume"
+    static let showsMixWithOtherAudioOptionKey = MusicMixPreferences.keepsMusicPlayingKey
+    static let mixedPlaybackVolumeKey = MusicMixPreferences.voiceLevelKey
     static let suppressedAudioPreparationItemIdsKey = AudioPreparationQueueProjection.suppressedItemIdsDefaultsKey
     static let mixedPlaybackVolumeMaximum = 1.0
     static let exportPreviewCharacterLimit = 24_000
@@ -312,6 +312,7 @@ final class Gate1AppModel: ObservableObject {
     let linkListArrival = LinkListArrivalState() // Paste & go's wait on a pasted link list and the Quick Folder's retries (#4683)
     let aiFollowSuggestionsModel = AIFollowSuggestionsModel() // shows the listener's AI suggested following (#4683)
     let goodParts = GoodPartsModel() // the "Find the good parts" sheet, observed by the sheet alone (#5475)
+    let aiFollowListsModel = AIFollowListsModel() // named collections the listener's AI made, waiting on Following (#5474)
     let notForMe = NotForMeHolder() // what the listener said Not for me to, kept on the phone (#4285)
     lazy var spokenNoteClean: SpokenNoteCleanCoordinator = { let made = SpokenNoteCleanCoordinator(); made.attach(self); return made }() // Shorter pauses for spoken notes (#4779)
     @Published var sourceImportProgressMessage: String?
@@ -374,23 +375,12 @@ final class Gate1AppModel: ObservableObject {
         let rawRate = stored == 0 ? 1.0 : stored
         return SpeechRateRule.quarterStepMultiplier(rawRate)
     }()
-    @Published var showsMixWithOtherAudioOption = UserDefaults.standard.bool(
-        forKey: Gate1AppModel.showsMixWithOtherAudioOptionKey
-    )
+    /// Play over music (#4677): the one remembered switch, under the key "Show Mix" used, so the last build still reads it.
+    @Published var showsMixWithOtherAudioOption = MusicMixPreferences.keepsMusicPlaying(.standard)
     @Published var mixesWithOtherAudio = false
     @Published var lowersBackgroundAudio = false
-    @Published var mixedPlaybackVolume: Double = {
-        guard UserDefaults.standard.object(forKey: Gate1AppModel.mixedPlaybackVolumeKey) != nil else {
-            return 1
-        }
-        return max(
-            0,
-            min(
-                Gate1AppModel.mixedPlaybackVolumeMaximum,
-                UserDefaults.standard.double(forKey: Gate1AppModel.mixedPlaybackVolumeKey)
-            )
-        )
-    }()
+    @Published var mixedPlaybackVolume = MusicMixPreferences.voiceLevel(.standard, maximum: Gate1AppModel.mixedPlaybackVolumeMaximum)
+    let musicMix = MusicMixRuntime()
     @Published var podcastCacheLimitGB = PodcastCacheLimitGB(
         rawValue: UserDefaults.standard.integer(forKey: "podcastCacheLimitGB")
     )?.rawValue ?? PodcastCacheLimitGB.defaultValue.rawValue
@@ -1110,12 +1100,12 @@ final class Gate1AppModel: ObservableObject {
             // target validation and the reversible playback transaction.
             try prepareSourceMediaPlayback(itemId: session.itemId)
             endMarginMoment()
+            if previousItemID != session.itemId { applyMusicMixDecision(at: "margin_moment") } // before the audio plays (#4677)
             snapshot = try playAnchorAtShownRate(interjection, engine: engine)
             streamingSpeechQueue.relinquishToCanonicalPlayback()
             stopInterjectionAudioPlayback()
             activeItemId = session.itemId
             selectedItem = detail
-            if previousItemID != session.itemId { resetMixWithOtherAudioForNewSession() }
             startMarginMomentIfSpoken(interjection, store: store)
             screen = .playback
             playbackOpening.requestNow(itemId: session.itemId)
@@ -1309,7 +1299,7 @@ final class Gate1AppModel: ObservableObject {
         guard !blockOfflineEpisodeStart(itemId: activeItemId) else { return }
         guard !requireTermsDecisionBeforePlayback(.startItem(activeItemId)) else { return }
         hangTelemetry.labels.scoped("start.clearTheWay") {
-            if !hasActiveSession { resetMixWithOtherAudioForNewSession() }
+            if !hasActiveSession { applyMusicMixDecision(at: "start") }
             stopSpeechPreviews()
             streamingSpeechQueue.stopAndClear()
             let playsRecording = prewarmTextAudioForPlayStart(itemId: activeItemId)
@@ -1477,6 +1467,7 @@ final class Gate1AppModel: ObservableObject {
         guard !requireTermsDecisionBeforePlayback(.resumeSession(sessionId)) else { return }
         stopSpeechPreviews()
         streamingSpeechQueue.relinquishToCanonicalPlayback()
+        if !returningFromMargin { applyMusicMixDecision(at: "play", newItem: false) } // a Margin's return keeps the item's mode (#4677)
         startSourceAgain(returningFromMargin: returningFromMargin)
     }
 
@@ -1584,7 +1575,7 @@ final class Gate1AppModel: ObservableObject {
         endUnfinishedReview()
         noteCatchUp(.otherItemOpened) // any new start puts the caught-up card away (#4785)
         followedPlayIntent.cancel() // the listener moved on: a pending Play now must not take over (#2124)
-        resetMixWithOtherAudioForNewSession()
+        applyMusicMixDecision(at: "start_new")
         cancelSkimBridge(restoringOrigin: true, resumeSource: false)
         cancelSleepTimer()
         sharedMarginOffers.removeAll()
@@ -1604,7 +1595,7 @@ final class Gate1AppModel: ObservableObject {
         endUnfinishedReview()
         noteCatchUp(.otherItemOpened)
         followedPlayIntent.cancel() // the listener moved on: a pending Play now must not take over (#2124)
-        resetMixWithOtherAudioForNewSession()
+        applyMusicMixDecision(at: "open_session")
         sharedMarginOffers.removeAll()
         pendingImportedCommentary = nil
         stopSpeechPreviews()
@@ -1636,7 +1627,7 @@ final class Gate1AppModel: ObservableObject {
         endUnfinishedReview()
         noteCatchUp(.otherItemOpened)
         followedPlayIntent.cancel() // the listener moved on: a pending Play now must not take over (#2124)
-        resetMixWithOtherAudioForNewSession()
+        applyMusicMixDecision(at: "resume_session")
         cancelSleepTimer()
         sharedMarginOffers.removeAll()
         pendingImportedCommentary = nil

@@ -170,12 +170,19 @@ public struct PlaybackOpeningPane: Equatable, Sendable {
         !onMarginsTab || landingCardShown
     }
 
-    /// Whether the card pinned on Now keeps an open there: a friend's Margin waiting for Listen or Dismiss, one playing, or
-    /// a silent Margin's words the listener landed on. Not the slot's standing cards (a friend's next Margin counting down,
-    /// their last one, caught up, saved): those are up for nearly every friend's item, and counting them would end the open
-    /// on Margins that item exists for (owner, 2026-11-17; #5738 audit).
-    public static func cardHoldsNow(friendsMarginWaiting: Bool, friendsMarginPlaying: Bool, silentLandingShown: Bool) -> Bool {
-        friendsMarginWaiting || friendsMarginPlaying || silentLandingShown
+    /// Whether the card pinned on Now keeps an open there: a friend's Margin waiting for Listen or Dismiss, one playing, a
+    /// Margin's moment or a review the listener started (its lead-in counting down, or its voice), or a silent Margin's
+    /// words the listener landed on. Not the slot's standing cards (a friend's next Margin counting down, their last one,
+    /// caught up, saved): those are up for nearly every friend's item, and counting them would end the open on Margins that
+    /// item exists for (owner, 2026-11-17; #5738 audit).
+    ///
+    /// - Parameter momentRunning: a review or moment whose card is in its lead-in or playing a Margin, as "Hear new Margins
+    ///   first" and "Skip to Sam's Margin" start before the screen opens. Its Play now, Skip and Stop are only on Now's card,
+    ///   so an open on Margins hid them and the lead-in with them (#5764, #5765, #5766: J9 and J14 found no card).
+    public static func cardHoldsNow(
+        friendsMarginWaiting: Bool, friendsMarginPlaying: Bool, momentRunning: Bool, silentLandingShown: Bool
+    ) -> Bool {
+        friendsMarginWaiting || friendsMarginPlaying || momentRunning || silentLandingShown
     }
 }
 

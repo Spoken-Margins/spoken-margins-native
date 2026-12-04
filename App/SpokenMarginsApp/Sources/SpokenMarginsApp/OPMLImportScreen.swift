@@ -19,6 +19,8 @@ final class OPMLImportModel: ObservableObject {
         case shortcut
         /// The shows the listener's own AI suggested (#4683): a list of links, as a Shortcut's, under its own title.
         case assistant
+        /// A named collection the listener's own AI made (#5474), waiting on Following under `key`, titled with its name.
+        case assistantList(key: String, name: String)
 
         /// A list of links rather than a file: the screen says "list", never "file", and Cancel leaves.
         var isLinkList: Bool { self != .file }
@@ -29,7 +31,14 @@ final class OPMLImportModel: ObservableObject {
             case .file: return .file
             case .shortcut: return .shortcut
             case .assistant: return .assistant
+            case .assistantList(_, let name): return .assistantList(name: name)
             }
+        }
+
+        /// The waiting collection's key, for `.assistantList`.
+        var aiListKey: String? {
+            if case .assistantList(let key, _) = self { return key }
+            return nil
         }
     }
 
@@ -70,6 +79,13 @@ final class OPMLImportModel: ObservableObject {
     @Published private(set) var includesOn: Set<String> = []
     /// "Added 2 lists." after an import that saved lists.
     @Published private(set) var extrasLine: String?
+    /// Told once a waiting collection's preview has finished following, with whether any show ended up followed and
+    /// whether the collection was saved, so the collection leaves Following or keeps waiting (#5474, Design 2e). A Cancel
+    /// before Follow tells nothing: the collection keeps waiting.
+    var onCollectionSettled: (@MainActor (_ key: String, _ followedAny: Bool, _ savedList: Bool) -> Void)?
+    /// The result's collection row: shows that collection on Following (#5474). Set by whoever opened the preview, which
+    /// closes itself first.
+    var onShowCollection: (@MainActor (_ listID: String) -> Void)?
 
     private let subscriptions: @MainActor () -> [FeedSubscription]
     private let follow: @MainActor (String) async throws -> Void
@@ -144,6 +160,24 @@ final class OPMLImportModel: ObservableObject {
         load(origin.isLinkList ? origin : .shortcut) { try FeedLinkListParser.parse(feedLinks) }
     }
 
+    /// A named collection from the listener's AI (#5474): its shows under its name, previewed with the existing planner,
+    /// so the collection merges into the listener's own of that name. `linkedListIDs` are the collections that came from a
+    /// web address, which it never merges into.
+    func load(aiList: AIFollowLists.WaitingList, linkedListIDs: Set<String>) {
+        guard !isFollowing else { return }
+        passedFeedLinks = aiList.feedLinks
+        let lists = existingLists()
+        load(.assistantList(key: aiList.key, name: aiList.name)) {
+            AIFollowListDocument.make(aiList, existingLists: lists, linkedListIDs: linkedListIDs)
+        }
+    }
+
+    /// The listener's collection this preview made or added to, once it has finished: found by the planned name.
+    var savedCollection: FollowList? {
+        guard origin.aiListKey != nil, case .finished = phase, let planned = previewed?.lists.first else { return nil }
+        return existingLists().first { FollowListName.sameName($0.name, planned.name) }
+    }
+
     /// The passed links this import has settled, which leave the AI's suggestions when it closes: those it followed,
     /// and those it did not offer to follow (already followed, or unusable). Offered and not followed stays.
     func settledFeedLinks() -> [String] {
@@ -193,7 +227,7 @@ final class OPMLImportModel: ObservableObject {
 
     /// The import button's title and whether it can be tapped: "Follow 3", "Add lists" or a disabled "Follow".
     func primaryButton(for preview: OPMLImportPreview) -> (title: String, isEnabled: Bool) {
-        OPMLImportListWords.primaryButton(ticked: selected.count, preview: preview, listsOn: listsOn)
+        OPMLImportListWords.primaryButton(ticked: selected.count, preview: preview, listsOn: listsOn, source: origin.wordsSource)
     }
 
     /// The list the file's includes attach to, or nil, and then they are not offered.
@@ -254,6 +288,8 @@ final class OPMLImportModel: ObservableObject {
             let result = OPMLImportResult()
             phase = .finished(result)
             await saveFileExtras(preview: preview, result: result)
+            // "Add collection": nothing new to follow, so a saved collection settles it.
+            settleCollection(result, savedList: extrasLine != nil)
             return
         }
         // Follow counts every ticked show, shown or hidden by a search; the search goes before following starts.
@@ -273,6 +309,16 @@ final class OPMLImportModel: ObservableObject {
             didFollow()
         }
         await saveFileExtras(preview: preview, result: result)
+        // Shows were ticked: only a followed one settles the collection. Offline, every follow fails, and a collection
+        // saved with only shows already followed must not take the failed ones off Following (Design, device conditions).
+        settleCollection(result, savedList: false)
+    }
+
+    /// A waiting collection leaves Following when a show ended up followed or the collection was saved (Design 2e). A
+    /// swipe down while following stops before the next feed and still lands here, for the shows it followed.
+    private func settleCollection(_ result: OPMLImportResult, savedList: Bool) {
+        guard let key = origin.aiListKey else { return }
+        onCollectionSettled?(key, !result.followed.isEmpty, savedList)
     }
 
     /// Lists, includes and rules are saved after the follows, for the shows that ended up followed, so a list never names a
@@ -286,9 +332,9 @@ final class OPMLImportModel: ObservableObject {
 
     static func message(for error: Error, origin: Origin = .file) -> String {
         switch (error as? OPMLError, origin) {
-        case (.tooLarge, .assistant):
+        case (.tooLarge, .assistant), (.tooLarge, .assistantList):
             return "Your AI's list is more than 4 MB of text, which is more than a podcast list needs. Nothing was imported."
-        case (.tooManyOutlines, .assistant):
+        case (.tooManyOutlines, .assistant), (.tooManyOutlines, .assistantList):
             return "Your AI's list has more than 5,000 lines. Nothing was imported."
         case (.tooLarge, .shortcut):
             return "The Shortcut passed in more than 4 MB of text, which is more than a podcast list needs. Nothing was imported."
@@ -400,6 +446,19 @@ struct OPMLImportScreen: View {
     private func previewSections(_ preview: OPMLImportPreview) -> some View {
         let source = importer.origin.wordsSource
         if let selection = importer.selection, let matches = importer.matches {
+            // A collection from the listener's AI names it first, with no switch: making it is the point (#5474).
+            if importer.origin.aiListKey != nil, !matches.isSearching, let planned = preview.lists.first {
+                let row = OPMLImportPreviewWords.collectionRow(planned, existing: importer.existingLists())
+                Section {
+                    HStack(spacing: 12) {
+                        CollectionTile()
+                        feedLabel(row.title, detail: row.detail)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(row.accessibilityLabel)
+                    .accessibilityIdentifier("opml.import.aiCollection")
+                }
+            }
             newSection(preview, selection: selection, matches: matches)
             if !matches.alreadyFollowed.isEmpty {
                 Section {
@@ -462,7 +521,8 @@ struct OPMLImportScreen: View {
     /// The file's lists, the lists it includes by web address and its rules (#4046 PR 5, 8, 13).
     @ViewBuilder
     private func fileExtrasSections(_ preview: OPMLImportPreview) -> some View {
-        if !preview.lists.isEmpty {
+        // A collection from the listener's AI is named in the first row instead, with no switch (#5474).
+        if !preview.lists.isEmpty, importer.origin.aiListKey == nil {
             Section {
                 ForEach(preview.lists) { list in
                     Toggle(isOn: Binding(get: { importer.listsOn.contains(list.id) }, set: { importer.setListOn(list.id, $0) })) {
@@ -599,7 +659,9 @@ struct OPMLImportScreen: View {
 
     @ViewBuilder
     private func resultSections(_ result: OPMLImportResult) -> some View {
-        if let line = importer.extrasLine {
+        if importer.origin.aiListKey != nil {
+            aiCollectionResult(result)
+        } else if let line = importer.extrasLine {
             Section {
                 Label(line, systemImage: "list.bullet")
                     .accessibilityIdentifier("opml.import.listsResult")
@@ -636,6 +698,50 @@ struct OPMLImportScreen: View {
                 }
             } header: {
                 countHeader("Stopped before", result.notTried.count)
+            }
+        }
+    }
+
+    /// The result for a collection from the listener's AI (#5474, Design 2026-12-03 "Result"): a check, what was
+    /// followed, and the collection's row, which opens it on Following.
+    @ViewBuilder
+    private func aiCollectionResult(_ result: OPMLImportResult) -> some View {
+        let saved = importer.savedCollection
+        Section {
+            VStack(alignment: .leading, spacing: 12) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 52))
+                    .foregroundStyle(AppColors.evergreen)
+                    .accessibilityHidden(true)
+                Text(AIBriefJob.resultTitle(followed: result.followed.count, savedCollection: importer.extrasLine != nil))
+                    .font(.system(.title2, design: .serif).weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("opml.import.aiResultTitle")
+            }
+            .padding(.vertical, 8)
+            if let saved {
+                Button {
+                    importer.onShowCollection?(saved.id)
+                } label: {
+                    HStack(spacing: 12) {
+                        CollectionTile()
+                        feedLabel(saved.name, detail: AIBriefJob.collectionDetail(showCount: saved.members.count))
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(AppColors.secondaryText)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(importer.onShowCollection == nil)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(saved.name), \(AIBriefJob.collectionDetail(showCount: saved.members.count))")
+                .accessibilityHint("Opens the collection on Following.")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier("opml.import.aiCollectionResult")
             }
         }
     }
@@ -680,6 +786,7 @@ struct OPMLImportScreen: View {
         case .file: return "Import from another app"
         case .shortcut: return "Import from Apple Podcasts"
         case .assistant: return AIFollowSuggestionsRow.title
+        case .assistantList(_, let name): return name
         }
     }
 
@@ -710,6 +817,22 @@ struct OPMLImportScreen: View {
             }
         }
         .frame(minHeight: 44, alignment: .leading)
+    }
+}
+
+/// The collection tile a Following collection shows (a soft-green rounded square with `square.stack`), for the
+/// preview's and the result's collection rows (#5474).
+struct CollectionTile: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(AppColors.softGreen)
+            .frame(width: 40, height: 40)
+            .overlay {
+                Image(systemName: "square.stack")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(AppColors.evergreen)
+            }
+            .accessibilityHidden(true)
     }
 }
 

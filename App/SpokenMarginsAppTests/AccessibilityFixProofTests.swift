@@ -316,6 +316,27 @@ final class AccessibilityFixProofTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(play.frame.width, TapTarget.minimum - 0.5, "Play is \(play.frame.width) pt wide")
     }
 
+    // MARK: - #5773 the filter fills its line
+
+    func testMarginsFilterChipsShareTheWholeLineEqually() async throws {
+        // The Margins tab's layout: 22 pt side margins on a 390 pt screen, the count under the filter.
+        let tray = try mount(AnyView(VStack(alignment: .leading, spacing: 8) {
+            MarginsFilterControls(filter: .constant(.all), hasFriendsMargins: false) { Text("Margins: 1") }
+        }.padding(.horizontal, 22)))
+        defer { tray.close() }
+        var widths: [CGFloat] = []
+        for filter in ["all", "mine", "shared"] {
+            let chip = try await tray.waitForNode("the \(filter) chip") { $0.identifier == "playback.margins.filter.\(filter)" }
+            widths.append(chip.frame.width)
+        }
+        // At its ideal width the selected chip was only as wide as "✓ All" and the others as wide as their words (#5773).
+        // Filling 346 pt, each of three chips gets over 100 pt, the same for each.
+        for (filter, width) in zip(["all", "mine", "shared"], widths) {
+            XCTAssertGreaterThan(width, 100, "The \(filter) chip is \(width) pt wide; the filter no longer fills its line")
+        }
+        XCTAssertLessThan((widths.max() ?? 0) - (widths.min() ?? 0), 1, "The chips are not the same width: \(widths)")
+    }
+
     // MARK: - #1969 a Library this build can't open
 
     func testALibraryThisBuildCannotOpenShowsTheSafeNoteNotTheEmptyState() async throws {

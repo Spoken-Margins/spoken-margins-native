@@ -113,8 +113,9 @@ final class J9HearNewMarginsJourneyUITests: XCTestCase {
         }
     }
 
-    /// #3219: the item screen of an item with a friend's unheard Margin offers two labelled choices, and the big one
-    /// starts the episode at once, without the "New Margins to hear" question.
+    /// #3219: the item screen of an item with a friend's unheard Margin offers two labelled choices. The big one opens the
+    /// arrival preview first on an item the listener hasn't started (owner's prototype v3, #5680), and its "Start from the
+    /// beginning" starts the episode at once, without the "New Margins to hear" question.
     /// "At once" is read off the episode: it reaches the playing state and its clock moves. Only then is the question's
     /// absence checked, because the question would have stopped it from playing (#4315).
     func testItemScreenOffersTwoChoicesForAFriendsNewMargin() throws {
@@ -133,7 +134,7 @@ final class J9HearNewMarginsJourneyUITests: XCTestCase {
             XCTAssertTrue(element("item.screen").waitForExistence(timeout: 8), "The item screen did not open")
         }
 
-        try XCTContext.runActivity(named: "J9 item screen, step 3: Two choices, and the big one plays at once") { _ in
+        try XCTContext.runActivity(named: "J9 item screen, step 3: Two choices; the big one opens the preview, and its start plays at once") { _ in
             let play = app.buttons["item.start.button"].firstMatch
             XCTAssertTrue(play.waitForExistence(timeout: 5), "The big button is missing")
             XCTAssertEqual(play.label, "Play")
@@ -156,9 +157,12 @@ final class J9HearNewMarginsJourneyUITests: XCTestCase {
             // one friend, one layer, so the card's own "From Sam" line is dropped and the count line carries the "1 Margin".
             for _ in 0..<4 { app.swipeUp() }
             let screen = element("item.screen")
-            // Any element type: a card's single VoiceOver element is not necessarily reported as static text.
+            // Any element type: a card's single VoiceOver element is not necessarily reported as static text. The item's own
+            // Margins section further down is headed by the count of every Margin on it, a friend's alone included (#5685);
+            // it is the list, not the arrival, so it is left out of the arrival's once-each count (#5766).
             func count(labelPrefix: String) -> Int {
-                screen.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", labelPrefix)).count
+                screen.descendants(matching: .any).matching(NSPredicate(
+                    format: "label BEGINSWITH %@ AND identifier != %@", labelPrefix, "item.margins.heading")).count
             }
             XCTAssertEqual(count(labelPrefix: "From "), 1, "The sender's name is said more than once before Play")
             XCTAssertEqual(count(labelPrefix: "1 Margin"), 1, "\"1 Margin\" is said more than once before Play")
@@ -168,12 +172,17 @@ final class J9HearNewMarginsJourneyUITests: XCTestCase {
             XCTAssertTrue(provenance.exists, "The imported card lost its VoiceOver element")
             XCTAssertFalse(provenance.label.hasPrefix("From "), "The card still says who sent it: \(provenance.label)")
             play.tap()
+            // Not started yet, with a friend's Margin unheard: the arrival preview comes first (#5680).
+            XCTAssertTrue(element("arrival.screen").waitForExistence(timeout: 8), "Play did not open the arrival preview")
+            tap("arrival.startBeginning")
             XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8), "The episode did not start")
+            // The friend's Margin is still unheard, so the screen may open on the Margins tab (#5680); the title is on Now.
+            if !app.buttons["playback.itemTitle.button"].waitForExistence(timeout: 3) { tap("playback.now.button") }
             XCTAssertEqual(app.buttons["playback.itemTitle.button"].label, episodeTitle, "A different item is playing")
-            try waitUntilPlaying("The big button opened the episode but it never reached the playing state")
+            try waitUntilPlaying("Start from the beginning opened the episode but it never reached the playing state")
             let start = try position()
-            waitUntil("The episode clock is stuck after the big button", timeout: 8) { self.currentPosition().map { $0 > start } ?? false }
-            XCTAssertFalse(app.buttons["newMarginsOffer.review"].exists, "The big button asked a question before playing")
+            waitUntil("The episode clock is stuck after Start from the beginning", timeout: 8) { self.currentPosition().map { $0 > start } ?? false }
+            XCTAssertFalse(app.buttons["newMarginsOffer.review"].exists, "Start from the beginning asked a question before playing")
             XCTAssertFalse(element("item.lastFailure").exists, "A playback problem was reported")
         }
     }

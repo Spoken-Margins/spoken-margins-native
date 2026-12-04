@@ -148,7 +148,7 @@ final class AssistantSetupPromptTests: XCTestCase {
     func testSettingsGuidanceNamesNoRemovedSetting() {
         let text = prompt()
         XCTAssertFalse(text.contains("Queue New Quick Folder Files"))
-        XCTAssertTrue(text.contains("your Quick Folder is in Settings > Import & Export > Your AI"))
+        XCTAssertTrue(text.contains("your Quick Folder is in Settings > Connected Apps > Your AI"))
         XCTAssertEqual(AssistantSetupPrompt.notesDefaultsKey, "aiBriefNotesV1")
     }
 

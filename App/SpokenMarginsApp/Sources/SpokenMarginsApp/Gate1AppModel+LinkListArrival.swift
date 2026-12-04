@@ -22,6 +22,9 @@ extension Gate1AppModel {
         /// What the listener is told. Nil when the import already reported its own failure.
         var message: String?
         var kind: LibraryCollectionImport.Summary.Kind?
+        /// A list of follows only that left a named collection waiting (#5474): a foreground paste opens its preview at
+        /// once instead of a banner. Nil for every other list, and for a list that also added items.
+        var aiListKey: String? = nil
 
         enum NotTried { case offline, busy }
 
@@ -42,12 +45,19 @@ extension Gate1AppModel {
     }
 
     /// The follow entries of a list go to the shows the listener's AI suggested; none is followed. Returns how many are new.
+    /// A list that names a collection (`followList`, #5474) waits as that collection on Following instead, and all its
+    /// shows count.
     @discardableResult
     func suggestShows(from list: LinkListFile) -> Int {
+        let key = LinkListArrivalPlan.key(for: list)
+        if let waiting = AIFollowLists.WaitingList.make(list: list, key: key, arrivedAt: Date()) {
+            aiFollowListsModel.merge(waiting)
+            return waiting.shows.count
+        }
         let urls = list.entries.filter(\.follow).map(\.url)
         guard !urls.isEmpty else { return 0 }
         return aiFollowSuggestionsModel.merge(
-            urls: urls, listKey: LinkListArrivalPlan.key(for: list), listTitle: list.title, followed: followedFeedKeys).count
+            urls: urls, listKey: key, listTitle: list.title, followed: followedFeedKeys).count
     }
 
     /// What Undo needs to know, and the one tap it allows.
@@ -60,6 +70,8 @@ extension Gate1AppModel {
         let handoffEntry: LinkListHandoffFolder.Entry?
         /// The shows this arrival newly suggested, so Undo takes back those and no earlier arrival's.
         let suggestedURLs: [String]
+        /// The named collection this arrival left waiting (#5474), which Undo takes back too.
+        var waitingListKey: String?
         let collectionID: String?
         let addedItemIDs: [String]
         let libraryBefore: Set<String>
@@ -135,7 +147,9 @@ extension Gate1AppModel {
         }
         let suggestedURLs = plan.followURLs.isEmpty ? [] : aiFollowSuggestionsModel.merge(
             urls: plan.followURLs, listKey: plan.key, listTitle: plan.title, followed: followedFeedKeys)
-        let suggested = suggestedURLs.count
+        // A named collection waits on Following, new or replacing one, and counts as a change like a suggestion (#5474).
+        if let waiting = plan.followList { aiFollowListsModel.merge(waiting) }
+        let suggested = suggestedURLs.count + (plan.followList?.shows.count ?? 0)
 
         let madeItems = addedItemIDs.contains { !libraryBefore.contains($0) }
         // A list arrived by some route: the app no longer expects a reply from the listener's AI (#5472, Design 2c).
@@ -155,8 +169,11 @@ extension Gate1AppModel {
                 attempted: true, notTried: nil, allLanded: false, changedAnything: suggested > 0, message: nil, kind: nil)
         }
         var banner = LinkListArrivalPlan.banner(
-            base: base, suggested: suggested, madeItems: madeItems, isTitled: plan.isTitled, collectionIsNew: collectionIsNew,
+            base: base, suggested: suggestedURLs.count, madeItems: madeItems, isTitled: plan.isTitled, collectionIsNew: collectionIsNew,
             mentionsFollowing: true) // Following's "Suggested by your AI" row shows them
+        if let waiting = plan.followList {
+            banner = LinkListArrivalPlan.banner(waiting: waiting, itemsBanner: base == nil ? nil : banner)
+        }
         // The list's stops (#5475) go on the items its links name, after the items are in; the line says so.
         if let reply = list.stopReply, reply.stopCount > 0 {
             if let suffix = await attachArrivalStops(reply) {
@@ -171,30 +188,41 @@ extension Gate1AppModel {
             }
             placePendingStopsInBackground() // stops an earlier list left waiting, now that more text may be in
         }
+        // Follows only, pasted in the foreground: the collection's preview opens and says what came in, so no banner sits
+        // behind it (#5402). The Quick Folder, Shortcuts and the handoff folder show the banner with Review instead.
+        let opensPreview = plan.followList != nil && base == nil && route == .pasteAndGo
         // Saved on every attempted arrival with its banner's words (#5472, Design 2a), not only when something was made.
         LinkListArrivalRecord(title: plan.title, date: Date(), summary: banner.message).save()
         let result = LinkListArrivalResult(
             attempted: true, notTried: nil, allLanded: failed == 0, changedAnything: madeItems || suggested > 0,
-            message: banner.message, kind: banner.kind)
+            message: banner.message, kind: banner.kind, aiListKey: opensPreview ? plan.followList?.key : nil)
         // Paste & go says a failure under its own bar; every other route, and every success, is a banner.
-        if banner.kind != .failure || route != .pasteAndGo {
-            presentLinkListBanner(
-                banner,
-                undo: banner.offersUndo
-                    ? LinkListArrivalUndo(key: plan.key, title: plan.title, quickFolderFileID: quickFolderFileID, handoffEntry: handoffEntry, suggestedURLs: suggestedURLs, collectionID: collectionID,
-                                          addedItemIDs: addedItemIDs, libraryBefore: libraryBefore)
-                    : nil)
+        if !opensPreview, banner.kind != .failure || route != .pasteAndGo {
+            let undo = banner.offersUndo
+                ? LinkListArrivalUndo(key: plan.key, title: plan.title, quickFolderFileID: quickFolderFileID, handoffEntry: handoffEntry, suggestedURLs: suggestedURLs, collectionID: collectionID,
+                                      addedItemIDs: addedItemIDs, libraryBefore: libraryBefore)
+                : nil
+            undo?.waitingListKey = plan.followList?.key
+            presentLinkListBanner(banner, undo: undo)
         }
         return result
     }
 
     private func presentLinkListBanner(_ banner: LinkListArrivalPlan.Banner, undo: LinkListArrivalUndo?) {
-        let action = undo.map { undo in
+        var action = undo.map { undo in
             UserFeedbackEvent.Action(
                 title: "Undo",
                 accessibilityLabel: undo.title.map { "Undo adding \($0)" } ?? "Undo adding your list",
                 identifier: "linkList.undo.button",
                 perform: { [weak self] in self?.undoLinkListArrival(undo) })
+        }
+        // A named collection waiting with no items to undo: Review opens its preview (#5474).
+        if action == nil, let key = banner.reviewKey {
+            action = UserFeedbackEvent.Action(
+                title: "Review",
+                accessibilityLabel: "Review the collection from your AI",
+                identifier: "linkList.review.button",
+                perform: { [weak self] in self?.reviewAIFollowList(key) })
         }
         switch banner.kind {
         case .success: reportConfirmation(banner.message, action: action)
@@ -225,6 +253,7 @@ extension Gate1AppModel {
             }
         }
         aiFollowSuggestionsModel.remove(urls: undo.suggestedURLs)
+        if let key = undo.waitingListKey { _ = aiFollowListsModel.remove(key: key) }
         let newItemIDs = LinkListArrivalPlan.undoItemIDs(
             added: undo.addedItemIDs, libraryBefore: undo.libraryBefore, playing: snapshot.itemId)
         if !newItemIDs.isEmpty { moveItemsToTrash(newItemIDs) }
@@ -266,6 +295,8 @@ extension Gate1AppModel {
         let result = await runLinkListArrival(list, route: .pasteAndGo)
         sourceImportTask = nil
         let outcome: LinkListArrivalState.Phase
+        // Ask the surface to open the collection only while it still waits; opening it warns if another preview is following.
+        let aiListKey = result.aiListKey.flatMap { aiFollowListsModel.list(key: $0) == nil ? nil : $0 }
         if !result.attempted {
             outcome = .refused(result.notTried == .busy ? Self.collectionImportBusyMessage : Self.linkListOfflinePasteMessage)
         } else if let message = result.message, result.kind == .failure {
@@ -276,7 +307,7 @@ extension Gate1AppModel {
         } else {
             outcome = .added
         }
-        linkListArrival.finishRead(readID, outcome)
+        linkListArrival.finishRead(readID, outcome, aiListKey: outcome == .added ? aiListKey : nil)
     }
 
     static let nothingAddedFromListMessage = LinkListArrivalPlan.nothingAddedMessage

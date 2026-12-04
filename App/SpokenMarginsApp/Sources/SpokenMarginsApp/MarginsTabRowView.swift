@@ -227,7 +227,8 @@ struct MarginsTabRowView: View {
     }
 
     private var accessibilityLabel: String {
-        var parts = ["\(row.shownName)'s Margin"]
+        // Your own row's name is "you", which read aloud as "you's Margin" (Test Desk, #5773).
+        var parts = [row.isYours ? "Your Margin" : "\(row.shownName)'s Margin"]
         if let replyTo = entry.replyTo { parts.append("to \(replyTo)") }
         if let ms = row.timeMs { parts.append("at \(MarginReplyWords.clock(milliseconds: ms))") }
         if hasNoPlace { parts.append(MarginRowWording.noPlace) }

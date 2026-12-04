@@ -28,6 +28,70 @@ public enum AssistantSetupPrompt {
         text.contains(firstSentence)
     }
 
+    /// What the listener wants from their AI: today's daily brief, or a named collection of shows to follow, built through
+    /// the three questions of Your AI's "New shows" (#5474, Design 2026-12-03).
+    public enum Job: Equatable, Sendable {
+        case dailyBrief(notes: String?, quickFolderName: String?)
+        case newShows(topic: String, kinds: [AIBriefJob.Kind], count: Int)
+    }
+
+    /// The prompt for `job`. The daily brief is `make(date:locale:timeZone:notes:quickFolderName:)`, unchanged.
+    public static func make(job: Job, date: Date, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
+        switch job {
+        case .dailyBrief(let notes, let quickFolderName):
+            return make(date: date, locale: locale, timeZone: timeZone, notes: notes, quickFolderName: quickFolderName)
+        case .newShows(let topic, let kinds, let count):
+            return newShows(topic: topic, kinds: kinds, count: count)
+        }
+    }
+
+    /// The `.newShows` prompt (Design 2026-12-03): at most two questions, plain sentences while they talk, then one block
+    /// whose `followList` and `title` are the topic exactly. `quickFolderName` has no place here: a named collection is
+    /// reviewed as soon as it is pasted.
+    static func newShows(topic rawTopic: String, kinds: [AIBriefJob.Kind], count rawCount: Int) -> String {
+        let topic = cleanedTopic(rawTopic)
+        let count = min(max(rawCount, 1), LinkListFile.maxFollows)
+        let kindsLine = kinds.isEmpty ? "any mix" : AIBriefJob.Kind.allCases.filter(kinds.contains).map(\.title).joined(separator: ", ")
+        var lines: [String] = []
+        lines.append("\(firstSentence) Please help me put together a named collection of shows and feeds to follow.")
+        lines.append("")
+        lines.append("What I want: a collection called \"\(topic)\". Kinds: \(kindsLine). How many: up to \(count) feeds.")
+        lines.append("")
+        lines.append("How we'll work:")
+        lines.append("1. Ask me at most two short questions, only if you need to (for example, shows or sites I already like). Then wait for my answers.")
+        lines.append("2. While we talk, don't write a list or any code block. Describe the shows you have in mind in plain sentences, one line each, and let me add or drop some.")
+        lines.append("3. When I say \"make the collection\", give me up to \(count) feeds, each with \"follow\": true and the show's name as its \"title\". Use each show's RSS feed itself (for many newsletters and sites, the address ending in /feed), never a podcasts.apple.com link. Open each feed if you can browse, and leave out any that don't load. Put \"\(topic)\" exactly in \"followList\" and in \"title\".")
+        lines.append("")
+        lines.append("The collection is one JSON code block in exactly this format:")
+        lines.append("")
+        lines.append("```json")
+        lines.append("{")
+        lines.append("  \"schemaVersion\": \"\(LinkListFile.schemaVersion)\",")
+        lines.append("  \"title\": \"\(topic)\",")
+        lines.append("  \"followList\": \"\(topic)\",")
+        lines.append("  \"entries\": [")
+        lines.append("    { \"url\": \"https://example.com/feed\", \"title\": \"Example Show\", \"follow\": true },")
+        lines.append("    { \"url\": \"https://example.org/podcast.xml\", \"title\": \"Another Show\", \"follow\": true }")
+        lines.append("  ]")
+        lines.append("}")
+        lines.append("```")
+        lines.append("")
+        lines.append("Rules: every link starts with https://. At most \(count) feeds.")
+        lines.append("")
+        lines.append("How it gets to my phone: right after the block, add this line: \"\(handBackLine)\" Spoken Margins shows me the collection and asks before following anything.")
+        lines.append("")
+        lines.append("If I share \"Spoken Margins listening signals.jsonl\", it lists what I finished, shared and left Margins on, for shows I follow, as counts and titles. Use it to learn what I like and to ask better questions.")
+        return lines.joined(separator: "\n")
+    }
+
+    /// The topic as it goes between double quotes in the prompt and its JSON example: the name rules of a collection
+    /// (`FollowListName.importedName`, so what the AI copies back is a name the app keeps as it is), and a `"` or a
+    /// backslash becomes `'` so the example block stays valid JSON. "Collection" when nothing is left.
+    static func cleanedTopic(_ raw: String) -> String {
+        let quoted = String(flatten(raw, backticks: true).map { $0 == "\"" || $0 == "\\" ? "'" : $0 })
+        return FollowListName.importedName(quoted) ?? "Collection"
+    }
+
     /// - Parameters:
     ///   - date: the day the prompt is copied; it names the example title ("Morning brief, November 23").
     ///   - locale: the phone's locale, which writes the month and day.
@@ -83,7 +147,7 @@ public enum AssistantSetupPrompt {
         lines.append("")
         lines.append("If I share \"Spoken Margins listening signals.jsonl\", it lists what I finished, shared and left Margins on, for shows I follow, as counts and titles. Use it to learn what I like and to ask better questions. If I share an AI Handoff Markdown file, it holds my Margins' words; use them only to help me.")
         lines.append("")
-        lines.append("You can't change my settings, but you can tell me where they are: voices and speaking rate are in Settings > Voice; your Quick Folder is in Settings > Import & Export > Your AI; Quiet and Unfollow this show are on a show's screen in Following.")
+        lines.append("You can't change my settings, but you can tell me where they are: voices and speaking rate are in Settings > Voice; your Quick Folder is in Settings > Connected Apps > Your AI; Quiet and Unfollow this show are on a show's screen in Following.")
         return lines.joined(separator: "\n")
     }
 

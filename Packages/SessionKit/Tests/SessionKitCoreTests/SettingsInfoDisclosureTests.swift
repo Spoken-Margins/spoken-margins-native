@@ -27,7 +27,7 @@ final class SettingsInfoDisclosureTests: XCTestCase {
     }
 
     func testEveryRowHasANameForVoiceOver() {
-        XCTAssertEqual(SettingsInfoTopic.allCases.count, 10)
+        XCTAssertEqual(SettingsInfoTopic.allCases.count, 9) // Play over music lost its ⓘ (#4677)
         for topic in SettingsInfoTopic.allCases {
             XCTAssertFalse(topic.rowName.trimmingCharacters(in: .whitespaces).isEmpty, "\(topic) has no row name")
         }

@@ -4661,6 +4661,7 @@ public final class SessionEngine {
         item.showTitle = Self.nonEmpty(candidate.showTitle)
         item.publishedAt = Self.nonEmpty(candidate.publishedAt)
         if candidate.publisherBlocked == true { item.publisherBlocked = true }
+        if !candidate.episodeLinks.isEmpty { item.episodeLinks = candidate.episodeLinks }
         return item
     }
 
@@ -4679,6 +4680,7 @@ public final class SessionEngine {
         if existing.episodeGUID == nil { existing.episodeGUID = Self.nonEmpty(candidate.episodeGUID) }
         if existing.showTitle == nil { existing.showTitle = Self.nonEmpty(candidate.showTitle) }
         if existing.publishedAt == nil { existing.publishedAt = Self.nonEmpty(candidate.publishedAt) }
+        if existing.episodeLinks == nil, !candidate.episodeLinks.isEmpty { existing.episodeLinks = candidate.episodeLinks }
         // A restriction only ever adds (#5340).
         if candidate.publisherBlocked == true { existing.publisherBlocked = true }
         // An episode the listener added again shows as just added and not finished, as an article does (#4178).
