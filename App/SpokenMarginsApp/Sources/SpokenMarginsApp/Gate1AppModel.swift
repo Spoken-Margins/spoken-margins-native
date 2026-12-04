@@ -311,6 +311,7 @@ final class Gate1AppModel: ObservableObject {
     let libraryCollections = LibraryCollectionModel() // the Library's collection chips; relayed in init (#4343)
     let linkListArrival = LinkListArrivalState() // Paste & go's wait on a pasted link list and the Quick Folder's retries (#4683)
     let aiFollowSuggestionsModel = AIFollowSuggestionsModel() // shows the listener's AI suggested following (#4683)
+    let aiFollowListsModel = AIFollowListsModel() // named collections the listener's AI made, waiting on Following (#5474)
     let notForMe = NotForMeHolder() // what the listener said Not for me to, kept on the phone (#4285)
     lazy var spokenNoteClean: SpokenNoteCleanCoordinator = { let made = SpokenNoteCleanCoordinator(); made.attach(self); return made }() // Shorter pauses for spoken notes (#4779)
     @Published var sourceImportProgressMessage: String?

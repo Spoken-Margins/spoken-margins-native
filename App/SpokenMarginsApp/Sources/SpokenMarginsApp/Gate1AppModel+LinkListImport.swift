@@ -41,6 +41,13 @@ extension Gate1AppModel {
         if noteFolderTruncation, pick.folderTruncated { problems.append(ListeningEditionFolderWalk.truncationNote()) }
         if added > 0 { markOnboardingSteps([.addedOwnSource, .addedFromFiles]) }
         let summary = added == 0 ? "" : "Added \(added) \(added == 1 ? "link" : "links") from your list."
+        if problems.isEmpty, added == 0, sawFollows,
+           let name = pick.lists.lazy.compactMap(\.list.followList).first,
+           let waiting = aiFollowListsModel.lists.first(where: { FollowListName.sameName($0.name, name) }) {
+            // A named collection from the listener's AI waits on Following (#5474).
+            reportConfirmation(LinkListArrivalPlan.waitingCollectionMessage(waiting))
+            return (true, nil)
+        }
         if problems.isEmpty, added == 0, sawFollows {
             // Only shows to follow: nothing was added, and the empty line a confirmation would show is never right.
             reportConfirmation(LinkListArrivalPlan.banner(

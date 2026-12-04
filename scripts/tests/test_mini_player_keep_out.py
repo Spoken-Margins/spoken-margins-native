@@ -37,6 +37,7 @@ NO_PILL = {
     ("FindInTextSheet.swift", "*"): "a sheet over Now Playing, which hides the mini player (#5035)",
     ("MarginDestinationSheet.swift", "*"): "Where should this go?, a sheet from the root and from Settings (#4672)",
     ("FollowSheet.swift", "*"): "the Follow sheet",
+    ("AIBriefFlow.swift", "*"): "Your AI's New shows, a large sheet from Your AI that covers the mini player (#5474)",
     ("FollowListPickerSheet.swift", "*"): "a sheet from the show and Following screens (#4046)",
     ("FollowListScreen.swift", "FollowListAddShowsSheet"): "a sheet from the list screens (#4046)",
     ("RulesScreen.swift", "NewRuleSheet"): "a sheet from the Rules screen (#4046)",
