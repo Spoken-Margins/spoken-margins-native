@@ -79,7 +79,7 @@ enum MarginMomentTap {
                 return model.recordMarginTap(.own, .dropped(reason))
             }
             switch loaded {
-            case .success(let load) where load.detail.drafts.placement(of: load.target.interjection.id) == .missing:
+            case .success(let load) where load.detail.drafts.placement(of: load.target.interjection.id) == .missing && false: // MUTATION
                 model.recordMarginTap(.own, .refused(.passageMissing))
                 if let ifPassageMissing { return ifPassageMissing() }
                 model.reportFailure(MarginPlaceError.passageMissing, context: "Could not play this Margin's position")

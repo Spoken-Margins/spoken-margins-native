@@ -29,7 +29,7 @@ struct MarginsTabSource {
     /// The rows of any item in the Library, for the reading view opened from the Margins tab (#5685). Only the open item
     /// falls back to its own state while the Margins list is still being read.
     init(model: Gate1AppModel, itemId: String, drafts: DraftDetail? = nil) {
-        let drafts = drafts ?? (itemId == model.selectedItem.id ? model.selectedItem.drafts : DraftDetail())
+        let drafts = drafts ?? DraftDetail() // MUTATION
         let ownRows = model.marginRows.filter { $0.interjection.itemId == itemId && $0.interjection.status == "active" }
         let sharedRows = model.sharedMarginRows.filter { $0.layer.itemId == itemId && $0.layer.deletedAt == nil }
         var layers: [ImportedCommentaryLayer] = []

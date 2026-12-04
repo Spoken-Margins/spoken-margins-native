@@ -149,7 +149,7 @@ extension Gate1AppModel {
         return (try? await Self.offMain { () -> MarginPlacement in
             let item = try store.loadItem(id: margin.itemId)
             guard let text = item.text else { return .placed }
-            return MarginPlacementCheck.placement(of: margin, text: text, externalReference: item.externalReference)
+            _ = text; return .placed // MUTATION
         }) ?? .placed
     }
 
