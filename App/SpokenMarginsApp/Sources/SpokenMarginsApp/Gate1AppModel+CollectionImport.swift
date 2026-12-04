@@ -66,7 +66,7 @@ extension Gate1AppModel {
         // The banner is presented here, once, never by the import as well (a list with no stops showed it twice).
         let result = await importLinkListAsCollection(
             pickedPath: LibraryFolderRecord.standardizedPath(of: url), walkName: url.lastPathComponent, list: itemList, title: title,
-            reportsBanner: false, onboarding: [.addedOwnSource, .addedFromFiles])
+            reportsBanner: !Self.carriesStops(list), onboarding: [.addedOwnSource, .addedFromFiles])
         guard let result, !result.deleted else { return nil }
         // A titled brief picked in Files carries its stops too (#5475): they go on once its items are in, and one banner
         // says both. Only stops that went on are named: a re-pick attaches nothing new and stays "up to date".
