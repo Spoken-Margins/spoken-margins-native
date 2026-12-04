@@ -386,12 +386,13 @@ public actor ClubPickup {
         _ number: Int, _ settled: Settled, for clubId: String, own: Set<Int>, in store: any ClubStoring
     ) -> ClubRecord? {
         try? store.updateClub(id: clubId) { record in
+            let firstSeen = record.waitingPosts.first { $0.seq == number }?.seenAt
             record.waitingPosts.removeAll { $0.seq == number }
             switch settled {
             case .done(let post):
                 if let post { record = record.adding(post) }
             case .waiting(let date):
-                record.waitingPosts.append(ClubRecord.WaitingPost(seq: number, lastTried: date))
+                record.waitingPosts.append(ClubRecord.WaitingPost(seq: number, lastTried: date, firstSeen: firstSeen ?? date))
                 record.waitingPosts.sort { $0.seq < $1.seq }
             }
             var cursor = max(record.cursor, number)

@@ -67,7 +67,7 @@ struct ClubScreen: View {
         let showsPinned = pinned != ClubFeed.PinnedAction.none
         let serverOpen = ![ClubFeed.Connection.paused, .buildTooOld, .needsConsent].contains(connection)
         let people = ClubFeed.people(of: record, hidden: model.hiddenSenders.current)
-        let isEmpty = record.posts.isEmpty && !record.hasEnded
+        let isEmpty = !record.hasAnyPost && !record.hasEnded
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {

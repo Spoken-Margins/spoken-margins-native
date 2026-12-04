@@ -20,6 +20,8 @@ public actor ClubSwitch {
     private let refreshConfig: @Sendable () async -> Void
     private var inFlight: Task<Reading, Never>?
     public private(set) var last: Reading?
+    /// Reads that joined one already running, so a test can tell a second read is waiting before the first finishes.
+    private(set) var joinedReads = 0
 
     public init(
         state: @escaping @Sendable () async -> ServerFeatureState,
@@ -32,7 +34,10 @@ public actor ClubSwitch {
     /// Reads the switch, fetching the config once when there is none or it's stale (as Share as Link does). Joins a read
     /// already running.
     public func read() async -> Reading {
-        if let inFlight { return await inFlight.value }
+        if let inFlight {
+            joinedReads += 1
+            return await inFlight.value
+        }
         let state = self.state, refreshConfig = self.refreshConfig
         let task = Task {
             var current = await state()

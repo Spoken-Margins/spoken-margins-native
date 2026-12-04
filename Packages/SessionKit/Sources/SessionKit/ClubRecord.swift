@@ -88,11 +88,18 @@ public struct ClubRecord: Codable, Equatable, Identifiable, Sendable, CustomStri
         public var seq: Int
         /// When a check last fetched it.
         public var lastTried: Date
+        /// When a check first fetched it, which stands in for when it was posted: the post's own time is sealed in a
+        /// packet this phone couldn't import yet. Nil in a record written before this field; `lastTried` stands in.
+        public var firstSeen: Date?
 
-        public init(seq: Int, lastTried: Date) {
+        public init(seq: Int, lastTried: Date, firstSeen: Date? = nil) {
             self.seq = seq
             self.lastTried = lastTried
+            self.firstSeen = firstSeen ?? lastTried
         }
+
+        /// When this phone first saw the post.
+        public var seenAt: Date { firstSeen ?? lastTried }
     }
 
     /// The club id, which is the record id.
@@ -195,14 +202,22 @@ public struct ClubRecord: Codable, Equatable, Identifiable, Sendable, CustomStri
         return posts.contains { $0.isOwn && margin.sharedDigests.contains($0.packageDigest) }
     }
 
+    /// Whether anyone has posted here: a post received or made, or one still waiting for its book. Every "nobody has
+    /// posted" reading (the empty club screen, "Just you so far", "Post your Margins", the "nobody posted" ending)
+    /// asks this, never `posts.isEmpty`, so a friend's post on a book this Library lacks is never read as no post.
+    public var hasAnyPost: Bool { !posts.isEmpty || !waitingPosts.isEmpty }
+
     /// The newest post received or made, or nil when there are none.
     public var lastPostAt: Date? { posts.map(\.receivedAt).max() }
+
+    /// The newest post received, made, or first seen while waiting for its book; nil when there are none.
+    public var lastAnyPostAt: Date? { (posts.map(\.receivedAt) + waitingPosts.map(\.seenAt)).max() }
 
     /// The phone's best reading of why the club ended, from what it saw: no post at all and past the first week is
     /// "nobody posted"; no post and no visit for 90 days is "idle"; anything else was taken down.
     public static func endedReason(for record: ClubRecord, at now: Date) -> EndedReason {
-        if record.posts.isEmpty, now.timeIntervalSince(record.joinedAt) >= firstPostWindow { return .noFirstPost }
-        let lastUse = [record.lastPostAt, record.lastChecked, record.joinedAt].compactMap { $0 }.max() ?? record.joinedAt
+        if !record.hasAnyPost, now.timeIntervalSince(record.joinedAt) >= firstPostWindow { return .noFirstPost }
+        let lastUse = [record.lastAnyPostAt, record.lastChecked, record.joinedAt].compactMap { $0 }.max() ?? record.joinedAt
         if now.timeIntervalSince(lastUse) >= idleLifetime { return .idle }
         return .takenDown
     }

@@ -256,6 +256,7 @@ final class ClubTests: XCTestCase {
         ben.library.missingItems = ["book-epub"]
         _ = await ana.actions.post([ana.packet("chapter one", item: "book-epub"), ana.packet("on the podcast")], to: club.clubId)
 
+        let firstSeen = clock.now
         let first = await ben.pickup.check(.pullToRefresh)
         XCTAssertEqual(first.waitingCount, 1)
         XCTAssertEqual(first.droppedCount, 0)
@@ -276,7 +277,10 @@ final class ClubTests: XCTestCase {
         let retried = await ben.pickup.check(.becameActive)
         XCTAssertEqual(server.requests.count - before, 2, "the list and the waiting post")
         XCTAssertEqual(retried.waitingCount, 1)
-        XCTAssertEqual(try ben.club().waitingPosts, [ClubRecord.WaitingPost(seq: 1, lastTried: clock.now)])
+        XCTAssertEqual(
+            try ben.club().waitingPosts, [ClubRecord.WaitingPost(seq: 1, lastTried: clock.now, firstSeen: firstSeen)],
+            "a retry keeps when the post was first seen"
+        )
 
         // Ben adds his copy; a pull brings the post in.
         ben.library.missingItems = []
@@ -518,6 +522,41 @@ final class ClubTests: XCTestCase {
         XCTAssertEqual(ClubFeed.pinnedAction(record: ended, postableCount: 3, hasOfferable: true, connection: .ok), .startNew)
     }
 
+    /// Audit on c3f55bf, finding 1: a club whose only post waits for its book read as having no post at all ("Just you
+    /// so far", "Post your Margins", the empty state, and "Nobody posted in its first week" once it ended).
+    func testAPostWaitingForItsBookCountsAsAPostEverywhere() {
+        let joined = Date(timeIntervalSince1970: 1_800_000_000)
+        let seen = joined.addingTimeInterval(3_600)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        var record = ClubRecord(invite: .random(), name: "R", creatorLabel: nil, role: .started, joinedAt: joined)
+        record.waitingPosts = [.init(seq: 1, lastTried: seen.addingTimeInterval(86_400), firstSeen: seen)]
+        XCTAssertTrue(record.hasAnyPost)
+        XCTAssertNil(record.lastPostAt, "nothing imported yet")
+        XCTAssertEqual(record.lastAnyPostAt, seen)
+
+        let tenDays = joined.addingTimeInterval(10 * 86_400)
+        XCTAssertEqual(ClubRecord.endedReason(for: record, at: tenDays), .takenDown, "a friend did post")
+        XCTAssertEqual(ClubRecord.endedReason(for: record, at: seen.addingTimeInterval(91 * 86_400)), .idle)
+
+        let line = ClubFeed.rowSubtitle(record: record, newCount: 0, newSenders: [], newestTitle: nil, lastTitle: nil, now: tenDays, calendar: calendar)
+        XCTAssertNotEqual(line, ClubWords.justYou)
+        XCTAssertTrue(line.hasPrefix("Last post "), line)
+        XCTAssertEqual(ClubFeed.sortDate(of: record), seen)
+
+        let people = ClubFeed.people(of: record, hidden: HiddenSenders())
+        XCTAssertEqual(people.map(\.name), ["A friend"])
+        XCTAssertNotEqual(ClubFeed.peopleLine(people), ClubWords.justYou)
+
+        let own = [margin("b", item: "newest", at: 20)]
+        XCTAssertEqual(ClubFeed.tickedItemIds(own, in: record), [], "not a club with no posts")
+        XCTAssertEqual(ClubFeed.pinnedAction(record: record, postableCount: 0, hasOfferable: true, connection: .ok), .invite)
+
+        // A record written before `firstSeen` reads, with the last try standing in.
+        let old = try? JSONDecoder().decode(ClubRecord.WaitingPost.self, from: Data(#"{"seq":3,"lastTried":0}"#.utf8))
+        XCTAssertEqual(old?.seenAt, Date(timeIntervalSinceReferenceDate: 0))
+    }
+
     // MARK: 3. Faces and the row's second line
 
     func testFacesLeaveOutHiddenSendersAndOwnPostsAndKeepOneTonePerPerson() {
@@ -629,10 +668,31 @@ final class ClubTests: XCTestCase {
         private var answer: ServerFeatureState
         private(set) var fetches = 0
         private(set) var stateReads = 0
-        init(_ answer: ServerFeatureState) { self.answer = answer }
+        /// When set, a fetch waits until the test opens it, so a read can be held in flight.
+        private var held = false
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        init(_ answer: ServerFeatureState, holdFetches: Bool = false) { self.answer = answer; held = holdFetches }
         func set(_ state: ServerFeatureState) { lock.withLock { answer = state } }
         func state() -> ServerFeatureState { lock.withLock { stateReads += 1; return answer } }
-        func fetch() async { lock.withLock { fetches += 1 }; await Task.yield() }
+        func fetch() async {
+            lock.withLock { fetches += 1 }
+            await withCheckedContinuation { continuation in
+                let wait = lock.withLock { () -> Bool in
+                    guard held else { return false }
+                    waiting.append(continuation)
+                    return true
+                }
+                if !wait { continuation.resume() }
+            }
+        }
+        func openFetches() {
+            let resumed = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+                held = false
+                defer { waiting = [] }
+                return waiting
+            }
+            resumed.forEach { $0.resume() }
+        }
     }
 
     /// Audit on dc9d695, finding 5: Following read the switch once a launch, so an offline first look left it unread
@@ -662,11 +722,19 @@ final class ClubTests: XCTestCase {
         XCTAssertNil(afterOff)
     }
 
-    func testTwoSwitchReadsAtOnceShareOneConfigFetch() async {
-        let config = Config(.off(.staleConfig))
+    /// The fetch is held until the second read has joined the first: without the hold the first could finish before
+    /// the second began, and the second would rightly fetch again (seen failing on a busy Linux run).
+    func testTwoSwitchReadsAtOnceShareOneConfigFetch() async throws {
+        let config = Config(.off(.staleConfig), holdFetches: true)
         let clubSwitch = ClubSwitch(state: { config.state() }, refreshConfig: { await config.fetch() })
         async let first = clubSwitch.read()
         async let second = clubSwitch.read()
+        let deadline = Date().addingTimeInterval(10)
+        while await clubSwitch.joinedReads < 1 {
+            guard Date() < deadline else { config.openFetches(); return XCTFail("the second read never joined the first") }
+            await Task.yield()
+        }
+        config.openFetches()
         let readings = await [first, second]
         XCTAssertEqual(readings.map(\.isOn), [nil, nil])
         XCTAssertEqual(config.fetches, 1)

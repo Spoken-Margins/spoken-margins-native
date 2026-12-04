@@ -108,6 +108,11 @@ public enum ClubFeed {
             guard seen.insert(face.key).inserted else { continue }
             people.append(face)
         }
+        // A post waiting for its book still has a sender, sealed in a packet this phone can't import yet: with nobody
+        // else to name, say a friend posted, never "Just you so far".
+        if people.isEmpty, !record.waitingPosts.isEmpty {
+            people.append(face(senderId: nil, label: nil))
+        }
         return people
     }
 
@@ -152,7 +157,8 @@ public enum ClubFeed {
             let who = namesLine(newSenders)
             return who.isEmpty ? newestTitle : "\(who) · \(newestTitle)"
         }
-        guard let last = record.lastPostAt else { return ClubWords.justYou }
+        // A post waiting for its book still counts: only a club with none at all is "Just you so far".
+        guard let last = record.lastPostAt ?? record.lastAnyPostAt else { return ClubWords.justYou }
         let date = dateWords(last, now: now, calendar: calendar, locale: locale)
         guard let lastTitle else { return "Last post \(date)" }
         return "Last post \(date) · \(lastTitle)"
@@ -187,8 +193,8 @@ public enum ClubFeed {
         return formatter.string(from: date)
     }
 
-    /// When the row sorts: the newest post received or made, else the start or join date.
-    public static func sortDate(of record: ClubRecord) -> Date { record.lastPostAt ?? record.joinedAt }
+    /// When the row sorts: the newest post received, made or waiting for its book, else the start or join date.
+    public static func sortDate(of record: ClubRecord) -> Date { record.lastAnyPostAt ?? record.joinedAt }
 
     // MARK: Threads
 
@@ -217,11 +223,11 @@ public enum ClubFeed {
         return own.filter { $0.canShare && !record.hasPosted($0) }
     }
 
-    /// The items the Post sheet ticks: those holding N's Margins, and in a club with no posts, the item of the
+    /// The items the Post sheet ticks: those holding N's Margins, and in a club with no posts (none waiting either), the item of the
     /// listener's newest offerable Margin too.
     public static func tickedItemIds(_ own: [OwnMargin], in record: ClubRecord) -> Set<String> {
         var ticked = Set(postable(own, in: record).map(\.itemId))
-        if record.posts.isEmpty, let newest = offerable(own, in: record).max(by: { $0.createdAt < $1.createdAt }) {
+        if !record.hasAnyPost, let newest = offerable(own, in: record).max(by: { $0.createdAt < $1.createdAt }) {
             ticked.insert(newest.itemId)
         }
         return ticked
@@ -237,7 +243,7 @@ public enum ClubFeed {
         if record.isFull { return .full }
         let enabled = connection != .offline
         if postableCount > 0 { return .postNew(count: postableCount, enabled: enabled) }
-        if record.posts.isEmpty, hasOfferable { return .postYours(enabled: enabled) }
+        if !record.hasAnyPost, hasOfferable { return .postYours(enabled: enabled) }
         return .invite
     }
 
