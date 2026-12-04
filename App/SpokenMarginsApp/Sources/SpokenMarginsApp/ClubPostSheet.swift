@@ -15,6 +15,8 @@ struct ClubPostSheet: View {
     @State private var ticked: Set<String> = []
     @State private var hasStartedTicks = false
     @State private var isPosting = false
+    /// "Posting 1 of 2…": the packet being sent, and how many there are.
+    @State private var posting = (index: 1, total: 1)
     @State private var failureMessage: String?
     /// The written words' size, growing with the listener's text size.
     @ScaledMetric(relativeTo: .body) private var wordsSize: CGFloat = 19
@@ -251,7 +253,7 @@ struct ClubPostSheet: View {
             Button { post(items) } label: {
                 HStack(spacing: 8) {
                     if isPosting { ProgressView().tint(.white) }
-                    Text(isPosting ? ClubWords.posting(1, of: 1) : ClubWords.postButton(count))
+                    Text(isPosting ? ClubWords.posting(posting.index, of: posting.total) : ClubWords.postButton(count))
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -295,8 +297,11 @@ struct ClubPostSheet: View {
         }
         guard !request.isEmpty else { return }
         isPosting = true
+        posting = (index: 1, total: request.count)
         Task {
-            let result = await clubs.post(items: request, to: clubId)
+            let result = await clubs.post(items: request, to: clubId) { index in
+                posting = (index: min(index, request.count), total: request.count)
+            }
             isPosting = false
             if let message = result.message {
                 // The items that went are now posted in the record and leave the list; the rest stay ticked.

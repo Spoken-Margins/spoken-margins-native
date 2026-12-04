@@ -353,8 +353,12 @@ final class ClubCoordinator: ObservableObject {
         }
     }
 
-    /// Post: each ticked item's packet in turn. Returns what went and the failure that stopped the rest.
-    func post(items: [(itemId: String, marginIds: [String])], to clubId: String) async -> ClubPostResult {
+    /// Post: each ticked item's packet in turn. Returns what went and the failure that stopped the rest. `progress` gets
+    /// each packet's number, from 1, as it is sent.
+    func post(
+        items: [(itemId: String, marginIds: [String])], to clubId: String,
+        progress: @escaping @MainActor (Int) -> Void = { _ in }
+    ) async -> ClubPostResult {
         guard let model else { return ClubPostResult(failure: .unexpected) }
         if let closed = await isOpenForActions() { return ClubPostResult(failure: closed) }
         let build = buildPacket ?? { [weak model] itemId, marginIds, clubId in
@@ -371,7 +375,9 @@ final class ClubCoordinator: ObservableObject {
                 return ClubPostResult.notBuilt(error)
             }
         }
-        let result = await makeActions().post(packets, to: clubId)
+        let result = await makeActions().post(packets, to: clubId) { index in
+            Task { @MainActor in progress(index) }
+        }
         // Each posted Margin is marked shared only once the server took its packet, so OwnMarginEchoes knows it.
         let posted = Set(result.postedItemIds)
         for packet in packets where posted.contains(packet.itemId) {

@@ -127,8 +127,11 @@ public actor ClubActions {
 
     /// Posts each packet in turn. A packet's Margins are marked posted, and its number kept as this phone's own, only
     /// after the server's `201`. The first failure stops the rest: a `410` marks the club ended, a full club is kept as
-    /// full. A packet already posted (its digest is among this phone's posts) is not sent again.
-    public func post(_ packets: [ClubOutgoingPacket], to clubId: String) async -> ClubPostResult {
+    /// full. A packet already posted (its digest is among this phone's posts) is not sent again. `progress` is called
+    /// with each packet's number, from 1, as it is dealt with, for "Posting 1 of 2…".
+    public func post(
+        _ packets: [ClubOutgoingPacket], to clubId: String, progress: @escaping @Sendable (Int) -> Void = { _ in }
+    ) async -> ClubPostResult {
         guard running.insert("post:\(clubId)").inserted else { return ClubPostResult(failure: nil) }
         defer { running.remove("post:\(clubId)") }
         let store: any ClubStoring
@@ -146,7 +149,8 @@ public actor ClubActions {
         guard !record.hasEnded else { return ClubPostResult(failure: .gone) }
         var result = ClubPostResult()
         let alreadyPosted = Set(record.posts.filter(\.isOwn).map(\.packageDigest))
-        for packet in packets {
+        for (index, packet) in packets.enumerated() {
+            progress(index + 1)
             if alreadyPosted.contains(packet.packageDigest) {
                 _ = try? store.updateClub(id: clubId) { current in
                     for id in packet.marginIds where !current.postedMarginIds.contains(id) { current.postedMarginIds.append(id) }

@@ -368,6 +368,29 @@ final class ClubTests: XCTestCase {
         XCTAssertEqual(server.requests.count, before, "the same packet is not posted twice")
     }
 
+    /// Audit on dc9d695, finding 6: the Post button said "Posting…" through a two-item post; the Design says "Posting 1
+    /// of 2…". Each packet's number is reported as it is sent, after the one before it went.
+    func testAPostReportsEachPacketAsItIsSent() async throws {
+        let ana = Phone(name: "Ana", server: server, clock: clock)
+        let club = try await ana.actions.start(name: "Readers", creatorLabel: "Ana")
+        let seen = Seen()
+        let server = self.server!
+        let before = server.requests.count
+        let result = await ana.actions.post([ana.packet("one"), ana.packet("two", item: "item-2")], to: club.clubId) { index in
+            seen.append("\(index) after \(server.requests.count - before) sent")
+        }
+        XCTAssertNil(result.failure)
+        XCTAssertEqual(seen.values, ["1 after 0 sent", "2 after 1 sent"])
+        XCTAssertEqual(ClubWords.posting(2, of: 2), "Posting 2 of 2…")
+    }
+
+    final class Seen: @unchecked Sendable {
+        private let lock = NSLock()
+        private var list: [String] = []
+        var values: [String] { lock.withLock { list } }
+        func append(_ value: String) { lock.withLock { list.append(value) } }
+    }
+
     func testAPacketThePhoneCouldNotBuildSaysNothingWasSentNotTheServersWords() {
         struct Plain: Error, LocalizedError { var errorDescription: String? { "The recording is missing." } }
         let built = ClubPostResult.notBuilt(Plain())
