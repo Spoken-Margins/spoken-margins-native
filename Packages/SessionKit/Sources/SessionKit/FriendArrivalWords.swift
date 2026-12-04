@@ -20,6 +20,14 @@ public enum FriendArrivalWords {
         return senderLabels.count > 1 ? "From friends" : "From a friend"
     }
 
+    /// The heading over an item's imported layers when some are stop sets (#5475): the friends' title over the friends'
+    /// labels, or nil when every layer is a stop set, which its own card names and which is never "From a friend". With
+    /// no layers at all it is the empty state's "From a friend".
+    public static func sectionTitle(senderLabels: [String], stopSets: Int) -> String? {
+        if senderLabels.isEmpty, stopSets > 0 { return nil }
+        return sectionTitle(senderLabels: senderLabels)
+    }
+
     /// The Lock Screen's artist line while a friend's Margin plays: the name, or "A friend". The prompt carries the
     /// stored stand-in "Unsigned sender" for a file that named nobody, which must never reach the Lock Screen (#3247).
     public static func nowPlayingArtist(senderLabel: String?) -> String {

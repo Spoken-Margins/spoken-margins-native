@@ -40,6 +40,15 @@ extension ImportedCommentaryLayer {
 
     /// Whether this layer is live and switched on: a stop layer that Skim, the ticks and the card use.
     public var isLiveStopLayer: Bool { isStopLayer && deletedAt == nil && isEnabled }
+
+    /// `isStopLayer` for the store's grouped reads, which count friends' Margins in SQL and never decode a layer: a
+    /// condition on a layer row aliased `layer` that keeps only friends' layers. A layer with no digest is a friend's.
+    public static let notAStopLayerSQL: String = {
+        let digest = "COALESCE(CASE WHEN json_valid(layer.payload) THEN json_extract(layer.payload, '$.packageDigest') END, '')"
+        return [aiStopsDigestPrefix, personStopsDigestPrefix]
+            .map { "\n          AND substr(\(digest), 1, \($0.count)) <> '\($0)'" }
+            .joined()
+    }()
 }
 
 extension MarginReplyLink {

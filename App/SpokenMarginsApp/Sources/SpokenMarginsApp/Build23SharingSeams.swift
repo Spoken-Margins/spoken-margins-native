@@ -792,9 +792,7 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
                     senderId: SenderID.valid(layer.senderId),
                     receipt: receipts.byLayer[layer.id],
                     stopSetTitle: layer.isStopLayer ? StopLayerPlan.setTitle(
-                        count: item.importedCommentaryInterjections[layer.id, default: []]
-                            .filter { StopLayerPlan.placement($0.resolution).isPlaced }.count,
-                        contributor: layer.stopContributorName) : nil,
+                        layer: layer, records: item.importedCommentaryInterjections[layer.id, default: []]) : nil,
                     stopsByPerson: layer.stopMaker == .person
                 )
             }

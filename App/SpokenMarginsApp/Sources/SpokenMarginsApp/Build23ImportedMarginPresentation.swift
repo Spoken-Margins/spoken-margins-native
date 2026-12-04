@@ -94,8 +94,10 @@ private struct Build23ImportedLayerList: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if !hidesHeading {
-                Text(FriendArrivalWords.sectionTitle(senderLabels: layers.filter { $0.stopSetTitle == nil }.map(\.senderLabel)))
+            if !hidesHeading, let heading = FriendArrivalWords.sectionTitle(
+                senderLabels: layers.filter { $0.stopSetTitle == nil }.map(\.senderLabel),
+                stopSets: layers.count { $0.stopSetTitle != nil }) {
+                Text(heading)
                     .font(.title3.weight(.bold))
                     .screenTitle()
                     .foregroundStyle(AppColors.text)

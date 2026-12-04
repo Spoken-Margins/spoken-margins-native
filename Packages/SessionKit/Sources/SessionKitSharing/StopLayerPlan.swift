@@ -103,15 +103,21 @@ public enum StopLayerPlan {
     }
 
     /// The Library item an entry's stops are for, away from the sheet: by link (the form packets use), else, for an entry
-    /// with no link, by title (NFC, case-folded, whitespace collapsed) when exactly one item has it.
+    /// with no link, by title (`StopLayerReply.titleKey`) when exactly one item has it, or, when none has it and the
+    /// entry's title has no subtitle, when exactly one item's title is it before a subtitle (the AI dropped it).
     public static func matchItem(_ entry: StopLayerReply.Entry, in library: [Candidate]) -> Candidate? {
         if let url = entry.url {
             return library.first { $0.matches(url: url) }
         }
         guard let title = entry.title else { return nil }
         let key = StopLayerReply.titleKey(title)
-        let found = library.filter { StopLayerReply.titleKey($0.title) == key }
-        return found.count == 1 ? found[0] : nil
+        guard !key.isEmpty else { return nil }
+        let keyed = library.map { (candidate: $0, key: StopLayerReply.titleKey($0.title)) }
+        let found = keyed.filter { $0.key == key }
+        if !found.isEmpty { return found.count == 1 ? found[0].candidate : nil }
+        guard StopLayerReply.mainTitleKey(key) == nil else { return nil }
+        let byMain = keyed.filter { StopLayerReply.mainTitleKey($0.key) == key }
+        return byMain.count == 1 ? byMain[0].candidate : nil
     }
 
     // MARK: - Where each stop lands
@@ -245,6 +251,15 @@ public enum StopLayerPlan {
         "\(count == 1 ? "1 stop" : "\(count) stops") from \(contributor)"
     }
 
+    /// A stored set's title, on its item-screen card and in Manage: the stops placed in the item's text, or every stop
+    /// while the set waits for that text (a brief's stops for an article not fetched yet), which is not "0 stops".
+    public static func setTitle(layer: ImportedCommentaryLayer, records: [ImportedCommentaryInterjection]) -> String {
+        let count = layer.sourceResolutionStatus == .pending
+            ? records.count
+            : records.filter { placement($0.resolution).isPlaced }.count
+        return setTitle(count: count, contributor: layer.stopContributorName)
+    }
+
     public static func minutesIn(offset: Int) -> Int {
         Int((Double(max(0, offset)) / ListeningTimeEstimator.defaultCharactersPerSecond / 60).rounded(.down))
     }
@@ -303,7 +318,7 @@ public enum StopLayerPlan {
         let (rows, unplaced) = listed(
             stops: stops, dropped: [],
             item: item ?? ItemText(id: layer.itemId ?? "", title: "", text: "", chapters: []))
-        return Managed(layerId: layer.id, title: setTitle(count: rows.count, contributor: layer.stopContributorName), rows: rows, unplaced: unplaced)
+        return Managed(layerId: layer.id, title: setTitle(layer: layer, records: records), rows: rows, unplaced: unplaced)
     }
 
     private static func listed(

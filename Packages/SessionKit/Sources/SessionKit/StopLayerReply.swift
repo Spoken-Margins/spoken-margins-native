@@ -158,12 +158,36 @@ public struct StopLayerReply: Equatable, Sendable {
         return cut.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)) + "…"
     }
 
-    /// Normalized for matching a URL-less entry to a Library item by title: NFC, case-folded, whitespace collapsed.
+    /// Normalized for matching a URL-less entry to a Library item by title, the same on both sides however the AI echoes
+    /// it: the prompt gives it with `"` as `'` and newlines folded (`GoodPartsPrompt.make`), and an AI may curl or drop
+    /// the quotes, write "..." for "…", a plain hyphen for a dash, drop the accents or add a full stop. NFC, case and
+    /// accents folded, quotes dropped, dashes as "-", whitespace collapsed, and trailing punctuation trimmed.
     public static func titleKey(_ title: String) -> String {
-        title.precomposedStringWithCanonicalMapping
-            .folding(options: [.caseInsensitive], locale: nil)
-            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let folded = title.precomposedStringWithCanonicalMapping
+            .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .replacingOccurrences(of: "\u{2026}", with: "...")
+        let mapped = String(folded.compactMap { character -> Character? in
+            if titleQuotes.contains(character) { return nil }
+            return titleDashes.contains(character) ? "-" : character
+        })
+        return mapped.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".!?,;:").union(.whitespaces))
     }
+
+    /// A key's title before its subtitle (the first ":", " - " or " | "), for an AI that drops the subtitle. Nil when the
+    /// key has none.
+    public static func mainTitleKey(_ key: String) -> String? {
+        let cut = [":", " - ", " | "].compactMap { key.range(of: $0)?.lowerBound }.min()
+        guard let cut else { return nil }
+        let main = key[..<cut].trimmingCharacters(in: .whitespaces)
+        return main.isEmpty ? nil : main
+    }
+
+    private static let titleQuotes: Set<Character> = [
+        "\"", "'", "`", "\u{B4}", "\u{AB}", "\u{BB}", "\u{2018}", "\u{2019}", "\u{201A}", "\u{201B}", "\u{201C}", "\u{201D}",
+        "\u{201E}", "\u{201F}", "\u{2039}", "\u{203A}", "\u{2032}", "\u{2033}",
+    ]
+    private static let titleDashes: Set<Character> = ["\u{2010}", "\u{2011}", "\u{2012}", "\u{2013}", "\u{2014}", "\u{2015}", "\u{2212}"]
 }
 
 extension LinkListText {

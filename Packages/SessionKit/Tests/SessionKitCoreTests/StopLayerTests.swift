@@ -301,6 +301,26 @@ final class StopLayerPlanTests: XCTestCase {
         XCTAssertEqual(moved.first, try XCTUnwrap(managed.rows.first?.offset) + 31)
     }
 
+    /// A set waiting for its article's text is titled by its stops, on the item screen's card and in Manage: it read
+    /// "0 stops from Claude", as if the AI had found nothing.
+    func testAWaitingSetIsTitledByItsStops() throws {
+        let store = InMemorySessionRepository()
+        let item = try LongEssay.item()
+        let reply = try LongEssay.briefReply()
+        let identity = SharedItemIdentity(itemType: .text, title: item.title)
+        _ = try StopLayerPlan.attachPending(reply: reply, entry: reply.entries[0], itemId: item.id, identity: identity, store: store, now: Date(), newLayerId: "L")
+        let waiting = try XCTUnwrap(try store.loadImportedCommentaryLayer(id: "L"))
+        let records = try store.loadImportedCommentaryInterjections(layerId: "L")
+        XCTAssertEqual(StopLayerPlan.setTitle(layer: waiting, records: records), "5 stops from Claude")
+        XCTAssertEqual(StopLayerPlan.managed(layer: waiting, records: records, item: nil).title, "5 stops from Claude")
+
+        _ = try StopLayerPlan.placePending(itemId: item.id, item: item, store: store)
+        let placed = try XCTUnwrap(try store.loadImportedCommentaryLayer(id: "L"))
+        let placedRecords = try store.loadImportedCommentaryInterjections(layerId: "L")
+        XCTAssertEqual(StopLayerPlan.setTitle(layer: placed, records: placedRecords), "3 stops from Claude", "once placed, the placed ones")
+        XCTAssertEqual(StopLayerPlan.managed(layer: placed, records: placedRecords, item: item).title, "3 stops from Claude")
+    }
+
     func testTheBriefPathKeepsALiveSetFromTheSameContributor() throws {
         let store = InMemorySessionRepository()
         let item = try LongEssay.item()
@@ -345,6 +365,48 @@ final class StopLayerPlanTests: XCTestCase {
         let two = StopLayerPlan.Candidate(id: "2", title: "field notes", urls: [])
         XCTAssertEqual(StopLayerPlan.matchItem(entry, in: [one])?.id, "1")
         XCTAssertNil(StopLayerPlan.matchItem(entry, in: [one, two]))
+    }
+
+    /// A brought-in item's title goes to the AI through the prompt, which swaps `"` for `'` and folds newlines, and comes
+    /// back however the AI writes it. Paste & go, the file route and a brief find the item by that title.
+    func testAURLLessEntryFindsItsItemByTheTitleTheAIWasGiven() throws {
+        let library = StopLayerPlan.Candidate(id: "q", title: "The \"Bitter Lesson\"\nrevisited", urls: [])
+        let prompt = GoodPartsPrompt.make(title: library.title, source: .attachedText(noun: "PDF"))
+        guard case .linkList(let list) = LinkListFile.recognize(Data(try XCTUnwrap(fence(prompt)).utf8)),
+              let echoed = list.stopReply?.entries.first else { return XCTFail("the example block must be readable") }
+        XCTAssertEqual(StopLayerPlan.matchItem(echoed, in: [library])?.id, "q", "the title exactly as the prompt gave it")
+
+        // Neighbouring inputs: what the AI says → the Library's titles → the item it is for (nil: none or can't tell).
+        let rows: [(said: String, library: [String], expected: Int?, line: UInt)] = [
+            ("The 'Bitter Lesson' revisited", ["The \"Bitter Lesson\" revisited"], 0, #line),
+            ("The \u{201C}Bitter Lesson\u{201D} revisited", ["The \"Bitter Lesson\" revisited"], 0, #line),
+            ("Rich Sutton\u{2019}s essay", ["Rich Sutton's essay"], 0, #line),
+            ("  rich   SUTTON's\tessay ", ["Rich Sutton's essay"], 0, #line),
+            ("Wait for it...", ["Wait for it\u{2026}"], 0, #line),
+            ("Field notes.", ["Field notes"], 0, #line),
+            ("Field notes", ["Field notes!"], 0, #line),
+            ("Self-improvement - a review", ["Self-improvement \u{2013} a review"], 0, #line),
+            ("Cafe\u{301} notes", ["Caf\u{E9} notes"], 0, #line),
+            ("Cafe notes", ["Caf\u{E9} notes"], 0, #line),
+            ("Line one line two", ["Line one\nline two"], 0, #line),
+            (String(repeating: "Long title ", count: 50), [String(repeating: "Long title ", count: 50)], 0, #line),
+            // The AI dropped the subtitle.
+            ("The Bitter Lesson", ["The Bitter Lesson: a revisit"], 0, #line),
+            ("The Bitter Lesson", ["The Bitter Lesson \u{2014} a revisit"], 0, #line),
+            ("The Bitter Lesson", ["The Bitter Lesson", "The Bitter Lesson: a revisit"], 0, #line),
+            // Lookalikes and nothing to go on.
+            ("Notes", ["Notes: Part 1", "Notes: Part 2"], nil, #line),
+            ("Notes: Part 1", ["Notes: Part 2"], nil, #line),
+            ("Field notes 2", ["Field notes"], nil, #line),
+            ("Field notes", ["Field notes", "field  NOTES."], nil, #line),
+            ("", [""], nil, #line),
+            ("...", ["\u{2026}"], nil, #line),
+        ]
+        for row in rows {
+            let candidates = row.library.enumerated().map { StopLayerPlan.Candidate(id: "\($0.offset)", title: $0.element, urls: []) }
+            let entry = StopLayerReply.Entry(url: nil, title: row.said, stops: [])
+            XCTAssertEqual(StopLayerPlan.matchItem(entry, in: candidates)?.id, row.expected.map { "\($0)" }, "\(row.said)", line: row.line)
+        }
     }
 
     func testTheArrivalLineSaysWithNotMarked() throws {
@@ -455,6 +517,23 @@ final class StopLayerImportTests: XCTestCase {
         XCTAssertEqual(Set(try store.loadImportedCommentaryLayers(itemId: item.id).filter(\.isLiveStopLayer).map(\.id)), ["S1", "S2"])
         XCTAssertEqual(try XCTUnwrap(try store.loadImportedCommentaryLayer(id: "S2")).stopMaker, .person)
     }
+
+    /// The Library's grouped reads count friends' Margins in SQL, not through `friendLayers`: a stop set adds nothing to
+    /// the row's count, its senders or its Recently Added date, alone or beside a friend's layer.
+    func testTheLibraryReadsCountNoStops() throws {
+        let item = try LongEssay.item()
+        let reply = try LongEssay.briefReply()
+        try StopLayerPlan.add(StopLayerPlan.preview(reply: reply, entry: reply.entries[0], item: item, existing: []),
+                              identity: identity, store: store, now: now, newLayerId: "S1")
+        XCTAssertNil(try store.loadSharedMarginTallies()[item.id], "a stop set alone is no friend's Margins")
+        XCTAssertNil(try store.loadFriendMarginsArrivals()[item.id], "a stop set doesn't move the item up Recently Added")
+
+        try friendLayer(itemId: item.id)
+        let tally = try XCTUnwrap(try store.loadSharedMarginTallies()[item.id])
+        XCTAssertEqual(tally.total, 1)
+        XCTAssertEqual(tally.senders.map(\.name), ["Sam"])
+        XCTAssertEqual(try store.loadFriendMarginsArrivals()[item.id], now)
+    }
 }
 
 /// A stop layer is no friend: no reply offer, silent, and the card names a stop.
@@ -477,6 +556,17 @@ final class StopLayerIsNotAFriendTests: XCTestCase {
         XCTAssertNil(ReplyBackOffer.make(localMargins: [mine], layers: [layer("ai-stops:abc")]))
         XCTAssertNotNil(ReplyBackOffer.make(localMargins: [mine], layers: [layer("sha256:friend")]))
         XCTAssertEqual([layer("ai-stops:abc"), layer("sha256:friend")].friendLayers.map(\.packageDigest), ["sha256:friend"])
+    }
+
+    /// The item screen's heading over its imported layers: an item whose only layer is a stop set has none (it read
+    /// "From a friend", the empty-label title, above "5 stops from Claude"); a friend beside the stops keeps theirs.
+    func testAStopSetAloneGetsNoFriendHeading() {
+        XCTAssertNil(FriendArrivalWords.sectionTitle(senderLabels: [], stopSets: 1))
+        XCTAssertNil(FriendArrivalWords.sectionTitle(senderLabels: [], stopSets: 2))
+        XCTAssertEqual(FriendArrivalWords.sectionTitle(senderLabels: ["Sam"], stopSets: 1), "From Sam")
+        XCTAssertEqual(FriendArrivalWords.sectionTitle(senderLabels: ["Sam", "Ada"], stopSets: 1), "From friends")
+        XCTAssertEqual(FriendArrivalWords.sectionTitle(senderLabels: [""], stopSets: 1), "From a friend")
+        XCTAssertEqual(FriendArrivalWords.sectionTitle(senderLabels: [], stopSets: 0), "From a friend", "the empty state")
     }
 
     func testTheCardSaysStopFromItsContributor() {
