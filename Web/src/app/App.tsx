@@ -79,9 +79,14 @@ function Shell({ launchLink }: { launchLink: ParsedLink }) {
   const openShareLink = useOpenShareLink(landed);
   // A page opened at a share link starts on the arrival page, not in the app (#2168).
   const [arriving, setArriving] = useState(launchLink.kind !== 'none');
+  // A start pressed on the arrival opens Now Playing on Now, with the whole transport (Cole, 2026-12-04, #5801).
+  const [openOnNow, setOpenOnNow] = useState(false);
   const arrived = useCallback((playing: boolean) => {
     setArriving(false);
-    if (playing) setNowPlaying(true);
+    if (playing) {
+      setOpenOnNow(true);
+      setNowPlaying(true);
+    }
     else setTabState('library');
   }, []);
 
@@ -190,8 +195,10 @@ function Shell({ launchLink }: { launchLink: ParsedLink }) {
       {nowPlayingShown && (
         <NowPlaying
           landing={landing}
+          openOnNow={openOnNow}
           onClose={() => {
             setNowPlaying(false);
+            setOpenOnNow(false);
             setLanding(undefined);
           }}
         />

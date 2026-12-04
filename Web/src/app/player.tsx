@@ -391,6 +391,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     clip.current = mine;
     detachClip(element);
     element.src = url;
+    // A friend's voice plays at the episode's speed (Cole, 2026-12-04, #5801). Loading a source resets `playbackRate` to
+    // `defaultPlaybackRate`, so both are set, after `src`.
+    applyRate(element, dataRef.current.settings.playbackRate);
     const finish = () => {
       if (clip.current !== mine) return;
       clip.current = null;
@@ -946,6 +949,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const setRate = useCallback((value: number) => {
     if (audioRef.current) audioRef.current.playbackRate = value;
+    if (clip.current) applyRate(clip.current.element, value);
     void dataRef.current.setSetting('playbackRate', value);
   }, []);
 
@@ -1111,4 +1115,10 @@ export function usePlayer(): PlayerApi {
   const api = useContext(PlayerContext);
   if (!api) throw new Error('usePlayer outside PlayerProvider');
   return api;
+}
+
+/** A clip's speed: `defaultPlaybackRate` survives a new source, `playbackRate` takes effect now. Pitch is kept (the default). */
+function applyRate(element: HTMLMediaElement, rate: number): void {
+  element.defaultPlaybackRate = rate;
+  element.playbackRate = rate;
 }

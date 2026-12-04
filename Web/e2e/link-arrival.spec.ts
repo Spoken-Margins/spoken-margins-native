@@ -10,6 +10,9 @@ import { readPacket } from '../src/packet/read.ts';
 import { listZip } from '../src/packet/zip.ts';
 import { nowTab, seconds, serveAudio, serveFixtures, shot, startFromBeginning } from './fixtures.ts';
 
+// The arrival's suggested start says how far in the friend's Margin is (#5801).
+const START_WITH_UNHEARD = /^Start (\d+ (sec|min) in, with|with (?!this)).+ Margins?$/;
+
 const STUB = 'http://127.0.0.1:4174';
 const vector = JSON.parse(
   readFileSync(fileURLToPath(new URL('../../research/B4/contracts/fixtures/share-link-sealing-vector.json', import.meta.url)), 'utf8'),
@@ -93,7 +96,7 @@ async function journey(page: Page, info: { project: { name: string } } & Paramet
   // The preview lists the Margins, each with its own start, and pins the two starts at the bottom (part of #3216).
   await expect(arrival.getByTestId('mc-row')).toHaveCount(2);
   await expect(arrival.getByRole('button', { name: 'Start with this Margin' })).toHaveCount(2);
-  await expect(arrival.getByRole('button', { name: 'Start with unheard Margins' })).toBeVisible();
+  await expect(arrival.getByRole('button', { name: START_WITH_UNHEARD })).toBeVisible();
   // One app link, to the join guide; nobody is told to ask for an invite (2026-11-09 call, #3783).
   await expect(arrival.getByRole('link', { name: 'Get Spoken Margins for iPhone' })).toHaveAttribute('href', 'https://spokenmargins.com/join');
   await expect(arrival.getByText('for an invite', { exact: false })).toHaveCount(0);
@@ -108,8 +111,8 @@ async function journey(page: Page, info: { project: { name: string } } & Paramet
   await play.click();
   const playing = page.getByRole('dialog', { name: EPISODE });
   await expect(playing).toBeVisible();
-  // A friend's unheard Margins open Now Playing on its Margins tab; the countdown card is on Now.
-  await expect(playing.getByRole('tab', { name: /Margins/ })).toHaveAttribute('aria-selected', 'true');
+  // A start pressed on the arrival opens Now Playing on Now, with the whole transport and the countdown card (#5801).
+  await expect(playing.getByRole('tab', { name: 'Now' })).toHaveAttribute('aria-selected', 'true');
   await nowTab(page);
   await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeGreaterThan(0.3);
   expect(await audioTime(page)).toBeLessThan(10);

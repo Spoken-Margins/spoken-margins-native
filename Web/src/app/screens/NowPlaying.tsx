@@ -106,22 +106,26 @@ function ArrivedMargin({ margins }: { margins: readonly Margin[] }) {
   return (
     <>
       <div className="arrived-margin" role="status" data-testid="arrived-margin">
-        <p className="arrived-margin-head">
-          <strong>{line.title}</strong>
-          {line.position && <span> · {line.position}</span>}
-        </p>
-        {/* Above the words, so a long Margin never pushes it off the screen (owner, 2026-11-18). */}
-        {blocked ? (
-          <button type="button" className="button button-primary" onClick={player.playArrived}>
-            <PlayIcon size={18} />
-            Play {margin.author ? `${leading(possessive(senderName(margin.author)))}` : 'this'} Margin
-          </button>
-        ) : (
-          // Pause only holds a Margin; this is how to be done with it and carry on with the episode (#4473).
-          <button type="button" className="button" data-testid="skip-margin" onClick={player.skipMargin}>
-            Skip this Margin
-          </button>
-        )}
+        {/* Who and the one control share a line, so the words start higher (Cole, 2026-12-04, #5801). It wraps at large text. */}
+        <div className="arrived-margin-top">
+          <p className="arrived-margin-head">
+            <strong>{line.title}</strong>
+            {line.position && <span> · {line.position}</span>}
+          </p>
+          {/* Above the words, so a long Margin never pushes it off the screen (owner, 2026-11-18). */}
+          {blocked ? (
+            <button type="button" className="button button-primary" onClick={player.playArrived}>
+              <PlayIcon size={18} />
+              Play {margin.author ? `${leading(possessive(senderName(margin.author)))}` : 'this'} Margin
+            </button>
+          ) : (
+            // Pause only holds a Margin; this is how to be done with it and carry on with the episode (#4473). "Skip
+            // Margin" fits the line beside who is speaking (Cole's offer, 2026-12-04); it is still named in full.
+            <button type="button" className="button" data-testid="skip-margin" aria-label="Skip this Margin" onClick={player.skipMargin}>
+              Skip Margin
+            </button>
+          )}
+        </div>
         <p className="arrived-margin-text">
           {margin.author ? <strong>{margin.author}</strong> : null} {formatClock(margin.atSeconds)}: {words}
         </p>
@@ -254,7 +258,16 @@ function MarginCue({ margins, saved }: { margins: readonly Margin[]; /** The lis
   );
 }
 
-export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?: Landing }) {
+export function NowPlaying({
+  onClose,
+  landing,
+  openOnNow = false,
+}: {
+  onClose: () => void;
+  landing?: Landing;
+  /** Opened by a start pressed on the arrival: open on Now, with the whole transport, not on Margins (#5801). */
+  openOnNow?: boolean;
+}) {
   const player = usePlayer();
   const data = useData();
   // `reply`: the friend's Margin this Margin answers, and whether it still does (#4107). It lives here so it carries from
@@ -265,6 +278,8 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
   const closeRef = useRef<HTMLButtonElement>(null);
   const writeRef = useRef<HTMLButtonElement>(null);
   const recordRef = useRef<HTMLButtonElement>(null);
+  // The composer opens in the page while its buttons sit in the dock: bring it into view (#5801).
+  const composerRef = useRef<HTMLDivElement>(null);
   const episode = player.episode;
   useRestoreFocus('.mini-open');
   // The track's width, so posts closer than one 44 px target share a post instead of covering each other.
@@ -279,6 +294,10 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
   }, [episode?.id]);
 
   useEffect(() => closeRef.current?.focus(), []);
+  const composerKind = composer?.kind;
+  useEffect(() => {
+    if (composerKind) composerRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [composerKind]);
   useEffect(() => {
     if (!closedKind) return;
     (closedKind === 'write' ? writeRef : recordRef).current?.focus();
@@ -327,8 +346,8 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
   const show = data.shows.find((s) => s.id === episode.showId);
   const margins = data.margins.filter((m) => m.episodeId === episode.id).sort((a, b) => a.atSeconds - b.atSeconds);
   const rows = marginRows(margins);
-  // Off for this listen, it opens on Now (#5689).
-  let tab: PlaybackTab = opensOnMarginsTab(rows) && !player.quiet ? 'margins' : 'now';
+  // Off for this listen, it opens on Now (#5689), and so it does after a start pressed on the arrival (#5801).
+  let tab: PlaybackTab = opensOnMarginsTab(rows) && !player.quiet && !openOnNow ? 'margins' : 'now';
   if (pinnedTab?.episodeId === episode.id) tab = pinnedTab.tab;
   // Settled once the Margins are in, or once the episode plays (an episode with none, or an article's placed later).
   else if (margins.length > 0 || player.playing) setPinnedTab({ episodeId: episode.id, tab });
@@ -347,6 +366,10 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
   const again = !player.quiet && !next ? secondListen(rows, margins, autoplay) : null;
   const pressAgain = (chosen: SecondListen) => player.startMargins(chosen.seekToMs / 1000, { atSeconds: chosen.atMs / 1000, queue: chosen.queue });
   const unheard = unheardCount(rows);
+  // The Now card's countdown already has "Skip to just before Sam": Next Margin would be a second button to the same
+  // place, so on Now the pill keeps only its on/off switch while the card shows it (#5801). The Margins tab keeps it whole.
+  const cardSkips =
+    !player.quiet && !player.arrived && cueFor(margins, player.time, friendMargins(margins)[0]?.author, { failed: player.failed, heardWithoutEpisode: false })?.kind === 'countdown';
   const duration = player.duration;
   const remaining = duration ? Math.max(0, duration - player.time) : undefined;
   // A Margin begun while a friend's plays or shows, or within 20 seconds after, answers it (owner 2026-10-25, #473).
@@ -478,7 +501,8 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
         <ArrivedMargin margins={margins} />
 
         {composer ? (
-          composer.kind === 'write' ? (
+          <div ref={composerRef} className="np-composer">
+          {composer.kind === 'write' ? (
             <WriteMargin at={composer.at} episodeId={episode.id} reply={composer.reply} onToggleReply={toggleReply} onDone={closeComposer('write')} />
           ) : (
             <RecordMargin
@@ -490,19 +514,9 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
               onDone={closeComposer('record')}
               onWriteInstead={() => setComposer({ kind: 'write', at: composer.at, ...(composer.reply && { reply: composer.reply }) })}
             />
-          )
-        ) : (
-          <div className="margin-actions">
-            <button ref={writeRef} type="button" className="button button-margin" onClick={() => startComposer('write')}>
-              <PenIcon />
-              Write a Margin
-            </button>
-            <button ref={recordRef} type="button" className="button button-margin" onClick={() => startComposer('record')}>
-              <MicIcon />
-              Record a Margin
-            </button>
+          )}
           </div>
-        )}
+        ) : null}
 
         <section className="np-margins" aria-labelledby="np-margins-title">
           <h3 id="np-margins-title">Margins in this episode</h3>
@@ -532,16 +546,40 @@ export function NowPlaying({ onClose, landing }: { onClose: () => void; landing?
           onPress={pressNext}
           onQuiet={(on) => player.setQuiet(episode.id, on)}
           onAgain={pressAgain}
+          skipShownElsewhere={tab === 'now' && cardSkips}
         />
+        {/* Making a Margin is one tap from anywhere on Now, as the tabs are (Cole, 2026-12-04, #5801). The composer opens
+            in the page, under the transport. */}
+        {tab === 'now' && !composer && (
+          <div className="margin-actions np-dock-actions">
+            <button ref={writeRef} type="button" className="button button-margin" onClick={() => startComposer('write')}>
+              <PenIcon />
+              Write a Margin
+            </button>
+            <button ref={recordRef} type="button" className="button button-margin" onClick={() => startComposer('record')}>
+              <MicIcon />
+              Record a Margin
+            </button>
+          </div>
+        )}
         {tab === 'margins' && (
           <div className="mc-dock-line">
             <span className="mc-dock-time" data-testid="elapsed">
               {formatClock(player.time)}
               {duration ? ` / ${formatClock(duration)}` : ''}
             </span>
+            {/* Back and forward beside Play/Pause, as on Now (Cole, 2026-12-04, #5801). */}
+            <span className="mc-dock-transport">
+              <button type="button" className="icon-button transport-skip" aria-label={`Back ${SKIP_SECONDS} seconds`} onClick={() => player.skip(-SKIP_SECONDS)}>
+                <BackIcon />
+              </button>
             <button type="button" className="mc-dock-play" aria-label={player.playing ? 'Pause' : 'Play'} onClick={player.toggle}>
               {player.playing ? <PauseIcon size={24} /> : <PlayIcon size={24} />}
             </button>
+              <button type="button" className="icon-button transport-skip" aria-label={`Forward ${SKIP_SECONDS} seconds`} onClick={() => player.skip(SKIP_SECONDS)}>
+                <ForwardIcon />
+              </button>
+            </span>
           </div>
         )}
         <div className="np-tabs" role="tablist" aria-label="Now Playing">

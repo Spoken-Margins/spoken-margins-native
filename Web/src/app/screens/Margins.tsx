@@ -185,6 +185,7 @@ export function MarginRow({
   // "Stop replying" and "Reply to Cole" are one button: it needs the Margin it answers, or answered, to be on the episode.
   const stoppable = replyLine !== undefined && parent !== undefined;
   const replying = margin.replyToId !== undefined;
+  const replyable = onReply !== undefined && firesByItself(margin);
   const change = async () => {
     try {
       await data.addMargin(replying ? stopReplying(margin) : resumeReplying(margin));
@@ -219,7 +220,6 @@ export function MarginRow({
           onPlay?.();
         }}
       >
-        <span className="margin-time">{formatClock(margin.atSeconds)}</span>
         <span className="margin-body">
           {threadLine !== undefined && <span className="row-meta reply-meta">{threadLine}</span>}
           {margin.text ? <span className="margin-text">{margin.text}</span> : <span className="margin-text margin-voice-label">Voice Margin, {formatClock(margin.voice?.durationSeconds ?? 0)}</span>}
@@ -234,21 +234,37 @@ export function MarginRow({
           {replyLine !== undefined && <span className="row-meta reply-meta">{replyLine}</span>}
         </span>
       </button>
-      {margin.voice && <VoiceButton voice={margin.voice} />}
-      {stoppable && (
-        <button type="button" className="margin-reply" disabled={replyDisabled} onClick={() => void change()}>
-          {replying ? STOP_REPLYING : replyTo(parent.author)}
-        </button>
-      )}
-      {onReply && firesByItself(margin) && (
-        <button type="button" className="margin-reply" aria-label={replyMarginName(margin)} disabled={replyDisabled} onClick={() => onReply(margin)}>
-          Reply
-        </button>
-      )}
-      {canStar(margin) && (
-        <button type="button" className="icon-button margin-star" aria-label="Star for sharing" aria-pressed={starred} onClick={() => void flipStar()}>
-          <StarIcon filled={starred} />
-        </button>
+      {/* The moment and the row's controls share a line above the words, so the words get the card's whole width
+          (Cole, 2026-12-04, #5801). The words' button comes first in the reading order, as before. */}
+      <span className="margin-time" aria-hidden="true">
+        {formatClock(margin.atSeconds)}
+      </span>
+      <span className="margin-controls">
+        {margin.voice && <VoiceButton voice={margin.voice} />}
+        {stoppable && (
+          <button type="button" className="margin-reply" disabled={replyDisabled} onClick={() => void change()}>
+            {replying ? STOP_REPLYING : replyTo(parent.author)}
+          </button>
+        )}
+        {replyable && (
+          <button type="button" className="margin-reply" aria-label={replyMarginName(margin)} disabled={replyDisabled} onClick={() => onReply(margin)}>
+            Reply
+          </button>
+        )}
+        {canStar(margin) && (
+          <button type="button" className="icon-button margin-star" aria-label="Star for sharing" aria-pressed={starred} onClick={() => void flipStar()}>
+            <StarIcon filled={starred} />
+          </button>
+        )}
+      </span>
+      {/* A second Reply where a long Margin ends, for a thumb that has just read it. The same control as the one above,
+          so a screen reader and the keyboard meet it once (the one above). */}
+      {replyable && (
+        <span className="margin-foot">
+          <button type="button" className="margin-reply" aria-hidden="true" tabIndex={-1} disabled={replyDisabled} onClick={() => onReply(margin)} data-testid="margin-reply-below">
+            Reply
+          </button>
+        </span>
       )}
     </li>
   );

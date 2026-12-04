@@ -249,9 +249,12 @@ export function NextMarginPill({
   onPress,
   onQuiet = () => undefined,
   onAgain = () => undefined,
+  skipShownElsewhere = false,
 }: {
   next: NextMargin | null;
   quiet?: boolean;
+  /** The Now card already offers the Skip to this Margin (#5801): the pill keeps only the on/off switch, as "Margins on". */
+  skipShownElsewhere?: boolean;
   again?: SecondListen | null;
   onPress: (next: NextMargin) => void;
   onQuiet?: (on: boolean) => void;
@@ -263,6 +266,16 @@ export function NextMarginPill({
         <button type="button" className="mc-pill-main" aria-label="Margins off for this listen. Tap to turn them on." onClick={() => onQuiet(false)} data-testid="margins-off">
           <BubbleOffIcon size={20} />
           Margins off
+        </button>
+      </div>
+    );
+  }
+  if (next && skipShownElsewhere) {
+    return (
+      <div className="mc-pill" data-testid="margins-pill">
+        <button type="button" className="mc-pill-main" aria-label="Turn Margins off for this listen" onClick={() => onQuiet(true)} data-testid="margins-quiet">
+          <BubbleIcon size={20} />
+          Margins on
         </button>
       </div>
     );

@@ -9,6 +9,10 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { nowTab, seconds, serveAudio, serveFixtures } from './fixtures.ts';
 
+// The arrival's suggested start says how far in the friend's Margin is (#5801).
+const START_WITH_UNHEARD = /^Start (\d+ (sec|min) in, with|with (?!this)).+ Margins?$/;
+const UNHEARD_START_WORDS = 'Start 30 sec in, with Web fixture’s Margins';
+
 const STUB = 'http://127.0.0.1:4174';
 const vector = JSON.parse(
   readFileSync(fileURLToPath(new URL('../../research/B4/contracts/fixtures/share-link-sealing-vector.json', import.meta.url)), 'utf8'),
@@ -40,7 +44,7 @@ test('arrival preview, Margins tab, Next Margin and Autoplay at 375×812 (part o
   await expect(arrival.getByText('Welcome. Web fixture left these Margins for you.')).toBeVisible();
   await expect(arrival.getByTestId('mc-row')).toHaveCount(2);
   await expect(arrival.getByRole('button', { name: 'Start with this Margin' })).toHaveCount(2);
-  const unheardStart = page.getByRole('button', { name: 'Start with unheard Margins' });
+  const unheardStart = page.getByRole('button', { name: START_WITH_UNHEARD });
   const fromStart = page.getByRole('button', { name: 'Start from the beginning' });
   await expect(unheardStart).toBeVisible();
   await expect(fromStart).toBeVisible();
@@ -53,10 +57,13 @@ test('arrival preview, Margins tab, Next Margin and Autoplay at 375×812 (part o
   expect(await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.paused)).toBe(true);
   await shot(page, '1-arrival-preview');
 
-  // 2. Start with unheard Margins: the lead-in of the first (0:30 − 20 s = 0:10), on the Margins tab.
+  // 2. Start with unheard Margins: the lead-in of the first (0:30 − 20 s = 0:10). An arrival start opens on Now (#5801);
+  // the listener goes to the Margins tab.
   await unheardStart.click();
   const playing = page.getByRole('dialog', { name: EPISODE });
   await expect(playing).toBeVisible();
+  await expect(playing.getByRole('tab', { name: 'Now' })).toHaveAttribute('aria-selected', 'true');
+  await playing.getByRole('tab', { name: /Margins/ }).click();
   await expect(playing.getByRole('tab', { name: /Margins/ })).toHaveAttribute('aria-selected', 'true');
   await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeGreaterThan(10.2);
   expect(await audioTime(page)).toBeLessThan(20);
@@ -141,13 +148,13 @@ test('Episode first, Margins later: crossing a Margin plays nothing, and the pil
 
   // 1. The third start sits under "Start from the beginning", with the two starts unchanged above it.
   const arrival = page.getByTestId('arrival');
-  await expect(arrival.getByRole('button', { name: 'Start with unheard Margins' })).toBeVisible();
+  await expect(arrival.getByRole('button', { name: START_WITH_UNHEARD })).toBeVisible();
   await expect(arrival.getByRole('button', { name: 'Start from the beginning' })).toBeVisible();
   const quietStart = arrival.getByRole('button', { name: /^Episode first, Margins later\. .+ Margins stay quiet for this listen\.$/ });
   await expect(quietStart).toBeVisible();
   await expect(quietStart).toHaveText('Episode first, Margins later');
   const starts = await page.locator('.arrival-starts .arrival-play').allTextContents();
-  expect(starts.map((s) => s.trim())).toEqual(['Start with unheard Margins', 'Start from the beginning', 'Episode first, Margins later']);
+  expect(starts.map((s) => s.trim())).toEqual([UNHEARD_START_WORDS, 'Start from the beginning', 'Episode first, Margins later']);
   await shot(page, 'quiet-1-arrival');
 
   // 2. It starts at the beginning, on Now (not the Margins tab), and the pill says the Margins are off.
@@ -173,10 +180,15 @@ test('Episode first, Margins later: crossing a Margin plays nothing, and the pil
   await expect(playing.getByTestId('margin-cue')).toHaveCount(0);
   await expect(off).toBeVisible();
 
-  // 4. One tap turns them on: the bubble segment, then Next Margin with its countdown. The segment turns them off again.
+  // 4. One tap turns them on. On Now the countdown card has the Skip, so the pill reads "Margins on" with no second
+  // Next Margin (#5801); the Margins tab shows Next Margin and its countdown. The pill turns them off again.
   await off.click();
   const quietSwitch = page.getByTestId('margins-quiet');
   await expect(quietSwitch).toHaveAccessibleName('Turn Margins off for this listen');
+  await expect(quietSwitch).toHaveText('Margins on');
+  await expect(playing.getByTestId('margin-cue')).toBeVisible();
+  await expect(page.getByTestId('next-margin')).toHaveCount(0);
+  await playing.getByRole('tab', { name: /Margins/ }).click();
   await expect(page.getByTestId('next-margin')).toContainText('Next Margin in');
   await shot(page, 'quiet-3-margins-on');
   await quietSwitch.click();

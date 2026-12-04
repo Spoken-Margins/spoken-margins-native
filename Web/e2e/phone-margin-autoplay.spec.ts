@@ -34,7 +34,7 @@ async function packet(list: readonly Margin[] = margins): Promise<{ name: string
 
 declare global {
   interface Window {
-    __plays: Array<{ kind: 'episode' | 'clip'; at: number; episodePaused: boolean }>;
+    __plays: Array<{ kind: 'episode' | 'clip'; at: number; episodePaused: boolean; rate: number }>;
     __blockClips: boolean;
     __clipElements: HTMLMediaElement[];
   }
@@ -51,7 +51,7 @@ async function watchPlays(page: Page, block: boolean): Promise<void> {
       if (this.src.startsWith('data:audio/wav')) return play.call(this);
       const episodeElement = document.querySelector('audio[data-testid="audio"]') as HTMLAudioElement | null;
       const clip = this !== episodeElement;
-      window.__plays.push({ kind: clip ? 'clip' : 'episode', at: episodeElement?.currentTime ?? 0, episodePaused: episodeElement?.paused ?? true });
+      window.__plays.push({ kind: clip ? 'clip' : 'episode', at: episodeElement?.currentTime ?? 0, episodePaused: episodeElement?.paused ?? true, rate: this.playbackRate });
       if (clip && window.__blockClips) {
         window.__blockClips = false;
         return Promise.reject(new DOMException('play() needs a tap', 'NotAllowedError'));
@@ -162,6 +162,22 @@ test('each spoken Margin plays by itself at its moment, in order, and the episod
   await expect(nowPlaying.getByRole('button', { name: 'Pause' })).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => audioTime(page), { timeout: 15_000 }).toBeGreaterThan(SECOND_AT + 1);
   await shot(page, info, '3058-after-second-margin');
+});
+
+test('a friend\'s voice Margin plays at the episode\'s speed (#5801)', async ({ page }) => {
+  await watchPlays(page, false);
+  const nowPlaying = await openFile(page);
+  // 1× → 1.25× → 1.5×, before the first Margin starts.
+  const speed = nowPlaying.getByRole('button', { name: /^Speed .* Change speed$/ });
+  await speed.click();
+  await speed.click();
+  await expect(speed).toHaveText('1.5×');
+  await startAtLanding(nowPlaying);
+  await expect
+    .poll(async () => (await plays(page)).filter((p) => p.kind === 'clip').length, { timeout: 25_000 })
+    .toBeGreaterThanOrEqual(1);
+  const clips = (await plays(page)).filter((p) => p.kind === 'clip');
+  expect(clips.at(-1)?.rate).toBe(1.5);
 });
 
 test('a browser that blocks the clip leaves the episode paused at the Margin, with a Play', async ({ page }, info) => {

@@ -602,15 +602,42 @@ button:disabled {
    listener's words in the serif. */
 .margin {
   position: relative;
-  display: flex;
-  /* The reply buttons (#4107) wrap under the words on a narrow screen rather than squeezing them. */
-  flex-wrap: wrap;
+  /* Two lines and a foot (Cole, 2026-12-04, #5801): the moment and the controls (Hear, Reply, the star) on top, the
+     words under them across the card's whole width, and for a friend's Margin a second Reply where the words end. */
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 4px;
-  padding-left: 14px;
+  column-gap: 8px;
+  padding: 4px 6px 0 14px;
   background: var(--surface);
   border-radius: 4px var(--panel-radius) var(--panel-radius) 4px;
   box-shadow: inset 0 0 0 1px var(--rule);
+}
+
+.margin > .margin-time {
+  grid-row: 1;
+  grid-column: 1;
+}
+
+.margin-controls {
+  grid-row: 1;
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 44px;
+}
+
+.margin-controls > * {
+  margin-right: 0;
+}
+
+.margin-foot {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  /* Off the card's edge, so the button doesn't run into the gap between cards. */
+  padding: 0 0 12px;
 }
 
 /* A reply listed under the Margin it answers on the Margins screen (#4174): one step in. */
@@ -630,13 +657,12 @@ button:disabled {
 }
 
 .margin-open {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  flex: 1 1 14em;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  display: block;
   min-width: 0;
-  min-height: 52px;
-  padding: 12px 12px 12px 0;
+  min-height: 44px;
+  padding: 2px 8px 12px 0;
   text-align: left;
 }
 
@@ -980,10 +1006,28 @@ button:disabled {
   text-align: center;
 }
 
+.arrived-margin-top {
+  align-self: stretch;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.arrived-margin-top .button {
+  min-height: 44px;
+  padding: 0 14px;
+}
+
 .arrived-margin-head,
 .arrived-margin-note {
   margin: 0;
   text-align: center;
+}
+
+.arrived-margin-top .arrived-margin-head {
+  text-align: left;
 }
 
 .arrived-margin-note {
@@ -2153,6 +2197,31 @@ body:not(:has(.mini-player)) .toasts {
   border-top: 1px solid var(--rule);
 }
 
+/* On Now the dock also holds Write and Record a Margin (#5801). On both tabs Next Margin sits in the dock, on its own
+   line, instead of floating over the page, so it never covers a button ("Jump to this Margin", Record). */
+.np-on-now {
+  --np-dock-h: 136px;
+}
+
+.np-dock .np-dock-actions {
+  padding-top: 2px;
+  max-width: 560px;
+  width: 100%;
+  margin: 0 auto;
+  flex-wrap: nowrap;
+}
+
+.np-dock-actions .button-margin {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 48px;
+}
+
+.np-dock .mc-pill {
+  position: static;
+  justify-self: end;
+}
+
 .np-on-margins .np-dock {
   background: var(--listening-bg);
   border-top-color: rgb(255 255 255 / 0.18);
@@ -2226,6 +2295,23 @@ body:not(:has(.mini-player)) .toasts {
   font-variant-numeric: tabular-nums;
 }
 
+.mc-dock-transport {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mc-dock-transport .transport-skip {
+  width: 44px;
+  height: 44px;
+  color: #fff;
+}
+
+.mc-dock-transport .transport-skip .icon {
+  width: 26px;
+  height: 26px;
+}
+
 .mc-dock-play {
   display: grid;
   place-items: center;
@@ -2236,7 +2322,7 @@ body:not(:has(.mini-player)) .toasts {
   color: #141a14;
 }
 
-/* Next Margin: a small pill floating just above the dock, on whichever tab shows. It also says the Margins' state
+/* Next Margin: a small pill in the dock, on its own line above the tabs (#5801), on whichever tab shows. It also says the Margins' state
    (#5689): a leading bubble segment turns them off for this listen; off, it reads "Margins off"; with nothing ahead,
    a filled "Skip to Sam's Margins" rises in. */
 .mc-pill {
@@ -2844,4 +2930,9 @@ body:not(:has(.mini-player)) .toasts {
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* The composer opens in the page while Write and Record sit in the dock (#5801): scrolled into view above the dock. */
+.np-composer {
+  scroll-margin-bottom: calc(var(--np-dock-h, 76px) + 64px + env(safe-area-inset-bottom));
 }
