@@ -29,7 +29,6 @@ const SAVE_EVERY_MS = 5000;
 /** How long a written Margin stays on the screen after its moment. */
 const WRITTEN_SHOWN_MS = 10_000;
 /** The episode's volume while the browser's voice reads a friend's written Margin. */
-const DUCKED_VOLUME = 0.25;
 
 /** A friend's Margin that has just come up in the episode. `blocked`: the browser would not start its clip. */
 export interface Arrived {
@@ -184,6 +183,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // Whether a friend's Margin is sounding on its own: a clip, or the voice reading a written one while the episode can't
   // play. A written Margin read over the episode needs no flag of its own: the episode plays (turned down) under it.
   const [marginPlaying, setMarginPlaying] = useState(false);
+  // A friend's written Margin being read aloud holds the episode where it is, as a voice Margin does (decisions
+  // 2026-11-10, #3247). 'paused' is the listener's Pause during the reading. Read over a playing episode, Margins close
+  // together queued behind each other while the episode ran on, at 1.5x most of all (Cole, 2026-12-04).
+  const readingHold = useRef<'sounding' | 'paused' | undefined>(undefined);
   // One play state for whatever is sounding, so the main button, the mini player and the lock screen show Pause while a
   // friend's Margin plays, and Pause pauses it (#4473).
   const playing = episodePlaying || marginPlaying;
@@ -307,7 +310,22 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const stopReading = useCallback(() => {
     const current = reading.current;
     reading.current = undefined;
+    // The hold goes first, so a cancel that ends the reading at once doesn't restart the episode: whoever stopped the
+    // reading (a skip, a seek, Record) says what the episode does next.
+    if (readingHold.current) {
+      readingHold.current = undefined;
+      setMarginPlaying(false);
+    }
     current?.cancel();
+  }, []);
+
+  /** A written Margin finished being read: the episode it held carries on, unless the listener paused the reading. */
+  const releaseReadingHold = useCallback(() => {
+    const hold = readingHold.current;
+    readingHold.current = undefined;
+    if (!hold) return;
+    setMarginPlaying(false);
+    if (hold === 'sounding') void audioRef.current?.play().catch(() => undefined);
   }, []);
 
   /** Drops the Margin taking its turn and those waiting: called before a reading stops, whose end would begin the next. */
@@ -461,24 +479,29 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       shownTimer.current = setTimeout(() => setArrived((a) => (a?.margin.id === margin.id ? undefined : a)), WRITTEN_SHOWN_MS);
       // A tone, then "Cole wrote:" and the words in this browser's own voice, with the episode turned down. Not when the
       // sender asked that it not be read aloud (#3445): the words stay up, and nothing else changes.
-      const heard = readsAloud(margin)
+      const reads = readsAloud(margin);
+      if (reads && audio && !audio.paused) {
+        readingHold.current = 'sounding';
+        setMarginPlaying(true);
+        audio.pause();
+      }
+      const heard = reads
         ? readWrittenMargin(readingIntro(margin), margin.text ?? '', {
-            onStart: () => {
-              if (audio) audio.volume = DUCKED_VOLUME;
-              markHeard(margin);
-            },
+            onStart: () => markHeard(margin),
             onEnd: () => {
-              if (audio) audio.volume = 1;
               if (reading.current === heard) reading.current = undefined;
+              releaseReadingHold();
               endTurnWhenPlaying(done);
             },
           })
         : undefined;
+      // No voice after all: nothing will end the hold, so the episode carries on and the words show for their time.
+      if (reads && !heard) releaseReadingHold();
       reading.current = heard;
       // Shown and not read (asked not to be, or this browser has no voice): its turn is its time on screen.
       if (!heard) setTimeout(() => endTurnWhenPlaying(done), WRITTEN_SHOWN_MS);
     },
-    [playClip, markHeard, endTurnWhenPlaying],
+    [playClip, markHeard, endTurnWhenPlaying, releaseReadingHold],
   );
   beginTurnRef.current = beginTurn;
 
@@ -814,6 +837,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const anythingSounding = useCallback((): boolean => {
     const current = clip.current;
     if (current) return !current.element.paused;
+    if (readingHold.current) return readingHold.current === 'sounding';
     if (failedRef.current) return marginPlayingRef.current;
     return audioRef.current ? !audioRef.current.paused : false;
   }, []);
@@ -824,6 +848,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (current) {
       // The friend's clip holds; its card stays up, as the Margin is still being heard.
       current.element.pause();
+      return;
+    }
+    if (readingHold.current === 'sounding') {
+      // The episode is already held for the reading: only the voice stops, and Play carries it on.
+      reading.current?.pause();
+      readingHold.current = 'paused';
+      setMarginPlaying(false);
       return;
     }
     pauseUnderReading({ episode: () => audioRef.current?.pause(), reading: () => reading.current?.pause() });
@@ -857,6 +888,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // queued behind it), so the reply memory sees the end (#4107). The card's own Play is how to hear the clip.
       stopClip();
       setArrived((a) => (a?.blocked ? undefined : a));
+    }
+    if (readingHold.current === 'paused' && reading.current) {
+      // A written Margin paused mid-reading: the voice carries on, and the episode waits for it to finish.
+      reading.current.resume();
+      readingHold.current = 'sounding';
+      setMarginPlaying(true);
+      return;
     }
     reading.current?.resume();
     void audio.play().catch(() => undefined);
@@ -894,8 +932,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     // turn must stay. A reading stopped before its tone ended doesn't end it, so it is ended here.
     const done = turnDone.current;
     setArrived((a) => (a?.blocked ? a : undefined));
+    // Skipping a written Margin being read carries the episode on from where it held (paused, it stays paused).
+    const held = readingHold.current === 'sounding';
     if (reading.current) stopReading();
-    if (audio) audio.volume = 1;
+    if (held) void audio?.play().catch(() => undefined);
     done?.();
   }, [primeClip, stopReading]);
 
@@ -910,7 +950,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const current = clip.current;
     let resume = false;
     if (!failedRef.current && (current || reading.current)) {
-      resume = current ? !current.element.paused : !audio.paused;
+      resume = current ? !current.element.paused : readingHold.current ? readingHold.current === 'sounding' : !audio.paused;
       stopClip();
       clearTimeout(shownTimer.current);
       audio.volume = 1;

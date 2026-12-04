@@ -14,6 +14,8 @@ import {
   AUTOPLAY_CHOICES, CONSTANTS, LABELS, autoplayTitle, threads, type Autoplay, type NextMargin, type Row,
 } from '../logic/margins-control-center.ts';
 import { plainError } from '../logic/messages.ts';
+import { firesByItself } from '../logic/margin-autoplay.ts';
+import { replyMarginName } from '../logic/reply-words.ts';
 import type { SecondListen } from '../logic/quiet-listen.ts';
 import { shownStar, starTapWrites } from '../logic/star.ts';
 import { NotSavedError } from '../logic/storage.ts';
@@ -128,6 +130,8 @@ export interface ListProps {
   autoplay: Autoplay;
   onAutoplay: (next: Autoplay) => void;
   onStart: (row: Row) => void;
+  /** A friend's row gets Reply, as on Now's list (Cole, 2026-12-04): it opens the composer answering that Margin. */
+  onReply?: (margin: Margin) => void;
 }
 
 /** The source's words a Margin follows, as "After “…”": on a Margins row and on the card a browser can't play (#5265). */
@@ -184,6 +188,11 @@ function MarginRowView({ row, parent, props }: { row: Row; parent: Row | undefin
         {row.words !== null && (cut || expanded) && (
           <button type="button" className="mc-more" aria-expanded={expanded} onClick={() => setExpanded((e) => !e)}>
             {expanded ? 'See less' : 'See more'}
+          </button>
+        )}
+        {props.onReply && !own && stored && firesByItself(stored) && (
+          <button type="button" className="mc-reply-button" aria-label={replyMarginName(stored)} onClick={() => props.onReply?.(stored)} data-testid="mc-reply">
+            Reply
           </button>
         )}
         {!playing && row.startHereMs !== null && (

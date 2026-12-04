@@ -124,18 +124,16 @@ function ArrivedMargin({ margins }: { margins: readonly Margin[] }) {
           {head}
           {text}
         </div>
-        {voiced ? (
+        {/* The words of whatever plays, spoken or written, in one quiet line: no card (Cole, 2026-12-04: "when it's
+            playing the margin, it doesn't show the margin text"). */}
+        <p className="arrived-margin-note arrived-margin-quiet arrived-margin-words" data-testid="arrived-margin-shown">
+          <strong>{line.title}</strong>
+          {margin.text ? <>: {margin.text}</> : null}
+        </p>
+        {voiced && (
           <p className="arrived-margin-note arrived-margin-quiet" data-testid="arrived-margin-voice-note">
             {readingNote(margin)}
           </p>
-        ) : (
-          // Not spoken (marked not to be read aloud, no voice in this browser, or the episode's words read first): its
-          // words are its turn, so they show, in one quiet line (audit on 9539833).
-          !margin.voice && (
-            <p className="arrived-margin-note arrived-margin-quiet" data-testid="arrived-margin-shown">
-              {line.title}: {words}
-            </p>
-          )
         )}
         {lengthNote && (
           <p className="arrived-margin-note arrived-margin-quiet" data-testid="arrived-margin-length-note">
@@ -404,6 +402,11 @@ export function NowPlaying({
             autoplay={autoplay}
             onAutoplay={(choice) => void data.setSetting('marginAutoplay', choice)}
             onStart={startRow}
+            onReply={(friend) => {
+              // The composer lives on Now, under the transport.
+              chooseTab('now');
+              replyFromRow(friend);
+            }}
           />
           {/* The library-wide list (every episode's Margins, opening a file or link, Export) stays its own tab. */}
           <p className="mc-all">

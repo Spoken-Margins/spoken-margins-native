@@ -2950,3 +2950,18 @@ body:not(:has(.mini-player)) .toasts {
 .np-composer {
   scroll-margin-bottom: calc(var(--np-dock-h, 76px) + 64px + env(safe-area-inset-bottom));
 }
+
+/* Reply on a friend's row, beside its jump (Cole, 2026-12-04). */
+.mc-acts .mc-reply-button {
+  margin-left: auto;
+}
+
+.mc-acts .mc-reply-button + .mc-start {
+  margin-left: 12px;
+}
+
+.arrived-margin-words {
+  color: inherit;
+  font-size: 1rem;
+  text-align: left;
+}
