@@ -70,7 +70,16 @@ Harness recipes:
 
 `SendUserFile` copies files into the project folder (`/mnt/project-files/`, flat, keeps the file name). Copy to
 scratchpad names with the requested prefix first (`5747-…png`). A thread message attaches at most 6 files; the
-rest stay in the folder.
+rest stay in the folder. It can't make subfolders: a request for `/mnt/project-files/evidence/<id>/` lands flat as
+`/mnt/project-files/<id>-<name>.png`; say so in the report.
+
+## App-test attachments (XCTAttachment pictures)
+
+When a request names app tests and their attachments: build as in Look harness step 3, take a device, run
+`test-without-building ... -resultBundlePath <dir>/tests.xcresult -only-testing:SpokenMarginsAppTests/<Class>/<test>`,
+then `xcrun xcresulttool export attachments --path <dir>/tests.xcresult --output-path <dir>/att`. The exported files
+have generated names: map them with `manifest.json` (`suggestedHumanReadableName` to `exportedFileName`) and copy
+to the requested names before uploading.
 
 ## Traps
 
@@ -84,12 +93,18 @@ rest stay in the folder.
 - 2026-12-04: `gh -R "$REPO"` with the repo in a quoted variable broke; pass `-R Spoken-Margins/spoken-margins-native`.
 - 2026-12-04, #5790: a request's "expected" can miss a code path (pinned "Invite friends" vs "Post N new Margins");
   read the code, capture both cases, and report which one the request's state gives.
+- 2026-12-04, #5625: a coordinator's named head can lag the PR (it named 1083167; the head was 0961521, a `PR:`
+  request commit with no diff). Check `gh pr list -R Spoken-Margins/spoken-margins-native --head <branch>` and
+  test the real head; say which in the report.
+- 2026-12-04, #5625: a real Share as Link from a Debug build uploads to the live share server (Debug sets
+  `SM_SHARE_LINK_CREATION`). That is the owner's server, so the desk doesn't do it; report it as not run.
 - Never tap `playback.interject.button` or a Record button without a fresh `sim_input_guard.py` pass chained in the
   same command (SKILL.md step 3a).
 
 ## Queue state
 
-On 2026-12-04 15:30Z the desk had no open job. Done that day: #5773 (Margins filter widths), #5537 (grouped
-Timeline links, PASS on PR #5780), #5747 (ochre face, look harness), #5790 (club with a waiting post, PASS).
+On 2026-12-04 17:30Z the desk had no open job. Done that day: #5773 (Margins filter widths), #5537 (grouped
+Timeline links, PASS on PR #5780), #5747 (ochre face, look harness), #5790 (club with a waiting post, PASS),
+#5625 (share link Messages card, two app tests PASS, attachments uploaded).
 Known and reported, not fixed: at AX5 the club screen hides the big club name and breaks the item title with an
 orphan comma; the club screen with only a waiting post is blank apart from its header and button.
