@@ -178,7 +178,7 @@ struct PaperNoteSection: View {
     /// The same as a tap on a Margin row on the Margins tab: the moment plays, or a Margin with no place opens.
     private func play(_ row: MarginRow) {
         switch MarginRowTap.action(for: row.interjection) {
-        case .playMoment: MarginMomentTap.start(row, model: model)
+        case .playMoment: MarginMomentTap.start(row, model: model) { detailRow = row } // a missing passage opens too (#5523)
         case .openDetails: detailRow = row
         }
     }

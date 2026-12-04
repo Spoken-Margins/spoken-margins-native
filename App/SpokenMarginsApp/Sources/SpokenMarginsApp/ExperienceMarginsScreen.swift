@@ -605,9 +605,10 @@ struct ExperienceMarginsScreen: View, Equatable {
     }
 
     /// A Margin with a place plays its moment; one with no place has none to play, so its row opens its details (#4233).
+    /// So does one whose passage a written-over text no longer has, found as the tap reads the item (#5523).
     private func tapOwnRow(_ row: MarginRow) {
         switch MarginRowTap.action(for: row.interjection) {
-        case .playMoment: MarginMomentTap.start(row, model: model)
+        case .playMoment: MarginMomentTap.start(row, model: model) { selectedMargin = row }
         case .openDetails: selectedMargin = row
         }
     }
@@ -661,9 +662,9 @@ struct ExperienceMarginsScreen: View, Equatable {
         if MarginPlacePresentation.offersGoToMoment(row.interjection) {
             // Your own written Margin moves the source to its place and plays on, with nothing read aloud: it is not Play (#4938).
             if SilentMarginWords.ownWrittenGoesTo(row.interjection) {
-                Button(SilentMarginWords.goToTitle, systemImage: "arrow.turn.down.right") { MarginMomentTap.start(row, model: model) }
+                Button(SilentMarginWords.goToTitle, systemImage: "arrow.turn.down.right") { tapOwnRow(row) }
             } else {
-                Button("Play this moment", systemImage: "play.fill") { MarginMomentTap.start(row, model: model) }
+                Button("Play this moment", systemImage: "play.fill") { tapOwnRow(row) }
             }
         }
         // Also for VoiceOver and the long-press menu (#3856).

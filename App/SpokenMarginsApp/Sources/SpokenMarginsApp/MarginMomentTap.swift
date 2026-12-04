@@ -39,7 +39,12 @@ enum MarginMomentTap {
     /// (Next Margin pressed inside the lead-in, which never moves the playhead back; #5680 audit on e3f9af2).
     /// `fromLeadIn`: a written Margin starts its lead-in before its place too, as a spoken one's moment does; without it a
     /// written Margin lands on its place with "Your Margin is here" (#4938). "Skip to your Margins" passes it (#5637).
-    static func start(_ row: MarginRow, model: Gate1AppModel, playingTheMarginNow: Bool = false, fromLeadIn: Bool = false) {
+    /// `ifPassageMissing`: what a row does for a Margin whose passage a written-over text no longer has (#5523), read with
+    /// the item here, so a row of any item can open its details instead of the engine's refusal (audit on 873e4b0).
+    static func start(
+        _ row: MarginRow, model: Gate1AppModel, playingTheMarginNow: Bool = false, fromLeadIn: Bool = false,
+        ifPassageMissing: (() -> Void)? = nil
+    ) {
         guard !model.rejectNavigationOrSessionMutationWhileRecording("play_margin_moment") else { return model.recordMarginTap(.own, .refused(.recordingInProgress)) }
         // A Margin with no place has no moment (#4233). The rows route it to its details; any other caller is told why.
         guard MarginRowTap.action(for: row.interjection) == .playMoment else {
@@ -74,6 +79,10 @@ enum MarginMomentTap {
                 return model.recordMarginTap(.own, .dropped(reason))
             }
             switch loaded {
+            case .success(let load) where load.detail.drafts.placement(of: load.target.interjection.id) == .missing:
+                model.recordMarginTap(.own, .refused(.passageMissing))
+                if let ifPassageMissing { return ifPassageMissing() }
+                model.reportFailure(MarginPlaceError.passageMissing, context: "Could not play this Margin's position")
             case .success(let load):
                 let played = model.hangTelemetry.labels.scoped("playMarginMomentTap") { model.playMarginMoment(row, loaded: load) }
                 model.recordMarginTap(.own, played ? .started : .refused(.playFailed)) // playMarginMoment told the listener why

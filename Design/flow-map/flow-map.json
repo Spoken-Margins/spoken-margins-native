@@ -3264,11 +3264,11 @@
    "control_kind": "context menu",
    "presentation": "screen swap",
    "file": "ExperienceMarginsScreen.swift",
-   "line": 638,
-   "anchor": "Button(\"Play this moment\", systemImage: \"play.fill\") { MarginMomentTap.start(row, model: model) }",
+   "line": 667,
+   "anchor": "Button(\"Play this moment\", systemImage: \"play.fill\") { tapOwnRow(row) }",
    "present_line": null,
    "condition": "",
-   "notes": "playMarginMoment sets screen = .playback (Now Playing) on success (Gate1AppModel.swift:1297). Model screen switch (Gate1AppModel.screen), not a NavigationStack push."
+   "notes": "Same as the row tap (tapOwnRow): playMarginMoment sets screen = .playback (Now Playing) on success (Gate1AppModel.swift:1297). Model screen switch (Gate1AppModel.screen), not a NavigationStack push. A written-over text's Margin whose passage is gone opens its details instead (#5523)."
   },
   {
    "id": "e151",

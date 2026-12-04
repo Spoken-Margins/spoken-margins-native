@@ -141,6 +141,18 @@ extension Gate1AppModel {
         }) ?? DraftDetail()
     }
 
+    /// Where one of the listener's Margins is in its item's text now (#5523), for Margin details opened on any item: the
+    /// open item's from its detail, another's read off the main thread with the check the engine makes as it plays.
+    func marginPlacement(of margin: Interjection) async -> MarginPlacement {
+        if margin.itemId == selectedItem.id { return selectedItem.drafts.placement(of: margin.id) }
+        guard margin.targetType == .item, let store = try? requireStore() else { return .placed }
+        return (try? await Self.offMain { () -> MarginPlacement in
+            let item = try store.loadItem(id: margin.itemId)
+            guard let text = item.text else { return .placed }
+            return MarginPlacementCheck.placement(of: margin, text: text, externalReference: item.externalReference)
+        }) ?? .placed
+    }
+
     /// The playing item's draft number when its document has more than one draft (#5523), for the mini-player.
     var playbackDraftNumber: Int? {
         guard let itemId = snapshot.itemId else { return nil }

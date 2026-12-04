@@ -17,8 +17,9 @@ struct MarginsTabSource {
     let own: [String: MarginRow]
     let shared: [String: SharedMarginRow]
     /// Where a written-over item's Margins are in its text now (#5523): a Margin whose passage is missing has no moment,
-    /// so it never starts a listen and its row offers no jump. Empty, and so no change, unless the caller passes it (the
-    /// reading view does).
+    /// so it never starts a listen and its row offers no jump. The open item's always come from its detail, so "Skip to
+    /// your Margins", the Next Margin pill and the playback Margins list can't start on one (audit on 873e4b0); another
+    /// item's only when the caller passes them (the reading view does), and otherwise none.
     let drafts: DraftDetail
 
     init(model: Gate1AppModel) {
@@ -27,28 +28,36 @@ struct MarginsTabSource {
 
     /// The rows of any item in the Library, for the reading view opened from the Margins tab (#5685). Only the open item
     /// falls back to its own state while the Margins list is still being read.
-    init(model: Gate1AppModel, itemId: String, drafts: DraftDetail = DraftDetail()) {
+    init(model: Gate1AppModel, itemId: String, drafts: DraftDetail? = nil) {
+        let drafts = drafts ?? (itemId == model.selectedItem.id ? model.selectedItem.drafts : DraftDetail())
         let ownRows = model.marginRows.filter { $0.interjection.itemId == itemId && $0.interjection.status == "active" }
         let sharedRows = model.sharedMarginRows.filter { $0.layer.itemId == itemId && $0.layer.deletedAt == nil }
         var layers: [ImportedCommentaryLayer] = []
         for row in sharedRows where !layers.contains(where: { $0.id == row.layer.id }) { layers.append(row.layer) }
+        let counted: [MarginsControlCenter.Row]
         if ownRows.isEmpty && sharedRows.isEmpty && itemId == model.selectedItem.id {
             // The Margins list reads an item after it opens, so on a just-opened item it can hold none yet. The item
             // screen's own state already has them; without this the arrival preview's gate saw no Margins at all
             // (lane T4 on 5bdcb06, step 1). The rows can't open or jump until the list arrives.
             let item = model.selectedItem
             rows = MarginsControlCenter.rows(item: item, hiddenSenders: model.hiddenSenders.current)
-            countedRows = MarginsControlCenter.countedRows(
+            counted = MarginsControlCenter.countedRows(
                 rows, layers: item.importedCommentaryLayers, importedMargins: item.importedCommentaryInterjections.values.flatMap { $0 })
         } else {
             rows = MarginsControlCenter.rows(
                 itemId: itemId, localMargins: ownRows.map(\.interjection), layers: layers,
                 importedMargins: sharedRows.map(\.interjection))
-            countedRows = MarginsControlCenter.countedRows(rows, layers: layers, importedMargins: sharedRows.map(\.interjection))
+            counted = MarginsControlCenter.countedRows(rows, layers: layers, importedMargins: sharedRows.map(\.interjection))
         }
         self.itemId = itemId
         self.drafts = drafts
-        own = MarginsControlCenter.ownIndex(ownRows) { $0.interjection }
+        let own = MarginsControlCenter.ownIndex(ownRows) { $0.interjection }
+        self.own = own
+        // A Margin whose passage is missing has no moment, so Next Margin and a second listen never go to it (#5523).
+        countedRows = !drafts.hasMissingPassages ? counted : counted.filter { row in
+            guard case .local(let id) = row.reference, let margin = own[id]?.interjection else { return true }
+            return drafts.placement(of: margin.id) != .missing
+        }
         shared = Dictionary(sharedRows.map { ($0.interjection.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 

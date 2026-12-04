@@ -14,6 +14,8 @@ struct ExperienceMarginDetailView: View {
     @State private var exportAfterNotice: MarginExportShare?
     @State private var showsExportQuestion = false
     @State private var showsRecordingLeftOut = false
+    /// Where this Margin is in another item's text now (#5523), read when the details open (`marginPlacement(of:)`).
+    @State private var loadedPlacement: MarginPlacement?
     @State private var isPreparingMarkdown = false
     @StateObject private var tidy = MarginTidyCardModel()
     /// Saved live-session photos (#4180), observed directly so the photo appears once the launch load finishes.
@@ -24,6 +26,11 @@ struct ExperienceMarginDetailView: View {
 
     private enum NavigationIntent { case moment, item, share }
     private var current: MarginRow { model.marginRows.first { $0.id == row.id } ?? row }
+    /// The open item's placement from its detail; another item's once read, and nil until then.
+    private var placement: MarginPlacement? {
+        model.selectedItem.id == current.interjection.itemId
+            ? model.selectedItem.drafts.placement(of: current.interjection.id) : loadedPlacement
+    }
 
     private var isStarred: Bool { current.interjection.isStarredForSharing == true }
 
@@ -321,8 +328,8 @@ struct ExperienceMarginDetailView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 // A Margin with no place has no moment to go to (#4233).
                 // A passage no longer in this draft's text has no moment to go to (#5523).
-                if MarginPlacePresentation.offersGoToMoment(current.interjection, placement: model.selectedItem.id == current.interjection.itemId
-                    ? model.selectedItem.drafts.placement(of: current.interjection.id) : .placed) {
+                // Another item's is read first, so details opened from the Margins tab never offer it for a missing one.
+                if let placement, MarginPlacePresentation.offersGoToMoment(current.interjection, placement: placement) {
                     Button("Go to this moment in the source", systemImage: "arrow.turn.down.right") {
                         pendingNavigation = .moment
                         dismiss()
@@ -335,6 +342,7 @@ struct ExperienceMarginDetailView: View {
                     .background(AppColors.bone)
                 }
             }
+            .task(id: current.interjection.id) { loadedPlacement = await model.marginPlacement(of: current.interjection) }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("marginDetail.screen")
             .navigationTitle("Margin")
