@@ -194,3 +194,21 @@ test('Episode first, Margins later: crossing a Margin plays nothing, and the pil
   expect(await page.locator('.now-playing').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await context.close();
 });
+
+test('Reply on a friend’s row on the Margins tab opens the composer on Now, answering that Margin (Cole, 2026-12-04)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await serveFixtures(page);
+  await serveAudio(page, 'https://example.com/podcast/**');
+  await page.goto(LINK);
+  await page.getByTestId('arrival').getByRole('button', { name: 'Start from the beginning' }).click();
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await expect(playing).toBeVisible();
+  await playing.getByRole('tab', { name: /Margins/ }).click();
+  const reply = playing.getByTestId('mc-reply').first();
+  await expect(reply).toHaveAccessibleName(/^Reply to .+ Margin/);
+  await reply.click();
+  await expect(playing.getByRole('tab', { name: 'Now' })).toHaveAttribute('aria-selected', 'true');
+  await expect(playing.locator('.np-composer')).toBeVisible();
+  await context.close();
+});

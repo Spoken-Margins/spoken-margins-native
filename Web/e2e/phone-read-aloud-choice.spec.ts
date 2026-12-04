@@ -79,6 +79,15 @@ test('during the episode, a Margin marked not-read-aloud shows its words and is 
   await expect(arrived).toContainText(SPOKEN, { timeout: 15_000 });
   await expect(nowPlaying.getByTestId('arrived-margin-voice-note')).toContainText('voice is reading');
   await expect.poll(() => spoken(page)).toEqual([expect.stringContaining(SPOKEN)]);
+  // The episode holds while the voice reads, as for a voice Margin (decisions 2026-11-10): read over a playing episode,
+  // Margins close together queued while it ran on, and the scrubber passed Margins still being heard (Cole, 2026-12-04).
+  const episodeState = () => page.getByTestId('audio').evaluate((a: HTMLAudioElement) => ({ paused: a.paused, t: a.currentTime }));
+  // Read in one look, so the reading can't end between the two: the voice speaks while the episode is paused.
+  const speakingOverHeld = () => page.getByTestId('audio').evaluate((a: HTMLAudioElement) => window.speechSynthesis.speaking && a.paused);
+  await expect.poll(speakingOverHeld, { timeout: 10_000 }).toBe(true);
+  await expect(nowPlaying.getByRole('button', { name: 'Pause' })).toBeVisible();
+  // After the reading, the episode carries on from where it held.
+  await expect.poll(async () => (await episodeState()).paused, { timeout: 20_000 }).toBe(false);
 });
 
 test('with no episode, the run shows a not-read-aloud Margin for the usual time and moves on to the next (#3445)', async ({ page }) => {
