@@ -23,6 +23,8 @@ final class ClubTests: XCTestCase {
         var answerNotNowTimes = 0
         /// This phone's club sender id: a packet carrying it is the phone's own post, imported as nothing.
         var ownSenderId: String?
+        /// Books the listener supplies that this Library doesn't have yet: a post on one waits.
+        var missingItems: Set<String> = []
 
         var layerCount: Int { lock.withLock { layers.count } }
         var packets: Set<Data> { lock.withLock { Set(imports) } }
@@ -30,11 +32,12 @@ final class ClubTests: XCTestCase {
         func importPost(_ post: ClubIncomingPost) async -> ClubImportOutcome {
             lock.withLock {
                 if answerNotNowTimes > 0 { answerNotNowTimes -= 1; return .notNow }
+                let body = try? JSONDecoder().decode(TestPacket.self, from: post.packet)
+                if let item = body?.item, missingItems.contains(item) { return .waitingForItem }
                 let digest = ClubTests.digest(post.packet)
                 let isNew = layers[digest] == nil
                 layers[digest] = "layer-\(digest.prefix(8))"
                 imports.append(post.packet)
-                let body = try? JSONDecoder().decode(TestPacket.self, from: post.packet)
                 if let own = ownSenderId, body?.senderId == own {
                     return .imported(ClubImported(layerId: nil, packageDigest: digest, itemId: body?.item ?? "item-1",
                                                   senderId: own, senderLabel: body?.label, newMarginCount: 0, isOwn: true))
@@ -242,6 +245,52 @@ final class ClubTests: XCTestCase {
         _ = await ben.pickup.check(.pullToRefresh)
         XCTAssertEqual(try ben.club().posts.map(\.seq), [1, 2])
         XCTAssertEqual(ben.library.imports.count, 2)
+    }
+
+    /// Audit on dc9d695, finding 1: a post on a book Ben doesn't have moved the cursor and was never fetched again.
+    func testAPostOnABookNotInTheLibraryWaitsAndImportsOnceTheBookIsAdded() async throws {
+        let ana = Phone(name: "Ana", server: server, clock: clock)
+        let ben = Phone(name: "Ben", server: server, clock: clock)
+        let club = try await ana.actions.start(name: "Readers", creatorLabel: "Ana")
+        _ = try await ben.actions.join(club.invite!)
+        ben.library.missingItems = ["book-epub"]
+        _ = await ana.actions.post([ana.packet("chapter one", item: "book-epub"), ana.packet("on the podcast")], to: club.clubId)
+
+        let first = await ben.pickup.check(.pullToRefresh)
+        XCTAssertEqual(first.waitingCount, 1)
+        XCTAssertEqual(first.droppedCount, 0)
+        XCTAssertEqual(try ben.club().cursor, 2, "the post after it still comes in")
+        XCTAssertEqual(try ben.club().posts.map(\.seq), [2])
+        XCTAssertEqual(try ben.club().waitingPosts.map(\.seq), [1])
+
+        // Coming to the front soon after fetches only the list, not the waiting packet again.
+        clock.advance(ClubPickup.throttle + 1)
+        var before = server.requests.count
+        _ = await ben.pickup.check(.becameActive)
+        XCTAssertEqual(server.requests.dropFirst(before).map(\.path), ["/api/v1/clubs/\(club.clubId)/posts?after=2"])
+        XCTAssertEqual(try ben.club().waitingPosts.map(\.seq), [1])
+
+        // Once it has waited long enough, coming to the front tries it again; still no book, so it keeps waiting.
+        clock.advance(ClubPickup.waitingRetry)
+        before = server.requests.count
+        let retried = await ben.pickup.check(.becameActive)
+        XCTAssertEqual(server.requests.count - before, 2, "the list and the waiting post")
+        XCTAssertEqual(retried.waitingCount, 1)
+        XCTAssertEqual(try ben.club().waitingPosts, [ClubRecord.WaitingPost(seq: 1, lastTried: clock.now)])
+
+        // Ben adds his copy; a pull brings the post in.
+        ben.library.missingItems = []
+        let added = await ben.pickup.check(.pullToRefresh)
+        XCTAssertEqual(added.newMarginsByClub, [club.clubId: 1])
+        XCTAssertEqual(try ben.club().posts.map(\.seq), [1, 2])
+        XCTAssertEqual(try ben.club().waitingPosts, [])
+        XCTAssertEqual(try ben.club().cursor, 2)
+
+        // The list survives the record's JSON.
+        var record = try ben.club()
+        record.waitingPosts = [.init(seq: 7, lastTried: clock.now)]
+        let decoded = try JSONDecoder().decode(ClubRecord.self, from: JSONEncoder().encode(record))
+        XCTAssertEqual(decoded.waitingPosts, record.waitingPosts)
     }
 
     func testOnlyChecksTheOneClubAskedFor() async throws {

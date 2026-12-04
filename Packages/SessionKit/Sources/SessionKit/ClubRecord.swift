@@ -81,6 +81,20 @@ public struct ClubRecord: Codable, Equatable, Identifiable, Sendable, CustomStri
         }
     }
 
+    /// A post on a book this Library doesn't have yet (a file the listener supplies): the cursor moved past it, and a
+    /// check fetches it again until the listener adds their copy and it imports (Join: "You'll hear everything posted
+    /// so far").
+    public struct WaitingPost: Codable, Equatable, Hashable, Sendable {
+        public var seq: Int
+        /// When a check last fetched it.
+        public var lastTried: Date
+
+        public init(seq: Int, lastTried: Date) {
+            self.seq = seq
+            self.lastTried = lastTried
+        }
+    }
+
     /// The club id, which is the record id.
     public var id: String { clubId }
     public var clubId: String
@@ -108,11 +122,14 @@ public struct ClubRecord: Codable, Equatable, Identifiable, Sendable, CustomStri
     public var isFull: Bool
     /// The last check of this club that finished.
     public var lastChecked: Date?
+    /// Posts waiting for their book, oldest first.
+    public var waitingPosts: [WaitingPost]
 
     public init(
         invite: ClubInvite, name: String, creatorLabel: String?, role: Role, joinedAt: Date, cursor: Int = 0,
         ownPostNumbers: [Int] = [], posts: [Post] = [], reportedPostNumbers: [Int] = [], postedMarginIds: [String] = [],
-        muted: Bool = false, endedReason: EndedReason? = nil, isFull: Bool = false, lastChecked: Date? = nil
+        muted: Bool = false, endedReason: EndedReason? = nil, isFull: Bool = false, lastChecked: Date? = nil,
+        waitingPosts: [WaitingPost] = []
     ) {
         self.clubId = invite.id
         self.key = invite.key.fragment
@@ -129,6 +146,7 @@ public struct ClubRecord: Codable, Equatable, Identifiable, Sendable, CustomStri
         self.endedReason = endedReason
         self.isFull = isFull
         self.lastChecked = lastChecked
+        self.waitingPosts = waitingPosts
     }
 
     /// The invite, from `K`. Nil when the saved key is damaged, or is not this club's key.
@@ -207,7 +225,7 @@ public struct ClubRecord: Codable, Equatable, Identifiable, Sendable, CustomStri
     // A record a later build wrote with fields this one doesn't know, or without the optional ones, still reads.
     private enum CodingKeys: String, CodingKey {
         case clubId, key, name, creatorLabel, role, joinedAt, cursor, ownPostNumbers, posts, reportedPostNumbers
-        case postedMarginIds, muted, endedReason, isFull, lastChecked
+        case postedMarginIds, muted, endedReason, isFull, lastChecked, waitingPosts
     }
 
     public init(from decoder: Decoder) throws {
@@ -227,6 +245,7 @@ public struct ClubRecord: Codable, Equatable, Identifiable, Sendable, CustomStri
         endedReason = try? container.decodeIfPresent(EndedReason.self, forKey: .endedReason)
         isFull = (try? container.decodeIfPresent(Bool.self, forKey: .isFull)) ?? false
         lastChecked = try container.decodeIfPresent(Date.self, forKey: .lastChecked)
+        waitingPosts = (try? container.decodeIfPresent([WaitingPost].self, forKey: .waitingPosts)) ?? []
     }
 
     private struct LossyPost: Decodable {

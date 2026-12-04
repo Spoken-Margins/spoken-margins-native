@@ -369,8 +369,8 @@ final class SpokenMarginsPackageImportCoordinator {
 
     /// A book club post (#1799, Design "Imports"): like a reply box's answer, quiet, with no review, sheet, navigation
     /// or playback. Unlike an answer it may land on any item: one the matcher finds, or a new one the packet makes, so
-    /// the item arrives in the Library with the unread dot. A packet that would need the review sheet (a source the
-    /// listener supplies, a Listening Map) is a drop. It merges only into layers this club owns. The caller owns
+    /// the item arrives in the Library with the unread dot. A Listening Map, which would need the review sheet, is a
+    /// drop; a post on a book the listener supplies and doesn't have yet waits for it. It merges only into layers this club owns. The caller owns
     /// `sourceURL` and removes it afterwards.
     func stageClubPost(from sourceURL: URL, for record: ClubRecord) async -> ClubImportOutcome {
         guard !Task.isCancelled else { return .notNow }
@@ -420,7 +420,13 @@ final class SpokenMarginsPackageImportCoordinator {
                 packageURL: root.appending(path: "package.spokenmargins"), extractionDirectory: root,
                 contents: contents, matchingItemId: matchingItemId
             )
-            guard !review.isListeningMap, !review.requiresRecipientItem else { return await drop(.needsReview, digest) }
+            guard !review.isListeningMap else { return await drop(.needsReview, digest) }
+            if review.requiresRecipientItem {
+                // A book the listener supplies and doesn't have yet: the post waits and imports once their copy is in.
+                environment.recordDiagnostic("lastClubImport", "waiting_for_item:\(digest)")
+                await removeFolderIfNothingNamesIt(root)
+                return .waitingForItem
+            }
             guard !Task.isCancelled else { await removeFolderIfNothingNamesIt(root); return .notNow }
             let committed = try await commit(
                 contents, itemId: matchingItemId, shareLinkId: nil, store: store,

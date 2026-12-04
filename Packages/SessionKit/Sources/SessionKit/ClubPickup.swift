@@ -22,6 +22,9 @@ public enum ClubImportOutcome: Equatable, Sendable {
     case imported(ClubImported)
     /// Left out, with a Diagnostics reason. The cursor moves past it.
     case dropped(ClubDropReason)
+    /// It is on a book this Library doesn't have yet (a file the listener supplies). The cursor moves past it and the
+    /// post waits on the record, fetched again until the listener adds their copy.
+    case waitingForItem
     /// Not now: the app is leaving the front or the store went away. The check stops and the cursor stays before this
     /// post, so the next check fetches it again.
     case notNow
@@ -63,7 +66,7 @@ public enum ClubDropReason: String, Equatable, Hashable, Sendable, CaseIterable 
     case unopenable = "unopenable"
     /// The packet isn't one this build can import.
     case unreadable = "unreadable"
-    /// It would need the review sheet: a source the listener supplies, or a Listening Map.
+    /// It would need the review sheet: a Listening Map.
     case needsReview = "needs_review"
     /// The importer turned it down for a reason of its own.
     case rejected = "rejected"
@@ -142,6 +145,8 @@ public struct ClubCheckResult: Equatable, Sendable {
     /// Margins that arrived in this check, per club id, counting only ones the listener hasn't heard.
     public var newMarginsByClub: [String: Int] = [:]
     public var droppedCount = 0
+    /// Posts on a book this Library doesn't have yet, kept for a later check.
+    public var waitingCount = 0
     /// Posts that didn't open, passed over.
     public var skippedCount = 0
     /// Clubs the server said have ended (`410`) in this check.
@@ -166,6 +171,8 @@ public struct ClubCheckResult: Equatable, Sendable {
 /// - Each club once a check. New posts are listed, then fetched one at a time, so at most one packet is in memory.
 /// - This phone's own posts are passed over by number.
 /// - Each opened packet goes to the importer; the cursor and the post's entry are saved only after it answers.
+/// - A post on a book this Library doesn't have yet waits on the record and is fetched again (``waitingRetry``) until
+///   the listener adds their copy.
 /// - A `410` marks the club ended, with the reason the phone can tell.
 public actor ClubPickup {
     public enum Trigger: Equatable, Sendable {
@@ -174,6 +181,9 @@ public actor ClubPickup {
     }
 
     public static let throttle: TimeInterval = 2 * 60
+    /// Coming to the front fetches a post waiting for its book again at most this often; a pull always does. Each try
+    /// downloads the packet again, so a book the listener never adds costs at most four downloads a day.
+    public static let waitingRetry: TimeInterval = 6 * 60 * 60
 
     private let client: ClubClient
     private let store: @Sendable () async throws -> any ClubStoring
@@ -254,8 +264,15 @@ public actor ClubPickup {
                 }
             }
             let own = Set(record.ownPostNumbers)
-            let numbers = listed.filter { !own.contains($0) }
-            if let lastOwn = listed.filter(own.contains).max(), numbers.allSatisfy({ $0 > lastOwn }) {
+            let fresh = listed.filter { !own.contains($0) }
+            // Posts waiting for their book, after the new ones: a pull fetches each again, coming to the front only
+            // once it has waited `waitingRetry`.
+            let retries = record.waitingPosts
+                .filter { trigger == .pullToRefresh || started.timeIntervalSince($0.lastTried) >= Self.waitingRetry }
+                .map(\.seq)
+                .filter { !fresh.contains($0) }
+            let numbers = fresh + retries
+            if let lastOwn = listed.filter(own.contains).max(), fresh.allSatisfy({ $0 > lastOwn }) {
                 // Only this phone's posts lie before the first new one: move the cursor past them now.
                 _ = try? store.updateClub(id: record.clubId) { $0.cursor = max($0.cursor, lastOwn) }
             }
@@ -284,7 +301,7 @@ public actor ClubPickup {
                 guard let packet else {
                     diagnostics(ClubDropReason.unopenable.diagnosticsLine)
                     result.skippedCount += 1
-                    guard let saved = save(number, post: nil, for: current.clubId, own: own, in: store) else { continue clubs }
+                    guard let saved = save(number, .done(nil), for: current.clubId, own: own, in: store) else { continue clubs }
                     current = saved
                     continue
                 }
@@ -297,7 +314,13 @@ public actor ClubPickup {
                 case .dropped(let reason):
                     diagnostics(reason.diagnosticsLine)
                     result.droppedCount += 1
-                    guard let saved = save(number, post: nil, for: current.clubId, own: own, in: store) else { continue clubs }
+                    guard let saved = save(number, .done(nil), for: current.clubId, own: own, in: store) else { continue clubs }
+                    current = saved
+                case .waitingForItem:
+                    result.waitingCount += 1
+                    guard let saved = save(number, .waiting(since: now()), for: current.clubId, own: own, in: store) else {
+                        continue clubs
+                    }
                     current = saved
                 case .imported(let imported):
                     let post = ClubRecord.Post(
@@ -305,7 +328,7 @@ public actor ClubPickup {
                         senderId: imported.senderId, senderLabel: imported.senderLabel, itemId: imported.itemId,
                         receivedAt: now(), isOwn: imported.isOwn
                     )
-                    guard let saved = save(number, post: post, for: current.clubId, own: own, in: store) else { continue clubs }
+                    guard let saved = save(number, .done(post), for: current.clubId, own: own, in: store) else { continue clubs }
                     current = saved
                     if imported.newMarginCount > 0 {
                         result.newMarginsByClub[record.clubId, default: 0] += imported.newMarginCount
@@ -336,14 +359,29 @@ public actor ClubPickup {
         }
     }
 
-    /// Saves the cursor (and the post) after the importer has answered, moving the cursor past any of this phone's own
-    /// posts that follow. Nil when the record is gone or the store failed, which ends this club for this check with
-    /// the cursor where it was.
+    private enum Settled {
+        /// Dealt with: imported (with its entry) or left out (nil).
+        case done(ClubRecord.Post?)
+        /// Waiting for its book, tried at this time.
+        case waiting(since: Date)
+    }
+
+    /// Saves the cursor (and the post, or its place in the waiting list) after the importer has answered, moving the
+    /// cursor past any of this phone's own posts that follow. A waiting post fetched again leaves the list unless it is
+    /// still waiting. Nil when the record is gone or the store failed, which ends this club for this check with the
+    /// cursor where it was.
     private func save(
-        _ number: Int, post: ClubRecord.Post?, for clubId: String, own: Set<Int>, in store: any ClubStoring
+        _ number: Int, _ settled: Settled, for clubId: String, own: Set<Int>, in store: any ClubStoring
     ) -> ClubRecord? {
         try? store.updateClub(id: clubId) { record in
-            if let post { record = record.adding(post) }
+            record.waitingPosts.removeAll { $0.seq == number }
+            switch settled {
+            case .done(let post):
+                if let post { record = record.adding(post) }
+            case .waiting(let date):
+                record.waitingPosts.append(ClubRecord.WaitingPost(seq: number, lastTried: date))
+                record.waitingPosts.sort { $0.seq < $1.seq }
+            }
             var cursor = max(record.cursor, number)
             while own.contains(cursor + 1) { cursor += 1 }
             record.cursor = cursor
