@@ -181,7 +181,10 @@ public enum LibraryCollectionListEngine {
     public static func addedItemVisibility(
         itemId: String, rows: [LibraryItemRow], collections: [ItemCollection], query: LibraryQuery, mode: LibraryViewMode
     ) -> String {
-        if mode == .collections, isBrowsing(query), collections.contains(where: { $0.itemIDs.contains(itemId) }),
+        // A new draft of a document a collection holds is listed in that collection, in the older draft's place (#5523).
+        let olderDrafts = Set(rows.filter { $0.newestDraftId == itemId }.map(\.id))
+        if mode == .collections, isBrowsing(query),
+           collections.contains(where: { $0.itemIDs.contains(itemId) || $0.itemIDs.contains(where: olderDrafts.contains) }),
            rows.contains(where: { $0.id == itemId }) {
             return "hidden:in_collection"
         }
@@ -230,11 +233,14 @@ public enum LibraryCollectionListEngine {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
     }
 
-    /// The names of the collections each live item is in, alphabetical.
+    /// The names of the collections each live item is in, alphabetical. A newest draft listed in an older one's place
+    /// (#5523) is in it, and so is the older draft the collection stores.
     private static func collectionNames(_ rows: [LibraryCollectionRow]) -> [String: [String]] {
         var result: [String: [String]] = [:]
         for row in rows {
-            for entry in row.progress.entries { result[entry.itemID, default: []].append(row.name) }
+            for entry in row.progress.entries {
+                for id in Set([entry.itemID] + entry.memberIDs) { result[id, default: []].append(row.name) }
+            }
         }
         return result
     }
@@ -243,7 +249,9 @@ public enum LibraryCollectionListEngine {
         if let index = listing.firstIndex(where: { $0.itemRow?.id == currentItemID }) { return index }
         guard browsing else { return nil }
         return listing.firstIndex {
-            if case .collection(let row, _) = $0 { return row.progress.entries.contains { $0.itemID == currentItemID } }
+            if case .collection(let row, _) = $0 {
+                return row.progress.entries.contains { $0.itemID == currentItemID || $0.memberIDs.contains(currentItemID) }
+            }
             return false
         }
     }

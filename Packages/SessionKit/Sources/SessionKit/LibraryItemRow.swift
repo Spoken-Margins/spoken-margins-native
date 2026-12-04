@@ -62,6 +62,9 @@ public struct LibraryItemRow: Identifiable, Hashable, Sendable {
     /// A later draft of the same document is in the Library, so the lists show that one instead (a search still finds
     /// this one).
     public var isOlderDraft = false
+    /// For an older draft, the document's newest draft still in the Library: a collection that holds this one lists that
+    /// one in its place. Nil for every other row.
+    public var newestDraftId: String?
     /// The item has the title of another document and mostly new words, and the listener hasn't said yet whether it is a
     /// draft of it: "New draft?".
     public var draftAsked = false

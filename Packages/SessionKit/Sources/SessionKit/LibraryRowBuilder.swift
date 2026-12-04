@@ -137,6 +137,7 @@ public enum LibraryRowBuilder {
             row.continuationMediaTimeMs = continuation?.position.mediaTimeMs
             row.draftNumber = drafts.number(of: item.id)
             row.isOlderDraft = drafts.isOlderDraft(item.id)
+            row.newestDraftId = row.isOlderDraft ? drafts.newestLiveDraft(of: item.id) : nil
             row.draftAsked = drafts.askedAbout(item.id) != nil
             return row
         }
