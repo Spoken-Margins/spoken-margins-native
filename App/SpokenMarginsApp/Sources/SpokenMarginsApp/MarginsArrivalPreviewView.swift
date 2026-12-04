@@ -36,7 +36,7 @@ struct MarginsArrivalPreviewView: View {
                         // (Test Desk, #5717): there they sit here, above the list, and scroll with it.
                         startButtons(source).buttonStyle(.plain).padding(.bottom, 10)
                     }
-                    controlsLine(hasFriendsMargins: source.rows.contains { !$0.isYours })
+                    MarginsFilterControls(filter: $filter, hasFriendsMargins: source.rows.contains { !$0.isYours })
                     if threads.isEmpty {
                         Text("No Margins in this filter.").foregroundStyle(AppColors.watchSecondary)
                     }
@@ -67,22 +67,6 @@ struct MarginsArrivalPreviewView: View {
             }
         }
         .accessibilityIdentifier("arrival.screen")
-    }
-
-    /// The filter and the Autoplay menu, on the same rule as the Margins tab: the menu shows when the list has a friend's
-    /// Margin, the rows drawn here.
-    @ViewBuilder
-    private func controlsLine(hasFriendsMargins: Bool) -> some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-        layout {
-            PlaybackMarginsFilterView(selection: $filter)
-                .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
-            if hasFriendsMargins {
-                Spacer(minLength: 0)
-                MarginsAutoplayMenu()
-            }
-        }
     }
 
     /// The three start choices, pinned under the list.
