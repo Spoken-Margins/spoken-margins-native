@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 
 
 # The app test plans a T3 runs: verify-tests.py --plan key -> TestPlans/<name>.xctestplan.
-PLANS = {'app': 'AppBehavior', 'adapters': 'AudioAdapters'}
+PLANS = {'tour': 'ScreenTour'}  # DO NOT MERGE: this proof branch runs the screen tour (#3713)
 T3_TIMEOUT = 3600
 
 
