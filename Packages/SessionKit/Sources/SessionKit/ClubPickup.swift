@@ -85,6 +85,31 @@ public protocol ClubImporting: Sendable {
 
 /// The pure part of a club import: which layers it may merge into, and which layer the club then owns.
 public enum ClubImportPlacement {
+    /// Where a post's item comes from when the Library has no match.
+    public enum ItemSource: Equatable, Sendable {
+        /// The listener already has the matching Library item.
+        case existing(itemId: String)
+        /// The packet carries the text: install it, so the item arrives in the Library with the post.
+        case embeddedText
+        /// The item would have to be fetched (an episode, an article). A club post arrives in the background, and a
+        /// publisher's page is fetched only on a listener's action, so the post waits until the listener adds the item.
+        case waitForListenersCopy
+    }
+
+    /// The item a club post lands on. Without this the importer committed a layer with no item, then dropped the post
+    /// as rejected, leaving the layer behind (#5827).
+    public static func itemSource(
+        matchingItemId: String?, transportKind: SharedItemTransportKind, itemType: SharedItemType
+    ) -> ItemSource {
+        switch PackageImportPolicy.itemSource(
+            matchingItemId: matchingItemId, transportKind: transportKind, itemType: itemType
+        ) {
+        case .existing(let itemId): return .existing(itemId: itemId)
+        case .embeddedText: return .embeddedText
+        case .acquirePodcast, .acquireArticle: return .waitForListenersCopy
+        }
+    }
+
     /// A post merges only into layers this club owns.
     public static func scope(for record: ClubRecord) -> ImportedMarginResends.MergeScope {
         .club(ownedLayerIds: record.ownedLayerIds)

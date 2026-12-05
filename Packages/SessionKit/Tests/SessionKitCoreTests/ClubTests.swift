@@ -652,6 +652,21 @@ final class ClubTests: XCTestCase {
         XCTAssertEqual(ClubImportPlacement.claimedLayerId(.imported(layerId: "new", interjectionIds: ["m"]), record: mine, otherClubs: all), "new")
     }
 
+    /// #5827: a text post with no matching item was committed with no item, then dropped as rejected, leaving its
+    /// layer behind. The text it carries becomes the item; anything that would have to be fetched waits.
+    func testAPostWithNoMatchInstallsItsTextOrWaitsNeverCommitsWithoutAnItem() {
+        func source(_ match: String?, _ kind: SharedItemTransportKind, _ type: SharedItemType) -> ClubImportPlacement.ItemSource {
+            ClubImportPlacement.itemSource(matchingItemId: match, transportKind: kind, itemType: type)
+        }
+        XCTAssertEqual(source("item-1", .embeddedText, .text), .existing(itemId: "item-1"), "a match always wins")
+        XCTAssertEqual(source("item-1", .reference, .podcast), .existing(itemId: "item-1"))
+        XCTAssertEqual(source(nil, .embeddedText, .text), .embeddedText, "the packet's text becomes the item")
+        XCTAssertEqual(source(nil, .reference, .podcast), .waitForListenersCopy, "no episode fetched in the background")
+        XCTAssertEqual(source(nil, .reference, .text), .waitForListenersCopy, "no publisher's page fetched in the background")
+        XCTAssertEqual(source(nil, .reference, .pdf), .waitForListenersCopy)
+        XCTAssertEqual(source(nil, .recipientSupplied, .epub), .waitForListenersCopy)
+    }
+
     // MARK: 8. Links
 
     /// Audit on dc9d695, finding 2: a post whose Margins were all held in Ana's direct layer made the club take that
