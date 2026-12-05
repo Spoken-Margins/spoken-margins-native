@@ -22,6 +22,9 @@ struct PlaybackTimelineListView<Details: View>: View {
     var toggleChapter: (String) -> Void = { _ in }
     /// Added to the current card's line, so the listener can compare their place with the cards' (#3862).
     var currentPosition: TimelineCurrentPosition? = nil
+    /// The link runs opened past their first four rows, and the call that opens or closes one (#5537).
+    var expandedLinkRuns: Set<String> = []
+    var toggleLinkRun: (String) -> Void = { _ in }
     let perform: (TimelineRailEntry.Action) -> Void
     /// Opens the picture of a table or figure row at full screen (#3895).
     var openClip: (TimelineSourceContent.Entry) -> Void = { _ in }
@@ -42,29 +45,40 @@ struct PlaybackTimelineListView<Details: View>: View {
                 let canFold = foldable.contains(entry.id)
                 // 8 pt between a chapter card and its fold control, so a near miss on the control doesn't jump playback (#4778).
                 HStack(alignment: .top, spacing: 8) {
-                    TimelineRailRow(entry: entry, isCurrent: currentIDs.contains(entry.id),
-                                    isFirst: index == 0, isLast: index == visible.count - 1,
-                                    hidden: summary,
-                                    clip: TimelineRowClip(entry: entry, in: clips),
-                                    photo: ownMarginPhoto(entry),
-                                    // Only the current card carries the position, so a playback tick redraws one row.
-                                    currentLine: currentIDs.contains(entry.id) ? currentPosition?.line(for: entry.currentLabel) : nil,
-                                    action: { perform(entry.action) },
-                                    openClip: {
-                                        if case .sourceText(let source) = entry.action { openClip(source) }
-                                    })
-                        .equatable()
-                        .contextMenu { details(entry.action) }
-                        // The same actions for VoiceOver and Switch Control, which can't long-press (#1917), and on a chapter
-                        // that can fold, folding it without finding the control (#4778). One modifier, the chain the long-press
-                        // menu had when it last dismissed normally (#4778).
-                        .accessibilityActions {
-                            details(entry.action)
-                            if canFold {
-                                Button(TimelineRowLines.rowFoldActionName(isFolded: summary != nil)) { toggleChapter(entry.id) }
+                    if case .linkRun(let run) = entry.action {
+                        // A run is one card with its own controls (#5537): each row opens its link and carries that link's
+                        // long-press menu and VoiceOver actions, so the card itself has none.
+                        TimelineLinkRunRow(entry: entry, run: run, isFirst: index == 0, isLast: index == visible.count - 1,
+                                           isExpanded: expandedLinkRuns.contains(run.id),
+                                           open: { perform(.sourceElement($0)) },
+                                           toggleExpanded: { toggleLinkRun(run.id) },
+                                           menu: { details(.sourceElement($0)) })
+                            .equatable()
+                    } else {
+                        TimelineRailRow(entry: entry, isCurrent: currentIDs.contains(entry.id),
+                                        isFirst: index == 0, isLast: index == visible.count - 1,
+                                        hidden: summary,
+                                        clip: TimelineRowClip(entry: entry, in: clips),
+                                        photo: ownMarginPhoto(entry),
+                                        // Only the current card carries the position, so a playback tick redraws one row.
+                                        currentLine: currentIDs.contains(entry.id) ? currentPosition?.line(for: entry.currentLabel) : nil,
+                                        action: { perform(entry.action) },
+                                        openClip: {
+                                            if case .sourceText(let source) = entry.action { openClip(source) }
+                                        })
+                            .equatable()
+                            .contextMenu { details(entry.action) }
+                            // The same actions for VoiceOver and Switch Control, which can't long-press (#1917), and on a chapter
+                            // that can fold, folding it without finding the control (#4778). One modifier, the chain the long-press
+                            // menu had when it last dismissed normally (#4778).
+                            .accessibilityActions {
+                                details(entry.action)
+                                if canFold {
+                                    Button(TimelineRowLines.rowFoldActionName(isFolded: summary != nil)) { toggleChapter(entry.id) }
+                                }
                             }
-                        }
-                        .accessibilityIdentifier(entry.accessibilityIdentifier)
+                            .accessibilityIdentifier(entry.accessibilityIdentifier)
+                    }
                     if canFold {
                         ChapterFoldButton(title: entry.title, summary: summary) { toggleChapter(entry.id) }
                             .accessibilityIdentifier("timeline.chapter.fold.\(entry.id)")
@@ -177,17 +191,8 @@ struct TimelineRailRow: View, Equatable {
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             if !dynamicTypeSize.isAccessibilitySize {
-                ZStack(alignment: .top) {
-                    Rectangle()
-                        .fill(AppColors.border)
-                        .frame(width: 2)
-                        .padding(.top, isFirst ? 22 : 0)
-                        .padding(.bottom, isLast ? 44 : 0)
-                    provenanceMarker
-                        // On a compact card the dot lines up with its first line (#4778).
-                        .padding(.top, lines.isCompact ? 14 : 20)
-                }
-                .frame(width: 30)
+                // On a compact card the dot lines up with its first line (#4778).
+                TimelineRailSpine(isFirst: isFirst, isLast: isLast, markerTop: lines.isCompact ? 14 : 20) { provenanceMarker }
             }
 
             if lines.isCompact {
@@ -294,6 +299,9 @@ struct TimelineRailRow: View, Equatable {
                 if case .sourceElement(let element) = entry.action {
                     TimelineSourceElementPreview(element: element)
                 }
+            case .linkRun:
+                // A run is drawn by `TimelineLinkRunRow`, never by this card; the kind line keeps a stray use readable.
+                kindLine
             case .full:
                 EmptyView()
             }
@@ -424,9 +432,30 @@ struct TimelineRailRow: View, Equatable {
     }
 }
 
+/// The rail's line and a row's marker on it, shared by every Timeline row (#5537 draws its link runs with it too).
+struct TimelineRailSpine<Marker: View>: View {
+    let isFirst: Bool
+    let isLast: Bool
+    let markerTop: CGFloat
+    @ViewBuilder let marker: () -> Marker
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Rectangle()
+                .fill(AppColors.border)
+                .frame(width: 2)
+                .padding(.top, isFirst ? 22 : 0)
+                .padding(.bottom, isLast ? 44 : 0)
+            marker()
+                .padding(.top, markerTop)
+        }
+        .frame(width: 30)
+    }
+}
+
 extension View {
-    /// A Timeline card's fill, outline and corners, shared by the full and compact cards.
-    fileprivate func cardChrome(fill: Color, stroke: TimelineRowPalette.Stroke, cornerRadius: CGFloat) -> some View {
+    /// A Timeline card's fill, outline and corners, shared by the full and compact cards and the link run card.
+    func cardChrome(fill: Color, stroke: TimelineRowPalette.Stroke, cornerRadius: CGFloat) -> some View {
         background(fill)
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay {

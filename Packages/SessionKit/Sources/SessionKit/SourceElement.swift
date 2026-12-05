@@ -144,14 +144,34 @@ enum SourceElementCapture {
 
     /// Words from the page's Markdown as the cleaned text reads them: links keep their words, emphasis and code
     /// marks go, escapes are undone, entities and spacing are normalized the way the text is.
-    static func cleanedLabel(_ raw: String) -> String {
+    /// `keepingPairedMarks` is for a link's words (#5537): the text keeps `_long_ history` as written, so the label keeps a
+    /// mark that has a partner inside it and names the words the text has. Captions, alt text and table cells keep the old
+    /// trim of every edge mark.
+    static func cleanedLabel(_ raw: String, keepingPairedMarks: Bool = false) -> String {
         var value = raw.replacingOccurrences(of: #"!?\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
         value = value.replacingOccurrences(of: #"\*\*([^*]+)\*\*"#, with: "$1", options: .regularExpression)
         value = value.replacingOccurrences(of: #"(?<!\*)\*([^*]+)\*(?!\*)"#, with: "$1", options: .regularExpression)
         value = value.replacingOccurrences(of: #"`([^`]+)`"#, with: "$1", options: .regularExpression)
         value = value.replacingOccurrences(of: #"\\([\\`*{}\[\]()#+\-.!_>])"#, with: "$1", options: .regularExpression)
-        value = value.replacingOccurrences(of: #"^[*_]+|[*_]+$"#, with: "", options: .regularExpression)
+        value = keepingPairedMarks
+            ? trimmingStrayEmphasisMarks(value)
+            : value.replacingOccurrences(of: #"^[*_]+|[*_]+$"#, with: "", options: .regularExpression)
         return SpeechTextNormalizer.normalizeImportedText(value)
+    }
+
+    /// Drops an emphasis mark left at the edge of a label by emphasis that opened or closed outside the link (`*foo`,
+    /// `foo**`), but not one with a partner inside: the text keeps `_long_ history` as it is, so trimming the first `_` gave
+    /// the label "long_ history", which named the wrong words (#5537). Emphasis around the whole label (`_The Book_`) is
+    /// not part of its name, as before; the link still finds its words inside the marks.
+    private static func trimmingStrayEmphasisMarks(_ raw: String) -> String {
+        var value = Substring(raw.replacingOccurrences(of: #"^(_+)([^_]+)\1$"#, with: "$2", options: .regularExpression))
+        for mark: Character in ["*", "_"] {
+            let leading = value.prefix { $0 == mark }
+            if !leading.isEmpty, !value.dropFirst(leading.count).contains(mark) { value = value.dropFirst(leading.count) }
+            let trailing = value.reversed().prefix { $0 == mark }
+            if !trailing.isEmpty, !value.dropLast(trailing.count).contains(mark) { value = value.dropLast(trailing.count) }
+        }
+        return String(value)
     }
 
     static let maximumCaptionLength = 140
@@ -188,7 +208,8 @@ enum SourceElementCapture {
         guard !words.isEmpty else { return nil }
         // The line's own marker (heading, list, quote) is gone from the cleaned line.
         let raw = link.precedingRaw.replacingOccurrences(of: #"^\s*(?:#{1,6}\s+|[-*+]\s+|>\s?)"#, with: "", options: .regularExpression)
-        let before = cleanedLabel(raw)
+        // The line keeps `_` emphasis as written, so the text before the link keeps a paired mark too (#5537).
+        let before = cleanedLabel(raw, keepingPairedMarks: true)
         var expected = before.count
         if let last = raw.last, last.isWhitespace, !before.isEmpty { expected += 1 }
         if expected <= line.count {

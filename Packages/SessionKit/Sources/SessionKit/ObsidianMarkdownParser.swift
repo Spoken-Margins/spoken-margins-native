@@ -548,7 +548,7 @@ public enum ObsidianMarkdownParser {
                 var searchFrom = line.startIndex
                 for link in linksInLine {
                     // The link's words as they read once cleaned; when they can't be found the link sits at the line's start.
-                    let words = SourceElementCapture.cleanedLabel(link.text)
+                    let words = SourceElementCapture.cleanedLabel(link.text, keepingPairedMarks: true)
                     var offset = 0
                     if let found = SourceElementCapture.offset(of: link, words: words, in: line, searchFrom: searchFrom) {
                         offset = found.offset

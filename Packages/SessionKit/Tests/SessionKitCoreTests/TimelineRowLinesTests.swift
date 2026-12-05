@@ -99,6 +99,25 @@ final class TimelineRowLinesTests: XCTestCase {
                        "only chapters say the playhead is folded inside them")
     }
 
+    /// #5537: a run of adjacent links is one card. Its header counts the links and names their shared host; its first
+    /// VoiceOver element reads the count, the place and the phrase; each row reads its words and whole destination.
+    func testLinkRunHeaderAndVoiceOverStrings() {
+        let lines = TimelineRowLines(role: .linkRun(count: 4, sharedHost: "anthropic.com"))
+        XCTAssertTrue(lines.isCompact)
+        XCTAssertEqual(lines.kindLine, "4 links · anthropic.com")
+        XCTAssertEqual(lines.kindSystemImage, "link")
+        XCTAssertFalse(lines.isHeader)
+        XCTAssertEqual(TimelineRowLines(role: .linkRun(count: 2, sharedHost: nil)).kindLine, "2 links")
+        XCTAssertEqual(TimelineRowLines.linkRunHeader(count: 4, sharedHost: "anthropic.com", accessibilitySize: true), "4 links",
+                       "at accessibility sizes the host moves into every row")
+        XCTAssertEqual(spoken(.linkRun(count: 4, sharedHost: "anthropic.com"),
+                              title: "has built a long history of implementing safeguards before", place: "64 percent"),
+                       "4 links, 64 percent. has built a long history of implementing safeguards before")
+        XCTAssertEqual(TimelineRowLines.linkRunRowLabel(words: "of", fullDestination: "anthropic.com/glasswing"),
+                       "of, anthropic.com/glasswing")
+        XCTAssertEqual(TimelineRowLines.linkRunMoreTitle(hidden: 1), "1 more link")
+    }
+
     func testFullRowsKeepTheirOwnLabel() {
         XCTAssertNil(spoken(.full))
     }

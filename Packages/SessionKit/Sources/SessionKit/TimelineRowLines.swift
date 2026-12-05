@@ -8,6 +8,8 @@ public enum TimelineRowRole: Equatable, Sendable {
     case chapter
     case beginning
     case sourceElement(kind: SourceElement.Kind, linkHost: String?)
+    /// Adjacent links drawn as one card (#5537): its header counts them and names the host they share, if any.
+    case linkRun(count: Int, sharedHost: String?)
     case full
 }
 
@@ -46,6 +48,12 @@ public struct TimelineRowLines: Equatable, Sendable {
             kindLine = Self.kindLine(kind: kind, linkHost: linkHost)
             kindSystemImage = Self.kindSystemImage(kind)
             isHeader = false
+        case .linkRun(let count, let sharedHost):
+            isCompact = true
+            leadingSystemImage = nil
+            kindLine = Self.linkRunHeader(count: count, sharedHost: sharedHost)
+            kindSystemImage = Self.kindSystemImage(.link)
+            isHeader = false
         case .full:
             isCompact = false
             leadingSystemImage = nil
@@ -79,6 +87,30 @@ public struct TimelineRowLines: Equatable, Sendable {
         return kindName(kind)
     }
 
+    /// A link run's header (#5537): "4 links · anthropic.com" when every link shares the host, else "2 links". At accessibility
+    /// sizes the host moves into every row, so the header is the count alone.
+    public static func linkRunHeader(count: Int, sharedHost: String?, accessibilitySize: Bool = false) -> String {
+        let counted = count == 1 ? "1 link" : "\(count) links"
+        guard !accessibilitySize, let sharedHost, !sharedHost.isEmpty else { return counted }
+        return "\(counted) · \(sharedHost)"
+    }
+
+    /// What VoiceOver reads for one row of a link run: the words, then the whole destination with its host
+    /// ("of, anthropic.com/glasswing"). The row's `.isLink` trait adds "link".
+    public static func linkRunRowLabel(words: String, fullDestination: String) -> String {
+        "\(words), \(fullDestination)"
+    }
+
+    /// The row that opens a folded run: "3 more links".
+    public static func linkRunMoreTitle(hidden: Int) -> String {
+        hidden == 1 ? "1 more link" : "\(hidden) more links"
+    }
+
+    /// The same row as VoiceOver reads it: "Show 3 more links".
+    public static func linkRunMoreSpoken(hidden: Int) -> String {
+        "Show \(linkRunMoreTitle(hidden: hidden))"
+    }
+
     /// The title a row shows: a chapter with no title says "Untitled chapter" rather than nothing.
     public static func displayTitle(role: TimelineRowRole, title: String) -> String {
         if role == .chapter, title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Untitled chapter" }
@@ -110,6 +142,10 @@ public struct TimelineRowLines: Equatable, Sendable {
             parts.append("Beginning, \(spokenPosition).")
             if !detail.isEmpty { parts.append(detail) }
             return parts.joined(separator: " ")
+        case .linkRun(let count, _):
+            // The card's first element: its count, place and phrase (passed as the title, without ellipses).
+            let base = "\(linkRunHeader(count: count, sharedHost: nil)), \(spokenPosition). \(shownTitle)"
+            return currentSpoken.map { "\($0). \(base)" } ?? base
         case .sourceElement(let kind, let linkHost):
             let lead: String
             if kind == .link, let linkHost, !linkHost.isEmpty {

@@ -297,6 +297,8 @@ final class AppColorUsageGuardTests: XCTestCase {
         "evergreen@0.45": .noText, "secondaryText@0.4": .noText, "listeningAccent@0.35": .noText,
         // #3739 slice 2: `tintedFillPairs`.
         "ochre@0.12": .audited, "evergreen@0.16": .audited,
+        // #5537: a Timeline link run's lit word and pressed row (`tintedFillPairs`).
+        "evergreen@0.4": .audited, "evergreen@0.1": .audited,
         "listeningAccent@0.18": .audited, "softGreen@0.85": .audited, "softGreen@0.55": .audited,
         // Card borders: `ExperienceSurface(tint:)` strokes with it, on a panel fill.
         "coral@0.34": .noText, "evergreen@0.18": .noText, "ochre@0.16": .noText, "ochre@0.65": .noText,
