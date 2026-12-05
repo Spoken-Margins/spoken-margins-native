@@ -825,8 +825,17 @@ def back_to_one_simulator(reason: str, by_hand: bool = False) -> bool:
 
 
 def stop(udid: str, reason: str) -> None:
-    subprocess.run(simctl() + ['shutdown', udid], capture_output=True, timeout=120)
+    """Shut a device down for a stop-worthy reason and mark it unsafe.
+
+    The mark comes first, and a shutdown that never answers becomes a BootError that names the reason: a bare
+    TimeoutExpired named no crash, so main_t3.py's template retry (#4438) would have given a crash stop a fresh
+    template."""
     mark_unsafe(udid, reason)
+    try:
+        subprocess.run(simctl() + ['shutdown', udid], capture_output=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        raise BootError(f'the shutdown after a stop timed out after 120 seconds. The device is marked unsafe: '
+                        f'{reason}') from None
 
 
 def quiet_marker(udid: str) -> Path:
