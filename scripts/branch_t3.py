@@ -30,7 +30,7 @@ ROOT = T.ROOT
 MARKER = '<!-- branch-t3 -->'
 MAX_SELECTORS = 40
 SELECTOR = re.compile(r'[A-Za-z_][A-Za-z0-9_]*(?:/[A-Za-z_][A-Za-z0-9_]*(?:\(\))?)?')
-APP_TEST_TARGET = 'SpokenMarginsAppTests'
+APP_TEST_TARGET = 'SpokenMarginsAppUITests'  # DO NOT MERGE: this proof branch runs the screen tour (#3713)
 COMMENT_LIMIT = 60000  # GitHub's comment limit is 65536
 STATES = ('success', 'failure', 'error')
 
