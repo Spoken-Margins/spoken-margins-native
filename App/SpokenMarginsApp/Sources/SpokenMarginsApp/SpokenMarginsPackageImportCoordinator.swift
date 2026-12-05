@@ -368,10 +368,11 @@ final class SpokenMarginsPackageImportCoordinator {
     }
 
     /// A book club post (#1799, Design "Imports"): like a reply box's answer, quiet, with no review, sheet, navigation
-    /// or playback. Unlike an answer it may land on any item: one the matcher finds, or a new one the packet makes, so
-    /// the item arrives in the Library with the unread dot. A Listening Map, which would need the review sheet, is a
-    /// drop; a post on a book the listener supplies and doesn't have yet waits for it. It merges only into layers this club owns. The caller owns
-    /// `sourceURL` and removes it afterwards.
+    /// or playback. Unlike an answer it may land on any item: one the matcher finds, or a new one from the text the
+    /// packet carries, so the item arrives in the Library with the unread dot. A Listening Map, which would need the
+    /// review sheet, is a drop; a post on a book the listener supplies, or on an episode or article that would have to
+    /// be fetched, waits until the listener has it (`ClubImportPlacement.itemSource`, #5827). It merges only into
+    /// layers this club owns. The caller owns `sourceURL` and removes it afterwards.
     func stageClubPost(from sourceURL: URL, for record: ClubRecord) async -> ClubImportOutcome {
         guard !Task.isCancelled else { return .notNow }
         environment.bootstrapLibrary()
@@ -427,9 +428,24 @@ final class SpokenMarginsPackageImportCoordinator {
                 await removeFolderIfNothingNamesIt(root)
                 return .waitingForItem
             }
+            let postItemId: String
+            switch ClubImportPlacement.itemSource(
+                matchingItemId: matchingItemId, transportKind: contents.manifest.itemTransport.kind,
+                itemType: contents.manifest.item.itemType
+            ) {
+            case .existing(let itemId):
+                postItemId = itemId
+            case .embeddedText:
+                guard !Task.isCancelled else { await removeFolderIfNothingNamesIt(root); return .notNow }
+                postItemId = try await installEmbeddedItem(from: contents, store: store)
+            case .waitForListenersCopy:
+                environment.recordDiagnostic("lastClubImport", "waiting_for_item:\(digest)")
+                await removeFolderIfNothingNamesIt(root)
+                return .waitingForItem
+            }
             guard !Task.isCancelled else { await removeFolderIfNothingNamesIt(root); return .notNow }
             let committed = try await commit(
-                contents, itemId: matchingItemId, shareLinkId: nil, store: store,
+                contents, itemId: postItemId, shareLinkId: nil, store: store,
                 mergeScope: ClubImportPlacement.scope(for: record)
             )
             // From here the post is in the Library: whatever happens next, the outcome is `.imported`.
