@@ -539,6 +539,10 @@ def linked_issue_numbers(pr: dict) -> list[int]:
     body = pr.get("body") or ""
     for m in re.finditer(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)", body):
         nums.append(int(m.group(1)))
+    # A `Part of #N` PR builds to #N's Design as much as a closing one does; skipping it hid #5537's Design and its
+    # Design update from #5780's audits, which then blocked on the values the update had ruled on.
+    for m in re.finditer(r"(?i)\bpart\s+of\s+#(\d+)", body):
+        nums.append(int(m.group(1)))
     for m in re.finditer(r"\(#(\d+)", pr.get("title") or ""):
         nums.append(int(m.group(1)))
     out: list[int] = []

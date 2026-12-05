@@ -342,6 +342,14 @@ class CandidateFilter(unittest.TestCase):
                closingIssuesReferences=[{"number": 313}])
         self.assertEqual(A.linked_issue_numbers(p), [313, 20, 318])
 
+    def test_linked_issues_read_part_of(self):
+        # #5780 said only "Part of #5537", so its audits never saw #5537's Design update.
+        p = pr(title="Timeline: adjacent links become one card", body="Part of #5537\n\n## What was wrong")
+        self.assertEqual(A.linked_issue_numbers(p), [5537])
+        p = pr(title="Move X", body="Closes #313. part of  #20")
+        self.assertEqual(A.linked_issue_numbers(p), [313, 20])
+        self.assertEqual(A.linked_issue_numbers(pr(title="Move X", body="Depart of #9; part of #")), [])
+
 
 class RunnerWaitsOnAudit(unittest.TestCase):
     # #439's real automerge report, 2026-09-30 15:18: the runner's test-scope called it audio, this
@@ -1821,7 +1829,7 @@ class ReauditAfterDescriptionFix(unittest.TestCase):
              patch.object(A, "fetch_comments", return_value=fresh_comments), patch.object(A, "log"), \
              patch.object(A, "OUTPUT_KEEP_DIR", root / "kept"), patch.object(A.usage, "DEFAULT_DIR", root / "ledger"), \
              patch.object(A.tempfile, "mkdtemp", return_value=str(scratch)), patch.object(A.subprocess, "run"), \
-             patch.object(A, "FAILURES_PATH", root / "failures.json"):
+             patch.object(A, "FAILURES_PATH", root / "failures.json"), patch.object(A, "fetch_issue", return_value=None):
             A.audit_batch([cand])
         return posted
 
@@ -1863,7 +1871,7 @@ class ReauditAfterDescriptionFix(unittest.TestCase):
                  patch.object(A, "fetch_comments", return_value=comments), patch.object(A, "OUTPUT_KEEP_DIR", root / "kept"), \
                  patch.object(A.usage, "DEFAULT_DIR", root / "ledger"), patch.object(A.subprocess, "run"), \
                  patch.object(A.tempfile, "mkdtemp", return_value=str(scratch)), \
-                 patch.object(A, "FAILURES_PATH", root / "failures.json"):
+                 patch.object(A, "FAILURES_PATH", root / "failures.json"), patch.object(A, "fetch_issue", return_value=None):
                 A.audit_batch([cand])
             failures = json.loads((root / "failures.json").read_text())
             self.assertEqual(A.failed_count(failures, 366, cand["plan"]["key"]), 1)
