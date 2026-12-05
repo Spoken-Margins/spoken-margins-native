@@ -4,6 +4,21 @@ import SessionKit
 import UIKit
 #endif
 
+/// What the Library's read of followed shows' saved episodes depends on (#5583).
+private struct FollowingMembersKey: Equatable {
+    var itemIDs: [String]
+    var followed: [String]
+    /// Nil until Following's collections are read; a new collection needs a read of its shows' episodes.
+    var lists: [String]?
+}
+
+/// The collections the Library shows, and whether their saved episodes were read yet (#5583), so an open Following
+/// collection that turns out to hold nothing closes once the read is in.
+private struct ShownCollectionIDs: Equatable {
+    var ids: [String]
+    var read: Bool
+}
+
 struct ExperienceLibraryScreen: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -24,6 +39,9 @@ struct ExperienceLibraryScreen: View {
     @State private var queueReveal = QueueEntryReveal()
     /// The thumbnail each row shows in place of its icon, when the item's feed or page gave one (#3864).
     @ObservedObject private var itemArtwork = ItemArtworkModel.shared
+    /// Following's collections: one holding saved episodes is a collection here too, and its rows follow a rename or a
+    /// removed show on the next draw (#5583).
+    @ObservedObject private var followLists = FollowListsState.shared
     /// The item whose Continue is waiting on the "hear new Margins first?" question (#474).
     @State private var pendingNewMarginsOffer: NewMarginsOfferRequest?
     @State private var renamingCollection: ItemCollection?
@@ -192,7 +210,13 @@ struct ExperienceLibraryScreen: View {
         }
         .libraryItemRowFlows(rowFlows, model: model)
         // A collection deleted while its screen is the route (or before the tabs are built again) closes the route.
-        .onChange(of: model.libraryCollections.collections.map(\.id), initial: true) { _, ids in
+        .onChange(of: ShownCollectionIDs(
+            ids: model.libraryCollectionsShown.collections.map(\.id), read: model.libraryCollections.hasReadFollowedItemFeeds),
+                  initial: true) { _, shown in
+            let ids = shown.ids
+            // A Following collection's row waits for the first read of its saved episodes (#5583), so it isn't closed before.
+            guard model.libraryCollections.hasReadFollowedItemFeeds || !LibraryCollectionKind(collectionID: openCollection ?? "").isFollowingOnly
+            else { return }
             if let open = openCollection, !ids.contains(open), !isEdgeSwipePreview { openCollection = nil }
         }
         // On the screen, not on the collection row: the row lives in a list cell the list may recycle.
@@ -222,6 +246,13 @@ struct ExperienceLibraryScreen: View {
         .task { if !isEdgeSwipePreview { await model.reloadFollowLists() } }
         .newMarginsOffer($pendingNewMarginsOffer)
         .task { if !isEdgeSwipePreview { await clipboardLink.refresh() } } // the swipe's preview reads nothing (#106)
+        // Which items are saved episodes of followed shows, so Following's collections hold them here (#5583): read when
+        // the Library appears and again when its items or the followed shows change.
+        .task(id: FollowingMembersKey(
+            itemIDs: model.libraryItems.map(\.id), followed: model.feedSubscriptions.map(\.id),
+            lists: followLists.hasRead ? followLists.lists.map(\.id) : nil)) {
+            if !isEdgeSwipePreview { await model.refreshFollowingCollectionMembers() }
+        }
         // Pictures of items from followed feeds: recorded off the main thread, and again whenever the Library's items change (#3864).
         .task(id: model.libraryItems.map(\.id)) { if !isEdgeSwipePreview { await itemArtwork.refresh(using: model.followedSourceCoordinator) } }
         .onCompatibleChange(of: scenePhase) { phase in
@@ -380,7 +411,7 @@ struct ExperienceLibraryScreen: View {
     // MARK: Collections | All Items (#3769)
 
     /// Once any collection exists: with none, the two views list the same rows.
-    private var showsViewPicker: Bool { !model.libraryCollections.collections.isEmpty }
+    private var showsViewPicker: Bool { !model.libraryCollectionsShown.collections.isEmpty }
 
     private var viewPicker: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -406,7 +437,7 @@ struct ExperienceLibraryScreen: View {
     }
 
     private func beginCollectionRename(_ row: LibraryCollectionRow) {
-        guard let collection = model.libraryCollections.collections.first(where: { $0.id == row.collectionID }) else { return }
+        guard let collection = model.shownCollection(id: row.collectionID) else { return }
         collectionRenameText = collection.name
         renamingCollection = collection
     }
@@ -535,7 +566,8 @@ struct ExperienceLibraryScreen: View {
             accessError: model.libraryAccessError,
             itemCount: model.libraryItems.count + model.libraryCollections.collections.count,
             isCaughtUp: model.libraryIsCaughtUp,
-            visibleCount: listEntries.count
+            visibleCount: listEntries.count,
+            collectionsLoading: model.libraryCollectionsLoading
         )
     }
 
@@ -576,6 +608,13 @@ struct ExperienceLibraryScreen: View {
                 model.libraryQueryChanged()
             }
             .experienceListBlock(horizontalSizeClass: horizontalSizeClass)
+        case .loading:
+            // Until Following's collections know their saved episodes (#5583), so those never draw loose and then move.
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 88)
+                .accessibilityLabel("Loading your collections")
+                .accessibilityIdentifier("library.collections.loading")
+                .experienceListBlock(horizontalSizeClass: horizontalSizeClass)
         case .list:
             ForEach(listEntries) { entry in
                 listRow(entry)
@@ -602,7 +641,11 @@ struct ExperienceLibraryScreen: View {
                 addToQueue: { model.queueCollection(collection.progress) },
                 rename: { beginCollectionRename(collection) },
                 exportMargins: { model.exportCollectionMargins(collectionID: collection.collectionID) },
-                delete: { deletingCollection = collection }
+                delete: LibraryCollectionKind(collectionID: collection.collectionID).isFollowingOnly
+                    ? nil : { deletingCollection = collection },
+                showInFollowing: LibraryCollectionKind(collectionID: collection.collectionID).followingListID.map { listID in
+                    { CollectionLinkRouter.shared.open(.following(listID), model: model) }
+                }
             )
             .disabled(isSelecting)
             .libraryRowLayout(horizontalSizeClass: horizontalSizeClass)
@@ -639,7 +682,8 @@ struct ExperienceLibraryScreen: View {
         // Cleared after this turn: `onReceive` runs inside the publisher's send, before the new value is stored, so
         // clearing it here would be overwritten and the collection would open again on the tab's next appearance.
         Task { @MainActor in if CollectionLinkRouter.shared.pending == target { CollectionLinkRouter.shared.pending = nil } }
-        guard model.libraryCollections.collections.contains(where: { $0.id == id }) else { return }
+        // A Following-only collection (#5583) may not be drawn yet when Following's link opens it; its screen waits.
+        guard model.shownCollection(id: id) != nil || LibraryCollectionKind(collectionID: id).isFollowingOnly else { return }
         if isSelecting { endSelecting() }
         openCollection = nil
         Task { @MainActor in openCollection = id }

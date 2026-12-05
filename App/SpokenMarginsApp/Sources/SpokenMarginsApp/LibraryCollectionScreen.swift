@@ -39,8 +39,22 @@ struct LibraryCollectionScreen: View {
         model.libraryCollectionRows.first { $0.collectionID == collectionID }
     }
 
+    /// The stored collection, which edits act on; nil for a Following-only collection (#5583), which isn't stored.
     private var collection: ItemCollection? {
         model.libraryCollections.collections.first { $0.id == collectionID }
+    }
+
+    /// The Following collection this is, when it has no Library part (#5583).
+    private var followingOnlyListID: String? { LibraryCollectionKind(collectionID: collectionID).followingListID }
+
+    /// Items that belong only through one of the collection's shows (#5583): "Remove from Collection" would bring them
+    /// straight back, so it is never offered for them.
+    private var derivedItemIDs: Set<String> { model.libraryCollectionsShown.derivedItemIDs[collectionID] ?? [] }
+
+    /// Select's Remove from Collection, only while every ticked item was filed by hand.
+    private var collectionForSelect: ItemCollection? {
+        guard let collection, !selectedRows.contains(where: { derivedItemIDs.contains($0.id) }) else { return nil }
+        return collection
     }
 
     private var entryIDs: [String] { row?.progress.itemIDs ?? [] }
@@ -81,7 +95,7 @@ struct LibraryCollectionScreen: View {
         .librarySelectActions(
             isSelecting: isSelecting,
             selectedRows: selectedRows,
-            collection: collection,
+            collection: collectionForSelect,
             done: endSelecting)
         .collectionRenameAlert(
             collection: $renaming, text: $renameText,
@@ -135,7 +149,14 @@ struct LibraryCollectionScreen: View {
                         model.exportCollectionMargins(collectionID: collectionID)
                     }
                     Button("Rename…", systemImage: "pencil", action: beginRename)
-                    Button("Delete Collection…", systemImage: "trash", role: .destructive) { confirmsDelete = true }
+                    // A Following-only collection is deleted on Following (#5583).
+                    if let followingOnlyListID {
+                        Button("Show in Following", systemImage: AppRoot.sources.systemImage) {
+                            CollectionLinkRouter.shared.open(.following(followingOnlyListID), model: model)
+                        }
+                    } else {
+                        Button("Delete Collection…", systemImage: "trash", role: .destructive) { confirmsDelete = true }
+                    }
                 } label: {
                     Label("More", systemImage: "ellipsis.circle")
                 }
@@ -200,7 +221,7 @@ struct LibraryCollectionScreen: View {
             mayShowLoaded: true, showsFinishedCheck: true,
             offer: { pendingNewMarginsOffer = $0 },
             onOpen: { open(entry.row) },
-            onRemoveFromCollection: { removeFromCollection(entry.itemID) })
+            onRemoveFromCollection: derivedItemIDs.contains(entry.itemID) ? nil : { removeFromCollection(entry.itemID) })
         if isSelecting {
             LibrarySelectableRow(
                 isSelected: selection.contains(entry.itemID),
@@ -231,7 +252,7 @@ struct LibraryCollectionScreen: View {
     }
 
     private func beginRename() {
-        guard let collection else { return }
+        guard let collection = model.shownCollection(id: collectionID) else { return }
         renameText = collection.name
         renaming = collection
     }

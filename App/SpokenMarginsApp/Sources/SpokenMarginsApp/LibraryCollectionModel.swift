@@ -21,6 +21,12 @@ final class LibraryCollectionModel: ObservableObject {
     }
     /// What each imported folder or link list remembers (#3769), keyed by its collection's ID; read with the Library.
     @Published private(set) var folders: [LibraryFolderRecord] = []
+    /// Each saved episode of a followed show, with its show's feed key (#5583): built off the main thread by
+    /// `refreshFollowingCollectionMembers`, so a Following collection's saved episodes join it in the Library.
+    @Published private(set) var followedItemFeeds: [String: FollowedItemFeed] = [:]
+    /// Set once `followedItemFeeds` has been read, so the Collections view never draws a Following collection's episodes
+    /// loose and then snaps them into its row.
+    @Published private(set) var hasReadFollowedItemFeeds = false
     /// Set while a folder or link list is being imported as a collection, so the importers it calls report to it
     /// instead of putting up a banner per file (#3769).
     var importCapture: CollectionImportCapture?
@@ -47,6 +53,12 @@ final class LibraryCollectionModel: ObservableObject {
         if stored != collections { collections = stored }
         if !hasRead { hasRead = true }
         if let storedFolders, storedFolders != folders { folders = storedFolders }
+    }
+
+    /// The saved episodes of followed shows, after a read (#5583).
+    func publishFollowedItemFeeds(_ feeds: [String: FollowedItemFeed]) {
+        if feeds != followedItemFeeds { followedItemFeeds = feeds }
+        if !hasReadFollowedItemFeeds { hasReadFollowedItemFeeds = true }
     }
 
     /// Makes a collection holding `itemIDs`, in that order (Select's Add to Collection, a new name typed inline).

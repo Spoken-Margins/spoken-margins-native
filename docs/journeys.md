@@ -133,6 +133,8 @@ The owner's one-phone version, with prepared packets and an episode that shares 
    - Pass: its items and their Margins are still there.
 4. Make a course across tabs (#4343). Make "HIST 210" again from an item's Add to Collection. On Following, long-press a followed show, choose **Collections…**, and tick "HIST 210" (its second line reads "In your Library"). Tap the HIST 210 chip, then the line "In your Library · 1 saved" under the chips; on the collection screen that opens, tap "In Following · 1 show".
    - Pass: each line opens the other tab on that collection's screen. Rename it from either screen and both tabs show the new name; the rename alert says "Renames it in your Library and in Following." Delete it: the item stays in the Library and the show stays followed.
+5. A Following collection fills itself in the Library (#5583). On Following, make a collection "Space news" with two followed podcasts, and save one episode from each. In the Library, choose Collections, then All Items, then Collections again. Then on Following remove one of the shows from "Space news" and come back.
+   - Pass: "Space news" is a collection row holding both episodes, with no filing step, and neither episode is listed loose. All Items lists each episode once, with "in Space news" on its line. Its long-press menu has Show in Following and no Delete. After the show is removed, its episode leaves the row and is still in All Items.
 
 ## J9 — Hear a friend's new Margins before carrying on
 

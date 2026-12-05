@@ -306,6 +306,8 @@ struct ExperienceSourcesScreen: View, Equatable {
                 await model.reloadFollowLists()
                 await model.reloadListLinks()
                 await model.reloadRuleSuggestions()
+                // A chip's "In your Library · N saved" counts the saved episodes of its shows (#5583).
+                await model.refreshFollowingCollectionMembers()
             }
             .trackedSheet(item: $sharingList) { list in
                 ShareFollowListSheet(model: model, list: list, subscriptions: feed.inputs.subscriptions)

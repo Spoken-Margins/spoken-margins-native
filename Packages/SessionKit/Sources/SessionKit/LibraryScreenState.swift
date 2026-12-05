@@ -27,10 +27,16 @@ public enum LibraryScreenState: Equatable, Sendable {
     case caughtUp
     case noMatches
     case list
+    /// The Collections view before Following's collections know their saved episodes (#5583), so those episodes never
+    /// draw loose and then move into their collection's row.
+    case loading
 
-    public static func resolve(accessError: String?, itemCount: Int, isCaughtUp: Bool, visibleCount: Int) -> LibraryScreenState {
+    public static func resolve(
+        accessError: String?, itemCount: Int, isCaughtUp: Bool, visibleCount: Int, collectionsLoading: Bool = false
+    ) -> LibraryScreenState {
         if let accessError { return .cannotOpen(LibraryAccessNote(accessError: accessError)) }
         if itemCount == 0 { return .empty }
+        if collectionsLoading { return .loading }
         if isCaughtUp { return .caughtUp }
         if visibleCount == 0 { return .noMatches }
         return .list
