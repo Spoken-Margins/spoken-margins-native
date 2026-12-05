@@ -258,7 +258,7 @@ struct ExperienceMarginsScreen: View, Equatable {
                 var collections: [ItemCollection] = []
                 if tag?.hasPrefix(MarginCollectionQuery.collectionTagPrefix) == true {
                     guard let stored = try? model.store?.loadItemCollections() else { return }
-                    collections = stored
+                    collections = model.shownCollections(from: stored)
                 }
                 model.marginCollectionQuery.selectScope(tag: tag, collections: collections)
             }
@@ -267,8 +267,9 @@ struct ExperienceMarginsScreen: View, Equatable {
 
     private func loadCollections() {
         guard let stored = try? model.store?.loadItemCollections() else { return }
-        collections = stored
-        model.marginCollectionQuery.refreshCollection(from: stored)
+        // A Following collection's saved episodes make it a collection here too (#5583).
+        collections = model.shownCollections(from: stored)
+        model.marginCollectionQuery.refreshCollection(from: collections)
     }
 
     /// "Paper notes table" › Markdown or CSV: the table for the tab's scope, then the share sheet (#4340).

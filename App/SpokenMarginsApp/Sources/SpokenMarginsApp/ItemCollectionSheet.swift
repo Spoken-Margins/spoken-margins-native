@@ -45,6 +45,12 @@ struct ItemCollectionSheet: View {
         collection.itemIDs.contains(item.id) || collection.itemIDs.contains(where: olderDrafts.contains)
     }
 
+    /// The collections this item is in through one of their shows (#5583): ticked and dimmed, since unticking it here
+    /// can't take it out. Removing the show from the collection on Following does.
+    private var fromItsShows: Set<String> {
+        model.libraryCollectionsShown.collectionIDs(derivingItemID: item.id)
+    }
+
     private func followingPart(of collection: ItemCollection) -> FollowList? {
         CollectionNames.list(pairedWith: collection.id, collections: collections, lists: listsState.lists)
     }
@@ -61,10 +67,21 @@ struct ItemCollectionSheet: View {
                             .foregroundStyle(AppColors.secondaryText)
                     }
                     let olderDrafts = olderDraftIDs
+                    let fromShows = fromItsShows
                     ForEach(rows) { row in
                         switch row {
-                        case .library(let collection): libraryRow(collection, isMember: holdsItem(collection, olderDrafts: olderDrafts))
-                        case .followingOnly(let list, let showCount): followingOnlyRow(list, showCount: showCount)
+                        case .library(let collection):
+                            if fromShows.contains(collection.id), !holdsItem(collection, olderDrafts: olderDrafts) {
+                                fromShowRow(name: collection.name, id: collection.id)
+                            } else {
+                                libraryRow(collection, isMember: holdsItem(collection, olderDrafts: olderDrafts))
+                            }
+                        case .followingOnly(let list, let showCount):
+                            if fromShows.contains(LibraryCollectionKind.followingID(listID: list.id)) {
+                                fromShowRow(name: list.name, id: LibraryCollectionKind.followingID(listID: list.id))
+                            } else {
+                                followingOnlyRow(list, showCount: showCount)
+                            }
                         }
                     }
                 } header: {
@@ -148,6 +165,27 @@ struct ItemCollectionSheet: View {
             Button("Delete", role: .destructive) { delete(collection) }
             Button("Rename") { beginRename(collection) }.tint(AppColors.swipeOchre)
         }
+    }
+
+    /// A collection the item is in through one of its shows (#5583): ticked, dimmed and not tappable, with the reason.
+    private func fromShowRow(name: String, id: String) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).foregroundStyle(AppColors.text)
+                Text("From one of its shows")
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.secondaryText)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Image(systemName: "checkmark").foregroundStyle(AppColors.secondaryText).accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .opacity(0.6)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isSelected)
+        .accessibilityHint("To take it out, remove its show from the collection in Following.")
+        .accessibilityIdentifier("collection.fromShowRow.\(id)")
     }
 
     /// A collection that holds only shows so far: its name, and "In Following · 3 shows" under it. Tapping it makes its

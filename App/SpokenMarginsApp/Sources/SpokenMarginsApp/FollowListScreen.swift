@@ -54,6 +54,7 @@ struct FollowListScreen: View {
             await model.reloadFollowLists()
             await model.reloadListeningRules()
             await model.reloadListLinks()
+            await model.refreshFollowingCollectionMembers() // "In your Library · N saved" counts its shows' episodes (#5583)
         }
         // Its own alert, on the group rather than the list, so it can follow the rename alert's dismissal.
         .alert("Can’t save that name", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {

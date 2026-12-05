@@ -73,21 +73,26 @@ struct CollectionLinkRow: View {
         let lists = listsState.lists
         switch side {
         case .following(let listID):
-            guard libraryCollections.hasRead,
-                  let list = lists.first(where: { $0.id == listID }),
-                  let collection = CollectionNames.collection(pairedWith: listID, collections: collections, lists: lists)
-            else { return nil }
-            // Recently Deleted is not counted: the row's progress counts only items still in the Library.
-            let saved = model.libraryCollectionRows.first { $0.collectionID == collection.id }?.progress.itemCount ?? 0
+            guard libraryCollections.hasRead, let list = lists.first(where: { $0.id == listID }) else { return nil }
+            // A Following-only collection is in the Library once it holds a saved episode (#5583); its Library id is
+            // built from the list's.
+            let libraryID = CollectionNames.collection(pairedWith: listID, collections: collections, lists: lists)?.id
+                ?? LibraryCollectionKind.followingID(listID: listID)
+            // Recently Deleted is not counted: the row's progress counts only items still in the Library. The saved
+            // episodes of its shows count (#5583).
+            guard let row = model.libraryCollectionRows.first(where: { $0.collectionID == libraryID }) else { return nil }
+            let saved = row.progress.itemCount
             return Link(
-                target: .library(collection.id), symbol: AppRoot.library.systemImage,
+                target: .library(libraryID), symbol: AppRoot.library.systemImage,
                 text: CollectionNamesWords.inLibrary(savedCount: saved),
                 accessibilityLabel: CollectionNamesWords.libraryLinkAccessibilityLabel(name: list.name, savedCount: saved),
                 identifier: "collection.link.library")
         case .library(let collectionID):
             guard listsState.hasRead,
-                  let collection = collections.first(where: { $0.id == collectionID }),
-                  let list = CollectionNames.list(pairedWith: collectionID, collections: collections, lists: lists)
+                  let collection = model.shownCollection(id: collectionID),
+                  let list = LibraryCollectionKind(collectionID: collectionID).followingListID
+                    .flatMap({ listID in lists.first { $0.id == listID } })
+                    ?? CollectionNames.list(pairedWith: collectionID, collections: collections, lists: lists)
             else { return nil }
             // Only shows still followed count.
             let shows = FollowListScreens.shows(in: list, subscriptions: subscriptions).count

@@ -13,7 +13,11 @@ struct LibraryCollectionRowView: View {
     let addToQueue: () -> Void
     let rename: () -> Void
     let exportMargins: () -> Void
-    let delete: () -> Void
+    /// Nil for a Following-only collection (#5583): deleting it from the Library would delete the Following collection,
+    /// so it is deleted there.
+    let delete: (() -> Void)?
+    /// "Show in Following", for a Following-only collection (#5583).
+    var showInFollowing: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 0) {
@@ -67,14 +71,20 @@ struct LibraryCollectionRowView: View {
             Button(LibraryBulkAction.addToQueue.title, systemImage: LibraryBulkAction.addToQueue.symbol, action: addToQueue)
             Button("Export Margins…", systemImage: "doc.text", action: exportMargins)
             Button("Rename…", systemImage: "pencil", action: rename)
-            Button("Delete Collection…", systemImage: "trash", role: .destructive, action: delete)
+            if let showInFollowing {
+                Button("Show in Following", systemImage: AppRoot.sources.systemImage, action: showInFollowing)
+            }
+            if let delete {
+                Button("Delete Collection…", systemImage: "trash", role: .destructive, action: delete)
+            }
         }
         // The same actions for VoiceOver and Switch Control, which can't long-press (#1917).
         .accessibilityActions {
             Button(LibraryBulkAction.addToQueue.title, action: addToQueue)
             Button("Export Margins", action: exportMargins)
             Button("Rename", action: rename)
-            Button("Delete Collection", action: delete)
+            if let showInFollowing { Button("Show in Following", action: showInFollowing) }
+            if let delete { Button("Delete Collection", action: delete) }
         }
     }
 

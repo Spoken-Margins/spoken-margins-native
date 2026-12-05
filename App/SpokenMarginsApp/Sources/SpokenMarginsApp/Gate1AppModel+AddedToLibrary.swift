@@ -17,7 +17,7 @@ extension Gate1AppModel {
         // Says, in Diagnostics, whether the Library lists what this confirmation says was added, and if not, why (#4178):
         // in the Collections view an item inside a collection is listed in its collection's row (#3769).
         diagnostics["addedToLibraryVisibility"] = LibraryCollectionListEngine.addedItemVisibility(
-            itemId: itemId, rows: libraryItems, collections: libraryCollections.collections, query: libraryQuery,
+            itemId: itemId, rows: libraryItems, collections: libraryCollectionsShown.collections, query: libraryQuery,
             mode: libraryCollections.viewMode)
         startPublicSourceCheck(itemId: itemId) // the listener added this item: the one moment to look at its public copy (#3449)
         let confirmation = AddedToLibraryConfirmation(title: title, nowPlayingIsEmpty: nowPlayingIsEmpty)

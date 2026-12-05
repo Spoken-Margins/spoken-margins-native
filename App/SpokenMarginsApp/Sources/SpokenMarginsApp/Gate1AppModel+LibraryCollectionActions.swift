@@ -22,22 +22,29 @@ extension Gate1AppModel {
         reportConfirmation(LibraryCollectionQueueing.banner(added: added, name: progress.name))
     }
 
-    /// Export Margins with the collection's sessions ticked, through the Library's own export.
+    /// Export Margins with the collection's sessions ticked, through the Library's own export. A Following collection's
+    /// saved episodes count as its items (#5583).
     func exportCollectionMargins(collectionID: String) {
-        guard let collection = libraryCollections.collections.first(where: { $0.id == collectionID }) else { return }
+        guard let collection = shownCollection(id: collectionID) else { return }
         openBatchExport(scopedTo: ItemCollectionScope(collection))
     }
 
     /// Rename a collection: both its parts when it also holds shows on Following (#4343). Returns the refusal to show
     /// (an empty or taken name, a name a collection of shows can't have, or a failed save), or nil once renamed.
     func renameCollection(collectionID: String, to name: String) async -> String? {
-        await renameCollectionPair(collectionID: collectionID, listID: followingPart(ofCollection: collectionID)?.id, to: name)
+        // A Following-only collection shown in the Library is its Following part: renaming it renames that (#5583).
+        if let listID = LibraryCollectionKind(collectionID: collectionID).followingListID {
+            return await renameCollectionPair(collectionID: nil, listID: listID, to: name)
+        }
+        return await renameCollectionPair(collectionID: collectionID, listID: followingPart(ofCollection: collectionID)?.id, to: name)
     }
 
     /// Delete Collection: the collection goes, and every item and Margin in it stays in the Library. `quiet` leaves the
     /// confirmation out, for Undo of a link list that already says what it did (#4683).
     @discardableResult
     func deleteCollection(collectionID: String, quiet: Bool = false) async -> Bool {
+        // A Following-only collection is deleted on Following, never from the Library (#5583): it offers no Delete.
+        if LibraryCollectionKind(collectionID: collectionID).isFollowingOnly { return false }
         // A collection that also holds shows goes on both tabs, Following first (#4343). Its shows stay followed. Undo of
         // a link list's arrival (`quiet`) takes back only the Library collection it made: a Following collection that
         // happens to share its name was the listener's before, and stays.

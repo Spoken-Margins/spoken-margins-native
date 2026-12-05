@@ -206,8 +206,9 @@ extension Gate1AppModel {
         }
     }
 
-    /// The Margins tab's collection scope follows a change to the collections.
+    /// The Margins tab's collection scope follows a change to the collections, Following collections' saved episodes
+    /// included (#5583).
     func collectionsChanged() {
-        marginCollectionQuery.refreshCollection(from: libraryCollections.collections)
+        marginCollectionQuery.refreshCollection(from: libraryCollectionsShown.collections)
     }
 }
