@@ -3503,6 +3503,41 @@ public final class SessionEngine {
         return snapshot
     }
 
+    /// Remove on the Margin sheet's "Missed tries to end the Margin?" (#5593): the words lose the tail in one update,
+    /// as `MarginEndAttemptTail.wordsAfterRemoving` says. Nothing is written unless the Margin still has exactly the
+    /// words the tail was found in (`before`), so a transcription that landed meanwhile is never cut by a stale tail.
+    /// The tidy answer is not touched. Returns whether the words were written.
+    @discardableResult
+    public func removeEndTail(
+        interjectionId: String, sessionId: String? = nil, tail: MarginEndAttemptTail, before: MarginEndAttemptTail.Words
+    ) throws -> Bool {
+        guard !transcriptWasDeleted(interjectionId, sessionId), let after = tail.wordsAfterRemoving(from: before) else {
+            return false
+        }
+        return try replaceMarginWords(interjectionId: interjectionId, sessionId: sessionId, expecting: before, with: after)
+    }
+
+    /// Undo of Remove, or putting the words back when the recording couldn't be swapped: the words return to `before`,
+    /// only while they are still `after`.
+    @discardableResult
+    public func putBackEndTail(
+        interjectionId: String, sessionId: String? = nil, before: MarginEndAttemptTail.Words, after: MarginEndAttemptTail.Words
+    ) throws -> Bool {
+        try replaceMarginWords(interjectionId: interjectionId, sessionId: sessionId, expecting: after, with: before)
+    }
+
+    private func replaceMarginWords(
+        interjectionId: String, sessionId: String?, expecting: MarginEndAttemptTail.Words, with replacement: MarginEndAttemptTail.Words
+    ) throws -> Bool {
+        var written = false
+        try updateInterjection(interjectionId, sessionId: sessionId) { interjection in
+            guard MarginEndAttemptTail.Words(interjection) == expecting else { return }
+            replacement.apply(to: &interjection)
+            written = true
+        }
+        return written
+    }
+
     /// "Use my original words": drops the approved tidy and shows the transcript again. The decision is cleared too, so
     /// the proposal is offered again.
     @discardableResult

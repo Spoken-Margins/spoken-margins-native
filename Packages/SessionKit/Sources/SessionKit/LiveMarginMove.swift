@@ -327,6 +327,16 @@ public enum LiveMarginMove {
         ("sharedAs", { now, _ in !(now.sharedAs ?? []).isEmpty }),
         ("tidyDecision", { $0.tidyDecision != $1.tidyDecision }),
         ("paperRole", { $0.paperRole != $1.paperRole }),
+        // Missed tries removed on the Margin sheet (#5593): the words became a shorter start of the moved copy's. A
+        // transcription that finished meanwhile writes other words, not a shorter start, and is not the listener's.
+        ("transcript", { now, moved in
+            guard let before = moved.transcript, let after = now.transcript, after != before else { return false }
+            return before.precomposedStringWithCanonicalMapping.hasPrefix(after)
+        }),
+        ("alignedTranscript", { now, moved in
+            guard let before = moved.alignedTranscript?.segments, let after = now.alignedTranscript?.segments else { return false }
+            return after.count < before.count && before.starts(with: after)
+        }),
         // Edited words: shown words that are neither the moved copy's nor what a transcription wrote meanwhile.
         ("displayText", { now, moved in
             guard let shown = now.displayText else { return false }
@@ -339,9 +349,9 @@ public enum LiveMarginMove {
         "id": "fixed by the move", "itemId": "fixed by the move", "sessionId": "fixed by the move",
         "targetType": "fixed by the move", "targetId": "fixed by the move", "createdAt": "the capture time, kept",
         "roughPercent": "the move", "anchor": "the move, then the context job", "audioPath": "the move: the same recording",
-        "audioStatus": "the move", "transcriptionStatus": "the transcription job", "transcript": "the transcription job",
+        "audioStatus": "the move", "transcriptionStatus": "the transcription job",
         "cleanedTranscript": "the transcription job", "anchorContextStatus": "the context job",
-        "alignedTranscript": "the transcription job", "podcastAnchorEvidence": "the evidence job (never for a moved Margin)",
+        "podcastAnchorEvidence": "the evidence job (never for a moved Margin)",
         "sourceExactEditionSHA256": "the evidence job", "podcastAnchorEvidenceCaptureStatus": "the move: unavailable",
         "podcastAnchorEvidenceFailureReason": "the evidence job", "captureKind": "fixed by the move",
         "replyTo": "fixed at capture: a moved Margin answers nothing new",

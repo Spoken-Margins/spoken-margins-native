@@ -313,6 +313,8 @@ final class LiveMarginMoveItemSideTests: XCTestCase {
             ("edited words", { $0.displayText = "My own words" }),
             ("tidy answered", { $0.tidyDecision = MarginTidyDecision(choice: .keptOriginal, decidedAt: Date(timeIntervalSince1970: 1)) }),
             ("Paper note role", { $0.paperRole = .purpose }),
+            // Remove on "Missed tries to end the Margin?" (#5593) leaves a shorter start of the words.
+            ("missed tries removed", { $0.transcript = "Sa" }),
         ]
         for (name, change) in changes {
             try setUpWithError()

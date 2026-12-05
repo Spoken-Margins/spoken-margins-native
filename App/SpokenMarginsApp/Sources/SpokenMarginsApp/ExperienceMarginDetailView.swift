@@ -1,4 +1,5 @@
 import SessionKit
+import SessionKitAudio
 import SwiftUI
 import UIKit
 
@@ -18,6 +19,12 @@ struct ExperienceMarginDetailView: View {
     @State private var loadedPlacement: MarginPlacement?
     @State private var isPreparingMarkdown = false
     @StateObject private var tidy = MarginTidyCardModel()
+    /// Missed tries to end the Margin (#5593): the removal held for Undo until the sheet closes or Tidy is answered,
+    /// whether a Remove is under way, and whether the last one failed.
+    @State private var endTailRemoval: MarginEndTailRemoval.Removal?
+    @State private var endTailBusy = false
+    @State private var endTailFailed = false
+    @State private var endTailAnsweredLeaveIn = false
     /// Saved live-session photos (#4180), observed directly so the photo appears once the launch load finishes.
     @ObservedObject private var photoIndex = SavedMarginPhotoIndex.shared
     /// 40% of this screen, for the photo's height, as on the live session's Margin screen; measured, not read from the device.
@@ -155,6 +162,48 @@ struct ExperienceMarginDetailView: View {
         .accessibilityIdentifier("marginDetail.more.button")
     }
 
+    // MARK: Missed tries to end the Margin (#5593)
+
+    private func removeEndTail(_ tail: MarginEndAttemptTail) {
+        guard !endTailBusy else { return }
+        endTailBusy = true
+        let margin = current.interjection
+        Task {
+            let removal = await model.removeMarginEndTail(margin, tail: tail)
+            endTailBusy = false
+            guard let removal else {
+                endTailFailed = true
+                return
+            }
+            withMotion(.easeInOut(duration: 0.3)) {
+                endTailFailed = false
+                endTailRemoval = removal
+            }
+            AccessibilityNotification.Announcement("Removed. Undo is available.").post()
+        }
+    }
+
+    private func leaveInEndTail(_ tail: MarginEndAttemptTail) {
+        model.leaveInMarginEndTail(current.interjection, tail: tail)
+        withMotion(.easeInOut(duration: 0.3)) { endTailAnsweredLeaveIn = true }
+    }
+
+    private func undoEndTail() {
+        guard let removal = endTailRemoval else { return }
+        if model.undoMarginEndTail(current.interjection, removal: removal) {
+            withMotion(.easeInOut(duration: 0.3)) { endTailRemoval = nil }
+            AccessibilityNotification.Announcement("Put back.").post()
+        } else {
+            model.reportFailure("Couldn't put the words back.")
+        }
+    }
+
+    /// The sheet closed or the Tidy card was answered: the removal stands, its backup goes, and Undo is gone.
+    private func settleEndTailRemoval() {
+        endTailRemoval?.finish()
+        endTailRemoval = nil
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -170,12 +219,35 @@ struct ExperienceMarginDetailView: View {
                             photo: photo.photo, altText: photo.altText(for: current.interjection), maxHeight: photoMaxHeight
                         )
                     }
-                    Text(current.fullText)
-                        .font(.system(.title3, design: .serif))
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if tidy.showsCard(for: current.interjection) {
-                        MarginTidyCard(margin: current.interjection, card: tidy)
+                    // Missed tries to end the Margin (#5593): the words, the question and the Removed line share one
+                    // row, so no separator falls between them. The Tidy proposal waits while the question shows.
+                    let endTail = endTailAnsweredLeaveIn || endTailRemoval != nil ? nil : model.marginEndTail(for: current.interjection)
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let endTail {
+                            MarginEndTailText(layout: MarginEndTailWords.layout(shown: current.fullText, margin: current.interjection, tail: endTail))
+                            MarginEndTailQuestion(
+                                failed: endTailFailed, busy: endTailBusy,
+                                onRemove: { removeEndTail(endTail) },
+                                onLeaveIn: { leaveInEndTail(endTail) }
+                            )
+                            .transition(.opacity)
+                        } else {
+                            Text(current.fullText)
+                                .font(.system(.title3, design: .serif))
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if endTailRemoval != nil {
+                            MarginEndTailRemovedLine(onUndo: undoEndTail)
+                                .transition(.opacity)
+                        }
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier(endTail == nil ? "marginDetail.words" : "marginDetail.endTail.row")
+                    if tidy.showsCard(for: current.interjection),
+                       endTail == nil || MarginTidyCardState.state(for: current.interjection) == .used {
+                        MarginTidyCard(margin: current.interjection, card: tidy, onAnswered: settleEndTailRemoval)
+                            .transition(.opacity.combined(with: .offset(y: 8)))
                     }
                     Text("\(current.isWritten ? "Written Margin" : "Voice Margin") · \(current.itemTitle)")
                         .font(.subheadline)
@@ -319,6 +391,7 @@ struct ExperienceMarginDetailView: View {
             .onDisappear {
                 exportAfterNotice?.discard()
                 exportAfterNotice = nil
+                settleEndTailRemoval()
             }
             .onDisappear {
                 // Having been opened is what clears the mark (#1976); it stays while the note is on screen.

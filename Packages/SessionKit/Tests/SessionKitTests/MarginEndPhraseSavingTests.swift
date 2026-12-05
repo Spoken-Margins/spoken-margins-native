@@ -133,6 +133,27 @@ final class MarginEndPhraseSavingTests: XCTestCase {
         XCTAssertEqual(Double(ms), 1_500, accuracy: 150, "the phrase is cut from the audio")
     }
 
+    /// #5593 row 1: the owner's own Margin. The live recogniser heard "end margin" and ended it, but the file was written
+    /// down as "And margin? And margin? And": both repeats and the clipped last "And" go at save.
+    func testTheOwnersRepeatedTriesAndAClippedLastAndAreCutAtSave() async throws {
+        let file = try MarginEndPhraseSavingTone.write(seconds: 6, to: directory.appending(path: "margin.m4a"))
+        let spoken: [(String, Int)] = [("We", 0), ("kept", 400), ("going.", 800), ("And", 1_800), ("margin?", 2_200),
+                                       ("And", 3_200), ("margin?", 3_600), ("And", 4_600)]
+        let said = AlignedInterjectionTranscript(
+            text: spoken.map(\.0).joined(separator: " "), localeIdentifier: "en_US",
+            segments: spoken.enumerated().map {
+                AlignedTranscriptSegment(id: "seg-\($0.offset)", text: $0.element.0, startMs: $0.element.1, endMs: $0.element.1 + 300)
+            }
+        )
+        let prepared = try XCTUnwrap(await MarginEndPhraseSaving.prepare(audioURL: file, transcript: said, isSwitchedOn: true, endedByPhrase: true))
+        XCTAssertEqual(MarginEndPhraseSaving.wordsToSave(heard: said, prepared: prepared)?.text, "We kept going.")
+        MarginEndPhraseSaving.finish(prepared, wordsSaved: true)
+        guard case .milliseconds(let ms) = RecordedFileDuration.measure(file) else { return XCTFail("duration") }
+        XCTAssertEqual(Double(ms), 1_650, accuracy: 150, "cut 150 ms before the first try")
+        let saved = await MarginEndPhraseSaving.prepare(audioURL: file, transcript: said, isSwitchedOn: true, endedByPhrase: false)
+        XCTAssertNil(saved, "Save & resume (not ended by the phrase) keeps every word; the sheet asks instead")
+    }
+
     func testAMarginEndedByTheScreenOnWordsThatEndLikeThePhraseKeepsAllOfIt() async throws {
         let file = try MarginEndPhraseSavingTone.write(seconds: 4, to: directory.appending(path: "margin.m4a"))
         let before = try Data(contentsOf: file)
