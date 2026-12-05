@@ -177,23 +177,26 @@ enum ShareLinkCardPicture {
         return fitted
     }
 
-    private static func dotDiameter(_ size: CGFloat) -> CGFloat { (size * 0.17).rounded() }
-    private static func dotStep(_ size: CGFloat) -> CGFloat { dotDiameter(size) * 2.6 }
-    private static func dotGap(_ size: CGFloat) -> CGFloat { dotDiameter(size) * 0.8 }
+    /// The dots are the size and rhythm of the old "“…”" ellipsis, so the row reads as the quote going on.
+    private static func dotDiameter(_ size: CGFloat) -> CGFloat { (size * 0.22).rounded() }
+    private static func dotStep(_ size: CGFloat) -> CGFloat { dotDiameter(size) * 2.4 }
+    private static func dotGap(_ size: CGFloat) -> CGFloat { dotDiameter(size) * 0.6 }
 
-    /// The quote's words as dots on the hook's baseline, from just after the "“" to past `edge`, where the last one is
-    /// cut in half. They fade over the last stretch, so the sentence reads as going on past the card (#5809). Placed from
-    /// the edge back, so the cut is the same for every name.
+    /// The quote's words as dots on the hook's baseline, from just after the "“" to `edge`, where the last one is cut
+    /// in half. They fade over the last stretch, so the sentence reads as going on past the card (#5809). The spacing
+    /// stretches a little so both ends are the same for every name: the same gap after the "“", the same cut.
     private static func drawTrailingDots(from start: CGFloat, baseline: CGFloat, size: CGFloat, to edge: CGFloat, in context: CGContext) {
         let diameter = dotDiameter(size)
-        let step = dotStep(size)
+        let first = start + dotGap(size) + diameter / 2
+        guard edge - first >= dotStep(size) else { return }
+        let gaps = ((edge - first) / dotStep(size)).rounded(.down)
+        let step = (edge - first) / gaps
         let fade: CGFloat = 160
-        var centre = edge
-        while centre - diameter / 2 >= start + dotGap(size) {
+        for index in 0...Int(gaps) {
+            let centre = first + CGFloat(index) * step
             let alpha = centre < edge - fade ? 1 : 0.3 + 0.7 * (edge - centre) / fade
             context.setFillColor(rule.withAlphaComponent(alpha).cgColor)
             context.fillEllipse(in: CGRect(x: centre - diameter / 2, y: baseline - diameter, width: diameter, height: diameter))
-            centre -= step
         }
     }
 
