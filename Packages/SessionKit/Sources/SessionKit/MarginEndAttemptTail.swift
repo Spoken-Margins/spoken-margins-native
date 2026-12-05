@@ -143,7 +143,9 @@ public struct MarginEndAttemptTail: Sendable, Equatable {
         if let tidy, let cleaned = words.cleanedTranscript, Self.tidyTail(of: cleaned, matching: tokens) == tidy {
             after.cleanedTranscript = tidy.kept
             if words.displayText == cleaned { after.displayText = tidy.kept }
-        } else if words.displayText == nil || words.displayText == words.transcript {
+        } else if words.displayText == words.transcript
+                    || (words.displayText == nil && (words.cleanedTranscript ?? "").isEmpty) {
+            // Shown words that were a tidy text (even with no `displayText`) stay: an approved tidy is never swapped.
             after.displayText = cut.text
         }
         return after

@@ -206,6 +206,14 @@ final class MarginEndAttemptTailTests: XCTestCase {
         XCTAssertEqual(kept.cleanedTranscript, "We kept the turbines running.", "an approved tidy is never wiped")
         XCTAssertEqual(kept.displayText, "We kept the turbines running.")
         XCTAssertEqual(kept.transcript, "We kept the turbines going.", "the transcript and the recording still lose the tries")
+
+        // A used tidy shown with no `displayText` (the shown words fall back to it) is not swapped for the transcript.
+        var noDisplay = otherEnd
+        noDisplay.displayText = nil
+        let fallback = try XCTUnwrap(MarginEndAttemptTail.find(interjection: noDisplay, audioFileExists: true))
+        let afterFallback = try XCTUnwrap(fallback.wordsAfterRemoving(from: .init(noDisplay)))
+        XCTAssertNil(afterFallback.displayText)
+        XCTAssertEqual(afterFallback.cleanedTranscript, "We kept the turbines running.")
     }
 
     func testRemoveAndUndoGoThroughTheStoreAndAStaleTailWritesNothing() throws {

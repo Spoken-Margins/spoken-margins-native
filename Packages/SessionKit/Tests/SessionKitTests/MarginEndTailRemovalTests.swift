@@ -161,13 +161,22 @@ final class MarginEndTailRemovalTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: audioURL.deletingLastPathComponent().path), ["m1.m4a"])
     }
 
-    func testLeftoverBackupsAreSweptAtLaunch() throws {
-        let leftover = directory.appending(path: "interjections/old.m4a.before-trim")
-        try Data("x".utf8).write(to: leftover)
-        try Data("y".utf8).write(to: directory.appending(path: "interjections/keep.m4a"))
-        XCTAssertEqual(MarginEndTailRemoval.sweepLeftoverBackups(in: directory), 1)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appending(path: "interjections/keep.m4a").path))
+    func testABackupLeftByAKilledAppIsSweptAtLaunchAndNothingElse() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "end-tail-\(UUID().uuidString)"))
+        MarginEndTailRemoval.PendingBackups.defaults = defaults
+        defer { MarginEndTailRemoval.PendingBackups.defaults = .standard }
+        try tone(seconds: 6)
+        try store.saveInterjection(margin())
+        let removal = try await remove(margin()) // the app is killed here: no finish, no Undo
+        let unrelated = directory.appending(path: "interjections/other.m4a.before-trim")
+        try Data("x".utf8).write(to: unrelated)
+        MarginEndTailRemoval.resetSweepForTesting()
+        XCTAssertEqual(MarginEndTailRemoval.sweepLeftoverBackups(), 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: removal.backupURL.path))
+        XCTAssertEqual(try loaded().transcript, "We kept going.", "the removal stands")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unrelated.path), "only a held backup goes")
+        XCTAssertEqual(MarginEndTailRemoval.sweepLeftoverBackups(), 0, "once per launch")
+        XCTAssertEqual(MarginEndTailRemoval.PendingBackups.all, [])
     }
 }
 #endif

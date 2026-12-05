@@ -55,7 +55,33 @@ public enum MarginEndTailRemoval {
             try? files.removeItem(at: backup)
             return nil
         }
+        PendingBackups.add(backup)
         return Removal(before: prepared.before, after: prepared.after, audioURL: prepared.audioURL, backupURL: backup)
+    }
+
+    /// The backups held for an Undo, by path, so launch deletes exactly those an app that was killed left behind
+    /// without walking the recordings.
+    enum PendingBackups {
+        static let key = "marginEndTailPendingBackups"
+        nonisolated(unsafe) static var defaults: UserDefaults = .standard
+        private static let lock = NSLock()
+
+        static var all: [String] { lock.withLock { defaults.stringArray(forKey: key) ?? [] } }
+
+        static func add(_ url: URL) {
+            lock.withLock {
+                var paths = defaults.stringArray(forKey: key) ?? []
+                if !paths.contains(url.path) { paths.append(url.path) }
+                defaults.set(paths, forKey: key)
+            }
+        }
+
+        static func remove(_ url: URL) {
+            lock.withLock {
+                let paths = (defaults.stringArray(forKey: key) ?? []).filter { $0 != url.path }
+                defaults.set(paths, forKey: key)
+            }
+        }
     }
 
     /// A removal held for Undo until the sheet closes.
@@ -88,6 +114,7 @@ public enum MarginEndTailRemoval {
             }
             do {
                 _ = try FileManager.default.replaceItemAt(audioURL, withItemAt: backupURL)
+                PendingBackups.remove(backupURL)
                 return true
             } catch {
                 _ = writeWords(before, after)
@@ -100,6 +127,7 @@ public enum MarginEndTailRemoval {
         public func finish() {
             guard claim() else { return }
             try? FileManager.default.removeItem(at: backupURL)
+            PendingBackups.remove(backupURL)
         }
 
         private func claim() -> Bool {
@@ -119,15 +147,29 @@ public enum MarginEndTailRemoval {
         audioURL.deletingLastPathComponent().appending(path: audioURL.lastPathComponent + backupSuffix)
     }
 
-    /// Deletes every `*.before-trim` left under `directory` (and its subfolders) by an app that was killed while a
-    /// sheet held a removal. Returns how many went.
+    /// Deletes the backups an app that was killed while a sheet held a removal left behind: the removal stands.
+    /// Reads the list of held backups, never walks the recordings, and runs once per launch (a second call while a
+    /// sheet holds an Undo would break it). Returns how many went.
     @discardableResult
-    public static func sweepLeftoverBackups(in directory: URL) -> Int {
-        guard let walker = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil) else { return 0 }
+    public static func sweepLeftoverBackups() -> Int {
+        let firstCall = sweepLock.withLock { () -> Bool in
+            defer { swept = true }
+            return !swept
+        }
+        guard firstCall else { return 0 }
         var removed = 0
-        for case let url as URL in walker where url.lastPathComponent.hasSuffix(backupSuffix) {
-            if (try? FileManager.default.removeItem(at: url)) != nil { removed += 1 }
+        for path in PendingBackups.all {
+            let url = URL(fileURLWithPath: path)
+            if url.lastPathComponent.hasSuffix(backupSuffix), (try? FileManager.default.removeItem(at: url)) != nil { removed += 1 }
+            PendingBackups.remove(url)
         }
         return removed
     }
+
+    private static let sweepLock = NSLock()
+    nonisolated(unsafe) private static var swept = false
+
+    /// Test hook: lets a test run the launch sweep again.
+    static func resetSweepForTesting() { sweepLock.withLock { swept = false } }
+
 }

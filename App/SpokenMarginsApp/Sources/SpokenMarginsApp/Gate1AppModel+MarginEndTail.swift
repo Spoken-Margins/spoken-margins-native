@@ -67,8 +67,7 @@ extension Gate1AppModel {
     /// Deletes recordings kept for an Undo that the app was killed before finishing (`*.before-trim`): the removal
     /// stands. Run once at launch, beside the cut-short marks' setup.
     func sweepMarginEndTailBackups() {
-        guard let support = try? applicationSupportDirectory() else { return }
-        let removed = MarginEndTailRemoval.sweepLeftoverBackups(in: support)
+        let removed = MarginEndTailRemoval.sweepLeftoverBackups()
         if removed > 0 { recordDeveloperDiagnostic("margin.endTail.backupSwept", ["count": String(removed)]) }
     }
 
