@@ -9,7 +9,10 @@ import {
   captureReadablePage,
   fallbackReadableMarkdown,
   htmlTablesAsMarkdown,
+  isDataBlob,
   normalizeSocialEmbedsForReading,
+  readableParagraphs,
+  readableText,
   sourceMetadata
 } from "./browserExtractionCore.mjs";
 import {
@@ -18,7 +21,7 @@ import {
   invokeInjectedCapture
 } from "./popupCore.mjs";
 import { BUNDLES, esbuildOptions } from "./bundleConfig.mjs";
-import { browserLikePage } from "./testDocument.mjs";
+import { browserLikePage, withHTMLImplementation } from "./testDocument.mjs";
 import { JOURNAL_BYLINE, JOURNAL_SECTIONS, journalArticleBody } from "./journalArticleFixture.mjs";
 
 function articleDocument() {
@@ -1640,4 +1643,115 @@ test("every shipped script is exactly what its source builds to", async () => {
     const shipped = fs.readFileSync(configuration.outfile, "utf8");
     assert.ok(shipped === built, `${configuration.outfile} is stale; run npm run build:browser-extraction`);
   }
+});
+
+// #5810: the page Cole shared (gatesnotes.com, an open letter to Congress), as its server sends it to a reader that
+// runs none of its scripts. Trimmed to one stylesheet and three of its sixteen script tags; the body is verbatim.
+const SCRIPT_DRAWN_PAGE = `<!DOCTYPE html><html><head><meta charSet="utf-8"/><meta name="viewport" content="width=device-width"/><meta name="next-head-count" content="2"/><link rel="stylesheet" href="/_next/static/css/8b7eab2a3da3d51f.css" data-n-g=""/><noscript data-n-css=""></noscript><script defer="" nomodule="" src="/_next/static/chunks/polyfills-c67a75d1b6f99dc8.js"></script><script src="/_next/static/chunks/main-d2a793b6dc23a82a.js" defer=""></script><script src="/_next/static/chunks/pages/%5B...page%5D-ba3172a16288564d.js" defer=""></script></head><body><div id="__next"></div><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{}},"page":"/[...page]","query":{},"buildId":"w7BA8p2y-2O5b1K01MPxn","nextExport":true,"autoExport":true,"isFallback":false,"scriptLoader":[]}</script></body></html>`;
+
+function quietly(work) {
+  const originalError = console.error;
+  const originalLog = console.log;
+  console.error = () => {};
+  console.log = () => {};
+  try {
+    return work();
+  } finally {
+    console.error = originalError;
+    console.log = originalLog;
+  }
+}
+
+test("a page drawn by its own scripts is never captured as its script's JSON (#5810)", () => {
+  const { document } = parseHTML(SCRIPT_DRAWN_PAGE);
+  withHTMLImplementation(document);
+  assert.throws(
+    () => quietly(() => captureReadablePage({ crypto: { randomUUID: () => "test-id" }, navigator: {} }, document)),
+    /No readable page text/
+  );
+});
+
+test("readable text leaves out script, style, noscript and template text (#5810)", () => {
+  const rows = [
+    ["<article><p>First.</p><script>{\"a\":1}</script><p>Second.</p></article>", "First. Second."],
+    ["<article><style>p{color:red}</style><p>Styled prose.</p></article>", "Styled prose."],
+    ["<article><noscript>You need to enable JavaScript to run this app.</noscript><p>Body.</p></article>", "Body."],
+    ["<article><template><p>Hidden copy</p></template><p>Shown copy.</p></article>", "Shown copy."],
+    ["<article><p>Only <script>var x = 1;</script>words.</p></article>", "Only words."]
+  ];
+  for (const [body, expected] of rows) {
+    const { document } = parseHTML(`<!doctype html><html><body>${body}</body></html>`);
+    // A page WebKit never laid out (the app reads pages in an unshown view) has an empty innerText, which is
+    // when the old code fell to textContent. linkedom's innerText is textContent, so stand in for WebKit here.
+    for (const element of [document.body, ...document.querySelectorAll("*")]) {
+      Object.defineProperty(element, "innerText", { value: "", configurable: true });
+    }
+    assert.equal(readableText(document.querySelector("article")), expected, body);
+    assert.equal(fallbackReadableMarkdown(document).replace(/\s+/g, " "), expected, body);
+  }
+});
+
+test("only a whole JSON object or array counts as a script's data (#5810)", () => {
+  const rows = [
+    ['{"props":{"pageProps":{}}}', true],
+    ['[{"id":1},{"id":2}]', true],
+    ["  {}  ", true],
+    ["{curly} prose that opens with a brace and ends with one {too}", false],
+    ["[citation needed] the claim stands.", false],
+    ["[1]", true],
+    ['"just a string"', false],
+    ["42", false],
+    ["", false],
+    ["Ordinary article prose.", false]
+  ];
+  for (const [text, expected] of rows) {
+    assert.equal(isDataBlob(text), expected, JSON.stringify(text));
+  }
+});
+
+// The share extension's fallback when Defuddle throws on a page Safari has laid out: innerText holds the page's
+// paragraph breaks, and the share path saves the text as plain_text, so a collapsed body lands as one paragraph.
+function runPreprocessorFallback(body) {
+  const context = {
+    console: { ...console, error: () => {}, log: () => {} },
+    URL,
+    document: {
+      URL: "https://example.com/letter",
+      contentType: "text/html",
+      title: "Letter",
+      body,
+      // Defuddle throws on this document, which sends the preprocessor down its fallback path.
+      querySelector: () => null,
+      querySelectorAll: () => { throw new Error("no DOM"); }
+    },
+    window: { location: { href: "https://example.com/letter" } }
+  };
+  vm.runInNewContext(fs.readFileSync(preprocessorPath, "utf8"), context);
+  let payload;
+  context.ExtensionPreprocessingJS.run({ completionFunction: (value) => { payload = JSON.parse(JSON.stringify(value)); } });
+  return payload;
+}
+
+test("the share fallback keeps a drawn page's paragraph breaks (#5810 audit)", () => {
+  const payload = runPreprocessorFallback({
+    innerText: "\n  First paragraph of the letter.\n\nSecond paragraph.\nA line of its own.  \n",
+    childNodes: []
+  });
+  assert.equal(payload.contentFormat, "plain_text");
+  assert.ok(payload.extractionError);
+  assert.equal(payload.text, "First paragraph of the letter.\n\nSecond paragraph.\nA line of its own.");
+});
+
+test("the share fallback on an unshown page keeps block breaks and never reads a script (#5810 audit)", () => {
+  const { document } = parseHTML(
+    "<!doctype html><html><body><h1>Title</h1><p>First   paragraph.</p><script>{\"a\":1}</script>"
+      + "<div><p>Second <b>paragraph</b>.</p><p>Third.</p></div></body></html>"
+  );
+  for (const element of [document.body, ...document.querySelectorAll("*")]) {
+    Object.defineProperty(element, "innerText", { value: "", configurable: true });
+  }
+  assert.equal(readableParagraphs(document.body), "Title\n\nFirst paragraph.\n\nSecond paragraph.\n\nThird.");
+  const blob = parseHTML("<!doctype html><html><body><div id=\"__next\"></div><script type=\"application/json\">{\"a\":1}</script></body></html>").document;
+  Object.defineProperty(blob.body, "innerText", { value: "", configurable: true });
+  assert.equal(readableParagraphs(blob.body), "");
 });

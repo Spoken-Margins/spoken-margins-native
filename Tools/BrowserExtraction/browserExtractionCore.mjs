@@ -160,26 +160,94 @@ function tableSpan(cell, attribute) {
   return Number.isFinite(value) && value >= 1 ? Math.min(value, MAX_TABLE_SPAN) : 1;
 }
 
-// The cell's words, with a space where a paragraph or line break separates
+// Elements whose text is code or markup, never words a reader sees. A page
+// drawn by its own scripts (a Next.js shell, say) sends a body that holds
+// nothing but an empty <div> and a JSON <script>; textContent would read that
+// JSON aloud as the article, and the app blocks the page's scripts, so the
+// page never fills in (#5810).
+const NON_READABLE_TAGS = new Set(["script", "style", "noscript", "template"]);
+
+// Block elements beyond a table cell's breaks that start a new paragraph when
+// a whole page is read as plain text.
+const PARAGRAPH_BREAKS = new Set(["article", "section", "main", "header", "footer", "aside", "nav", "figure", "figcaption", "dl", "dt", "dd", "hr", "table", "form", "fieldset", "address", "details", "summary"]);
+
+// A newline-joined marker no page text holds, so the walk's breaks survive
+// whitespace normalization inside each paragraph.
+const PARAGRAPH_MARK = "\u2029";
+
+// The node's words, with a space where a paragraph or line break separates
 // them. Read only: the fallback path runs on the listener's live page.
-function cellWords(node, parts) {
+// The paragraph walk passes a newline as the break instead.
+function cellWords(node, parts, breakText = " ") {
   if (node.nodeType === 3) {
     parts.push(node.nodeValue);
     return;
   }
   const tag = String(node.tagName || "").toLowerCase();
-  if (tag === "script" || tag === "style") {
+  if (NON_READABLE_TAGS.has(tag)) {
     return;
   }
-  const breaks = TABLE_CELL_BREAKS.has(tag);
+  const breaks = TABLE_CELL_BREAKS.has(tag) || (breakText !== " " && PARAGRAPH_BREAKS.has(tag));
   if (breaks) {
-    parts.push(" ");
+    parts.push(breakText);
   }
   for (const child of Array.from(node.childNodes || [])) {
-    cellWords(child, parts);
+    cellWords(child, parts, breakText);
   }
   if (breaks) {
-    parts.push(" ");
+    parts.push(breakText);
+  }
+}
+
+// The words a reader sees in an element. innerText comes first: it leaves out
+// scripts and anything the page hides. On a page whose body is only scripts it
+// is empty, and the old second choice, textContent, then read the scripts'
+// JSON as the article (#5810). The walk that replaces it skips them.
+export function readableText(element) {
+  const rendered = normalizeWhitespace(element.innerText || "");
+  if (rendered) {
+    return rendered;
+  }
+  const parts = [];
+  for (const child of Array.from(element.childNodes || [])) {
+    cellWords(child, parts);
+  }
+  return normalizeWhitespace(parts.join(""));
+}
+
+// A whole page as plain text, paragraphs kept: the share extension saves this
+// as the item's text when Defuddle throws, so a page collapsed to one line
+// would land as one paragraph. innerText already carries the breaks a reader
+// sees; only its ends are trimmed. When it is empty (a page never laid out),
+// the walk skips scripts like readableText and breaks at every block.
+export function readableParagraphs(element) {
+  const rendered = String(element?.innerText || "").trim();
+  if (rendered) {
+    return rendered;
+  }
+  const parts = [];
+  for (const child of Array.from(element?.childNodes || [])) {
+    cellWords(child, parts, PARAGRAPH_MARK);
+  }
+  return parts.join("")
+    .split(PARAGRAPH_MARK)
+    .map(normalizeWhitespace)
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+// A page's whole text that is one JSON value is a script's data, not an
+// article. Prose that merely starts with a brace is not valid JSON.
+export function isDataBlob(text) {
+  const trimmed = String(text || "").trim();
+  if (!/^[\[{]/.test(trimmed) || !/[\]}]$/.test(trimmed)) {
+    return false;
+  }
+  try {
+    const value = JSON.parse(trimmed);
+    return value !== null && typeof value === "object";
+  } catch {
+    return false;
   }
 }
 
@@ -635,7 +703,7 @@ export function extractReadableMarkdown(documentRef) {
   const markdown = htmlTablesAsMarkdown(normalizeSocialEmbedsForReading(
     String(result.contentMarkdown || result.content || "")
   ), documentRef).trim();
-  if (!markdown || markdown.startsWith("Partial conversion completed with errors.")) {
+  if (!markdown || markdown.startsWith("Partial conversion completed with errors.") || isDataBlob(markdown)) {
     throw new Error("No readable page text was found.");
   }
   return { markdown, result };
@@ -675,9 +743,9 @@ export function fallbackReadableMarkdown(documentRef) {
     .filter(element => isBlock(element) && !insideBlock(element));
   const rendered = blocks.map(renderFallbackBlock).filter(Boolean);
   const markdown = rendered.join("\n\n").trim();
-  const fallbackText = normalizeWhitespace(root.innerText || root.textContent || "");
+  const fallbackText = readableText(root);
   const text = markdown || fallbackText;
-  if (!text) {
+  if (!text || isDataBlob(text)) {
     throw new Error("No readable page text was found in the article, main content, or page body.");
   }
   return text;
@@ -692,7 +760,7 @@ function renderFallbackBlock(element) {
     // A cell's paragraphs are not sentences of their own (#5364).
     return tableToMarkdown(element) || null;
   }
-  const text = normalizeWhitespace(element.innerText || element.textContent || "");
+  const text = readableText(element);
   if (!text) {
     return null;
   }

@@ -362,10 +362,26 @@ final class AppOwnedReadablePageExtractor: NSObject, WKNavigationDelegate, Reada
     const words = (node, parts) => {
         if (node.nodeType === 3) { parts.push(node.nodeValue); return; }
         const tag = String(node.tagName || "").toLowerCase();
-        if (tag === "script" || tag === "style") { return; }
+        if (tag === "script" || tag === "style" || tag === "noscript" || tag === "template") { return; }
         if (breaks.has(tag)) { parts.push(" "); }
         Array.from(node.childNodes || []).forEach(child => words(child, parts));
         if (breaks.has(tag)) { parts.push(" "); }
+    };
+    // Never a script's text: "innerText || textContent" read a script-drawn page's JSON as its article,
+    // because innerText is empty when the body holds only scripts (#5810). innerText stays first; it also
+    // leaves out what the page hides. Same as readableText in
+    // Tools/BrowserExtraction/browserExtractionCore.mjs.
+    const readable = element => {
+        const rendered = normalize(element.innerText);
+        if (rendered) { return rendered; }
+        const parts = [];
+        Array.from(element.childNodes || []).forEach(child => words(child, parts));
+        return normalize(parts.join(""));
+    };
+    const isDataBlob = value => {
+        const trimmed = String(value || "").trim();
+        if (!/^[\[{]/.test(trimmed) || !/[\]}]$/.test(trimmed)) { return false; }
+        try { const parsed = JSON.parse(trimmed); return parsed !== null && typeof parsed === "object"; } catch { return false; }
     };
     const span = (cell, name) => {
         const value = Number.parseInt(String(cell.getAttribute(name) ?? "").trim(), 10);
@@ -458,14 +474,14 @@ final class AppOwnedReadablePageExtractor: NSObject, WKNavigationDelegate, Reada
     const text = blocks.map(element => {
         const tag = element.tagName.toLowerCase();
         if (tag === "table") { return tableMarkdown(element); }
-        const value = normalize(element.innerText || element.textContent);
+        const value = readable(element);
         if (!value) { return ""; }
         if (/^h[1-6]$/.test(tag)) { return `${"#".repeat(Number(tag.slice(1)))} ${value}`; }
         if (tag === "li") { return `- ${value}`; }
         if (tag === "blockquote") { return `> ${value}`; }
         return value;
-    }).filter(Boolean).join("\n\n") || normalize(root.innerText || root.textContent);
-    if (!text) { return null; }
+    }).filter(Boolean).join("\n\n") || readable(root);
+    if (!text || isDataBlob(text)) { return null; }
     const metadata = selector => document.querySelector(selector)?.getAttribute("content") || null;
     return {
         text,
