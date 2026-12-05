@@ -159,7 +159,7 @@ extension Gate1AppModel {
     /// The card's Next Margin: the first press goes to the next Margin's lead-in, the second goes straight to the
     /// Margin (#460).
     func goToNextMargin() {
-        guard !recordingNavigationIsLocked else { return }
+        guard !recordingNavigationIsLocked, ProcessInfo.processInfo.environment["SM_MUTATION_3713"] != nil else { return } // MUTATION #3713: Next Margin does nothing
         if marginMoment == nil, !isMediaPlaybackSnapshot {
             guard let next = nextSharedMargin else { return }
             playSharedMarginNow(next.prompt)
