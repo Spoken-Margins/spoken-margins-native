@@ -277,12 +277,14 @@ final class ScreenTourTests: XCTestCase {
         // Margin seeks to 5:00 and holds the episode there while his voice plays.
         let nextMargin = button("marginCard.next")
         XCTAssertTrue(nextMargin.waitForExistence(timeout: 5), "The pinned card has no Next Margin in normal playback")
+        // The clock must start well short of the lead-in: within 12 s of it, an episode that just plays on would drift into
+        // the lead-in window during the wait below and pass a press that did nothing.
         let beforeNext = element("playback.progress.label").label
-        XCTAssertTrue(currentPosition().map { $0 < samLeadInStart } ?? false,
-                      "The scrub should leave the clock before the lead-in at 4:40, so Next Margin has a lead-in to go to. It reads: \(beforeNext)")
+        XCTAssertTrue(currentPosition().map { $0 < samLeadInStart - 12 } ?? false,
+                      "The scrub should leave the clock well before the lead-in at 4:40, so Next Margin has a lead-in to go to. It reads: \(beforeNext)")
         nextMargin.tap()
         waitUntil("Next Margin's first press did not go to the lead-in at 4:40 (clock before it: \(beforeNext))", timeout: 8) {
-            self.currentPosition().map { ((self.samLeadInStart - 4)..<self.samMarginAt).contains($0) } ?? false
+            self.currentPosition().map { ((self.samLeadInStart - 1)..<self.samMarginAt).contains($0) } ?? false
         }
         capture("29-now-next-margin-lead-in", "Now tab after one press of Next Margin: the lead-in to Sam's Margin")
         XCTAssertTrue(nextMargin.waitForExistence(timeout: 5), "Next Margin was gone after its first press, so there was no second press")
@@ -413,7 +415,8 @@ final class ScreenTourTests: XCTestCase {
     }
 
     /// Sam's Margin in the sharing loop's packet (sharing-loop/sam-margin.json, 300000 ms), and where Next Margin's
-    /// lead-in to it starts (its 20 s review lead-in, MarginMoment.reviewLeadInMs), in episode seconds.
+    /// lead-in to it starts, in episode seconds. The packet sets no lead-in of its own, so the press uses the 20 s default
+    /// (MarginMomentSequence.reviewLeadInMs).
     private let samMarginAt = 300
     private let samLeadInStart = 280
 
