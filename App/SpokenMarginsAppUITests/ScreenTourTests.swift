@@ -288,8 +288,14 @@ final class ScreenTourTests: XCTestCase {
         }
         capture("29-now-next-margin-lead-in", "Now tab after one press of Next Margin: the lead-in to Sam's Margin")
         XCTAssertTrue(nextMargin.waitForExistence(timeout: 5), "Next Margin was gone after its first press, so there was no second press")
+        // The episode plays on from the lead-in, and the first press gave Sam's Margin back to play when the episode
+        // reaches it. So the clock must be at least 12 s short of 5:00, and the second press gets 6 s: a press that did
+        // nothing would still be short of the Margin when the wait ends.
+        let beforeSecond = element("playback.progress.label").label
+        XCTAssertTrue(currentPosition().map { $0 <= samMarginAt - 12 } ?? false,
+                      "The clock had played to within 12 s of Sam's Margin before the second press, so the press could not be told from playing on. It reads: \(beforeSecond)")
         nextMargin.tap()
-        waitUntil("Next Margin's second press did not go to Sam's Margin at 5:00", timeout: 8) {
+        waitUntil("Next Margin's second press did not go to Sam's Margin at 5:00 (clock before it: \(beforeSecond))", timeout: 6) {
             self.currentPosition().map { ((self.samMarginAt - 1)...(self.samMarginAt + 20)).contains($0) } ?? false
         }
         capture("29-now-next-margin-again", "Now tab after a second press of Next Margin: Sam's Margin itself")
