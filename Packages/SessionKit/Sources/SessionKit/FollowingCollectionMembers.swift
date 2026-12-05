@@ -60,7 +60,8 @@ public enum FollowingCollectionMembers {
     public struct Shown: Equatable, Sendable {
         /// The stored collections, with a paired collection's saved episodes added, then the Following-only ones.
         public var collections: [ItemCollection]
-        /// Collection id to the items that belong only through one of its shows (not hand-filed).
+        /// Collection id to the items that belong through one of its shows, hand-filed or not: taking one out by hand
+        /// would leave it there.
         public var derivedItemIDs: [String: Set<String>]
         /// Collection id to its Following part's id, for every collection with a Following part that holds a saved episode.
         public var listIDs: [String: String]
@@ -71,8 +72,8 @@ public enum FollowingCollectionMembers {
             self.listIDs = listIDs
         }
 
-        /// Whether the item is in the collection only through one of its shows, so "Remove from Collection" would
-        /// bring it straight back.
+        /// Whether the item is in the collection through one of its shows, so "Remove from Collection" would leave it
+        /// there.
         public func isDerived(itemID: String, in collectionID: String) -> Bool {
             derivedItemIDs[collectionID]?.contains(itemID) ?? false
         }
@@ -114,12 +115,9 @@ public enum FollowingCollectionMembers {
             let saved = episodes(of: list)
             guard !saved.isEmpty else { continue }
             if var collection = pair.collection {
-                let handFiled = Set(collection.itemIDs)
-                let added = saved.filter { !handFiled.contains($0) }
-                guard !added.isEmpty else { continue }
-                collection.itemIDs += added
+                collection.itemIDs += saved // already hand-filed ones keep their place: `itemIDs` drops repeats
                 replaced[collection.id] = collection
-                derived[collection.id] = Set(added)
+                derived[collection.id] = Set(saved)
                 listIDs[collection.id] = list.id
             } else {
                 let id = LibraryCollectionKind.followingID(listID: list.id)

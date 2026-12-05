@@ -67,10 +67,10 @@ extension Gate1AppModel {
     /// Runs when the Library appears and again when its items or the followed shows change. A failed read publishes
     /// what it has, so the Collections view never waits for ever.
     func refreshFollowingCollectionMembers() async {
-        guard let store else { return }
-        // No Following collection, nothing to group: no read.
-        if FollowListsState.shared.hasRead, FollowListsState.shared.lists.isEmpty {
+        // No store, or no Following collection: nothing to group, no read.
+        guard let store, !(FollowListsState.shared.hasRead && FollowListsState.shared.lists.isEmpty) else {
             libraryCollections.publishFollowedItemFeeds([:])
+            collectionsChanged()
             return
         }
         let importedEntryIds = listeningSignals.importedEntries.entryIds()
@@ -85,6 +85,7 @@ extension Gate1AppModel {
             return FollowingCollectionMembers.itemFeeds(entries: entries, libraryEpisodes: episodes, subscriptions: subscriptions)
         }.value
         libraryCollections.publishFollowedItemFeeds(feeds)
+        collectionsChanged() // an open Margins scope on a Following collection gains its episodes
     }
 
     /// Connects the collections to the model at launch, so its views redraw when they or the view choice change.

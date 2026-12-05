@@ -71,7 +71,7 @@ struct ItemCollectionSheet: View {
                     ForEach(rows) { row in
                         switch row {
                         case .library(let collection):
-                            if fromShows.contains(collection.id), !holdsItem(collection, olderDrafts: olderDrafts) {
+                            if fromShows.contains(collection.id) {
                                 fromShowRow(name: collection.name, id: collection.id)
                             } else {
                                 libraryRow(collection, isMember: holdsItem(collection, olderDrafts: olderDrafts))
@@ -211,8 +211,9 @@ struct ItemCollectionSheet: View {
         // A failed read keeps what is shown, so an active Margins scope isn't dropped by a blip.
         guard let stored = try? model.store?.loadItemCollections() else { return }
         collections = stored
-        model.marginCollectionQuery.refreshCollection(from: stored)
         model.libraryCollections.publish(stored) // the Library's chip row follows a long-press change (#4343)
+        // A Following collection's saved episodes stay in the Margins scope (#5583).
+        model.marginCollectionQuery.refreshCollection(from: model.shownCollections(from: stored))
     }
 
     /// Saves one change through `LibraryCollectionModel`, whose writes read the stored collection on its serial writer,

@@ -4,6 +4,21 @@ import SessionKit
 import UIKit
 #endif
 
+/// What the Library's read of followed shows' saved episodes depends on (#5583).
+private struct FollowingMembersKey: Equatable {
+    var itemIDs: [String]
+    var followed: [String]
+    /// Nil until Following's collections are read; a new collection needs a read of its shows' episodes.
+    var lists: [String]?
+}
+
+/// The collections the Library shows, and whether their saved episodes were read yet (#5583), so an open Following
+/// collection that turns out to hold nothing closes once the read is in.
+private struct ShownCollectionIDs: Equatable {
+    var ids: [String]
+    var read: Bool
+}
+
 struct ExperienceLibraryScreen: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -195,7 +210,10 @@ struct ExperienceLibraryScreen: View {
         }
         .libraryItemRowFlows(rowFlows, model: model)
         // A collection deleted while its screen is the route (or before the tabs are built again) closes the route.
-        .onChange(of: model.libraryCollectionsShown.collections.map(\.id), initial: true) { _, ids in
+        .onChange(of: ShownCollectionIDs(
+            ids: model.libraryCollectionsShown.collections.map(\.id), read: model.libraryCollections.hasReadFollowedItemFeeds),
+                  initial: true) { _, shown in
+            let ids = shown.ids
             // A Following collection's row waits for the first read of its saved episodes (#5583), so it isn't closed before.
             guard model.libraryCollections.hasReadFollowedItemFeeds || !LibraryCollectionKind(collectionID: openCollection ?? "").isFollowingOnly
             else { return }
@@ -718,14 +736,6 @@ struct ExperienceLibraryScreen: View {
 
 /// A Library row. Internal so the app-hosted height test can lay it out (#4062). The Library and a collection's screen
 /// both build it through `LibraryItemRowFlows.row`, so the two can't drift apart again (#5473).
-/// What the Library's read of followed shows' saved episodes depends on (#5583).
-private struct FollowingMembersKey: Equatable {
-    var itemIDs: [String]
-    var followed: [String]
-    /// Nil until Following's collections are read; a new collection needs a read of its shows' episodes.
-    var lists: [String]?
-}
-
 struct ExperienceLibraryCompactRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     // The icon tile scales with the text, up to twice its size, so a large glyph is not cut by a fixed frame (#1937).

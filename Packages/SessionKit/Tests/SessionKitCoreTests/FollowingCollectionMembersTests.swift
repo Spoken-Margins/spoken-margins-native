@@ -128,7 +128,8 @@ final class FollowingCollectionMembersTests: XCTestCase {
             itemFeeds: feeds(["m1": ("moon", 10), "m2": ("moon", 30)]))
         XCTAssertEqual(shown.collections.map(\.id), ["c1"])
         XCTAssertEqual(shownIDs(shown, "c1"), ["a", "m1", "m2"], "hand-filed in order, then the new episode")
-        XCTAssertEqual(shown.derivedItemIDs["c1"], ["m2"], "m1 was filed by hand, so it can still be removed")
+        XCTAssertEqual(shown.derivedItemIDs["c1"], ["m1", "m2"], "m1 is filed by hand but comes from a show too: Remove would leave it")
+        XCTAssertFalse(shown.isDerived(itemID: "a", in: "c1"))
         XCTAssertEqual(shown.listIDs["c1"], "L")
     }
 
