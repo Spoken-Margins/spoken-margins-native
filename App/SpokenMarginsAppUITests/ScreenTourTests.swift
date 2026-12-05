@@ -272,15 +272,32 @@ final class ScreenTourTests: XCTestCase {
         let pinnedCard = element("marginCard")
         captureWhenPresent(pinnedCard, timeout: 30, "28-now-sam-up-next",
                            "Now tab in normal playback before Sam's Margin: the pinned card above the title (#3220)")
-        // Next Margin's two presses (#460): the first goes to the lead-in, the second straight to the Margin.
+        // Next Margin's two presses (#460): the first goes to the lead-in, the second straight to the Margin. Each press is
+        // checked by where the clock lands (#3713): the lead-in starts 20 s before Sam's Margin at 5:00, and playing the
+        // Margin seeks to 5:00 and holds the episode there while his voice plays.
         let nextMargin = button("marginCard.next")
         XCTAssertTrue(nextMargin.waitForExistence(timeout: 5), "The pinned card has no Next Margin in normal playback")
+        // The clock must start well short of the lead-in: within 12 s of it, an episode that just plays on would drift into
+        // the lead-in window during the wait below and pass a press that did nothing.
+        let beforeNext = element("playback.progress.label").label
+        XCTAssertTrue(currentPosition().map { $0 < samLeadInStart - 12 } ?? false,
+                      "The scrub should leave the clock well before the lead-in at 4:40, so Next Margin has a lead-in to go to. It reads: \(beforeNext)")
         nextMargin.tap()
-        _ = XCTWaiter().wait(for: [XCTestExpectation(description: "lead-in")], timeout: 2)
+        waitUntil("Next Margin's first press did not go to the lead-in at 4:40 (clock before it: \(beforeNext))", timeout: 8) {
+            self.currentPosition().map { ((self.samLeadInStart - 1)..<self.samMarginAt).contains($0) } ?? false
+        }
         capture("29-now-next-margin-lead-in", "Now tab after one press of Next Margin: the lead-in to Sam's Margin")
         XCTAssertTrue(nextMargin.waitForExistence(timeout: 5), "Next Margin was gone after its first press, so there was no second press")
+        // The episode plays on from the lead-in, and the first press gave Sam's Margin back to play when the episode
+        // reaches it. So the clock must be at least 12 s short of 5:00, and the second press gets 6 s: a press that did
+        // nothing would still be short of the Margin when the wait ends.
+        let beforeSecond = element("playback.progress.label").label
+        XCTAssertTrue(currentPosition().map { $0 <= samMarginAt - 12 } ?? false,
+                      "The clock had played to within 12 s of Sam's Margin before the second press, so the press could not be told from playing on. It reads: \(beforeSecond)")
         nextMargin.tap()
-        _ = XCTWaiter().wait(for: [XCTestExpectation(description: "margin")], timeout: 2)
+        waitUntil("Next Margin's second press did not go to Sam's Margin at 5:00 (clock before it: \(beforeSecond))", timeout: 6) {
+            self.currentPosition().map { ((self.samMarginAt - 1)...(self.samMarginAt + 20)).contains($0) } ?? false
+        }
         capture("29-now-next-margin-again", "Now tab after a second press of Next Margin: Sam's Margin itself")
         pausePlaybackIfPlaying()
 
@@ -401,6 +418,26 @@ final class ScreenTourTests: XCTestCase {
             predicate: NSPredicate(format: "exists == true AND enabled == %@", NSNumber(value: enabled)), object: target
         )
         XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: 15), .completed, message)
+    }
+
+    /// Sam's Margin in the sharing loop's packet (sharing-loop/sam-margin.json, 300000 ms), and where Next Margin's
+    /// lead-in to it starts, in episode seconds. The packet sets no lead-in of its own, so the press uses the 20 s default
+    /// (MarginMomentSequence.reviewLeadInMs).
+    private let samMarginAt = 300
+    private let samLeadInStart = 280
+
+    /// The episode clock in seconds, from the `m:ss` under the scrubber.
+    private func currentPosition() -> Int? {
+        let label = element("playback.progress.label")
+        guard label.exists, let clock = label.label.split(separator: " ").last else { return nil }
+        let parts = clock.split(separator: ":").map { Int($0) }
+        guard parts.count == 2 || parts.count == 3, !parts.contains(nil) else { return nil }
+        return parts.compactMap { $0 }.reduce(0) { $0 * 60 + $1 }
+    }
+
+    private func waitUntil(_ message: String, timeout: TimeInterval, _ condition: @escaping () -> Bool) {
+        let met = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: timeout), .completed, message)
     }
 
     private func waitForDisappearance(_ target: XCUIElement, timeout: TimeInterval) -> Bool {
