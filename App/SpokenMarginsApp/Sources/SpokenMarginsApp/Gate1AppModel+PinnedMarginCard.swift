@@ -169,7 +169,7 @@ extension Gate1AppModel {
         switch NextMarginPress.press(context) {
         case .unavailable: return
         case .playMarginNow:
-            if marginMoment != nil { playMarginMomentNow() } else if let next = nextSharedMargin { playSharedMarginNow(next.prompt) }
+            return // MUTATION #3713: Next Margin's second press never plays the Margin
         case .skipVoice:
             skipMarginMomentVoice()
         case .seekToLeadIn(let ms) where marginMoment != nil:
