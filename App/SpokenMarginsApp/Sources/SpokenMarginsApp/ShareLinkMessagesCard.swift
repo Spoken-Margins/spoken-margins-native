@@ -4,8 +4,8 @@ import UIKit
 
 // The card Messages draws for a share link (#5625). A link is sealed (#805), so the server's preview is one generic card
 // for every link (#5271). Messages takes a card from the sender's phone instead when the link goes to it as a URL with
-// `LPLinkMetadata` (#805 default 4): a picture with the episode's title, show and artwork, "Cole said: “…”" and a
-// "3 Margins from Cole" pill, and "<episode> · <show>" under it. The card travels only inside the sender's message; nothing here reaches our server.
+// `LPLinkMetadata` (#805 default 4): a picture with the episode's title, show and artwork, "Cole said: “" with dots
+// running off its edge (#5809), and a "3 Margins from Cole" pill, and "<episode> · <show>" under it. The card travels only inside the sender's message; nothing here reaches our server.
 
 #if SM_SHARE_LINK_CREATION
 
@@ -72,7 +72,7 @@ private final class PictureCompletion: @unchecked Sendable {
 /// page (#5271), laid out top to bottom:
 /// 1. The item's artwork as a small square, when it has one, beside "Spoken Margins" and the show's name.
 /// 2. The item's full title, wrapped (up to five lines, shrinking before it cuts), so the friend knows what it is.
-/// 3. The hook, "Cole said: “…”", and what tapping gets: "Tap to read it and hear Cole's voice."
+/// 3. The hook, "Cole said: “" and dots that run off the right edge, and what tapping gets: "Tap to read it and hear Cole's voice."
 /// 4. The pill, "5 Margins from Cole", white on near-black.
 /// No Margin is quoted. Text is dark on light paper or white on near-black, so nothing carries meaning by colour.
 enum ShareLinkCardPicture {
@@ -86,6 +86,8 @@ enum ShareLinkCardPicture {
     private static let margin: CGFloat = 44
     private static let artSide: CGFloat = 128
     private static let pillHeight: CGFloat = 60
+    private static let hookFont = UIFont.systemFont(ofSize: 34, weight: .bold)
+    private static let quoteFont = UIFont(name: "Georgia-Bold", size: 40) ?? UIFont.systemFont(ofSize: 40, weight: .bold)
 
     static func draw(card: ShareLinkCard, artwork: UIImage?) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
@@ -101,25 +103,17 @@ enum ShareLinkCardPicture {
             let pillTop = bounds.maxY - margin - pillHeight
             drawPill(card.pill, origin: CGPoint(x: margin, y: pillTop), maxWidth: width)
 
-            // 3. The hook above it: the promise, and "Cole said: “…”" over it, with the rule beside both.
+            // 3. The hook above it: the promise, and "Cole said: “" over it, with the rule beside both.
             let promiseFont = UIFont.systemFont(ofSize: 25, weight: .medium)
             let promiseHeight = height(of: card.promise, font: promiseFont, width: width - 26, lines: 2)
             let promiseTop = pillTop - 22 - promiseHeight
-            let hookFont = UIFont.systemFont(ofSize: 34, weight: .bold)
-            let quoteFont = UIFont(name: "Georgia-Bold", size: 40) ?? UIFont.systemFont(ofSize: 40, weight: .bold)
             let hookTop = promiseTop - 8 - quoteFont.lineHeight
             rule.setFill()
             UIRectFill(CGRect(x: margin, y: hookTop + 4, width: 6, height: promiseTop + promiseHeight - hookTop - 4))
-            // A long name shrinks the hook rather than cutting its "“…”" off the end.
-            var hook = NSMutableAttributedString()
-            for size in stride(from: 34, through: 22, by: -2) {
-                hook = NSMutableAttributedString(string: card.hook + " ", attributes: [
-                    .font: hookFont.withSize(CGFloat(size)), .foregroundColor: ink,
-                ])
-                hook.append(NSAttributedString(string: "“…”", attributes: [.font: quoteFont.withSize(CGFloat(size) + 6), .foregroundColor: rule]))
-                if ceil(hook.size().width) <= width - 26 { break }
-            }
-            draw(hook, in: CGRect(x: margin + 26, y: hookTop, width: width - 26, height: quoteFont.lineHeight + 4), lines: 1)
+            // A long name shrinks the hook rather than cutting its "said:" off; the dots after it run off the edge.
+            let hook = fittedHook(card.hook, width: width - 26)
+            let line = draw(hook.text, in: CGRect(x: margin + 26, y: hookTop, width: width - 26, height: quoteFont.lineHeight + 4), lines: 1)
+            drawTrailingDots(from: line.end, baseline: line.baseline, size: hook.fontSize, to: bounds.maxX, in: context.cgContext)
             draw(NSAttributedString(string: card.promise, attributes: [.font: promiseFont, .foregroundColor: muted]),
                  in: CGRect(x: margin + 26, y: promiseTop, width: width - 26, height: promiseHeight), lines: 2)
 
@@ -164,6 +158,48 @@ enum ShareLinkCardPicture {
         }
     }
 
+    /// The hook as drawn: "Cole said: “" and the size it was set at.
+    struct Hook {
+        let text: NSAttributedString
+        let fontSize: CGFloat
+    }
+
+    /// "Cole said: “" at the largest size from 34 down to 22 that leaves room for three dots before the right margin, so
+    /// a long name shrinks the line rather than losing "said:". The quote never closes: the dots carry it off the card.
+    static func fittedHook(_ hook: String, width: CGFloat) -> Hook {
+        var fitted = Hook(text: NSAttributedString(), fontSize: 22)
+        for size in stride(from: CGFloat(34), through: 22, by: -2) {
+            let text = NSMutableAttributedString(string: hook + " ", attributes: [.font: hookFont.withSize(size), .foregroundColor: ink])
+            text.append(NSAttributedString(string: "“", attributes: [.font: quoteFont.withSize(size + 6), .foregroundColor: rule]))
+            fitted = Hook(text: text, fontSize: size)
+            if ceil(text.size().width) + dotGap(size) + 3 * dotStep(size) <= width { break }
+        }
+        return fitted
+    }
+
+    /// The dots are the size and rhythm of the old "“…”" ellipsis, so the row reads as the quote going on.
+    private static func dotDiameter(_ size: CGFloat) -> CGFloat { (size * 0.22).rounded() }
+    private static func dotStep(_ size: CGFloat) -> CGFloat { dotDiameter(size) * 2.4 }
+    private static func dotGap(_ size: CGFloat) -> CGFloat { dotDiameter(size) * 0.6 }
+
+    /// The quote's words as dots on the hook's baseline, from just after the "“" to `edge`, where the last one is cut
+    /// in half. They fade over the last stretch, so the sentence reads as going on past the card (#5809). The spacing
+    /// stretches a little so both ends are the same for every name: the same gap after the "“", the same cut.
+    private static func drawTrailingDots(from start: CGFloat, baseline: CGFloat, size: CGFloat, to edge: CGFloat, in context: CGContext) {
+        let diameter = dotDiameter(size)
+        let first = start + dotGap(size) + diameter / 2
+        guard edge - first >= dotStep(size) else { return }
+        let gaps = ((edge - first) / dotStep(size)).rounded(.down)
+        let step = (edge - first) / gaps
+        let fade: CGFloat = 160
+        for index in 0...Int(gaps) {
+            let centre = first + CGFloat(index) * step
+            let alpha = centre < edge - fade ? 1 : 0.3 + 0.7 * (edge - centre) / fade
+            context.setFillColor(rule.withAlphaComponent(alpha).cgColor)
+            context.fillEllipse(in: CGRect(x: centre - diameter / 2, y: baseline - diameter, width: diameter, height: diameter))
+        }
+    }
+
     /// Height of `text` wrapped at `width`, at most `lines` lines (0: no limit).
     private static func height(of text: String, font: UIFont, width: CGFloat, lines: Int) -> CGFloat {
         let full = ceil(NSAttributedString(string: text, attributes: [.font: font])
@@ -174,7 +210,9 @@ enum ShareLinkCardPicture {
 
     /// Draws wrapped text, at most `lines` lines, the last cut with "…". Word wrapping, never a truncating line break
     /// mode: that one draws a single line however tall the box (the cause of the one-line "Fixing the House…").
-    private static func draw(_ text: NSAttributedString, in rect: CGRect, lines: Int) {
+    /// Returns where the text ends on the right and the first line's baseline.
+    @discardableResult
+    private static func draw(_ text: NSAttributedString, in rect: CGRect, lines: Int) -> (end: CGFloat, baseline: CGFloat) {
         let container = NSTextContainer(size: rect.size)
         container.lineFragmentPadding = 0
         container.maximumNumberOfLines = lines
@@ -186,6 +224,9 @@ enum ShareLinkCardPicture {
         let glyphs = layout.glyphRange(for: container)
         layout.drawBackground(forGlyphRange: glyphs, at: rect.origin)
         layout.drawGlyphs(forGlyphRange: glyphs, at: rect.origin)
+        guard glyphs.length > 0 else { return (rect.minX, rect.minY) }
+        let firstLine = layout.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+        return (rect.minX + layout.usedRect(for: container).maxX, rect.minY + firstLine.minY + layout.location(forGlyphAt: glyphs.location).y)
     }
 
     /// The artwork scaled to cover the square, centred, cropped at the long side.

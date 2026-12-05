@@ -9,8 +9,9 @@ import Foundation
 ///
 /// What the picture must do (owner, 2026-12-04, "make a friend want to tap"): say what the item is in full (title
 /// wrapped, never cut to a few words, and the show), say who left something on it and how much, and say what tapping
-/// gets: "Cole said: “…”" and a line that promises their words and, when there is one, their voice. It quotes no
-/// Margin: the hook is the sender's name and an ellipsis, so the card adds nothing the old card didn't carry.
+/// gets: "Cole said: “" and a line that promises their words and, when there is one, their voice. It quotes no
+/// Margin: the hook is the sender's name and an opening quote, and the picture draws dots after it that run off the
+/// card's edge (#5809), so the card adds nothing the old card didn't carry.
 public struct ShareLinkCard: Equatable, Sendable {
     /// The item's own title, wrapped in full on the picture.
     public var itemTitle: String
@@ -20,7 +21,7 @@ public struct ShareLinkCard: Equatable, Sendable {
     public var title: String
     /// "1 Margin from Cole", "3 Margins from a friend".
     public var pill: String
-    /// "Cole said:", or "Your friend said:" when the packet has no sender name. The picture follows it with "“…”".
+    /// "Cole said:", or "Your friend said:" when the packet has no sender name. The picture follows it with "“" and dots.
     public var hook: String
     /// What tapping gets: "Tap to read it and hear Cole's voice." or "Tap to read what Cole wrote."
     public var promise: String
