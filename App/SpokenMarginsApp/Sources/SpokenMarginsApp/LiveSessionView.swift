@@ -153,11 +153,8 @@ struct LiveSessionView: View, Equatable {
         LiveSessionLinkLanding.landing(openedByLink: openedByLink, didLoad: controller.didLoad, hasSession: controller.session != nil)
     }
 
-    var body: some View {
-        #if DEBUG
-        let _ = ScreenRedrawProbe.record("liveSession")
-        let _ = ScreenRedrawProbe.printsChanges.contains("liveSession") ? Self._printChanges() : ()
-        #endif
+    /// The screen and its own sheets, split from `body` so the compiler type-checks each chain in reasonable time.
+    private var screenCore: some View {
         NavigationStack {
             Group {
                 if let session = controller.session {
@@ -226,8 +223,6 @@ struct LiveSessionView: View, Equatable {
             closeIfTheLinkFoundNoSession()
             askPickUpIfAsked()
         }
-        .onChange(of: shelf.index) { _, _ in askPickUpIfAsked() }
-        .task { model.loadOutsideBookShelf() }
         .onChange(of: controller.session?.id) { _, _ in
             showsEndCard = false
             // A session started on this screen after a practice ended opens on Margins, as any new session does (#4678).
@@ -332,10 +327,21 @@ struct LiveSessionView: View, Equatable {
         // Ending asks "when did it end?" in a sheet on this stable root, which nothing redraws: the sheet once closed
         // by itself before the listener could answer (#2831). Only its own End and Cancel close it.
         .trackedSheet(isPresented: $showsEndCard) { endSheet }
+    }
+
+    var body: some View {
+        #if DEBUG
+        let _ = ScreenRedrawProbe.record("liveSession")
+        let _ = ScreenRedrawProbe.printsChanges.contains("liveSession") ? Self._printChanges() : ()
+        #endif
+        screenCore
+        // Outside books (#1989): the Pick up list, a book's start sheet, and a book picked up while another session runs.
+        .onChange(of: shelf.index) { _, _ in askPickUpIfAsked() }
+        .task { model.loadOutsideBookShelf() }
         .trackedSheet(item: $startSheet) { sheet in startSheetView(sheet) }
         .confirmationDialog(
-            "\(controller.session.map { $0.title.isEmpty ? "A session" : $0.title } ?? "A session") is still running.",
-            isPresented: Binding(get: { pickUpOverRunning != nil }, set: { if !$0 { pickUpOverRunning = nil } }),
+            stillRunningTitle,
+            isPresented: asksPickUpOverRunning,
             titleVisibility: .visible,
             presenting: pickUpOverRunning
         ) { entry in
@@ -440,6 +446,15 @@ struct LiveSessionView: View, Equatable {
     }
 
     // MARK: Start (#1989)
+
+    private var stillRunningTitle: String {
+        let title = controller.session?.title ?? ""
+        return "\(title.isEmpty ? "A session" : title) is still running."
+    }
+
+    private var asksPickUpOverRunning: Binding<Bool> {
+        Binding(get: { pickUpOverRunning != nil }, set: { if !$0 { pickUpOverRunning = nil } })
+    }
 
     private var startScreen: some View {
         LiveSessionStartScreen(
