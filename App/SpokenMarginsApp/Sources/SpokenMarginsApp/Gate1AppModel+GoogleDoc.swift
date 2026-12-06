@@ -12,8 +12,9 @@ extension Gate1AppModel {
         statusMessage = "Opening the Google Doc…"
         switch await GoogleDocImport.fetch(link) {
         case .file(let fileURL, let folder):
-            defer { try? FileManager.default.removeItem(at: folder) }
-            return await importGoogleDocExport(fileURL)
+            let added = await importGoogleDocExport(fileURL)
+            await Self.discardGoogleDocExport(folder)
+            return added
         case .needsSignIn:
             switch sourceSurface {
             case "paste" where isAddSourceSheetShowing:
@@ -29,9 +30,9 @@ extension Gate1AppModel {
             return false
         case .unavailable:
             reportFailure(GoogleDocImport.unavailableMessage, retry: .init(key: "sourceLink") { [weak self] in
-                Task { @MainActor in
-                    _ = await self?.importSourceLinkAsync(urlString: urlString, sourceSurface: sourceSurface, startSession: startSession)
-                }
+                // The retry every link failure offers (`importSourceLinkAsync`): the link goes back through the Link form.
+                self?.sourceLinkURL = urlString
+                _ = self?.beginSourceLinkImportFromForm(startSession: startSession)
             })
             return false
         case .tooLarge:
@@ -39,9 +40,9 @@ extension Gate1AppModel {
             return false
         case .failed(let error):
             reportFailure(error, context: "Source link import failed", retry: .init(key: "sourceLink") { [weak self] in
-                Task { @MainActor in
-                    _ = await self?.importSourceLinkAsync(urlString: urlString, sourceSurface: sourceSurface, startSession: startSession)
-                }
+                // The retry every link failure offers (`importSourceLinkAsync`): the link goes back through the Link form.
+                self?.sourceLinkURL = urlString
+                _ = self?.beginSourceLinkImportFromForm(startSession: startSession)
             })
             return false
         }
@@ -55,9 +56,14 @@ extension Gate1AppModel {
     func importGoogleDocInBackground(_ link: GoogleDocLink) async throws -> String? {
         switch await GoogleDocImport.fetch(link) {
         case .file(let fileURL, let folder):
-            defer { try? FileManager.default.removeItem(at: folder) }
-            let handoffs = try resolvedTranscriptHandoffFolder()
-            try await Self.offMain { _ = try handoffs.save(from: fileURL, originalName: fileURL.lastPathComponent) }
+            do {
+                let handoffs = try resolvedTranscriptHandoffFolder()
+                try await Self.offMain { _ = try handoffs.save(from: fileURL, originalName: fileURL.lastPathComponent) }
+            } catch {
+                await Self.discardGoogleDocExport(folder)
+                throw error
+            }
+            await Self.discardGoogleDocExport(folder)
             return nil
         case .needsSignIn:
             throw GoogleDocNeedsSignInError(documentURL: link.documentURL.absoluteString)
@@ -68,6 +74,11 @@ extension Gate1AppModel {
         case .failed(let error):
             throw error
         }
+    }
+
+    /// The fetched export's temporary folder, removed off the main thread once the import has its copy.
+    nonisolated static func discardGoogleDocExport(_ folder: URL) async {
+        _ = try? await offMain { try FileManager.default.removeItem(at: folder) }
     }
 
     /// "That Google Doc is private, so it wasn't added." with Show how, which opens the copy steps as a sheet. A result
