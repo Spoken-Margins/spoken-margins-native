@@ -33,13 +33,16 @@ public struct ZoteroLibraryRecord: Equatable, Sendable {
     public var doi: String?
     public var extra: String?
     public var archiveID: String?
+    /// In the trash (`data.deleted`). Only a `since` read asks for trashed items; the index drops them like deleted ones.
+    public var deleted: Bool
 
-    public init(key: String, itemType: String, doi: String? = nil, extra: String? = nil, archiveID: String? = nil) {
+    public init(key: String, itemType: String, doi: String? = nil, extra: String? = nil, archiveID: String? = nil, deleted: Bool = false) {
         self.key = key
         self.itemType = itemType
         self.doi = doi
         self.extra = extra
         self.archiveID = archiveID
+        self.deleted = deleted
     }
 }
 
@@ -130,10 +133,19 @@ public struct ZoteroNotesAPI: Sendable {
 
     /// A page of My Library's top-level items, for the DOI index: all of them, or those changed since `since`.
     /// `ifModifiedSince` makes an unchanged library answer 304 with no body.
+    ///
+    /// Pages are read in a stable order (oldest added first), so paging by `start` neither skips nor repeats an entry
+    /// when another changes meanwhile. A `since` read also asks for trashed items (`includeTrashed=1`): moving an entry
+    /// to the trash only changes it, and `/deleted` lists only entries emptied from the trash, so without them a trashed
+    /// entry would go on matching. Such a record comes back with `deleted` set.
     public func libraryItems(since: Int?, start: Int, ifModifiedSince: Int? = nil) async throws -> ZoteroPage<ZoteroLibraryRecord> {
         var query = [URLQueryItem(name: "format", value: "json"), URLQueryItem(name: "limit", value: String(Self.pageSize)),
-                     URLQueryItem(name: "start", value: String(start))]
-        if let since { query.append(URLQueryItem(name: "since", value: String(since))) }
+                     URLQueryItem(name: "start", value: String(start)),
+                     URLQueryItem(name: "sort", value: "dateAdded"), URLQueryItem(name: "direction", value: "asc")]
+        if let since {
+            query.append(URLQueryItem(name: "since", value: String(since)))
+            query.append(URLQueryItem(name: "includeTrashed", value: "1"))
+        }
         var request = request(path: "/items/top", query: query)
         if let ifModifiedSince { request.setValue(String(ifModifiedSince), forHTTPHeaderField: "If-Modified-Since-Version") }
         let (data, response) = try await Self.send(request, transport: transport)
@@ -145,7 +157,10 @@ public struct ZoteroNotesAPI: Sendable {
             throw ZoteroAPIError.unreadableReply
         }
         return page(response, rows: rows.compactMap(\.value).map {
-            ZoteroLibraryRecord(key: $0.key, itemType: $0.data.itemType, doi: $0.data.DOI, extra: $0.data.extra, archiveID: $0.data.archiveID)
+            ZoteroLibraryRecord(
+                key: $0.key, itemType: $0.data.itemType, doi: $0.data.DOI, extra: $0.data.extra, archiveID: $0.data.archiveID,
+                deleted: $0.data.deleted
+            )
         })
     }
 
@@ -329,14 +344,25 @@ public struct ZoteroNotesAPI: Sendable {
             var DOI: String?
             var extra: String?
             var archiveID: String?
+            /// Zotero writes `"deleted": 1` (some clients `true`) on a trashed item, and leaves it out otherwise.
+            var deleted: Bool
             init(from decoder: Decoder) throws {
                 let box = try decoder.container(keyedBy: Key.self)
                 itemType = try box.decode(String.self, forKey: .itemType)
                 DOI = (try? box.decodeIfPresent(String.self, forKey: .DOI)) ?? nil
                 extra = (try? box.decodeIfPresent(String.self, forKey: .extra)) ?? nil
                 archiveID = (try? box.decodeIfPresent(String.self, forKey: .archiveID)) ?? nil
+                if let number = (try? box.decodeIfPresent(Int.self, forKey: .deleted)) ?? nil {
+                    deleted = number != 0
+                } else if let flag = (try? box.decodeIfPresent(Bool.self, forKey: .deleted)) ?? nil {
+                    deleted = flag
+                } else if let text = (try? box.decodeIfPresent(String.self, forKey: .deleted)) ?? nil {
+                    deleted = text == "1" || text.lowercased() == "true"
+                } else {
+                    deleted = false
+                }
             }
-            private enum Key: String, CodingKey { case itemType, DOI, extra, archiveID }
+            private enum Key: String, CodingKey { case itemType, DOI, extra, archiveID, deleted }
         }
     }
 

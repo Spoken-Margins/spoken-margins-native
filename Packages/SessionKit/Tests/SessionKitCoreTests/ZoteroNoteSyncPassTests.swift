@@ -94,8 +94,7 @@ final class ZoteroNoteSyncPassTests: XCTestCase {
         server.resetRequests()
         let relaunched = ZoteroSentLedger(fileURL: f.ledgerURL)
         let api = ZoteroNotesAPI(transport: server.transport, apiKey: FakeZoteroServer.writeKey, userID: server.userID)
-        let outcome = try await ZoteroNoteSyncPass.run(gathering: try f.gather(), api: api, ledger: relaunched, now: { clock.now },
-                                                       timeZone: TimeZone(identifier: "UTC")!)
+        let outcome = try await ZoteroNoteSyncPass.run(gathering: try f.gather(), api: api, ledger: relaunched, now: { clock.now })
         XCTAssertEqual(outcome.created + outcome.updated, 0)
         XCTAssertEqual(server.requests, [])
         let after = try relaunched.account(userID: server.userID)
@@ -276,6 +275,124 @@ final class ZoteroNoteSyncPassTests: XCTestCase {
         _ = try await zoteroPass(f, server, clock: ZoteroTestClock())
         XCTAssertEqual(server.notes(parent: parent).count, 1)
         XCTAssertNil(try account(f, server).notes["session-gut:m1"])
+    }
+
+    /// Each 4xx Zotero may answer one note's update with: the note counts against its paper and the next note is still
+    /// updated.
+    func testARefusedUpdateDoesNotHoldBackTheNotesAfterIt() async throws {
+        for status in [400, 409, 413, 428] {
+            let (f, server, _) = try journeyLibrary()
+            let clock = ZoteroTestClock()
+            _ = try await zoteroPass(f, server, clock: clock)
+            let first = try sentNoteKey(f, server, "m1")
+            let second = try sentNoteKey(f, server, "m2")
+            server.refuseUpdates(of: first, status: status)
+            try f.addMargin(itemId: "gut", id: "m1", words: "New words on one.")
+            try f.addMargin(itemId: "gut", id: "m2", words: "New words on two.")
+            let outcome = try await zoteroPass(f, server, clock: clock)
+            XCTAssertNil(outcome.stop, "\(status)")
+            XCTAssertEqual(outcome.updated, 1, "\(status)")
+            XCTAssertEqual(outcome.refusedNotes, 1, "\(status)")
+            XCTAssertTrue(server.notes.first { $0.key == second }!.html.contains("New words on two."), "\(status)")
+            let ledger = try account(f, server)
+            XCTAssertEqual(ledger.notes["session-gut:m1"]?.state, .sent, "\(status): still waits for its update")
+            XCTAssertNotEqual(ledger.notes["session-gut:m1"]?.inputsDigest, ledger.notes["session-gut:m1"]?.sentPlainDigest)
+            XCTAssertEqual(ledger.notes["session-gut:m2"]?.inputsDigest, ledger.notes["session-gut:m2"]?.sentPlainDigest)
+        }
+    }
+
+    func testANoteRefusedOnEveryUpdateSetsItsPaperAsideForADay() async throws {
+        let (f, server, _) = try journeyLibrary()
+        let clock = ZoteroTestClock()
+        _ = try await zoteroPass(f, server, clock: clock)
+        server.refuseUpdates(of: try sentNoteKey(f, server, "m1"), status: 400)
+        try f.addMargin(itemId: "gut", id: "m1", words: "New words.")
+        for _ in 0..<ZoteroNoteSyncPass.refusalLimit { _ = try await zoteroPass(f, server, clock: clock) }
+        XCTAssertEqual(try account(f, server).papers["gut"]?.skip, .refused)
+        server.resetRequests()
+        _ = try await zoteroPass(f, server, clock: clock)
+        XCTAssertEqual(server.writeRequests, [], "set aside: not tried again until the day is up")
+        clock.advance(ZoteroNoteSyncPass.refusalPause + 1)
+        server.refuseUpdates(of: try sentNoteKey(f, server, "m1"), status: nil)
+        let later = try await zoteroPass(f, server, clock: clock)
+        XCTAssertEqual(later.updated, 1)
+    }
+
+    func testServerErrorOnAnUpdateStillStopsThePass() async throws {
+        let (f, server, _) = try journeyLibrary()
+        let clock = ZoteroTestClock()
+        _ = try await zoteroPass(f, server, clock: clock)
+        server.refuseUpdates(of: try sentNoteKey(f, server, "m1"), status: 503)
+        try f.addMargin(itemId: "gut", id: "m1", words: "New words on one.")
+        try f.addMargin(itemId: "gut", id: "m2", words: "New words on two.")
+        let outcome = try await zoteroPass(f, server, clock: clock)
+        XCTAssertEqual(outcome.stop, .http(503))
+        XCTAssertEqual(outcome.updated, 0)
+    }
+
+    func testANoteEditedInZoteroStillCountsInTheProgress() async throws {
+        let (f, server, _) = try journeyLibrary()
+        let clock = ZoteroTestClock()
+        _ = try await zoteroPass(f, server, clock: clock)
+        server.editNote(try sentNoteKey(f, server, "m1"), html: "<p>My own words.</p>")
+        try f.addMargin(itemId: "gut", id: "m1", words: "Newer words on one.")
+        try f.addMargin(itemId: "gut", id: "m2", words: "Newer words on two.")
+        let seen = ZoteroTestBox<[ZoteroPassProgress]>([])
+        let api = ZoteroNotesAPI(transport: server.transport, apiKey: FakeZoteroServer.writeKey, userID: server.userID)
+        _ = try await ZoteroNoteSyncPass.run(
+            gathering: try f.gather(), api: api, ledger: f.ledger, now: { clock.now }, progress: { step in seen.mutate { $0.append(step) } }
+        )
+        XCTAssertEqual(seen.value.last, ZoteroPassProgress(done: 2, total: 2), "\(seen.value)")
+    }
+
+    /// The ledger is rewritten whole, so a pass writes it after every 10 updated notes and at its end, not after each.
+    func testUpdatesWriteTheLedgerEveryTenNotesAndAtTheEnd() async throws {
+        let f = try ZoteroLibraryFixture()
+        try f.addPDF(id: "gut", title: "Gut feelings", doi: firstDOI)
+        for number in 0..<12 { try f.addMargin(itemId: "gut", id: "m\(number)", words: "Margin \(number).") }
+        let server = FakeZoteroServer()
+        server.addPaper(doi: firstDOI)
+        let clock = ZoteroTestClock()
+        _ = try await zoteroPass(f, server, clock: clock)
+        for number in 0..<12 { try f.addMargin(itemId: "gut", id: "m\(number)", words: "Margin \(number), edited.") }
+        let ledgerURL = f.ledgerURL
+        let states = ZoteroTestBox<[Data]>([])
+        server.beforeEachRequest = { request in
+            guard request.httpMethod == "PATCH", let data = try? Data(contentsOf: ledgerURL) else { return }
+            states.mutate { if $0.last != data { $0.append(data) } }
+        }
+        let outcome = try await zoteroPass(f, server, clock: clock)
+        server.beforeEachRequest = nil
+        XCTAssertEqual(outcome.updated, 12)
+        XCTAssertEqual(states.value.count, 2, "the ledger as the pass began, then after the tenth update")
+        let ledger = try account(f, server)
+        XCTAssertTrue(ledger.notes.values.allSatisfy { $0.inputsDigest == $0.sentPlainDigest }, "the end of the pass wrote the rest")
+    }
+
+    func testACancelledUpdateRunKeepsTheUpdatesAlreadyMade() async throws {
+        let (f, server, _) = try journeyLibrary()
+        let clock = ZoteroTestClock()
+        _ = try await zoteroPass(f, server, clock: clock)
+        try f.addMargin(itemId: "gut", id: "m1", words: "New words on one.")
+        try f.addMargin(itemId: "gut", id: "m2", words: "New words on two.")
+        // The task is cancelled while the second update is on its way.
+        server.resetRequests()
+        server.beforeEachRequest = { [server] request in
+            if request.httpMethod == "PATCH", server.writeRequests.count == 1 { server.transportError = .cancelled }
+        }
+        do {
+            _ = try await zoteroPass(f, server, clock: clock)
+            XCTFail("a cancelled pass ends with CancellationError")
+        } catch is CancellationError {}
+        server.beforeEachRequest = nil
+        server.transportError = nil
+        let ledger = try account(f, server)
+        let one = try XCTUnwrap(ledger.notes["session-gut:m1"])
+        XCTAssertEqual(one.inputsDigest, one.sentPlainDigest, "the first update is recorded")
+        server.resetRequests()
+        let next = try await zoteroPass(f, server, clock: clock)
+        XCTAssertEqual(next.updated, 1, "only the second is sent again")
+        XCTAssertEqual(server.writeRequests.count, 1)
     }
 
     // MARK: Refusals
@@ -479,6 +596,20 @@ final class ZoteroNoteSyncPassTests: XCTestCase {
         let ledger = try account(f, server)
         XCTAssertEqual(ledger.notes["session-gut:m1"]?.state, .goneFromLibrary)
         XCTAssertEqual(ledger.papers["gut"]?.skip, .notInMyLibrary)
+        XCTAssertEqual(ZoteroSyncReport(account: ledger).noteCount, 0)
+    }
+
+    func testAnEntryMovedToTheTrashTakesItsNotesWithIt() async throws {
+        let (f, server, parent) = try journeyLibrary()
+        let clock = ZoteroTestClock()
+        _ = try await zoteroPass(f, server, clock: clock)
+        server.trashItem(parent)
+        clock.advance(600)
+        _ = try await zoteroPass(f, server, clock: clock)
+        let ledger = try account(f, server)
+        XCTAssertEqual(ledger.notes["session-gut:m1"]?.state, .goneFromLibrary)
+        XCTAssertEqual(ledger.papers["gut"]?.skip, .notInMyLibrary)
+        XCTAssertNil(ledger.papers["gut"]?.parentKey)
         XCTAssertEqual(ZoteroSyncReport(account: ledger).noteCount, 0)
     }
 

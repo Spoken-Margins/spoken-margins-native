@@ -255,10 +255,10 @@ struct SpokenMarginsApp: App {
                 .onCompatibleChange(of: scenePhase) { phase in
                     if phase == .active {
                         MainThreadOperationLabels.shared.scoped("scene.active") { model.handleAppBecameActive() }
-                        // #4342: Margins to Zotero, a singleton beside the model (never an environment object). Touching
-                        // PaperSourcesState first lends the sync its quiet check of a key kept from before #4342.
+                        // #4342: Margins to Zotero, a singleton beside the model (never an environment object). It reads
+                        // its kept key off the main thread. PaperSourcesState isn't touched here: the quiet check of a key
+                        // kept from before #4342 runs when the Zotero page opens, the only place sending can be turned on.
                         MainThreadOperationLabels.shared.scoped("scene.active.zoteroNotes") {
-                            _ = PaperSourcesState.shared
                             ZoteroNoteSync.shared.start(store: { [weak model] in model?.store })
                         }
                         // A decision made in iOS Settings, or Margins that waited through a relaunch, are settled wherever the listener is (#4715).

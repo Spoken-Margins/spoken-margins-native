@@ -68,8 +68,10 @@ struct ZoteroSettingsScreen: View {
             snapshot.firstSend?.title ?? "",
             isPresented: Binding(
                 get: { sync.snapshot.firstSend != nil },
-                // Dismissed without an answer: Cancel, which turns the switch back off.
-                set: { shown in if !shown, sync.snapshot.firstSend != nil { sync.answerFirstSend(send: false) } }
+                // A no-op: SwiftUI may set this to false before it runs the tapped button's action, so answering here
+                // would turn sending off under a Send tap. The buttons answer; a tap outside the dialog runs the
+                // `.cancel` button's action, which turns the switch back off.
+                set: { _ in }
             ),
             titleVisibility: .visible,
             presenting: snapshot.firstSend

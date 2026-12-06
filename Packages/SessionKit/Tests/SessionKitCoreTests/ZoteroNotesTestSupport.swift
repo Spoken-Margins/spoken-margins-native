@@ -108,6 +108,15 @@ final class ZoteroTestClock: @unchecked Sendable {
     func advance(_ seconds: TimeInterval) { lock.withLock { value = value.addingTimeInterval(seconds) } }
 }
 
+/// A value a test's `@Sendable` callbacks change from another thread.
+final class ZoteroTestBox<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value
+    init(_ value: Value) { stored = value }
+    var value: Value { lock.withLock { stored } }
+    func mutate(_ body: (inout Value) -> Void) { lock.withLock { body(&stored) } }
+}
+
 /// A Boolean the pass reads from another thread.
 final class ZoteroTestFlag: @unchecked Sendable {
     private let lock = NSLock()
@@ -126,7 +135,7 @@ extension XCTestCase {
         let api = ZoteroNotesAPI(transport: server.transport, apiKey: FakeZoteroServer.writeKey, userID: server.userID)
         return try await ZoteroNoteSyncPass.run(
             gathering: try gathering ?? fixture.gather(), api: api, ledger: fixture.ledger, now: { clock.now },
-            batchSize: batchSize, timeZone: TimeZone(identifier: "UTC")!, keyIsCurrent: keyIsCurrent
+            batchSize: batchSize, keyIsCurrent: keyIsCurrent
         )
     }
 }

@@ -73,18 +73,21 @@ public enum ZoteroNoteSyncPass {
     /// Refusals in a row that set a paper aside, and for how long.
     public static let refusalLimit = 3
     public static let refusalPause: TimeInterval = 24 * 60 * 60
+    /// Updated notes between ledger writes; the pass writes it at its end too.
+    public static let updateSaveInterval = 10
 
     /// Runs one pass for `api.userID`'s account, in this order: match the papers whose search is due; fold in the
     /// gathered Margins; adopt the app's notes already in Zotero; create notes in batches of 50; update changed notes.
     ///
-    /// It stops at `keyRefused`, `rateLimited`, `Backoff` or `offline` (see `ZoteroPassOutcome.stop`), asks
-    /// `keyIsCurrent` before each batch (Disconnect or a new key ends the pass with `CancellationError`), honours task
-    /// cancellation, and writes the ledger after each batch. It throws `ZoteroSentLedger.LedgerError.unreadable` when
-    /// the ledger can't be read, before any request.
+    /// It stops at `keyRefused`, `rateLimited`, `Backoff`, `offline` or a 5xx (see `ZoteroPassOutcome.stop`); a note
+    /// Zotero refuses (another 4xx) counts against its paper and the pass goes on. It asks `keyIsCurrent` before each
+    /// batch (Disconnect or a new key ends the pass with `CancellationError`) and honours task cancellation. It writes
+    /// the ledger after each create batch, after every `updateSaveInterval` updated notes, and at the end of the pass
+    /// however it ends (a stop, cancellation or an unexpected error included). It throws
+    /// `ZoteroSentLedger.LedgerError.unreadable` when the ledger can't be read, before any request.
     public static func run(
         gathering: ZoteroGathering, api: ZoteroNotesAPI, ledger: ZoteroSentLedger,
         now: @escaping @Sendable () -> Date = { Date() }, batchSize: Int = ZoteroNotesAPI.maximumBatch,
-        timeZone: TimeZone = .current,
         keyIsCurrent: @escaping @Sendable () -> Bool = { true },
         progress: @escaping @Sendable (ZoteroPassProgress) -> Void = { _ in }
     ) async throws -> ZoteroPassOutcome {
@@ -92,7 +95,7 @@ public enum ZoteroNoteSyncPass {
             api: api, ledger: ledger, now: now, batchSize: max(1, min(batchSize, ZoteroNotesAPI.maximumBatch)),
             keyIsCurrent: keyIsCurrent, progress: progress, account: try ledger.account(userID: api.userID)
         )
-        try pass.reconcile(gathering, timeZone: timeZone)
+        try pass.reconcile(gathering)
         do {
             try await pass.match()
             try await pass.adopt()
@@ -102,6 +105,11 @@ public enum ZoteroNoteSyncPass {
             pass.outcome.stop = ZoteroPassStop(error)
         } catch let stop as BackoffStop {
             pass.outcome.stop = .backoff(stop.seconds)
+        } catch {
+            // Cancellation, Disconnect or anything unexpected: what went to Zotero is recorded before the error goes on,
+            // so the next pass neither sends it twice nor loses an update's new version.
+            try? pass.save()
+            throw error
         }
         if pass.outcome.stop == nil { pass.account.lastCheckedAt = now() }
         if pass.outcome.sentSomething { pass.account.lastSentAt = now() }
@@ -164,7 +172,7 @@ public enum ZoteroNoteSyncPass {
 
         /// Folds the gathered Margins and papers into the account. A new Margin, or a changed DOI, makes its paper's search
         /// due at once; a pending note whose Margin went away is forgotten; a sent one is marked as on a deleted Margin.
-        mutating func reconcile(_ gathering: ZoteroGathering, timeZone: TimeZone) throws {
+        mutating func reconcile(_ gathering: ZoteroGathering) throws {
             for (itemId, paper) in gathering.papers {
                 var record = account.papers[itemId] ?? ZoteroPaperRecord(title: paper.title, isPDF: paper.isPDF)
                 let identityChanged = record.doi != paper.doi || record.arxivId != paper.arxivId
@@ -190,7 +198,7 @@ public enum ZoteroNoteSyncPass {
             }
             let gathered = Set(gathering.margins.map(\.key))
             for margin in gathering.margins {
-                let body = ZoteroNoteBody(margin: margin, timeZone: timeZone)
+                let body = ZoteroNoteBody(margin: margin)
                 bodies[margin.key] = body
                 let preview = String(margin.words.prefix(280))
                 if var record = account.notes[margin.key] {
@@ -348,7 +356,8 @@ public enum ZoteroNoteSyncPass {
 
         private func updatable() -> [String] {
             account.notes.compactMap { key, note -> String? in
-                guard note.state == .sent, note.noteKey != nil, note.marginGone != true, bodies[key] != nil else { return nil }
+                guard note.state == .sent, note.noteKey != nil, note.marginGone != true, bodies[key] != nil,
+                      account.papers[note.itemId]?.skip != .refused else { return nil }
                 if note.inputsDigest != note.sentPlainDigest { return key }
                 if let parent = account.papers[note.itemId]?.parentKey, parent != note.parentKey { return key }
                 return nil
@@ -408,6 +417,7 @@ public enum ZoteroNoteSyncPass {
         // MARK: Update
 
         mutating func updateChanged() async throws {
+            var unsaved = 0
             for key in updatable() {
                 try checkStillCurrent()
                 guard var note = account.notes[key], let noteKey = note.noteKey, let body = bodies[key] else { continue }
@@ -415,51 +425,77 @@ public enum ZoteroNoteSyncPass {
                 let move = paperParent.flatMap { $0 != note.parentKey ? $0 : nil }
                 var backoff: TimeInterval?
                 do {
-                    var version = note.version
-                    if version == nil {
-                        let current = try await api.note(key: noteKey)
-                        guard ListeningEdition.digest(ZoteroNotePlainText.plain(current.html)) == note.sentPlainDigest else {
-                            note.state = .changedInZotero
-                            account.notes[key] = note
-                            try save()
-                            continue
-                        }
-                        version = current.version
+                    let sent = try await sendUpdate(&note, noteKey: noteKey, html: body.html, move: move)
+                    if sent.updated {
+                        backoff = sent.backoff
+                        outcome.updated += 1
+                        account.papers[note.itemId]?.refusals = 0
                     }
-                    var result: (version: Int?, backoff: TimeInterval?)
-                    do {
-                        result = try await api.updateNote(key: noteKey, html: body.html, version: version ?? 0, parentKey: move)
-                    } catch ZoteroAPIError.preconditionFailed {
-                        // Stale version: retry once if the note still says what the app last wrote; else the listener
-                        // edited it in Zotero, and their edit wins.
-                        let current = try await api.note(key: noteKey)
-                        guard ListeningEdition.digest(ZoteroNotePlainText.plain(current.html)) == note.sentPlainDigest else {
-                            note.state = .changedInZotero
-                            note.version = current.version
-                            account.notes[key] = note
-                            try save()
-                            continue
-                        }
-                        result = try await api.updateNote(key: noteKey, html: body.html, version: current.version ?? 0, parentKey: move)
-                    }
-                    note.version = result.version
-                    note.sentPlainDigest = note.inputsDigest
-                    note.parentKey = move ?? note.parentKey
-                    note.sentAt = now()
-                    backoff = result.backoff
-                    outcome.updated += 1
                 } catch ZoteroAPIError.notFound {
                     // Deleted in Zotero: never recreated.
                     note.state = .deletedInZotero
                 } catch ZoteroAPIError.preconditionFailed {
                     // Stale twice in a row: left for the next pass.
+                } catch ZoteroAPIError.http(let code) where (400..<500).contains(code) {
+                    // Zotero refused this one note (400, 413, …): it counts against its paper, as a refused create does,
+                    // and the pass goes on, so one bad note never holds back the updates after it. (403 and 429 arrive as
+                    // `keyRefused` and `rateLimited` and stop the pass; so do a 5xx, `offline` and `Backoff`.)
+                    outcome.refusedNotes += 1
+                    if var paper = account.papers[note.itemId] {
+                        paper.refusals += 1
+                        if paper.refusals >= ZoteroNoteSyncPass.refusalLimit {
+                            paper.skip = .refused
+                            paper.refusedUntil = now().addingTimeInterval(ZoteroNoteSyncPass.refusalPause)
+                        }
+                        account.papers[note.itemId] = paper
+                    }
                 }
                 account.notes[key] = note
                 progressDone += 1
                 progress(ZoteroPassProgress(done: min(progressDone, progressTotal), total: progressTotal))
-                try save()
+                unsaved += 1
+                if unsaved >= ZoteroNoteSyncPass.updateSaveInterval {
+                    try save()
+                    unsaved = 0
+                }
+                // A stop thrown here is caught by `run`, which writes the ledger.
                 try stopOnBackoff(backoff)
             }
+        }
+
+        /// Sends a sent note's new words (and moves it to `move`), only if Zotero still holds what the app last wrote.
+        /// Returns `updated: false`, with the note marked `changedInZotero`, when the listener edited it there.
+        private func sendUpdate(
+            _ note: inout ZoteroNoteRecord, noteKey: String, html: String, move: String?
+        ) async throws -> (updated: Bool, backoff: TimeInterval?) {
+            var version = note.version
+            if version == nil {
+                let current = try await api.note(key: noteKey)
+                guard ListeningEdition.digest(ZoteroNotePlainText.plain(current.html)) == note.sentPlainDigest else {
+                    note.state = .changedInZotero
+                    return (false, nil)
+                }
+                version = current.version
+            }
+            var result: (version: Int?, backoff: TimeInterval?)
+            do {
+                result = try await api.updateNote(key: noteKey, html: html, version: version ?? 0, parentKey: move)
+            } catch ZoteroAPIError.preconditionFailed {
+                // Stale version: retry once if the note still says what the app last wrote; else the listener edited it
+                // in Zotero, and their edit wins.
+                let current = try await api.note(key: noteKey)
+                guard ListeningEdition.digest(ZoteroNotePlainText.plain(current.html)) == note.sentPlainDigest else {
+                    note.state = .changedInZotero
+                    note.version = current.version
+                    return (false, nil)
+                }
+                result = try await api.updateNote(key: noteKey, html: html, version: current.version ?? 0, parentKey: move)
+            }
+            note.version = result.version
+            note.sentPlainDigest = note.inputsDigest
+            note.parentKey = move ?? note.parentKey
+            note.sentAt = now()
+            return (true, result.backoff)
         }
     }
 }

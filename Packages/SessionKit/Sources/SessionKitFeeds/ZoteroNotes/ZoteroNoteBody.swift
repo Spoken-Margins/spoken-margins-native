@@ -22,7 +22,7 @@ public struct ZoteroNoteBody: Equatable, Sendable {
     /// SHA-256 of `plain`: what the ledger compares, so a change in markup alone is no change.
     public var digest: String
 
-    public init(margin: ZoteroMargin, timeZone: TimeZone = .current) {
+    public init(margin: ZoteroMargin) {
         var lines: [String] = []
         let words = Self.escape(Self.cut(margin.words))
         if let page = margin.page {
@@ -35,7 +35,7 @@ public struct ZoteroNoteBody: Equatable, Sendable {
             lines.append("<blockquote><p>\(Self.escape(Self.cut(passage)))</p></blockquote>")
         }
         var footer = [margin.isWritten ? "Written Margin" : "Spoken Margin"]
-        if let date = margin.recordedAt { footer.append(Self.dateText(date, timeZone: timeZone)) }
+        if let date = margin.recordedAt { footer.append(Self.dateText(date)) }
         footer.append("Spoken Margins ref \(margin.ref)")
         lines.append("<p>\(footer.joined(separator: " \u{00B7} "))</p>")
         html = lines.joined(separator: "\n")
@@ -57,12 +57,13 @@ public struct ZoteroNoteBody: Equatable, Sendable {
         return String(plain[range].suffix(12))
     }
 
-    /// "22 Nov 2026", the same in every locale.
-    static func dateText(_ date: Date, timeZone: TimeZone) -> String {
+    /// "22 Nov 2026", the same in every locale and every time zone: the day is taken in UTC, so a listener who travels
+    /// doesn't see every note rewritten with a different date.
+    static func dateText(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = timeZone
+        formatter.timeZone = TimeZone(identifier: "UTC")!
         formatter.dateFormat = "d MMM yyyy"
         return formatter.string(from: date)
     }

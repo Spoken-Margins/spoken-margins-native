@@ -70,8 +70,6 @@ enum PaperSourceSession {
         )
     }
 
-    /// #5415: one PubMed PDF check on the same cookie-less session. It reads the response's status and cancels the
-    /// download before any of the body is read, so a store that ignores Range never costs a whole PDF.
     /// The Zotero notes API's transport for the key check (#4342): the same cookie-less session, the reply as Zotero
     /// gave it. In Debug, `-ZoteroFakeServer YES` answers from the fake.
     static let keyTransport: ZoteroNotesAPI.Transport = {
@@ -85,6 +83,8 @@ enum PaperSourceSession {
         }
     }()
 
+    /// #5415: one PubMed PDF check on the same cookie-less session. It reads the response's status and cancels the
+    /// download before any of the body is read, so a store that ignores Range never costs a whole PDF.
     static let pdfProbe: PDFStatusProbe = { request in
         let (bytes, response) = try await session.bytes(for: request)
         bytes.task.cancel()
@@ -141,9 +141,14 @@ final class PaperSourcesState: ObservableObject {
     private var storeForRecords: SQLiteSessionStore?
     /// Bumped by each read of the stored lists; only the newest read publishes, so a slow older read never wins.
     private var readGeneration = 0
-    /// The key, read from the Keychain once at launch and kept in step with Connect and Disconnect, so a refresh or
-    /// an Add never reads the Keychain on the main thread again.
+    /// The key, read from the Keychain once, off the main thread (`loadCredentials`), and kept in step with Connect and
+    /// Disconnect, so a refresh or an Add never reads the Keychain on the main thread.
     private var apiKey: String?
+    /// That one Keychain read, started by `init`; every entry point that needs the key awaits it.
+    private var credentialsLoad: Task<Void, Never>?
+    /// Bumped by Connect, the quiet check and Disconnect, so a Keychain read that finishes after one of them never
+    /// overwrites its answer.
+    private var connectionGeneration = 0
 
     /// - Parameters:
     ///   - keyTransport: the key check's transport; nil uses `transport`'s replies when a test passes one, else the
@@ -159,10 +164,26 @@ final class PaperSourcesState: ObservableObject {
         self.keyTransport = keyTransport ?? transport.map(Self.notesTransport(from:)) ?? PaperSourceSession.keyTransport
         self.defaults = defaults
         self.notesSync = notesSync
-        connection = credentials.connection()
-        apiKey = connection == nil ? nil : credentials.apiKey()
-        keyAccess = connection == nil ? nil : ZoteroNoteSync.storedAccess(in: defaults)
         notesSync?.checkKeyIfUnknown = { [weak self] in await self?.checkKeyIfUnknown() }
+        // No Keychain read on the main thread: the kept connection is read off it and published when it arrives.
+        credentialsLoad = Task { [weak self] in await self?.readKeptConnection() }
+    }
+
+    /// The connection kept from the last run, once it has been read from the Keychain (off the main thread).
+    func loadCredentials() async {
+        await credentialsLoad?.value
+    }
+
+    private func readKeptConnection() async {
+        let credentials = credentials, generation = connectionGeneration
+        let kept = await Task.detached(priority: .userInitiated) { () -> (connection: ZoteroConnection, key: String)? in
+            guard let connection = credentials.connection(), let key = credentials.apiKey() else { return nil }
+            return (connection, key)
+        }.value
+        guard generation == connectionGeneration, let kept else { return }
+        connection = kept.connection
+        apiKey = kept.key
+        keyAccess = ZoteroNoteSync.storedAccess(in: defaults)
     }
 
     /// A paper transport's replies as the notes API reads them, so a test's one set of replies answers the key check.
@@ -191,6 +212,7 @@ final class PaperSourcesState: ObservableObject {
 
     /// Reads the stored lists once per store, off the main thread.
     func load(model: Gate1AppModel) async {
+        await loadCredentials()
         // No store: there are no lists to read, and Following mustn't wait for them.
         guard let store = model.store else { loaded = true; return }
         if loaded, storeForRecords === store { return }
@@ -253,6 +275,7 @@ final class PaperSourcesState: ObservableObject {
 
     /// Follow on the Follow papers screen. A link that is not a reading list goes to today's feed follow unchanged.
     func follow(pasted: String, model: Gate1AppModel) async -> FollowResult {
+        await loadCredentials()
         guard let store = model.store else { return .problem("Couldn't save that. Try again.") }
         let following = following(store)
         let key = apiKey
@@ -287,6 +310,7 @@ final class PaperSourcesState: ObservableObject {
 
     /// A collection picked from Your collections, or the whole library.
     func follow(collection: ZoteroCollection?, model: Gate1AppModel) async -> FollowResult {
+        await loadCredentials()
         guard let connection, let store = model.store else { return .problem(PaperFetchProblem.keyRefused.message(zoteroConnected: false)) }
         let source = PaperSource.zoteroUser(userID: connection.userID, collectionKey: collection?.key)
         let following = following(store)
@@ -414,6 +438,7 @@ final class PaperSourcesState: ObservableObject {
     /// Add on one paper: its PDF, else its abstract as a short text item; never playback, never a second copy. Two taps
     /// import once.
     func add(_ entry: PaperEntry, model: Gate1AppModel) async {
+        await loadCredentials()
         guard !adding.contains(entry.id), added[entry.id] == nil else { return }
         var entry = entry
         if entry.zoteroUserID == nil || entry.zoteroUserID != connection?.userID { entry.storedPDFReachable = false }
@@ -523,6 +548,7 @@ final class PaperSourcesState: ObservableObject {
     }
 
     private func checkAndKeep(apiKey typed: String) async -> String? {
+        await loadCredentials()
         let key: String
         switch ZoteroConnectionInput.validate(apiKey: typed) {
         case .failure(let problem): return problem.message
@@ -539,12 +565,19 @@ final class PaperSourcesState: ObservableObject {
         case .failure(let error): return Self.connectProblem(error)
         case .success(let value): access = value
         }
-        credentials.keep(userID: access.userID, apiKey: key, libraryName: access.username)
-        // An empty value deletes the entry, so reading the key back is how a failed Keychain write shows.
-        guard credentials.apiKey() == key else {
-            credentials.clear()
-            return Self.keychainProblem
-        }
+        // Kept and read back off the main thread. An empty value deletes the entry, so reading the key back is how a
+        // failed Keychain write shows.
+        let credentials = credentials
+        let kept = await Task.detached(priority: .userInitiated) { () -> Bool in
+            credentials.keep(userID: access.userID, apiKey: key, libraryName: access.username)
+            guard credentials.apiKey() == key else {
+                credentials.clear()
+                return false
+            }
+            return true
+        }.value
+        guard kept else { return Self.keychainProblem }
+        connectionGeneration += 1
         let accountChanged = connection?.userID != access.userID
         self.apiKey = key
         refreshProblems = [:]
@@ -578,6 +611,7 @@ final class PaperSourcesState: ObservableObject {
     /// A key kept from before #4342 has no known access: it is checked once, quietly, when the Zotero page opens or the
     /// sync starts. 403 removes the key; offline or another error leaves it for the next open or start.
     func checkKeyIfUnknown() async {
+        await loadCredentials()
         guard let key = apiKey, connection != nil, keyAccess == nil, !isCheckingKey else { return }
         isCheckingKey = true
         defer { isCheckingKey = false }
@@ -594,10 +628,17 @@ final class PaperSourcesState: ObservableObject {
             keyCheckLine = nil
             keyAccess = access
             ZoteroNoteSync.store(access: access, in: defaults)
-            if let name = access.username, name != connection?.libraryName {
-                credentials.save(name, "libraryName")
+            connectionGeneration += 1
+            // The Keychain writes go off the main thread; the published connection is the answer meanwhile.
+            let credentials = credentials
+            let name = access.username.flatMap { $0 != connection?.libraryName ? $0 : nil }
+            let movedUserID = access.userID != connection?.userID ? access.userID : nil
+            if name != nil || movedUserID != nil {
+                Task.detached(priority: .utility) {
+                    if let name { credentials.save(name, "libraryName") }
+                    if let movedUserID { credentials.save(String(movedUserID), "userID") }
+                }
             }
-            if access.userID != connection?.userID { credentials.save(String(access.userID), "userID") }
             connection = ZoteroConnection(userID: access.userID, libraryName: access.username ?? connection?.libraryName)
             notesSync?.connectionChanged(apiKey: key, userID: access.userID, access: access)
         case .failure(.keyRefused):
@@ -618,6 +659,7 @@ final class PaperSourcesState: ObservableObject {
     /// with their last papers, and are read again once it is connected again; notes already in Zotero stay, and so
     /// does the ledger of what was sent (one per user ID).
     func disconnect() {
+        connectionGeneration += 1
         credentials.clear()
         apiKey = nil
         connection = nil
@@ -633,6 +675,7 @@ final class PaperSourcesState: ObservableObject {
 
     /// "Your collections" on Follow papers.
     func loadCollections() async {
+        await loadCredentials()
         guard let connection, let key = apiKey, !isLoadingCollections else { return }
         isLoadingCollections = true
         defer { isLoadingCollections = false }

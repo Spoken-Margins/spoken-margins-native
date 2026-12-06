@@ -48,6 +48,8 @@ public final class FakeZoteroServer: @unchecked Sendable {
         var tags: [String]
         var parentKey: String?
         var deleted = false
+        /// In the trash: still in the library (`data.deleted` 1), left out of reads that don't ask for trashed items.
+        var trashed = false
     }
 
     private struct State {
@@ -67,6 +69,7 @@ public final class FakeZoteroServer: @unchecked Sendable {
         var refuseNextObjects = 0
         var refusedObjectCode = 413
         var dropWriteResponses = false
+        var refusedUpdates: [String: Int] = [:]
         var beforeEachRequest: (@Sendable (URLRequest) -> Void)?
     }
 
@@ -114,6 +117,12 @@ public final class FakeZoteroServer: @unchecked Sendable {
     public var refusedObjectCode: Int { get { locked { $0.refusedObjectCode } } set { locked { $0.refusedObjectCode = newValue } } }
     /// Writes are kept, but the reply is lost (`networkConnectionLost`), as when the app leaves mid-batch.
     public var dropWriteResponses: Bool { get { locked { $0.dropWriteResponses } } set { locked { $0.dropWriteResponses = newValue } } }
+    /// Every update (PATCH) of this note is answered with `status` (a 4xx such as 400 or 413), as when Zotero refuses
+    /// one note's new words; `nil` takes the switch off.
+    public func refuseUpdates(of key: String, status: Int?) {
+        locked { $0.refusedUpdates[key] = status }
+    }
+
     /// Called with each request before it is answered.
     public var beforeEachRequest: (@Sendable (URLRequest) -> Void)? {
         get { locked { $0.beforeEachRequest } } set { locked { $0.beforeEachRequest = newValue } }
@@ -167,6 +176,17 @@ public final class FakeZoteroServer: @unchecked Sendable {
                 state.items[item]?.deleted = true
                 state.deletions.append((item, state.libraryVersion))
             }
+        }
+    }
+
+    /// Moves an item to the trash, as the listener does in Zotero: its version moves on, it is not in `/deleted`, and
+    /// only reads with `includeTrashed=1` return it (with `"deleted": 1`).
+    public func trashItem(_ key: String) {
+        locked { state in
+            guard state.items[key] != nil else { return }
+            state.libraryVersion += 1
+            state.items[key]?.trashed = true
+            state.items[key]?.version = state.libraryVersion
         }
     }
 
@@ -258,7 +278,11 @@ public final class FakeZoteroServer: @unchecked Sendable {
                 return respond(url, 304, text: "", version: state.libraryVersion)
             }
             let since = query["since"].flatMap { Int($0) } ?? -1
-            let rows = state.order.compactMap { state.items[$0] }.filter { $0.parentKey == nil && !$0.deleted && $0.version > since }
+            let includeTrashed = query["includeTrashed"] == "1"
+            // `order` is the order items were added, which is `sort=dateAdded&direction=asc`, the only order asked for.
+            let rows = state.order.compactMap { state.items[$0] }.filter {
+                $0.parentKey == nil && !$0.deleted && (includeTrashed || !$0.trashed) && $0.version > since
+            }
             return page(url, rows: rows, query: query, state: state)
         }
     }
@@ -275,7 +299,7 @@ public final class FakeZoteroServer: @unchecked Sendable {
     private func taggedNotes(_ url: URL, query: [String: String]) -> (Data, HTTPURLResponse) {
         locked { state in
             let rows = state.order.compactMap { state.items[$0] }.filter { item in
-                !item.deleted && (query["itemType"] == nil || item.itemType == query["itemType"])
+                !item.deleted && (query["includeTrashed"] == "1" || !item.trashed) && (query["itemType"] == nil || item.itemType == query["itemType"])
                     && (query["tag"] == nil || item.tags.contains(query["tag"]!))
             }
             return page(url, rows: rows, query: query, state: state)
@@ -337,6 +361,7 @@ public final class FakeZoteroServer: @unchecked Sendable {
         }
         return locked { state in
             guard var item = state.items[key], !item.deleted else { return respond(url, 404, text: "Not found") }
+            if let status = state.refusedUpdates[key] { return respond(url, status, text: "Refused by the fake") }
             guard let version else { return respond(url, 428, text: "If-Unmodified-Since-Version not provided") }
             guard version == item.version else { return respond(url, 412, text: "Modified since the version given") }
             if let note = object["note"] as? String { item.fields["note"] = note }
@@ -378,6 +403,7 @@ public final class FakeZoteroServer: @unchecked Sendable {
                                    "tags": item.tags.map { ["tag": $0] }]
         for (name, value) in item.fields { data[name] = value }
         if let parent = item.parentKey { data["parentItem"] = parent }
+        if item.trashed { data["deleted"] = 1 }
         return ["key": item.key, "version": item.version,
                 "library": ["type": "user", "id": userID, "name": username ?? ""], "data": data]
     }

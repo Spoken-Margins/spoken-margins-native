@@ -24,11 +24,15 @@ public struct ZoteroLibraryIndex: Codable, Equatable, Sendable {
     public var entries: [String: Identifiers]
     /// Where the first build goes on from (it is spread over passes for a large library); nil once built.
     public var buildStart: Int?
+    /// Where a catch-up from `version` goes on from when it had more pages than one refresh reads; nil otherwise.
+    /// `version` stays put until the catch-up reaches its last page, so no change past the pages read is lost.
+    public var catchUpStart: Int?
 
-    public init(version: Int? = nil, entries: [String: Identifiers] = [:], buildStart: Int? = 0) {
+    public init(version: Int? = nil, entries: [String: Identifiers] = [:], buildStart: Int? = 0, catchUpStart: Int? = nil) {
         self.version = version
         self.entries = entries
         self.buildStart = buildStart
+        self.catchUpStart = catchUpStart
     }
 
     public var isComplete: Bool { buildStart == nil }
@@ -93,7 +97,9 @@ public enum ZoteroPaperMatch {
 
     /// Brings the index up to date: a first build reads My Library page by page (up to `maximumPagesPerRefresh`, then
     /// goes on at the next call); a built index asks only for what changed since its version (304 when nothing did) and
-    /// drops deleted entries. Returns the index, the keys Zotero listed as deleted, and its `Backoff`, if it sent one.
+    /// drops deleted and trashed entries. A catch-up longer than `maximumPagesPerRefresh` pages keeps its version and
+    /// goes on from `catchUpStart` at the next call. Returns the index, the keys of entries Zotero listed as deleted or
+    /// returned as trashed, and its `Backoff`, if it sent one.
     public static func refresh(
         _ current: ZoteroLibraryIndex?, api: ZoteroNotesAPI
     ) async throws -> (index: ZoteroLibraryIndex, deleted: Set<String>, backoff: TimeInterval?) {
@@ -121,29 +127,53 @@ public enum ZoteroPaperMatch {
             if !index.isComplete || backoff != nil { return (index, [], backoff) }
         }
         guard let since = index.version else { return (index, [], backoff) }
-        var offset = 0
+        var offset = index.catchUpStart ?? 0
         var newest = since
+        var gone: Set<String> = []
+        var finished = false
         for pageNumber in 0..<maximumPagesPerRefresh {
             try Task.checkCancellation()
             let page = try await api.libraryItems(since: since, start: offset, ifModifiedSince: pageNumber == 0 ? since : nil)
             note(page.backoff)
-            if page.notModified { return (index, [], backoff) }
+            if page.notModified {
+                index.catchUpStart = nil
+                return (index, gone, backoff)
+            }
             newest = max(newest, page.libraryVersion ?? newest)
-            apply(page.rows, to: &index)
+            gone.formUnion(apply(page.rows, to: &index))
             offset += page.rows.count
-            if page.rows.isEmpty || offset >= (page.total ?? offset) { break }
+            if page.rows.isEmpty || offset >= (page.total ?? offset) {
+                finished = true
+                break
+            }
+        }
+        guard finished else {
+            // More changed than one refresh reads: keep `since`, so nothing on the pages not yet read is lost.
+            index.catchUpStart = offset
+            return (index, gone, backoff)
         }
         let deleted = try await api.deletedItems(since: since)
         note(deleted.backoff)
         for key in deleted.rows { index.entries[key] = nil }
+        gone.formUnion(deleted.rows)
         index.version = max(newest, deleted.libraryVersion ?? newest)
-        return (index, Set(deleted.rows), backoff)
+        index.catchUpStart = nil
+        return (index, gone, backoff)
     }
 
-    static func apply(_ records: [ZoteroLibraryRecord], to index: inout ZoteroLibraryIndex) {
+    /// Folds records into the index and returns the keys of those in the trash, which are dropped like deleted ones.
+    @discardableResult
+    static func apply(_ records: [ZoteroLibraryRecord], to index: inout ZoteroLibraryIndex) -> Set<String> {
+        var trashed: Set<String> = []
         for record in records {
+            if record.deleted {
+                index.entries[record.key] = nil
+                trashed.insert(record.key)
+                continue
+            }
             let ids = identifiers(of: record)
             index.entries[record.key] = ids.dois.isEmpty && ids.arxivIds.isEmpty ? nil : ids
         }
+        return trashed
     }
 }

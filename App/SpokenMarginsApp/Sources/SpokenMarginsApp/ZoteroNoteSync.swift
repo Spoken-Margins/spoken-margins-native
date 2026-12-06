@@ -70,6 +70,10 @@ final class ZoteroNoteSync: ObservableObject {
     private var cancelWork: (() -> Void)?
     /// Bumped when the connection ends or changes account, so a pass or a ledger read that finishes after it writes nothing.
     private var epoch = 0
+    /// The Keychain read of the connection kept from the last run, done once off the main thread (`loadCredentials`).
+    private var credentialsLoad: Task<Void, Never>?
+    /// Bumped by `connectionChanged`, so a Keychain read that finishes after a Connect or Disconnect never overwrites it.
+    private var connectionGeneration = 0
 
     private let transport: ZoteroNotesAPI.Transport
     private let credentials: ZoteroCredentialStore
@@ -92,14 +96,30 @@ final class ZoteroNoteSync: ObservableObject {
         self.defaults = defaults
         enabled = defaults.bool(forKey: Self.enabledKey)
         refusedKeyDigest = defaults.string(forKey: Self.refusedKeyDigestKey)
-        // Read once at launch, as `PaperSourcesState` does; kept in step by `connectionChanged`.
-        if let connection = credentials.connection(), let key = credentials.apiKey() {
-            apiKey = key
-            keyDigest = ListeningEdition.digest(key)
-            userID = connection.userID
-            access = Self.storedAccess(in: defaults)
-        }
+        // No Keychain read here: `init` runs on the main thread when the app becomes active. The kept connection is
+        // read off it by `loadCredentials`, which `start`, `reloadLedger` and `sendPass` await.
         publish()
+    }
+
+    /// Reads the connection kept from the last run from the Keychain, once, off the main thread, and publishes it on
+    /// the main actor; kept in step by `connectionChanged` afterwards. A Connect or Disconnect that finished first wins.
+    func loadCredentials() async {
+        if let credentialsLoad { return await credentialsLoad.value }
+        let credentials = credentials, generation = connectionGeneration
+        let load = Task { [weak self] in
+            let kept = await Task.detached(priority: .userInitiated) { () -> (connection: ZoteroConnection, key: String)? in
+                guard let connection = credentials.connection(), let key = credentials.apiKey() else { return nil }
+                return (connection, key)
+            }.value
+            guard let self, generation == self.connectionGeneration, let kept else { return }
+            self.apiKey = kept.key
+            self.keyDigest = ListeningEdition.digest(kept.key)
+            self.userID = kept.connection.userID
+            self.access = Self.storedAccess(in: self.defaults)
+            self.publish()
+        }
+        credentialsLoad = load
+        await load.value
     }
 
     // MARK: The key's access, kept in UserDefaults
@@ -122,9 +142,15 @@ final class ZoteroNoteSync: ObservableObject {
     /// Called when the app becomes active. Starts the loop if sending is on.
     func start(store: @escaping @MainActor () -> SQLiteSessionStore?) {
         storeProvider = store
-        Task { await reloadLedger() }
-        if let checkKeyIfUnknown { Task { await checkKeyIfUnknown() } }
         startLoop()
+        let epoch = epoch
+        Task {
+            await loadCredentials()
+            await reloadLedger()
+            if let checkKeyIfUnknown { await checkKeyIfUnknown() }
+            // The kept key is known only now. A `stop()` meanwhile (the app left the foreground) bumped the epoch: no loop.
+            if epoch == self.epoch { startLoop() }
+        }
     }
 
     /// Called when the app leaves the foreground, and when sending is turned off or the key is forgotten.
@@ -182,6 +208,7 @@ final class ZoteroNoteSync: ObservableObject {
     /// clears the refusal; a different account reads its own ledger; no key stops sending and turns it off. The ledger
     /// stays on disk, one account per user ID.
     func connectionChanged(apiKey newKey: String?, userID newUserID: Int?, access newAccess: ZoteroKeyAccess?) {
+        connectionGeneration += 1
         let newDigest = newKey.map(ListeningEdition.digest)
         let accountChanged = newUserID != userID
         let keyChanged = newDigest != keyDigest
@@ -255,6 +282,7 @@ final class ZoteroNoteSync: ObservableObject {
 
     /// Reads this account's ledger off the main actor (it grows with every note sent).
     func reloadLedger() async {
+        await loadCredentials()
         guard let userID else { return }
         let ledger = ledger, epoch = epoch
         do {
@@ -270,6 +298,7 @@ final class ZoteroNoteSync: ObservableObject {
     }
 
     func sendPass() async {
+        await loadCredentials()
         guard enabled, !isSending, firstSend == nil, let store = storeProvider?(),
               let key = apiKey, let keyDigest, let userID, access?.canSendNotes == true, keyDigest != refusedKeyDigest
         else { return }

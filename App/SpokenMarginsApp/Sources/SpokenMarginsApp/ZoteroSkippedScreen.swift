@@ -50,17 +50,19 @@ struct ZoteroSkippedScreen: View {
         .navigationTitle("Skipped")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("zotero.skipped.screen")
+        // `presenting:` hands each button the row the alert opened for: SwiftUI may clear `addingDOIFor` through the
+        // binding's setter before it runs the button's action.
         .alert("Add DOI", isPresented: Binding(
             get: { addingDOIFor != nil },
             set: { shown in if !shown { addingDOIFor = nil } }
-        )) {
+        ), presenting: addingDOIFor) { row in
             TextField("10.1234/…", text: $typedDOI)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .accessibilityLabel("DOI")
             Button("Cancel", role: .cancel) { closeAlert() }
-            Button("Add") { addDOI() }
-        } message: {
+            Button("Add") { addDOI(for: row) }
+        } message: { _ in
             if doiRefused { Text("That isn\u{2019}t a DOI.") }
         }
     }
@@ -136,8 +138,7 @@ struct ZoteroSkippedScreen: View {
 
     /// A value `normalizedDOI` rejects keeps the alert open with "That isn't a DOI."; a DOI is kept in the ledger and
     /// the paper is searched at once.
-    private func addDOI() {
-        guard let row = addingDOIFor else { return }
+    private func addDOI(for row: ZoteroSkippedRow) {
         let typed = typedDOI
         guard ZoteroPaperReader.normalizedDOI(typed) != nil else {
             doiRefused = true

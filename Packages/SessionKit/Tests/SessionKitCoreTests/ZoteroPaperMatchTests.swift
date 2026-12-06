@@ -115,4 +115,93 @@ final class ZoteroPaperMatchTests: XCTestCase {
         XCTAssertTrue(done.isComplete)
         XCTAssertEqual(done.entries.count, ZoteroPaperMatch.maximumPagesPerRefresh * 100 + 30)
     }
+    /// Moving an entry to the trash only changes it (`/deleted` lists entries emptied from the trash), so a catch-up
+    /// asks for trashed items and drops them. Each row: the library as built, then what the listener does in Zotero.
+    func testATrashedEntryStopsMatching() async throws {
+        let doi = "10.1038/s41593-019-0001"
+        let rows: [(String, (FakeZoteroServer) -> [String], (FakeZoteroServer, [String]) -> Void, ZoteroMatchResult, Int)] = [
+            ("merged duplicates: the copy goes to the trash", { server in
+                [server.addPaper(doi: doi, title: "Gut feelings"), server.addPaper(doi: doi.uppercased(), title: "Gut feelings (copy)")]
+            }, { server, keys in server.trashItem(keys[1]) }, .single(""), 1),
+            ("the only entry goes to the trash", { server in [server.addPaper(doi: doi)] },
+             { server, keys in server.trashItem(keys[0]) }, .none, 1),
+            ("the trash is emptied after the entry went there", { server in [server.addPaper(doi: doi)] },
+             { server, keys in server.trashItem(keys[0]); server.deleteItem(keys[0]) }, .none, 1),
+            ("an entry with the DOI only in Extra goes to the trash", { server in [server.addPaper(extra: "DOI: " + doi)] },
+             { server, keys in server.trashItem(keys[0]) }, .none, 1),
+        ]
+        for (name, build, change, expected, goneCount) in rows {
+            let server = FakeZoteroServer()
+            let keys = build(server)
+            let api = ZoteroNotesAPI(transport: server.transport, apiKey: FakeZoteroServer.writeKey, userID: server.userID)
+            let built = try await ZoteroPaperMatch.refresh(nil, api: api).index
+            change(server, keys)
+            let refreshed = try await ZoteroPaperMatch.refresh(built, api: api)
+            let result = ZoteroPaperMatch.match(doi: doi, arxivId: nil, in: refreshed.index)
+            if case .single = expected {
+                XCTAssertEqual(result, .single(keys[0]), name)
+            } else {
+                XCTAssertEqual(result, expected, name)
+            }
+            XCTAssertEqual(refreshed.deleted.count, goneCount, name)
+        }
+        // An entry already in the trash when the index is first built is never in it.
+        let server = FakeZoteroServer()
+        server.trashItem(server.addPaper(doi: doi))
+        let trashedFirst = try await index(server)
+        XCTAssertEqual(trashedFirst.entries, [:])
+    }
+
+    func testATrashedRecordIsReadFromZoterosJSON() throws {
+        // Zotero writes `"deleted": 1`; some clients `true`; it is left out on an entry not in the trash.
+        let json = Data(#"""
+        [{"key":"AAAA1111","data":{"itemType":"journalArticle","DOI":"10.1/a","deleted":1}},
+         {"key":"BBBB2222","data":{"itemType":"journalArticle","DOI":"10.1/b","deleted":true}},
+         {"key":"CCCC3333","data":{"itemType":"journalArticle","DOI":"10.1/c"}},
+         {"key":"DDDD4444","data":{"itemType":"journalArticle","DOI":"10.1/d","deleted":0}}]
+        """#.utf8)
+        let rows = try JSONDecoder().decode([ZoteroNotesAPI.ItemRecord].self, from: json)
+        XCTAssertEqual(rows.map(\.data.deleted), [true, true, false, false])
+    }
+
+    func testLibraryReadsAreInAStableOrderAndCatchUpsAskForTheTrash() async throws {
+        let server = FakeZoteroServer()
+        let api = ZoteroNotesAPI(transport: server.transport, apiKey: FakeZoteroServer.writeKey, userID: server.userID)
+        server.addPaper(doi: "10.1/first")
+        let built = try await ZoteroPaperMatch.refresh(nil, api: api).index
+        server.addPaper(doi: "10.1/second")
+        _ = try await ZoteroPaperMatch.refresh(built, api: api)
+        let reads = server.requests.filter { $0.path.hasSuffix("/items/top") }
+        XCTAssertEqual(reads.filter { $0.query["since"] == nil }.count, 1, "one build read")
+        XCTAssertGreaterThanOrEqual(reads.filter { $0.query["since"] != nil }.count, 1, "and catch-ups")
+        for read in reads {
+            XCTAssertEqual(read.query["sort"], "dateAdded")
+            XCTAssertEqual(read.query["direction"], "asc")
+            // A first build reads only what is out of the trash; a catch-up reads the trash too.
+            XCTAssertEqual(read.query["includeTrashed"], read.query["since"] == nil ? nil : "1")
+        }
+    }
+
+    /// A catch-up longer than one refresh reads keeps its version and goes on where it stopped, so the changes on the
+    /// pages it hasn't read yet are not lost.
+    func testALongCatchUpGoesOnAtTheNextRefresh() async throws {
+        let server = FakeZoteroServer()
+        let api = ZoteroNotesAPI(transport: server.transport, apiKey: FakeZoteroServer.writeKey, userID: server.userID)
+        server.addPaper(doi: "10.9/seed")
+        let built = try await ZoteroPaperMatch.refresh(nil, api: api).index
+        let changed = ZoteroPaperMatch.maximumPagesPerRefresh * 100 + 30
+        for number in 0..<changed { server.addPaper(doi: "10.9/\(number)") }
+        let last = server.addPaper(doi: "10.9/last")
+        let partial = try await ZoteroPaperMatch.refresh(built, api: api).index
+        XCTAssertEqual(partial.version, built.version, "the version waits for the catch-up's last page")
+        XCTAssertEqual(partial.catchUpStart, ZoteroPaperMatch.maximumPagesPerRefresh * 100)
+        XCTAssertEqual(ZoteroPaperMatch.match(doi: "10.9/last", arxivId: nil, in: partial), .none)
+        let done = try await ZoteroPaperMatch.refresh(partial, api: api).index
+        XCTAssertNil(done.catchUpStart)
+        XCTAssertEqual(ZoteroPaperMatch.match(doi: "10.9/last", arxivId: nil, in: done), .single(last))
+        XCTAssertEqual(done.entries.count, changed + 2)
+        server.resetRequests()
+        _ = try await ZoteroPaperMatch.refresh(done, api: api)
+        XCTAssertEqual(server.requests.count, 1, "caught up: the next refresh is one 304")
+    }
 }
