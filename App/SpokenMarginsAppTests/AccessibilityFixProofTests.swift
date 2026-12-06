@@ -22,6 +22,7 @@ import XCTest
 /// - #3723: the share review's Cancel preparation button stacks under its progress line at accessibility sizes.
 /// - #3724: the Supertonic download notice keeps Open Voices and Not Now on screen at accessibility5.
 /// - #3726: the stop mark in a pending play button's spinner grows with the text size, to a limit.
+/// - #5695: the first-run pick screen hides the Library behind it from accessibility, and a root sheet stays readable.
 ///
 /// SwiftUI builds its accessibility tree only when an assistive client is running, and an app-hosted test has none:
 /// an earlier mounted test found the tree empty (PlaybackDockLayoutTests, #1666) and UIKit's own traits missing
@@ -364,6 +365,66 @@ final class AccessibilityFixProofTests: XCTestCase {
                       "No Try again button: saw \(nodes.compactMap(\.label).prefix(30))")
         XCTAssertFalse(nodes.contains { $0.label == "Your Library is ready" }, "The happy empty state is showing")
         XCTAssertEqual(SQLiteSessionStore.schemaVersion(atPath: databaseURL.path), 99, "The Library was touched")
+    }
+
+    // MARK: - #5695 the pick screen is what VoiceOver reads first
+
+    /// While "What do you want to hear first?" is up, the four choices and Skip are in the tree and the Library under it
+    /// is not; after Skip the Library is back. Fails on the code before #5695, where the Library stayed in the tree.
+    func testFirstRunPickHidesTheLibraryBehindItFromAccessibility() async throws {
+        let (guide, root) = try Self.firstRunPickRoot(presentsSheetFromLibrary: false)
+        guide.presentPick()
+        let mounted = try mount(root)
+        defer { mounted.close() }
+
+        for tile in FirstRunGuide.Tile.allCases {
+            let node = try await mounted.waitForNode("the \(tile.rawValue) tile") { $0.identifier == "firstRun.tile.\(tile.rawValue)" }
+            XCTAssertTrue(node.traits.contains(.button), "\(tile.rawValue) is not a button")
+            let named = [false, true].map { FirstRunTileWords.accessibilityLabel(tile, needsInternet: $0) }
+            XCTAssertTrue(named.contains(node.label ?? ""), "\(tile.rawValue) reads \(node.label ?? "nothing")")
+        }
+        _ = try await mounted.waitForNode("Skip") { $0.identifier == "firstRun.skip" }
+        _ = try await mounted.waitForNode("the pick's heading") { $0.label == "What do you want to hear first?" }
+        XCTAssertFalse(mounted.nodes().contains { $0.identifier == Self.libraryProbe },
+                       "The Library behind the pick screen is still in the accessibility tree")
+
+        guide.skip()
+        _ = try await mounted.waitForNode("the Library after Skip") { $0.identifier == Self.libraryProbe }
+    }
+
+    /// A sheet presented from inside the hidden Library (the packet-failure sheet is one) stays readable over the pick.
+    func testFirstRunPickLeavesASheetFromTheLibraryReadable() async throws {
+        let (guide, root) = try Self.firstRunPickRoot(presentsSheetFromLibrary: true)
+        guide.presentPick()
+        let mounted = try mount(root)
+        defer { mounted.close() }
+        _ = try await mounted.waitForNode("the sheet presented from the Library") { $0.identifier == Self.sheetProbe }
+    }
+
+    private static let libraryProbe = "probe5695.library"
+    private static let sheetProbe = "probe5695.sheet"
+
+    private static func firstRunPickRoot(presentsSheetFromLibrary: Bool) throws -> (FirstRunGuideModel, AnyView) {
+        let name = "AccessibilityFixProofTests-5695-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defaults.removePersistentDomain(forName: name)
+        let guide = FirstRunGuideModel(defaults: defaults)
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+        let drawer = CatalogDrawerModel(store: nil, subscriptions: { [] }, follow: { _ in "" })
+        let library = VStack {
+            Button("Library row") {}.accessibilityIdentifier(libraryProbe)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sheet(isPresented: .constant(presentsSheetFromLibrary)) {
+            Button("Sheet row") {}.accessibilityIdentifier(sheetProbe)
+        }
+        let root = library
+            .firstRunPick(model: model)
+            .environmentObject(guide)
+            .environmentObject(model)
+            .environmentObject(drawer)
+        return (guide, AnyView(root))
     }
 
     // MARK: - Helpers

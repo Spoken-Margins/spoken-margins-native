@@ -645,6 +645,12 @@ private struct FirstRunPickHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // #5695: the Library under the pick leaves the accessibility tree while the pick is up, so VoiceOver (and
+            // any tool that reads the tree) starts on "What do you want to hear first?". The pick screen's own
+            // `.isModal` sits inside the overlay's stack, where the Library is not its sibling, and the Test Desk's
+            // tree still listed the Library with it (#5602's proof). The root's sheets (Terms, the podcast drawer)
+            // hang off the view this returns, not off `content`, and a sheet is its own tree either way.
+            .accessibilityHidden(guide.showsPick)
             .overlay { FirstRunPickOverlay() }
             .onChange(of: model.screen == .playback && model.hasActiveSession) { _, playing in
                 if playing { guide.soundStarted() }
