@@ -679,9 +679,18 @@ def release(udid: str, wait: float = RELEASE_WAIT, keep: bool = False) -> None:
     stop_flag, _, pid_file = watch_files(udid)
     stop_flag.parent.mkdir(parents=True, exist_ok=True)
     stop_flag.write_text('released\n')
-    subprocess.run(simctl() + ['shutdown', udid], capture_output=True, timeout=120)
-    if not keep:
-        subprocess.run(simctl() + ['delete', udid], capture_output=True, timeout=120)
+    try:
+        subprocess.run(simctl() + ['shutdown', udid], capture_output=True, timeout=120)
+        if not keep:
+            subprocess.run(simctl() + ['delete', udid], capture_output=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        # A release in a `finally` after a crash stop would otherwise replace the crash with a bare timeout, which
+        # main_t3.py's template retry takes as a plain runner fault (#4438 audit on 7d4bb58). Keep the reason.
+        unsafe = unsafe_devices().get(udid)
+        if unsafe:
+            raise BootError(f'the release timed out after 120 seconds. The device is marked unsafe: '
+                            f'{unsafe.get("reason", "no reason recorded")}') from None
+        raise
     try:
         pid = int(pid_file.read_text())
     except (OSError, ValueError):

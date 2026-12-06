@@ -292,6 +292,8 @@ class TemplateRetryTests(unittest.TestCase):
             (('INCONCLUSIVE', 'no simulator', [BUILT, SHUTDOWN_TIMEOUT_5559]), True),
             (('INCONCLUSIVE', 'no simulator', [BUILT, "Template or clone failed: Command '['xcrun', 'simctl', 'clone', 'X', 'Y']' timed out after 120 seconds"]), True),
             # A timeout next to a crash word still gets no second template.
+            (('INCONCLUSIVE', 'no simulator', [BUILT, 'Template or clone failed: the release timed out after 120 seconds. The device is marked unsafe: crashed during boot: SpringBoard-1.ips']), False),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, 'Template or clone failed: the release timed out after 120 seconds. The device is marked unsafe: no reason recorded']), False),
             (('INCONCLUSIVE', 'no simulator', [BUILT, 'Template or clone failed: the shutdown after a stop timed out after 120 seconds. The device is marked unsafe: simctl boot hung for 120s']), False),
             (('INCONCLUSIVE', 'no simulator', [BUILT, "Template or clone failed: Command '['xcrun', 'simctl', 'shutdown', 'X']' timed out after 120 seconds", 'Template or clone failed: SpringBoard-2.ips while booting.']), False),
             (('INCONCLUSIVE', 'no simulator', ['Build before simulator boot: timed out']), False),
@@ -309,9 +311,26 @@ class TemplateRetryTests(unittest.TestCase):
         import tempfile
         from unittest import mock
         folder = Path(tempfile.mkdtemp())
+        marks = getattr(lane, 'marks', None) or [set(), set()] * 4
         with mock.patch.object(M, 'load_lane_t3', return_value=lane), \
+                mock.patch.object(M, 'unsafe_marks', side_effect=marks), \
                 mock.patch.object(M, 'collect_results', return_value={'passed': 5, 'failed': [], 'retried': []}):
             return M.run_suite(SHA, '42', folder, log_retries=False), folder
+
+    def test_a_device_marked_unsafe_during_the_attempt_gets_no_second_template(self):
+        # #4438 audit on 7d4bb58: a crash stop, then a cleanup release whose shutdown timed out; the details show only
+        # the timeout, but the unsafe mark made during the attempt still refuses the retry.
+        lane = FakeLane(('INCONCLUSIVE', 'no simulator', 'nothing', [BUILT, SHUTDOWN_TIMEOUT_4411_A], 'none', ''))
+        lane.marks = [{'OLD'}, {'OLD', 'NEW'}]
+        (verdict, _, _, _, _), _ = self.run_suite(lane)
+        self.assertEqual((verdict, len(lane.requests), lane.waits), ('INCONCLUSIVE', 1, []))
+
+    def test_an_unsafe_mark_from_before_the_attempt_does_not_block_the_retry(self):
+        lane = FakeLane(('INCONCLUSIVE', 'no simulator', 'nothing', [BUILT, SHUTDOWN_TIMEOUT_4411_A], 'none', ''),
+                        ('PASS', 'cloned iPhone 17, iOS 26.5', 'app: 5 passed', [BUILT], 'none', 'cc'))
+        lane.marks = [{'OLD'}, {'OLD'}]
+        (verdict, _, _, _, _), _ = self.run_suite(lane)
+        self.assertEqual((verdict, len(lane.requests)), ('PASS', 2))
 
     def test_a_template_fault_then_a_good_template_passes(self):
         lane = FakeLane(('INCONCLUSIVE', 'no simulator', 'nothing', [BUILT, NOT_READY], 'none', ''),
