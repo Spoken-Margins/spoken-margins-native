@@ -135,6 +135,8 @@ The owner's one-phone version, with prepared packets and an episode that shares 
    - Pass: each line opens the other tab on that collection's screen. Rename it from either screen and both tabs show the new name; the rename alert says "Renames it in your Library and in Following." Delete it: the item stays in the Library and the show stays followed.
 5. A Following collection fills itself in the Library (#5583). On Following, make a collection "Space news" with two followed podcasts, and save one episode from each. In the Library, choose Collections, then All Items, then Collections again. Then on Following remove one of the shows from "Space news" and come back.
    - Pass: "Space news" is a collection row holding both episodes, with no filing step, and neither episode is listed loose. All Items lists each episode once, with "in Space news" on its line. Its long-press menu has Show in Following and no Delete. After the show is removed, its episode leaves the row and is still in All Items.
+6. The row names what ▶ starts (#5584). In Collections, with a collection of three items where one is part way and one has no picture, read the collection's row, tap its ▶, and let that entry finish.
+   - Pass: under the name, the row shows the title of the entry ▶ starts, on its picture (its media symbol when it has none) above two card edges, and "3 of 3 unfinished" (or "N of M unfinished"). While it plays, ▶ is a pause button and VoiceOver reads "Now playing: <title>". When it finishes, the row names the entry now playing and the count is down by one. A fully finished collection reads "✓ All N finished" with no title and ▶ is Play Again; an empty one reads "No items" with no ▶.
 
 ## J9 — Hear a friend's new Margins before carrying on
 
