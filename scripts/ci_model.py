@@ -1373,61 +1373,8 @@ def render(template: str, ctx: dict) -> str:
     return EXPR.sub(value, str(template))
 
 
-class FakeRearmApi:
-    """lane_rearm.GitHubApi against the simulated world. A dispatch of a disabled workflow is refused (A16)."""
-
-    def __init__(self, world, token, cause):
-        self.w, self.token, self.cause, self.repo = world, token, cause, REPO
-
-    def get(self, path):
-        w = self.w
-        workflow = re.match(r'actions/workflows/([\w.-]+\.yml)(/runs)?', path)
-        if workflow and not workflow.group(2):
-            return {'state': 'disabled_manually' if workflow.group(1) in SNAPSHOT['disabled_workflows'] else 'active'}
-        if workflow:
-            if 'status=' in path:  # runs take no time (A13), so none is still going
-                return {'total_count': 0}
-            sha = re.search(r'head_sha=(\w+)', path).group(1)
-            return {'total_count': sum(1 for r in w.runs if r['workflow'] == workflow.group(1) and r['sha'] == sha
-                                       and r['event'] == 'pull_request')}
-        if '/pulls' in path:
-            return [] if w.merged_at is not None else [
-                {'number': 1, 'state': 'open', 'base': {'ref': 'main'},
-                 'head': {'sha': w.head, 'repo': {'full_name': REPO}}, 'labels': [{'name': n} for n in sorted(w.labels)]}]
-        raise KeyError(f'the model does not answer GET {path}')
-
-    def dispatch_lane(self, ref, pr, head):
-        if 'lane.yml' in SNAPSHOT['disabled_workflows']:
-            raise subprocess.CalledProcessError(1, ['gh', 'api', '-X', 'POST', 'actions/workflows/lane.yml/dispatches'],
-                                                stderr='HTTP 422: workflow is disabled')
-        self.w.post(self.w.now, 'workflow_dispatch', self.cause['id'], workflow='lane.yml',
-                    inputs={'pr': str(pr), 'head': head, 'auto': 'true'}, token=self.token)
-
-
-def b_rearm(world, run, job, ctx, cause):
-    """hosted-portable/hosted-web `rearm`: the tree's scripts/lane_rearm.py main(), with the step's own --results
-    rendered from the workflow, against FakeRearmApi. A missing script is a green no-op, as the step's guard says."""
-    if not (world.tree.root / 'scripts/lane_rearm.py').is_file():
-        return 'success', {}
-    steps = world.tree.raw(run['workflow'])['jobs'][job['id']].get('steps') or []
-    step = next((s for s in steps if 'lane_rearm.py' in str(s.get('run') or '')), None)
-    if step is None:
-        return 'success', {}
-    results = render((step.get('env') or {}).get('RESULTS', ''), ctx)
-    module = world.tree.module('lane_rearm', 'scripts/lane_rearm.py')
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        code = module.main(['--repo', REPO, '--trunk', 'main', '--head', world.head, '--results', results],
-                           api=FakeRearmApi(world, job['token'], cause), out=out)
-    lines = [line for line in out.getvalue().splitlines() if line.strip()]
-    world.note(cause, f'{run["workflow"]} rearm: ' + (' | '.join(lines) or 'nothing to do'))
-    return ('success' if code == 0 else 'failure'), {}
-
-
 BEHAVIOURS = {
     ('main-t3.yml', 'decide'): b_main_t3_decide,
-    ('hosted-portable.yml', 'rearm'): b_rearm,
-    ('hosted-web.yml', 'rearm'): b_rearm,
     ('hosted-portable.yml', 'scope'): b_scope,
     ('hosted-web.yml', 'changes'): b_web_changes,
     ('merge-policy.yml', 'policy'): b_merge_policy,

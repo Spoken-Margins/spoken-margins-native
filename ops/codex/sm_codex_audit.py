@@ -48,7 +48,8 @@ on each PR that has the label, whose newest audit of the head opens "No
 blocking findings" (the runner's own rule, #441), whose newest lane report is
 a PASS on the head from before that audit, and that nobody has re-labelled
 since the audit. The label event, made with a person's token when the script
-runs by hand, wakes the merge-queue label bridge. Each audit re-arms at most once.
+runs by hand, wakes the merge-queue label bridge. Run by hand, each audit re-arms
+at most once.
 In a workflow the re-arm is skipped (#4769): its label change, made with the
 workflow token, starts no run, and the merge run it used to dispatch belonged to
 lane.yml, which is gone. Merge policy's re-run after the audit is what lets the

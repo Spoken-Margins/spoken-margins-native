@@ -32,7 +32,6 @@ an outcome changes on purpose.
    - the label bridge (`merge_queue_label_bridge.main`) and the dequeue notifier (`merge_queue_dequeued.notify`);
    - the merge policy (`merge_policy.blockers` and `merge_policy.verdict`, with its git reads replaced by the scenario's
      paths; a PR that only waits for an audit or the owner's tap leaves the `merge policy` commit status pending, #4986, #5162);
-   - the `rearm` jobs (`lane_rearm.main`, with `--results` rendered from the workflow step);
    - the audit's eligibility (`sm_codex_audit.evaluate`, `owner_tap_alert.checks_state`) and its merge policy re-run
      (`sm_codex_audit.rerun_merge_policy`);
    - the Mac-check scope (`test-scope.py mac_checks_required`).
@@ -137,7 +136,7 @@ split's `runner-tests` keeps only the tests that drive Apple tools, so it skips 
 2. Frequency: every PR whose portable job runs `runner-tests`, plus local fast runs.
 3. Catch: a change to the workflows or the scripts the model imports that breaks the model, or that makes a
    scenario impossible (a docs PR armed by a person no longer merges, a failed group merges). The tests are written
-   so that a CI fix never turns them red: a current defect (b4) is pinned on a fixture tree with a stub
-   `lane_rearm.py`, and on the working tree a stuck outcome is only checked for naming its cause.
+   so that a CI fix never turns them red: a defect is pinned on a fixture tree (b5's
+   superseded list), and on the working tree a stuck outcome is only checked for naming its cause.
 4. Waste signal: the file goes red for a change that broke nothing in the pipeline, twice; or a CI change lands
    without anyone reading `--diff`, so the model is kept up for nobody.
