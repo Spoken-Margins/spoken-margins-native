@@ -269,6 +269,23 @@ public enum OutsideBookEndEstimate {
         let elapsed = max(0, Int((now.timeIntervalSince(session.startedAt) * 1_000).rounded()))
         return OutsideBookStop(positionMs: start + elapsed, isEstimate: true)
     }
+
+    /// A book session that ended with no End sheet (from the Watch or the Lock Screen card) gets the sheet's estimate as
+    /// its stop, marked as an estimate (#1989 Design). A stop already said, or a session still running, is left alone.
+    public static func applyIfUnknown(to session: inout LiveSession) {
+        guard OutsideBook.isBookKind(session.kind), let ended = session.endedAt,
+              session.endPositionMs == nil, session.endPlace == nil,
+              let stop = estimate(for: session, at: ended) else { return }
+        if let place = stop.place {
+            session.endPlace = place
+            session.endWhere = place.sentenceLabel
+        } else if let ms = stop.positionMs {
+            session.endPositionMs = ms
+        } else {
+            return
+        }
+        session.endPositionIsEstimate = true
+    }
 }
 
 /// Appending a session to its book (#1989). A book's text is its sessions' blocks, one after another, each a heading

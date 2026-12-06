@@ -418,6 +418,8 @@ final class LiveSessionController: ObservableObject {
         guard var filed = session, filed.savedItemId == nil else { return }
         filed.bookItemId = id
         if let title { filed.title = title }
+        // Ended from the Watch or the Lock Screen card, with no End sheet: the sheet's estimate is its stop.
+        OutsideBookEndEstimate.applyIfUnknown(to: &filed)
         session = filed
         save()
     }

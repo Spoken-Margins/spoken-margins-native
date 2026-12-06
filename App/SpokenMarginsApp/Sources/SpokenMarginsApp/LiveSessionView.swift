@@ -670,6 +670,8 @@ struct LiveSessionView: View, Equatable {
                     startPositionMs: read.positionMs, // blank stays unknown, never a guessed 0:00 (#3241)
                     startWhere: read.text, startPlace: read.place
                 )
+                // Started from a tile's sheet (#1989): the sheet closes onto the running session.
+                startSheet = nil
             } label: {
                 Label("Start Session", systemImage: "record.circle").frame(maxWidth: .infinity, minHeight: 44)
             }
@@ -1240,7 +1242,7 @@ struct LiveSessionView: View, Equatable {
                 notABook: { if case .notABook = book { return true } else { return false } }()
             ) else { return }
             showsEndCard = false
-            if let target { saveIntoBook(bookItemId: target.id) } else { pendingPickUp = nil }
+            if let target { saveIntoBook(bookItemId: target.id) } else { startPendingPickUpAfterEnd() }
         } onStillGoing: {
             showsEndCard = false
             pendingPickUp = nil
@@ -1275,6 +1277,19 @@ struct LiveSessionView: View, Equatable {
         }
     }
 
+    /// End It and Start (#1989 Design, screen 5) for a session that isn't saved into a book: it waits, ended and unsaved,
+    /// on the Library's Live row, and the picked-up book's sheet opens once the End sheet has gone.
+    private func startPendingPickUpAfterEnd() {
+        guard let next = pendingPickUp else { return }
+        pendingPickUp = nil
+        finish.reopen()
+        controller.close()
+        Task {
+            try? await Task.sleep(for: .milliseconds(450)) // after the End sheet has finished closing
+            startSheet = .book(.pickUp(shelf.entry(itemId: next.itemId) ?? next))
+        }
+    }
+
     private func fileUnderBook(id: String, title: String?) {
         controller.fileUnderBook(id: id, title: title)
         saveIntoBook(bookItemId: id)
@@ -1291,7 +1306,10 @@ struct LiveSessionView: View, Equatable {
             kind: session.kind, startedAt: session.startedAt,
             placeUnit: session.startPlace?.unit ?? LiveSessionPlace.defaultUnit(for: session.kind)
         ) { when, read in
-            if controller.end(when: when, endPositionMs: read.positionMs, endWhere: read.text, endPlace: read.place) { showsEndCard = false }
+            if controller.end(when: when, endPositionMs: read.positionMs, endWhere: read.text, endPlace: read.place) {
+                showsEndCard = false
+                startPendingPickUpAfterEnd()
+            }
         } onCancel: {
             showsEndCard = false
         } onStillGoing: {
@@ -1328,8 +1346,19 @@ struct LiveSessionView: View, Equatable {
                         .font(.footnote).foregroundStyle(AppColors.watchSecondary)
                 }
             }
+            // A book session ended with no End sheet (from the Watch or the Lock Screen card) files into its own book
+            // first (#1989 Design); the menu below can still choose another.
+            if OutsideBook.isBookKind(session.kind), let bookItemId = session.bookItemId, session.savedItemId == nil {
+                Button { fileUnderBook(id: bookItemId, title: nil) } label: {
+                    Label("Save to \(session.title.isEmpty ? "the Book" : session.title)", systemImage: "books.vertical")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .filledActionButton()
+                .disabled(finish.isSaving)
+                .accessibilityIdentifier("liveSession.finish.saveToBook")
+            }
             // An audiobook or paper session with no book (ended on the Watch, or "Not a book") can still join one (#1989).
-            if OutsideBook.isBookKind(session.kind), session.bookItemId == nil, session.savedItemId == nil {
+            if OutsideBook.isBookKind(session.kind), session.savedItemId == nil {
                 Menu {
                     ForEach(shelf.pickUp) { entry in
                         Button(entry.title) { fileUnderBook(id: entry.itemId, title: entry.title) }
@@ -1339,7 +1368,8 @@ struct LiveSessionView: View, Equatable {
                         asksFileNewBook = true
                     }
                 } label: {
-                    Label("File Under a Book…", systemImage: "books.vertical").frame(maxWidth: .infinity, minHeight: 44)
+                    Label(session.bookItemId == nil ? "File Under a Book…" : "File Under Another Book…", systemImage: "books.vertical")
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .filledActionButton()
                 .disabled(finish.isSaving)
@@ -1359,26 +1389,29 @@ struct LiveSessionView: View, Equatable {
             }
             .filledActionButton()
             .disabled(session.margins.isEmpty) // it would make an empty notes item
-            Button {
-                guard finish.beginSaving() else { return }
-                Task {
-                    do {
-                        // The session as it is when saved, not as this card was drawn: words typed a moment ago are in it.
-                        let saved = try await model.saveLiveSession(controller.session ?? session, transcript: nil, placed: [], recordingURL: nil)
-                        model.hangTelemetry.labels.scoped("liveSessionSavedAsNotes") {
-                            finish.saved(saved, dismiss: { dismiss() }, announce: announceSaved)
+            // A session on a book saves into that book, never as a second item with the book's name (#1989).
+            if !(OutsideBook.isBookKind(session.kind) && session.bookItemId != nil) {
+                Button {
+                    guard finish.beginSaving() else { return }
+                    Task {
+                        do {
+                            // The session as it is when saved, not as this card was drawn: words typed a moment ago are in it.
+                            let saved = try await model.saveLiveSession(controller.session ?? session, transcript: nil, placed: [], recordingURL: nil)
+                            model.hangTelemetry.labels.scoped("liveSessionSavedAsNotes") {
+                                finish.saved(saved, dismiss: { dismiss() }, announce: announceSaved)
+                            }
+                        } catch {
+                            controller.errorMessage = ListenerErrorText.line(prefix: "Couldn't save:", error: error)
+                            finish.saveFailed()
                         }
-                    } catch {
-                        controller.errorMessage = ListenerErrorText.line(prefix: "Couldn't save:", error: error)
-                        finish.saveFailed()
                     }
+                } label: {
+                    Label(finish.isSaving ? "Saving…" : "Save as Notes", systemImage: "tray.and.arrow.down").frame(maxWidth: .infinity, minHeight: 44)
                 }
-            } label: {
-                Label(finish.isSaving ? "Saving…" : "Save as Notes", systemImage: "tray.and.arrow.down").frame(maxWidth: .infinity, minHeight: 44)
+                .buttonStyle(.bordered)
+                .tint(.white)
+                .disabled(finish.isSaving || session.margins.isEmpty)
             }
-            .buttonStyle(.bordered)
-            .tint(.white)
-            .disabled(finish.isSaving || session.margins.isEmpty)
             if session.savedItemId == nil, LiveMarginMove.offersMove(in: session) {
                 Button { moveRequest = MoveRequest(marginIds: nil) } label: {
                     Label("Move Margins to an Item…", systemImage: "folder").frame(maxWidth: .infinity, minHeight: 44)

@@ -84,6 +84,16 @@ final class OutsideBookWritesTests: XCTestCase {
             XCTAssertTrue(line.hasPrefix("About "), line)
             XCTAssertFalse(line.contains("%"), line)
         }
+        // A lost record (or a blank start): the day alone, still never a percent.
+        LiveSessionRecord.remove(itemId: "book", from: root)
+        for row in try MarginRowsReading.item("book", store: store, liveSessionDirectory: root).privateRows {
+            XCTAssertEqual(row.place?.outsidePlace, "")
+            let line = MarginRowWording.placeLine(
+                mediaTimeMs: row.interjection.anchor.mediaTimeMs, paragraph: row.place?.paragraph, roughPercent: row.interjection.roughPercent,
+                outsidePlace: row.place?.outsidePlace, createdAt: row.interjection.createdAt, now: day1)
+            XCTAssertFalse(line.contains("%"), line)
+            XCTAssertFalse(line.hasPrefix(" "), line)
+        }
         // Without the records folder, the rows read as before.
         XCTAssertTrue(try MarginRowsReading.item("book", store: store).privateRows.allSatisfy { $0.place?.outsidePlace == nil })
     }

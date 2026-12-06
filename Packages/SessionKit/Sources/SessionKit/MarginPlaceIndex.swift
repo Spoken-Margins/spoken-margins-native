@@ -168,9 +168,9 @@ public enum MarginPlaces {
             if let item = itemsById[itemId], OutsideBook.kind(of: item) != nil, let loadOutsideBookPlaces {
                 let labels = loadOutsideBookPlaces(itemId)
                 for entry in group {
-                    if let label = labels[entry.interjection.id] {
-                        result[entry.id] = Place(chapterName: nil, paragraph: nil, outsidePlace: label)
-                    }
+                    // A Margin with no known place in the book (a blank start, a lost record, one moved in) gets an
+                    // empty place, which says only its day: never a percent of the notes.
+                    result[entry.id] = Place(chapterName: nil, paragraph: nil, outsidePlace: labels[entry.interjection.id] ?? "")
                 }
                 continue
             }

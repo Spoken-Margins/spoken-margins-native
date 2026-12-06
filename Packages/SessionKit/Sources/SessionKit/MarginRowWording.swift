@@ -36,7 +36,8 @@ public enum MarginRowWording {
         if let name = placeName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { parts.append(name) }
         // An outside book's place, as the book page says it (#1989).
         if let outsidePlace {
-            parts.append(outsidePlace.prefix(1).uppercased() + outsidePlace.dropFirst())
+            // Empty when the book has no place for it: the day alone, never a percent.
+            if !outsidePlace.isEmpty { parts.append(outsidePlace.prefix(1).uppercased() + outsidePlace.dropFirst()) }
             parts.append(day(of: createdAt, now: now, calendar: calendar, locale: locale))
             return parts.joined(separator: " · ")
         }

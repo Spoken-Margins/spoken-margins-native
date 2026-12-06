@@ -91,9 +91,11 @@ struct LiveSessionStartSheet: View {
         .onAppear {
             if let stop = pickedUp?.stop {
                 place = stop.fieldText
-            } else if kind == .audiobook {
-                place = "0:00" // a value, not a placeholder: started unchanged, it is kept as said (#1989 Design)
+            } else if kind == .audiobook && pickedUp == nil {
+                place = "0:00" // a new book: a value, not a placeholder, kept as said when started unchanged (#1989 Design)
             }
+            // A book picked up whose last stop is unknown starts blank: a guessed 0:00 would claim a place the app
+            // doesn't have, and blank stays unknown (#3241).
             prefilled = place
             focus = pickedUp == nil ? .title : .place
         }

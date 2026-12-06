@@ -65,6 +65,8 @@ extension Gate1AppModel {
             // Never a later completion, and never natural session completion.
             guard let item = try ManualItemCompletion.markUnfinished(itemId: id, markedAt: markedAt, in: store) else { return }
             refreshLibraryRowsInBackground(mustPublish: true)
+            // An outside book's Undo puts it back on Pick up (#1989).
+            OutsideBookShelf.shared.refresh(itemId: id, referenceType: item.externalReferenceType, store: store)
             try reloadSelectedItemAfterCompletionChange(id: id, store: store)
             reportConfirmation(markedAt == nil
                 ? ManualCompletionMessages.unfinished(title: item.title)

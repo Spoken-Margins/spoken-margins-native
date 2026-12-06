@@ -227,7 +227,9 @@ struct OutsideBookPageContent: View {
     private var movedInRow: some View {
         Button(action: onReadAll) {
             HStack {
-                Text("Moved in · " + MarginCountText.count(movedIn.count))
+                // The Design's "Moved in · from <source> · N Margins": a moved Margin keeps no note of where it came from, so the
+                // source reads as another session (Default taken on #1989).
+                Text("Moved in · from another session · " + MarginCountText.count(movedIn.count))
                     .font(.subheadline).foregroundStyle(AppColors.text)
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(AppColors.secondaryText)

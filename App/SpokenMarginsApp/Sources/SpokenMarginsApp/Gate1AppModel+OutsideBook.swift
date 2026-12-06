@@ -185,13 +185,21 @@ final class OutsideBookShelf: ObservableObject {
     func reload(itemId: String, store: SQLiteSessionStore) async {
         let directory = Gate1AppModel.liveSessionDirectory
         let entry = await Task.detached(priority: .utility) { () -> OutsideBookIndex.Entry? in
-            guard let item = try? store.loadItem(id: itemId) else { return nil }
-            let record = directory.flatMap { LiveSessionRecord.load(itemId: itemId, from: $0) }
-            let entry = OutsideBookIndex.entry(for: item, record: record)
+            // A book in Recently Deleted (or gone) leaves Pick up and the index; Restore reads it back in.
+            let item = (try? store.loadItem(id: itemId)).flatMap { $0.deletedAt == nil ? $0 : nil }
+            let record = item == nil ? nil : directory.flatMap { LiveSessionRecord.load(itemId: itemId, from: $0) }
+            let entry = item.flatMap { OutsideBookIndex.entry(for: $0, record: record) }
             if let directory { OutsideBookShelf.saveEntry(entry, itemId: itemId, in: directory, store: store) }
             return entry
         }.value
         apply(entry, itemId: itemId)
+    }
+
+    /// A change made outside the book flow (Recently Deleted, Restore, the completion Undo): reads the book again.
+    /// Only for an outside book; any other item leaves the index alone.
+    func refresh(itemId: String, referenceType: String?, store: SQLiteSessionStore) {
+        guard OutsideBook.kind(referenceType: referenceType) != nil else { return }
+        Task { await reload(itemId: itemId, store: store) }
     }
 
     /// The file's read-modify-write, called off the main thread. A missing file is rebuilt from every book first, so one

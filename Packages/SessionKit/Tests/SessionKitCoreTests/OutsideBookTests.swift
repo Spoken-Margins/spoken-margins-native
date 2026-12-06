@@ -173,6 +173,12 @@ final class OutsideBookTests: XCTestCase {
         var old = item
         old.externalReferenceType = "manual"
         XCTAssertNil(OutsideBook.kind(of: old), "an earlier \"Audiobook session\" item is not a book")
+        // The Library files an audiobook book under Audiobook and a paper book under Text (Design, screen 8).
+        let audiobook = try XCTUnwrap(OutsideBook.makeItem(id: "a", kind: .audiobook, title: "T", author: nil, createdAt: day1))
+        XCTAssertEqual(LibraryRowWording.contentType(mediaType: audiobook.mediaType, sourceReference: audiobook.externalReference,
+                                                     sourceReferenceType: audiobook.externalReferenceType), .audiobook)
+        XCTAssertEqual(LibraryRowWording.contentType(mediaType: item.mediaType, sourceReference: item.externalReference,
+                                                     sourceReferenceType: item.externalReferenceType), .text)
     }
 
     // MARK: Places
@@ -251,6 +257,26 @@ final class OutsideBookTests: XCTestCase {
         XCTAssertEqual(OutsideBookWords.startButton(kind: .paper, fieldText: ""), "Start")
         XCTAssertEqual(OutsideBookWords.endButton(kind: .audiobook, fieldText: "1:23:10", isEstimate: true), "End at about 1:23:10")
         XCTAssertEqual(OutsideBookWords.endButton(kind: .audiobook, fieldText: "1:31:40", isEstimate: false), "End at 1:31:40")
+    }
+
+    func testABookSessionEndedWithNoEndSheetGetsTheEstimateAsItsStop() {
+        var watchEnded = audiobookSession(id: "w", at: day1, from: 600_000, minutes: 30, endMs: nil)
+        OutsideBookEndEstimate.applyIfUnknown(to: &watchEnded)
+        XCTAssertEqual(watchEnded.endPositionMs, 600_000 + 30 * 60_000)
+        XCTAssertEqual(watchEnded.endPositionIsEstimate, true)
+        // A said stop, a running session and an unknown start are left alone.
+        var said = audiobookSession(id: "s", at: day1, from: 0, minutes: 30, endMs: 1_000_000)
+        OutsideBookEndEstimate.applyIfUnknown(to: &said)
+        XCTAssertEqual(said.endPositionMs, 1_000_000)
+        XCTAssertNil(said.endPositionIsEstimate)
+        var running = audiobookSession(id: "r", at: day1, from: 0, minutes: 30, endMs: nil)
+        running.endedAt = nil
+        OutsideBookEndEstimate.applyIfUnknown(to: &running)
+        XCTAssertNil(running.endPositionMs)
+        var blankStart = LiveSession(id: "b", kind: .audiobook, title: "", startedAt: day1, endedAt: day1.addingTimeInterval(600))
+        OutsideBookEndEstimate.applyIfUnknown(to: &blankStart)
+        XCTAssertNil(blankStart.endPositionMs)
+        XCTAssertNil(blankStart.endPositionIsEstimate)
     }
 
     func testTheEndSheetsEstimate() {
@@ -346,6 +372,12 @@ final class OutsideBookTests: XCTestCase {
         var savedElsewhere = ended
         savedElsewhere.bookItemId = nil
         XCTAssertNil(LiveSessionWatchSessions.resume(id: "s", at: day1.addingTimeInterval(20 * 60 + 60), sessions: ["s": savedElsewhere]))
+
+        // A later session already appended to the same book: only the last block can come off, so A stays ended.
+        var later = audiobookSession(id: "t", at: day1.addingTimeInterval(20 * 60 + 30), from: 1_200_000, minutes: 1, endMs: 1_260_000)
+        later.bookItemId = "book"
+        later.savedItemId = "book"
+        XCTAssertNil(LiveSessionWatchSessions.resume(id: "s", at: day1.addingTimeInterval(20 * 60 + 90), sessions: ["s": ended, "t": later]))
     }
 
     func testMarkdownHasOneSectionPerSessionAndCurrentFollowsEachSession() throws {

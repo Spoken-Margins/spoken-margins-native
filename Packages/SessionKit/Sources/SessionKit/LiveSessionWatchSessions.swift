@@ -125,7 +125,11 @@ public enum LiveSessionWatchSessions {
         guard let session = sessions[id], session.savedItemId == nil || session.isAppendedToBook, session.isQuick != true,
               let end = session.endedAt, session.endReason != EndReason.placeholder.rawValue else { return nil }
         // Another named session started since it ended: that one is what the listener is doing.
-        let startedSince = sessions.values.contains { $0.id != id && $0.isQuick != true && $0.savedItemId == nil && $0.startedAt >= end }
+        // A later session already appended to a book counts too (#1989): only a book's last block can be taken back off,
+        // so Resume of an earlier one would append it a second time.
+        let startedSince = sessions.values.contains {
+            $0.id != id && $0.isQuick != true && ($0.savedItemId == nil || $0.isAppendedToBook) && $0.startedAt >= end
+        }
         guard !startedSince else { return nil }
         return (session.endHeardAt ?? end).addingTimeInterval(WatchContract.resumeWindow)
     }
