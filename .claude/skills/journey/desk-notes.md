@@ -98,6 +98,24 @@ to the requested names before uploading.
   test the real head; say which in the report.
 - 2026-12-04, #5625: a real Share as Link from a Debug build uploads to the live share server (Debug sets
   `SM_SHARE_LINK_CREATION`). That is the owner's server, so the desk doesn't do it; report it as not run.
+- 2026-12-04, #5790: a PR gets no app build of its own, so its head may not compile. Build the exact head before taking
+  a device. A before/after harness can use only APIs that `main` has too.
+- 2026-12-04: `look_decode.py` needs its output folder to exist.
+- 2026-12-06, #5601: simctl's text size names: `accessibility-large` is accessibility2, `accessibility-extra-large` is
+  accessibility3.
+- 2026-12-06, #5601: app tests that use `AccessibilityAutomation` can leave the device with an empty accessibility tree
+  (`ax-look` prints nothing), even after an app relaunch. Do the taps first and the tests last, or take a fresh device.
+- 2026-12-06, #5601: when an app test fails on a PR, run the same class on the PR's base, on the same device model,
+  before saying who broke it.
+- 2026-12-06, #5601: an iPhone SE isn't in the pool. `xcrun simctl create "SM Lane Desk SE <issue>"
+  com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation com.apple.CoreSimulator.SimRuntime.iOS-26-5`, then
+  `scripts/lane-sim-boot <udid>`; `--done` deletes it.
+- 2026-12-06, #5601: `simctl openurl file://` is refused for a packet under `~/Documents` and works from the scratchpad.
+- 2026-12-06, #5601: a friend's reply on one device: Share > Send as a file writes the packet to the app's
+  `Library/Application Support/SpokenMargins/SharedPackages/`; copy it out, build a `coop-packet` plan whose `replyTo`
+  is `margin-0001`, and open the result.
+- 2026-12-06, #5810: after `xcrun simctl pbcopy`, Paste & go took the link. The system share sheet shows nothing in
+  `ax-look`; tap the app's icon by position from a screenshot.
 - Never tap `playback.interject.button` or a Record button without a fresh `sim_input_guard.py` pass chained in the
   same command (SKILL.md step 3a).
 
