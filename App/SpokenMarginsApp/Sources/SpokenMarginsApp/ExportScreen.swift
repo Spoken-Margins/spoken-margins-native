@@ -161,6 +161,7 @@ struct ExportScreen: View {
                         Button(action: model.returnFromExportToPlayback) {
                             Label("Back", systemImage: "arrow.left")
                         }
+                        .labelStyle(.titleAndIcon) // the word on screen, as the Design draws it, not a bare arrow
                         .accessibilityLabel("Back to Now Playing")
                         .accessibilityIdentifier("export.home.button")
                     } else {

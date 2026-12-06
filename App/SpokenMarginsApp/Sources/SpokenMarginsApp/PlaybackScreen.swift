@@ -644,9 +644,9 @@ struct PlaybackScreen: View {
     /// More. The owner asked three times for one Share on Now and an Export near the end of an item. A guard
     /// (`scripts/tests/test_playback_one_share.py`) fails if a second Share or a second Export door comes back.
     ///
-    /// The row takes words where they fit and icons where they don't. At accessibility sizes Library, speed and More
-    /// are icons on the first line, Export and Share get a line of their own, and Next a full-width line under them,
-    /// so no text shrinks and no control is pushed off the screen. These are plain buttons, which take taps only on what
+    /// The row takes words where they fit and icons where they don't. At accessibility sizes the five are icons on one
+    /// line where that fits (Export and Share take a labelled line of their own only where it doesn't), and Next a
+    /// full-width line under them, so no text shrinks and no control is pushed off the screen. These are plain buttons, which take taps only on what
     /// they draw, and the speed and More frames sat outside their buttons: each was a target the size of its word (#430).
     /// The 44 pt target is the label's.
     @ViewBuilder
@@ -685,15 +685,28 @@ struct PlaybackScreen: View {
                 .accessibilityIdentifier("playback.secondaryRow.icons")
             }
         } else {
-            // The first line stops growing at accessibility3 so it stays inside an iPhone SE
-            // (`PlaybackSecondaryControlsRow`, #5501). The two ways out read as words on their own line.
+            // The row stops growing at accessibility3 so it stays inside an iPhone SE (`PlaybackSecondaryControlsRow`,
+            // #5501). All five as 44 pt icons on one line where they fit, so the dock is no taller than before and the
+            // pane switch stays in view (#5458: a labelled Export and Share line of their own pushed the dock past its
+            // cap on an SE at accessibility3). Where even that is too wide, the two ways out take a labelled line.
             VStack(spacing: 8) {
-                PlaybackSecondaryControlsRow {
-                    libraryButton(words: false)
-                    playbackRateButton
-                    listeningOptionsButton(words: false)
+                ViewThatFits(in: .horizontal) {
+                    PlaybackSecondaryControlsRow(spacing: 12) {
+                        libraryButton(words: false)
+                        playbackRateButton
+                        playbackExportButton(words: false)
+                        playbackShareButton(words: false)
+                        listeningOptionsButton(words: false, side: TapTarget.minimum)
+                    }
+                    VStack(spacing: 8) {
+                        PlaybackSecondaryControlsRow {
+                            libraryButton(words: false)
+                            playbackRateButton
+                            listeningOptionsButton(words: false)
+                        }
+                        playbackWaysOutLine
+                    }
                 }
-                playbackWaysOutLine
                 next(.line)
             }
             .accessibilityElement(children: .contain)
@@ -796,7 +809,7 @@ struct PlaybackScreen: View {
         .accessibilityIdentifier("playback.export.button")
     }
 
-    private func listeningOptionsButton(words: Bool) -> some View {
+    private func listeningOptionsButton(words: Bool, side fixedSide: CGFloat? = nil) -> some View {
         Button {
             isPlaybackOptionsPresented = true
         } label: {
@@ -804,7 +817,7 @@ struct PlaybackScreen: View {
                 // The word alone, so the row reads as five equal words (#5601).
                 Text("More").minimumTapTarget()
             } else {
-                let side: CGFloat = dynamicTypeSize.isAccessibilitySize ? 52 : 44
+                let side: CGFloat = fixedSide ?? (dynamicTypeSize.isAccessibilitySize ? 52 : 44)
                 Image(systemName: "ellipsis").frame(minWidth: side, minHeight: side).contentShape(Rectangle())
             }
         }
