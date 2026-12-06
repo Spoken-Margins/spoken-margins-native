@@ -161,7 +161,12 @@ public enum NextMarginPillState: Equatable, Sendable {
     ) -> NextMarginPillState {
         if isQuiet { return .off }
         if let nextSkip { return .next(nextSkip) }
-        if let secondListen, canStartSecondListen, hasTimedMargins || reachedEnd { return .secondListen(secondListen) }
+        guard let secondListen, canStartSecondListen else { return .hidden }
+        // Margins already heard (your own, a friend's heard ones) sit behind the playhead once nothing is ahead, so
+        // mid-listen they would only send the listener back: they wait for the end (#5794). A friend's unheard ones
+        // still show past the last Margin, since the listener hasn't heard them yet.
+        let mayShow = secondListen.whose == .unheardFriends ? hasTimedMargins || reachedEnd : reachedEnd
+        if mayShow { return .secondListen(secondListen) }
         return .hidden
     }
 }

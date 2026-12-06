@@ -174,6 +174,26 @@ public enum PlayRule {
         return declined.isDeclined(itemId: itemId, margins: behind.map(\.marginId)) ? [] : behind
     }
 
+    /// The listener's own Margins that Play on the item screen would still reach (#5794), for "Skip to your Margins":
+    /// every one when Play begins again (no session it resumes) or the saved place is at the end, where the listen is
+    /// over and a second listen goes through them all (#5637); otherwise those at or after the saved place. Audio is
+    /// compared by media time and text by character, as `marginsBehindSavedPlace` compares a friend's; a Margin with no
+    /// place to compare is not behind, so it still counts.
+    public static func ownMarginsAhead(_ margins: [Interjection], sessions: [Session], addedAgainAt: Date?) -> [Interjection] {
+        guard let session = resumedSession(in: ItemFinishedRule.continuationSessions(addedAgainAt: addedAgainAt, sessions: sessions)),
+              session.completionPercent < ItemFinishedRule.listenedPercent else { return margins }
+        return margins.filter { !isBehind($0, place: session.position) }
+    }
+
+    /// Whether one of the listener's own Margins sits before `place` (#5794).
+    static func isBehind(_ margin: Interjection, place: Position) -> Bool {
+        if let placeMs = place.mediaTimeMs, let marginMs = margin.anchor.mediaTimeMs, marginMs >= 0 {
+            return marginMs < placeMs
+        }
+        guard margin.anchor.anchorType == .text, place.charOffset > 0, margin.anchor.startChar >= 0 else { return false }
+        return margin.anchor.startChar < place.charOffset
+    }
+
     /// The saved place is at the very end: the session Play resumes is at 99% or more, but not at 100%, where Play
     /// begins again (`SessionContinuation.continueResumes`). Resuming there plays the last seconds and finishes, so
     /// "without the Margins" is better said as starting over (#4125).

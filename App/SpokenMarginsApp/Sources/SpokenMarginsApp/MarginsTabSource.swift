@@ -209,6 +209,29 @@ struct MarginsTabSource {
         }
     }
 
+    /// The item screen's "Skip to your Margins" (#5794): your own voiced Margins that Play would still reach
+    /// (`PlayRule.ownMarginsAhead`). Part way through, the ones behind the saved place are left out, so the button never
+    /// sends the listener back and is gone when none is ahead; on a fresh or finished listen every one counts (#5637).
+    func ownRowsAhead(model: Gate1AppModel) -> [MarginRow] {
+        let voiced = ownVoicedRows
+        guard itemId == model.selectedItem.id else { return voiced } // the saved place is known for the open item only
+        let ahead = Set(PlayRule.ownMarginsAhead(
+            voiced.map(\.interjection), sessions: model.selectedItem.sessions, addedAgainAt: model.addedAgainAt(forItem: itemId)
+        ).map(MarginsControlCenter.localReferenceId))
+        return voiced.filter { ahead.contains(MarginsControlCenter.localReferenceId($0.interjection)) }
+    }
+
+    /// Starts the item screen's "Skip to your Margins": the first of `ownRowsAhead`, from its lead-in (#5637, #5794).
+    func startOwnAhead(model: Gate1AppModel) {
+        let ahead = Set(ownRowsAhead(model: model).map { MarginsControlCenter.localReferenceId($0.interjection) })
+        let among = countedRows.filter { row in
+            if case .local(let id) = row.reference { return ahead.contains(id) }
+            return false
+        }
+        guard let row = firstStart(.own, among: among), let own = ownRow(row) else { return }
+        MarginMomentTap.start(own, model: model, fromLeadIn: true)
+    }
+
     /// What a second listen of this item's Margins would be, by the Design's priority (`SecondListen.make`): friends'
     /// unheard Margins that count, else the listener's own voiced ones, else friends' already heard. Read from the rows
     /// already held, so it costs no store read while a view builds.
@@ -263,8 +286,10 @@ struct MarginsTabSource {
 
     /// The row a second listen of your own or heard Margins starts from. Your own counts as "Skip to your Margins" counts
     /// them (`ownVoicedRows`): on the item, spoken or written, never one whose passage is missing (`canJump`, #5523).
-    private func firstStart(_ whose: ItemListeningChoices.SecondListen.Whose) -> MarginsControlCenter.Row? {
-        ItemListeningChoices.SecondListen.firstStart(whose, rows: countedRows) { row in
+    private func firstStart(
+        _ whose: ItemListeningChoices.SecondListen.Whose, among: [MarginsControlCenter.Row]? = nil
+    ) -> MarginsControlCenter.Row? {
+        ItemListeningChoices.SecondListen.firstStart(whose, rows: among ?? countedRows) { row in
             guard canJump(row) else { return false }
             return ownRow(row).map { $0.interjection.status == "active" && $0.interjection.targetType == .item } ?? true
         }

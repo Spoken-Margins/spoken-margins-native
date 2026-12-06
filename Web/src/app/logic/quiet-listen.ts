@@ -89,9 +89,11 @@ export interface SecondListen {
  * thread holding one (the arrival's "Start with unheard Margins"); with none unheard, the listener's own Margins, else
  * the heard friends', from the first such thread's root. Null when none of that set can start: a Margin with no time,
  * or a written one the sender asked not to be read aloud (silent), doesn't count. `rows` are the episode's rows
- * (marginRows), `margins` the same episode's Margins.
+ * (marginRows), `margins` the same episode's Margins. Margins already heard (the listener's own, the heard friends')
+ * wait for `reachedEnd`: mid-listen, with nothing ahead, they all sit behind the playhead and would only send the
+ * listener back (#5794). Unheard friends' Margins show past the last Margin too, as the app's pill does.
  */
-export function secondListen(rows: readonly Row[], margins: readonly Margin[], autoplay: Autoplay): SecondListen | null {
+export function secondListen(rows: readonly Row[], margins: readonly Margin[], autoplay: Autoplay, reachedEnd: boolean): SecondListen | null {
   const byId = new Map(margins.map((m) => [m.id, m]));
   const startable = (row: Row) => {
     const margin = byId.get(row.id);
@@ -109,6 +111,7 @@ export function secondListen(rows: readonly Row[], margins: readonly Margin[], a
       return listen(whose, unheard, rows, byId, thread[0].startHereMs, thread[0].timeMs, playQueue(rows, first.id, autoplay === 'none' ? 'none' : 'unheard'));
     }
   }
+  if (!reachedEnd) return null;
   for (const set of [rows.filter((r) => r.hearing === 'yours' && startable(r)), rows.filter((r) => r.hearing === 'heard' && startable(r))]) {
     if (set.length === 0) continue;
     const whose = set[0].hearing === 'yours' ? 'your' : 'the';
