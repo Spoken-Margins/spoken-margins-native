@@ -255,10 +255,17 @@ struct SpokenMarginsApp: App {
                 .onCompatibleChange(of: scenePhase) { phase in
                     if phase == .active {
                         MainThreadOperationLabels.shared.scoped("scene.active") { model.handleAppBecameActive() }
+                        // #4342: Margins to Zotero, a singleton beside the model (never an environment object). Touching
+                        // PaperSourcesState first lends the sync its quiet check of a key kept from before #4342.
+                        MainThreadOperationLabels.shared.scoped("scene.active.zoteroNotes") {
+                            _ = PaperSourcesState.shared
+                            ZoteroNoteSync.shared.start(store: { [weak model] in model?.store })
+                        }
                         // A decision made in iOS Settings, or Margins that waited through a relaunch, are settled wherever the listener is (#4715).
                         SpeechAskController.shared.reconcile(model: model)
                     } else if phase == .inactive || phase == .background {
                         MainThreadOperationLabels.shared.scoped("scene.inactiveOrBackground") { model.handleAppBecameInactiveOrBackground(entersBackground: phase == .background) }
+                        MainThreadOperationLabels.shared.scoped("scene.inactiveOrBackground.zoteroNotes") { ZoteroNoteSync.shared.stop() }
                         #if canImport(BackgroundTasks) && canImport(UIKit)
                         if phase == .background {
                             // Read off main (#2508): the published list can predate the launch refresh.

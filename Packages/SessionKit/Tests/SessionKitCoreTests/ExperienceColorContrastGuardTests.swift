@@ -622,9 +622,9 @@ final class AppColorUsageGuardTests: XCTestCase {
     /// The follow lists' alerts (#4046) are four of them: New list in the "Lists for <show>" sheet, New list on the Lists
     /// screen, and Rename and Include a list by link on a list's screen. Outside books (#1989) add five: Edit Title and
     /// Author (two fields) on the book page, Change Where I Stopped, and the New book alerts on the End sheet and the
-    /// finish card.
+    /// finish card. Skipped's Add DOI alert (#4342) is one more.
     private static let plainFieldAllowed: [String: Int] = [
-        "ExperienceDesignSystem.swift": 3, "ExperienceItemDetailScreen.swift": 3, "ItemCollectionSheet.swift": 1,
+        "ZoteroSkippedScreen.swift": 1, "ExperienceDesignSystem.swift": 3, "ExperienceItemDetailScreen.swift": 3, "ItemCollectionSheet.swift": 1,
         "LiveSessionStartSheet.swift": 1, "OutsideBookPage.swift": 1, "LiveSessionView.swift": 1,
         "SpokenNoteRenameAlert.swift": 1, "FollowListPickerSheet.swift": 1, "FollowListsScreen.swift": 1, "FollowListScreen.swift": 2
     ]

@@ -72,6 +72,19 @@ enum PaperSourceSession {
 
     /// #5415: one PubMed PDF check on the same cookie-less session. It reads the response's status and cancels the
     /// download before any of the body is read, so a store that ignores Range never costs a whole PDF.
+    /// The Zotero notes API's transport for the key check (#4342): the same cookie-less session, the reply as Zotero
+    /// gave it. In Debug, `-ZoteroFakeServer YES` answers from the fake.
+    static let keyTransport: ZoteroNotesAPI.Transport = {
+        #if DEBUG
+        if let fake = ZoteroFakeServerLaunch.server { return fake.transport }
+        #endif
+        return { request in
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+            return (data, http)
+        }
+    }()
+
     static let pdfProbe: PDFStatusProbe = { request in
         let (bytes, response) = try await session.bytes(for: request)
         bytes.task.cancel()
@@ -86,7 +99,8 @@ enum PaperSourceSession {
 /// It lives apart from `Gate1AppModel`, which only lends it its store, banners and imports.
 @MainActor
 final class PaperSourcesState: ObservableObject {
-    static let shared = PaperSourcesState()
+    /// Tells `ZoteroNoteSync.shared` of every connection change, and lends it the quiet key check (#4342).
+    static let shared = PaperSourcesState(notesSync: ZoteroNoteSync.shared)
 
     @Published private(set) var records: [PaperSourceRecord] = []
     @Published private(set) var loaded = false
@@ -106,9 +120,20 @@ final class PaperSourcesState: ObservableObject {
     /// #5415: this app run's answers for PubMed papers' open-access PDFs, keyed by `PubMedPDFAvailability.checkKey`.
     /// Kept in memory only; no task is held here (the checks run in the list screen's own task).
     @Published private(set) var pdfAvailability: [String: PDFAvailability] = [:]
+    /// What the connected key may do (#4342), from Zotero's key check, kept in `UserDefaults` as `zoteroKeyAccess`.
+    /// Nil for a key kept from before #4342 until its quiet check answers.
+    @Published private(set) var keyAccess: ZoteroKeyAccess?
+    /// The quiet check of a kept key is running.
+    @Published private(set) var isCheckingKey = false
+    /// Why the quiet check didn't answer ("Can't check the key while offline."), or, after Zotero refused a kept key and
+    /// it was removed, the line Not connected shows.
+    @Published private(set) var keyCheckLine: String?
 
     private let credentials: ZoteroCredentialStore
     private let transport: PaperTransport
+    private let keyTransport: ZoteroNotesAPI.Transport
+    private let defaults: UserDefaults
+    private let notesSync: ZoteroNoteSync?
     private let pdfProbe: PDFStatusProbe
     /// Bumped by each opening's checks; only the newest run clears the marks it leaves, so a closed visit whose last
     /// checks drain late never wipes a newer visit's.
@@ -120,12 +145,35 @@ final class PaperSourcesState: ObservableObject {
     /// an Add never reads the Keychain on the main thread again.
     private var apiKey: String?
 
-    init(credentials: ZoteroCredentialStore = .keychain, transport: PaperTransport? = nil, pdfProbe: PDFStatusProbe? = nil) {
+    /// - Parameters:
+    ///   - keyTransport: the key check's transport; nil uses `transport`'s replies when a test passes one, else the
+    ///     live session.
+    ///   - notesSync: told of every connection change; nil in tests that don't send notes.
+    init(
+        credentials: ZoteroCredentialStore = .keychain, transport: PaperTransport? = nil, pdfProbe: PDFStatusProbe? = nil,
+        keyTransport: ZoteroNotesAPI.Transport? = nil, defaults: UserDefaults = .standard, notesSync: ZoteroNoteSync? = nil
+    ) {
         self.credentials = credentials
         self.transport = transport ?? PaperSourceSession.transport
         self.pdfProbe = pdfProbe ?? PaperSourceSession.pdfProbe
+        self.keyTransport = keyTransport ?? transport.map(Self.notesTransport(from:)) ?? PaperSourceSession.keyTransport
+        self.defaults = defaults
+        self.notesSync = notesSync
         connection = credentials.connection()
         apiKey = connection == nil ? nil : credentials.apiKey()
+        keyAccess = connection == nil ? nil : ZoteroNoteSync.storedAccess(in: defaults)
+        notesSync?.checkKeyIfUnknown = { [weak self] in await self?.checkKeyIfUnknown() }
+    }
+
+    /// A paper transport's replies as the notes API reads them, so a test's one set of replies answers the key check.
+    private nonisolated static func notesTransport(from transport: @escaping PaperTransport) -> ZoteroNotesAPI.Transport {
+        { request in
+            let reply = try await transport(request)
+            guard let url = request.url,
+                  let response = HTTPURLResponse(url: url, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: nil)
+            else { throw URLError(.badServerResponse) }
+            return (reply.data, response)
+        }
     }
 
     var visibleRows: [PaperSourceRow] { PaperSourceRow.visible(records) }
@@ -459,39 +507,128 @@ final class PaperSourcesState: ObservableObject {
 
     // MARK: Settings › Zotero
 
-    /// Connect checks the key against the listener's own collections before keeping it, so a wrong key is never stored.
-    func connect(userID: String, apiKey: String) async -> String? {
-        let typed: (userID: Int, apiKey: String)
-        switch ZoteroConnectionInput.validate(userID: userID, apiKey: apiKey) {
+    /// Connect takes the key alone (#4342): Zotero's key check says whose it is and what it may do, so a wrong key is
+    /// never stored. Collections load after it; if they fail, the connection stays and Follow papers says why. Returns
+    /// the line the page shows under the key panel, or nil when connected.
+    func connect(apiKey typed: String) async -> String? {
+        await checkAndKeep(apiKey: typed)
+    }
+
+    /// "Use a key that can write" and "Use another key": the same check. A key that can add notes turns sending on,
+    /// through the first-send question (Design, Build decision 6). A different account gets its own ledger.
+    func replaceKey(_ typed: String) async -> String? {
+        if let problem = await checkAndKeep(apiKey: typed) { return problem }
+        if keyAccess?.canSendNotes == true { notesSync?.setEnabled(true) }
+        return nil
+    }
+
+    private func checkAndKeep(apiKey typed: String) async -> String? {
+        let key: String
+        switch ZoteroConnectionInput.validate(apiKey: typed) {
         case .failure(let problem): return problem.message
-        case .success(let value): typed = value
+        case .success(let value): key = value
         }
-        let fetcher = fetcher
-        let result = await Task.detached(priority: .userInitiated) { () -> Result<(String?, [ZoteroCollection]), PaperFetchProblem> in
-            do { return .success(try await fetcher.collections(userID: typed.userID, apiKey: typed.apiKey)) } catch { return .failure(error as? PaperFetchProblem ?? .unreachable) }
+        let transport = keyTransport
+        let checked = await Task.detached(priority: .userInitiated) { () -> Result<ZoteroKeyAccess, ZoteroAPIError> in
+            do { return .success(try await ZoteroNotesAPI.checkKey(key, transport: transport)) } catch {
+                return .failure(error as? ZoteroAPIError ?? .unreadableReply)
+            }
         }.value
-        switch result {
-        case .failure(let problem):
-            return problem.message(zoteroConnected: true)
-        case .success(let (name, found)):
-            credentials.keep(userID: typed.userID, apiKey: typed.apiKey, libraryName: name)
-            self.apiKey = typed.apiKey
-            refreshProblems = [:]
-            connection = ZoteroConnection(userID: typed.userID, libraryName: name)
-            collections = found
-            collectionsProblem = nil
-            return nil
+        let access: ZoteroKeyAccess
+        switch checked {
+        case .failure(let error): return Self.connectProblem(error)
+        case .success(let value): access = value
+        }
+        credentials.keep(userID: access.userID, apiKey: key, libraryName: access.username)
+        // An empty value deletes the entry, so reading the key back is how a failed Keychain write shows.
+        guard credentials.apiKey() == key else {
+            credentials.clear()
+            return Self.keychainProblem
+        }
+        let accountChanged = connection?.userID != access.userID
+        self.apiKey = key
+        refreshProblems = [:]
+        keyCheckLine = nil
+        connection = ZoteroConnection(userID: access.userID, libraryName: access.username)
+        keyAccess = access
+        ZoteroNoteSync.store(access: access, in: defaults)
+        notesSync?.connectionChanged(apiKey: key, userID: access.userID, access: access)
+        if accountChanged { collections = [] }
+        collectionsProblem = nil
+        await loadCollections()
+        return nil
+    }
+
+    static let keychainProblem = "The key couldn\u{2019}t be saved securely."
+    static let refusedKeyLine = "Zotero didn\u{2019}t accept that key. Check that you copied all of it."
+
+    /// The line under Connect's key panel for a key check that failed.
+    static func connectProblem(_ error: ZoteroAPIError) -> String {
+        switch error {
+        case .keyRefused: return refusedKeyLine
+        case .offline: return "You\u{2019}re offline. Connect when you\u{2019}re back online."
+        case .http(let code): return "Zotero returned an error (HTTP \(code)). Try again in a moment."
+        case .rateLimited: return "Zotero returned an error (HTTP 429). Try again in a moment."
+        case .preconditionFailed: return "Zotero returned an error (HTTP 412). Try again in a moment."
+        case .notFound: return "Zotero returned an error (HTTP 404). Try again in a moment."
+        case .unreadableReply: return "Zotero returned an error. Try again in a moment."
         }
     }
 
-    /// Disconnect forgets the key. Lists already followed from the library stay, with their last papers, and are read
-    /// again once it is connected again.
+    /// A key kept from before #4342 has no known access: it is checked once, quietly, when the Zotero page opens or the
+    /// sync starts. 403 removes the key; offline or another error leaves it for the next open or start.
+    func checkKeyIfUnknown() async {
+        guard let key = apiKey, connection != nil, keyAccess == nil, !isCheckingKey else { return }
+        isCheckingKey = true
+        defer { isCheckingKey = false }
+        let transport = keyTransport
+        let checked = await Task.detached(priority: .utility) { () -> Result<ZoteroKeyAccess, ZoteroAPIError> in
+            do { return .success(try await ZoteroNotesAPI.checkKey(key, transport: transport)) } catch {
+                return .failure(error as? ZoteroAPIError ?? .unreadableReply)
+            }
+        }.value
+        // A Connect or Disconnect that finished first has the newer answer.
+        guard apiKey == key, keyAccess == nil else { return }
+        switch checked {
+        case .success(let access):
+            keyCheckLine = nil
+            keyAccess = access
+            ZoteroNoteSync.store(access: access, in: defaults)
+            if let name = access.username, name != connection?.libraryName {
+                credentials.save(name, "libraryName")
+            }
+            if access.userID != connection?.userID { credentials.save(String(access.userID), "userID") }
+            connection = ZoteroConnection(userID: access.userID, libraryName: access.username ?? connection?.libraryName)
+            notesSync?.connectionChanged(apiKey: key, userID: access.userID, access: access)
+        case .failure(.keyRefused):
+            disconnect()
+            keyCheckLine = Self.refusedKeyLine
+        case .failure(.offline):
+            keyCheckLine = "Can\u{2019}t check the key while offline."
+        case .failure(.http(let code)):
+            keyCheckLine = "Couldn\u{2019}t check the key (HTTP \(code)). Try again in a moment."
+        case .failure(.rateLimited):
+            keyCheckLine = "Couldn\u{2019}t check the key (HTTP 429). Try again in a moment."
+        case .failure:
+            keyCheckLine = "Couldn\u{2019}t check the key. Try again in a moment."
+        }
+    }
+
+    /// Disconnect forgets the key and its access, and turns sending off. Lists already followed from the library stay,
+    /// with their last papers, and are read again once it is connected again; notes already in Zotero stay, and so
+    /// does the ledger of what was sent (one per user ID).
     func disconnect() {
         credentials.clear()
         apiKey = nil
         connection = nil
         collections = []
         collectionsProblem = nil
+        keyAccess = nil
+        keyCheckLine = nil
+        ZoteroNoteSync.store(access: nil, in: defaults)
+        defaults.removeObject(forKey: ZoteroNoteSync.refusedKeyDigestKey)
+        defaults.set(false, forKey: ZoteroNoteSync.enabledKey)
+        notesSync?.connectionChanged(apiKey: nil, userID: nil, access: nil)
     }
 
     /// "Your collections" on Follow papers.

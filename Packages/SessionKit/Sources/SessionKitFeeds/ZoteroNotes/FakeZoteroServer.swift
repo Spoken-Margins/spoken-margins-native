@@ -9,10 +9,12 @@ import FoundationNetworking
 // makes no request of its own. Switches stand in for Zotero's failures and the phone's network.
 
 public final class FakeZoteroServer: @unchecked Sendable {
-    /// A key with library, notes and write access.
-    public static let writeKey = "fake-key"
-    /// A key that reads My Library but can't add notes (what every #4341 listener made).
-    public static let readKey = "fake-read-key"
+    /// A key with library, notes and write access. Letters only, so Connect's `ZoteroConnectionInput.validate(apiKey:)`
+    /// accepts it when a Debug build is launched with `-ZoteroFakeServer YES` (the Design's `fake-key` has a hyphen,
+    /// which Connect refuses before any request).
+    public static let writeKey = "fakekey"
+    /// A key that reads My Library but can't add notes (what every #4341 listener made); the Design's `fake-read-key`.
+    public static let readKey = "fakereadkey"
 
     public let userID: Int
     public let username: String?
