@@ -1913,6 +1913,7 @@ final class Gate1AppModel: ObservableObject {
         if let marginLink = MarginDeepLink(url: url) { openMargin(marginLink); return }
         if clubs.open(url) { return } // a book club invite, before share links: `/c/` is on the share hosts too (#1799)
         if ShareLinkURL.isOnShareHost(url) { openShareLink(url); return }
+        if handleOpenedMarginsBackup(url) { return } // the web's "Back up all Margins" .zip: every packet in one step (#4719)
         if handleOpenedFile(url) { return } // a Listening Edition `.json`, or a transcript or text file opened from Files or AirDrop (#2997)
         if url.scheme == "spokenmargins", url.host == "listening-edition" {
             do {
