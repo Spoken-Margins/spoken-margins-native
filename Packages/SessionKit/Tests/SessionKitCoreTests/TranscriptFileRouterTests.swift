@@ -125,7 +125,7 @@ final class TranscriptFileRouterTests: XCTestCase {
 
     func testEveryMessageReachesTheListenerUnchangedWithAZoomStyleName() {
         let name = "GMT20261112-150000_Recording.transcript.vtt"
-        let kinds: [TranscriptImportMessage.Kind] = [.empty, .noTimedLines, .tooLarge, .docxUnreadable, .docxNotATranscript, .couldNotRead, .unsupportedType]
+        let kinds: [TranscriptImportMessage.Kind] = [.empty, .noTimedLines, .tooLarge, .docxUnreadable, .couldNotRead, .unsupportedType]
         for kind in kinds {
             let message = TranscriptImportMessage(kind, fileName: name)
             let shown = ListenerErrorText.message(for: message)

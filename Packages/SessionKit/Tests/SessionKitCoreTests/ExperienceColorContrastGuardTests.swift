@@ -255,7 +255,7 @@ final class AppTintedFillPairsTests: XCTestCase {
 final class AppColorUsageGuardTests: XCTestCase {
     private func appSwiftFiles() throws -> [URL] {
         let inputs: [TestInputs.Input] = [
-            .appSources, .appSharedSources, .appGate2Shared, .appBrowserTextExtension, .appShareExtension,
+            .appSources, .appSharedSources, .appGate2Shared, .appGoogleDocSteps, .appBrowserTextExtension, .appShareExtension,
             .appGate2Widget, .appWatch, .appWatchApp
         ]
         var files: [URL] = []

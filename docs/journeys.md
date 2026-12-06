@@ -285,9 +285,9 @@ The script `J14ComeBackToAFriendsMarginsJourneyUITests` runs rows 1 (from the Li
 
 ## J15 — Import a meeting transcript
 
-A listener adds a transcript file from a meeting app (#2997, Design plan PR 4). Zoom gives a `.vtt` or a `.txt`, Teams a `.vtt` or a `.docx`, Meet and Webex a `.vtt` or `.srt`, Otter a `.txt`. The file becomes its own Library item, read aloud with the speaker named when the speaker changes, and it takes Margins. Open In and AirDrop (PR 5a) add steps 13 to 16; the share sheet (PR 5b) adds steps 17 to 21.
+A listener adds a transcript file from a meeting app (#2997, Design plan PR 4). Zoom gives a `.vtt` or a `.txt`, Teams a `.vtt` or a `.docx`, Meet and Webex a `.vtt` or `.srt`, Otter a `.txt`. The file becomes its own Library item, read aloud with the speaker named when the speaker changes, and it takes Margins. Open In and AirDrop (PR 5a) add steps 13 to 16; the share sheet (PR 5b) adds steps 17 to 21; Google Doc links and Meet's file names (#2998) add steps 22 to 27.
 
-**Fixtures:** `WRITE_TRANSCRIPT_FIXTURES=1 swift test --filter TranscriptFixtureFilesTests` (in `Packages/SessionKit`) writes the eight fixtures, a Teams-style `.docx`, and a short essay as `.txt` and `.docx` to `artifacts/transcript-fixtures/`. Copy them into the simulator's Files (On My iPhone).
+**Fixtures:** `WRITE_TRANSCRIPT_FIXTURES=1 swift test --filter TranscriptFixtureFilesTests` (in `Packages/SessionKit`) writes the eight fixtures, a Teams-style `.docx`, a short essay as `.txt` and `.docx`, and Meet's notes and transcript `.docx` under Google's names (#2998) to `artifacts/transcript-fixtures/`. Copy them into the simulator's Files (On My iPhone).
 
 1. Library tab, **+**, **Import from Files**. The Add sheet's tile reads "A document, book, transcript, audiobook or Margins packet". Pick `teams.vtt`.
    - Pass: `.vtt`, `.srt` and `.docx` are selectable in the picker (greyed out before). The sheet closes. A banner says "Added <title> to Library." with **Play now** (without Play now, and "without changing Now Playing", when something is loaded). The new row reads "about N min · Transcript" with a speech-bubble icon, at the top of Recently Added.
@@ -327,11 +327,23 @@ A listener adds a transcript file from a meeting app (#2997, Design plan PR 4). 
 18. Share the Zoom captions `.txt`, then the essay `.txt`, the same way.
     - Pass: the card says "Sent <name> to Spoken Margins." for both. In the app the Zoom file is a Transcript row; the essay is a Text row with today's banner. No screen changes.
 19. Share the essay `.docx` the same way.
-    - Pass: the card says "Sent essay to Spoken Margins." In the app nothing is added and a banner says "“essay.docx” isn't a meeting transcript. To add it as a document, use + › Import from Files." It is not offered again at the next foreground.
+    - Pass: the card says "Sent essay to Spoken Margins." In the app it is a Text row, as from + › Import from Files (#2998: one Word rule everywhere). It is not added again at the next foreground.
 20. Share a `.vtt` larger than 10 MB (`python3 -c "print('WEBVTT\n' + ('00:00:01.000 --> 00:00:02.000\nA: x\n\n' * 400000))" > artifacts/big.vtt`, about 14 MB).
     - Pass: the card says "“big.vtt” is larger than 10 MB, so nothing was added." with **Done**. Opening the app adds nothing.
 21. Share `teams.vtt`, then force-quit Spoken Margins (swipe it away in the app switcher) before opening it. Open it, wait, then send it to the background and open it again.
     - Pass: one Transcript row. The banner appears once. The second foreground adds nothing.
+22. Meet's files (#2998). Share `Budget sync - 2026_12_03 10_00 GMT - Notes by Gemini.docx` and `Design review - 2026_12_02 15_00 GMT - Transcript.docx` the same way.
+    - Pass: the cards say "Sent Budget sync notes · 3 Dec to Spoken Margins." and "Sent Design review · 2 Dec to Spoken Margins." (the date in the phone's own form). In the app the notes are a Text row titled "Budget sync notes · 3 Dec", the transcript a Transcript row titled "Design review · 2 Dec".
+23. A private Google Doc link, in the app (#2998). Copy `https://docs.google.com/document/d/<a private Doc's id>/edit`, then Library **+**, **Paste & go**.
+    - Pass: the Add sheet shows "Send a copy from Google Docs" in place of its tiles: "This Doc opens only with your Google sign-in.", four numbered tiles (⋯ at the top, Share & export, Send a copy › Word, Spoken Margins), "Then, in your Library" over a dashed "Your Doc" row, and a pinned **Open in Google Docs ↗** (**Get Google Docs ↗** without the Docs app). The ring walks the tiles; with Reduce Motion on, nothing moves and the outlines stay. Back returns to the tiles. Nothing is added.
+24. The same link from Mail or Notes: touch and hold it, **Share › Spoken Margins** (the share extension).
+    - Pass: the card says "Opening the Google Doc…", then grows into the same four tiles, the first reading "Open it, tap ⋯", with **Done** at the top. Nothing is added when the app next opens, and it does not fetch the Doc again.
+25. Share the same link with the phone offline, then open the app online.
+    - Pass: the card says "Sent link to Spoken Margins." In the app a banner says "That Google Doc is private, so it wasn't added." with **Show how**, which opens the four tiles as a sheet.
+26. An open Doc ("anyone with the link can view"), shared from Mail and pasted with Paste & go.
+    - Pass: no tiles. The card says "Sent <the Doc's short title> to Spoken Margins."; Paste & go closes the sheet. One row, titled from Google's file name.
+27. A published Doc (`…/pub`), a Sheets link and a Drive file link.
+    - Pass: the published Doc is read as a web page, as before. A Sheets or Drive link that asks for a sign-in says "Spoken Margins couldn't read this page: the site asked for a sign-in." with **Open in Safari**, and adds nothing (never a "Sign in – Google Accounts" article).
 
 Not testable in a simulator: AirDrop from a Mac and a real iCloud download (steps 13 to 16). The owner's check is in the issue (C8 in `docs/design/live-sessions/SITUATIONS.md`). Also phone-only: that Spoken Margins is offered in the Share action list for a real `.vtt` and `.srt` from Files (the extension's activation rule matches `public.text`, `public.url` and Word).
 

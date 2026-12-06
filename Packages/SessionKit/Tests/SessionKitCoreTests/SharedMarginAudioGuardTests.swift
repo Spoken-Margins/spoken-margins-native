@@ -116,6 +116,7 @@ final class SharedMarginAudioGuardTests: XCTestCase {
     /// fixtures and resources are not shipping code. `testEveryAppFolderIsScannedOrIsNotSource` keeps this list whole.
     private static let sourceFolders: [(name: String, input: TestInputs.Input)] = [
         ("SpokenMarginsApp", .appSources), ("SharedSources", .appSharedSources), ("Gate2Shared", .appGate2Shared),
+        ("GoogleDocSteps", .appGoogleDocSteps),
         ("SpokenMarginsBrowserTextExtension", .appBrowserTextExtension), ("SpokenMarginsShareExtension", .appShareExtension),
         ("SpokenMarginsGate2Widget", .appGate2Widget), ("SpokenMarginsWatch", .appWatch), ("SpokenMarginsWatchApp", .appWatchApp),
     ]

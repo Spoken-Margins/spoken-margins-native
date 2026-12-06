@@ -65,7 +65,7 @@ final class TranscriptPickBannerTests: XCTestCase {
 
     func testAPickOfOneDocumentOnlyFallsToTheSummaryWhenATranscriptWasHandledAlongsideIt() {
         // One transcript refused, one document added: several files, so a summary rather than a lone sentence.
-        let refusal = TranscriptImportMessage(.docxNotATranscript, fileName: "essay.docx")
+        let refusal = TranscriptImportMessage(.docxUnreadable, fileName: "essay.docx")
         XCTAssertEqual(
             make(refusals: [refusal], documents: 1, picked: 2),
             .confirmation("Imported 1 file. 1 couldn't be added: essay.docx."))

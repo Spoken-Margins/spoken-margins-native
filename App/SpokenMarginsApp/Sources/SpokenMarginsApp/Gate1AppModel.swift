@@ -347,6 +347,12 @@ final class Gate1AppModel: ObservableObject {
     @Published var isFollowingSelectedSource = false
     @Published var sourceLinkGate = SourceLinkImportGate() // #2135: counts overlapping imports
     @Published var sourceLinkCandidateReview: SourceLinkCandidateReviewState?
+    /// A private Google Doc the Add sheet shows the copy steps for, in place of its content (#2998).
+    @Published var googleDocSteps: URL?
+    /// The same steps as a sheet on the root view, from the later banner's Show how (#2998).
+    @Published var googleDocStepsSheet: URL?
+    /// Whether the Add sheet is up, so a private Doc found after it closed gets the banner instead of a page (#2998).
+    var isAddSourceSheetShowing = false
     @Published var sourceLinkImportState = "idle"
     @Published var sourceLinkImportMessage: String?
     @Published var sourceLinkSafariOffer: OpenInSafariOffer? // #145, set in Gate1AppModel+PasteAndGo.swift

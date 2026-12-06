@@ -109,4 +109,19 @@ final class ReadablePageNavigationRulesTests: XCTestCase {
             .skipFrame
         )
     }
+
+    /// #2998: a page that sends the reader to a sign-in page is refused, so the sign-in form is never saved as the article.
+    /// The whole class (Google, Microsoft), not only Google Docs.
+    func testARedirectToASignInPageEndsTheReadAsASignInWall() {
+        for host in ["accounts.google.com", "login.microsoftonline.com", "login.live.com", "ACCOUNTS.GOOGLE.COM"] {
+            var rules = ReadablePageNavigationRules(requestedURL: URL(string: "https://docs.google.com/spreadsheets/d/x/edit")!)
+            XCTAssertEqual(
+                rules.decide(url: URL(string: "https://\(host)/ServiceLogin?continue=x"), targetIsMainFrame: true, isRedirect: true),
+                .refuse(.signInRequired), host)
+        }
+        var rules = ReadablePageNavigationRules(requestedURL: URL(string: "https://example.com/a")!)
+        XCTAssertEqual(rules.decide(url: URL(string: "https://accounts.google.com.example.com/a"), targetIsMainFrame: true, isRedirect: true), .load)
+        XCTAssertEqual(rules.decide(url: URL(string: "https://accounts.google.com/x"), targetIsMainFrame: false, isRedirect: false), .skipFrame,
+                       "a sign-in widget in a frame doesn't end the read")
+    }
 }

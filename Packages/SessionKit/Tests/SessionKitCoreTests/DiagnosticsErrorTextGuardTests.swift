@@ -44,6 +44,8 @@ final class DiagnosticsErrorTextGuardTests: XCTestCase {
         ("Gate2CompactControlController.swift", "live_speech_audio_session_failed:\\(failure)", "`failure` holds SafeErrorText.describe output by then"),
         ("QuickAccessFolderState.swift", "scan.errorDescription", "reads a property that already holds SafeErrorText output"),
         ("ReadwiseHighlightSync.swift", "ReadwiseHighlightError.tokenRejected.errorDescription", "the Readwise status line the listener reads"),
+        ("SourceLinkShareViewController.swift", "showError(message.errorDescription", "the share card's own fixed too-large wording; the extension writes no diagnostics"),
+        ("SourceLinkShareViewController.swift", "showError(TranscriptImportMessage(.tooLarge", "the share card's own fixed too-large wording; the extension writes no diagnostics"),
         ("Gate1AppModel+Feedback.swift", "localized.errorDescription", "the bug report's raw text, which lands under recentFailure and never leaves"),
     ]
 
@@ -77,7 +79,7 @@ final class DiagnosticsErrorTextGuardTests: XCTestCase {
     }
 
     func testNoAppLineWritesErrorTextExceptWhereTheListenerSeesIt() throws {
-        let inputs: [TestInputs.Input] = [.appSources, .appSharedSources, .appGate2Shared, .appBrowserTextExtension, .appShareExtension, .appGate2Widget]
+        let inputs: [TestInputs.Input] = [.appSources, .appSharedSources, .appGate2Shared, .appGoogleDocSteps, .appBrowserTextExtension, .appShareExtension, .appGate2Widget]
         var files: [URL] = []
         for input in inputs { files += swiftFiles(under: try TestInputs.directory(input)) }
         XCTAssertGreaterThan(files.count, 100, "the scan found too few files: has the app moved?")

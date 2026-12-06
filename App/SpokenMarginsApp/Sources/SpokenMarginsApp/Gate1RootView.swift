@@ -93,6 +93,7 @@ struct Gate1RootView: View {
                 .environmentObject(model)
         }
         .modifier(FindGoodPartsPresentation(goodParts: model.goodParts, model: model)) // #5475
+        .modifier(GoogleDocStepsSheetPresentation(model: model)) // #2998
         .modifier(SharedPacketImportSheet(model: model) {
             Build23RecipientSharingHost(coordinator: sharingCoordinator)
                 .environmentObject(model)

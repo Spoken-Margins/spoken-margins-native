@@ -110,6 +110,8 @@ extension Gate1AppModel {
             return "the page moved to an address that isn't secure."
         case ReadablePageExtractionError.handedToAnotherApp:
             return "the site tried to open the page in another app instead of showing it here."
+        case ReadablePageExtractionError.signInRequired:
+            return "the site asked for a sign-in."
         case ReadablePageExtractionError.invalidResult:
             return "no article text was found. It may need JavaScript or a sign-in."
         case ReadablePageExtractionError.invalidURL, ReadablePageExtractionError.missingExtractor:

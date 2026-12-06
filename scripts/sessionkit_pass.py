@@ -32,6 +32,7 @@ READS = (
     # The guard that scans every shipping app source for a direct audioPath read (#3412): the shared sources, extensions, widget and Watch.
     'App/SharedSources/',
     'App/Gate2Shared/',
+    'App/GoogleDocSteps/',
     'App/SpokenMarginsBrowserTextExtension/',
     'App/SpokenMarginsShareExtension/',
     'App/SpokenMarginsGate2Widget/',
