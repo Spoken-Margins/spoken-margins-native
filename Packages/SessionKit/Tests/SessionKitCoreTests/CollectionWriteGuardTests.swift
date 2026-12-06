@@ -17,7 +17,7 @@ final class CollectionWriteGuardTests: XCTestCase {
     ]
 
     func testCollectionsAreWrittenOnlyThroughTheCollectionModel() throws {
-        let inputs: [TestInputs.Input] = [.appSources, .appSharedSources, .appGate2Shared, .appShareExtension]
+        let inputs: [TestInputs.Input] = [.appSources, .appSharedSources, .appGate2Shared, .appGoogleDocSteps, .appShareExtension]
         let regex = try NSRegularExpression(pattern: #"\.(?:saveItemCollection|deleteItemCollection)\("#)
         var counts: [String: Int] = [:]
         for input in inputs {

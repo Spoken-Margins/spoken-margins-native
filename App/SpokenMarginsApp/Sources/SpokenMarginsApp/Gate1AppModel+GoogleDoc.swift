@@ -1,5 +1,6 @@
 import Foundation
 import SessionKit
+import SessionKitEPUB
 import SessionKitPersistence
 
 /// Google Doc links (#2998): the model's thin calls into `GoogleDocImport`. An open Doc's Word export goes through the
@@ -22,8 +23,11 @@ extension Gate1AppModel {
                 // fetch can take 20 s), or a Retry from the banner: the banner with Show how instead.
                 googleDocSteps = link.documentURL
             case "link_list":
-                // One of several links: counted in the list's own summary, with no page of its own.
-                lastError = GoogleDocImport.privateReason
+                // One of several links: "private Google Doc" beside it in the list's own summary, with no page of its own.
+                // A list run listens through `LinkListLinkReasons`; a collection import holds this line as the member's
+                // reason (`CollectionImportCapture.take().problem`). Neither shows a banner per link.
+                LinkListReasonContext.current?.record(urlString, GoogleDocImport.privateReason)
+                if libraryCollections.importCapture != nil { reportFailure(GoogleDocImport.privateReason) }
             default:
                 reportPrivateGoogleDoc(link.documentURL)
             }
@@ -92,8 +96,12 @@ extension Gate1AppModel {
     }
 
     /// The Word import Files uses, awaited: the export is a `.docx` named as Google named it, so a transcript becomes a
-    /// transcript and notes become a document, each titled short when the name is Meet's.
+    /// transcript and notes become a document, each titled short when the name is Meet's. A link list, a collection or a
+    /// handoff drain holds `sourceImportTask` for its whole run, and the pick import refuses while it is held, so inside
+    /// one the export goes through the share drain's import instead: the same transcript rule and document import, with
+    /// no slot and no banner of its own (the list's summary counts it).
     private func importGoogleDocExport(_ fileURL: URL) async -> Bool {
+        guard sourceImportTask == nil else { return await importGoogleDocExportInsideHeldImport(fileURL) }
         let outcome: TranscriptPickOutcome = await withCheckedContinuation { continuation in
             var route = TranscriptPickRoute(securityScopedURLs: [])
             route.navigatesWhenFinished = false
@@ -101,6 +109,37 @@ extension Gate1AppModel {
             importFilesWithTranscriptRule(urls: [fileURL], route: route)
         }
         return !outcome.itemIds.isEmpty
+    }
+
+    /// One export, imported the way `drainTranscriptHandoffs` imports a shared Word file: a transcript by the transcript
+    /// rule, anything else as a document. True when it is in the Library (added, or already there).
+    private func importGoogleDocExportInsideHeldImport(_ fileURL: URL) async -> Bool {
+        guard let store = try? requireStore() else { return false }
+        let stillListening = engine?.itemIdsStillListening ?? []
+        let originalStore = try? pdfOriginalStore()
+        let clipStore = pdfClipStore()
+        let itemId: String? = await Task.detached(priority: .userInitiated) { () async -> String? in
+            let name = fileURL.lastPathComponent
+            guard let data = try? Data(contentsOf: fileURL) else { return nil }
+            do {
+                switch try await TranscriptLibraryImport.importFile(
+                    name: name, data: data, store: store, docxText: { try DocxPlainText.text(from: $0) },
+                    stillListeningItemIds: stillListening) {
+                case .added(let itemId, _, _): return itemId
+                case .failed: return nil
+                case .notTranscript:
+                    return try await Self.importSharedWordDocument(
+                        fileURL, fileName: name, store: store, originalStore: originalStore, clipStore: clipStore,
+                        stillListeningItemIds: stillListening).itemId
+                }
+            } catch {
+                return nil
+            }
+        }.value
+        guard let itemId else { return false }
+        await finishSharedTranscripts(itemIds: [itemId], store: store)
+        libraryCollections.importCapture?.recordAdded(itemId)
+        return true
     }
 
     /// The share drain's document import (#2998, one Word rule): a Word file that isn't a transcript is added as a

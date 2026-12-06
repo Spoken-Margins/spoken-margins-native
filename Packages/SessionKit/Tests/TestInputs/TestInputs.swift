@@ -32,6 +32,8 @@ public enum TestInputs {
         /// every app source read these along with `appSources` (#3412).
         case appSharedSources = "App/SharedSources"
         case appGate2Shared = "App/Gate2Shared"
+        /// The Google Doc copy steps (#2998), compiled into the app and the share extension.
+        case appGoogleDocSteps = "App/GoogleDocSteps"
         case appBrowserTextExtension = "App/SpokenMarginsBrowserTextExtension"
         case appShareExtension = "App/SpokenMarginsShareExtension"
         case appGate2Widget = "App/SpokenMarginsGate2Widget"

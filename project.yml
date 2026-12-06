@@ -80,6 +80,9 @@ targets:
         type: syncedFolder
       - path: App/SharedSources
         type: syncedFolder
+      # The Google Doc copy steps (#2998), shown in the app and in the share extension. A folder of its own: a single
+      # file inside the app's synced folder makes XcodeGen write temporary object IDs for the extension.
+      - path: App/GoogleDocSteps
       # The Lock Screen Mark inbox (#2481), host-tested in SessionKit; LiveSessionActivity.swift uses it in the
       # app and the widget, which doesn't link SessionKit.
       - path: Packages/SessionKit/Sources/SessionKit/LiveSessionMarkInbox.swift
@@ -403,7 +406,7 @@ targets:
       - path: Packages/SessionKit/Sources/SessionKit/GoogleDocExportFetcher.swift
       - path: Packages/SessionKit/Sources/SessionKit/MeetingDocTitle.swift
       - path: Packages/SessionKit/Sources/SessionKit/GoogleDocStepsPalette.swift
-      - path: App/SpokenMarginsApp/Sources/SpokenMarginsApp/GoogleDocCopyStepsView.swift
+      - path: App/GoogleDocSteps
       - path: App/Gate2Shared/Sources
         type: syncedFolder
         excludes:

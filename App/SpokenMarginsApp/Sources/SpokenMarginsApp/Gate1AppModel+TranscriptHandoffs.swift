@@ -91,7 +91,7 @@ extension Gate1AppModel {
     /// After transcripts were saved in the background: the Library rows are read so the banner can name the item, the
     /// engine exists for the first listen, the first sentences are prepared, and the same onboarding steps as any file added
     /// from Files are marked (as `finishTranscriptImport` does for a pick).
-    private func finishSharedTranscripts(itemIds: [String], store: SQLiteSessionStore) async {
+    func finishSharedTranscripts(itemIds: [String], store: SQLiteSessionStore) async {
         do { try await reloadLibraryRowsOffMain(store: store) } catch {
             diagnostics["sharedTranscriptReload"] = "failed:\(SafeErrorText.describe(error))"
         }

@@ -58,3 +58,20 @@ enum GoogleDocImport {
         }
     }
 }
+
+/// Why a link in a list wasn't added, when the list's summary can say more than the address (#2998: "private Google Doc").
+/// A list run sets one through `LinkListReasonContext` for its own link imports; the link paths record into it.
+@MainActor
+final class LinkListLinkReasons {
+    private(set) var byLink: [String: String] = [:]
+
+    func record(_ link: String, _ reason: String) {
+        byLink[link] = reason
+    }
+}
+
+/// Set while a list runs its own link imports. A task-local, as `CollectionImportMemberContext` is, so an unrelated import
+/// that runs on the main actor in between records nothing into the list.
+enum LinkListReasonContext {
+    @TaskLocal static var current: LinkListLinkReasons?
+}

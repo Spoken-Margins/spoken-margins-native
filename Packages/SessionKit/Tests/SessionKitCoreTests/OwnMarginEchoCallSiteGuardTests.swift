@@ -14,7 +14,7 @@ final class OwnMarginEchoCallSiteGuardTests: XCTestCase {
     /// Every directory of shipping app Swift, extensions and widget included, so a reader added outside the app target is
     /// caught too (#5410).
     private static let inputs: [TestInputs.Input] = [
-        .appSources, .appSharedSources, .appGate2Shared, .appBrowserTextExtension, .appShareExtension, .appGate2Widget,
+        .appSources, .appSharedSources, .appGate2Shared, .appGoogleDocSteps, .appBrowserTextExtension, .appShareExtension, .appGate2Widget,
         .appWatch, .appWatchApp,
     ]
 

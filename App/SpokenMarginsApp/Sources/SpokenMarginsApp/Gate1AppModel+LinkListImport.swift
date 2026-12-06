@@ -20,6 +20,7 @@ extension Gate1AppModel {
     func importLinkLists(_ pick: LinkListPick, noteFolderTruncation: Bool = false) async -> (allImported: Bool, message: String?) {
         var added = 0
         var failedLinks: [String] = []
+        let failedReasons = LinkListLinkReasons()
         var suggested = 0
         var sawFollows = false
         var stopLines: [String] = []
@@ -34,7 +35,10 @@ extension Gate1AppModel {
             // A show the list suggests following is never added as an item: it waits with the listener's other suggestions (#4683).
             suggested += suggestShows(from: found.list)
             for entry in found.list.entries where !entry.follow {
-                if await importSourceLinkAsync(urlString: entry.url, sourceSurface: "link_list", startSession: false) {
+                let landed = await LinkListReasonContext.$current.withValue(failedReasons) {
+                    await importSourceLinkAsync(urlString: entry.url, sourceSurface: "link_list", startSession: false)
+                }
+                if landed {
                     added += 1
                 } else {
                     failedLinks.append(entry.url)
@@ -50,7 +54,7 @@ extension Gate1AppModel {
         }
         let skipped = pick.lists.flatMap(\.list.skipped)
         var problems: [String] = pick.rejections.map { "\($0.name): \($0.message)" } + stopProblems
-        if !failedLinks.isEmpty { problems.append(Self.couldNotAddText(failedLinks)) }
+        if !failedLinks.isEmpty { problems.append(Self.couldNotAddText(failedLinks, reasons: failedReasons.byLink)) }
         if let note = LinkListFile.skippedNote(skipped) { problems.append(note) }
         // The edition import says this itself when it runs; when a folder held only link lists it does not run.
         if noteFolderTruncation, pick.folderTruncated { problems.append(ListeningEditionFolderWalk.truncationNote()) }
@@ -79,9 +83,10 @@ extension Gate1AppModel {
         return (allImported, allImported ? nil : message)
     }
 
-    /// "Could not add a, b, c and 2 more." for the links that did not go in.
-    nonisolated static func couldNotAddText(_ failedLinks: [String]) -> String {
-        let named = failedLinks.prefix(3).joined(separator: ", ")
+    /// "Could not add a, b (private Google Doc), c and 2 more." for the links that did not go in, each named link with its
+    /// reason when the import knew one.
+    nonisolated static func couldNotAddText(_ failedLinks: [String], reasons: [String: String] = [:]) -> String {
+        let named = failedLinks.prefix(3).map { link in reasons[link].map { "\(link) (\($0))" } ?? link }.joined(separator: ", ")
         let more = failedLinks.count > 3 ? " and \(failedLinks.count - 3) more" : ""
         return "Could not add \(named)\(more)."
     }
@@ -98,16 +103,19 @@ extension Gate1AppModel {
         var landed = 0
         var failedLinks: [String] = []
         var addedItemIDs: [String] = []
+        let failedReasons = LinkListLinkReasons()
         for entry in list.entries where !entry.follow {
             _ = capture.take()
             let landedLink = await CollectionImportMemberContext.$isActive.withValue(true) {
-                await importSourceLinkAsync(urlString: entry.url, sourceSurface: "link_list", startSession: false)
+                await LinkListReasonContext.$current.withValue(failedReasons) {
+                    await importSourceLinkAsync(urlString: entry.url, sourceSurface: "link_list", startSession: false)
+                }
             }
             addedItemIDs.append(contentsOf: capture.take().itemIDs)
             if landedLink { landed += 1 } else { failedLinks.append(entry.url) }
         }
         var problems: [String] = []
-        if !failedLinks.isEmpty { problems.append(Self.couldNotAddText(failedLinks)) }
+        if !failedLinks.isEmpty { problems.append(Self.couldNotAddText(failedLinks, reasons: failedReasons.byLink)) }
         if let note = LinkListFile.skippedNote(list.skipped) { problems.append(note) }
         if landed > 0 { markOnboardingSteps(onboarding) }
         let line = landed == 0 ? "" : "Added \(landed) \(landed == 1 ? "link" : "links") from your list."

@@ -79,7 +79,7 @@ final class DiagnosticsErrorTextGuardTests: XCTestCase {
     }
 
     func testNoAppLineWritesErrorTextExceptWhereTheListenerSeesIt() throws {
-        let inputs: [TestInputs.Input] = [.appSources, .appSharedSources, .appGate2Shared, .appBrowserTextExtension, .appShareExtension, .appGate2Widget]
+        let inputs: [TestInputs.Input] = [.appSources, .appSharedSources, .appGate2Shared, .appGoogleDocSteps, .appBrowserTextExtension, .appShareExtension, .appGate2Widget]
         var files: [URL] = []
         for input in inputs { files += swiftFiles(under: try TestInputs.directory(input)) }
         XCTAssertGreaterThan(files.count, 100, "the scan found too few files: has the app moved?")
