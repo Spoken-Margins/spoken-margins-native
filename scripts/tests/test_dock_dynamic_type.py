@@ -52,6 +52,21 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertIn("cardShowing: pinnedTopHeight > 0.5, reserve: CGFloat(BoundedDockHeight.nowPaneReserve)", controls)
         self.assertIn("pinnedTopHeight = $0", playback)
 
+    def test_a_phone_on_its_side_splits_with_the_same_rows(self):
+        # #5490: in iPhone landscape the stacked dock left the pane about 130 pt at accessibility-large. The player splits
+        # there: the dock's own rows in a column, the switch on top of the pane, from the host-tested rule.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        split = playback[playback.index("private var activeSplit"):playback.index("private var playbackHeader")]
+        self.assertIn("PlayerSplitLayout.decide(", split)
+        self.assertIn("isPhone: UIDevice.current.userInterfaceIdiom == .phone", split)
+        column = split[split.index("private func splitColumn"):split.index("private func splitSwitchRow")]
+        self.assertIn("dockRows", column)
+        self.assertIn(".defaultScrollAnchor(.bottom)", column)
+        self.assertIn("PlaybackPaneSwitchView(", split[split.index("private func splitSwitchRow"):])
+        # The stacked dock is drawn only when the screen does not split, and the pane is the same view either way.
+        self.assertIn("if activeSplit == nil, !timelineDock.hidesDock { playbackControls }", playback)
+        self.assertEqual(playback.count("paneStack(proxy: proxy)"), 1)
+
     def test_the_bound_comes_from_the_tested_rule(self):
         dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())
         self.assertIn("BoundedDockHeight.height(", dock)

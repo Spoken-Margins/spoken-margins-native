@@ -16,6 +16,8 @@ enum MarginRecordNames {
 /// the same row; each passes its own actions and identifiers.
 struct MarginAddButtons: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// In the landscape split's column the row is 44 pt tall, not 52 (#5490).
+    @Environment(\.playerSplitColumn) private var inSplitColumn
     let record: () -> Void
     let write: () -> Void
     let recordIdentifier: String
@@ -40,7 +42,7 @@ struct MarginAddButtons: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: dynamicTypeSize.isAccessibilitySize ? 32 : 24, height: dynamicTypeSize.isAccessibilitySize ? 32 : 24)
-                    .frame(width: 52, height: 52)
+                    .frame(width: rowHeight, height: rowHeight)
             }
             .buttonStyle(InterjectButtonStyle())
             .accessibilityLabel("Write a Margin")
@@ -48,13 +50,18 @@ struct MarginAddButtons: View {
         }
         .disabled(isDisabled)
     }
+
+    private var rowHeight: CGFloat { inSplitColumn ? PlayerSplitControlSize.marginRowHeight : 52 }
 }
 
 struct InterjectButtonStyle: ButtonStyle {
+    /// 44 pt tall in the landscape split's column, 52 elsewhere (#5490).
+    @Environment(\.playerSplitColumn) private var inSplitColumn
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
-            .frame(minHeight: 52)
+            .frame(minHeight: inSplitColumn ? PlayerSplitControlSize.marginRowHeight : 52)
             .foregroundStyle(AppColors.interjectText)
             .background(AppColors.captureBackground.opacity(configuration.isPressed ? 0.78 : 1))
             .clipShape(RoundedRectangle(cornerRadius: 8))
