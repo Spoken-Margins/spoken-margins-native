@@ -91,6 +91,17 @@ class Rules(unittest.TestCase):
         fed = feature("a", after="x.mid", feeds=["b"])
         self.assertNotIn("F5", rules(flow_audit.audit(doc(fed, feature("b", before="x.done"))), "a"))
 
+    def test_a_step_that_goes_nowhere_and_makes_nothing_fails_f1(self):
+        f = feature("idle", before="x.mid", after="x.mid", kind="none")
+        self.assertIn("F1", rules(flow_audit.audit(doc(f)), "idle"))
+        moves = feature("moves", before="x.none", after="x.mid", kind="none")
+        self.assertNotIn("F1", rules(flow_audit.audit(doc(moves)), "moves"))
+
+    def test_a_lonely_step_warns_f6_and_a_link_on_either_end_clears_it(self):
+        self.assertIn("F6", rules(flow_audit.audit(doc(feature("a"), feature("b"))), "a"))
+        fed_only_on_b = doc(feature("a"), feature("b", fed_by=["a"]))
+        self.assertNotIn("F6", rules(flow_audit.audit(fed_only_on_b), "a"))
+
     def test_research_tool_without_design_fails_f7(self):
         f = feature("log", origin={"issue": "#483", "kind": "research", "designed": False})
         self.assertIn("F7", rules(flow_audit.audit(doc(f)), "log"))

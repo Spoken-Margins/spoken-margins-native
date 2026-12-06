@@ -2,7 +2,7 @@
 
 `user-flow.json` places every listener-facing feature in the listener's journey: which use case it serves, at which stage (new, familiar, expert), the state the listener is in when they reach it, the state it leaves them in, what it produces, and where that output goes next. `scripts/flow_audit.py` scores every feature against the checklist below. The rules are code, so the same map always gives the same findings; the judgement lives in the map, where every record cites its `file:line` and issue and is reviewed like any other change.
 
-It exists because features were being designed and built in the scope of one issue. On 2026-12-06 the owner exported his listening signals from Settings, handed the file to an outside chatbot, and got back a web page he could not bring into the app. The button was a research tap for `research/D3` (#483) that three later Designs left "unchanged" in Settings while each added its own door for sending listening data to an AI (#4683, #5472, #4050). The same day he found that his ask, "talk to an AI about a topic, have it gather primary sources and put Margins on them so I can skim a big review", had shipped as three separate pieces (#5474, #5475, #5604), none of which joins topic, sources, stops and the queue. The flow map in `Design/flow-map/` counts taps between screens; this map asks what each feature is for in the listener's life.
+It exists because features were being designed and built in the scope of one issue. On 2026-12-06 the owner exported his listening signals from Settings, handed the file to an outside chatbot, and got back a web page he could not bring into the app. The button was a research tap for `research/D3` (#483) that three later Designs left "unchanged" in Settings while each added its own door for sending listening data to an AI (#4683, #5472, #4050). The same day he found that his ask, in his words "talk to an AI about a subject or topic that I was interested in. Then it would collate a bunch of primary sources and then put margins on them to help me skim to the interesting parts", had shipped as three separate pieces (#5474, #5475, #5604), none of which joins topic, sources, stops and the queue. The flow map in `Design/flow-map/` counts taps between screens; this map asks what each feature is for in the listener's life.
 
 ## The map
 
@@ -44,7 +44,7 @@ python3 scripts/flow_audit.py --job "send listening data to my ai"   # every doo
 python3 scripts/flow_audit.py --json
 ```
 
-It exits 1 only when the map is broken (an unknown state, a reference to a missing feature, a missing field).
+F4 counts every feature that shares a job, controls and recovery screens included, unless it has a `distinct_because`. It exits 1 only when the map is broken (an unknown state, a reference to a missing feature, a missing field).
 
 ## Adding or changing a feature
 

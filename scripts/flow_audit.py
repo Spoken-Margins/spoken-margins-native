@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import signal
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -109,6 +110,15 @@ def audit(doc: dict) -> list[dict]:
     def add(rule: str, why: str, feature: str | None = None, job: str | None = None) -> None:
         out.append({"rule": rule, "severity": RULES[rule][0], "feature": feature, "job": job, "why": why})
 
+    # A link written on either end counts on both: "a feeds b" and "b fed_by a" are the same fact.
+    feeds: dict[str, set[str]] = {f["id"]: set(f.get("feeds", [])) for f in feats}
+    fed_by: dict[str, set[str]] = {f["id"]: set(f.get("fed_by", [])) for f in feats}
+    for f in feats:
+        for target in f.get("feeds", []):
+            fed_by.setdefault(target, set()).add(f["id"])
+        for source in f.get("fed_by", []):
+            feeds.setdefault(source, set()).add(f["id"])
+
     rank = {s: i for i, s in enumerate(STAGES)}
     into: dict[str, list[str]] = defaultdict(list)
     out_of: dict[str, list[str]] = defaultdict(list)
@@ -136,7 +146,7 @@ def audit(doc: dict) -> list[dict]:
         if o["kind"] == "leaves_app" and not o.get("returns_via") and not o.get("terminal"):
             add("F3", f"output leaves the app ({o.get('what', '?')}) with no way back and no reason the job ends outside", fid)
         # F6 lonely.
-        if step and not f.get("feeds") and not f.get("fed_by"):
+        if step and not feeds[fid] and not fed_by[fid]:
             add("F6", "feeds no other feature and is fed by none", fid)
         # F7 made for listeners.
         if f["origin"].get("kind") in ("research", "diagnostic") and not f["origin"].get("designed"):
@@ -148,7 +158,7 @@ def audit(doc: dict) -> list[dict]:
     for f in feats:
         a = f["after"]
         ends_outside = bool(f["output"].get("terminal"))
-        carried_on = bool(out_of.get(a)) or bool(f.get("feeds"))
+        carried_on = bool(out_of.get(a)) or bool(feeds[f["id"]])
         if f.get("role", "step") == "step" and a not in finals and not carried_on and not ends_outside and a != f["before"]:
             add("F5", f"leaves the listener in {a}, and no feature starts from there", f["id"])
 
@@ -183,6 +193,8 @@ def scorecard(doc: dict, fid: str, findings: list[dict]) -> str:
     if others:
         lines.append(f"  other doors for this job: {', '.join(sorted(others))}")
     lines.append(f"  next steps from {f['after']}: {', '.join(sorted(x['id'] for x in doc['features'] if x['before'] == f['after'])) or 'none'}")
+    takes = sorted(set(f.get("feeds", [])) | {x["id"] for x in doc["features"] if fid in x.get("fed_by", [])})
+    lines.append(f"  its output feeds: {', '.join(takes) or 'nothing'}")
     mine = [x for x in findings if x["feature"] == fid or (x["job"] == f["job"] and x["rule"] in ("F4", "F4w"))]
     for rule in RULES:
         hits = [x for x in mine if x["rule"] == rule]
@@ -233,4 +245,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # piping into head is normal use, not an error
     sys.exit(main())
