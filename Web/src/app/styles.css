@@ -837,6 +837,128 @@ button:disabled {
   font-weight: 650;
 }
 
+/* Settings › Listening › Back and Forward (#3576): the same panel as a switch row, a picture of the two buttons, and
+   four lengths as one segmented tray of native radios. Fill against no fill marks the choice, never colour alone. */
+.skip-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  border-radius: var(--panel-radius);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+
+.skip-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+}
+
+.skip-preview {
+  display: inline-flex;
+  gap: 10px;
+  color: var(--ink);
+}
+
+.skip-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(4.2em, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--tint-soft);
+  font-size: 1rem;
+}
+
+.skip-choice {
+  position: relative;
+  display: grid;
+}
+
+.skip-choice > span {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0 6px;
+  border-radius: var(--control-radius);
+  color: var(--ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.skip-choice:active > span {
+  opacity: 0.7;
+}
+
+.skip-choice input:checked + span {
+  background: var(--tint);
+  color: var(--on-tint);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+}
+
+.skip-choice input:focus-visible + span {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+}
+
+.skip-choice input:disabled + span {
+  cursor: default;
+  opacity: 0.55;
+}
+
+@media (prefers-color-scheme: dark) {
+  .skip-choice input:checked + span {
+    box-shadow: none;
+  }
+}
+
+/* The preview's roll on a change, once per tap (300 ms). The global reduced-motion rule stops it, and SkipPreview
+   then draws only the new number. */
+.skip-preview text,
+.skip-preview g {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.skip-roll-out {
+  animation: skip-roll-out 300ms ease-in-out forwards;
+}
+
+.skip-roll-in {
+  animation: skip-roll-in 300ms ease-in-out both;
+}
+
+.skip-kick-back {
+  animation: skip-kick-back 300ms ease-in-out;
+}
+
+.skip-kick-forward {
+  animation: skip-kick-forward 300ms ease-in-out;
+}
+
+@keyframes skip-roll-out {
+  0% { transform: none; opacity: 1; }
+  50%, 100% { transform: translateY(-5px); opacity: 0; }
+}
+
+@keyframes skip-roll-in {
+  0%, 40% { transform: translateY(5px); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+
+@keyframes skip-kick-back {
+  0%, 100% { transform: none; }
+  50% { transform: rotate(-28deg); }
+}
+
+@keyframes skip-kick-forward {
+  0%, 100% { transform: none; }
+  50% { transform: rotate(28deg); }
+}
+
 .switch {
   appearance: none;
   flex: none;

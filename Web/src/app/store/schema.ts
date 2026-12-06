@@ -31,7 +31,10 @@
 //    through as it is. An older copy ignores it. Still shape 2.
 //    #5689: settings `quietEpisodeIds`, episode id to the time "Margins off for this listen" started
 //    (logic/quiet-listen.ts). Defaults to none when missing; an older copy ignores it. Still shape 2.
+//    #3576: setting `skipSeconds`, how far Back and Forward jump (5, 10, 15 or 30; 15 when missing or anything else).
+//    An older copy ignores it. Still shape 2.
 import type { Episode, Margin, PlaybackPosition, Show } from '../../shared/model.ts';
+import { DEFAULT_SKIP_SECONDS, isSkipChoice } from '../logic/skip.ts';
 export const DB_VERSION = 1;
 export const SCHEMA_VERSION = 2;
 export const SCHEMA_KEY = 'schemaVersion';
@@ -88,6 +91,11 @@ export interface Settings {
    * (logic/quiet-listen.ts). Kept in this browser only: never in a Margin, a packet or a backup.
    */
   quietEpisodeIds: Readonly<Record<string, number>>;
+  /**
+   * How far Back and Forward jump, in seconds (#3576): one of logic/skip.ts's SKIP_CHOICES, 15 by default. Kept in this
+   * browser only, like the speed: a backup never carries it.
+   */
+  skipSeconds: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = Object.freeze({
@@ -104,6 +112,7 @@ export const DEFAULT_SETTINGS: Settings = Object.freeze({
   openedReceipts: true,
   openedSignalled: Object.freeze({}) as Readonly<Record<string, string>>,
   quietEpisodeIds: Object.freeze({}) as Readonly<Record<string, number>>,
+  skipSeconds: DEFAULT_SKIP_SECONDS,
 });
 
 /** The settings-store key prefix of a Library membership row (#4425): `library:<episode id>`. */
@@ -193,6 +202,7 @@ export function readSettings(rows: readonly SettingRow[]): Settings {
     if (row.key === 'transcription' && !['', 'on', 'off'].includes(row.value as string)) continue;
     if (row.key === 'marginAutoplay' && !['unheard', 'all', 'none'].includes(row.value as string)) continue;
     if (row.key === 'libraryModel' && !['', 'added'].includes(row.value as string)) continue;
+    if (row.key === 'skipSeconds' && !isSkipChoice(row.value)) continue;
     if (row.key === 'openedSignalled') {
       const value = row.value as Record<string, unknown>;
       if (value === null || Array.isArray(value) || !Object.values(value).every((at) => typeof at === 'string')) continue;
