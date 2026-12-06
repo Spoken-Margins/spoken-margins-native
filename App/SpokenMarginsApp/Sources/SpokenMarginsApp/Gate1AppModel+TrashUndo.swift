@@ -31,6 +31,7 @@ extension Gate1AppModel {
         }
         try store.moveItemToTrash(id: id)
         removeMarginRows(forItem: id) // its Margins leave the list with it
+        OutsideBookShelf.shared.refresh(itemId: id, referenceType: item.externalReferenceType, store: store) // and Pick up (#1989)
         showAsRecentlyDeleted(itemId: id, title: item.title)
         // An import-only item can be selected without a session. Clearing that idle selection must not
         // discard another item's live session just because its detail page was open when Delete was tapped.
@@ -131,6 +132,7 @@ extension Gate1AppModel {
         guard let item = try store.loadItemSummary(id: id) else { throw SessionKitError.missingFixture("item:\(id)") }
         try store.restoreItem(id: id)
         refreshMarginRowsInBackground(forItem: id) // and come back with it
+        OutsideBookShelf.shared.refresh(itemId: id, referenceType: item.externalReferenceType, store: store)
         return item.title
     }
 

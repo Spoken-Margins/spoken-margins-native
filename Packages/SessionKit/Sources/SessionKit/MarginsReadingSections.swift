@@ -231,3 +231,46 @@ extension ItemNotebook {
         MarginPlaceIndex.computeParagraphStarts(in: text, upTo: .max)
     }
 }
+
+extension MarginsReadingSections {
+    public static let movedInId = "moved-in"
+
+    /// An outside book's reading view (#1989 Design, screen 7): one heading per session in the book's order ("Tue 1 Dec"
+    /// with "0:00 → 41:20"), each session's Margins in the order they were made, then "Moved in" for Margins that came
+    /// from elsewhere. A thread goes under the session that holds its first Margin; any other thread goes under "Moved
+    /// in", so no Margin is ever left off the page.
+    public static func outsideBook(
+        record: LiveSessionRecord, threads: [MarginsTabList.Thread], timeZone: TimeZone = .current
+    ) -> [Section] {
+        let parts = OutsideBookAppend.parts(of: record)
+        var place: [String: (part: Int, order: Int)] = [:]
+        for (partIndex, part) in parts.enumerated() {
+            let ordered = part.session.margins.sorted { $0.markedAt < $1.markedAt }
+            for (order, live) in ordered.enumerated() {
+                if let savedId = part.savedMarginIds?[live.id], place[savedId] == nil { place[savedId] = (partIndex, order) }
+            }
+        }
+        var byPart: [Int: [(order: Int, index: Int, thread: MarginsTabList.Thread)]] = [:]
+        var movedIn: [MarginsTabList.Thread] = []
+        for (index, thread) in threads.enumerated() {
+            if let at = place[notebookId(for: thread.root.row)] {
+                byPart[at.part, default: []].append((at.order, index, thread))
+            } else {
+                movedIn.append(thread)
+            }
+        }
+        var sections: [Section] = parts.enumerated().compactMap { partIndex, part in
+            guard let held = byPart[partIndex], !held.isEmpty else { return nil }
+            let session = part.session
+            return Section(
+                id: "session-\(session.id)", kind: .chapter,
+                title: OutsideBookWords.day(session.statedStartedAt ?? session.startedAt, timeZone: timeZone),
+                range: OutsideBookWords.range(of: session, joiner: " → "),
+                threads: held.sorted { ($0.order, $0.index) < ($1.order, $1.index) }.map(\.thread))
+        }
+        if !movedIn.isEmpty {
+            sections.append(Section(id: movedInId, kind: .notPlacedYet, title: "Moved in", range: nil, threads: movedIn))
+        }
+        return sections
+    }
+}

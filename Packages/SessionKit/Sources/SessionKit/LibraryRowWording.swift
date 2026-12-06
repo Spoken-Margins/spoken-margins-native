@@ -12,6 +12,9 @@ public enum LibraryRowWording {
     ) -> LibraryContentTypeFilter {
         // A meeting transcript is text whatever its file is called ("notes.pdf.txt" is still a transcript) (#2997).
         if sourceReferenceType == TranscriptItemText.referenceType { return .text }
+        // An audiobook heard in another app is a text item holding its notes, but it files under Audiobook (#1989
+        // Design, screen 8). A paper book stays Text.
+        if sourceReferenceType == OutsideBook.audiobookReferenceType { return .audiobook }
         if sourceReference?.lowercased().contains(".pdf") == true { return .pdf }
         switch mediaType.lowercased() {
         case "pdf": return .pdf

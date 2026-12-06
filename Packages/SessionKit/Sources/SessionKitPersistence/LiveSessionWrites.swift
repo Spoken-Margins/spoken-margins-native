@@ -24,6 +24,98 @@ public enum LiveSessionWrites {
         return try LiveSessionMarginPlacer.placeLinked(placed, itemId: item.id, repository: store)
     }
 
+    /// What appending a session to its outside book wrote (#1989).
+    public struct BookAppend: Sendable {
+        public var item: Item
+        public var linked: Linked
+        /// The book's record with this session's links, for the caller to save beside the database.
+        public var record: LiveSessionRecord
+    }
+
+    /// Appends `session` to its outside book (#1989): creates the book from `newBook` when it isn't in the store yet,
+    /// takes off an earlier copy of the same session (deleting its Margins), writes the book's text with the session's
+    /// block at the end, and places the session's Margins on their lines. Earlier text and Margins never move.
+    /// Starting a session on a finished book un-finishes it, so ending one does too.
+    public static func appendToBook(
+        _ session: LiveSession, bookItemId: String, newBook: Item?, record: LiveSessionRecord?,
+        timeZone: TimeZone = .current, in store: SQLiteSessionStore
+    ) throws -> BookAppend {
+        // Only a book that is truly absent is created: a read error must throw, never overwrite the book's text with a
+        // fresh empty one, and a deleted book stays deleted.
+        var item: Item
+        if let summary = try store.loadItemSummary(id: bookItemId) {
+            guard summary.deletedAt == nil else { throw LiveSessionMarginPlacer.Failure.itemNotFound }
+            item = try store.loadItem(id: bookItemId)
+        } else if let newBook {
+            item = newBook
+        } else {
+            throw LiveSessionMarginPlacer.Failure.itemNotFound
+        }
+        let plan = OutsideBookAppend.plan(
+            bookItemId: item.id, bookTitle: item.title, bookText: item.text ?? "", record: record, session: session, timeZone: timeZone
+        )
+        // An earlier copy of this session (a second End, or End after a Resume): a saved Margin the listener changed
+        // since (edited, starred, noted, shared or deleted) stays as it is and keeps its link; only untouched ones are
+        // re-created from the live session.
+        let kept = try changedSince(links: plan.replacedLinks, itemId: item.id, in: store)
+        try deleteMargins(ids: plan.replacedSavedMarginIds.filter { !kept.values.contains($0) }, itemId: item.id, in: store)
+        item.text = plan.text
+        item.sourceCompletedAt = nil
+        try store.seed(item: item)
+        let linked = try LiveSessionMarginPlacer.placeLinked(plan.placed.filter { kept[$0.id] == nil }, itemId: item.id, repository: store)
+        let links = Dictionary(linked.map { ($0.liveId, $0.saved.id) }, uniquingKeysWith: { first, _ in first })
+            .merging(kept) { new, _ in new }
+        return BookAppend(item: item, linked: linked, record: OutsideBookAppend.record(plan, links: links))
+    }
+
+    /// Resume of a session that End appended to its book (#1989): its block and its Margins come back off the book.
+    /// Anything but the book's last session is left alone.
+    public static func takeOffBook(
+        sessionId: String, bookItemId: String, record: LiveSessionRecord?, in store: SQLiteSessionStore
+    ) throws -> OutsideBookAppend.TakeOff {
+        guard var item = try? store.loadItem(id: bookItemId) else {
+            return OutsideBookAppend.TakeOff(text: "", record: record, removedSavedMarginIds: [], removedSession: nil)
+        }
+        let off = OutsideBookAppend.takeOff(sessionId: sessionId, bookText: item.text ?? "", record: record)
+        guard off.removedSession != nil else { return off }
+        // A Margin the listener changed since End is never deleted by a Resume: the block stays on the book, and the
+        // next End replaces it, keeping that Margin (see `appendToBook`).
+        guard try changedSince(links: off.removedLinks, itemId: item.id, in: store).isEmpty else {
+            return OutsideBookAppend.TakeOff(text: item.text ?? "", record: record, removedSavedMarginIds: [], removedSession: nil)
+        }
+        try deleteMargins(ids: off.removedSavedMarginIds, itemId: item.id, in: store)
+        item.text = off.text
+        try store.seed(item: item)
+        return off
+    }
+
+    /// The links whose saved Margin the listener has changed since it was placed: deleted, edited, starred, given a
+    /// note, shared or tidied. Transcription filling in words is not a change.
+    static func changedSince(links: [String: String], itemId: String, in store: SQLiteSessionStore) throws -> [String: String] {
+        guard !links.isEmpty else { return [:] }
+        let byId = Dictionary(try store.loadInterjections(itemId: itemId).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return links.filter { _, savedId in
+            guard let margin = byId[savedId] else { return true } // gone for good: never re-created
+            return listenerChanged(margin)
+        }
+    }
+
+    static func listenerChanged(_ margin: Interjection) -> Bool {
+        if margin.status != "active" { return true }
+        if margin.isStarredForSharing == true || !(margin.privateSharingNote ?? "").isEmpty { return true }
+        if !(margin.sharedAs ?? []).isEmpty || margin.tidyDecision != nil { return true }
+        if let shown = margin.displayText, shown != margin.transcript, shown != margin.cleanedTranscript { return true }
+        return false
+    }
+
+    private static func deleteMargins(ids: [String], itemId: String, in store: SQLiteSessionStore) throws {
+        guard !ids.isEmpty else { return }
+        let wanted = Set(ids)
+        for margin in try store.loadInterjections(itemId: itemId) where wanted.contains(margin.id) {
+            try store.updateInterjection(id: margin.id, sessionId: margin.sessionId, itemId: itemId) { $0.status = "deleted" }
+        }
+    }
+
     /// The saved spoken Margins that still have no words (#4715): said while Speech Recognition was undecided, or before
     /// the session's own transcription reached them. The live session's sweep looks only at unsaved sessions, so once a
     /// session is saved these go to the app's ordinary Margin transcription, which files a hold on the waiting list

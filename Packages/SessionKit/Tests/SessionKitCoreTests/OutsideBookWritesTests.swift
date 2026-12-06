@@ -1,0 +1,147 @@
+import Foundation
+import XCTest
+@testable import SessionKit
+import SessionKitPersistence
+
+/// #1989 on a real SQLite store: sessions append to one book item, earlier Margins keep their places, a double End
+/// writes once, and Resume takes only the last session's block and Margins back off.
+final class OutsideBookWritesTests: XCTestCase {
+    private var root: URL!
+    private var store: SQLiteSessionStore!
+    private let utc = TimeZone(identifier: "UTC")!
+    private let day1 = ISO8601DateFormatter().date(from: "2026-12-01T10:00:00Z")!
+    private let day2 = ISO8601DateFormatter().date(from: "2026-12-03T20:00:00Z")!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        store = try SQLiteSessionStore(path: root.appendingPathComponent("library.sqlite").path)
+    }
+
+    override func tearDownWithError() throws {
+        store = nil
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func session(_ id: String, at start: Date, from startMs: Int, count: Int) -> LiveSession {
+        var session = LiveSession(id: id, kind: .audiobook, startedAt: start, endedAt: start.addingTimeInterval(1_800), startPositionMs: startMs, endPositionMs: startMs + 1_800_000)
+        session.bookItemId = "book"
+        session.margins = (0..<count).map { session.margin(id: "\(id)-\($0)", text: "\(id) note \($0)", markedAt: start.addingTimeInterval(Double($0 + 1) * 60)) }
+        return session
+    }
+
+    private func active() throws -> [Interjection] {
+        try store.loadInterjections(itemId: "book").filter { $0.status == "active" }
+    }
+
+    func testSessionsAppendToOneBookAndEarlierMarginsKeepTheirPlaces() throws {
+        let newBook = try XCTUnwrap(OutsideBook.makeItem(id: "book", kind: .audiobook, title: "The Tide Clock", author: "Ines Harrow", createdAt: day1))
+        let first = try LiveSessionWrites.appendToBook(session("s1", at: day1, from: 0, count: 3), bookItemId: "book", newBook: newBook, record: nil, timeZone: utc, in: store)
+        XCTAssertEqual(first.linked.count, 3)
+        let before = try active().sorted { $0.id < $1.id }
+        XCTAssertEqual(before.count, 3)
+
+        let second = try LiveSessionWrites.appendToBook(session("s2", at: day2, from: 1_800_000, count: 2), bookItemId: "book", newBook: nil, record: first.record, timeZone: utc, in: store)
+        XCTAssertEqual(try store.listItems().filter { $0.id == "book" }.count, 1)
+        let item = try store.loadItem(id: "book")
+        XCTAssertTrue(item.text?.hasPrefix(first.item.text ?? "nil") ?? false)
+        XCTAssertEqual(item.author, "Ines Harrow")
+        let after = try active()
+        XCTAssertEqual(after.count, 5)
+        for margin in before {
+            XCTAssertEqual(after.first { $0.id == margin.id }?.anchor.startChar, margin.anchor.startChar, "an earlier Margin moved")
+        }
+        let start = try XCTUnwrap(second.record.laterSessions?.first?.textStart)
+        for (_, saved) in second.linked { XCTAssertGreaterThanOrEqual(saved.anchor.startChar, start) }
+
+        // The same session ended twice (a burst, or End after a Resume whose take-off didn't run) is written once.
+        let again = try LiveSessionWrites.appendToBook(session("s2", at: day2, from: 1_800_000, count: 2), bookItemId: "book", newBook: nil, record: second.record, timeZone: utc, in: store)
+        XCTAssertEqual(try active().count, 5)
+        XCTAssertEqual(again.item.text, item.text)
+        XCTAssertEqual(again.record.laterSessions?.count, 1)
+
+        // Resume takes the last block and its Margins back off, and nothing else.
+        let off = try LiveSessionWrites.takeOffBook(sessionId: "s2", bookItemId: "book", record: again.record, in: store)
+        XCTAssertEqual(off.removedSession?.id, "s2")
+        XCTAssertEqual(try store.loadItem(id: "book").text, first.item.text)
+        XCTAssertEqual(Set(try active().map(\.id)), Set(before.map(\.id)))
+        let notLast = try LiveSessionWrites.takeOffBook(sessionId: "s1", bookItemId: "book", record: again.record, in: store)
+        XCTAssertNil(notLast.removedSession)
+    }
+
+    func testTheMarginsTabSaysWhereInTheBookNeverAPercent() throws {
+        let newBook = try XCTUnwrap(OutsideBook.makeItem(id: "book", kind: .audiobook, title: "The Tide Clock", author: nil, createdAt: day1))
+        let appended = try LiveSessionWrites.appendToBook(session("s1", at: day1, from: 0, count: 2), bookItemId: "book", newBook: newBook, record: nil, timeZone: utc, in: store)
+        try appended.record.save(in: root)
+        let entries = try MarginRowsReading.item("book", store: store, liveSessionDirectory: root)
+        XCTAssertEqual(entries.privateRows.count, 2)
+        let places = entries.privateRows.compactMap { $0.place?.outsidePlace }.sorted()
+        XCTAssertEqual(places, ["about 1:00", "about 2:00"])
+        for row in entries.privateRows {
+            let line = MarginRowWording.placeLine(
+                mediaTimeMs: row.interjection.anchor.mediaTimeMs, paragraph: row.place?.paragraph, roughPercent: row.interjection.roughPercent,
+                outsidePlace: row.place?.outsidePlace, createdAt: row.interjection.createdAt, now: day1)
+            XCTAssertTrue(line.hasPrefix("About "), line)
+            XCTAssertFalse(line.contains("%"), line)
+        }
+        // A lost record (or a blank start): the day alone, still never a percent.
+        LiveSessionRecord.remove(itemId: "book", from: root)
+        for row in try MarginRowsReading.item("book", store: store, liveSessionDirectory: root).privateRows {
+            XCTAssertEqual(row.place?.outsidePlace, "")
+            let line = MarginRowWording.placeLine(
+                mediaTimeMs: row.interjection.anchor.mediaTimeMs, paragraph: row.place?.paragraph, roughPercent: row.interjection.roughPercent,
+                outsidePlace: row.place?.outsidePlace, createdAt: row.interjection.createdAt, now: day1)
+            XCTAssertFalse(line.contains("%"), line)
+            XCTAssertFalse(line.hasPrefix(" "), line)
+        }
+        // Without the records folder, the rows read as before.
+        XCTAssertTrue(try MarginRowsReading.item("book", store: store).privateRows.allSatisfy { $0.place?.outsidePlace == nil })
+    }
+
+    func testEndingOnAFinishedBookUnfinishesIt() throws {
+        var book = try XCTUnwrap(OutsideBook.makeItem(id: "book", kind: .paper, title: "Middlemarch", author: nil, createdAt: day1))
+        book.sourceCompletedAt = day1
+        book.text = "Tue 1 Dec."
+        try store.seed(item: book)
+        let appended = try LiveSessionWrites.appendToBook(session("s1", at: day2, from: 0, count: 1), bookItemId: "book", newBook: nil, record: nil, timeZone: utc, in: store)
+        XCTAssertNil(appended.item.sourceCompletedAt)
+        XCTAssertNil(try store.loadItem(id: "book").sourceCompletedAt)
+    }
+    func testAnExistingBookIsNeverReplacedByTheNewBookAndADeletedOneStaysDeleted() throws {
+        var book = try XCTUnwrap(OutsideBook.makeItem(id: "book", kind: .paper, title: "Middlemarch", author: nil, createdAt: day1))
+        book.text = "Earlier notes."
+        try store.seed(item: book)
+        let fresh = try XCTUnwrap(OutsideBook.makeItem(id: "book", kind: .paper, title: "Middlemarch", author: nil, createdAt: day2))
+        let appended = try LiveSessionWrites.appendToBook(session("s1", at: day2, from: 0, count: 1), bookItemId: "book", newBook: fresh, record: nil, timeZone: utc, in: store)
+        XCTAssertTrue(appended.item.text?.hasPrefix("Earlier notes.\n\n") ?? false)
+        var deleted = try store.loadItem(id: "book")
+        deleted.deletedAt = day2
+        try store.seed(item: deleted)
+        let before = try store.loadItem(id: "book").text
+        XCTAssertThrowsError(try LiveSessionWrites.appendToBook(session("s2", at: day2, from: 0, count: 1), bookItemId: "book", newBook: fresh, record: appended.record, timeZone: utc, in: store))
+        XCTAssertEqual(try store.loadItem(id: "book").text, before)
+    }
+    func testAResumeNeverUndoesWhatTheListenerChangedOnTheBook() throws {
+        let newBook = try XCTUnwrap(OutsideBook.makeItem(id: "book", kind: .audiobook, title: "T", author: nil, createdAt: day1))
+        var s1 = session("s1", at: day1, from: 0, count: 3)
+        let first = try LiveSessionWrites.appendToBook(s1, bookItemId: "book", newBook: newBook, record: nil, timeZone: utc, in: store)
+        let saved = first.linked.map(\.saved.id)
+        // The listener edits one Margin's words and deletes another on the book page.
+        try store.updateInterjection(id: saved[0], sessionId: first.linked[0].saved.sessionId, itemId: "book") { $0.displayText = "edited words" }
+        try store.updateInterjection(id: saved[1], sessionId: first.linked[1].saved.sessionId, itemId: "book") { $0.status = "deleted" }
+        let textBefore = try store.loadItem(id: "book").text
+        // Resume: nothing comes off, so nothing the listener changed is lost.
+        let off = try LiveSessionWrites.takeOffBook(sessionId: "s1", bookItemId: "book", record: first.record, in: store)
+        XCTAssertNil(off.removedSession)
+        XCTAssertEqual(try store.loadItem(id: "book").text, textBefore)
+        // End again with one more Margin: the edit stays, the deleted one stays deleted, and nothing is doubled.
+        s1.margins.append(s1.margin(id: "s1-3", text: "s1 note 3", markedAt: day1.addingTimeInterval(240)))
+        let second = try LiveSessionWrites.appendToBook(s1, bookItemId: "book", newBook: nil, record: first.record, timeZone: utc, in: store)
+        let active = try active()
+        XCTAssertEqual(active.count, 3, active.map(\.id).description) // 0 (edited), 2 (re-created), 3 (new)
+        XCTAssertEqual(active.first { $0.id == saved[0] }?.displayText, "edited words")
+        XCTAssertEqual(try store.loadInterjections(itemId: "book").first { $0.id == saved[1] }?.status, "deleted")
+        XCTAssertEqual(second.record.savedMarginIds?["s1-0"], saved[0])
+        XCTAssertEqual(second.record.savedMarginIds?["s1-1"], saved[1])
+    }
+}

@@ -101,7 +101,12 @@ final class LiveSessionController: ObservableObject {
         return position
     }
 
-    func start(kind: ElsewhereKind, title: String, startPositionMs: Int?, startWhere: String?, startPlace: LiveSessionPlace? = nil) {
+    /// `bookItemId` files the session under an outside book when it ends (#1989): a book on Pick up, or a new one that End
+    /// creates with `bookAuthor`.
+    func start(
+        kind: ElsewhereKind, title: String, startPositionMs: Int?, startWhere: String?, startPlace: LiveSessionPlace? = nil,
+        bookItemId: String? = nil, bookAuthor: String? = nil
+    ) {
         // One session per screen: a second tap on Start or Try It for 30 Seconds starts nothing (#4678 Design, burst).
         guard session == nil else { return }
         // Marks from before this session are filed by their time, so they don't land in it (slice 1a point 7).
@@ -112,6 +117,8 @@ final class LiveSessionController: ObservableObject {
             startPositionMs: startPositionMs, startWhere: startWhere
         )
         started.startPlace = startPlace
+        started.bookItemId = bookItemId
+        started.bookAuthor = bookAuthor
         session = started
         save()
         LiveSessionActivities.start(for: started)
@@ -120,10 +127,25 @@ final class LiveSessionController: ObservableObject {
 
     /// Ends the session, which stopped at `when` (#2709). Rejects an end position before the start position, and a
     /// stopped time before the session began or in the future.
-    func end(when: LiveSessionEnd.When = .now, endPositionMs: Int?, endWhere: String?, endPlace: LiveSessionPlace? = nil) -> Bool {
+    /// `endIsEstimate` keeps an untouched prefilled stop as an estimate, never as said (#1989). `bookItemId` files a
+    /// session that had no book (one started on the Watch or from Siri) under the book the End sheet chose; `notABook`
+    /// drops the one chosen at Start.
+    func end(
+        when: LiveSessionEnd.When = .now, endPositionMs: Int?, endWhere: String?, endPlace: LiveSessionPlace? = nil,
+        endIsEstimate: Bool = false, bookItemId: String? = nil, bookTitle: String? = nil, notABook: Bool = false
+    ) -> Bool {
         guard var ending = session else { return false }
         do {
             try LiveSessionEnd.end(&ending, when: when, tappedAt: Date(), endPositionMs: endPositionMs, endWhere: endWhere, endPlace: endPlace)
+            ending.endPositionIsEstimate = endIsEstimate && (endPositionMs != nil || endPlace != nil) ? true : nil
+            if let bookItemId {
+                ending.bookItemId = bookItemId
+                if let bookTitle { ending.title = bookTitle }
+            } else if notABook {
+                // "Not a book" on the End sheet: the session saves as its own item, so it drops the book chosen at Start.
+                ending.bookItemId = nil
+                ending.bookAuthor = nil
+            }
         } catch {
             errorMessage = ListenerErrorText.message(for: error)
             return false
@@ -389,6 +411,25 @@ final class LiveSessionController: ObservableObject {
     }
 
     /// Lets go of a session that was saved as a Library item (`Gate1AppModel.saveLiveSession` marks it saved).
+    /// Lets go of a session End appended to its book (#1989), keeping its "Ended · Resume" card for the Resume window,
+    /// which `close()` would end.
+    /// Files an ended session that has no book under one (#1989): its finish card's "File Under a Book…".
+    func fileUnderBook(id: String, title: String?) {
+        guard var filed = session, filed.savedItemId == nil else { return }
+        filed.bookItemId = id
+        if let title { filed.title = title }
+        // Ended from the Watch or the Lock Screen card, with no End sheet: the sheet's estimate is its stop.
+        OutsideBookEndEstimate.applyIfUnknown(to: &filed)
+        session = filed
+        save()
+    }
+
+    func releaseKeepingEndedCard() {
+        if isRecordingSpoken { stopSpokenMargin() }
+        session = nil
+        sessionChanged()
+    }
+
     func close() {
         if isRecordingSpoken { stopSpokenMargin() }
         endActivities()

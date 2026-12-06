@@ -54,14 +54,17 @@ public struct SavedMarginPhotos: Equatable, Sendable {
     /// `savedMarginIds`) adds nothing. When two live Margins map to one saved id, the first in session order wins.
     public mutating func add(_ record: LiveSessionRecord) {
         remove(itemId: record.itemId)
-        guard let links = record.savedMarginIds else { return }
         var ids: [String] = []
-        for margin in record.session.margins {
-            guard let photo = margin.validPhoto, let savedId = links[margin.id] else { continue }
-            // An id another item already holds stays with that item, so removing one item never strips the other.
-            guard byMarginId[savedId] == nil else { continue }
-            byMarginId[savedId] = SavedMarginPhoto(photo: photo, whereNote: margin.whereNote, place: margin.place)
-            ids.append(savedId)
+        // An outside book holds every session's photos under its one item (#1989).
+        for part in OutsideBookAppend.parts(of: record) {
+            guard let links = part.savedMarginIds else { continue }
+            for margin in part.session.margins {
+                guard let photo = margin.validPhoto, let savedId = links[margin.id] else { continue }
+                // An id another item already holds stays with that item, so removing one item never strips the other.
+                guard byMarginId[savedId] == nil else { continue }
+                byMarginId[savedId] = SavedMarginPhoto(photo: photo, whereNote: margin.whereNote, place: margin.place)
+                ids.append(savedId)
+            }
         }
         if !ids.isEmpty { marginIdsByItem[record.itemId] = ids }
     }

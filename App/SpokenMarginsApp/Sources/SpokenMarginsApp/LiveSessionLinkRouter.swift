@@ -25,6 +25,8 @@ final class LiveSessionLinkRouter: ObservableObject {
         /// Opened by the meetings door on "Where should this go?" (#4678): setup with the 30-second practice, and the
         /// screen stays up with no session running, as it does from the Add tile.
         var fromDoor = false
+        /// A book's Start Session (its page or Library row, #1989): the Pick up sheet for this book.
+        var pickUpBookId: String?
     }
 
     /// How long a link waits for a screen to load before it is dropped.
@@ -90,6 +92,12 @@ final class LiveSessionLinkRouter: ObservableObject {
         cover = Cover(sessionId: sessionId, window: window)
     }
 
+    /// Opens the live session screen with a book's Pick up sheet up (#1989), in the asking window.
+    func openPickUp(bookItemId: String, window: UUID?) {
+        pendingAction = nil
+        cover = Cover(window: window, pickUpBookId: bookItemId)
+    }
+
     /// Opens the recording screen for Record a Margin with nothing running (#4927), over the root and in every window.
     /// No link waits on it, so nothing closes it but the screen: `open` would drop the cover after `presentationGrace`,
     /// because this screen never registers as a running session screen.
@@ -130,7 +138,7 @@ final class LiveSessionLinkRouter: ObservableObject {
 
     /// Whether the cover's screen is a Live Activity link's, which closes when it finds no running session.
     static func opensAsLink(_ cover: Cover) -> Bool {
-        cover.sessionId == nil && !cover.fromDoor && !cover.quickRecording
+        cover.sessionId == nil && !cover.fromDoor && !cover.quickRecording && cover.pickUpBookId == nil
     }
 
     /// Hands over the waiting action once, unless it has waited too long.
@@ -165,7 +173,8 @@ private struct LiveSessionLinkCover: ViewModifier {
                     LiveSessionView(
                         model: model, sessionId: cover.sessionId,
                         openedByLink: LiveSessionLinkRouter.opensAsLink(cover),
-                        offersPractice: cover.fromDoor
+                        offersPractice: cover.fromDoor,
+                        pickUpBookId: cover.pickUpBookId
                     ).equatable()
                 }
             }

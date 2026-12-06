@@ -11,6 +11,30 @@ public struct LiveSessionRecord: Codable, Equatable, Sendable {
     /// Each live Margin's id → the id of the Library Margin it was saved as, so the export follows the item's
     /// Margins as they are now (#2485 audit). Nil in a record saved before the link was kept.
     public var savedMarginIds: [String: String]?
+    /// An outside book's later sessions (#1989), each appended after the one before. The first session stays in the
+    /// top-level fields above, so a previous build still reads the file as one session and ignores this key. Nil for
+    /// a session saved as its own item.
+    public var laterSessions: [LaterSession]?
+    /// Where the first session's block begins in an outside book's text (#1989), when it isn't the start: a book whose
+    /// record was lost keeps its earlier text, and Resume must cut only this session's block. Nil means 0.
+    public var firstTextStart: Int?
+
+    /// One later session of an outside book: the same fields as the top level, plus where its block starts in the
+    /// book's text, so Resume can take exactly that block back off (`OutsideBookAppend.takeOff`).
+    public struct LaterSession: Codable, Equatable, Sendable {
+        public var session: LiveSession
+        public var placed: [LiveSessionAlignment.Placed]
+        public var savedMarginIds: [String: String]?
+        /// The character offset in the book's text where this session's block begins.
+        public var textStart: Int
+
+        public init(session: LiveSession, placed: [LiveSessionAlignment.Placed], savedMarginIds: [String: String]?, textStart: Int) {
+            self.session = session
+            self.placed = placed
+            self.savedMarginIds = savedMarginIds
+            self.textStart = textStart
+        }
+    }
 
     public init(
         itemId: String, session: LiveSession, transcript: ImportedTranscript?, placed: [LiveSessionAlignment.Placed],
@@ -61,19 +85,31 @@ public struct LiveSessionRecord: Codable, Equatable, Sendable {
         guard let savedMarginIds else { return nil }
         let byId = Dictionary(margins.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var result = self
-        result.session.margins = session.margins.compactMap { margin in
-            guard let savedId = savedMarginIds[margin.id], let now = byId[savedId] else { return nil }
-            var margin = margin
-            if !now.text.isEmpty { margin.text = now.text }
-            return margin
+        (result.session, result.placed) = Self.currentPart(session, placed, links: savedMarginIds, byId: byId)
+        var linked = Set(savedMarginIds.values)
+        // An outside book's later sessions follow the item's Margins the same way (#1989). A Margin added to the book
+        // some other way is added after the last session.
+        if let later = laterSessions {
+            result.laterSessions = later.map { part in
+                var part = part
+                if let links = part.savedMarginIds {
+                    (part.session, part.placed) = Self.currentPart(part.session, part.placed, links: links, byId: byId)
+                    linked.formUnion(links.values)
+                }
+                return part
+            }
+            for added in margins where !linked.contains(added.id) {
+                let text = added.text.isEmpty ? "Spoken Margin, no words yet" : added.text
+                var placed = LiveSessionAlignment.Placed(id: added.id, text: text, offsetMs: added.mediaTimeMs ?? 0)
+                placed.estimateMs = nil
+                placed.addedLater = true
+                guard var last = result.laterSessions?.popLast() else { break }
+                last.session.margins.append(LiveSessionMargin(id: added.id, text: text, markedAt: added.createdAt))
+                last.placed.append(placed)
+                result.laterSessions?.append(last)
+            }
+            return result
         }
-        let kept = Set(result.session.margins.map(\.id))
-        result.placed = placed.filter { kept.contains($0.id) }.map { placed in
-            var placed = placed
-            if let text = result.session.margins.first(where: { $0.id == placed.id })?.savedText { placed.text = text }
-            return placed
-        }
-        let linked = Set(savedMarginIds.values)
         for added in margins where !linked.contains(added.id) {
             let text = added.text.isEmpty ? "Spoken Margin, no words yet" : added.text
             result.session.margins.append(LiveSessionMargin(id: added.id, text: text, markedAt: added.createdAt))
@@ -85,6 +121,25 @@ public struct LiveSessionRecord: Codable, Equatable, Sendable {
             result.placed.append(placed)
         }
         return result
+    }
+
+    private static func currentPart(
+        _ session: LiveSession, _ placed: [LiveSessionAlignment.Placed], links: [String: String], byId: [String: CurrentMargin]
+    ) -> (LiveSession, [LiveSessionAlignment.Placed]) {
+        var session = session
+        session.margins = session.margins.compactMap { margin in
+            guard let savedId = links[margin.id], let now = byId[savedId] else { return nil }
+            var margin = margin
+            if !now.text.isEmpty { margin.text = now.text }
+            return margin
+        }
+        let kept = Set(session.margins.map(\.id))
+        let placed = placed.filter { kept.contains($0.id) }.map { placed in
+            var placed = placed
+            if let text = session.margins.first(where: { $0.id == placed.id })?.savedText { placed.text = text }
+            return placed
+        }
+        return (session, placed)
     }
 
     public static func url(itemId: String, in directory: URL) -> URL {
@@ -127,6 +182,7 @@ public struct LiveSessionRecord: Codable, Equatable, Sendable {
 /// line quoted, and optionally the transcript as an appendix.
 public enum LiveSessionMarkdown {
     public static func render(_ record: LiveSessionRecord, includeTranscript: Bool = true, timeZone: TimeZone = .current) -> String {
+        if record.session.bookItemId != nil || record.laterSessions != nil { return renderBook(record, timeZone: timeZone) }
         let session = record.session
         let title = session.title.trimmingCharacters(in: .whitespacesAndNewlines)
         var lines: [String] = ["# " + (title.isEmpty ? "\(session.kind.label) session" : title), ""]
@@ -196,6 +252,35 @@ public enum LiveSessionMarkdown {
                 lines.append("")
             }
             if lines.last == "" { lines.removeLast() }
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// An outside book (#1989): one "## Tue 1 Dec · 41:20 → 1:31:40" section per session, oldest first, each Margin
+    /// headed by where it was ("about 52:30", "page 118"), never a position the listener didn't give.
+    static func renderBook(_ record: LiveSessionRecord, timeZone: TimeZone) -> String {
+        let parts = OutsideBookAppend.parts(of: record)
+        let first = record.session
+        let title = first.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        var lines: [String] = ["# " + (title.isEmpty ? first.kind.label : title), ""]
+        lines.append("- Kind: \(first.kind.label)")
+        lines.append("- Sessions: \(parts.count)")
+        lines.append("- Margins: \(parts.reduce(0) { $0 + $1.session.margins.count })")
+        for part in parts {
+            let session = part.session
+            var heading = OutsideBookWords.day(session.statedStartedAt ?? session.startedAt, timeZone: timeZone)
+            if let range = OutsideBookWords.range(of: session, joiner: " → ") { heading += " · " + range }
+            lines += ["", "## " + heading]
+            if session.margins.isEmpty { lines += ["", "_No Margins._"] }
+            let placedById = Dictionary(part.placed.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for margin in session.margins.sorted(by: { $0.markedAt < $1.markedAt }) {
+                let words = margin.isBlindMark && margin.text.trimmingCharacters(in: .whitespaces).isEmpty ? "_Mark, no words._" : margin.savedText
+                let place = placedById[margin.id]?.addedLater == true ? "Added later" : OutsideBookPlaces.label(for: margin, in: session)
+                lines += ["", (place.map { "**\($0.prefix(1).uppercased() + $0.dropFirst()).** " } ?? "") + words]
+                if let photo = margin.validPhoto {
+                    lines += ["", "Photo: \(photo.path) (\(margin.photoAltText ?? "Photo of the page"); stays on this phone)"]
+                }
+            }
         }
         return lines.joined(separator: "\n") + "\n"
     }

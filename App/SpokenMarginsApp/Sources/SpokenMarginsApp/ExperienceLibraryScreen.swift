@@ -752,6 +752,9 @@ struct ExperienceLibraryCompactRow: View {
     // cap, so they keep their proportion to the artwork at every text size (#4698).
     @ScaledMetric(relativeTo: .body) private var tagFontSize: CGFloat = 10
     @ScaledMetric(relativeTo: .body) private var badgeSize: CGFloat = 11
+    @Environment(\.liveSessionWindow) private var liveSessionWindow
+    /// An outside book's "at 1:31:40" comes from the books index (#1989).
+    @ObservedObject private var bookShelf = OutsideBookShelf.shared
 
     let row: LibraryItemRow
     /// The item's thumbnail, from its own feed entry or its show; nil keeps the icon (#3864).
@@ -884,10 +887,17 @@ struct ExperienceLibraryCompactRow: View {
         .fixedSize()
     }
 
+    /// The row's outside-book kind (#1989), or nil for every other item.
+    private var bookKind: ElsewhereKind? { OutsideBook.kind(referenceType: row.sourceReferenceType) }
+
     @ViewBuilder private var iconTileArtwork: some View {
         let width = min(max(iconWidth, 38), 76)
         let height = min(max(iconHeight, 44), 88)
-        if let artworkURL {
+        if let bookKind {
+            // The generated cover, in the same column as other rows' thumbnails, so the titles align.
+            BookCoverTile(title: row.title, kind: bookKind, width: min(width, height * 92 / 132))
+                .frame(width: width, height: height)
+        } else if let artworkURL {
             // The item's thumbnail in the icon's place: a square the tile's width, centred in the tile's height, so the
             // row's height rules are unchanged. While it loads, or when it can't, the icon shows in the same square (#3864).
             ArtworkThumbnail(url: artworkURL, fallback: AnyView(symbolTile(width: width, height: width)))
@@ -934,7 +944,24 @@ struct ExperienceLibraryCompactRow: View {
         .accessibilityIdentifier("library.row.\(row.id)")
     }
 
-    private var playButton: some View {
+    @ViewBuilder private var playButton: some View {
+        if bookKind != nil { bookStartButton } else { itemPlayButton }
+    }
+
+    /// A book doesn't play here: its round button starts a session on it (the Add sheet's Live Session icon, never ▶),
+    /// with its Pick up sheet up.
+    private var bookStartButton: some View {
+        Button {
+            LiveSessionLinkRouter.shared.openPickUp(bookItemId: row.id, window: liveSessionWindow)
+        } label: {
+            BookStartCircle()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Start a session on \(row.title)")
+        .accessibilityIdentifier("library.book.start.\(row.id)")
+    }
+
+    private var itemPlayButton: some View {
         Button(action: onPlay) {
             LibraryRowPlayLabel(
                 isReadyOffline: row.offlineState == .readyOffline, isPreparing: row.startupAudioState == .preparing,
@@ -949,6 +976,7 @@ struct ExperienceLibraryCompactRow: View {
 
     var body: some View {
         rowLayout
+        .task(id: bookKind != nil) { if bookKind != nil { OutsideBookBridge.model?.loadOutsideBookShelf() } }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
@@ -1099,6 +1127,10 @@ struct ExperienceLibraryCompactRow: View {
     }
 
     private var openAccessibilityLabel: String {
+        if let bookKind {
+            let line = OutsideBookWords.libraryDetail(author: row.author, kind: bookKind, stop: bookShelf.entry(itemId: row.id)?.stop)
+            return [row.title, line, lines.marginsSpoken].compactMap { $0 }.joined(separator: ". ")
+        }
         let rest = detail(matched: matchedSenderSpoken).rest
         // On a collection's screen the place comes first: "3 of 8. <title>. …" (#5473).
         return [place?.spoken, row.title, lines.progressSpoken, rest.isEmpty ? nil : rest, lines.marginsSpoken]
@@ -1123,7 +1155,10 @@ struct ExperienceLibraryCompactRow: View {
     /// instead (#305, #5473).
     @ViewBuilder private var detailLineView: some View {
         let detail = detail
-        if dynamicTypeSize.isAccessibilitySize {
+        if let bookKind {
+            Text(OutsideBookWords.libraryDetail(author: row.author, kind: bookKind, stop: bookShelf.entry(itemId: row.id)?.stop))
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : detailLineLimit)
+        } else if dynamicTypeSize.isAccessibilitySize {
             Text(detail.fullLine)
         } else if let lead = detail.lead {
             HStack(alignment: .firstTextBaseline, spacing: 0) {

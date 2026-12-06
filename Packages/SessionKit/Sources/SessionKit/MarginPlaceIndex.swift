@@ -127,11 +127,15 @@ public enum MarginPlaces {
         /// For a Margin in a meeting transcript: where in the meeting it was made, in ms from the transcript's start
         /// (#2997). Shown ahead of `paragraph`.
         public let meetingClockMs: Int?
+        /// For a Margin on an outside book (#1989): where in the book it was, as the book page says it ("about 52:30",
+        /// "page 118"). Shown in place of any position, never a percent.
+        public let outsidePlace: String?
 
-        public init(chapterName: String?, paragraph: Int?, meetingClockMs: Int? = nil) {
+        public init(chapterName: String?, paragraph: Int?, meetingClockMs: Int? = nil, outsidePlace: String? = nil) {
             self.chapterName = chapterName
             self.paragraph = paragraph
             self.meetingClockMs = meetingClockMs
+            self.outsidePlace = outsidePlace
         }
     }
 
@@ -153,11 +157,23 @@ public enum MarginPlaces {
         items: [Item],
         loadMap: ((String) -> ListeningMap?)?,
         loadMediaChapters: (String) -> [MediaTimelineChapter] = { _ in [] },
-        loadTranscriptTimes: ((String) -> TranscriptTimes?)? = nil
+        loadTranscriptTimes: ((String) -> TranscriptTimes?)? = nil,
+        loadOutsideBookPlaces: ((String) -> [String: String])? = nil
     ) -> [String: Place] {
         let itemsById = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var result: [String: Place] = [:]
         for (itemId, group) in Dictionary(grouping: entries.filter { $0.interjection.targetType == .item && $0.interjection.hasPlace }, by: \.interjection.itemId) {
+            // An outside book's Margins say where in the book they were, from its sessions (#1989), never a paragraph
+            // of its notes or a percent.
+            if let item = itemsById[itemId], OutsideBook.kind(of: item) != nil, let loadOutsideBookPlaces {
+                let labels = loadOutsideBookPlaces(itemId)
+                for entry in group {
+                    // A Margin with no known place in the book (a blank start, a lost record, one moved in) gets an
+                    // empty place, which says only its day: never a percent of the notes.
+                    result[entry.id] = Place(chapterName: nil, paragraph: nil, outsidePlace: labels[entry.interjection.id] ?? "")
+                }
+                continue
+            }
             let atText = group.filter { $0.interjection.anchor.mediaTimeMs == nil }
             // A transcript item's meeting times, read once for the item and only for a transcript (#2997).
             let times = itemsById[itemId]?.externalReferenceType == TranscriptItemText.referenceType && !atText.isEmpty

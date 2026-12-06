@@ -120,6 +120,7 @@ public enum MarginCollection {
         loadMap: ((String) -> ListeningMap?)? = nil,
         loadMediaChapters: ((String) -> [MediaTimelineChapter])? = nil,
         loadTranscriptTimes: ((String) -> TranscriptTimes?)? = nil,
+        loadOutsideBookPlaces: ((String) -> [String: String])? = nil,
         loadInterjections: (String) throws -> [Interjection],
         loadImportedLayers: () throws -> [ImportedCommentaryLayer],
         loadImportedInterjections: (String) throws -> [ImportedCommentaryInterjection]
@@ -159,7 +160,7 @@ public enum MarginCollection {
         }
         let places = MarginPlaces.places(
             for: privateRows, items: items, loadMap: loadMap, loadMediaChapters: loadMediaChapters ?? { _ in [] },
-            loadTranscriptTimes: loadTranscriptTimes)
+            loadTranscriptTimes: loadTranscriptTimes, loadOutsideBookPlaces: loadOutsideBookPlaces)
         let placedRows = privateRows.map { entry -> PrivateEntry in
             var placed = entry
             placed.place = places[entry.id]

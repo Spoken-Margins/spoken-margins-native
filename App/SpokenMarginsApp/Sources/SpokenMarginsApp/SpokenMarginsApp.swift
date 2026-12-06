@@ -123,6 +123,7 @@ struct SpokenMarginsApp: App {
         #if !SPOKEN_MARGINS_LEGACY
         ListeningEditionShortcutBridge.model = model
         #endif
+        OutsideBookBridge.model = model // Resume takes a book session back off its book (#1989)
         #if SM_LOCKED_MARGIN_SPIKE
         model.installLockedMarginIntentBridge() // phone builds only (#3086)
         #endif

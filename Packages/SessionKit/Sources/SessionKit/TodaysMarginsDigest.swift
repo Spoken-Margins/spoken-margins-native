@@ -91,9 +91,10 @@ public enum TodaysMarginsDigest {
     /// saved before the links were kept (`savedMarginIds` nil) adds nothing, and its Margins keep their stored time.
     public static func madeAt(records: [LiveSessionRecord]) -> [String: Date] {
         var made: [String: Date] = [:]
-        for record in records {
-            guard let links = record.savedMarginIds else { continue }
-            let markedAt = Dictionary(record.session.margins.map { ($0.id, $0.markedAt) }, uniquingKeysWith: { first, _ in first })
+        // An outside book's later sessions count too (#1989).
+        for part in records.flatMap(OutsideBookAppend.parts(of:)) {
+            guard let links = part.savedMarginIds else { continue }
+            let markedAt = Dictionary(part.session.margins.map { ($0.id, $0.markedAt) }, uniquingKeysWith: { first, _ in first })
             for (liveId, storedId) in links {
                 if let at = markedAt[liveId] { made[storedId] = at }
             }

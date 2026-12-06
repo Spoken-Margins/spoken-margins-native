@@ -23,6 +23,7 @@ public enum MarginRowWording {
         paragraph: Int? = nil,
         roughPercent: Int,
         hasPlace: Bool = true,
+        outsidePlace: String? = nil,
         createdAt: Date,
         now: Date,
         calendar: Calendar = .current,
@@ -33,6 +34,13 @@ public enum MarginRowWording {
         }
         var parts: [String] = []
         if let name = placeName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { parts.append(name) }
+        // An outside book's place, as the book page says it (#1989).
+        if let outsidePlace {
+            // Empty when the book has no place for it: the day alone, never a percent.
+            if !outsidePlace.isEmpty { parts.append(outsidePlace.prefix(1).uppercased() + outsidePlace.dropFirst()) }
+            parts.append(day(of: createdAt, now: now, calendar: calendar, locale: locale))
+            return parts.joined(separator: " · ")
+        }
         switch placeWords(mediaTimeMs: mediaTimeMs, meetingClockMs: meetingClockMs, paragraph: paragraph, roughPercent: roughPercent) {
         case .clock(let ms, _): parts.append(MarginDeepLink.clockPosition(ms: ms))
         case .words(let words): parts.append(words)
