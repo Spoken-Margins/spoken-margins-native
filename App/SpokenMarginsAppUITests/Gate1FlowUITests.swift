@@ -196,7 +196,10 @@ final class Gate1FlowUITests: XCTestCase {
         XCTAssertTrue(element("export.screen").waitForExistence(timeout: 4))
         XCTAssertTrue(element("export.preview").waitForExistence(timeout: 4))
 
+        // Opened from the player, Export's Back returns to the player (#5601); Library then shows the mini-player.
         app.buttons["export.home.button"].tap()
+        XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 4))
+        app.buttons["playback.home.button"].tap()
         XCTAssertTrue(element("home.screen").waitForExistence(timeout: 4))
         XCTAssertTrue(element("miniPlayer.bar").waitForExistence(timeout: 4))
         XCTAssertTrue(element("miniPlayer.close.button").exists)
@@ -386,10 +389,9 @@ final class Gate1FlowUITests: XCTestCase {
         let timelineButton = scrollToElement("playback.timeline.button")
         XCTAssertEqual(timelineButton.label, "Timeline")
         XCTAssertFalse(timelineButton.label.contains("\n"))
-        app.buttons["playback.options.button"].tap()
-        // Listening options opens at a medium height, so Export can sit below the fold; scroll to it (#2717).
+        // Export is on the player's own row, beside Share, since #5601 (it was inside Listening options, #2717).
         XCTAssertTrue(scrollToButtonIdentified("playback.export.button").isHittable)
-        app.buttons["Done"].tap()
+        XCTAssertEqual(app.buttons.matching(identifier: "playback.shareMargins.button").count, 1, "One Share on the player")
 
         let playbackScroll = app.scrollViews.firstMatch
         let playbackControls = element("playback.controls")
@@ -1063,8 +1065,7 @@ final class Gate1FlowUITests: XCTestCase {
     }
 
     private func openPlaybackExport() {
-        element("playback.options.button").tap()
-        let export = scrollToElement("playback.export.button")
+        let export = scrollToElement("playback.export.button") // on the player's row since #5601
         XCTAssertTrue(export.isHittable)
         export.tap()
     }

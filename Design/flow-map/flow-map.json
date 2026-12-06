@@ -2847,11 +2847,11 @@
    "control_kind": "button",
    "presentation": "screen swap",
    "file": "PlaybackScreen.swift",
-   "line": 741,
+   "line": 756,
    "anchor": "Button(action: model.openPlaybackShare) {",
    "present_line": null,
-   "condition": "Session finished",
-   "notes": "openExport sets screen = .export -> ExportScreen (root swap). Retargeted 2026-11-24 (#5280): Dock Share now calls openPlaybackShare -> openMarginItemExport/openReplyBackExport, the Share Margins sheet (#1507, #147), not ExportScreen. Anchor also matches the finished-state Share at line 406 (same action).",
+   "condition": "Always, at every point in the item (#5601)",
+   "notes": "Retargeted 2026-11-24 (#5280): Dock Share calls openPlaybackShare -> openMarginItemExport/openReplyBackExport, the Share Margins sheet (#1507, #147), not ExportScreen. Since #5601 it is the player's only Share: the word \"Share\" in the words row, the arrow in the icons row, a labelled button on the ways-out line at accessibility sizes. The late Share beside Mark complete and the finished-state Share (s001) were removed.",
    "sharing": true,
    "rulings": [
     "r14",
@@ -2930,17 +2930,31 @@
   },
   {
    "id": "e126",
-   "from": "PlaybackScreen.listeningOptions",
+   "from": "PlaybackScreen",
    "to": "ExportScreen",
-   "control": "doc.text 'Export'",
+   "control": "Export (doc.text) on the row under play",
    "control_kind": "button",
    "presentation": "screen swap",
    "file": "PlaybackScreen.swift",
-   "line": 852,
-   "anchor": "closeOptions(to: .export)",
+   "line": 779,
+   "anchor": "Button { model.openExport(returningToPlayback: true) } label: {",
    "present_line": null,
    "condition": "Disabled without active session",
-   "notes": "Inside the 'Listening options' sheet (More button). OptionsDestination.export -> model.openExport(): screen = .export (ExportScreen)."
+   "notes": "Moved out of the 'Listening options' sheet onto the player's row beside Share (#5601). openExport(returningToPlayback:) -> screen = .export (ExportScreen), whose leading button then reads Back and returns to the player."
+  },
+  {
+   "id": "e126b",
+   "from": "ExportScreen",
+   "to": "PlaybackScreen",
+   "control": "Back (arrow.left), when opened from the player",
+   "control_kind": "button",
+   "presentation": "screen swap",
+   "file": "ExportScreen.swift",
+   "line": 161,
+   "anchor": "Button(action: model.returnFromExportToPlayback) {",
+   "present_line": null,
+   "condition": "exportReturnsToPlayback",
+   "notes": "#5601: Export opened from the player returns there with playback untouched (Home if the session ended meanwhile). Opened anywhere else it is Home."
   },
   {
    "id": "e127",
@@ -3825,21 +3839,6 @@
    "present_line": null,
    "condition": "a shared link failed for a reason other than the network",
    "notes": "Same route as the article banner (#4781)."
-  },
-  {
-   "id": "s001",
-   "from": "PlaybackScreen",
-   "to": "Build23SenderSharingExperience",
-   "control": "Share (square.and.arrow.up) on the finished card",
-   "control_kind": "button",
-   "presentation": "sheet",
-   "file": "PlaybackScreen.swift",
-   "line": 605,
-   "anchor": "Button(action: model.openPlaybackShare) {",
-   "present_line": null,
-   "condition": "The item has finished playing.",
-   "notes": "Same action as the pinned Share; id playback.finished.share.button.",
-   "sharing": true
   },
   {
    "id": "s002",
