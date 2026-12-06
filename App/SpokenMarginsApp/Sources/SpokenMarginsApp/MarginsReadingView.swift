@@ -26,6 +26,9 @@ struct MarginsReadingView: View {
     @State private var selectedSharedMargin: SharedMarginRow?
     /// Another item's drafts, read when the view opens on it (#5523). The open item's come with its details.
     @State private var loadedDrafts: DraftDetail?
+    /// An outside book's sessions (#1989), read off the main thread when the view opens on a book: its headings are
+    /// the sessions, not paragraphs of the notes.
+    @State private var bookRecord: LiveSessionRecord?
 
     let itemId: String
     let itemTitle: String
@@ -33,7 +36,8 @@ struct MarginsReadingView: View {
     var body: some View {
         let drafts = drafts
         let source = MarginsTabSource(model: model, itemId: itemId, drafts: drafts)
-        let sections = Self.sections(source: source, model: model, drafts: drafts)
+        let sections = bookRecord.map { MarginsReadingSections.outsideBook(record: $0, threads: MarginsTabList.threads(source.rows)) }
+            ?? Self.sections(source: source, model: model, drafts: drafts)
         let listen = source.secondListen
         let canHear = listen.map { source.canStart($0) } ?? false
         ScrollView {
@@ -81,6 +85,14 @@ struct MarginsReadingView: View {
         }
         .task(id: itemId) {
             if itemId != model.selectedItem.id { loadedDrafts = await model.loadDraftDetail(itemId: itemId) }
+        }
+        .task(id: "book-\(itemId)") {
+            guard OutsideBookShelf.shared.index?.entry(itemId: itemId) != nil,
+                  let directory = Gate1AppModel.liveSessionDirectory else { return }
+            let itemId = itemId
+            bookRecord = await Task.detached(priority: .userInitiated) {
+                LiveSessionRecord.load(itemId: itemId, from: directory)
+            }.value
         }
     }
 

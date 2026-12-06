@@ -286,6 +286,28 @@ final class OutsideBookTests: XCTestCase {
         XCTAssertEqual(OutsideBookWords.movedInRow(sourceTitles: [nil], marginCount: 1), "Moved in · from another session · 1 Margin")
     }
 
+    func testTheReadingViewHasOneHeadingPerSessionThenMovedIn() {
+        let first = audiobookSession(id: "s1", at: day1, from: 0, minutes: 40, endMs: 2_480_000)
+        let plan1 = OutsideBookAppend.plan(bookItemId: "book", bookTitle: "T", bookText: "", record: nil, session: first, timeZone: utc)
+        let second = audiobookSession(id: "s2", at: day2, from: 2_480_000, minutes: 30, endMs: nil)
+        let plan2 = OutsideBookAppend.plan(
+            bookItemId: "book", bookTitle: "T", bookText: plan1.text, record: OutsideBookAppend.record(plan1, links: links(for: plan1)),
+            session: second, timeZone: utc)
+        let record = OutsideBookAppend.record(plan2, links: links(for: plan2))
+        func thread(_ savedId: String) -> MarginsTabList.Thread {
+            MarginsTabList.threads([MarginsControlCenter.Row(
+                reference: .local("session::\(savedId)"), depth: 0, senderLabel: "You", hearing: .yours,
+                words: .text(savedId), leadIn: nil, timeMs: nil, isStarred: false, note: nil)])[0]
+        }
+        let threads = ["saved-s2-m1", "moved", "saved-s1-m1", "saved-s1-m0", "saved-s2-m0"].map(thread)
+        let sections = MarginsReadingSections.outsideBook(record: record, threads: threads, timeZone: utc)
+        XCTAssertEqual(sections.map(\.title), ["Tue 1 Dec", "Thu 3 Dec", "Moved in"])
+        XCTAssertEqual(sections[0].range, "0:00 → 41:20")
+        XCTAssertEqual(sections.map { $0.threads.map(\.root.row.id) }.map(\.count), [2, 2, 1])
+        XCTAssertEqual(sections[0].threads.map { MarginsReadingSections.notebookId(for: $0.root.row) }, ["saved-s1-m0", "saved-s1-m1"])
+        XCTAssertEqual(sections[2].threads.map { MarginsReadingSections.notebookId(for: $0.root.row) }, ["moved"])
+    }
+
     func testTheEndSheetsEstimate() {
         let running = LiveSession(id: "s", kind: .audiobook, startedAt: day1, startPositionMs: 2_480_000)
         let estimate = OutsideBookEndEstimate.estimate(for: running, at: day1.addingTimeInterval(2_510))

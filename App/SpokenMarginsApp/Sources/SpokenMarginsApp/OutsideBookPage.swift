@@ -24,8 +24,6 @@ struct OutsideBookPageContent: View {
     @State private var risen = true
     @State private var changing: LiveSession?
     @State private var changeText = ""
-    /// Older sessions opened in place.
-    @State private var openSessions: Set<String> = []
 
     /// The light ochre in both modes: the dark ochre all but disappears on the cream card (#1989 Design, screen 7).
     private static let cardBar = Color(red: 0xC2 / 255, green: 0x85 / 255, blue: 0x29 / 255)
@@ -212,36 +210,23 @@ struct OutsideBookPageContent: View {
 
     private func olderRow(_ part: LiveSessionRecord.LaterSession) -> some View {
         let count = (part.savedMarginIds ?? [:]).values.filter { marginsById[$0] != nil }.count
-        let isOpen = openSessions.contains(part.session.id)
-        return VStack(alignment: .leading, spacing: 10) {
-            // Opens in place under its own heading, so each session's Margins stay together (Design, screen 7); the
-            // reading view groups a text by paragraphs, not by session.
-            Button {
-                if isOpen { openSessions.remove(part.session.id) } else { openSessions.insert(part.session.id) }
-            } label: {
-                HStack {
-                    Text(OutsideBookWords.olderSessionRow(part.session, marginCount: count))
-                        .font(.subheadline).foregroundStyle(AppColors.text).multilineTextAlignment(.leading)
-                    Spacer(minLength: 8)
-                    Image(systemName: isOpen ? "chevron.down" : "chevron.right")
-                        .font(.footnote.weight(.semibold)).foregroundStyle(AppColors.secondaryText)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+        return Button(action: onReadAll) {
+            HStack {
+                Text(OutsideBookWords.olderSessionRow(part.session, marginCount: count))
+                    .font(.subheadline).foregroundStyle(AppColors.text).multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(AppColors.secondaryText)
             }
-            .buttonStyle(.plain)
-            .accessibilityValue(isOpen ? "Open" : "Closed")
-            .accessibilityAddTraits(.isHeader)
-            .contextMenu {
-                Button("Change Where I Stopped…", systemImage: "pencil") {
-                    changeText = OutsideBookStop.from(part.session)?.fieldText ?? ""
-                    changing = part.session
-                }
-            }
-            if isOpen {
-                ForEach(cards(for: part), id: \.1.id) { card in
-                    marginCard(live: card.0, row: card.1, session: part.session)
-                }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // Opens the reading view, whose headings for a book are its sessions (`MarginsReadingSections.outsideBook`).
+        .accessibilityHint("Opens every Margin in this book, by session.")
+        .contextMenu {
+            Button("Change Where I Stopped…", systemImage: "pencil") {
+                changeText = OutsideBookStop.from(part.session)?.fieldText ?? ""
+                changing = part.session
             }
         }
     }
