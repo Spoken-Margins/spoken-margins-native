@@ -28,8 +28,8 @@ public enum LibraryViewMode: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// A collection as one row of the Library list (#3769), shaped like a Following show row: a tile, the name, a count,
-/// ▶ Play all and ›.
+/// A collection as one row of the Library list (#3769), shaped like a Following show row: the next entry's picture on a
+/// stack, the name, the entry ▶ starts, a count, ▶ and › (#5584).
 public struct LibraryCollectionRow: Identifiable, Equatable, Sendable {
     /// Distinct from every item id, so a collection row and an item row never share an identity in the list.
     public var id: String { Self.rowID(collectionID: progress.collectionID) }
@@ -44,6 +44,13 @@ public struct LibraryCollectionRow: Identifiable, Equatable, Sendable {
     public let isImported: Bool
 
     public static func rowID(collectionID: String) -> String { "collection:" + collectionID }
+
+    /// The entry the row's ▶ starts or resumes (#5584): its title and picture are what the row previews, so they can never
+    /// name something ▶ won't play. Nil while there is no plan.
+    public var nextEntry: LibraryCollectionProgress.Entry? {
+        guard let start = playPlan?.startItemID else { return nil }
+        return progress.entries.first { $0.itemID == start }
+    }
 }
 
 /// One row of the Library list in Collections view: an item, or a collection standing for its items (#3769).

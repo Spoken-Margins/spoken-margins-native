@@ -143,7 +143,7 @@ public struct LibraryCollectionProgress: Equatable, Sendable {
     /// | every file failed | "3 not added" |
     public var detailLine: String {
         if isImporting { return "Adding \(processedCount) of \(processedCount + addingCount)…" }
-        if entries.isEmpty { return notAddedCount > 0 ? Self.notAddedWords(notAddedCount) : "No items" }
+        if entries.isEmpty { return notAddedCount > 0 ? Self.notAddedWords(notAddedCount) : Self.noItemsWords }
         var parts = [Self.itemsWords(itemCount), isAllFinished ? "all finished" : "\(unfinishedCount) unfinished"]
         if notAddedCount > 0 { parts.append(Self.notAddedWords(notAddedCount)) }
         return parts.joined(separator: " · ")
@@ -164,6 +164,8 @@ public struct LibraryCollectionProgress: Equatable, Sendable {
         "\(name), collection, " + detailLine.replacingOccurrences(of: " · ", with: ", ")
     }
 
+    /// An empty collection, on its row and its screen.
+    static let noItemsWords = "No items"
     static func itemsWords(_ count: Int) -> String { count == 1 ? "1 item" : "\(count) items" }
     static func notAddedWords(_ count: Int) -> String { "\(count) not added" }
 }

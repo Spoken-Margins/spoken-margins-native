@@ -132,6 +132,30 @@ final class LibraryCollectionPlayPlanTests: XCTestCase {
         XCTAssertEqual(plan.label, .continue)
     }
 
+    /// #5584: the row's preview steps past every entry that counts as finished, and a 98% entry is still the one it names.
+    func testTheRowPreviewStepsPastEveryFinishedCase() throws {
+        func row(_ listening: [Listening]) throws -> LibraryCollectionRow {
+            let progress = try self.progress(listening)
+            return LibraryCollectionRow(progress: progress, createdAt: base, playPlan: LibraryCollectionPlayPlan.resume(progress),
+                                        isImported: false)
+        }
+        let atNinetyEight = try row([.percent(99, at: 10), .finished(at: 20), .markedComplete, .percent(98, at: 5), .none])
+        XCTAssertEqual(atNinetyEight.nextEntry?.itemID, "i4", "98% is not finished, and it was listened to last")
+        XCTAssertEqual(atNinetyEight.nextEntry?.itemID, atNinetyEight.playPlan?.startItemID)
+        XCTAssertEqual(LibraryCollectionRowWords.nextLine(atNinetyEight).text, "Item 4")
+        XCTAssertEqual(LibraryCollectionRowWords.countLine(atNinetyEight)?.text, "2 of 5 unfinished")
+    }
+
+    func testTheRowPreviewAfterRelaunchIsWhatPlayResumes() throws {
+        // Rows rebuilt from the store, as after a relaunch: the saved place decides both.
+        try save([.none, .percent(40, at: 30), .percent(10, at: 10)])
+        let progress = LibraryCollectionProgress(collection: collection(["i1", "i2", "i3"]), rows: try rows())
+        let row = LibraryCollectionRow(progress: progress, createdAt: base, playPlan: LibraryCollectionPlayPlan.resume(progress),
+                                       isImported: false)
+        XCTAssertEqual(row.nextEntry?.itemID, "i2")
+        XCTAssertEqual(row.playPlan?.startItemID, "i2")
+    }
+
     func testAllFinishedPlaysAgainFromItemOneAndQueuesEveryOther() throws {
         let plan = try resume([.finished(at: 10), .finished(at: 20), .markedComplete])
         XCTAssertEqual(plan.label, .playAgain)

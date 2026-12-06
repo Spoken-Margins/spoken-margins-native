@@ -629,12 +629,19 @@ struct ExperienceLibraryScreen: View {
     private func listRow(_ entry: LibraryCollectionEntry) -> some View {
         switch entry {
         case .collection(let collection, let isCurrent):
+            // The item rows' rule (`LibraryItemRowFlows`): ▶ pauses when the entry it would start is the one sounding.
+            let next = collection.nextEntry
+            let isPlayingNow = next.map { model.activePlaybackItemId == $0.itemID && model.activePlaybackIsPlaying } ?? false
             LibraryCollectionRowView(
                 row: collection,
                 isCurrent: isCurrent,
+                artworkURL: next.flatMap { itemArtwork.url(forItem: $0.itemID, includingSiteIcon: true) },
+                isPlayingNow: isPlayingNow,
                 open: { openCollection = collection.collectionID },
                 play: {
-                    if let plan = collection.playPlan {
+                    if isPlayingNow {
+                        model.playPauseTapped()
+                    } else if let plan = collection.playPlan {
                         model.playCollection(plan, name: collection.name) { pendingNewMarginsOffer = $0 }
                     }
                 },

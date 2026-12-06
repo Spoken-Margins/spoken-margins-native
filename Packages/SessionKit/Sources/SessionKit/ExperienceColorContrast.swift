@@ -344,6 +344,8 @@ public enum AppColorContrastAudit {
         .init(name: "danger label on watch background", foreground: AppSemanticColorRGB.watchDanger, background: AppSemanticColorRGB.watchBackground, minimumRatio: 4.5),
         // The reply row's "Stop replying" and "Reply to …" buttons on the Margin writing sheet, which is bone (#3890).
         .init(name: "evergreen text on bone", foreground: AppSemanticColorRGB.evergreen, background: AppSemanticColorRGB.bone, minimumRatio: 4.5),
+        // A Library collection row's "new Margins" on its count line, in plum on the row's bone (#5584).
+        .init(name: "plum text on bone", foreground: AppSemanticColorRGB.plum, background: AppSemanticColorRGB.bone, minimumRatio: 4.5),
         // The follow-a-source card's two quiet buttons and its caption sit on a panel (#3732).
         .init(name: "evergreen text on panel", foreground: AppSemanticColorRGB.evergreen, background: AppSemanticColorRGB.panel, minimumRatio: 4.5),
         .init(name: "danger text on panel", foreground: AppSemanticColorRGB.dangerText, background: AppSemanticColorRGB.panel, minimumRatio: 4.5),
@@ -362,6 +364,8 @@ public enum AppColorContrastAudit {
         .init(name: "evergreen icon on panel", foreground: AppSemanticColorRGB.evergreen, background: AppSemanticColorRGB.panel, minimumRatio: 3),
         .init(name: "evergreen icon on app background", foreground: AppSemanticColorRGB.evergreen, background: AppSemanticColorRGB.background, minimumRatio: 3),
         .init(name: "plum icon on panel", foreground: AppSemanticColorRGB.plum, background: AppSemanticColorRGB.panel, minimumRatio: 3),
+        // The ❝ before a collection row's title when a friend's new Margins wait on it (#5584).
+        .init(name: "plum icon on bone", foreground: AppSemanticColorRGB.plum, background: AppSemanticColorRGB.bone, minimumRatio: 3),
         .init(name: "danger icon on panel", foreground: AppSemanticColorRGB.dangerText, background: AppSemanticColorRGB.panel, minimumRatio: 3),
         .init(name: "green icon on panel", foreground: AppSemanticColorRGB.green, background: AppSemanticColorRGB.panel, minimumRatio: 3),
         .init(name: "green icon on soft green", foreground: AppSemanticColorRGB.green, background: AppSemanticColorRGB.softGreen, minimumRatio: 3),
