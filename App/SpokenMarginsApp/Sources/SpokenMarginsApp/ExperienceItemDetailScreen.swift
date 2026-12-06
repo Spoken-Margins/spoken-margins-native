@@ -169,7 +169,8 @@ struct ExperienceItemDetailScreen: View {
                     sessions
                     structure
                     if let edition = model.selectedListeningEdition { ListeningEditionScenes(edition: edition) }
-                    if !model.selectedItem.listeningMapScenes.isEmpty { listeningMap }
+                    // A map that follows the publisher's chapters shows on the chapter rows, not as a second list (#2060).
+                    if !model.selectedItem.listeningMapScenes.isEmpty, !model.selectedItem.listeningMapFollowsChapters { listeningMap }
                     recentMargins
                     EarlierDraftMarginsRows(drafts: model.selectedItem.drafts) { earlierDraftMargins = $0 }
                     itemLinks
@@ -188,6 +189,14 @@ struct ExperienceItemDetailScreen: View {
                     .frame(maxWidth: 900)
                     .frame(maxWidth: .infinity)
                     .background(AppColors.bone)
+                    // A bone fade 22 pt above the pinned buttons, so rows no longer show around them (#2060, Defaults taken 15).
+                    .background(alignment: .top) {
+                        LinearGradient(colors: [AppColors.bone.opacity(0), AppColors.bone], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 22)
+                            .offset(y: -22)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
             }
             .background(AppColors.bone)
             // A container, not a stamp: a bare identifier here is copied onto the pinned Play and "Skip to"
@@ -509,7 +518,7 @@ struct ExperienceItemDetailScreen: View {
         if chapterCount > 0 {
             metadataPill("\(chapterCount) chapter\(chapterCount == 1 ? "" : "s")", systemImage: "list.bullet")
         }
-        if !model.selectedItem.listeningMapScenes.isEmpty {
+        if !model.selectedItem.listeningMapScenes.isEmpty, !model.selectedItem.listeningMapFollowsChapters {
             let count = model.selectedItem.listeningMapScenes.count
             metadataPill(
                 "\(count) map scene\(count == 1 ? "" : "s")",
@@ -800,6 +809,30 @@ struct ExperienceItemDetailScreen: View {
         }
     }
 
+    /// The publisher's chapters with one slot under each title (#2060). Sentences rise in as the run writes them, with a
+    /// short stagger when several land at once; the row being written shows placeholder bars.
+    private var publisherChapterRows: some View {
+        let chapters = model.selectedItem.publisherMediaChapters
+        let state = model.chapterSummaryButtonState
+        let writingIndex: Int? = if case .writing(let decided, _) = state.kind { decided } else { nil }
+        let details = chapters.map { model.chapterDetailLine($0) }
+        return ExperienceSurface {
+            VStack(spacing: 0) {
+                ForEach(Array(chapters.enumerated()), id: \.element.id) { index, chapter in
+                    if index > 0 { Divider() }
+                    ChapterSummaryRow(
+                        chapter: chapter,
+                        detail: details[index],
+                        isBeingWritten: writingIndex == index,
+                        play: { model.jumpToMediaChapter(chapter) }
+                    )
+                    .motionAnimation(.easeOut(duration: 0.45).delay(Double(index % 8) * 0.06), value: details[index])
+                }
+            }
+        }
+        .onDisappear { model.leaveChapterSummaries(itemId: model.selectedItem.id) }
+    }
+
     private var hasFinishedSession: Bool {
         guard let session = model.selectedItemPreferredContinuationSession else { return false }
         return !SessionContinuation.continueResumes(session)
@@ -818,9 +851,23 @@ struct ExperienceItemDetailScreen: View {
         }
     }
 
+    /// An episode's publisher chapters, drawn with their exact starts and summaries (#2060).
+    private var showsPublisherChapters: Bool {
+        model.selectedItem.isNativeAudio && model.selectedItem.navigation.isEmpty
+            && !model.selectedItem.publisherMediaChapters.isEmpty
+    }
+
     private var structure: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeading("Chapters", detail: "The chapters and headings in the source itself")
+            if showsPublisherChapters {
+                ChapterSummaryHeading(
+                    state: model.chapterSummaryButtonState,
+                    downloadFraction: model.chapterSummaryDownloadFraction,
+                    summarize: { model.summarizeChapters() }
+                )
+            } else {
+                sectionHeading("Chapters", detail: "The chapters and headings in the source itself")
+            }
             if !model.selectedItem.navigation.isEmpty {
                 ExperienceSurface {
                     ExperienceCanonicalNavigationTree(
@@ -829,6 +876,8 @@ struct ExperienceItemDetailScreen: View {
                         action: { model.jumpToChapter($0) }
                     )
                 }
+            } else if showsPublisherChapters {
+                publisherChapterRows
             } else if !model.selectedItem.chapters.isEmpty {
                 ExperienceSurface {
                     VStack(spacing: 0) {
@@ -1246,7 +1295,7 @@ struct ExperienceItemDetailScreen: View {
                     }
                 } else if model.selectedItem.textSceneSummaries.offersRun, !model.selectedItem.chapters.isEmpty {
                     sceneSummariesControl
-                } else {
+                } else if !model.listeningMapGenerationAvailabilityDescription.isEmpty {
                     Text(model.listeningMapGenerationAvailabilityDescription)
                         .font(.caption)
                         .foregroundStyle(AppColors.secondaryText)

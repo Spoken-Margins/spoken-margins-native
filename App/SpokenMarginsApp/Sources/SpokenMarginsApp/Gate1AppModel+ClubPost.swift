@@ -73,7 +73,8 @@ extension Gate1AppModel {
         )
         var machineEvidence = built.machineEvidence
         let mapProposals = SharePacketBuilder.mapProposals(
-            read.source.mapProposals, currentProposalID: read.source.currentMapProposalId, for: item)
+            read.source.mapProposals, currentProposalID: read.source.currentMapProposalId, for: item,
+            mediaChapters: detail.mediaChapters)
         let fingerprintSpines = read.source.fingerprintSpine.map { [$0] } ?? []
         let phraseSketches = read.source.phraseSketch.map { [$0] } ?? []
         if let spine = fingerprintSpines.first {

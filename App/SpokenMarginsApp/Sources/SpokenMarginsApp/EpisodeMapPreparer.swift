@@ -60,6 +60,11 @@ final class EpisodeMapPreparer {
     private(set) var status = "Not started" {
         willSet { host?.episodeMapPreparationStatusWillChange() }
     }
+    /// Chapter summaries (#2060): where each item's chapter run stands, for the item screen's Chapters card. Kept for an
+    /// item with publisher chapters that ran or tried to run in this launch; every change tells the host first.
+    private(set) var chapterProgress: [String: EpisodeMapProgress] = [:] {
+        willSet { host?.episodeMapPreparationStatusWillChange() }
+    }
     private(set) var task: Task<Void, Never>?
     private(set) var itemId: String?
     /// The one item whose map was asked for and is waiting on something else: its download, or a transcript
@@ -96,6 +101,18 @@ final class EpisodeMapPreparer {
         }
     }
 
+    /// Forgets a stopped chapter run's reason once the listener leaves the item (#2060). A run in flight is kept.
+    func clearChapterStop(itemId: String) {
+        guard let progress = chapterProgress[itemId], !progress.isWorking else { return }
+        chapterProgress[itemId] = nil
+    }
+
+    private func setChapterProgress(_ itemId: String, _ stage: EpisodeMapProgress.Stage) {
+        var progress = chapterProgress[itemId] ?? EpisodeMapProgress(itemId: itemId, stage: stage)
+        progress.stage = stage
+        chapterProgress[itemId] = progress
+    }
+
     /// Stops the running preparation but keeps its job for a later pass (#2092). A run that was already cancelled,
     /// by the listener or an earlier pause, is left as it is.
     func pause(_ reason: EpisodeMapRunStop) {
@@ -113,12 +130,21 @@ final class EpisodeMapPreparer {
         isHeldRetry: Bool = false
     ) {
         guard let host else { return }
+        // Chapter summaries (#2060): an episode with publisher chapters reports to its Chapters card, not with banners.
+        let isChapterRun = !ChapterFollowingMap.publisherChapters(
+            (try? host.store?.loadTranscriptTimelineChapters(itemId: requestedItemId)) ?? []).isEmpty
+        // A tap while this item's own run is going (a double tap, or the While Charging pass) is the same run (#2060).
+        if isChapterRun, task != nil, itemId == requestedItemId, !isHeldRetry { return }
         let retry = HeldMapRetry(itemId: requestedItemId, policy: policy, trigger: trigger)
         switch heldRetryStarts.offer(retry, key: requestedItemId, isHeldRetry: isHeldRetry, busy: task != nil) {
         case .start: break
         case .waitsItsTurn: return
         case .refuseBusy:
-            host.episodeMapWarn("An episode map is already being prepared.")
+            if isChapterRun {
+                setChapterProgress(requestedItemId, .stopped(.busy))
+            } else {
+                host.episodeMapWarn("An episode map is already being prepared.")
+            }
             return
         }
         do {
@@ -150,6 +176,11 @@ final class EpisodeMapPreparer {
 
             guard let localURL = host.podcastDownloadCoordinator?.validatedLocalURL(for: requestedItemId)
                 ?? item.media?.url.flatMap(URL.init(string:)).flatMap({ $0.isFileURL ? $0 : nil }) else {
+                if isChapterRun, !ChapterSummaryDownload.canDownload(mediaURL: item.media?.url) {
+                    setChapterProgress(requestedItemId, .stopped(.cannotDownload))
+                    return
+                }
+                if isChapterRun { setChapterProgress(requestedItemId, .downloading) }
                 pendingRequestItemId = requestedItemId
                 status = "Waiting for download"
                 host.recordEpisodeMapDiagnostic(
@@ -164,15 +195,19 @@ final class EpisodeMapPreparer {
                         userInitiated: policy == .explicit
                     )
                 }
-                if policy == .explicit {
+                if policy == .explicit, !isChapterRun {
                     host.episodeMapSucceeded("Downloading the episode. Its private Listening Map will continue automatically.")
                 }
                 return
             }
-            run(item: item, localURL: localURL, job: job, trigger: trigger)
+            run(item: item, localURL: localURL, job: job, trigger: trigger, isChapterRun: isChapterRun)
         } catch {
             status = "Failed"
-            host.episodeMapFailedToStart(error)
+            if isChapterRun {
+                setChapterProgress(requestedItemId, .stopped(.other))
+            } else {
+                host.episodeMapFailedToStart(error)
+            }
         }
     }
 
@@ -180,9 +215,11 @@ final class EpisodeMapPreparer {
         item: LibraryItemSummary,
         localURL: URL,
         job initialJob: EpisodeMapPreparationJob,
-        trigger: EpisodeMapPreparationTrigger
+        trigger: EpisodeMapPreparationTrigger,
+        isChapterRun: Bool
     ) {
         guard let host else { return }
+        if isChapterRun { setChapterProgress(item.id, .transcribing) }
         status = "Preparing"
         host.recordEpisodeMapDiagnostic(
             "episodeMapPreparation:\(item.id)",
@@ -293,6 +330,8 @@ final class EpisodeMapPreparer {
                         job.lastFailureCode = nil
                         try await self.saveJob(job, store: store)
                         self.status = "Fingerprinting paused at landmark \(gridIndex)"
+                        // A While Charging pass yields here; nothing is under way until the next pass (#2060).
+                        if isChapterRun { self.chapterProgress[item.id] = nil }
                         host.recordEpisodeMapDiagnostic(
                             "episodeMapPreparation:\(item.id)",
                             EpisodeMapRunGuard.checkpointDiagnostic(landmark: gridIndex, at: Date())
@@ -386,16 +425,47 @@ final class EpisodeMapPreparer {
                 job.stage = .segmentScenes
                 try await self.saveJob(job, store: store)
                 let drafts = EpisodeSceneSegmenter.makeDrafts(timeline: timeline)
+                // Chapter mode (#2060): one scene per publisher chapter, the publisher's title, and only a sentence from the model.
+                let chapterMode = EpisodeSceneSegmenter.isChapterMode(timeline: timeline)
                 var scenes: [PortableListeningMapScene] = []
+                var chapterWordCounts: [Int] = []
+                var languageRefused = false
                 job.stage = .generateSummaries
                 try await self.saveJob(job, store: store)
+                if chapterMode {
+                    self.chapterProgress[item.id] = EpisodeMapProgress(
+                        itemId: item.id, stage: .writing, decided: 0, total: drafts.count)
+                }
                 for draft in drafts {
                     try Task.checkCancellation()
                     let text = EpisodeMapAssembly.sceneText(for: draft, in: timeline)
                     // The step an article's scenes share (#3450).
-                    let label = await SceneSummaryLabeler(client: host.localFoundationModelClient)
-                        .label(text: text, chapterNumber: draft.order + 1)
-                    scenes.append(EpisodeMapAssembly.scene(draft: draft, label: label, landmarks: allLandmarks))
+                    let labeler = SceneSummaryLabeler(client: host.localFoundationModelClient)
+                    guard chapterMode else {
+                        let label = await labeler.label(text: text, chapterNumber: draft.order + 1)
+                        scenes.append(EpisodeMapAssembly.scene(draft: draft, label: label, landmarks: allLandmarks))
+                        continue
+                    }
+                    let words = ChapterSummaryText.wordCount(text)
+                    chapterWordCounts.append(words)
+                    var label: ListeningMapSummaryValidator.SceneLabel?
+                    // A chapter with too little speech (a sponsor read) keeps its title with no sentence.
+                    if words >= ChapterSummaryButtonState.minimumChapterWords {
+                        let detailed = await labeler.detailedAnswer(
+                            text: text, chapterNumber: draft.order + 1,
+                            mode: .chapter(publisherTitle: draft.publisherTitle ?? ""))
+                        if case .label(let accepted) = detailed.answer { label = accepted }
+                        languageRefused = languageRefused || detailed.unsupportedLanguage
+                    }
+                    let scene = EpisodeMapAssembly.scene(draft: draft, label: label, landmarks: allLandmarks, chapterMode: true)
+                    scenes.append(scene)
+                    if var progress = self.chapterProgress[item.id] {
+                        progress.decided += 1
+                        if scene.eligibility == .eligible, let summary = scene.summaryText, !summary.isEmpty {
+                            progress.summaries[ChapterSummaryText.chapterId(ofSceneId: draft.id)] = summary
+                        }
+                        self.chapterProgress[item.id] = progress
+                    }
                 }
                 let proposal = PortableListeningMapProposalArtifact(
                     id: "episode-map-proposal-\(host.safePodcastEvidenceComponent(item.id))",
@@ -444,6 +514,16 @@ final class EpisodeMapPreparer {
                 let jobID = job.id
                 try await Gate1AppModel.offMain { try store.deleteEpisodeMapPreparationJob(id: jobID) }
                 self.status = EpisodeMapAssembly.completionStatus(scenes: scenes)
+                if chapterMode {
+                    let saved = scenes.contains { $0.eligibility == .eligible && $0.summaryText?.isEmpty == false }
+                    let reason: EpisodeMapProgress.StopReason = languageRefused
+                        ? .language
+                        : EpisodeMapProgress.reasonForNoSummaries(
+                            chapterWordCounts: chapterWordCounts, minimumWords: ChapterSummaryButtonState.minimumChapterWords)
+                    self.setChapterProgress(item.id, saved ? .done : .stopped(reason))
+                } else if isChapterRun {
+                    self.chapterProgress[item.id] = nil
+                }
                 host.recordEpisodeMapDiagnostic("episodeMapPreparation:\(item.id)", EpisodeMapAssembly.completionDiagnostic(
                     landmarkCount: allLandmarks.count,
                     sceneCount: scenes.count
@@ -461,6 +541,14 @@ final class EpisodeMapPreparer {
                     try? await host.purgeTransientEpisodeTranscriptionCaches(itemId: item.id)
                 }
                 self.status = EpisodeMapRunGuard.pausedStatus(stop)
+                if isChapterRun {
+                    // Heat on a run the listener asked for shows Paused; a background pass's pause and a cancel show nothing.
+                    if case .heat = stop, initialJob.policy == .explicit {
+                        self.setChapterProgress(item.id, .paused)
+                    } else {
+                        self.chapterProgress[item.id] = nil
+                    }
+                }
                 host.recordEpisodeMapDiagnostic("episodeMapPreparation:\(item.id)", diagnostic)
             } catch {
                 job.lastFailureCode = SafeErrorText.describe(error)
@@ -477,15 +565,21 @@ final class EpisodeMapPreparer {
                     SpeechAskController.shared.heldRetries.whenDeclined(.episodeMap, key: item.id) { [weak self] in
                         guard let self, self.task == nil, self.status == Self.waitingForSpeechStatus else { return }
                         self.status = "Failed"
+                        if isChapterRun { self.setChapterProgress(item.id, .stopped(.speechPermission)) }
                     }
                 }
                 try? await self.saveJob(job, store: host.store)
                 self.status = held ? Self.waitingForSpeechStatus : "Failed"
+                if isChapterRun {
+                    // Waiting on the Speech Recognition answer still reads Transcribing (Defaults taken 14).
+                    self.setChapterProgress(item.id, held ? .transcribing : .stopped(.other))
+                }
                 host.recordEpisodeMapDiagnostic(
                     "episodeMapPreparation:\(item.id)",
                     EpisodeMapRunGuard.failedDiagnostic(SafeErrorText.describe(error), stage: job.stage, at: Date())
                 )
-                if !held { host.episodeMapPreparationDidFail(itemId: item.id, error: error) }
+                // A chapter run's card says it stopped; it shows no failure banner (#2060).
+                if !held, !isChapterRun { host.episodeMapPreparationDidFail(itemId: item.id, error: error) }
             }
         }
         watchHeat(policy: initialJob.policy)

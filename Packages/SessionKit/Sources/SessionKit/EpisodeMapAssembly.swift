@@ -135,11 +135,16 @@ public enum EpisodeMapAssembly {
     /// One scene of the proposal, from its draft, the label the model produced for it (nil when none was accepted)
     /// and the spine's landmarks. Only a scene the model called editorial keeps a summary.
     /// The machine evidence is the signature of the landmark nearest the scene's start; the first one wins a tie.
+    ///
+    /// In chapter mode (#2060) the title stays the publisher's, whatever the model wrote: the model writes only the summary,
+    /// and a chapter it gave no label (too little speech, or no try passed the check) keeps its title with no summary.
     public static func scene(
         draft: EpisodeSceneDraft,
         label: ListeningMapSummaryValidator.SceneLabel?,
-        landmarks: [EpisodeFingerprintLandmark]
+        landmarks: [EpisodeFingerprintLandmark],
+        chapterMode: Bool = false
     ) -> PortableListeningMapScene {
+        let title = chapterMode ? (draft.publisherTitle ?? label?.title) : (label?.title ?? draft.publisherTitle)
         let nearestEvidence = landmarks.min {
             abs($0.anchorMediaTimeMs - draft.startMs) < abs($1.anchorMediaTimeMs - draft.startMs)
         }?.signatureAssetId
@@ -149,7 +154,7 @@ public enum EpisodeMapAssembly {
         return PortableListeningMapScene(
             id: draft.id,
             order: draft.order,
-            title: label?.title ?? draft.publisherTitle,
+            title: title,
             summaryText: stored.text,
             summaryAssetId: nil,
             summaryProvenance: stored.provenance,
@@ -159,14 +164,14 @@ public enum EpisodeMapAssembly {
                 anchorType: .transcript,
                 mediaTimeMs: draft.startMs,
                 transcriptSegmentId: draft.startTranscriptSegmentId,
-                chapterTitle: label?.title ?? draft.publisherTitle,
+                chapterTitle: title,
                 machineEvidenceAssetIds: machineEvidence
             ),
             endAnchor: PortableAnchorEvidence(
                 anchorType: .transcript,
                 mediaTimeMs: draft.endMs,
                 transcriptSegmentId: draft.endTranscriptSegmentId,
-                chapterTitle: label?.title ?? draft.publisherTitle,
+                chapterTitle: title,
                 machineEvidenceAssetIds: machineEvidence
             )
         )

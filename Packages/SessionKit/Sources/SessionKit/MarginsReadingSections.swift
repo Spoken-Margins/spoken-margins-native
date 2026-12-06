@@ -207,7 +207,8 @@ extension ItemNotebook {
         switch unit {
         case .media:
             chapters = item.mediaChapters.map(Heading.init)
-            scenes = item.listeningMapScenes.map(Heading.init)
+            // A map that follows the publisher's chapters would repeat each chapter as a scene (#2060).
+            scenes = item.listeningMapFollowsChapters ? [] : item.listeningMapScenes.map(Heading.init)
         case .text:
             chapters = item.chapters.map { Heading($0) }
             scenes = []

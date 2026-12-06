@@ -446,6 +446,13 @@ struct ExperienceTimelineRailScreen: View {
         // A publisher's chapters are saved twice, with the same id: as a percent copy (`chapters`) and as a copy with the
         // exact start (`mediaChapters`). The rail draws the percent copy, so look the exact start up by id (#3862).
         let exactStartByChapterID = Dictionary(item.mediaChapters.map { ($0.id, $0.startMs) }, uniquingKeysWith: { first, _ in first })
+        // A chapter's one detail line (#2060): the publisher's description, else its on-device sentence, else none.
+        let mediaChapterByID = Dictionary(item.mediaChapters.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        func chapterDetail(_ id: String) -> String {
+            mediaChapterByID[id].flatMap(item.chapterDetailLine).map {
+                TimelineTextPresentation.excerpt($0, characterLimit: TimelineTextPresentation.supportingCharacterLimit)
+            } ?? ""
+        }
         for chapter in item.chapters {
             // The place shows once, in the corner ("about 65%" when it is rough), so there is no detail line (#4778).
             let label = TimelinePositionLabel.chapterLabel(kind: kind, startMs: exactStartByChapterID[chapter.id], percent: chapter.percent)
@@ -456,7 +463,7 @@ struct ExperienceTimelineRailScreen: View {
                     rank: 0,
                     provenance: .source,
                     title: chapter.title,
-                    detail: "",
+                    detail: chapterDetail(chapter.id),
                     action: .chapter(chapter),
                     precisePosition: TimelineRailSortKey.percent(position: chapter.startChar, length: sourceLength),
                     positionLabel: label
@@ -476,14 +483,15 @@ struct ExperienceTimelineRailScreen: View {
                     rank: 0,
                     provenance: .source,
                     title: chapter.title,
-                    detail: "",
+                    detail: chapterDetail(chapter.id),
                     action: .mediaChapter(chapter), precisePosition: TimelineRailSortKey.percent(position: chapter.startMs, length: knownDuration),
                     positionLabel: TimelinePositionLabel.chapterLabel(kind: kind, startMs: chapter.startMs, percent: position)
                 )
             )
         }
 
-        for scene in item.listeningMapScenes {
+        // A map that follows the publisher's chapters is drawn on the chapter cards, not as scene cards (#2060).
+        for scene in item.listeningMapScenes where !item.listeningMapFollowsChapters {
             let position = max(0, min(100, Int((Double(scene.startMs) / Double(duration) * 100).rounded())))
             let summary = scene.description.map {
                 TimelineTextPresentation.excerpt($0, characterLimit: TimelineTextPresentation.supportingCharacterLimit)

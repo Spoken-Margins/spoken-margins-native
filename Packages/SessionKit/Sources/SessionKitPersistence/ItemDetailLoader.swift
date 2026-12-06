@@ -177,6 +177,13 @@ public struct ItemDetailLoader {
         ).includingTimelineSource(
             try? store.loadStructuredDocument(itemId: id),
             elements: try? store.loadSourceElements(itemId: id))
+        // Chapter summaries (#2060): only this phone's own map counts, never a friend's.
+        let localProposal = ChapterFollowingMap.localProposal(in: committed)
+        let localProjection = localProposal.flatMap { local in projection?.proposalId == local.id ? projection : nil }
+        detail.listeningMapFollowsChapters = isNativeAudio && ChapterFollowingMap.follows(
+            proposal: localProposal, projection: localProjection, publisherChapters: mediaChapters)
+        detail.chapterSummaries = isNativeAudio
+            ? ChapterFollowingMap.summaries(proposal: localProposal, publisherChapters: mediaChapters) : [:]
         detail.startsOnMedia = startsOnMedia(LibraryItemSummary(item), store: store)
         detail.drafts = DraftDetailLoader.load(item: item, ownMargins: itemOwnMargins, store: store) // #5523
         return detail

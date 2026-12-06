@@ -26,6 +26,17 @@ public struct ItemDetailState: Equatable, Sendable {
     public var listeningMapScenes: [MediaTimelineChapter] = []
     /// The same scenes with their end times and summaries, for the podcast Now view (#1629).
     public var listeningMapSummarySpans: [SceneSummarySpan] = []
+    /// The item's own map has one scene per publisher chapter (#2060, `ChapterFollowingMap.follows`): its sentences show
+    /// on the chapter rows, and no separate Listening Map list, pill or scene rows are drawn.
+    public var listeningMapFollowsChapters = false
+    /// Each publisher chapter's on-device sentence, by chapter id, matched by title and order (#2060).
+    public var chapterSummaries: [String: String] = [:]
+    /// The publisher's own chapters, in time order, without transcript-made sections (#2060).
+    public var publisherMediaChapters: [MediaTimelineChapter] { ChapterFollowingMap.publisherChapters(mediaChapters) }
+    /// What a chapter row shows under its title: the publisher's description, then the on-device sentence (#2060).
+    public func chapterDetailLine(_ chapter: MediaTimelineChapter) -> String? {
+        ChapterFollowingMap.detailLine(for: chapter, summaries: chapterSummaries)
+    }
     public var mediaDurationMs: Int?
     /// The recorded audio's own length for the item's length pill and the Library's words (#4186): the media's
     /// `durationMs`, never the transcript timeline's (that stays in `mediaDurationMs` for the rail). Nil when unknown.

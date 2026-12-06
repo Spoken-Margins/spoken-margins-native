@@ -117,6 +117,39 @@ public enum LocalInterjectionDecoder {
         return question
     }
 
+    /// A chapter summary's answer (#2060): like `decodeLabel`, but the title may be missing or empty, since the chapter
+    /// keeps the publisher's title; `publisherTitle` fills it.
+    public static func decodeChapterSummary(_ raw: String, publisherTitle: String) throws -> LocalListeningMapLabel {
+        struct Answer: Decodable {
+            let title: String?
+            let description: String
+            let eligibility: PortableSceneEligibility?
+            let eligibilityReason: String?
+        }
+        let answer = try JSONDecoder().decode(Answer.self, from: Data(jsonObject(in: raw).utf8))
+        return LocalListeningMapLabel(
+            title: publisherTitle,
+            description: answer.description,
+            eligibility: answer.eligibility,
+            eligibilityReason: answer.eligibilityReason
+        )
+    }
+
+    static func jsonObject(in raw: String) -> String {
+        var candidate = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if candidate.hasPrefix("```") {
+            candidate = candidate
+                .replacingOccurrences(of: "```json", with: "")
+                .replacingOccurrences(of: "```", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let first = candidate.firstIndex(of: "{"),
+           let last = candidate.lastIndex(of: "}") {
+            candidate = String(candidate[first...last])
+        }
+        return candidate
+    }
+
     public static func decodeLabel(_ raw: String) throws -> LocalListeningMapLabel {
         var candidate = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if candidate.hasPrefix("```") {
