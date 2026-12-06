@@ -19,6 +19,11 @@ import XCTest
 ///    only the rows under the transport in view and play/pause sat above the scroll's visible top, under the switch
 ///    (Test Desk on #5480, da72529).
 /// 3. The dock leaves the screen above it a reserve (#5483).
+///
+/// A phone held on its side no longer stacks the dock under the pane (#5490): the controls are a column on the left and
+/// the pane, with the switch on top, takes the whole height on the right. Where the screen splits, these tests check the
+/// split instead (`splitProblems`): every switch slot whole, 44 pt tall and in the pane; play/pause whole in the column;
+/// the two apart; and the pane's content tall enough for three lines of passage and a drag.
 @MainActor
 final class PlaybackPaneSwitchReachTests: XCTestCase {
     private static var automationWasEnabled: Int32?
@@ -66,6 +71,18 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 repeat {
                     let nodes = tree.nodes()
                     if let card = nodes.first(where: { $0.identifier == "marginCard" })?.frame,
+                       let column = nodes.first(where: { $0.identifier == "playback.splitColumn" })?.frame,
+                       let play = nodes.first(where: { $0.identifier == "playback.play.button" })?.frame {
+                        // The landscape split (#5490): the card is in the pane, play/pause whole in the column beside it.
+                        if card.intersects(column) {
+                            problem = "the card at \(card) overlaps the controls column at \(column)"
+                        } else if !column.insetBy(dx: -0.5, dy: -0.5).contains(play)
+                                    || play.maxY > window.size.height + 0.5 {
+                            problem = "play/pause at \(play) is not whole inside the column \(column)"
+                        } else {
+                            problem = nil
+                        }
+                    } else if let card = nodes.first(where: { $0.identifier == "marginCard" })?.frame,
                        let dock = nodes.first(where: { $0.identifier == "playback.controls" })?.frame,
                        let play = nodes.first(where: { $0.identifier == "playback.play.button" })?.frame {
                         if card.maxY > dock.minY + 0.5 {
@@ -122,6 +139,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
     private static func problems(in nodes: [AccessibilityNode], window: CGSize, size: DynamicTypeSize,
                                  navigationBarBottom: CGFloat) -> [String] {
+        let splits = UIDevice.current.userInterfaceIdiom == .phone && window.width > window.height
+        if splits {
+            return splitProblems(in: nodes, window: window)
+        }
         let bounds = CGRect(origin: .zero, size: window).insetBy(dx: -0.5, dy: -0.5)
         var problems: [String] = []
         var slotFrames: [CGRect] = []
@@ -165,6 +186,52 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             problems.append("the dock starts at y \(dockTop), \(above) pt under the navigation bar's bottom at "
                             + "\(navigationBarBottom), under the \(Self.nowPaneSeenMinimum) pt the screen above keeps at the least, "
                             + "with \(scrollingRows) pt of scrolling rows")
+        }
+        return problems
+    }
+
+    /// The least height the pane's content gets under its switch in the split (`PlayerSplitLayoutTests.paneContentMinimum`
+    /// in SessionKit): three lines of passage at accessibility-large and a drag (#5490 Done when 1 and 2).
+    private static let splitPaneContentMinimum: CGFloat = 230
+
+    /// #5490: a phone held on its side splits the player. Before, an iPhone in landscape at accessibility-large left the
+    /// pane about 130 pt under a stacked dock, and the stacked rows here (the switch under the dock's cap) still passed.
+    private static func splitProblems(in nodes: [AccessibilityNode], window: CGSize) -> [String] {
+        let bounds = CGRect(origin: .zero, size: window).insetBy(dx: -0.5, dy: -0.5)
+        guard let column = nodes.first(where: { $0.identifier == "playback.splitColumn" })?.frame else {
+            return ["a phone on its side shows no controls column: the player did not split"]
+        }
+        var problems: [String] = []
+        if nodes.contains(where: { $0.identifier == "playback.controls" }) {
+            problems.append("the stacked dock is drawn beside the split's column")
+        }
+        var slotFrames: [CGRect] = []
+        for slot in slots {
+            guard let frame = nodes.first(where: { $0.identifier == slot })?.frame else {
+                problems.append("\(slot) is not in the accessibility tree")
+                continue
+            }
+            slotFrames.append(frame)
+            if !bounds.contains(frame) { problems.append("\(slot) at \(frame) is outside the \(window) window") }
+            if !PointSizeCheck.meets(frame.height, atLeast: TapTarget.minimum) {
+                problems.append("\(slot) is \(frame.height) pt tall, under \(TapTarget.minimum)")
+            }
+            if frame.minX < column.maxX - 0.5 { problems.append("\(slot) at \(frame) is not in the pane, right of the column \(column)") }
+        }
+        guard let play = nodes.first(where: { $0.identifier == "playback.play.button" })?.frame else {
+            return problems + ["the play button is not in the accessibility tree"]
+        }
+        if !bounds.contains(play) { problems.append("the play button at \(play) is not fully in the window") }
+        if !column.insetBy(dx: -0.5, dy: -0.5).contains(play) {
+            problems.append("the play button at \(play) is not whole inside the column \(column)")
+        }
+        if let switchBottom = slotFrames.map(\.maxY).max() {
+            let content = window.height - CGFloat(PlayerSplitLayout.minimumBottom) - switchBottom
+                - CGFloat(PlayerSplitLayout.switchToContent)
+            if content < splitPaneContentMinimum - 0.5 {
+                problems.append("the pane's content under the switch (bottom at y \(switchBottom)) is about \(content) pt, "
+                                + "under \(splitPaneContentMinimum)")
+            }
         }
         return problems
     }
