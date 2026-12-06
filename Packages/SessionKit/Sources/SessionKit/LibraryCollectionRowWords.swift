@@ -93,7 +93,7 @@ public enum LibraryCollectionRowWords {
         case .allFinished:
             return nil // line 2 says "All 6 finished"
         case .newMargins:
-            return RowLine(text: "All \(progress.itemCount) finished · " + (failed.map { $0 + " · " } ?? ""), highlight: "new Margins")
+            return RowLine(text: finishedWords(progress) + " · " + (failed.map { $0 + " · " } ?? ""), highlight: "new Margins")
         case .unfinished:
             return RowLine(text: unfinishedWords(progress) + (failed.map { " · " + $0 } ?? ""))
         }
@@ -116,7 +116,7 @@ public enum LibraryCollectionRowWords {
         case .allFinished:
             sentences.append(finishedWords(progress))
         case .newMargins(let next):
-            sentences.append("All \(progress.itemCount) finished")
+            sentences.append(finishedWords(progress))
             sentences.append("New Margins on \(next.row.title)")
         }
         if progress.isImporting {

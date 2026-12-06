@@ -130,6 +130,8 @@ final class LibraryCollectionRowWordsTests: XCTestCase {
             ("all finished, new Margins", row([item("i1", finished: true), item("i2", finished: true), item("i3", finished: true),
                                                item("i4", title: "Chapter 4: The Orchard in Winter", finished: true, marginsNew: 1)]),
              ("Chapter 4: The Orchard in Winter", "quote.opening", "All 4 finished · new Margins", "new Margins")),
+            ("one item, finished, new Margins", row([item("i1", title: "Solo", finished: true, marginsNew: 1)]),
+             ("Solo", "quote.opening", "Finished · new Margins", "new Margins")),
             ("unfinished, new Margins on a finished entry", row([item("i1", finished: true, marginsNew: 1), item("i2", title: "Two")]),
              ("Two", nil, "1 of 2 unfinished", nil)),
             ("importing 0 of 12", row([], importing: 12), ("No items", nil, "Adding 0 of 12…", nil)),
