@@ -502,6 +502,39 @@ Host tests (SessionKit, real temporary files and SQLite): the club record, the n
 
 The script for this journey is not written: scripts follow breaks found on the phone.
 
+## J21 — Margins on a book heard elsewhere
+
+A listener hears an audiobook in another app or reads a paper book, makes Margins in live sessions over several days, and finds them all on one page for that book (#1989). This is the path the real-use proof for #1989 follows.
+
+**Starting state:** no book items in the Library. A spoken Margin may be replaced by a written one.
+
+1. Open Live (the live session screen) and look at the start screen.
+   - Pass: four tiles, including "New audiobook" and "New paper book", and no "Pick up" list yet.
+2. Tap "New audiobook", type a title and author, type a start time such as 1:02:00, and tap the start button.
+   - Pass: the button reads "Start at 1:02:00" before the tap. The session starts and its header names the book.
+3. Make three Margins, then tap End.
+   - Pass: the End sheet asks where you stopped, with "Time in the book" and "+ Chapter". Leave it empty: "End at about …" shows an estimate from the start time and the session length. Type 1:41:20 instead: the button reads "End at 1:41:20". Choose to keep it in this book and save.
+4. Open the book from the Library.
+   - Pass: the Library row shows the book's cover tile and a start circle, and its line says where you stopped. The book page shows the session's range, its three Margins as cards each with "about" and a time, and a pinned "Start Session" button. The navigation title reads "Book".
+5. Open Live again.
+   - Pass: "Pick up" lists the book with "stopped at 1:41:20". Tap it, start, make one Margin, and End at a later time.
+6. Open the book again.
+   - Pass: the newest session's Margins are on top; the first session is a row below with its date and range. No Margin is listed twice. Long-press the older session: "Change Where I Stopped…" changes its end, and the row updates.
+7. Open the Margins tab.
+   - Pass: the book's Margins say where in the book they were made (a time or a page), never a percent.
+8. In Live, tap "New paper book", start at page 112, make a Margin, End at page 130, and save as a new book.
+   - Pass: a second book in the Library, its Margin reads "p. 112" or near it, and the first book is unchanged.
+9. On the book page, ⋯ › "Edit Title and Author…", then "Mark as Finished", then "Mark Not Finished".
+   - Pass: the title updates in the Library and on Pick up; a finished book leaves Pick up and comes back when marked not finished. "Share Margins" is still in the menu once.
+10. Resume the newest session from the Watch board or the Lock Screen card (if available), make one more Margin, and End.
+    - Pass: the session is filed back into the same book once; the book page lists it once.
+11. ⋯ › "Delete Book" and confirm.
+    - Pass: the book leaves the Library and Pick up; the other book stays.
+
+Not testable in a simulator: a photo of a page taken on the phone, and Margins spoken on the Watch. The owner's check is on the issue.
+
+The script for this journey is not written: scripts follow breaks found on the phone.
+
 ## Writing scripted journeys
 
 The Test Desk keeps this guide. Threads writing a first pass follow it, and the desk corrects it when a script teaches it something.
