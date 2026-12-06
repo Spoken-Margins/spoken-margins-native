@@ -78,7 +78,7 @@ class ReportsTests(unittest.TestCase):
 
 class HoldTests(unittest.TestCase):
     def hold(self, **over):
-        args = dict(sha=SHA, state={'results': {}}, reports=[], now=10_000, pressure=1,
+        args = dict(sha=SHA, state={'results': {}}, reports=[], pressure=1,
                     free_bytes=20 * GB, builds=0, slot_busy=False)
         args.update(over)
         return run.hold_reason(**args)
@@ -105,45 +105,6 @@ class HoldTests(unittest.TestCase):
         # The scheduled task and the standing Test Desk post the same heading.
         self.assertIsNone(self.hold(reports=[(OLD[:7], 'PASS')]))
         self.assertIn('already', self.hold(reports=[(OLD[:7], 'PASS'), (SHA[:7], 'FAIL')]))
-
-
-class LaneYieldTests(unittest.TestCase):
-    HOUR = 3600
-
-    def hold(self, waiting, since_tested):
-        return run.hold_reason(SHA, {'results': {}}, [], 100_000, 1, 50 * GB, 0, False,
-                               waiting, None if since_tested is None else 100_000 - since_tested)
-
-    def test_waiting_lane_app_tests_go_first(self):
-        self.assertIn('lane app tests are waiting (#1179, #1172)', self.hold([1179, 1172], 600))
-        self.assertIsNone(self.hold([], 600))
-
-    def test_a_busy_lane_cannot_starve_next_for_more_than_three_hours(self):
-        self.assertIn('waiting', self.hold([1179], 3 * self.HOUR - 1))
-        self.assertIsNone(self.hold([1179], 3 * self.HOUR))
-        self.assertIsNone(self.hold([1179], None))  # never tested: test now
-
-    def test_reads_waiting_requests_from_lane_run_names(self):
-        runs = [{'status': 'queued', 'displayTitle': 'lane pr=1179 head=debe880 lane=true auto=false'},
-                {'status': 'queued', 'displayTitle': 'lane pr=1179 head=ebe9ebc lane=true auto=false'},
-                {'status': 'in_progress', 'displayTitle': 'lane pr=1172 head=270f77e lane=true auto=false'},
-                {'status': 'queued', 'displayTitle': 'lane pr=1182 head=fdb2ddc lane=false auto=true'},
-                {'status': 'waiting', 'displayTitle': 'lane pr=1166 head=3fcf206 lane=true auto=true'},
-                {'status': 'completed', 'displayTitle': 'lane pr=1176 head=cce1788 lane=true auto=false'}]
-        self.assertEqual(run.lane_requests_waiting(runs), [1179, 1166])
-
-    def test_only_a_t3_or_higher_request_needs_the_simulator(self):
-        self.assertTrue(run.needs_simulator(['/lane T2', 'LGTM', '/lane T3\ntests: PlaybackTests']))
-        self.assertFalse(run.needs_simulator(['/lane T3', 'later:\n/lane T2']))  # the newest request counts
-        self.assertFalse(run.needs_simulator(['Lane report 1179-t3 — PASS', 'no request here']))
-        self.assertTrue(run.needs_simulator(['  /lane T4\nrun: J1']))
-
-    def test_newest_report_time_from_any_runner(self):
-        comments = [{'created_at': '2026-10-09T02:49:42Z', 'body': report_comment('00769a9', 'PASS')},
-                    {'created_at': '2026-10-09T05:00:00Z', 'body': 'Test Desk hand-off'},
-                    {'created_at': '2026-10-08T20:00:00Z', 'body': report_comment('eed64d1', 'PASS', by='Test Desk')}]
-        self.assertEqual(run.report_time(comments), REPORTED_AT)
-        self.assertIsNone(run.report_time(comments[1:2]))
 
 
 class VerdictTests(unittest.TestCase):
@@ -721,11 +682,10 @@ class FindDuplicateTests(unittest.TestCase):
 class FakeOps(run.Ops):
     """Real tick, fake boundaries: git, GitHub, the simulator and Claude."""
 
-    def __init__(self, tmp, plans, bodies=(), waiting=(), listing=None):
+    def __init__(self, tmp, plans, bodies=(), listing=None):
         super().__init__(home=Path(tmp) / 'home', repo_root=Path(tmp) / 'repo', run=self.fake_run, echo=False)
         (Path(tmp) / 'repo').mkdir()
         self.sha, self.listing = SHA, listing or {'gating': [], 'probation': []}
-        self.waiting = list(waiting)
         self.plans, self.bodies, self.calls, self.posted, self.filed, self.diagnosed = list(plans), list(bodies), [], [], [], []
 
     def fake_run(self, cmd, cwd=None, timeout=None, stdin=None, env=None):
@@ -743,9 +703,6 @@ class FakeOps(run.Ops):
 
     def report_comments(self):
         return [{'created_at': '2026-10-09T02:49:42Z', 'body': b} for b in self.bodies]
-
-    def lane_waiting(self):
-        return self.waiting
 
     def free_bytes(self):
         return 50 * GB
@@ -800,12 +757,6 @@ class TickTests(unittest.TestCase):
             ops = FakeOps(tmp, [], bodies=[report_comment(SHA[:7], 'PASS', by='Test Desk')])
             self.assertEqual(run.tick(ops), 'held')
         self.assertFalse(any(c[:3] == ['git', 'worktree', 'add'] for c in ops.calls))
-        self.assertEqual(ops.posted, [])
-
-    def test_waiting_lane_app_tests_hold_a_new_tip(self):
-        with tempfile.TemporaryDirectory() as tmp, mac_with_room(), patch.object(run.time, 'time', return_value=REPORTED_AT + 600):
-            ops = FakeOps(tmp, [], bodies=[report_comment(OLD[:7], 'PASS')], waiting=[1179])
-            self.assertEqual(run.tick(ops), 'held')
         self.assertEqual(ops.posted, [])
 
     def test_a_scratch_folder_git_no_longer_knows_is_cleared_not_reported_inconclusive(self):
@@ -1393,20 +1344,6 @@ class JourneysRequestTests(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text())['attempts'], 0)
         self.assertEqual(ops.posted, [])
 
-    def test_a_request_yields_to_waiting_lane_tests_for_three_hours_only(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            ops = FakeOps(tmp, [], waiting=[7], listing=ScriptedJourneyOutcomeTests.LISTING)
-            self.request(ops.home, ops.sha, at=ops.now())
-            with mac_with_room():
-                self.assertEqual(run.tick(ops), 'held')
-            self.assertEqual(ops.posted, [])
-            passing = ScriptedJourneyOutcomeTests.journeys(ScriptedJourneyOutcomeTests(), 'passed', 'passed')
-            ops.plans = [passing]
-            (run.request_dir(ops.home) / f'{ops.sha}.json').write_text(json.dumps(
-                {'sha': ops.sha, 'why': 'w', 'requested': ops.now() - run.LANE_YIELD_SECONDS - 1, 'attempts': 0}))
-            with mac_with_room():
-                self.assertEqual(run.tick(ops), 'journeys')
-
     def test_a_confirmed_hosted_fail_is_handled_before_a_waiting_request(self):
         hosted = hosted_report(OLD[:7], 'FAIL', [TEST])
         with tempfile.TemporaryDirectory() as tmp:
@@ -1625,13 +1562,6 @@ class StrangerTests(unittest.TestCase):
         ops = run.Ops.__new__(run.Ops)
         ops.must = lambda cmd, **kw: run.Result(0, '\n'.join(lines))
         self.assertEqual([c['body'] for c in ops.report_comments()], ['/lane T3'])
-        ops.gh_json = lambda args: [{'status': 'queued', 'displayTitle': 'lane pr=7 head=x'}]
-        ops.log = lambda message: None
-        with patch.object(run, 'lane_requests_waiting', lambda runs: [7]):
-            ops.must = lambda cmd, **kw: run.Result(0, json.dumps([dict(self.STRANGER, body='/lane T3\ncommit: abc')]))
-            self.assertEqual(ops.lane_waiting(), [])  # the only simulator request came from a stranger
-            ops.must = lambda cmd, **kw: run.Result(0, json.dumps([dict(self.OWNER, body='/lane T3\ncommit: abc')]))
-            self.assertEqual(ops.lane_waiting(), [7])
 
 
 if __name__ == '__main__':
