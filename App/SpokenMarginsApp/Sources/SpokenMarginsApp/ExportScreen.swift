@@ -155,10 +155,20 @@ struct ExportScreen: View {
             .accessibilityIdentifier("export.screen")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(action: model.openHome) {
-                        Label("Home", systemImage: "arrow.left")
+                    // Opened from the player's Export, Back returns there with playback untouched (#5601); from
+                    // anywhere else it is Home, as before.
+                    if model.exportReturnsToPlayback {
+                        Button(action: model.returnFromExportToPlayback) {
+                            Label("Back", systemImage: "arrow.left")
+                        }
+                        .accessibilityLabel("Back to Now Playing")
+                        .accessibilityIdentifier("export.home.button")
+                    } else {
+                        Button(action: model.openHome) {
+                            Label("Home", systemImage: "arrow.left")
+                        }
+                        .accessibilityIdentifier("export.home.button")
                     }
-                    .accessibilityIdentifier("export.home.button")
                 }
                 // One tap to the Share Margins sheet for the same item (#5306): the friend sheet the item screen's Share opens.
                 ToolbarItem(placement: .topBarTrailing) {
@@ -172,7 +182,9 @@ struct ExportScreen: View {
             .onChange(of: model.isSharingInterjectionsPresented) { _, isPresented in
                 guard !isPresented, let sessionId = sessionBeforeShare else { return }
                 sessionBeforeShare = nil
+                let returnsToPlayback = model.exportReturnsToPlayback // keep Back to the player across the switch (#5601)
                 model.openExport(sessionId: sessionId)
+                if model.screen == .export { model.exportReturnsToPlayback = returnsToPlayback }
             }
             .alert(
                 shareExplanation?.title ?? "",

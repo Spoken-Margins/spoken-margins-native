@@ -175,6 +175,8 @@ final class Gate1AppModel: ObservableObject {
     @Published var exportFileURL: URL?
     @Published var exportShareCandidates: [Interjection] = []
     @Published var exportSessionId: String?
+    /// Export was opened from the player, so its leading button returns there (#5601).
+    @Published var exportReturnsToPlayback = false
     @Published var exportFormat = UserDefaults.standard.string(forKey: "exportFormat") ?? "markdown"
     @Published var exportScope = UserDefaults.standard.string(forKey: "exportScope") ?? "full_session"
     @Published var exportIncludesSourceText = UserDefaults.standard.object(forKey: "exportIncludesSourceText") as? Bool ?? false

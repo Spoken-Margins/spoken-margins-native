@@ -16,7 +16,8 @@ final class PlaybackQueueNextTests: XCTestCase {
     ]
     private static let queuedId = "queue-next-queued"
     private static let rowIdentifiers = [
-        "playback.home.button", "playback.rate.button", "playback.shareMargins.button", "playback.options.button",
+        "playback.home.button", "playback.rate.button", "playback.export.button", "playback.shareMargins.button",
+        "playback.options.button",
         PlaybackQueueNextButton.identifier,
     ]
 
@@ -118,20 +119,19 @@ final class PlaybackQueueNextTests: XCTestCase {
         }
     }
 
-    /// With an empty queue, the row is the one it was: no Next and none of the new layouts.
-    func testAnEmptyQueueLeavesTheRowAsItWas() async throws {
+    /// With an empty queue, the row has no Next. (Since #5601 it uses the words, icons and two-line layouts with or
+    /// without a queue, so a layout identifier is no longer a sign of Next.)
+    func testAnEmptyQueueShowsNoNext() async throws {
         for phone in Self.phones {
             let mounted = try mount(makeArticleModel(queued: false), size: phone.size, typeSize: .large)
             defer { mounted.close() }
             _ = try await mounted.waitForNode("Library in \(phone.name)") { $0.identifier == "playback.home.button" }
             let nodes = mounted.nodes()
             XCTAssertFalse(nodes.contains { $0.identifier == PlaybackQueueNextButton.identifier }, "\(phone.name): Next with nothing queued")
-            XCTAssertFalse(nodes.contains { $0.identifier?.hasPrefix("playback.secondaryRow.") == true },
-                           "\(phone.name): a Next layout with nothing queued")
         }
     }
 
-    /// #5501: Library, the speed, Share and More are one row that can't shrink. At accessibility5 it ran about 2.7 pt off
+    /// #5501: Library, the speed, Share and More are one row (Export joined it in #5601) that can't shrink. At accessibility5 it ran about 2.7 pt off
     /// both edges of an iPhone SE, with or without a queue (only the queued case was measured). Every size, both phones,
     /// nothing queued.
     func testTheRowWithNothingQueuedStaysInsideTheWindowAtLargeText() async throws {

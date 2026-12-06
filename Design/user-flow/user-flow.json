@@ -4234,7 +4234,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Five doors: item options > Export, session row doc.text (ExperienceItemDetailScreen.swift:1183), Timeline toolbar (ExperienceTimelineRailScreen.swift:218), Listening options > Export (PlaybackScreen.swift:852), and the guided tour's Open Session Export (PlaybackScreen.swift:1954), which teaches a new listener export.",
+   "notes": "Five doors: item options > Export, session row doc.text (ExperienceItemDetailScreen.swift:1183), Timeline toolbar (ExperienceTimelineRailScreen.swift:218), the player row's Export beside Share (PlaybackScreen.swift, #5601; it was Listening options > Export), and the guided tour's Open Session Export (PlaybackScreen.swift:1954), which teaches a new listener export.",
    "role": "step"
   },
   {

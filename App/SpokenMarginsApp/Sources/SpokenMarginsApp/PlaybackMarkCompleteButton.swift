@@ -1,10 +1,11 @@
 import SwiftUI
 import SessionKit
 
-/// "Mark complete" and "Share" on the playback screen, once the listener is past the end of the body (#2393): the first
+/// "Mark complete" on the playback screen, once the listener is past the end of the body (#2393): the first
 /// reference list or back matter of a text or PDF, or three quarters of the way through anything without one.
-/// Before then it takes no room. Mark complete is the Library swipe's action, so it has the same undo. Share opens
-/// the Share Margins sheet on its review, as it does after the item finishes (#1507), and stays when Mark complete is hidden for a Library-row reason.
+/// Before then it takes no room. Mark complete is the Library swipe's action, so it has the same undo. Share and
+/// Export are not here: they live in the row under play at every point in the item, so Share stays after Mark complete
+/// turns the row complete (owner, 2026-10-31) without a second Share on screen (#5601).
 ///
 /// The playback screen computes `presence` on each playback tick (it follows the clock) and passes it in, so this
 /// view's body runs when the answer changes. A view that shows nothing does not get `onAppear`, `onChange` or a
@@ -14,21 +15,14 @@ struct PlaybackMarkCompleteButton: View {
     let presence: PlaybackCompletionOffer.Presence
 
     var body: some View {
-        if PlaybackCompletionOffer.offersShare(presence) {
-            HStack(spacing: 24) {
-                if presence == .offered {
-                    Button { model.markItemCompleted(id: model.selectedItem.id) } label: {
-                        Label("Mark complete", systemImage: "checkmark.circle").minimumTapTarget()
-                    }
-                    .accessibilityIdentifier("playback.markComplete.button")
-                }
-                Button(action: model.openPlaybackShare) {
-                    Label("Share", systemImage: "square.and.arrow.up").minimumTapTarget()
-                }
-                .accessibilityIdentifier("playback.share.button")
+        if presence == .offered {
+            Button { model.markItemCompleted(id: model.selectedItem.id) } label: {
+                Label("Mark complete", systemImage: "checkmark.circle").minimumTapTarget()
             }
+            .accessibilityIdentifier("playback.markComplete.button")
             .font(.subheadline.weight(.medium))
             .foregroundStyle(.white)
+            .riseIn() // once each time it appears; nothing under Reduce Motion
         }
     }
 }

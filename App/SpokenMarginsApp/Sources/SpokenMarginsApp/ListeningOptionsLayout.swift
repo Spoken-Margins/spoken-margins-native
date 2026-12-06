@@ -25,30 +25,26 @@ struct ListeningOptionsColumn<Content: View>: View {
     }
 }
 
-/// The bottom row of Listening options: Details, Timeline and Export (#5333).
+/// The bottom row of Listening options: Details and Timeline (#5333). Export left this row for the player's own row
+/// under play (#5601), so the player has one Export door.
 ///
-/// The row is two fixed 48-point icons beside a Timeline label that never wraps. At accessibility text sizes that is
-/// wider than a phone, so it then stacks: Timeline across the top, Details and Export under it. Identifiers and labels
-/// are the same in both layouts.
+/// The row is a fixed 48-point icon beside a Timeline label that never wraps. At accessibility text sizes that can be
+/// wider than a phone, so it then stacks: Timeline above Details. Identifiers and labels are the same in both layouts.
 struct ListeningOptionsActionDock: View {
-    let exportDisabled: Bool
     let showDetails: () -> Void
     let showTimeline: () -> Void
-    let showExport: () -> Void
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 detailsButton
                 timelineButton(fixedWidth: true)
-                exportButton
             }
             VStack(spacing: 8) {
                 timelineButton(fixedWidth: false)
                 HStack(spacing: 8) {
                     detailsButton
                     Spacer(minLength: 0)
-                    exportButton
                 }
             }
         }
@@ -87,15 +83,5 @@ struct ListeningOptionsActionDock: View {
             }
         }
         .accessibilityIdentifier("playback.timeline.button")
-    }
-
-    private var exportButton: some View {
-        Button(action: showExport) {
-            Image(systemName: "doc.text")
-                .frame(width: 48, height: 48)
-        }
-        .disabled(exportDisabled)
-        .accessibilityLabel("Export")
-        .accessibilityIdentifier("playback.export.button")
     }
 }

@@ -70,12 +70,12 @@ class ShareExportGlyphTests(unittest.TestCase):
         self.assertGreaterEqual(len(export_doors), 8)
 
     def test_the_playback_options_dock_has_distinct_glyphs(self):
-        """The dock's two icon-only buttons, Details and Export, used to wear the same document glyph (the dock is its own
-        view since #5333)."""
+        """The dock's icon-only Details and Export used to wear the same document glyph (the dock is its own view since
+        #5333). Export left the dock for the player's row in #5601, so Details is its only icon and keeps info.circle."""
         text = (SOURCES / "ListeningOptionsLayout.swift").read_text()
         dock = text[text.index("struct ListeningOptionsActionDock"):]
         glyphs = re.findall(r'Image\(systemName: "([^"]+)"\)', dock)
-        self.assertEqual(["info.circle", DOCUMENT], glyphs, "Details is info.circle and Export is doc.text")
+        self.assertEqual(["info.circle"], glyphs, "Details is info.circle; Export is on the player's row (#5601)")
 
 
 if __name__ == "__main__":
