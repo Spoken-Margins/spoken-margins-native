@@ -119,6 +119,9 @@ public struct ChapterSummaryButtonState: Equatable, Sendable {
     ///   - savedSummaries: the saved sentences by chapter id.
     ///   - progress: this item's run in flight or its last stop, if any.
     ///   - downloadState: the episode's download, read while the run waits for it: a failed download stops the run.
+    ///   - isWaitingForDownload: the preparer still holds this item's request for when the download lands. A request it
+    ///     dropped (a transcript failure, another path that took the download) can't leave the button stuck on Downloading.
+    ///   - savedTooLittleSpeech: the saved map follows the chapters and every chapter was too short for a sentence.
     public static func state(
         isPodcastEpisode: Bool,
         mediaChapters: [MediaTimelineChapter],
@@ -126,23 +129,31 @@ public struct ChapterSummaryButtonState: Equatable, Sendable {
         followsChapters: Bool,
         savedSummaries: [String: String],
         progress: EpisodeMapProgress?,
-        downloadState: PodcastDownloadState? = nil
+        downloadState: PodcastDownloadState? = nil,
+        isWaitingForDownload: Bool = true,
+        savedTooLittleSpeech: Bool = false
     ) -> ChapterSummaryButtonState {
         let chapters = ChapterFollowingMap.publisherChapters(mediaChapters)
         guard isPodcastEpisode, !chapters.isEmpty, modelAvailable else { return .init(kind: .hidden) }
         if let progress {
             switch progress.stage {
             case .downloading:
-                if downloadState == .failed { return .init(kind: .tryAgain, reasonLine: reason(.download)) }
-                if downloadState == .streamingOnly { return .init(kind: .hidden, reasonLine: reason(.cannotDownload)) }
-                return .init(kind: .downloading)
+                switch downloadState {
+                case .streamingOnly: return .init(kind: .hidden, reasonLine: reason(.cannotDownload))
+                case .failed, .evicted, nil: return .init(kind: .tryAgain, reasonLine: reason(.download))
+                case .downloading, .waitingForWiFi, .availableOffline:
+                    guard isWaitingForDownload else { return .init(kind: .tryAgain, reasonLine: reason(.other)) }
+                    return .init(kind: .downloading)
+                }
             case .transcribing: return .init(kind: .transcribing)
             case .writing: return .init(kind: .writing(decided: progress.decided, total: progress.total))
             case .paused: return .init(kind: .paused, reasonLine: heatReason)
             case .stopped(let stop):
                 if hidesButton(stop) { return .init(kind: .hidden, reasonLine: reason(stop)) }
                 return .init(kind: .tryAgain, reasonLine: reason(stop))
-            case .done: break
+            case .done:
+                // The run saved at least one sentence; the screen's reload of the saved map may not have landed yet.
+                return .init(kind: .done)
             }
         }
         let withOwnDescription = chapters.filter { ($0.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").isEmpty == false }
@@ -150,6 +161,7 @@ public struct ChapterSummaryButtonState: Equatable, Sendable {
         if followsChapters {
             // Every chapter is decided once the map follows them; a run that saved no sentence at all earns no tag.
             if savedSummaries.isEmpty, withOwnDescription.isEmpty {
+                if savedTooLittleSpeech { return .init(kind: .hidden, reasonLine: reason(.tooLittleSpeech)) }
                 return .init(kind: .tryAgain, reasonLine: reason(.other))
             }
             return .init(kind: .done)

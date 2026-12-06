@@ -344,7 +344,11 @@ extension Gate1AppModel: EpisodeMapPreparerHost {
             refreshSelectedItemInBackground()
             updateSkimAvailability()
             // A chapter run's card shows its own end, with one announcement instead of a banner (#2060).
-            if !announceChapterSummariesIfDone(itemId: itemId) { reportConfirmation(status) }
+            if episodeMapPreparer.chapterProgress[itemId] == nil {
+                reportConfirmation(status)
+            } else {
+                announceChapterSummariesIfDone(itemId: itemId)
+            }
         }
     }
 

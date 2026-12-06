@@ -685,8 +685,10 @@ public enum EpisodeSceneSegmenter {
         if !publisherChapters.isEmpty {
             var drafts: [EpisodeSceneDraft] = []
             for (index, chapter) in publisherChapters.enumerated() {
-                let end = index + 1 < publisherChapters.count ? publisherChapters[index + 1].startMs : duration
-                guard end > chapter.startMs else { continue }
+                // Every publisher chapter gets a scene, even one that shares its start or starts past the end, so the map
+                // has exactly one scene per chapter and `ChapterFollowingMap.follows` holds.
+                let next = index + 1 < publisherChapters.count ? publisherChapters[index + 1].startMs : duration
+                let end = max(chapter.startMs + 1, next)
                 drafts.append(draft(
                     id: "\(chapter.id)-scene-1",
                     order: drafts.count,

@@ -809,8 +809,8 @@ struct ExperienceItemDetailScreen: View {
         }
     }
 
-    /// The publisher's chapters with one slot under each title (#2060). Sentences rise in as the run writes them, with a
-    /// short stagger when several land at once; the row being written shows placeholder bars.
+    /// The publisher's chapters with one slot under each title (#2060). Sentences rise in as the run writes them; the
+    /// row being written shows placeholder bars.
     private var publisherChapterRows: some View {
         let chapters = model.selectedItem.publisherMediaChapters
         let state = model.chapterSummaryButtonState
@@ -826,11 +826,11 @@ struct ExperienceItemDetailScreen: View {
                         isBeingWritten: writingIndex == index,
                         play: { model.jumpToMediaChapter(chapter) }
                     )
-                    .motionAnimation(.easeOut(duration: 0.45).delay(Double(index % 8) * 0.06), value: details[index])
+                    .motionAnimation(.easeOut(duration: 0.45), value: details[index])
                 }
             }
         }
-        .onDisappear { model.leaveChapterSummaries(itemId: model.selectedItem.id) }
+        .onDisappear { [itemId = model.selectedItem.id] in model.leaveChapterSummaries(itemId: itemId) }
     }
 
     private var hasFinishedSession: Bool {

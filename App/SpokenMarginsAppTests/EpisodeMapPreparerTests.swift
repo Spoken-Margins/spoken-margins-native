@@ -154,6 +154,7 @@ final class EpisodeMapPreparerTests: XCTestCase {
         XCTAssertEqual(proposal.scenes.map(\.id), ["intro-scene-1", "talk-scene-1"])
         XCTAssertEqual(proposal.scenes.map(\.title), ["Cold open", "The talk"], "the model's own title is discarded")
         XCTAssertNil(proposal.scenes[0].summaryText, "five words is too little speech")
+        XCTAssertEqual(proposal.scenes[0].eligibilityReason, ChapterFollowingMap.tooLittleSpeechReason)
         XCTAssertEqual(proposal.scenes[1].summaryText, ChapterSentenceModel.sentence)
         XCTAssertEqual(proposal.scenes[1].eligibility, .eligible)
         let progress = try XCTUnwrap(fixture.model.episodeMapPreparer.chapterProgress[fixture.itemId])
@@ -182,6 +183,21 @@ final class EpisodeMapPreparerTests: XCTestCase {
         fixture.model.episodeMapPreparer.cancel(itemId: fixture.itemId)
         await fixture.model.episodeMapPreparationTask?.value
         fixture.model.removeEpisodeMapArtifacts(itemId: other)
+    }
+
+    /// A double tap, or a tap while the While Charging pass holds the same episode, is one run with no warning.
+    func testASecondChapterTapOnTheSameEpisodeIsTheSameRun() async throws {
+        let fixture = try makeFixture(hangFirstTranscription: true, modelClient: ChapterSentenceModel())
+        try saveChapters(fixture.store, itemId: fixture.itemId)
+        fixture.model.prepareEpisodeMap(itemId: fixture.itemId)
+        let task = try XCTUnwrap(fixture.model.episodeMapPreparationTask)
+        let messageBefore = fixture.model.statusMessage
+        fixture.model.prepareEpisodeMap(itemId: fixture.itemId)
+        XCTAssertEqual(fixture.model.statusMessage, messageBefore, "no busy warning")
+        XCTAssertEqual(fixture.model.episodeMapPreparer.chapterProgress[fixture.itemId]?.stage, .transcribing)
+        fixture.model.episodeMapPreparer.cancel(itemId: fixture.itemId)
+        await task.value
+        XCTAssertNil(fixture.model.episodeMapPreparer.chapterProgress[fixture.itemId], "a cancel shows nothing")
     }
 
     // MARK: an item that is not there

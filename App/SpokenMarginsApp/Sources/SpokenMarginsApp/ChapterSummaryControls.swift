@@ -80,7 +80,10 @@ struct ChapterSummaryHeading: View {
     @ViewBuilder
     private var glyph: some View {
         if state.isWorking {
-            ChapterSummaryRing(fraction: state.ringFraction(downloadFraction: downloadFraction))
+            let fraction = state.ringFraction(downloadFraction: downloadFraction)
+            // A new ring when it switches between filling and spinning, so the spin starts on its own appearance.
+            ChapterSummaryRing(fraction: fraction)
+                .id(fraction == nil)
                 .frame(width: 16, height: 16)
                 .accessibilityHidden(true)
         } else {

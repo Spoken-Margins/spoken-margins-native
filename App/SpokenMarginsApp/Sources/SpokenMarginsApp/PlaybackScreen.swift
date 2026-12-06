@@ -1612,7 +1612,8 @@ struct PlaybackScreen: View {
                             TimelineRow(
                                 percent: exact.map { formatPlaybackTime($0.startMs) } ?? "\(chapter.percent)%",
                                 title: chapter.title,
-                                subtitle: exact.flatMap { model.selectedItem.chapterDetailLine($0) } ?? "",
+                                // An article's or PDF's chapter keeps its percent line; a podcast's shows its one detail line.
+                                subtitle: exact.map { model.selectedItem.chapterDetailLine($0) ?? "" } ?? "Starts around \(chapter.percent)%",
                                 isCurrent: model.isCurrentTimelineChapter(chapter)
                             )
                         }

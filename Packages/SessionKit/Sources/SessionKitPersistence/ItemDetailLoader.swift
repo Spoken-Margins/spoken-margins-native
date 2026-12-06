@@ -180,8 +180,11 @@ public struct ItemDetailLoader {
         // Chapter summaries (#2060): only this phone's own map counts, never a friend's.
         let localProposal = ChapterFollowingMap.localProposal(in: committed)
         let localProjection = localProposal.flatMap { local in projection?.proposalId == local.id ? projection : nil }
-        detail.listeningMapFollowsChapters = isNativeAudio && ChapterFollowingMap.follows(
+        // Only when the map on screen is this phone's own: a friend's current map keeps its scene rows and wording.
+        detail.listeningMapFollowsChapters = isNativeAudio && proposal?.id == localProposal?.id && ChapterFollowingMap.follows(
             proposal: localProposal, projection: localProjection, publisherChapters: mediaChapters)
+        detail.chapterSummariesTooLittleSpeech = detail.listeningMapFollowsChapters
+            && ChapterFollowingMap.everyChapterTooShort(localProposal)
         detail.chapterSummaries = isNativeAudio
             ? ChapterFollowingMap.summaries(proposal: localProposal, publisherChapters: mediaChapters) : [:]
         detail.startsOnMedia = startsOnMedia(LibraryItemSummary(item), store: store)

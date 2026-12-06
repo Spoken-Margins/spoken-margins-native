@@ -7,6 +7,16 @@ import Foundation
 public enum ChapterFollowingMap {
     /// The id every private episode map made on this phone has (`EpisodeMapPreparer`): the proposal id is fixed per item.
     public static let localProposalIdPrefix = "episode-map-proposal-"
+    /// The reason a chapter-mode scene with too little speech carries, so the saved map still says why it has no
+    /// sentence after a relaunch (#2060). It never leaves the phone: chapter maps are not exported.
+    public static let tooLittleSpeechReason = "too_little_speech"
+
+    /// The saved chapter map has no sentence because every chapter was too short.
+    public static func everyChapterTooShort(_ proposal: PortableListeningMapProposalArtifact?) -> Bool {
+        guard let proposal, !proposal.scenes.isEmpty else { return false }
+        return proposal.scenes.allSatisfy { $0.summaryText == nil && $0.eligibilityReason == tooLittleSpeechReason }
+    }
+
     /// A scene that starts within this of its chapter's start counts as starting with it.
     public static let startToleranceMs = 1_000
 

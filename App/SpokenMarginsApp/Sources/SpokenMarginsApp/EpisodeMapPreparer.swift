@@ -104,6 +104,8 @@ final class EpisodeMapPreparer {
     /// Forgets a stopped chapter run's reason once the listener leaves the item (#2060). A run in flight is kept.
     func clearChapterStop(itemId: String) {
         guard let progress = chapterProgress[itemId], !progress.isWorking else { return }
+        // A stop that hides the button for this item stays for the launch, so the next visit doesn't offer it again.
+        if case .stopped(let stop) = progress.stage, ChapterSummaryButtonState.hidesButton(stop) { return }
         chapterProgress[itemId] = nil
     }
 
@@ -141,7 +143,8 @@ final class EpisodeMapPreparer {
         case .waitsItsTurn: return
         case .refuseBusy:
             if isChapterRun {
-                setChapterProgress(requestedItemId, .stopped(.busy))
+                // A background pass that finds the preparer busy shows nothing (#2060).
+                if policy == .explicit { setChapterProgress(requestedItemId, .stopped(.busy)) }
             } else {
                 host.episodeMapWarn("An episode map is already being prepared.")
             }
@@ -204,7 +207,7 @@ final class EpisodeMapPreparer {
         } catch {
             status = "Failed"
             if isChapterRun {
-                setChapterProgress(requestedItemId, .stopped(.other))
+                if policy == .explicit { setChapterProgress(requestedItemId, .stopped(.other)) } else { chapterProgress[requestedItemId] = nil }
             } else {
                 host.episodeMapFailedToStart(error)
             }
@@ -457,7 +460,10 @@ final class EpisodeMapPreparer {
                         if case .label(let accepted) = detailed.answer { label = accepted }
                         languageRefused = languageRefused || detailed.unsupportedLanguage
                     }
-                    let scene = EpisodeMapAssembly.scene(draft: draft, label: label, landmarks: allLandmarks, chapterMode: true)
+                    let tooShort = words < ChapterSummaryButtonState.minimumChapterWords
+                    let scene = EpisodeMapAssembly.scene(
+                        draft: draft, label: label, landmarks: allLandmarks, chapterMode: true,
+                        blankReason: tooShort ? ChapterFollowingMap.tooLittleSpeechReason : nil)
                     scenes.append(scene)
                     if var progress = self.chapterProgress[item.id] {
                         progress.decided += 1
@@ -520,7 +526,11 @@ final class EpisodeMapPreparer {
                         ? .language
                         : EpisodeMapProgress.reasonForNoSummaries(
                             chapterWordCounts: chapterWordCounts, minimumWords: ChapterSummaryButtonState.minimumChapterWords)
-                    self.setChapterProgress(item.id, saved ? .done : .stopped(reason))
+                    if saved || initialJob.policy == .explicit {
+                        self.setChapterProgress(item.id, saved ? .done : .stopped(reason))
+                    } else {
+                        self.chapterProgress[item.id] = nil // a background pass that saved nothing shows nothing
+                    }
                 } else if isChapterRun {
                     self.chapterProgress[item.id] = nil
                 }
@@ -571,8 +581,13 @@ final class EpisodeMapPreparer {
                 try? await self.saveJob(job, store: host.store)
                 self.status = held ? Self.waitingForSpeechStatus : "Failed"
                 if isChapterRun {
-                    // Waiting on the Speech Recognition answer still reads Transcribing (Defaults taken 14).
-                    self.setChapterProgress(item.id, held ? .transcribing : .stopped(.other))
+                    // Waiting on the Speech Recognition answer still reads Transcribing (Defaults taken 14). A background
+                    // pass that fails shows nothing.
+                    if held || initialJob.policy == .explicit {
+                        self.setChapterProgress(item.id, held ? .transcribing : .stopped(.other))
+                    } else {
+                        self.chapterProgress[item.id] = nil
+                    }
                 }
                 host.recordEpisodeMapDiagnostic(
                     "episodeMapPreparation:\(item.id)",

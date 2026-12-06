@@ -142,7 +142,8 @@ public enum EpisodeMapAssembly {
         draft: EpisodeSceneDraft,
         label: ListeningMapSummaryValidator.SceneLabel?,
         landmarks: [EpisodeFingerprintLandmark],
-        chapterMode: Bool = false
+        chapterMode: Bool = false,
+        blankReason: String? = nil
     ) -> PortableListeningMapScene {
         let title = chapterMode ? (draft.publisherTitle ?? label?.title) : (label?.title ?? draft.publisherTitle)
         let nearestEvidence = landmarks.min {
@@ -159,7 +160,7 @@ public enum EpisodeMapAssembly {
             summaryAssetId: nil,
             summaryProvenance: stored.provenance,
             eligibility: eligibility,
-            eligibilityReason: label?.eligibilityReason,
+            eligibilityReason: label?.eligibilityReason ?? blankReason,
             startAnchor: PortableAnchorEvidence(
                 anchorType: .transcript,
                 mediaTimeMs: draft.startMs,

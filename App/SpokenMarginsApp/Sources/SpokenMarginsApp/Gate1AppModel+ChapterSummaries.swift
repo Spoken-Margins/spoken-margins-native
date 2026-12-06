@@ -17,7 +17,9 @@ extension Gate1AppModel {
             followsChapters: selectedItem.listeningMapFollowsChapters,
             savedSummaries: selectedItem.chapterSummaries,
             progress: episodeMapPreparer.chapterProgress[itemId],
-            downloadState: podcastDownloadRecords[itemId]?.state
+            downloadState: podcastDownloadRecords[itemId]?.state,
+            isWaitingForDownload: pendingMapGenerationItemId == itemId,
+            savedTooLittleSpeech: selectedItem.chapterSummariesTooLittleSpeech
         )
     }
 
@@ -52,11 +54,10 @@ extension Gate1AppModel {
     }
 
     /// A chapter run finished for the item on screen: one announcement, never one per row.
-    func announceChapterSummariesIfDone(itemId: String) -> Bool {
-        guard episodeMapPreparer.chapterProgress[itemId]?.stage == .done else { return false }
+    func announceChapterSummariesIfDone(itemId: String) {
+        guard episodeMapPreparer.chapterProgress[itemId]?.stage == .done else { return }
         #if canImport(SwiftUI)
         AccessibilityNotification.Announcement(ChapterSummaryButtonState.readyAnnouncement).post()
         #endif
-        return true
     }
 }

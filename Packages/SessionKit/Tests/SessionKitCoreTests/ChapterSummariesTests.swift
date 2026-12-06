@@ -29,6 +29,30 @@ final class ChapterSummariesTests: XCTestCase {
         XCTAssertEqual(drafts.last?.endMs, 1_500_000)
     }
 
+    func testChaptersThatShareAStartOrStartPastTheEndStillGetOneSceneEach() {
+        let chapters = [
+            Self.chapter("a", "A", 0), Self.chapter("b", "B", 60_000), Self.chapter("c", "C", 60_000),
+            Self.chapter("late", "Late", 2_000_000),
+        ]
+        let drafts = EpisodeSceneSegmenter.makeDrafts(timeline: Self.timeline(chapters: chapters, durationMs: 1_500_000))
+        XCTAssertEqual(drafts.map(\.id), ["a-scene-1", "b-scene-1", "c-scene-1", "late-scene-1"])
+        let map = Self.proposal(scenes: drafts.map {
+            EpisodeMapAssembly.scene(draft: $0, label: nil, landmarks: [], chapterMode: true)
+        })
+        XCTAssertTrue(ChapterFollowingMap.follows(proposal: map, projection: nil, publisherChapters: chapters))
+    }
+
+    func testAMapWhoseEveryChapterWasTooShortSaysSoAfterARelaunch() {
+        let draft = EpisodeSceneDraft(
+            id: "a-scene-1", order: 0, startMs: 0, endMs: 1, startTranscriptSegmentId: nil, endTranscriptSegmentId: nil,
+            publisherTitle: "A")
+        let short = EpisodeMapAssembly.scene(
+            draft: draft, label: nil, landmarks: [], chapterMode: true, blankReason: ChapterFollowingMap.tooLittleSpeechReason)
+        XCTAssertTrue(ChapterFollowingMap.everyChapterTooShort(Self.proposal(scenes: [short])))
+        XCTAssertFalse(ChapterFollowingMap.everyChapterTooShort(Self.chapterMap()))
+        XCTAssertFalse(ChapterFollowingMap.everyChapterTooShort(nil))
+    }
+
     func testOnlyTranscriptSectionsKeepTheOldSplitScenes() {
         let timeline = Self.timeline(chapters: [Self.chapter("ch-transcript-0", "Section", 0)], durationMs: 1_500_000)
         XCTAssertFalse(EpisodeSceneSegmenter.isChapterMode(timeline: timeline))
@@ -195,16 +219,24 @@ final class ChapterSummariesTests: XCTestCase {
         XCTAssertEqual(kind(chapters: described), .hidden, "every chapter already has the publisher's description")
         XCTAssertEqual(kind(follows: true, saved: ["ana": "x"]), .done)
         XCTAssertEqual(kind(follows: true, saved: [:]), .tryAgain, "a run that saved no sentence earns no tag")
+        let tooShort = ChapterSummaryButtonState.state(
+            isPodcastEpisode: true, mediaChapters: Self.publisherChapters, modelAvailable: true,
+            followsChapters: true, savedSummaries: [:], progress: nil, savedTooLittleSpeech: true)
+        XCTAssertEqual(tooShort.kind, .hidden, "every chapter too short hides the button after a relaunch too")
+        XCTAssertEqual(tooShort.reasonLine, ChapterSummaryButtonState.reason(.tooLittleSpeech))
     }
 
     func testEveryRunStateHasItsExactLabelReasonAndVoiceOverWords() {
-        func state(_ stage: EpisodeMapProgress.Stage, decided: Int = 0, total: Int = 8, download: PodcastDownloadState? = nil)
+        func state(
+            _ stage: EpisodeMapProgress.Stage, decided: Int = 0, total: Int = 8,
+            download: PodcastDownloadState? = .downloading, waiting: Bool = true
+        )
             -> ChapterSummaryButtonState {
             ChapterSummaryButtonState.state(
                 isPodcastEpisode: true, mediaChapters: Self.publisherChapters, modelAvailable: true,
                 followsChapters: false, savedSummaries: [:],
                 progress: EpisodeMapProgress(itemId: "A", stage: stage, decided: decided, total: total),
-                downloadState: download)
+                downloadState: download, isWaitingForDownload: waiting)
         }
         XCTAssertEqual(ChapterSummaryButtonState(kind: .summarize).label, "Summarize")
         XCTAssertEqual(ChapterSummaryButtonState(kind: .summarize).accessibilityLabel, "Summarize chapters")
@@ -250,6 +282,13 @@ final class ChapterSummariesTests: XCTestCase {
         XCTAssertEqual(state(.downloading, download: .failed).reasonLine, ChapterSummaryButtonState.reason(.download))
         XCTAssertEqual(state(.downloading, download: .failed).kind, .tryAgain)
         XCTAssertEqual(state(.downloading, download: .streamingOnly).kind, .hidden)
+        // A download that went away, or a request the preparer dropped, never leaves the button stuck on Downloading.
+        XCTAssertEqual(state(.downloading, download: nil).kind, .tryAgain)
+        XCTAssertEqual(state(.downloading, download: .evicted).kind, .tryAgain)
+        XCTAssertEqual(state(.downloading, waiting: false).reasonLine, ChapterSummaryButtonState.reason(.other))
+        XCTAssertEqual(state(.downloading, download: .waitingForWiFi).kind, .downloading)
+        // A finished run shows the tag at once, before the screen's reload of the saved map lands.
+        XCTAssertEqual(state(.done).kind, .done)
         XCTAssertEqual(ChapterSummaryButtonState(kind: .done).accessibilityLabel, "Chapter summaries written by on-device AI")
     }
 
