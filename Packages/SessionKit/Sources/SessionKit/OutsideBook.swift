@@ -281,6 +281,13 @@ public enum OutsideBookAppend {
         public var record: LiveSessionRecord?
         public var removedSavedMarginIds: [String]
         public var removedSession: LiveSession?
+
+        public init(text: String, record: LiveSessionRecord?, removedSavedMarginIds: [String], removedSession: LiveSession?) {
+            self.text = text
+            self.record = record
+            self.removedSavedMarginIds = removedSavedMarginIds
+            self.removedSession = removedSession
+        }
     }
 
     /// The book's sessions in order, with where each block starts. The first one starts at 0.
