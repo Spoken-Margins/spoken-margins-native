@@ -51,8 +51,14 @@ extension Gate1AppModel {
             var forReview: [URL] = []
             for packet in backup.packets {
                 let outcome = await packageImport.stageFromBackup(from: packet.url, name: packet.name)
-                if outcome == .needsReview { forReview.append(packet.url) }
+                if case .needsReview = outcome { forReview.append(packet.url) }
                 outcomes.append(outcome)
+            }
+            // The packets that need the listener are queued for the usual sheet first, so the queue's own "another packet
+            // is waiting" banner can't replace the summary, which names every failure (#5865 audit). Each is copied into
+            // its own folder as it is staged, so the backup's folder can go once they are queued.
+            for url in forReview {
+                _ = await stageSpokenMarginsPackage(from: url, announcesRejection: false) // a restore of an audiobook's audio included
             }
             hangTelemetry.labels.scoped("marginsBackup.summary") {
                 diagnostics["lastMarginsBackup"] = "packets:\(backup.packets.count)"
@@ -64,11 +70,6 @@ extension Gate1AppModel {
                     }
                 }
                 if addedOrPending { reportConfirmation(summary) } else { reportFailure(summary) }
-            }
-            // After the summary, the packets that need the listener come up in the usual sheet, one after another. Each
-            // is copied into its own folder as it is staged, so the backup's folder can go once they are queued.
-            for url in forReview {
-                _ = await stageSpokenMarginsPackage(from: url, announcesRejection: true) // a restore of an audiobook's audio included
             }
             Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: backup.folder) }
         }

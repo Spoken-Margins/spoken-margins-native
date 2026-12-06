@@ -129,12 +129,13 @@ public enum MarginsBackupArchive {
 
 /// What one packet from a backup did, and the one line the listener is told about the whole backup (#4719).
 public enum MarginsBackupImportOutcome: Equatable, Sendable {
-    /// Imported: `newMarginCount` Margins added to the Library item.
-    case added(newMarginCount: Int)
-    /// Already in the Library from an earlier import; nothing added.
-    case alreadyIn
-    /// Opened by itself after the summary: the listener picks its source or sees a Listening Map in the usual sheet, or an
-    /// audiobook's Margins are placed on their own audio again.
+    /// Imported onto the Library item `itemId`: `newMarginCount` Margins added. An episode with more than 50 Margins
+    /// comes in two or more packets, so the summary counts items, not packets.
+    case added(itemId: String, newMarginCount: Int)
+    /// Already in the Library item `itemId` from an earlier import; nothing added.
+    case alreadyIn(itemId: String)
+    /// Opened by itself after the others: the listener picks its source or sees a Listening Map in the usual sheet, or
+    /// an audiobook's Margins are placed on their own audio again.
     case needsReview
     /// Couldn't be imported: `title` is the episode, `reason` is what went wrong in the listener's words.
     case failed(title: String, reason: String)
@@ -143,22 +144,26 @@ public enum MarginsBackupImportOutcome: Equatable, Sendable {
 public enum MarginsBackupImportSummary {
     /// One line for the whole backup: what was added, what was already there, what is shown next, and each failure by name.
     public static func text(for outcomes: [MarginsBackupImportOutcome]) -> String {
-        var addedItems = 0, addedMargins = 0, alreadyIn = 0, needsReview = 0
+        var addedItems: [String] = [], seenItems: [String] = []
+        var addedMargins = 0, needsReview = 0
         var failures: [(title: String, reason: String)] = []
         for outcome in outcomes {
             switch outcome {
-            case .added(let count) where count > 0:
-                addedItems += 1
+            case .added(let itemId, let count):
+                if !seenItems.contains(itemId) { seenItems.append(itemId) }
+                if count > 0, !addedItems.contains(itemId) { addedItems.append(itemId) }
                 addedMargins += count
-            case .added, .alreadyIn: // an import that added nothing new was already in the Library
-                alreadyIn += 1
+            case .alreadyIn(let itemId):
+                if !seenItems.contains(itemId) { seenItems.append(itemId) }
             case .needsReview: needsReview += 1
             case .failed(let title, let reason): failures.append((title, reason))
             }
         }
+        // An item that gained a Margin from any of its packets counts as added, never also as already there.
+        let alreadyIn = seenItems.count - addedItems.count
         var parts: [String] = []
-        if addedItems > 0 {
-            parts.append("Added \(count(addedMargins, "Margin", "Margins")) on \(count(addedItems, "episode", "episodes")) from your backup.")
+        if !addedItems.isEmpty {
+            parts.append("Added \(count(addedMargins, "Margin", "Margins")) on \(count(addedItems.count, "episode", "episodes")) from your backup.")
         }
         if alreadyIn > 0 {
             parts.append(alreadyIn == 1 ? "1 episode was already in your Library." : "\(alreadyIn) episodes were already in your Library.")

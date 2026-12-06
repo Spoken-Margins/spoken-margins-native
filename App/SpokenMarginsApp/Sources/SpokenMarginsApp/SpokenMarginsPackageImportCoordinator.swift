@@ -521,11 +521,11 @@ final class SpokenMarginsPackageImportCoordinator {
         do {
             guard let digest = contents.manifest.contentDigest else { throw SpokenMarginsPackageArchiveError.invalidDigest }
             let duplicate = try await lookUpDuplicate(digest: digest, store: store)
-            if case .alreadyImported = duplicate.check {
+            if case .alreadyImported(let existingItemId) = duplicate.check {
                 await removeFolderIfNothingNamesIt(root)
                 environment.recordDiagnostic("lastBackupPacketImport", "duplicate:\(digest)")
                 // An audiobook's packet places its Margins on the listener's own audio again, which `stage` does.
-                return duplicate.item?.mediaType == "audiobook" ? .needsReview : .alreadyIn
+                return duplicate.item?.mediaType == "audiobook" ? .needsReview : .alreadyIn(itemId: existingItemId)
             }
             let matchingItemId = try await lookUpSourceMatch(for: contents, store: store).itemId
             let review = SpokenMarginsPackageImportReview(
@@ -567,7 +567,7 @@ final class SpokenMarginsPackageImportCoordinator {
             }
             environment.recordDiagnostic("lastBackupPacketImport", "imported:\(committed.layerId):\(committed.newMarginCount)")
             await removeFolderIfNothingNamesIt(root)
-            return .added(newMarginCount: committed.newMarginCount)
+            return .added(itemId: itemId, newMarginCount: committed.newMarginCount)
         } catch {
             await removeFolderIfNothingNamesIt(root)
             environment.recordDiagnostic("lastBackupPacketImport", "failed:\(SafeErrorText.describe(error))")

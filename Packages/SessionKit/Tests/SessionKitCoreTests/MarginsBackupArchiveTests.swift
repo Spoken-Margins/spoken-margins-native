@@ -118,15 +118,29 @@ final class MarginsBackupArchiveTests: XCTestCase {
     func testTheSummaryCountsWhatWasAddedWhatWasThereWhatIsNextAndNamesEachFailure() {
         XCTAssertEqual(
             MarginsBackupImportSummary.text(for: [
-                .added(newMarginCount: 3), .added(newMarginCount: 1), .added(newMarginCount: 0), .alreadyIn,
+                .added(itemId: "a", newMarginCount: 3), .added(itemId: "b", newMarginCount: 1),
+                .added(itemId: "c", newMarginCount: 0), .alreadyIn(itemId: "d"),
                 .needsReview, .failed(title: "Episode 4", reason: "This file needs a newer version of Spoken Margins."),
             ]),
             "Added 4 Margins on 2 episodes from your backup. 2 episodes were already in your Library. "
                 + "1 more opens next. "
                 + "“Episode 4” couldn’t be added. This file needs a newer version of Spoken Margins."
         )
-        XCTAssertEqual(MarginsBackupImportSummary.text(for: [.added(newMarginCount: 1)]), "Added 1 Margin on 1 episode from your backup.")
-        XCTAssertEqual(MarginsBackupImportSummary.text(for: [.alreadyIn]), "1 episode was already in your Library.")
+        XCTAssertEqual(MarginsBackupImportSummary.text(for: [.added(itemId: "a", newMarginCount: 1)]), "Added 1 Margin on 1 episode from your backup.")
+        XCTAssertEqual(MarginsBackupImportSummary.text(for: [.alreadyIn(itemId: "a")]), "1 episode was already in your Library.")
         XCTAssertEqual(MarginsBackupImportSummary.text(for: []), "Nothing in this backup could be added.")
+    }
+
+    /// The web writes one packet per 50 Margins, so an episode with 60 comes in two packets (#5865 audit).
+    func testAnEpisodeInSeveralPacketsCountsOnce() {
+        XCTAssertEqual(
+            MarginsBackupImportSummary.text(for: [.added(itemId: "a", newMarginCount: 50), .added(itemId: "a", newMarginCount: 10)]),
+            "Added 60 Margins on 1 episode from your backup.")
+        XCTAssertEqual(
+            MarginsBackupImportSummary.text(for: [.alreadyIn(itemId: "a"), .alreadyIn(itemId: "a")]),
+            "1 episode was already in your Library.")
+        XCTAssertEqual(
+            MarginsBackupImportSummary.text(for: [.alreadyIn(itemId: "a"), .added(itemId: "a", newMarginCount: 10)]),
+            "Added 10 Margins on 1 episode from your backup.")
     }
 }
