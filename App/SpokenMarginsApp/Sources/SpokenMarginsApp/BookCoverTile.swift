@@ -20,7 +20,7 @@ struct BookCoverTile: View {
         ZStack(alignment: .leading) {
             shape.fill(background)
             Rectangle()
-                .fill(Color.black.opacity(0.22))
+                .fill(AppColors.secondaryText.opacity(0.28)) // the spine; no text on it
                 .frame(width: 3)
                 .clipShape(shape)
             Text(OutsideBook.monogram(title))
@@ -30,7 +30,7 @@ struct BookCoverTile: View {
             if kind == .audiobook {
                 Image(systemName: "headphones")
                     .font(.system(size: isLarge ? 15 : 9, weight: .semibold))
-                    .foregroundStyle(AppColors.listeningAccent.opacity(0.85))
+                    .foregroundStyle(AppColors.listeningAccent)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(isLarge ? 8 : 4)
             }

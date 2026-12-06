@@ -126,7 +126,7 @@ struct LiveSessionStartSheet: View {
                 .font(.headline)
                 .foregroundStyle(AppColors.text)
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                TextField(kind == .paper ? "Page" : "0:00", text: $place)
+                AppTextField(kind == .paper ? "Page" : "0:00", text: $place)
                     .font(.system(size: 34, weight: .semibold))
                     .keyboardType(.numbersAndPunctuation)
                     .focused($focus, equals: .place)
@@ -220,7 +220,7 @@ struct LiveSessionBookEndSheet: View {
                         Text(conflict.description()).font(.footnote).foregroundStyle(AppColors.secondaryText)
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        TextField(session.kind == .paper ? "Page" : "1:23:10", text: $place)
+                        AppTextField(session.kind == .paper ? "Page" : "1:23:10", text: $place)
                             .font(.system(size: 34, weight: .semibold))
                             .keyboardType(.numbersAndPunctuation)
                             .focused($focused)
