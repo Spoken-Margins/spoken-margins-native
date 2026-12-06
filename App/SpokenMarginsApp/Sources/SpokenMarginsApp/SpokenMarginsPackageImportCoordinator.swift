@@ -486,6 +486,95 @@ final class SpokenMarginsPackageImportCoordinator {
         }
     }
 
+    // MARK: Backup import (#4719)
+
+    /// One packet from the web's "Back up all Margins" `.zip`: the `stage` and `confirm` steps with no sheet, no
+    /// navigation, no playback and no banner of their own, so a backup of thirty episodes is one step and one summary
+    /// (`MarginsBackupImport`). A packet already in the Library adds nothing. A packet that needs the listener (its source
+    /// isn't in the packet and can't be fetched, it is a Listening Map, or it is an audiobook's packet already in, whose
+    /// audio a restore places) comes back `.needsReview`, and the caller stages it after the summary. Opening the backup
+    /// is the listener's action, so an episode or article is fetched as a tapped packet's would be. The caller owns
+    /// `sourceURL` and removes it afterwards.
+    func stageFromBackup(from sourceURL: URL, name: String) async -> MarginsBackupImportOutcome {
+        // A review the listener is importing commits too; `commit` takes one writer at a time (#2509).
+        while isImporting {
+            try? await Task.sleep(for: .milliseconds(200))
+            if Task.isCancelled { return .failed(title: name, reason: "The import was stopped.") }
+        }
+        environment.bootstrapLibrary()
+        guard let store = try? environment.requireStore(),
+              let support = try? environment.applicationSupportDirectory() else {
+            return .failed(title: name, reason: "The Library isn’t open yet. Open the backup again in a moment.")
+        }
+        let root = support.appending(path: "SpokenMargins/IncomingPackages/\(UUID().uuidString)", directoryHint: .isDirectory)
+        stagingFolders.insert(root.lastPathComponent)
+        defer { stagingFolders.remove(root.lastPathComponent) }
+        let contents: VerifiedSpokenMarginsPackage
+        do {
+            contents = try await Self.copyAndRead(from: sourceURL, into: root)
+        } catch {
+            await removeFolderIfNothingNamesIt(root)
+            environment.recordDiagnostic("lastBackupPacketImport", "rejected:\(SharedMarginsImportMessage.diagnosticDetail(error))")
+            return .failed(title: name, reason: SharedMarginsImportMessage.userFacing(error))
+        }
+        let title = contents.manifest.item.title.isEmpty ? name : contents.manifest.item.title
+        do {
+            guard let digest = contents.manifest.contentDigest else { throw SpokenMarginsPackageArchiveError.invalidDigest }
+            let duplicate = try await lookUpDuplicate(digest: digest, store: store)
+            if case .alreadyImported(let existingItemId) = duplicate.check {
+                await removeFolderIfNothingNamesIt(root)
+                environment.recordDiagnostic("lastBackupPacketImport", "duplicate:\(digest)")
+                // An audiobook's packet places its Margins on the listener's own audio again, which `stage` does.
+                return duplicate.item?.mediaType == "audiobook" ? .needsReview : .alreadyIn(itemId: existingItemId)
+            }
+            let matchingItemId = try await lookUpSourceMatch(for: contents, store: store).itemId
+            let review = SpokenMarginsPackageImportReview(
+                packageURL: root.appending(path: "package.spokenmargins"), extractionDirectory: root,
+                contents: contents, matchingItemId: matchingItemId
+            )
+            if review.isListeningMap || review.requiresRecipientItem {
+                // The sheet that asks for the source, or shows the map, comes up as for any packet opened by itself.
+                await removeFolderIfNothingNamesIt(root)
+                return .needsReview
+            }
+            let itemId: String
+            switch PackageImportPolicy.itemSource(
+                matchingItemId: matchingItemId, transportKind: contents.manifest.itemTransport.kind,
+                itemType: contents.manifest.item.itemType
+            ) {
+            case .existing(let matchingId): itemId = matchingId
+            case .embeddedText: itemId = try await installEmbeddedItem(from: contents, store: store)
+            case .acquirePodcast: itemId = try await environment.acquirePodcast(contents.manifest.item)
+            case .acquireArticle: itemId = try await environment.acquireArticle(contents.manifest.item)
+            }
+            let committed = try await commit(contents, itemId: itemId, shareLinkId: nil, store: store)
+            // From here the Margins are in the Library: the Library rows update; nothing opens and nothing plays.
+            try? await environment.refreshImportedLibrary(store)
+            if environment.selectedItemID() == itemId { environment.refreshSelectedItemQuietly() }
+            do {
+                if let item = committed.item, item.media?.sourceType == .remoteStream,
+                   let rawURL = item.media?.url, let remoteURL = URL(string: rawURL) {
+                    environment.registerRemoteDownload(itemId, remoteURL)
+                }
+                if let item = committed.item, let admission = committed.localAudioAdmission {
+                    try await placeOnOwnedAudio(item, contents: contents, admission: admission)
+                } else if let localURL = environment.validatedLocalURL(itemId) {
+                    environment.resolvePodcastCommentary(itemId, localURL)
+                }
+            } catch {
+                // The Margins are saved; placing them on the listener's own audio can be done again by a restore.
+                environment.recordDiagnostic("lastBackupPacketPlacement", "not_placed:\(committed.layerId):\(SafeErrorText.describe(error))")
+            }
+            environment.recordDiagnostic("lastBackupPacketImport", "imported:\(committed.layerId):\(committed.newMarginCount)")
+            await removeFolderIfNothingNamesIt(root)
+            return .added(itemId: itemId, newMarginCount: committed.newMarginCount)
+        } catch {
+            await removeFolderIfNothingNamesIt(root)
+            environment.recordDiagnostic("lastBackupPacketImport", "failed:\(SafeErrorText.describe(error))")
+            return .failed(title: title, reason: SharedMarginsImportMessage.userFacing(error))
+        }
+    }
+
     /// The model's restore-audio task: places an already-imported listening package on the listener's audio.
     func restoreAudio(_ restore: RestoreAudio) async {
         defer { restoringFolders.remove(restore.directory.lastPathComponent) }

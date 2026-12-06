@@ -131,7 +131,8 @@ public enum SpokenMarginsPackageArchive {
     public static let mimeType = "application/vnd.spokenmargins.package+zip"
     public static let schemaVersion = "spoken-margins.package.v1"
 
-    private static let maximumPackageBytes: UInt64 = 100 * 1_024 * 1_024
+    /// Also the cap on one packet inside a Margins backup `.zip` (`MarginsBackupArchive`, #4719).
+    static let maximumPackageBytes: UInt64 = 100 * 1_024 * 1_024
     private static let maximumManifestBytes: UInt64 = 1 * 1_024 * 1_024
     private static let maximumArtifactBytes: UInt64 = 5 * 1_024 * 1_024
     private static let maximumAudioBytes: UInt64 = 20 * 1_024 * 1_024
@@ -1108,7 +1109,8 @@ public enum SpokenMarginsPackageArchive {
     }
 
     /// The reader's zip-bomb check, shared with the writer so the two cannot drift apart (#946).
-    private static func exceedsCompressionRatioLimit(uncompressedSize: UInt64, compressedSize: UInt64) -> Bool {
+    /// A Margins backup `.zip` holds its packets to the same check (`MarginsBackupArchive`, #4719).
+    static func exceedsCompressionRatioLimit(uncompressedSize: UInt64, compressedSize: UInt64) -> Bool {
         compressedSize > 0 && uncompressedSize / max(1, compressedSize) > maximumCompressionRatio
     }
 
