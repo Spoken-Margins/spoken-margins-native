@@ -130,6 +130,20 @@ final class PaperEntryImportTests: XCTestCase {
         XCTAssertEqual(PaperCitation.merged(extracted: extracted, entry: paper())?.doi, "10.1000/xyz123")
     }
 
+    /// #4342 widened `normalizedDOI`, which decides here whether the PDF's own DOI wins: each widened form counts as one.
+    func testAnExtractedDOIInAWidenedFormWins() {
+        for raw in ["https://www.doi.org/10.5555/own", "http://www.doi.org/10.5555/own", "urn:doi:10.5555/own", "10.5555/own.",
+                    "10.5555/own;", "10.5555/own,", "10.5555/own)", "(10.5555/own)", "\"10.5555/own\"", "info:doi/10.5555/own",
+                    "https://doi.org/10.5555/own?via=ihub", "https://doi.org/10.5555/own#top"] {
+            let extracted = PDFBibliography(doi: raw, title: "PDF title")
+            XCTAssertEqual(PaperCitation.merged(extracted: extracted, entry: paper())?.doi, raw, raw)
+        }
+        for raw in ["urn:doi:", "https://www.doi.org/", "10.5555", "info:doi/", "https://doi.org/?via=ihub"] {
+            let extracted = PDFBibliography(doi: raw, title: "PDF title")
+            XCTAssertEqual(PaperCitation.merged(extracted: extracted, entry: paper())?.doi, "10.1000/xyz123", raw)
+        }
+    }
+
     // MARK: Abstract item
 
     func testTheAbstractItemOfARealPaper() throws {

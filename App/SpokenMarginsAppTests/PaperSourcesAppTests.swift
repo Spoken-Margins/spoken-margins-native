@@ -88,14 +88,25 @@ final class PaperSourcesAppTests: XCTestCase {
         replies.byPath["\(base)/collections/READING1/items/top"] = PaperFetchReply(status: 200, data: items(), totalResults: 2)
         replies.byPath["\(base)/collections/READING1/items"] = PaperFetchReply(status: 200, data: attachments())
         replies.byPath["\(base)/items/ATTACHP1/file"] = PaperFetchReply(status: 200, data: try pdfBytes())
-        let papers = PaperSourcesState(credentials: credentials.store, transport: replies.transport)
+        // #4342: the key check says whose key it is, so Connect takes the key alone (a read-only key, as #4341 asked).
+        replies.byPath["/keys/current"] = PaperFetchReply(status: 200, data: Data("""
+        {"key": "x", "userID": \(Self.userID), "username": "testlistener", "access": {"user": {"library": true, "files": true}}}
+        """.utf8))
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "PaperSourcesAppTests-\(UUID().uuidString)"))
+        let papers = PaperSourcesState(credentials: credentials.store, transport: replies.transport, defaults: defaults)
 
-        // Settings › Zotero: a wrong ID is refused before any request; the right one connects and lists the collection.
-        let refused = await papers.connect(userID: "", apiKey: Self.key)
-        XCTAssertNotNil(refused)
+        // Settings › Zotero: an empty or malformed key is refused before any request; the right one connects and lists
+        // the collection.
+        let refused = await papers.connect(apiKey: "")
+        XCTAssertEqual(refused, "Enter your Zotero API key.")
+        let malformed = await papers.connect(apiKey: "not a key")
+        XCTAssertEqual(malformed, ZoteroConnectionInput.Problem.keyMalformed.message)
+        XCTAssertTrue(replies.requests.isEmpty, "nothing is sent for a key that can't be one")
         XCTAssertNil(papers.connection)
-        let connected = await papers.connect(userID: "\(Self.userID)", apiKey: Self.key)
+        let connected = await papers.connect(apiKey: Self.key)
         XCTAssertNil(connected)
+        XCTAssertEqual(papers.keyAccess?.userID, Self.userID)
+        XCTAssertEqual(papers.keyAccess?.canSendNotes, false, "a read-only key reads papers but can't add notes")
         XCTAssertEqual(papers.connection?.statusLine, "Connected as testlistener")
         XCTAssertEqual(papers.collections.map(\.name), ["PHIL 330 readings"])
         XCTAssertEqual(credentials.values["apiKey"], Self.key, "kept for the next launch")
@@ -165,6 +176,8 @@ final class PaperSourcesAppTests: XCTestCase {
         papers.disconnect()
         XCTAssertNil(credentials.values["apiKey"])
         XCTAssertNil(papers.connection)
+        XCTAssertNil(papers.keyAccess)
+        XCTAssertNil(defaults.data(forKey: ZoteroNoteSync.keyAccessKey), "Disconnect forgets the key's access too")
     }
 
     func testAPublicGroupLinkThatIsPrivateSaysSoAndFollowsNothing() async throws {
