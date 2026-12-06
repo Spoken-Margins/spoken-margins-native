@@ -9,6 +9,16 @@ description: How to file, complete or promote a Spoken Margins GitHub issue so i
 
 Search open issues first. On a duplicate, comment there instead of filing. One problem per issue.
 
+## One ask, one issue (2026-12-06)
+
+When the owner asks for something, the issue holds his whole ask, not a piece of it. On 2026-12-06 he found that his ask to talk to an AI about a topic, have it gather primary sources and put Margins on them so he could skim a big review had been filed as three sibling issues (#5474, #5475, #5604), each designed and built alone, and none joined them; and a research log (#483) had become a listener feature with no Design. "One problem per issue" means one listener outcome, not one screen, one area or one step.
+
+1. **Quote his words.** Put the owner's own words in **Evidence**, verbatim with the date, ahead of any paraphrase. An agent's summary of his ask is never the only record of it (#1609, #3658).
+2. **The Outcome is the whole flow.** Write it from where the listener starts to where they end up, in his terms. Don't cut it down to what one PR can build: the design pass designs the whole flow (`Design/packet.md`), and the issue is built whole in one PR (2026-11-23).
+3. **Split only when the parts are separate outcomes**, each useful to a listener on its own, or for the database or packet change that must ship first. Then name the others under a **Same ask** line in each, and quote the owner's whole ask in each. Use GitHub's native "blocked by" link only where one part truly waits on another (the database or packet change that ships first): a blocked-by link is a hold ("Queue state" below), and it would park a sibling that could be built now.
+4. **Before filing, look for the pieces already filed.** Search for open issues that carry part of the same ask. Add to the issue that holds the most of it rather than filing a sibling, and name the others under **Same ask**.
+5. **Place it.** Name the use case and the state the listener starts in and ends in, from `Design/user-flow/user-flow.json`, under **Evidence** or **Outcome**. If the job already has a door (`python3 scripts/flow_audit.py --job "<job>"`), say whether the new work replaces it.
+
 An issue is built whole, in one PR, by one thread (Cole, 2026-11-23). Don't write a plan of steps or slices into it that expects several PRs. The only split is two PRs, when a database or packet change must ship before the feature; say so in **Done when** if it applies.
 
 ## Body headings
