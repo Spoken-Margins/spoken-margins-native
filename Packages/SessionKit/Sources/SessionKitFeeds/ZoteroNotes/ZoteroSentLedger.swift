@@ -6,15 +6,16 @@ import SessionKit
 // account connected again sends nothing twice.
 
 /// Where a note stands.
-public enum ZoteroNoteState: String, Codable, Equatable, Sendable {
+public enum ZoteroNoteState: String, Codable, CaseIterable, Equatable, Sendable {
     /// Gathered, not yet in Zotero.
     case pending
     /// In Zotero, as the app last wrote or adopted it.
     case sent
     /// The entry it sat on left My Library (deleted, moved to the trash, or merged into another entry). The note may be
-    /// gone with it, waiting in the trash, or moved to the merged entry, so it is read again (`ZoteroNotesAPI.note`) at
-    /// its paper's next search: missing is `deletedInZotero`; alive under a live entry is `sent` (or
-    /// `changedInZotero`) again. Not counted meanwhile. The raw value is the name an earlier version of #4342 wrote
+    /// gone with it, waiting in the trash, or moved to the merged entry, so it is read again (`ZoteroNotesAPI.note`) on
+    /// every pass where its paper's wait is over, matched or not: missing is `deletedInZotero`; alive under a live entry
+    /// is `sent` (or `changedInZotero`) again; under an entry still in the trash while the paper matches another live
+    /// entry, `pending`, to be written on that entry. Not counted meanwhile. The raw value is the name an earlier version of #4342 wrote
     /// for "gone for good", so a ledger written then reads as this state and its notes recover.
     case needsCheck = "goneFromLibrary"
     /// The listener edited it in Zotero. Edits in Zotero win: it is never overwritten.
@@ -43,11 +44,15 @@ public struct ZoteroNoteRecord: Codable, Equatable, Sendable {
     public var preview: String?
     /// The Margin was deleted (or its item was) after its note was sent. The note stays in Zotero; Undo clears this.
     public var marginGone: Bool?
+    /// The note the app last wrote for this Margin on an entry that went to the trash, when the paper's identifier then
+    /// matched another live entry and the Margin went back to `pending` to be written there. Adoption then takes a note
+    /// with this Margin's `ref` only from the paper's current entry, so the copy left in the trash is never taken back.
+    public var leftNoteKey: String?
 
     public init(
         itemId: String, noteKey: String? = nil, parentKey: String? = nil, version: Int? = nil, sentAt: Date? = nil, inputsDigest: String,
         sentPlainDigest: String? = nil, state: ZoteroNoteState = .pending, page: Int? = nil, preview: String? = nil,
-        marginGone: Bool? = nil
+        marginGone: Bool? = nil, leftNoteKey: String? = nil
     ) {
         self.itemId = itemId
         self.noteKey = noteKey
@@ -60,6 +65,7 @@ public struct ZoteroNoteRecord: Codable, Equatable, Sendable {
         self.page = page
         self.preview = preview
         self.marginGone = marginGone
+        self.leftNoteKey = leftNoteKey
     }
 
     /// Counted as a note in Zotero: sent, or edited there.

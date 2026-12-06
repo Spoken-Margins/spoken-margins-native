@@ -211,6 +211,18 @@ public struct ZoteroFirstSend: Equatable, Sendable {
     public var sendButton: String { "Send \(ZoteroWords.margins(margins))" }
 }
 
+/// Where the screens account for one note.
+public enum ZoteroNoteShown: Equatable, Sendable {
+    /// In `noteCount` (and, edited there, in Skipped's "Left as they are").
+    case counted
+    /// In `waitingCount`: its paper has an entry, or its search hasn't finished, and a pass writes or reads it.
+    case waiting
+    /// On a paper in this Skipped section.
+    case skippedPaper(ZoteroSkipReason)
+    /// The listener deleted it in Zotero: never recreated, and not counted.
+    case deletedByListener
+}
+
 /// The ledger, read for the screens.
 public struct ZoteroSyncReport: Equatable, Sendable {
     public var account: ZoteroLedgerAccount
@@ -224,12 +236,23 @@ public struct ZoteroSyncReport: Equatable, Sendable {
     /// The distinct papers holding those notes.
     public var paperCount: Int { Set(liveNotes.map(\.itemId)).count }
 
-    /// Notes not yet sent on papers that are matched, and sent notes whose Margin changed: "Offline · 2 waiting".
+    /// Where a note is accounted for. Exhaustive over `ZoteroNoteState`, so a new state can't be added without deciding
+    /// where the listener sees it; `ZoteroNoteSyncPass` revisits every `waiting` note (`isDue`, `creatable`).
+    public func shown(_ note: ZoteroNoteRecord) -> ZoteroNoteShown {
+        switch note.state {
+        case .sent, .changedInZotero: return .counted
+        case .deletedInZotero: return .deletedByListener
+        case .pending, .needsCheck:
+            if let skip = account.papers[note.itemId]?.skip { return .skippedPaper(skip) }
+            return .waiting
+        }
+    }
+
+    /// Notes not yet sent (or read again) on papers that aren't skipped, and sent notes whose Margin changed:
+    /// "Offline · 2 waiting".
     public var waitingCount: Int {
         account.notes.values.filter { note in
-            if note.needsUpdate { return true }
-            guard note.state == .pending, let paper = account.papers[note.itemId] else { return false }
-            return paper.skip == nil
+            note.needsUpdate || (note.marginGone != true && account.papers[note.itemId] != nil && shown(note) == .waiting)
         }.count
     }
 

@@ -228,11 +228,27 @@ public enum ZoteroNoteSyncPass {
             }
         }
 
-        private func hasPendingNotes(_ itemId: String) -> Bool {
-            account.notes.values.contains { $0.itemId == itemId && $0.state == .pending }
+        /// The one rule for which papers a pass looks at in Zotero. A note that is neither in Zotero nor finished is
+        /// `pending` (written by `create` once its paper has an entry) or `needsCheck` (read by `check`). So a paper is due,
+        /// once its wait is over, when it has a `needsCheck` note, matched or not, or a `pending` note and no entry. Every
+        /// other place a non-finished note can sit is a paper on Skipped (`ZoteroSyncReport.shown`). The switch is
+        /// exhaustive so a new state can't be added without deciding which pass revisits it;
+        /// `testEveryNoteStateEndsSentShownOrSkipped` holds the rule.
+        private func isDue(_ itemId: String, _ paper: ZoteroPaperRecord, at date: Date) -> Bool {
+            guard paper.hasIdentifier, paper.skip != .refused, (paper.nextSearchAt ?? .distantPast) <= date else { return false }
+            var pending = false
+            var toCheck = false
+            for note in account.notes.values where note.itemId == itemId {
+                switch note.state {
+                case .pending: pending = true
+                case .needsCheck: toCheck = true
+                case .sent, .changedInZotero, .deletedInZotero: break
+                }
+            }
+            return toCheck || (pending && paper.parentKey == nil)
         }
 
-        /// Notes whose entry left My Library, read again at their paper's next search.
+        /// Notes whose entry left My Library, read again whenever their paper is due.
         private func notesToCheck(_ itemId: String) -> [String] {
             account.notes.filter { $0.value.itemId == itemId && $0.value.state == .needsCheck }.map(\.key).sorted()
         }
@@ -255,10 +271,7 @@ public enum ZoteroNoteSyncPass {
                 account.papers[itemId]?.refusals = 0
                 account.papers[itemId]?.refusedUntil = nil
             }
-            var due = account.papers.filter { itemId, paper in
-                paper.hasIdentifier && paper.parentKey == nil && paper.skip != .refused
-                    && (paper.nextSearchAt ?? .distantPast) <= date && (hasPendingNotes(itemId) || !notesToCheck(itemId).isEmpty)
-            }.map(\.key)
+            var due = account.papers.filter { isDue($0.key, $0.value, at: date) }.map(\.key).sorted()
             guard !due.isEmpty else { return }
             try checkStillCurrent()
             let refreshed = try await ZoteroPaperMatch.refresh(account.library, api: api)
@@ -280,7 +293,8 @@ public enum ZoteroNoteSyncPass {
             let index = refreshed.index
             if index.isComplete {
                 for itemId in due {
-                    guard var paper = account.papers[itemId] else { continue }
+                    // A matched paper is due only to read its notes to check, below; its entry stands.
+                    guard var paper = account.papers[itemId], paper.parentKey == nil else { continue }
                     switch ZoteroPaperMatch.match(doi: paper.effectiveDOI, arxivId: paper.arxivId, in: index) {
                     case .single(let key):
                         paper.parentKey = key
@@ -314,7 +328,9 @@ public enum ZoteroNoteSyncPass {
         /// Reads a note whose entry left My Library. Missing, or trashed on its own under its paper's live entry: deleted
         /// in Zotero, never recreated. Alive under a live entry (the same one restored, or the one it was merged into):
         /// counted again, `sent` or `changedInZotero` by its words, and its paper is matched to that entry when the
-        /// search found none. Under an entry still in the trash: left to the next search.
+        /// search found none. Under an entry still in the trash (or gone) while the paper matches another live entry (the
+        /// listener saved the paper again): `pending`, so the Margin is written on that entry; the old note stays in the
+        /// trash. Under an entry still in the trash with no other entry matched: left to the paper's next search.
         private mutating func check(_ key: String, entries: inout [String: Bool]) async throws {
             guard var note = account.notes[key], let noteKey = note.noteKey else {
                 // Never reached Zotero: it waits to be sent like any other.
@@ -348,7 +364,23 @@ public enum ZoteroNoteSyncPass {
                 }
                 entries[parent] = parentIsLive
             }
-            guard parentIsLive else { return }
+            guard parentIsLive else {
+                guard let current = paper.parentKey, current != parent else { return }
+                if note.marginGone == true {
+                    // Nothing to write on the new entry: the Margin is gone too.
+                    account.notes[key] = nil
+                    return
+                }
+                note.leftNoteKey = noteKey
+                note.noteKey = nil
+                note.parentKey = nil
+                note.version = nil
+                note.sentAt = nil
+                note.sentPlainDigest = nil
+                note.state = .pending
+                account.notes[key] = note
+                return
+            }
             if reply.deleted {
                 note.state = .deletedInZotero
                 account.notes[key] = note
@@ -405,8 +437,11 @@ public enum ZoteroNoteSyncPass {
                 if let seconds = page.backoff { backoff = max(backoff ?? 0, seconds) }
                 for note in page.rows where note.tags.contains(ZoteroNoteBody.tag) {
                     let plain = ZoteroNotePlainText.plain(note.html)
-                    guard let ref = ZoteroNoteBody.ref(inPlainText: plain), let key = wanted.removeValue(forKey: ref),
+                    guard let ref = ZoteroNoteBody.ref(inPlainText: plain), let key = wanted[ref],
                           var record = account.notes[key] else { continue }
+                    // A Margin whose note was left in a trashed entry takes a note only from its paper's current entry.
+                    if record.leftNoteKey != nil, note.parentItem != account.papers[record.itemId]?.parentKey { continue }
+                    wanted[ref] = nil
                     let digest = ListeningEdition.digest(plain)
                     record.noteKey = note.key
                     record.version = note.version

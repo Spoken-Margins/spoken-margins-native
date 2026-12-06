@@ -719,6 +719,100 @@ final class ZoteroNoteSyncPassTests: XCTestCase {
         XCTAssertEqual(ZoteroSyncReport(account: ledger).noteCount, 2)
     }
 
+    /// Five Margins on "gut", sent to its entry E, which the listener then moves to the trash and saves again as E2 (same
+    /// DOI). Returns once a pass has run with E2 in My Library.
+    private func paperSavedAgainAfterItsEntryWasTrashed() async throws
+        -> (f: ZoteroLibraryFixture, server: FakeZoteroServer, entry: String, again: String, clock: ZoteroTestClock, outcome: ZoteroPassOutcome) {
+        let (f, server, entry) = try journeyLibrary()
+        for id in ["m4", "m5", "m6"] { try f.addMargin(itemId: "gut", id: id, words: "Margin \(id) on the gut paper.") }
+        let clock = ZoteroTestClock()
+        _ = try await zoteroPass(f, server, clock: clock)
+        XCTAssertEqual(server.notes(parent: entry).count, 5)
+        server.trashItem(entry)
+        clock.advance(600)
+        _ = try await zoteroPass(f, server, clock: clock)
+        XCTAssertEqual(try account(f, server).notes.values.filter { $0.itemId == "gut" && $0.state == .needsCheck }.count, 5)
+        let again = server.addPaper(doi: firstDOI, title: "Gut feelings")
+        // Gut's search after one miss waits ten minutes.
+        clock.advance(600)
+        let outcome = try await zoteroPass(f, server, clock: clock)
+        return (f, server, entry, again, clock, outcome)
+    }
+
+    func testAPaperSavedAgainAfterItsEntryWasTrashedGetsItsNotesOnTheNewEntry() async throws {
+        let (f, server, entry, again, clock, outcome) = try await paperSavedAgainAfterItsEntryWasTrashed()
+        XCTAssertEqual(outcome.created, 5)
+        XCTAssertEqual(server.notes(parent: again).count, 5, "the Margins go on the entry the DOI now matches")
+        XCTAssertEqual(server.notes(parent: entry).count, 5, "the old notes stay in the trashed entry")
+        var ledger = try account(f, server)
+        XCTAssertEqual(ledger.papers["gut"]?.parentKey, again)
+        XCTAssertNil(ledger.papers["gut"]?.skip)
+        let gut = ledger.notes.values.filter { $0.itemId == "gut" }
+        XCTAssertEqual(gut.count, 5)
+        XCTAssertTrue(gut.allSatisfy { $0.state == .sent && $0.parentKey == again && $0.leftNoteKey != nil })
+        XCTAssertEqual(ZoteroSyncReport(account: ledger).noteCount, 5)
+
+        try f.addMargin(itemId: "gut", id: "m1", words: "Ask Lena about the rat result.")
+        let edit = try await zoteroPass(f, server, clock: clock)
+        XCTAssertEqual(edit.updated, 1)
+        XCTAssertEqual(edit.created, 0)
+        let key = try sentNoteKey(f, server, "m1")
+        let note = try XCTUnwrap(server.notes.first { $0.key == key })
+        XCTAssertEqual(note.parentKey, again)
+        XCTAssertTrue(note.html.contains("rat result"))
+        ledger = try account(f, server)
+        let report = ZoteroSyncReport(account: ledger)
+        XCTAssertEqual(
+            ZoteroSyncReport.caption(enabled: true, report: report, ledgerUnreadable: false, sending: nil, lastOutcome: edit),
+            .sent(notes: 5, papers: 1, at: clock.now)
+        )
+    }
+
+    func testEmptyingTheTrashAfterThePaperWasSavedAgainChangesNothing() async throws {
+        let (f, server, entry, again, clock, _) = try await paperSavedAgainAfterItsEntryWasTrashed()
+        let before = try account(f, server).notes
+        server.deleteItem(entry)
+        server.resetRequests()
+        clock.advance(25 * 60 * 60)
+        let outcome = try await zoteroPass(f, server, clock: clock)
+        XCTAssertTrue(server.requests.contains { $0.path.hasSuffix("/deleted") }, "the pass read the deletion")
+        XCTAssertEqual(server.writeRequests, [])
+        XCTAssertEqual(outcome.created + outcome.updated + outcome.adopted, 0)
+        let ledger = try account(f, server)
+        XCTAssertEqual(ledger.notes, before)
+        XCTAssertEqual(ledger.papers["gut"]?.parentKey, again)
+        XCTAssertEqual(ZoteroSyncReport(account: ledger).noteCount, 5)
+    }
+
+    func testRestoringTheOldEntryAfterThePaperWasSavedAgainWritesNothingTwice() async throws {
+        let (f, server, entry, again, clock, _) = try await paperSavedAgainAfterItsEntryWasTrashed()
+        let before = try account(f, server).notes
+        server.restoreItem(entry)
+        for _ in 0..<3 {
+            server.resetRequests()
+            clock.advance(25 * 60 * 60)
+            _ = try await zoteroPass(f, server, clock: clock)
+            XCTAssertEqual(server.writeRequests, [], "no duplicate loop")
+        }
+        XCTAssertEqual(try account(f, server).notes, before, "the notes stay on the entry they were written to")
+        XCTAssertEqual(server.notes.count, 5 + 5)
+
+        // The listener then trashes the new entry: the paper matches the restored one, and its notes there are taken
+        // back by their ref, never written a third time; the copies left on the trashed new entry are not taken.
+        server.trashItem(again)
+        clock.advance(25 * 60 * 60)
+        let outcome = try await zoteroPass(f, server, clock: clock)
+        XCTAssertEqual(outcome.created, 0)
+        XCTAssertEqual(outcome.adopted, 5)
+        let ledger = try account(f, server)
+        XCTAssertEqual(ledger.papers["gut"]?.parentKey, entry)
+        let gut = ledger.notes.values.filter { $0.itemId == "gut" }
+        XCTAssertTrue(gut.allSatisfy { $0.state == .sent && $0.parentKey == entry })
+        XCTAssertEqual(Set(gut.compactMap(\.noteKey)), Set(server.notes(parent: entry).map(\.key)))
+        XCTAssertEqual(server.notes.count, 5 + 5)
+        XCTAssertEqual(ZoteroSyncReport(account: ledger).noteCount, 5)
+    }
+
     // MARK: Background, burst, cancellation
 
     func testDisconnectStopsThePassBeforeItsNextRequest() async throws {
