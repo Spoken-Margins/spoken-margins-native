@@ -227,6 +227,17 @@ NOT_READY = ('Template or clone failed: not ready after 900s; shut down (not mar
              'Memory pressure at boot: normal.')
 UNSAFE = 'Template or clone failed: The T3 template was unsafe or did not shut down; it was deleted and no clone was made.'
 BUILT = 'shared build before simulator boot took 3m1s (reused: True); evidence: x/manifest.json'
+# The lines hosted T3 ended on when `simctl shutdown` of the template timed out under overload (#4438): PR #4411's
+# reports pr4411-r43943880108 and pr4411-r44005132790, and branch-t3 run 46572515799 on #5559.
+SHUTDOWN_TIMEOUT_4411_A = ("Template or clone failed: Command '['xcrun', 'simctl', 'shutdown', "
+                           "'E449AC94-0000-0000-0000-000000000000']' timed out after 120 seconds. Runner overloaded: the "
+                           "load average 634.257 is above the overload line of 48 (16 per CPU); this is the machine, not this PR")
+SHUTDOWN_TIMEOUT_4411_B = ("Template or clone failed: Command '['xcrun', 'simctl', 'shutdown', "
+                           "'56FF4386-0000-0000-0000-000000000000']' timed out after 120 seconds. Runner overloaded: the "
+                           "load average 637.901 is above the overload line of 48 (16 per CPU); this is the machine, not this PR")
+SHUTDOWN_TIMEOUT_5559 = ("Template or clone failed: Command '['xcrun', 'simctl', 'shutdown', "
+                         "'5F1CAAB8-7080-4A93-B33A-70F1AE334BB8']' timed out after 120 seconds. Runner overloaded: the "
+                         "load average 247.735 is above the overload line of 48 (16 per CPU); this is the machine, not this PR")
 
 
 class FakeLane:
@@ -235,7 +246,18 @@ class FakeLane:
     T3_TIMEOUT = 0
 
     def __init__(self, *outcomes):
-        self.outcomes, self.requests = list(outcomes), []
+        self.outcomes, self.requests, self.waits = list(outcomes), [], []
+
+    def overload_line(self):
+        return 48
+
+    def wait_for_quiet_runner(self, line):
+        self.waits.append((line, len(self.requests)))
+        return 120.0, 30.5
+
+    @staticmethod
+    def duration(seconds):
+        return f'{int(seconds) // 60}m{int(seconds) % 60}s'
 
     def _run_t3_grouped(self, grouped, request_id, evidence):
         self.requests.append(request_id)
@@ -263,7 +285,17 @@ class TemplateRetryTests(unittest.TestCase):
             (('INCONCLUSIVE', 'no simulator', [BUILT, 'Template or clone failed: Boot stall, then the one retry on a fresh device (B) failed too: the device shut itself down 30s into its boot. First boot (A): not ready after 900s']), False),
             (('INCONCLUSIVE', 'no simulator', [BUILT, NOT_READY + ' Look: a possible crash flood.']), False),
             (('INCONCLUSIVE', 'no simulator', [BUILT, UNSAFE]), False),  # the old message, which said no reason
-            (('INCONCLUSIVE', 'no simulator', [BUILT, "Template or clone failed: Command '['xcrun', 'simctl', 'shutdown', 'X']' timed out after 120 seconds"]), False),
+            # #4438: a simctl call that timed out names no crash, so it gets one more template.
+            (('INCONCLUSIVE', 'no simulator', [BUILT, "Template or clone failed: Command '['xcrun', 'simctl', 'shutdown', 'X']' timed out after 120 seconds"]), True),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, SHUTDOWN_TIMEOUT_4411_A]), True),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, SHUTDOWN_TIMEOUT_4411_B]), True),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, SHUTDOWN_TIMEOUT_5559]), True),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, "Template or clone failed: Command '['xcrun', 'simctl', 'clone', 'X', 'Y']' timed out after 120 seconds"]), True),
+            # A timeout next to a crash word still gets no second template.
+            (('INCONCLUSIVE', 'no simulator', [BUILT, 'Template or clone failed: the release timed out after 120 seconds. The device is marked unsafe: crashed during boot: SpringBoard-1.ips']), False),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, 'Template or clone failed: the release timed out after 120 seconds. The device is marked unsafe: no reason recorded']), False),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, 'Template or clone failed: the shutdown after a stop timed out after 120 seconds. The device is marked unsafe: simctl boot hung for 120s']), False),
+            (('INCONCLUSIVE', 'no simulator', [BUILT, "Template or clone failed: Command '['xcrun', 'simctl', 'shutdown', 'X']' timed out after 120 seconds", 'Template or clone failed: SpringBoard-2.ips while booting.']), False),
             (('INCONCLUSIVE', 'no simulator', ['Build before simulator boot: timed out']), False),
             (('INCONCLUSIVE', 'no simulator', ["The Mac's simulator slots stayed busy"]), False),
             (('INCONCLUSIVE', 'cloned iPhone 17, iOS 26.5', [BUILT, 'XCTest never connected']), False),
@@ -279,9 +311,26 @@ class TemplateRetryTests(unittest.TestCase):
         import tempfile
         from unittest import mock
         folder = Path(tempfile.mkdtemp())
+        marks = getattr(lane, 'marks', None) or [set(), set()] * 4
         with mock.patch.object(M, 'load_lane_t3', return_value=lane), \
+                mock.patch.object(M, 'unsafe_marks', side_effect=marks), \
                 mock.patch.object(M, 'collect_results', return_value={'passed': 5, 'failed': [], 'retried': []}):
             return M.run_suite(SHA, '42', folder, log_retries=False), folder
+
+    def test_a_device_marked_unsafe_during_the_attempt_gets_no_second_template(self):
+        # #4438 audit on 7d4bb58: a crash stop, then a cleanup release whose shutdown timed out; the details show only
+        # the timeout, but the unsafe mark made during the attempt still refuses the retry.
+        lane = FakeLane(('INCONCLUSIVE', 'no simulator', 'nothing', [BUILT, SHUTDOWN_TIMEOUT_4411_A], 'none', ''))
+        lane.marks = [{'OLD'}, {'OLD', 'NEW'}]
+        (verdict, _, _, _, _), _ = self.run_suite(lane)
+        self.assertEqual((verdict, len(lane.requests), lane.waits), ('INCONCLUSIVE', 1, []))
+
+    def test_an_unsafe_mark_from_before_the_attempt_does_not_block_the_retry(self):
+        lane = FakeLane(('INCONCLUSIVE', 'no simulator', 'nothing', [BUILT, SHUTDOWN_TIMEOUT_4411_A], 'none', ''),
+                        ('PASS', 'cloned iPhone 17, iOS 26.5', 'app: 5 passed', [BUILT], 'none', 'cc'))
+        lane.marks = [{'OLD'}, {'OLD'}]
+        (verdict, _, _, _, _), _ = self.run_suite(lane)
+        self.assertEqual((verdict, len(lane.requests)), ('PASS', 2))
 
     def test_a_template_fault_then_a_good_template_passes(self):
         lane = FakeLane(('INCONCLUSIVE', 'no simulator', 'nothing', [BUILT, NOT_READY], 'none', ''),
@@ -301,6 +350,32 @@ class TemplateRetryTests(unittest.TestCase):
         self.assertEqual(len(lane.requests), 2)  # one retry, never a third template
         self.assertEqual(M.VERDICT_STATE[verdict], 'error')
         self.assertTrue(M.description('error', {}, details).startswith('runner fault: Template or clone failed: The T3'))
+
+    def test_a_shutdown_timeout_under_overload_waits_for_the_load_then_retries_once(self):
+        # #4438: both #4411 reports, in a row, as one job would meet them: one retry, after the load wait.
+        lane = FakeLane(('INCONCLUSIVE', 'no simulator', 'nothing', [BUILT, SHUTDOWN_TIMEOUT_4411_A], 'none', ''),
+                        ('PASS', 'cloned iPhone 17, iOS 26.5', 'app: 5 passed', [BUILT], 'none', 'cc'))
+        (verdict, _, details, _, _), _ = self.run_suite(lane)
+        self.assertEqual(verdict, 'PASS')
+        self.assertEqual(lane.waits, [(48, 1)])  # waited after the first attempt, before the second
+        retry = [d for d in details if d.startswith('Template retry')]
+        self.assertEqual(retry, ['Template retry (#5469): attempt 1 ended before any test: ' + SHUTDOWN_TIMEOUT_4411_A
+                                 + ' Waited 2m0s for the load to fall before the retry (load then 30.5).'])
+
+    def test_two_shutdown_timeouts_stay_inconclusive_and_report_both(self):
+        lane = FakeLane(('INCONCLUSIVE', 'no simulator', 'nothing', [BUILT, SHUTDOWN_TIMEOUT_4411_A], 'none', ''),
+                        ('INCONCLUSIVE', 'no simulator', 'nothing', [BUILT, SHUTDOWN_TIMEOUT_4411_B], 'none', ''))
+        (verdict, _, details, _, _), _ = self.run_suite(lane)
+        self.assertEqual((verdict, len(lane.requests)), ('INCONCLUSIVE', 2))
+        self.assertIn(SHUTDOWN_TIMEOUT_4411_B, details)
+        self.assertTrue(any(SHUTDOWN_TIMEOUT_4411_A in d for d in details if d.startswith('Template retry')))
+
+    def test_a_timeout_with_no_overload_retries_without_waiting(self):
+        plain = "Template or clone failed: Command '['xcrun', 'simctl', 'shutdown', 'X']' timed out after 120 seconds"
+        lane = FakeLane(('INCONCLUSIVE', 'no simulator', 'nothing', [BUILT, plain], 'none', ''),
+                        ('PASS', 'cloned iPhone 17, iOS 26.5', 'app: 5 passed', [BUILT], 'none', 'cc'))
+        (verdict, _, _, _, _), _ = self.run_suite(lane)
+        self.assertEqual((verdict, len(lane.requests), lane.waits), ('PASS', 2, []))
 
     def test_a_fault_after_the_plans_started_is_never_retried(self):
         # A release that hung after both plans ran lands on the same 'no simulator' path (lane_t3.py); the plans

@@ -1472,3 +1472,32 @@ class MemoryPressureReadingTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class StopTests(unittest.TestCase):
+    """#4438: a stop whose shutdown never answers still names its reason and leaves the device marked unsafe."""
+
+    def test_a_shutdown_that_times_out_after_a_stop_names_the_reason(self):
+        with tempfile.TemporaryDirectory() as temporary, \
+                mock.patch.dict(os.environ, {'SM_LANE_STATE_DIR': temporary}), \
+                mock.patch.object(lane_sim, 'simctl', return_value=['xcrun', 'simctl']), \
+                mock.patch.object(lane_sim.subprocess, 'run',
+                                  side_effect=subprocess.TimeoutExpired(['xcrun', 'simctl', 'shutdown', 'BAD-0001'], 120)):
+            with self.assertRaises(lane_sim.BootError) as raised:
+                lane_sim.stop('BAD-0001', 'crashed during boot: SpringBoard-1.ips')
+            self.assertIn('marked unsafe: crashed during boot: SpringBoard-1.ips', str(raised.exception))
+            self.assertIn('BAD-0001', lane_sim.unsafe_devices())
+
+    def test_a_release_that_times_out_keeps_an_unsafe_mark_and_stays_a_timeout_otherwise(self):
+        # #4438 audit on 7d4bb58: the release in a `finally` after a crash stop must not hide the crash.
+        timeout = subprocess.TimeoutExpired(['xcrun', 'simctl', 'shutdown', 'BAD-0002'], 120)
+        with tempfile.TemporaryDirectory() as temporary, \
+                mock.patch.dict(os.environ, {'SM_LANE_STATE_DIR': temporary}), \
+                mock.patch.object(lane_sim, 'simctl', return_value=['xcrun', 'simctl']), \
+                mock.patch.object(lane_sim.subprocess, 'run', side_effect=timeout):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                lane_sim.release('BAD-0002', wait=0)
+            lane_sim.mark_unsafe('BAD-0002', 'crashed during boot: SpringBoard-1.ips')
+            with self.assertRaises(lane_sim.BootError) as raised:
+                lane_sim.release('BAD-0002', wait=0)
+            self.assertIn('marked unsafe: crashed during boot: SpringBoard-1.ips', str(raised.exception))

@@ -679,9 +679,18 @@ def release(udid: str, wait: float = RELEASE_WAIT, keep: bool = False) -> None:
     stop_flag, _, pid_file = watch_files(udid)
     stop_flag.parent.mkdir(parents=True, exist_ok=True)
     stop_flag.write_text('released\n')
-    subprocess.run(simctl() + ['shutdown', udid], capture_output=True, timeout=120)
-    if not keep:
-        subprocess.run(simctl() + ['delete', udid], capture_output=True, timeout=120)
+    try:
+        subprocess.run(simctl() + ['shutdown', udid], capture_output=True, timeout=120)
+        if not keep:
+            subprocess.run(simctl() + ['delete', udid], capture_output=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        # A release in a `finally` after a crash stop would otherwise replace the crash with a bare timeout, which
+        # main_t3.py's template retry takes as a plain runner fault (#4438 audit on 7d4bb58). Keep the reason.
+        unsafe = unsafe_devices().get(udid)
+        if unsafe:
+            raise BootError(f'the release timed out after 120 seconds. The device is marked unsafe: '
+                            f'{unsafe.get("reason", "no reason recorded")}') from None
+        raise
     try:
         pid = int(pid_file.read_text())
     except (OSError, ValueError):
@@ -825,8 +834,17 @@ def back_to_one_simulator(reason: str, by_hand: bool = False) -> bool:
 
 
 def stop(udid: str, reason: str) -> None:
-    subprocess.run(simctl() + ['shutdown', udid], capture_output=True, timeout=120)
+    """Shut a device down for a stop-worthy reason and mark it unsafe.
+
+    The mark comes first, and a shutdown that never answers becomes a BootError that names the reason: a bare
+    TimeoutExpired named no crash, so main_t3.py's template retry (#4438) would have given a crash stop a fresh
+    template."""
     mark_unsafe(udid, reason)
+    try:
+        subprocess.run(simctl() + ['shutdown', udid], capture_output=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        raise BootError(f'the shutdown after a stop timed out after 120 seconds. The device is marked unsafe: '
+                        f'{reason}') from None
 
 
 def quiet_marker(udid: str) -> Path:

@@ -469,7 +469,13 @@ def read_manifests(evidence: Path) -> dict:
 # on a fresh device is never retried here: a crash that reaches these messages was already judged stop-worthy (lone
 # system-process crashes are only warnings), and AGENTS.md says not to switch devices to get around a flood.
 RETRYABLE_TEMPLATE_FAULT = re.compile(r'not ready after \d+s|gone from simctl\'s device list after release|'
-                                      r'state \w+ after release|no reason recorded')
+                                      r'state \w+ after release|no reason recorded|'
+                                      # A simctl call that never answered (#4438): on an overloaded hosted Mac
+                                      # `simctl shutdown` of the just-booted template timed out after 120 s
+                                      # (load 634 and 637 on #4411, 247 on #5559). It names no crash.
+                                      r"\['xcrun', 'simctl', '\w+'.*timed out after \d+ seconds")
+# lane_t3.py adds this to a simctl timeout when the 1-minute load average was over the overload line.
+OVERLOADED_FAULT = 'Runner overloaded:'
 UNRETRYABLE_TEMPLATE_FAULT = re.compile(r'crash|\.ips\b|marked unsafe:|Boot stall, then|SpringBoard', re.IGNORECASE)
 
 
@@ -489,6 +495,13 @@ def template_fault_retry(verdict: str, where: str, details: list, plans_started:
                                 for d in faults)
 
 
+def unsafe_marks() -> set:
+    """The simulators lane_sim.py has marked unsafe (a crash, a SpringBoard change, a hung boot)."""
+    sys.path.insert(0, str(ROOT / 'scripts'))
+    import lane_sim
+    return set(lane_sim.unsafe_devices())
+
+
 def plans_started(evidence: Path) -> bool:
     """A test plan's output folder exists: the run got past the template and clone."""
     return any(p.is_dir() and p.name != 'verify-build' for p in evidence.glob('verify-*'))
@@ -505,15 +518,30 @@ def run_suite(sha: str, run_id: str, evidence: Path, grouped: dict | None = None
     if grouped is None:
         grouped = {plan: [] for plan in PLANS}  # an empty selector list runs the whole plan
     request = f'{label}-{sha[:7]}-{run_id}'
+    unsafe_before = unsafe_marks()
     verdict, where, ran, details, crashes, _ = lane._run_t3_grouped(grouped, request, evidence)
-    if template_fault_retry(verdict, where, details, plans_started(evidence)):
+    # A device marked unsafe during this attempt was stopped for a crash, even when a later cleanup call's timeout
+    # is what the details show (#4438 audit on 7d4bb58): no second template then.
+    marked = unsafe_marks() - unsafe_before
+    if marked:
+        print(f'{CONTEXT}: marked unsafe during this attempt: {", ".join(sorted(marked))}; no template retry.',
+              flush=True)
+    if not marked and template_fault_retry(verdict, where, details, plans_started(evidence)):
         first = [d for d in details if d.startswith('Template or clone failed:')][0]
         print(f'{CONTEXT}: {first}. No test ran, so one more template in this job (#5469).', flush=True)
         clone_log = evidence / 'simulator-clone.log'
         if clone_log.exists():
             clone_log.replace(evidence / 'simulator-clone-attempt-1.log')
+        waited = ''
+        if OVERLOADED_FAULT in first:
+            # #4438: a timeout under overload would likely recur at once, so give the load up to
+            # lane_t3.OVERLOAD_WAIT to come back under the line first; the retry goes ahead either way.
+            seconds, after = lane.wait_for_quiet_runner(lane.overload_line())
+            waited = (f' Waited {lane.duration(seconds)} for the load to fall before the retry'
+                      + (f' (load then {after:g}).' if after is not None else '.'))
+            print(f'{CONTEXT}:{waited}', flush=True)
         verdict, where, ran, details, crashes, _ = lane._run_t3_grouped(grouped, f'{request}-r', evidence)
-        details = [*details, f'Template retry (#5469): attempt 1 ended before any test: {first}']
+        details = [*details, f'Template retry (#5469): attempt 1 ended before any test: {first}{waited}']
     results = collect_results(pick_manifests(read_manifests(evidence)))
     if log_retries:
         try:
