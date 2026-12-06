@@ -644,8 +644,9 @@ struct PlaybackScreen: View {
     /// More. The owner asked three times for one Share on Now and an Export near the end of an item. A guard
     /// (`scripts/tests/test_playback_one_share.py`) fails if a second Share or a second Export door comes back.
     ///
-    /// The row takes words where they fit and icons where they don't. At accessibility sizes Library, speed and More are
-    /// icons on the first line, Export and Share labelled on the second, and Next a full-width line under them. These are plain buttons, which take taps only on what
+    /// The row takes words where they fit and icons where they don't. At accessibility1 to 3 Library, speed and More are
+    /// icons on the first line and Export and Share labelled on the second; at accessibility4 and 5 the five are icons on
+    /// one line. Next is a full-width line under them. These are plain buttons, which take taps only on what
     /// they draw, and the speed and More frames sat outside their buttons: each was a target the size of its word (#430).
     /// The 44 pt target is the label's.
     @ViewBuilder
@@ -699,28 +700,41 @@ struct PlaybackScreen: View {
                 .accessibilityIdentifier("playback.secondaryRow.iconsAndNextLine")
             }
         } else {
-            // The Design's phone 7: Library, speed and More as icons, then Export and Share as labelled buttons on a
-            // line of their own, so a listener with large text reads the two words (#5601). Both lines stop growing at
-            // accessibility3 (#5501) and are fixed layouts, not ViewThatFits: the bounded dock measures these rows to
-            // keep play/pause in view, and a ViewThatFits here measured taller than what it drew, pushing the dock past
-            // its cap so the pane switch scrolled away (#5458, PlaybackPaneSwitchReachTests, Test Desk on 0fc3468e).
-            // The words line is 44 pt tall, the tap minimum, rather than the Design's 52, to keep within that cap.
+            // The Design's phone 7 up to accessibility3: Library, speed and More as icons, then Export and Share as
+            // labelled buttons on a line of their own, so a listener with large text reads the two words (#5601). Both
+            // lines stop growing at accessibility3 (#5501). Fixed layouts, not ViewThatFits: the bounded dock measures
+            // these rows to keep play/pause in view, and a ViewThatFits here measured taller than what it drew.
+            // At accessibility4 and 5 the rows above (play/pause, Add a Margin) keep growing and the dock has no room for
+            // a second line under its cap: the pane switch was pushed 58 pt out of its place on an SE at accessibility5
+            // (#5458, PlaybackPaneSwitchReachTests, Test Desk on 1a5b7fd1). There the five are 44 pt icons on one
+            // line, which fits an SE because the row is drawn at accessibility3; VoiceOver still says "Export" and
+            // "Share Margins". The words line is 44 pt, the tap minimum, rather than the Design's 52.
             VStack(spacing: 8) {
-                PlaybackSecondaryControlsRow {
-                    libraryButton(words: false)
-                    playbackRateButton
-                    listeningOptionsButton(words: false)
+                if dynamicTypeSize >= .accessibility4 {
+                    PlaybackSecondaryControlsRow(spacing: 12) {
+                        libraryButton(words: false)
+                        playbackRateButton
+                        playbackExportButton(words: false)
+                        playbackShareButton(words: false)
+                        listeningOptionsButton(words: false, side: TapTarget.minimum)
+                    }
+                } else {
+                    PlaybackSecondaryControlsRow {
+                        libraryButton(words: false)
+                        playbackRateButton
+                        listeningOptionsButton(words: false)
+                    }
+                    HStack(spacing: 12) {
+                        playbackExportButton(words: true, labelled: true)
+                        playbackShareButton(words: true, labelled: true)
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .dynamicTypeSize(...PlaybackSecondaryControlsRow<EmptyView>.largestTypeSize)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("playback.waysOut.line")
                 }
-                HStack(spacing: 12) {
-                    playbackExportButton(words: true, labelled: true)
-                    playbackShareButton(words: true, labelled: true)
-                }
-                .font(.subheadline.weight(.medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .dynamicTypeSize(...PlaybackSecondaryControlsRow<EmptyView>.largestTypeSize)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("playback.waysOut.line")
                 next(.line)
             }
             .accessibilityElement(children: .contain)
