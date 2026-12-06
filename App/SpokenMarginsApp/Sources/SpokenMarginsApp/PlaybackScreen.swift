@@ -683,6 +683,21 @@ struct PlaybackScreen: View {
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("playback.secondaryRow.icons")
+                // Last: on a 375 pt phone above the default size, five icons, the speed and Next are too wide for one
+                // line, so Next takes a full-width line of its own under the five (with nothing queued the icons row
+                // above always fits first).
+                VStack(spacing: 8) {
+                    PlaybackSecondaryControlsRow(spacing: 20) {
+                        libraryButton(words: false)
+                        playbackRateButton
+                        playbackExportButton(words: false)
+                        playbackShareButton(words: false)
+                        listeningOptionsButton(words: false)
+                    }
+                    next(.line)
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("playback.secondaryRow.iconsAndNextLine")
             }
         } else {
             // The row stops growing at accessibility3 so it stays inside an iPhone SE (`PlaybackSecondaryControlsRow`,

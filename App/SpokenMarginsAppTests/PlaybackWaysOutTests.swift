@@ -16,6 +16,7 @@ final class PlaybackWaysOutTests: XCTestCase {
         ("iPhone SE class", CGSize(width: 375, height: 667)),
     ]
     private static let retiredShares = ["playback.share.button", "playback.finished.share.button"]
+    private static let queuedId = "ways-out-queued"
 
     private var automationWasEnabled: Int32?
 
@@ -32,7 +33,7 @@ final class PlaybackWaysOutTests: XCTestCase {
     func testOneShareAndOneExportWhileListeningAndOnceFinished() async throws {
         for phase in [SessionPhase.itemPlayback, .finished] {
             for phone in Self.phones {
-                for typeSize: DynamicTypeSize in [.large, .xxxLarge, .accessibility3] {
+                for typeSize: DynamicTypeSize in [.large, .xxxLarge, .accessibility3, .accessibility5] {
                     let name = "\(phone.name) \(typeSize) \(phase.rawValue)"
                     let mounted = try mount(makeModel(phase: phase, session: true), size: phone.size, typeSize: typeSize)
                     defer { mounted.close() }
@@ -99,6 +100,58 @@ final class PlaybackWaysOutTests: XCTestCase {
         model.snapshot.sessionId = nil
         model.returnFromExportToPlayback()
         XCTAssertEqual(model.screen, .home)
+    }
+
+    /// Audit of bd8cae2: Export from the player, then its Share, then the sheet's Export, must still say Back. The
+    /// sheet's Export reopens Export (`openExportFromShareSheet`) before the screen's own close handler runs.
+    func testTheShareSheetsExportKeepsBackToThePlayer() {
+        let model = makeModel(phase: .itemPlayback, session: true)
+        model.openExport(returningToPlayback: true)
+        model.openExportFromShareSheet(sessionId: "ways-out-session")
+        XCTAssertEqual(model.screen, .export)
+        XCTAssertTrue(model.exportReturnsToPlayback, "Back to the player was lost across Export -> Share -> Export")
+
+        model.openHome()
+        model.openExportFromShareSheet(sessionId: "ways-out-session")
+        XCTAssertFalse(model.exportReturnsToPlayback, "A share sheet opened elsewhere keeps Export's Home")
+    }
+
+    /// Audit of bd8cae2: with an item queued, five icons, the speed and Next ran off a 375 pt phone above the default
+    /// text size. Every row control stays inside the window and none overlaps another.
+    func testWithAQueuedItemTheRowStaysInsideASmallPhone() async throws {
+        for typeSize in [DynamicTypeSize.large, .xLarge, .xxxLarge, .accessibility3, .accessibility5] {
+            let phone = Self.phones[1]
+            let name = "\(phone.name) \(typeSize), queued"
+            let model = makeModel(phase: .itemPlayback, session: true)
+            model.libraryItems.append(LibraryItemRow(id: Self.queuedId, title: "The queued one", status: "Ready", canDelete: true))
+            PlayQueueController.update(model) { queue in
+                queue.clear()
+                queue.append(Self.queuedId)
+            }
+            defer { PlayQueueController.update(model) { $0.clear() } }
+            let mounted = try mount(model, size: phone.size, typeSize: typeSize)
+            defer { mounted.close() }
+            _ = try await mounted.waitForNode("Next in \(name)") { $0.identifier == PlaybackQueueNextButton.identifier }
+            let nodes = mounted.nodes()
+            var frames: [(String, CGRect)] = []
+            for identifier in ["playback.home.button", "playback.rate.button", "playback.export.button",
+                               "playback.shareMargins.button", "playback.options.button", PlaybackQueueNextButton.identifier] {
+                guard let node = nodes.first(where: { $0.identifier == identifier }) else {
+                    XCTFail("\(name): \(identifier) is missing")
+                    continue
+                }
+                XCTAssertGreaterThanOrEqual(node.frame.minX, -0.5, "\(name): \(identifier) starts left of the window")
+                XCTAssertLessThanOrEqual(node.frame.maxX, mounted.window.bounds.maxX + 0.5, "\(name): \(identifier) runs off the right edge")
+                frames.append((identifier, node.frame))
+            }
+            for (index, first) in frames.enumerated() {
+                for second in frames.dropFirst(index + 1) {
+                    let overlap = first.1.intersection(second.1)
+                    XCTAssertTrue(overlap.isNull || overlap.width < 1 || overlap.height < 1,
+                                  "\(name): \(first.0) overlaps \(second.0)")
+                }
+            }
+        }
     }
 
     // MARK: - Helpers

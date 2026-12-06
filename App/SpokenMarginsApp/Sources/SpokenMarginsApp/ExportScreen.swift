@@ -15,6 +15,7 @@ struct ExportScreen: View {
     /// The session this screen showed when its Share opened the sheet. Opening the sheet moves `exportSessionId` to the
     /// newest pass with a sendable Margin, so it is put back when the sheet closes, with a fresh preview (#5306).
     @State private var sessionBeforeShare: String?
+    @State private var returnsToPlaybackBeforeShare = false
 
     var body: some View {
         NavigationStack {
@@ -183,9 +184,12 @@ struct ExportScreen: View {
             .onChange(of: model.isSharingInterjectionsPresented) { _, isPresented in
                 guard !isPresented, let sessionId = sessionBeforeShare else { return }
                 sessionBeforeShare = nil
-                let returnsToPlayback = model.exportReturnsToPlayback // keep Back to the player across the switch (#5601)
+                // Back to the player, as it was when Share opened (#5601). Read from the switch's start: the sheet's
+                // own Export reopens this screen, and clears the flag, before this runs.
+                let returnsToPlayback = returnsToPlaybackBeforeShare
+                returnsToPlaybackBeforeShare = false
                 model.openExport(sessionId: sessionId)
-                if model.screen == .export { model.exportReturnsToPlayback = returnsToPlayback }
+                if returnsToPlayback, model.screen == .export { model.exportReturnsToPlayback = true }
             }
             .alert(
                 shareExplanation?.title ?? "",
@@ -216,7 +220,10 @@ struct ExportScreen: View {
             case .share:
                 let sessionId = model.exportSessionId
                 model.hangTelemetry.labels.scoped("exportShare") { model.openItemShareSheet() }
-                if model.isSharingInterjectionsPresented { sessionBeforeShare = sessionId }
+                if model.isSharingInterjectionsPresented {
+                    sessionBeforeShare = sessionId
+                    returnsToPlaybackBeforeShare = model.exportReturnsToPlayback
+                }
             case .nothingYet(let explanation): shareExplanation = explanation
             }
         }
