@@ -159,10 +159,14 @@ struct ExportScreen: View {
                     // Opened from the player's Export, Back returns there with playback untouched (#5601); from
                     // anywhere else it is Home, as before.
                     if model.exportReturnsToPlayback {
+                        // The arrow and the word drawn as one label: a toolbar shows a Label as its icon alone, and
+                        // `.labelStyle(.titleAndIcon)` did not change that in the leading slot (Test Desk, 0fc3468e).
                         Button(action: model.returnFromExportToPlayback) {
-                            Label("Back", systemImage: "arrow.left")
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.left")
+                                Text("Back")
+                            }
                         }
-                        .labelStyle(.titleAndIcon) // the word on screen, as the Design draws it, not a bare arrow
                         .accessibilityLabel("Back to Now Playing")
                         .accessibilityIdentifier("export.home.button")
                     } else {

@@ -645,8 +645,7 @@ struct PlaybackScreen: View {
     /// (`scripts/tests/test_playback_one_share.py`) fails if a second Share or a second Export door comes back.
     ///
     /// The row takes words where they fit and icons where they don't. At accessibility sizes the five are icons on one
-    /// line where that fits (Export and Share take a labelled line of their own only where it doesn't), and Next a
-    /// full-width line under them, so no text shrinks and no control is pushed off the screen. These are plain buttons, which take taps only on what
+    /// line and Next a full-width line under them, so no text shrinks and no control is pushed off the screen. These are plain buttons, which take taps only on what
     /// they draw, and the speed and More frames sat outside their buttons: each was a target the size of its word (#430).
     /// The 44 pt target is the label's.
     @ViewBuilder
@@ -700,51 +699,24 @@ struct PlaybackScreen: View {
                 .accessibilityIdentifier("playback.secondaryRow.iconsAndNextLine")
             }
         } else {
-            // The row stops growing at accessibility3 so it stays inside an iPhone SE (`PlaybackSecondaryControlsRow`,
-            // #5501). All five as 44 pt icons on one line where they fit, so the dock is no taller than before and the
-            // pane switch stays in view (#5458: a labelled Export and Share line of their own pushed the dock past its
-            // cap on an SE at accessibility3). Where even that is too wide, the two ways out take a labelled line.
+            // The row stops growing at accessibility3 (`PlaybackSecondaryControlsRow`, #5501), so every accessibility
+            // size draws it at that size, where the five 44 pt icons fit one line on an iPhone SE (Test Desk, 0fc3468e).
+            // One fixed layout, no ViewThatFits: the bounded dock measures these rows to keep play/pause in view, and a
+            // taller layout here (a labelled Export and Share line, or a ViewThatFits holding one) pushed the dock past
+            // its cap and scrolled the pane switch away (#5458, PlaybackPaneSwitchReachTests).
             VStack(spacing: 8) {
-                ViewThatFits(in: .horizontal) {
-                    PlaybackSecondaryControlsRow(spacing: 12) {
-                        libraryButton(words: false)
-                        playbackRateButton
-                        playbackExportButton(words: false)
-                        playbackShareButton(words: false)
-                        listeningOptionsButton(words: false, side: TapTarget.minimum)
-                    }
-                    VStack(spacing: 8) {
-                        PlaybackSecondaryControlsRow {
-                            libraryButton(words: false)
-                            playbackRateButton
-                            listeningOptionsButton(words: false)
-                        }
-                        playbackWaysOutLine
-                    }
+                PlaybackSecondaryControlsRow(spacing: 12) {
+                    libraryButton(words: false)
+                    playbackRateButton
+                    playbackExportButton(words: false)
+                    playbackShareButton(words: false)
+                    listeningOptionsButton(words: false, side: TapTarget.minimum)
                 }
                 next(.line)
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("playback.secondaryRow.twoLines")
         }
-    }
-
-    /// Export and Share as labelled buttons on a line of their own at accessibility sizes (#5601). Side by side when
-    /// they fit, Export above Share when they don't. No fill, so the dock gets no bulkier.
-    private var playbackWaysOutLine: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                playbackExportButton(words: true, fullWidth: true)
-                playbackShareButton(words: true, fullWidth: true)
-            }
-            VStack(spacing: 8) {
-                playbackExportButton(words: true, fullWidth: true)
-                playbackShareButton(words: true, fullWidth: true)
-            }
-        }
-        .font(.subheadline.weight(.medium))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("playback.waysOut.line")
     }
 
     private func libraryButton(words: Bool) -> some View {
@@ -780,13 +752,9 @@ struct PlaybackScreen: View {
     /// Share without opening More (#1507): the Share Margins sheet opens on its review, so Share here and Share
     /// there are two taps to the iOS share sheet. The player's only Share (#5601): the word at default size, the arrow
     /// in the icons row.
-    private func playbackShareButton(words: Bool, fullWidth: Bool = false) -> some View {
+    private func playbackShareButton(words: Bool) -> some View {
         Button(action: model.openPlaybackShare) {
-            if fullWidth {
-                Label("Share", systemImage: "square.and.arrow.up")
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .contentShape(Rectangle())
-            } else if words {
+            if words {
                 Text("Share").minimumTapTarget()
             } else {
                 Image(systemName: "square.and.arrow.up")
@@ -794,7 +762,7 @@ struct PlaybackScreen: View {
                     .contentShape(Rectangle())
             }
         }
-        .fixedSize(horizontal: !fullWidth, vertical: false)
+        .fixedSize(horizontal: true, vertical: false)
         .accessibilityLabel("Share Margins")
         .accessibilityHint("Opens the review of the Margins here, with Share ready")
         .accessibilityIdentifier("playback.shareMargins.button")
@@ -803,13 +771,9 @@ struct PlaybackScreen: View {
     /// The player's only Export (#5601), moved here from More's Listening options so it is one tap away at every point
     /// in the item, the end included. Opened here, Export's leading button reads Back and returns to this screen.
     /// Dimmed, not hidden, with no active session, the rule More's Export had.
-    private func playbackExportButton(words: Bool, fullWidth: Bool = false) -> some View {
+    private func playbackExportButton(words: Bool) -> some View {
         Button { model.openExport(returningToPlayback: true) } label: {
-            if fullWidth {
-                Label("Export", systemImage: "doc.text")
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .contentShape(Rectangle())
-            } else if words {
+            if words {
                 Text("Export").minimumTapTarget()
             } else {
                 Image(systemName: "doc.text")
@@ -817,7 +781,7 @@ struct PlaybackScreen: View {
                     .contentShape(Rectangle())
             }
         }
-        .fixedSize(horizontal: !fullWidth, vertical: false)
+        .fixedSize(horizontal: true, vertical: false)
         .disabled(!model.hasActiveSession)
         .accessibilityLabel("Export")
         .accessibilityHint("Opens Export, to save a Markdown or JSON file of this listen")
