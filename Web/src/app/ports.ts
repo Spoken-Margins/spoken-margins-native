@@ -8,6 +8,8 @@ import type { AudioOrigin, Episode, Margin, PageMargin, PercentMargin, Show } fr
  * sources module's own class, so `instanceof` works on what the real module throws.
  */
 export { NeedsRelayConsent } from '../sources/read.ts';
+import type { ShowsAndEpisodes } from '../sources/search.ts';
+export type { EpisodeHit, ShowsAndEpisodes } from '../sources/search.ts';
 
 export interface FeedRead {
   show: Show;
@@ -23,6 +25,8 @@ export interface PostVoice {
 export interface SourcesPort {
   /** Shows matching a name, newest-followed state not included. */
   searchPodcasts(term: string): Promise<Show[]>;
+  /** Shows and episodes matching a name (#5510); one search failing leaves the other's results. */
+  searchShowsAndEpisodes(term: string): Promise<ShowsAndEpisodes>;
   /** Reads a feed. Throws `NeedsRelayConsent` when the browser can't and `relayAllowed` is false. */
   readFeed(feedUrl: string, options: { relayAllowed: boolean }): Promise<FeedRead>;
   /**

@@ -48,8 +48,8 @@ const plainToast = (page: Page, text: string) => page.locator('.toast').filter({
 async function follow(page: Page): Promise<void> {
   await tab(page, 'Following');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  const followSheet = page.getByRole('dialog', { name: 'Follow a show' });
-  await followSheet.getByLabel('Show name, or a feed or Substack address').fill(FEED);
+  const followSheet = page.getByRole('dialog', { name: 'Find a show or episode' });
+  await followSheet.getByLabel('Name of a show or episode, or a feed link').fill(FEED);
   await followSheet.getByRole('button', { name: 'Follow' }).click();
   await expect(page.getByText(/Following .*Open it to pick episodes/)).toBeVisible();
 }
@@ -139,10 +139,10 @@ test('1. Returning: Unfollow keeps the Library and its place; following again br
   );
   await tab(page, 'Following');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  const followSheet = page.getByRole('dialog', { name: 'Follow a show' });
-  await followSheet.getByLabel('Show name, or a feed or Substack address').fill('Spoken Margins');
+  const followSheet = page.getByRole('dialog', { name: 'Find a show or episode' });
+  await followSheet.getByLabel('Name of a show or episode, or a feed link').fill('Spoken Margins');
   await followSheet.getByRole('button', { name: 'Search' }).click();
-  const results = followSheet.getByRole('list', { name: 'Search results' });
+  const results = followSheet.getByRole('list', { name: 'Shows that match' });
   await expect(results.getByText('Following', { exact: true })).toHaveCount(0);
 
   await page.reload();

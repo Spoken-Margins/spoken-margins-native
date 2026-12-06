@@ -13,10 +13,23 @@ import { followsAShow, libraryEpisodes, stillMovedOut } from '../logic/library-m
 import { libraryRows, libraryRowMatches, marginAuthors, type LibraryRow } from '../logic/library.ts';
 import { usePlayer } from '../player.tsx';
 import { useUi } from '../ui.tsx';
-import { libraryMatchLine, noMatchLine, SEARCH_LABELS } from '../logic/search-words.ts';
+import { libraryMatchLine, lookToFollowLabel, noMatchLine, SEARCH_LABELS } from '../logic/search-words.ts';
 import { SearchField, SearchStatus, useTabSearch } from '../search.tsx';
 
-export function Library({ onPlay, onFindShows, onGoFollowing, onOpenFile }: { onPlay: () => void; onFindShows: () => void; onGoFollowing: () => void; onOpenFile: OpenMarginFile }) {
+export function Library({
+  onPlay,
+  onFindShows,
+  onGoFollowing,
+  onOpenFile,
+  onLookFor,
+}: {
+  onPlay: () => void;
+  onFindShows: () => void;
+  onGoFollowing: () => void;
+  onOpenFile: OpenMarginFile;
+  /** A search that matches nothing offers to look for it in every podcast (#5510): Following's Follow sheet, filled in. */
+  onLookFor: (query: string) => void;
+}) {
   const data = useData();
   const { toast } = useUi();
   const player = usePlayer();
@@ -153,6 +166,12 @@ export function Library({ onPlay, onFindShows, onGoFollowing, onOpenFile }: { on
         <>
           {/* Always on the page, so a screen reader hears the words arrive. */}
           <SearchStatus query={query} matchLine={rows.length > 0 ? libraryMatchLine(rows.length) : undefined} noMatchLine={noMatchLine('library', query)} />
+          {query.trim() !== '' && rows.length === 0 && (
+            <button type="button" className="button look-for library-look-for" onClick={() => onLookFor(query.trim())}>
+              {lookToFollowLabel(query)}
+            </button>
+          )}
+          {rows.length > 0 && (
           <ul className="rows" aria-label="Episodes, newest first">
           {rows.map((row) => {
             const current = player.episode?.id === row.episode.id;
@@ -203,6 +222,7 @@ export function Library({ onPlay, onFindShows, onGoFollowing, onOpenFile }: { on
             );
           })}
           </ul>
+          )}
         </>
       )}
       {removing && <RemoveSheet row={removing} onRemove={() => void remove(removing)} onClose={() => setRemoving(undefined)} />}
@@ -216,6 +236,8 @@ export function Library({ onPlay, onFindShows, onGoFollowing, onOpenFile }: { on
  */
 export function removedLine(title: string, hasMargins: boolean, show: Show | undefined): string {
   if (hasMargins) return `Removed “${title}” from your Library. Its Margins stay in the Margins tab.`;
+  // A show stored only because one of its episodes was played from search (#5510) was never followed.
+  if (show && show.followedAt === '') return `Removed “${title}” from your Library. Search for it to hear it again.`;
   if (show && !isFollowed(show)) return `Removed “${title}” from your Library. Follow ${show.title} again to find it.`;
   return `Removed “${title}” from your Library.`;
 }

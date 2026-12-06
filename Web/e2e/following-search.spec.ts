@@ -17,8 +17,8 @@ test.beforeEach(async ({ page }, info) => {
 async function followFeed(page: Page): Promise<void> {
   await page.goto('./#following');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  await page.getByLabel('Show name, or a feed or Substack address').fill(`${FEED_ORIGIN}/enclosure-only-episodes.rss`);
-  await page.getByRole('dialog', { name: 'Follow a show' }).getByRole('button', { name: 'Follow' }).click();
+  await page.getByLabel('Name of a show or episode, or a feed link').fill(`${FEED_ORIGIN}/enclosure-only-episodes.rss`);
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
   await expect(page.getByText(/Following .*Open it to pick episodes/)).toBeVisible();
 }
 
@@ -69,25 +69,25 @@ test('a Following search that finds nothing offers to look for the name in the F
   await expect(page.getByRole('status').filter({ hasText: 'Nothing in the shows you follow matches' })).toHaveText('Nothing in the shows you follow matches “zzzz”.');
   await shot(page, info, 'following-search-3-no-match');
 
-  await page.getByRole('button', { name: 'Look for “zzzz” to follow' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Follow a show' });
-  await expect(sheet.getByLabel('Show name, or a feed or Substack address')).toHaveValue('zzzz');
-  await expect(sheet.getByText('No shows found for “zzzz”')).toBeVisible();
+  await page.getByRole('button', { name: 'Search all podcasts for “zzzz”' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Find a show or episode' });
+  await expect(sheet.getByLabel('Name of a show or episode, or a feed link')).toHaveValue('zzzz');
+  await expect(sheet.getByText('Nothing found for “zzzz”', { exact: false })).toBeVisible();
 
   // Closing the sheet forgets the name: the next time it opens, its field is empty.
   await sheet.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  await expect(page.getByLabel('Show name, or a feed or Substack address')).toHaveValue('');
+  await expect(page.getByLabel('Name of a show or episode, or a feed link')).toHaveValue('');
 });
 
 test('a name that looks like an address is filled into the Follow sheet and not followed', async ({ page }) => {
   await followFeed(page);
   await page.getByRole('searchbox', { name: 'Search the shows you follow' }).fill('nothing.example/feed');
-  await page.getByRole('button', { name: 'Look for “nothing.example/feed” to follow' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Follow a show' });
-  await expect(sheet.getByLabel('Show name, or a feed or Substack address')).toHaveValue('nothing.example/feed');
+  await page.getByRole('button', { name: 'Search all podcasts for “nothing.example/feed”' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Find a show or episode' });
+  await expect(sheet.getByLabel('Name of a show or episode, or a feed link')).toHaveValue('nothing.example/feed');
   await expect(sheet.getByRole('button', { name: 'Follow', exact: true })).toBeVisible();
-  await expect(sheet.getByText(/No shows found/)).toHaveCount(0);
+  await expect(sheet.getByText(/Nothing found for/)).toHaveCount(0);
 });
 
 test('opening a friend’s file clears the Following search, and their Shared by show is found', async ({ page }) => {
@@ -120,5 +120,5 @@ test('Following search still filters offline', async ({ page, context }) => {
   await expect(episodes.getByRole('listitem')).toHaveCount(1);
   await expect(episodes).toContainText('Episode 1: Has a link');
   await search.fill('zzzz');
-  await expect(page.getByRole('button', { name: 'Look for “zzzz” to follow' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Search all podcasts for “zzzz”' })).toBeVisible();
 });

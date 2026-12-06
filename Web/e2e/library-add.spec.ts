@@ -24,8 +24,8 @@ const notice = (page: Page) => page.getByRole('region', { name: 'What moved out 
 async function followFixture(page: Page): Promise<void> {
   await tab(page, 'Following');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  const sheet = page.getByRole('dialog', { name: 'Follow a show' });
-  await sheet.getByLabel('Show name, or a feed or Substack address').fill(FEED);
+  const sheet = page.getByRole('dialog', { name: 'Find a show or episode' });
+  await sheet.getByLabel('Name of a show or episode, or a feed link').fill(FEED);
   await sheet.getByRole('button', { name: 'Follow' }).click();
   await expect(page.getByText(`Following ${SHOW}. Open it to pick episodes for your Library.`)).toBeVisible();
 }
@@ -82,8 +82,8 @@ test('first run: Following adds nothing, Add and a play put episodes in the Libr
   await page.getByRole('button', { name: 'Find a show to follow' }).click();
 
   // 2 and 3. Follow: the toast says to open the show, and Following has the row.
-  const sheet = page.getByRole('dialog', { name: 'Follow a show' });
-  await sheet.getByLabel('Show name, or a feed or Substack address').fill(FEED);
+  const sheet = page.getByRole('dialog', { name: 'Find a show or episode' });
+  await sheet.getByLabel('Name of a show or episode, or a feed link').fill(FEED);
   await sheet.getByRole('button', { name: 'Follow' }).click();
   await expect(page.getByText(`Following ${SHOW}. Open it to pick episodes for your Library.`)).toBeVisible();
   await expect(page.getByRole('button', { name: `Open ${SHOW}` })).toContainText('3 new');

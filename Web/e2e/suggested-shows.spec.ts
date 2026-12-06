@@ -89,7 +89,7 @@ test('Not now keeps the suggestions and follows nothing, and the Follow sheet li
 
   // Reaching the list from the Follow sheet (the Library's empty state opens it too), and following from there.
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  const sheet = page.getByRole('dialog', { name: 'Follow a show' });
+  const sheet = page.getByRole('dialog', { name: 'Find a show or episode' });
   await expect(sheet.getByRole('list', { name: 'Suggested shows' }).locator('.row-title')).toHaveCount(SUGGESTED_SHOWS.length);
   await sheet.getByRole('button', { name: 'Add Lenny’s Newsletter' }).click();
   // "Not now" was remembered, so the server is not asked about again, and the follow says why.

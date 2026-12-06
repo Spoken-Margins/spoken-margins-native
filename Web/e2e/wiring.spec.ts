@@ -26,8 +26,8 @@ async function elapsed(page: Page): Promise<number> {
 async function follow(page: Page, address: string) {
   await page.goto('./#following');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  await page.getByLabel('Show name, or a feed or Substack address').fill(address);
-  await page.getByRole('dialog', { name: 'Follow a show' }).getByRole('button', { name: 'Follow' }).click();
+  await page.getByLabel('Name of a show or episode, or a feed link').fill(address);
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
 }
 
 /** Counts every request to the relay, so a journey can show none was made before the listener said yes. */
@@ -258,7 +258,7 @@ test('a paid show’s private link asks by name before the relay, even with the 
   await ask.getByRole('button', { name: 'Not now' }).click();
   await expect(page.getByText('Not followed. This feed can only be read through our server.')).toBeVisible();
   expect(relayCalls).toHaveLength(1);
-  await page.getByRole('dialog', { name: 'Follow a show' }).getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Close' }).click();
   await tab(page, 'Settings');
   await expect(page.getByRole('switch', { name: /Use the server for feeds that need it/ })).toBeChecked();
 
@@ -266,7 +266,7 @@ test('a paid show’s private link asks by name before the relay, even with the 
   await follow(page, privateFeed);
   await page.getByRole('dialog', { name: 'Read this feed through our server?' }).getByRole('button', { name: 'Use the server' }).click();
   await expect.poll(() => relayCalls.length).toBe(2);
-  await expect(page.getByRole('dialog', { name: 'Follow a show' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Find a show or episode' })).toHaveCount(0);
   expect(new URL(relayCalls[1]!.url()).searchParams.get('url')).toBe(privateFeed);
 });
 
@@ -275,7 +275,7 @@ test('the Follow sheet says where a paid show’s link comes from, and a refused
     route.fulfill({ status: 403, body: 'Forbidden', headers: { 'access-control-allow-origin': '*' } }),
   );
   await follow(page, 'https://feeds.example.com/private/show.rss?auth=EXPIRED');
-  const sheet = page.getByRole('dialog', { name: 'Follow a show' });
+  const sheet = page.getByRole('dialog', { name: 'Find a show or episode' });
   await expect(sheet.getByTestId('follow-private-feed-hint')).toHaveText(
     'Or type a show’s feed link. For a paid show, such as one on Patreon, copy your private RSS link from the creator’s page.',
   );
