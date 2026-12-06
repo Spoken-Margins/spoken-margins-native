@@ -154,7 +154,8 @@ final class MarginEndTailRemovalTests: XCTestCase {
         try store.saveInterjection(original)
         let bytes = try Data(contentsOf: audioURL)
         let tail = try XCTUnwrap(MarginEndAttemptTail.find(interjection: original, audioFileExists: true))
-        let prepared = try XCTUnwrap(await MarginEndTailRemoval.prepare(tail: tail, before: .init(original), audioURL: audioURL))
+        let made = await MarginEndTailRemoval.prepare(tail: tail, before: .init(original), audioURL: audioURL)
+        let prepared = try XCTUnwrap(made)
         _ = try store.updateInterjection(id: "m1", sessionId: "session-A") { $0.transcript = "Heard again" }
         XCTAssertNil(MarginEndTailRemoval.commit(prepared, writeWords: write, putBackWords: putBack))
         XCTAssertEqual(try Data(contentsOf: audioURL), bytes)

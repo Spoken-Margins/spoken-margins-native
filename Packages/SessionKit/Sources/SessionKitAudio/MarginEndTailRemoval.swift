@@ -150,6 +150,31 @@ public enum MarginEndTailRemoval {
         }
     }
 
+    /// The backups held for an Undo, by path, so launch deletes exactly those an app that was killed left behind
+    /// without walking the recordings.
+    enum PendingBackups {
+        static let key = "marginEndTailPendingBackups"
+        nonisolated(unsafe) static var defaults: UserDefaults = .standard
+        private static let lock = NSLock()
+
+        static var all: [String] { lock.withLock { defaults.stringArray(forKey: key) ?? [] } }
+
+        static func add(_ url: URL) {
+            lock.withLock {
+                var paths = defaults.stringArray(forKey: key) ?? []
+                if !paths.contains(url.path) { paths.append(url.path) }
+                defaults.set(paths, forKey: key)
+            }
+        }
+
+        static func remove(_ url: URL) {
+            lock.withLock {
+                let paths = (defaults.stringArray(forKey: key) ?? []).filter { $0 != url.path }
+                defaults.set(paths, forKey: key)
+            }
+        }
+    }
+
     public static func backupURL(for audioURL: URL) -> URL {
         audioURL.deletingLastPathComponent().appending(path: audioURL.lastPathComponent + backupSuffix)
     }

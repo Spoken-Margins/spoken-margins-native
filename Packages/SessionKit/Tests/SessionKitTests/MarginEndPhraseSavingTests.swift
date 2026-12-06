@@ -145,7 +145,8 @@ final class MarginEndPhraseSavingTests: XCTestCase {
                 AlignedTranscriptSegment(id: "seg-\($0.offset)", text: $0.element.0, startMs: $0.element.1, endMs: $0.element.1 + 300)
             }
         )
-        let prepared = try XCTUnwrap(await MarginEndPhraseSaving.prepare(audioURL: file, transcript: said, isSwitchedOn: true, endedByPhrase: true))
+        let cut = await MarginEndPhraseSaving.prepare(audioURL: file, transcript: said, isSwitchedOn: true, endedByPhrase: true)
+        let prepared = try XCTUnwrap(cut)
         XCTAssertEqual(MarginEndPhraseSaving.wordsToSave(heard: said, prepared: prepared)?.text, "We kept going.")
         MarginEndPhraseSaving.finish(prepared, wordsSaved: true)
         guard case .milliseconds(let ms) = RecordedFileDuration.measure(file) else { return XCTFail("duration") }
