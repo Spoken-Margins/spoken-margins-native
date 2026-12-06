@@ -737,8 +737,7 @@ final class Gate1FlowUITests: XCTestCase {
     /// #3547: on the Live session setup form, Done closes the keyboard, and Start Session is tappable with the
     /// keyboard still up (no scroll first).
     func testLiveSessionSetupDoneClosesTheKeyboardAndStartIsReachableWithItUp() throws {
-        app.buttons["home.addSource.button"].tap()
-        scrollToElement("addSource.route.liveSession").tap()
+        openLiveSessionMeetingSetup()
         let title = element("liveSession.setup.title")
         XCTAssertTrue(title.waitForExistence(timeout: 6))
         title.tap()
@@ -830,9 +829,18 @@ final class Gate1FlowUITests: XCTestCase {
         return parts.compactMap { $0 }.reduce(0) { $0 * 60 + $1 }
     }
 
-    private func startLiveSession() {
+    /// Add Source's Live session opens on the start screen's kind tiles (#1989); Meeting, the kind the old one-page setup
+    /// started on, opens the setup form in a sheet with Start Session pinned at its foot.
+    private func openLiveSessionMeetingSetup() {
         app.buttons["home.addSource.button"].tap()
         scrollToElement("addSource.route.liveSession").tap()
+        let meeting = app.buttons["liveSession.kind.meeting"]
+        XCTAssertTrue(meeting.waitForExistence(timeout: 6), "The Live session start screen has no Meeting tile")
+        meeting.tap()
+    }
+
+    private func startLiveSession() {
+        openLiveSessionMeetingSetup()
         let start = app.buttons["liveSession.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 6))
         start.tap()
