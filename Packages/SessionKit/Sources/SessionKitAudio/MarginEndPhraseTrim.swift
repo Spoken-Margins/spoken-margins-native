@@ -88,8 +88,16 @@ public enum MarginEndPhraseTrim {
     /// Cuts a copy of `fileURL` before the phrase. Nil means keep everything: no phrase, a transcript that
     /// disagrees, or any failure. The original is never touched here.
     public static func prepare(fileURL: URL, transcript: AlignedInterjectionTranscript) async -> PreparedEndPhraseTrim? {
-        #if canImport(AVFoundation)
         guard let cutPlan = plan(for: transcript) else { return nil }
+        return await prepare(fileURL: fileURL, cut: cutPlan.cut, kept: cutPlan.kept)
+    }
+
+    /// Cuts a copy of `fileURL` at `cut.cutAtMs`, for words already planned (`kept`): the Margin sheet's Remove
+    /// (#5593) plans its cut from the tail it asked about. The same length check as the save cut; nil on any doubt.
+    public static func prepare(fileURL: URL, cut: MarginEndPhraseCut, kept: AlignedInterjectionTranscript) async -> PreparedEndPhraseTrim? {
+        #if canImport(AVFoundation)
+        let cutPlan = (cut: cut, kept: kept)
+        guard cut.cutAtMs > 0 else { return nil }
         // Beside the original, so replacing it is one rename on the same volume.
         let temporary = fileURL.deletingLastPathComponent().appending(path: ".trim-\(UUID().uuidString).m4a")
         do {

@@ -167,7 +167,7 @@ public enum MarginEndPhrase {
     static var misheardMargin: Set<String> { Set(openersByCloser.keys).subtracting(["margin"]) }
 
     /// The index of the first token of a phrase that ends at `end`, if one does.
-    private static func phraseStart(endingAt end: Int, in tokens: [Token]) -> Int? {
+    static func phraseStart(endingAt end: Int, in tokens: [Token]) -> Int? {
         guard end >= 1, let openers = openersByCloser[tokens[end].text] else { return nil }
         var start = end - 1
         let allowed: Set<String>
@@ -204,22 +204,116 @@ extension MarginEndPhrase {
     /// phrase at the end, a phrase that shares a word with the speech before it, text that doesn't end with the
     /// words the phrase was found in (the recogniser's two readings disagree, and losing the listener's words is
     /// worse than keeping "stop margin"), or nothing left once the phrase is gone.
+    ///
+    /// The cut takes the whole run of tries at the end (`trailingTries`, #5593): every repeat of the phrase said up to
+    /// `triesWindowMs` apart, and a clipped last "and", "end" or "stop" after one. A near-miss ("and margins") is never
+    /// cut by itself; the Margin sheet asks about those (`MarginEndAttemptTail`).
     public static func cut(text: String, words: [MarginEndPhraseWord]) -> MarginEndPhraseCut? {
-        guard let match = trailingPhrase(in: words), match.firstWordIndex > 0 else { return nil }
         let tokens = tokenize(words)
-        let first = match.firstTokenIndex
+        guard let run = trailingTries(in: tokens, includeNearMisses: false) else { return nil }
+        return cut(text: text, tokens: tokens, firstTokenIndex: run.firstTokenIndex, startMs: run.startMs)
+    }
+
+    /// The cut that drops every token from `firstTokenIndex` on, which start at `startMs`, with the guards of `cut`.
+    static func cut(text: String, tokens: [Token], firstTokenIndex first: Int, startMs: Int) -> MarginEndPhraseCut? {
+        guard first > 0, first < tokens.count else { return nil }
+        let firstWordIndex = tokens[first].wordIndex
+        guard firstWordIndex > 0 else { return nil }
         // The phrase must start its own recognised word: one word holding "okay stop" can't be split, and a phrase
         // with no token before it leaves nothing to keep.
-        guard first > 0, tokens[first - 1].wordIndex != tokens[first].wordIndex else { return nil }
+        guard tokens[first - 1].wordIndex != tokens[first].wordIndex else { return nil }
         // Cut before the phrase, but never into the last kept word: recogniser times often touch, and 150 ms back
         // from a phrase that starts the moment the word ends would clip it. Overlapping words keep everything.
         let lastKeptEndMs = tokens[first - 1].endMs
-        guard lastKeptEndMs <= match.startMs else { return nil }
-        let cutAtMs = max(match.cutAtMs, lastKeptEndMs)
+        guard lastKeptEndMs <= startMs else { return nil }
+        let cutAtMs = max(max(0, startMs - cutLeadMs), lastKeptEndMs)
         guard cutAtMs > 0 else { return nil }
         let droppedTokens = tokens[first...].map(\.text)
         guard let trimmed = textDroppingTrailingTokens(text, expecting: droppedTokens) else { return nil }
-        return MarginEndPhraseCut(cutAtMs: cutAtMs, text: trimmed, keptWordCount: match.firstWordIndex)
+        return MarginEndPhraseCut(cutAtMs: cutAtMs, text: trimmed, keptWordCount: firstWordIndex)
+    }
+
+    // MARK: Tries (#5593)
+
+    /// How far apart two tries of the run may be: from the end of one to the start of the next. Long enough for the
+    /// confirming second, a pause for the checkmark and a retry.
+    public static let triesWindowMs = 8_000
+
+    /// The first words a clipped last try may be: the recogniser wrote the opener and the file ended before the closer.
+    static let clippedOpeners: Set<String> = ["and", "end", "stop"]
+
+    /// Near misses of the closer that the recogniser has written in a missed try (#5593). Never cut on their own; only
+    /// asked about on the Margin sheet. Grows only with recogniser evidence, never by fuzzy matching.
+    static let nearClosers: Set<String> = ["margins", "martians", "merchants", "marjorie", "modern"]
+
+    /// Every first word of an accepted phrase.
+    static var allOpeners: Set<String> { openersByCloser.values.reduce(into: Set<String>()) { $0.formUnion($1) } }
+
+    /// The kinds of try in a run at the end of a Margin.
+    public enum TryKind: Sendable, Equatable {
+        /// A phrase the live rule accepts ("stop margin", "And margin?").
+        case phrase
+        /// A last "and", "end" or "stop" on its own, after a phrase: the file ended before the rest was written.
+        case clippedOpener
+        /// An opener and a near closer ("and margins"): asked about, never cut on its own.
+        case nearMiss
+    }
+
+    /// The run of tries at the very end of the words.
+    struct TriesRun: Equatable {
+        var kinds: [TryKind]
+        var firstTokenIndex: Int
+        var startMs: Int
+        var phraseCount: Int { kinds.filter { $0 == .phrase }.count }
+    }
+
+    /// The run of tries that reaches the last token, walking back while each try starts no more than
+    /// `triesWindowMs` after the end of the one before it. Any other token ends the run. Nil when the last token
+    /// starts no try.
+    static func trailingTries(in tokens: [Token], includeNearMisses: Bool) -> TriesRun? {
+        guard !tokens.isEmpty else { return nil }
+        var kinds: [TryKind] = []
+        var end = tokens.count - 1
+        var first: Int?
+        // A clipped opener is only ever the very last token, its own word, and must follow a phrase.
+        if clippedOpeners.contains(tokens[end].text), end >= 1, tokens[end - 1].wordIndex != tokens[end].wordIndex,
+           phraseStart(endingAt: end - 1, in: tokens) != nil {
+            kinds.append(.clippedOpener)
+            first = end
+            end -= 1
+        }
+        while end >= 0 {
+            let start: Int
+            let kind: TryKind
+            if let phrase = phraseStart(endingAt: end, in: tokens) {
+                start = phrase
+                kind = .phrase
+            } else if includeNearMisses, let near = nearMissStart(endingAt: end, in: tokens) {
+                start = near
+                kind = .nearMiss
+            } else {
+                break
+            }
+            if let later = first, tokens[later].startMs - tokens[end].endMs > triesWindowMs { break }
+            kinds.append(kind)
+            first = start
+            end = start - 1
+        }
+        guard let first, kinds.contains(where: { $0 != .clippedOpener }) else { return nil }
+        return TriesRun(kinds: kinds.reversed(), firstTokenIndex: first, startMs: tokens[first].startMs)
+    }
+
+    /// The first token of a near-miss try ending at `end`: an opener, then a near closer within `maxWordGapMs`, with
+    /// the same pause before an everyday opener as a phrase needs.
+    static func nearMissStart(endingAt end: Int, in tokens: [Token]) -> Int? {
+        guard end >= 1, nearClosers.contains(tokens[end].text) else { return nil }
+        let start = end - 1
+        let opener = tokens[start].text
+        guard allOpeners.contains(opener), tokens[end].startMs - tokens[start].endMs <= maxWordGapMs else { return nil }
+        if pausedOpeners.contains(opener), start > 0, tokens[start].startMs - tokens[start - 1].endMs < andLeadPauseMs {
+            return nil
+        }
+        return start
     }
 
     /// `text` without its last `expecting.count` word tokens, only when those are exactly `expecting`; the text

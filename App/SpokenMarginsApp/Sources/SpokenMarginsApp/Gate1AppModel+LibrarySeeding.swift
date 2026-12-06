@@ -89,6 +89,7 @@ extension Gate1AppModel {
                 installEngine(try makeEngine(store: store))
             }
             let recordingDraftNotice = reconcileRecordingDrafts(store: store)
+            sweepMarginEndTailBackups() // an Undo the app was killed before finishing: the removal stands (#5593)
             // Installing the Supertonic client establishes the current render
             // signature. Re-project rows so startup readiness never reuses a
             // manifest from an obsolete voice or model identity.
