@@ -16,7 +16,7 @@ extension Gate1AppModel {
 
     /// The tail to ask about for this Margin, or nil. Cheap: one file check beside the pure rule.
     func marginEndTail(for margin: Interjection) -> MarginEndAttemptTail? {
-        let audioExists = margin.audioPath.flatMap { resolvedInterjectionAudioURL(for: $0) } != nil
+        let audioExists = margin.audioPath.flatMap(resolvedInterjectionAudioURL(for:)) != nil
         return MarginEndAttemptTail.find(interjection: margin, audioFileExists: audioExists, leftIn: marginEndTailLeaveIns().all)
     }
 
