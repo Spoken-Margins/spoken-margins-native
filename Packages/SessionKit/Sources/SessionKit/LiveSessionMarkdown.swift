@@ -15,6 +15,9 @@ public struct LiveSessionRecord: Codable, Equatable, Sendable {
     /// top-level fields above, so a previous build still reads the file as one session and ignores this key. Nil for
     /// a session saved as its own item.
     public var laterSessions: [LaterSession]?
+    /// Where the first session's block begins in an outside book's text (#1989), when it isn't the start: a book whose
+    /// record was lost keeps its earlier text, and Resume must cut only this session's block. Nil means 0.
+    public var firstTextStart: Int?
 
     /// One later session of an outside book: the same fields as the top level, plus where its block starts in the
     /// book's text, so Resume can take exactly that block back off (`OutsideBookAppend.takeOff`).

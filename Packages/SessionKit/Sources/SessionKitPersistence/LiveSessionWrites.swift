@@ -40,9 +40,12 @@ public enum LiveSessionWrites {
         _ session: LiveSession, bookItemId: String, newBook: Item?, record: LiveSessionRecord?,
         timeZone: TimeZone = .current, in store: SQLiteSessionStore
     ) throws -> BookAppend {
+        // Only a book that is truly absent is created: a read error must throw, never overwrite the book's text with a
+        // fresh empty one, and a deleted book stays deleted.
         var item: Item
-        if let existing = try? store.loadItem(id: bookItemId), existing.deletedAt == nil {
-            item = existing
+        if let summary = try store.loadItemSummary(id: bookItemId) {
+            guard summary.deletedAt == nil else { throw LiveSessionMarginPlacer.Failure.itemNotFound }
+            item = try store.loadItem(id: bookItemId)
         } else if let newBook {
             item = newBook
         } else {

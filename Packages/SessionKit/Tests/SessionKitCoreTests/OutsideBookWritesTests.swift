@@ -97,4 +97,18 @@ final class OutsideBookWritesTests: XCTestCase {
         XCTAssertNil(appended.item.sourceCompletedAt)
         XCTAssertNil(try store.loadItem(id: "book").sourceCompletedAt)
     }
+    func testAnExistingBookIsNeverReplacedByTheNewBookAndADeletedOneStaysDeleted() throws {
+        var book = try XCTUnwrap(OutsideBook.makeItem(id: "book", kind: .paper, title: "Middlemarch", author: nil, createdAt: day1))
+        book.text = "Earlier notes."
+        try store.seed(item: book)
+        let fresh = try XCTUnwrap(OutsideBook.makeItem(id: "book", kind: .paper, title: "Middlemarch", author: nil, createdAt: day2))
+        let appended = try LiveSessionWrites.appendToBook(session("s1", at: day2, from: 0, count: 1), bookItemId: "book", newBook: fresh, record: nil, timeZone: utc, in: store)
+        XCTAssertTrue(appended.item.text?.hasPrefix("Earlier notes.\n\n") ?? false)
+        var deleted = try store.loadItem(id: "book")
+        deleted.deletedAt = day2
+        try store.seed(item: deleted)
+        let before = try store.loadItem(id: "book").text
+        XCTAssertThrowsError(try LiveSessionWrites.appendToBook(session("s2", at: day2, from: 0, count: 1), bookItemId: "book", newBook: fresh, record: appended.record, timeZone: utc, in: store))
+        XCTAssertEqual(try store.loadItem(id: "book").text, before)
+    }
 }

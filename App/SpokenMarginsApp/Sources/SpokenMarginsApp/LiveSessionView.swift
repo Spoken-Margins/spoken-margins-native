@@ -1221,7 +1221,8 @@ struct LiveSessionView: View, Equatable {
             }
             guard controller.end(
                 when: when, endPositionMs: read.positionMs, endWhere: read.text, endPlace: read.place,
-                endIsEstimate: isEstimate, bookItemId: target?.id, bookTitle: target?.title
+                endIsEstimate: isEstimate, bookItemId: target?.id, bookTitle: target?.title,
+                notABook: { if case .notABook = book { return true } else { return false } }()
             ) else { return }
             showsEndCard = false
             if let target { saveIntoBook(bookItemId: target.id) } else { pendingPickUp = nil }

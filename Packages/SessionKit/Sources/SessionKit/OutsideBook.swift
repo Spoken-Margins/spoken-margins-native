@@ -307,7 +307,7 @@ public enum OutsideBookAppend {
 
     /// The book's sessions in order, with where each block starts. The first one starts at 0.
     public static func parts(of record: LiveSessionRecord) -> [LiveSessionRecord.LaterSession] {
-        [LiveSessionRecord.LaterSession(session: record.session, placed: record.placed, savedMarginIds: record.savedMarginIds, textStart: 0)]
+        [LiveSessionRecord.LaterSession(session: record.session, placed: record.placed, savedMarginIds: record.savedMarginIds, textStart: record.firstTextStart ?? 0)]
             + (record.laterSessions ?? [])
     }
 
@@ -324,12 +324,13 @@ public enum OutsideBookAppend {
         while text.hasSuffix("\n") { text.removeLast() }
         let removed = (last.savedMarginIds ?? [:]).values.sorted()
         guard let first = all.first else {
-            return TakeOff(text: "", record: nil, removedSavedMarginIds: removed, removedSession: last.session)
+            return TakeOff(text: text, record: nil, removedSavedMarginIds: removed, removedSession: last.session)
         }
         var kept = record
         kept.session = first.session
         kept.placed = first.placed
         kept.savedMarginIds = first.savedMarginIds
+        kept.firstTextStart = first.textStart == 0 ? nil : first.textStart
         let later = Array(all.dropFirst())
         kept.laterSessions = later.isEmpty ? nil : later
         return TakeOff(text: text, record: kept, removedSavedMarginIds: removed, removedSession: last.session)
@@ -360,7 +361,10 @@ public enum OutsideBookAppend {
             ]
             newRecord = existing
         } else {
-            newRecord = LiveSessionRecord(itemId: bookItemId, session: named, transcript: nil, placed: placed)
+            var fresh = LiveSessionRecord(itemId: bookItemId, session: named, transcript: nil, placed: placed)
+            // A book with text but no record (its file was lost): this block starts after that text, never at 0.
+            fresh.firstTextStart = start == 0 ? nil : start
+            newRecord = fresh
         }
         return Plan(
             text: off.text + separator + block.text, placed: placed, textStart: start,

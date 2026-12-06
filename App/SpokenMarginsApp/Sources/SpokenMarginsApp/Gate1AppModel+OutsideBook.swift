@@ -68,16 +68,18 @@ extension Gate1AppModel {
     /// Edit Title and Author… on the book page's ⋯ menu. A blank title keeps the old one; a blank author clears it.
     func editOutsideBook(itemId: String, title: String, author: String) {
         guard let store else { return }
+        // In the book writes' order, so an End appending to this book can't interleave and lose either change.
+        let edit = StoreReader(store).enqueueInOrder(LiveSessionWrites.orderKey, priority: .userInitiated) { store in
+            var item = try store.loadItem(id: itemId)
+            let newTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let newAuthor = author.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !newTitle.isEmpty { item.title = newTitle }
+            item.author = newAuthor.isEmpty ? nil : newAuthor
+            try store.seed(item: item)
+        }
         Task { [weak self] in
             do {
-                try await Task.detached(priority: .userInitiated) {
-                    var item = try store.loadItem(id: itemId)
-                    let newTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let newAuthor = author.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !newTitle.isEmpty { item.title = newTitle }
-                    item.author = newAuthor.isEmpty ? nil : newAuthor
-                    try store.seed(item: item)
-                }.value
+                try await edit.value
             } catch {
                 self?.reportFailure(error, context: "Couldn't change the book", itemId: itemId)
                 return

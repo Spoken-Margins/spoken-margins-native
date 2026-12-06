@@ -128,10 +128,11 @@ final class LiveSessionController: ObservableObject {
     /// Ends the session, which stopped at `when` (#2709). Rejects an end position before the start position, and a
     /// stopped time before the session began or in the future.
     /// `endIsEstimate` keeps an untouched prefilled stop as an estimate, never as said (#1989). `bookItemId` files a
-    /// session that had no book (one started on the Watch or from Siri) under the book the End sheet chose.
+    /// session that had no book (one started on the Watch or from Siri) under the book the End sheet chose; `notABook`
+    /// drops the one chosen at Start.
     func end(
         when: LiveSessionEnd.When = .now, endPositionMs: Int?, endWhere: String?, endPlace: LiveSessionPlace? = nil,
-        endIsEstimate: Bool = false, bookItemId: String? = nil, bookTitle: String? = nil
+        endIsEstimate: Bool = false, bookItemId: String? = nil, bookTitle: String? = nil, notABook: Bool = false
     ) -> Bool {
         guard var ending = session else { return false }
         do {
@@ -140,6 +141,10 @@ final class LiveSessionController: ObservableObject {
             if let bookItemId {
                 ending.bookItemId = bookItemId
                 if let bookTitle { ending.title = bookTitle }
+            } else if notABook {
+                // "Not a book" on the End sheet: the session saves as its own item, so it drops the book chosen at Start.
+                ending.bookItemId = nil
+                ending.bookAuthor = nil
             }
         } catch {
             errorMessage = ListenerErrorText.message(for: error)

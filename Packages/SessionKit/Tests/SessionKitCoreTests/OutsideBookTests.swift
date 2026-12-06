@@ -103,6 +103,23 @@ final class OutsideBookTests: XCTestCase {
         XCTAssertNil(empty.record)
     }
 
+    func testABookWhoseRecordWasLostKeepsItsTextWhenTheNextSessionIsTakenOff() {
+        let earlier = "Mon 30 Nov, 0:00 to 40:00.\n\nEarlier notes the listener kept."
+        let session = audiobookSession(id: "s9", at: day2, from: 2_400_000, minutes: 20, endMs: 3_600_000)
+        let plan = OutsideBookAppend.plan(bookItemId: "book", bookTitle: "T", bookText: earlier, record: nil, session: session, timeZone: utc)
+        XCTAssertEqual(plan.textStart, earlier.count + 2)
+        let record = OutsideBookAppend.record(plan, links: links(for: plan))
+        XCTAssertEqual(record.firstTextStart, earlier.count + 2)
+        // Ending it twice still appends once.
+        let again = OutsideBookAppend.plan(bookItemId: "book", bookTitle: "T", bookText: plan.text, record: record, session: session, timeZone: utc)
+        XCTAssertEqual(again.text, plan.text)
+        // Resume takes off only this block; the earlier text stays.
+        let off = OutsideBookAppend.takeOff(sessionId: "s9", bookText: plan.text, record: record)
+        XCTAssertEqual(off.text, earlier)
+        XCTAssertNil(off.record)
+        XCTAssertEqual(Set(off.removedSavedMarginIds), Set(links(for: plan).values))
+    }
+
     func testASessionWithNoMarginsStillAppendsItsHeading() {
         let session = audiobookSession(id: "s1", at: day1, from: 0, minutes: 10, endMs: 600_000, margins: [])
         let plan = OutsideBookAppend.plan(bookItemId: "book", bookTitle: "T", bookText: "", record: nil, session: session, timeZone: utc)
