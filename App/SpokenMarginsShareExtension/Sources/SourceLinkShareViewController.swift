@@ -645,7 +645,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         cardView.layer.borderColor = GoogleDocStepsColor.uiColor(GoogleDocStepsPalette.border)
             .resolvedColor(with: traitCollection).cgColor
         let host = UIHostingController(rootView: GoogleDocCopyStepsView(firstStepLabel: "Open it, tap \u{22EF}"))
-        host.view.backgroundColor = .clear
+        host.view.backgroundColor = cardView.backgroundColor
         host.view.translatesAutoresizingMaskIntoConstraints = false
         addChild(host)
         cardView.addSubview(host.view)

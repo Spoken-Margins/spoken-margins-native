@@ -36,7 +36,7 @@ extension Gate1AppModel {
             })
             return false
         case .tooLarge:
-            reportFailure(TranscriptImportMessage(.tooLarge, fileName: "Google Doc").errorDescription ?? GoogleDocImport.unavailableMessage)
+            reportFailure(TranscriptImportMessage(.tooLarge, fileName: "Google Doc"))
             return false
         case .failed(let error):
             reportFailure(error, context: "Source link import failed", retry: .init(key: "sourceLink") { [weak self] in
