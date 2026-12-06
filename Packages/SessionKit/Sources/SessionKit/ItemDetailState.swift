@@ -33,6 +33,8 @@ public struct ItemDetailState: Equatable, Sendable {
     public var chapterSummaries: [String: String] = [:]
     /// What the saved chapter map says about missing sentences (#2060, `ChapterFollowingMap.savedStop`).
     public var chapterSummariesSavedStop: EpisodeMapProgress.StopReason?
+    /// The item's media address is one a chapter run can fetch (#2060, `ChapterSummaryDownload.canDownload`).
+    public var chapterSummariesMediaCanDownload = true
     /// The publisher's own chapters, in time order, without transcript-made sections (#2060).
     public var publisherMediaChapters: [MediaTimelineChapter] { ChapterFollowingMap.publisherChapters(mediaChapters) }
     /// What a chapter row shows under its title: the publisher's description, then the on-device sentence (#2060).

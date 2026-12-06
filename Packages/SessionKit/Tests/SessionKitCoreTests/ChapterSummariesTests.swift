@@ -242,6 +242,12 @@ final class ChapterSummariesTests: XCTestCase {
         XCTAssertEqual(saved(.language, summaries: [:]).reasonLine, ChapterSummaryButtonState.reason(.language))
         // Two sentences written and the rest never answered: no tag, the retry stays (audit on c42eeac).
         XCTAssertEqual(saved(.other, summaries: ["intro": "x", "ana": "y"]).kind, .tryAgain)
+        // An episode that can't be downloaded keeps its button hidden after a relaunch, with no run (audit on 129eec8).
+        let undownloadable = ChapterSummaryButtonState.state(
+            isPodcastEpisode: true, mediaChapters: Self.publisherChapters, modelAvailable: true,
+            followsChapters: false, savedSummaries: [:], progress: nil, canDownload: false)
+        XCTAssertEqual(undownloadable.kind, .hidden)
+        XCTAssertEqual(undownloadable.reasonLine, ChapterSummaryButtonState.reason(.cannotDownload))
     }
 
     func testEveryRunStateHasItsExactLabelReasonAndVoiceOverWords() {
@@ -371,6 +377,17 @@ final class ChapterSummariesTests: XCTestCase {
             let legacy = try load(store)
             XCTAssertFalse(legacy.listeningMapFollowsChapters)
             XCTAssertEqual(legacy.chapterSummaries, [:])
+            XCTAssertTrue(legacy.chapterSummariesMediaCanDownload, "a file on the phone can be summarized")
+
+            // An address no run can fetch says so from the store, so a relaunch keeps the button hidden.
+            for url in [nil, "applemusic://track/1", "  "] as [String?] {
+                episode.media = ItemMedia(sourceType: .remoteStream, url: url, durationMs: 1_500_000)
+                try store.saveItem(episode)
+                XCTAssertFalse(try load(store).chapterSummariesMediaCanDownload, String(describing: url))
+            }
+            episode.media = ItemMedia(sourceType: .remoteStream, url: "HTTPS://example.com/a.mp3", durationMs: 1_500_000)
+            try store.saveItem(episode)
+            XCTAssertTrue(try load(store).chapterSummariesMediaCanDownload)
         }
     }
 

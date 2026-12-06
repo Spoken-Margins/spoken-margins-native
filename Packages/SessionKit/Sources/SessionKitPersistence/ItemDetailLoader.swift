@@ -185,6 +185,8 @@ public struct ItemDetailLoader {
             proposal: localProposal, projection: localProjection, publisherChapters: mediaChapters)
         detail.chapterSummariesSavedStop = detail.listeningMapFollowsChapters
             ? ChapterFollowingMap.savedStop(localProposal) : nil
+        // Worked out from the address, so the hidden button stays hidden after a relaunch (audit on 129eec8).
+        detail.chapterSummariesMediaCanDownload = ChapterSummaryDownload.canDownload(mediaURL: item.media?.url)
         detail.chapterSummaries = isNativeAudio
             ? ChapterFollowingMap.summaries(proposal: localProposal, publisherChapters: mediaChapters) : [:]
         detail.startsOnMedia = startsOnMedia(LibraryItemSummary(item), store: store)

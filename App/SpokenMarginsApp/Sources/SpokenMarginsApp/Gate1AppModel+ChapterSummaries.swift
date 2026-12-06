@@ -19,7 +19,9 @@ extension Gate1AppModel {
             progress: episodeMapPreparer.chapterProgress[itemId],
             downloadState: podcastDownloadRecords[itemId]?.state,
             isWaitingForDownload: pendingMapGenerationItemId == itemId,
-            savedStop: selectedItem.chapterSummariesSavedStop
+            savedStop: selectedItem.chapterSummariesSavedStop,
+            canDownload: selectedItem.chapterSummariesMediaCanDownload
+                || podcastDownloadRecords[itemId]?.state == .availableOffline
         )
     }
 

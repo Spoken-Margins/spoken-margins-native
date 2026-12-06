@@ -122,6 +122,8 @@ public struct ChapterSummaryButtonState: Equatable, Sendable {
     ///   - isWaitingForDownload: the preparer still holds this item's request for when the download lands. A request it
     ///     dropped (a transcript failure, another path that took the download) can't leave the button stuck on Downloading.
     ///   - savedStop: what the saved chapter map says about missing sentences (`ChapterFollowingMap.savedStop`).
+    ///   - canDownload: the episode is on the phone or its address can be fetched (`ChapterSummaryDownload.canDownload`).
+    ///     Worked out without a run, so "can't be downloaded" outlives a relaunch.
     public static func state(
         isPodcastEpisode: Bool,
         mediaChapters: [MediaTimelineChapter],
@@ -131,7 +133,8 @@ public struct ChapterSummaryButtonState: Equatable, Sendable {
         progress: EpisodeMapProgress?,
         downloadState: PodcastDownloadState? = nil,
         isWaitingForDownload: Bool = true,
-        savedStop: EpisodeMapProgress.StopReason? = nil
+        savedStop: EpisodeMapProgress.StopReason? = nil,
+        canDownload: Bool = true
     ) -> ChapterSummaryButtonState {
         let chapters = ChapterFollowingMap.publisherChapters(mediaChapters)
         guard isPodcastEpisode, !chapters.isEmpty, modelAvailable else { return .init(kind: .hidden) }
@@ -169,6 +172,7 @@ public struct ChapterSummaryButtonState: Equatable, Sendable {
             }
             return .init(kind: .done)
         }
+        guard canDownload else { return .init(kind: .hidden, reasonLine: reason(.cannotDownload)) }
         return .init(kind: .summarize)
     }
 
