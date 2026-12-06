@@ -353,7 +353,9 @@ export function NowPlaying({
   const pressNext = (pressed: NextMargin) =>
     player.startMargins(pressed.destinationMs / 1000, { atSeconds: pressed.marginTimeMs / 1000, queue: playQueue(rows, pressed.firstToPlayId, autoplay) });
   // With nothing ahead, the second listen (#5689): "Skip to Sam's Margins · 2 min", the arrival's unheard start.
-  const again = !player.quiet && !next ? secondListen(rows, margins, autoplay) : null;
+  // Your own and heard Margins wait for the episode's end (#5794); within a second of it counts, as the audio stops there.
+  const atEnd = player.duration !== undefined && player.duration > 0 && player.duration - player.time < 1;
+  const again = !player.quiet && !next ? secondListen(rows, margins, autoplay, atEnd) : null;
   const pressAgain = (chosen: SecondListen) => player.startMargins(chosen.seekToMs / 1000, { atSeconds: chosen.atMs / 1000, queue: chosen.queue });
   const unheard = unheardCount(rows);
   const duration = player.duration;

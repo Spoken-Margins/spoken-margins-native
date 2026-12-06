@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import SessionKit
 
@@ -327,6 +328,76 @@ final class ItemListeningChoicesTests: XCTestCase {
         XCTAssertEqual(plain(own: mine, friends: sam, behind: sam).secondaryAction, .continueWithout)
         XCTAssertNil(plain(own: [], finished: true).secondaryTitle, "no Margins, no second button")
         XCTAssertNil(plain(own: mine, preparing: true).secondaryTitle, "not while the audio is still being made")
+    }
+
+    // MARK: Only your own Margins Play would still reach (#5794)
+
+    private func ownMargin(_ id: String, mediaMs: Int? = nil, char: Int = 0, type: AnchorType = .media) -> Interjection {
+        Interjection(
+            id: id, itemId: "item", sessionId: "s", targetType: .item, targetId: "item", createdAt: Date(timeIntervalSince1970: 1),
+            roughPercent: 0,
+            anchor: Anchor(anchorType: type, startChar: char, endChar: char, anchorBefore: "", anchorAfter: "", mediaTimeMs: mediaMs),
+            audioPath: "\(id).m4a", audioStatus: "ready", transcriptionStatus: "done", transcript: "Words", cleanedTranscript: nil,
+            displayText: nil, status: "active")
+    }
+
+    private func savedSession(percent: Int, mediaMs: Int? = nil, char: Int = 0, finished: Bool = false) -> Session {
+        Session(
+            id: "s", itemId: "item", updatedAt: Date(timeIntervalSince1970: 2), status: finished ? "finished" : "in_progress",
+            phase: finished ? .finished : .itemPlayback, currentTargetType: .itemTextTTS, currentTargetId: "item",
+            position: Position(charOffset: char, mediaTimeMs: mediaMs), completionPercent: percent, playbackRate: 1)
+    }
+
+    /// The item screen as the app builds it: the own Margins `PlayRule.ownMarginsAhead` keeps, into the plain state.
+    private func itemScreen(_ margins: [Interjection], _ sessions: [Session], finished: Bool = false) -> ItemListeningChoices {
+        let ahead = PlayRule.ownMarginsAhead(margins, sessions: sessions, addedAgainAt: nil)
+        return plain(
+            own: ahead.map { _ in own(20) }, finished: finished, continuing: !sessions.isEmpty && !finished)
+    }
+
+    /// Cole's phone (#5794): Odd Lots at 1:08:03 of 1:14:18, his only Margin at 42:56. No "Skip to your Margins".
+    func testNoSkipToYourMarginsWhenTheyAreAllBehindThePlace() {
+        let margins = [ownMargin("a", mediaMs: 2_576_000)]
+        let screen = itemScreen(margins, [savedSession(percent: 91, mediaMs: 4_083_000)])
+        XCTAssertEqual(screen.primaryTitle, "Continue")
+        XCTAssertNil(screen.secondaryTitle, "his only Margin is behind the saved place")
+        XCTAssertNil(screen.secondaryAction)
+    }
+
+    func testSkipToYourMarginsCountsOnlyTheOnesAhead() {
+        let margins = [ownMargin("a", mediaMs: 60_000), ownMargin("b", mediaMs: 600_000), ownMargin("c", mediaMs: 900_000)]
+        let sessions = [savedSession(percent: 40, mediaMs: 600_000)]
+        XCTAssertEqual(PlayRule.ownMarginsAhead(margins, sessions: sessions, addedAgainAt: nil).map(\.id), ["b", "c"],
+                       "one at the place itself is not behind")
+        XCTAssertEqual(itemScreen(margins, sessions).secondaryAccessibilityLabel, "Skip to your Margins, 2 Margins, about 2 minutes")
+    }
+
+    /// A fresh listen, a finished one (Play begins again) and a saved place at the end (the listen is over, #5637) keep
+    /// every own Margin as the second listen.
+    func testEveryOwnMarginCountsWhenTheListenIsNewOrOver() {
+        let margins = [ownMargin("a", mediaMs: 60_000), ownMargin("b", mediaMs: 600_000)]
+        let table: [(String, [Session])] = [
+            ("no session", []),
+            ("finished", [savedSession(percent: 100, mediaMs: 1_800_000, finished: true)]),
+            ("at the end", [savedSession(percent: 99, mediaMs: 1_790_000)]),
+        ]
+        for (name, sessions) in table {
+            XCTAssertEqual(PlayRule.ownMarginsAhead(margins, sessions: sessions, addedAgainAt: nil).map(\.id), ["a", "b"], name)
+        }
+        XCTAssertEqual(
+            itemScreen(margins, [savedSession(percent: 100, mediaMs: 1_800_000, finished: true)], finished: true).secondaryTitle,
+            "Skip to your Margins · 2 min")
+    }
+
+    /// An article compares by character; a Margin with no place to compare is never called behind.
+    func testTextAndUnplacedOwnMargins() {
+        let early = ownMargin("early", char: 100, type: .text)
+        let late = ownMargin("late", char: 5_000, type: .text)
+        let untimed = ownMargin("untimed", mediaMs: nil)
+        let text = [savedSession(percent: 40, char: 2_000)]
+        XCTAssertEqual(PlayRule.ownMarginsAhead([early, late, untimed], sessions: text, addedAgainAt: nil).map(\.id), ["late", "untimed"])
+        let audio = [savedSession(percent: 40, mediaMs: 600_000)]
+        XCTAssertEqual(PlayRule.ownMarginsAhead([untimed], sessions: audio, addedAgainAt: nil).map(\.id), ["untimed"])
     }
 
     // MARK: The second listen: the pill's state 3 and "Hear them in order" (#5689)

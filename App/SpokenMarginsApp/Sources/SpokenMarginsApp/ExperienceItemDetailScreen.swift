@@ -725,8 +725,9 @@ struct ExperienceItemDetailScreen: View {
             // Friend Margins ahead of the place play in place as the episode reaches them (#3219).
             model.continueListening(itemId: itemId, surface: .itemScreen) { pendingNewMarginsOffer = $0 }
         case .reviewOwnMargins:
-            // The first of the listener's own Margins, from its lead-in; Next Margin or Skim goes on from there (#5637).
-            MarginsTabSource(model: model).start(.own, model: model)
+            // The first of the listener's own Margins Play would still reach, from its lead-in; Next Margin or Skim goes
+            // on from there (#5637). Part way through, never one behind the saved place (#5794).
+            MarginsTabSource(model: model).startOwnAhead(model: model)
         case .reviewNewMargins(let thenContinue):
             // In catch-up the big button plays only what is new and pauses after it (#4785).
             model.reviewNewMargins(
@@ -755,7 +756,7 @@ struct ExperienceItemDetailScreen: View {
             catchUp: catchUp,
             resumesShortOfEnd: catchUp != nil && model.selectedItemCatchUpResumesARelisten(),
             ownParentDurationsMs: catchUp.map { model.catchUpOwnParentLengthsMs($0) } ?? [],
-            ownMargins: MarginsTabSource(model: model).ownVoicedRows.map(MarginsTabSource.ownWaiting)
+            ownMargins: MarginsTabSource(model: model).ownRowsAhead(model: model).map(MarginsTabSource.ownWaiting)
         )
     }
 

@@ -145,6 +145,24 @@ final class QuietListenTests: XCTestCase {
         XCTAssertEqual(state(quiet: false, skip: nil, listen: nil), .hidden, "no Margins")
     }
 
+    /// #5794 (Cole's phone, Odd Lots at 1:08:03): past his only Margin, at 42:56, the pill offered "Skip to your Margins"
+    /// mid-episode. Margins already heard wait for the end; a friend's unheard ones still show past the last Margin.
+    func testThePillKeepsMarginsAlreadyHeardForTheEnd() {
+        typealias Listen = ItemListeningChoices.SecondListen
+        let mine = Listen.make(
+            unheardFriendMargins: [], ownMargins: [.own(audioDurationMs: 20_000, transcript: "")], heardFriendMargins: [])!
+        let heard = Listen.make(
+            unheardFriendMargins: [], ownMargins: [],
+            heardFriendMargins: [.init(senderName: "Sam", audioDurationMs: 40_000, transcript: "")])!
+        for listen in [mine, heard] {
+            XCTAssertEqual(state(quiet: false, skip: nil, listen: listen), .hidden, "\(listen.whose) past the last Margin, mid-listen")
+            XCTAssertEqual(state(quiet: false, skip: nil, end: true, listen: listen), .secondListen(listen), "\(listen.whose) at the end")
+            XCTAssertEqual(state(quiet: false, skip: nil, timed: false, end: true, listen: listen), .secondListen(listen))
+        }
+        let unheard = secondListen()!
+        XCTAssertEqual(state(quiet: false, skip: nil, listen: unheard), .secondListen(unheard), "unheard: past the last Margin")
+    }
+
     // MARK: The arrival's third start
 
     func testTheThirdStartNamesTheSource() {

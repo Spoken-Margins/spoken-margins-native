@@ -128,7 +128,7 @@ test('turned on mid-listen, the next Margin plays as Autoplay says', () => {
 
 test('unheard friend’s Margins win: "Skip to Sam’s Margins", from the first one’s lead-in', () => {
   const margins = [sams('a', 100, { voice: { blob: new Blob(), mimeType: 'audio/mp4', durationSeconds: 50 } }), sams('b', 300), margin('mine', 50)];
-  const listen = quiet.secondListen(marginRows(margins), margins, 'unheard');
+  const listen = quiet.secondListen(marginRows(margins), margins, 'unheard', false);
   assert.ok(listen);
   assert.equal(listen.whose, 'Sam’s');
   // 50 s of voice + 8 s written + two 20 s lead-ins = 98 s, about 2 min.
@@ -141,27 +141,38 @@ test('unheard friend’s Margins win: "Skip to Sam’s Margins", from the first 
 
 test('several friends unheard read "the"; a stand-in sender name is not a name', () => {
   const two = [sams('a', 100), margin('b', 200, { author: 'Ana' })];
-  assert.equal(quiet.secondListen(marginRows(two), two, 'unheard')?.label, 'Skip to the Margins · 1 min');
+  assert.equal(quiet.secondListen(marginRows(two), two, 'unheard', false)?.label, 'Skip to the Margins · 1 min');
   const unnamed = [margin('a', 100, { author: 'Your friend' })];
-  assert.equal(quiet.secondListen(marginRows(unnamed), unnamed, 'unheard')?.whose, 'the');
+  assert.equal(quiet.secondListen(marginRows(unnamed), unnamed, 'unheard', false)?.whose, 'the');
 });
 
 test('with none unheard: the listener’s own ("your"), else the heard friends’ ("the"), from the first thread’s root', () => {
   const own = [sams('heard', 30, { heard: true }), margin('mine', 90)];
-  const mine = quiet.secondListen(marginRows(own), own, 'unheard');
+  const mine = quiet.secondListen(marginRows(own), own, 'unheard', true);
   assert.equal(mine?.whose, 'your');
   assert.equal(mine?.seekToMs, 70_000);
   assert.deepEqual(mine?.queue, ['mine']);
   const heard = [sams('heard', 30, { heard: true })];
-  const again = quiet.secondListen(marginRows(heard), heard, 'unheard');
+  const again = quiet.secondListen(marginRows(heard), heard, 'unheard', true);
   assert.equal(again?.whose, 'the');
   assert.equal(again?.seekToMs, 10_000);
 });
 
+test('mid-listen, Margins already heard wait for the end; unheard ones still show (#5794)', () => {
+  // Cole's phone: past his only Margin, mid-episode, the pill offered "Skip to your Margins".
+  const own = [margin('mine', 90)];
+  assert.equal(quiet.secondListen(marginRows(own), own, 'unheard', false), null);
+  assert.equal(quiet.secondListen(marginRows(own), own, 'unheard', true)?.whose, 'your');
+  const heard = [sams('heard', 30, { heard: true })];
+  assert.equal(quiet.secondListen(marginRows(heard), heard, 'unheard', false), null);
+  const unheard = [sams('new', 30), margin('mine', 90)];
+  assert.equal(quiet.secondListen(marginRows(unheard), unheard, 'unheard', false)?.whose, 'Sam’s');
+});
+
 test('nothing to skip to when every Margin is silent or there are none', () => {
   const silent = [sams('quiet', 30, { readAloud: false })];
-  assert.equal(quiet.secondListen(marginRows(silent), silent, 'unheard'), null);
-  assert.equal(quiet.secondListen([], [], 'unheard'), null);
+  assert.equal(quiet.secondListen(marginRows(silent), silent, 'unheard', true), null);
+  assert.equal(quiet.secondListen([], [], 'unheard', true), null);
 });
 
 test('the arrival’s third start says what it does', () => {
