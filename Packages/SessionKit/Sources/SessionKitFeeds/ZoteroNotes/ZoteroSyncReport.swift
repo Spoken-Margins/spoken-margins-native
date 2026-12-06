@@ -235,7 +235,7 @@ public struct ZoteroSyncReport: Equatable, Sendable {
 
     /// No Margin with words sits on any paper or PDF.
     public var nothingOnAnyPaper: Bool {
-        !account.notes.values.contains { $0.marginGone != true && $0.state != .deletedInZotero && $0.state != .goneFromLibrary }
+        !account.notes.values.contains { $0.marginGone != true && $0.state != .deletedInZotero }
     }
 
     /// Every paper with Margins is skipped and none has a note.

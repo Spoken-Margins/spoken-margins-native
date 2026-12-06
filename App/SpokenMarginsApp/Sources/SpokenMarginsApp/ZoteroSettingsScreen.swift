@@ -42,8 +42,8 @@ struct ZoteroSettingsScreen: View {
             case .notConnected:
                 notConnectedSections
             case .checking:
+                // One row only, until the key's access is known (Design, Checking).
                 checkingSection
-                if !isDestinationMode { disconnectSection }
             case .readOnly, .refused, .sending:
                 marginsGoOutSection(snapshot)
                 if isDestinationMode {
@@ -108,7 +108,7 @@ struct ZoteroSettingsScreen: View {
                 if let line = problem ?? papers.keyCheckLine {
                     ZoteroWarningLine(text: line).accessibilityIdentifier("zotero.error")
                 } else {
-                    ZoteroCheckboxPicture(lead: "On zotero.org:")
+                    ZoteroCheckboxPicture()
                 }
             }
             .listRowBackground(Color.clear)
@@ -245,7 +245,7 @@ struct ZoteroSettingsScreen: View {
                     Text(detail).font(.footnote).foregroundStyle(AppColors.secondaryText)
                 }
                 if !replacing {
-                    ZoteroCheckboxPicture(lead: "A new key on zotero.org needs:").padding(.top, 6)
+                    ZoteroCheckboxPicture().padding(.top, 6)
                 }
             }
         }
@@ -259,7 +259,7 @@ struct ZoteroSettingsScreen: View {
                 if let replaceProblem {
                     ZoteroWarningLine(text: replaceProblem).accessibilityIdentifier("zotero.error")
                 } else {
-                    ZoteroCheckboxPicture(lead: "On zotero.org:")
+                    ZoteroCheckboxPicture()
                 }
             }
             .listRowBackground(Color.clear)
@@ -539,15 +539,15 @@ struct ZoteroKeyPanel: View {
     }
 }
 
-/// zotero.org's three boxes to tick, as a picture in place of a footnote. A tap does nothing.
+/// zotero.org's three boxes to tick, as a picture in place of a footnote. A tap does nothing. One lead, "On zotero.org:",
+/// wherever it shows (the Design's words, which its VoiceOver label repeats).
 struct ZoteroCheckboxPicture: View {
-    let lead: String
-
+    static let lead = "On zotero.org:"
     static let boxes = ["Allow library access", "Allow notes access", "Allow write access"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(lead).font(.caption).foregroundStyle(AppColors.secondaryText)
+            Text(Self.lead).font(.caption).foregroundStyle(AppColors.secondaryText)
             ForEach(Self.boxes, id: \.self) { box in
                 HStack(spacing: 5) {
                     Image(systemName: "checkmark.square.fill")

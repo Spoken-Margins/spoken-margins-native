@@ -190,6 +190,36 @@ public final class FakeZoteroServer: @unchecked Sendable {
         }
     }
 
+    /// Takes an item out of the trash, as the listener does in Zotero: its version moves on, so a `since` read returns
+    /// it again, without `"deleted"`.
+    public func restoreItem(_ key: String) {
+        locked { state in
+            guard state.items[key]?.trashed == true else { return }
+            state.libraryVersion += 1
+            state.items[key]?.trashed = false
+            state.items[key]?.version = state.libraryVersion
+        }
+    }
+
+    /// Merges a duplicate into `master`, as Zotero's Merge Items does: the duplicate's child notes move to the master
+    /// (their versions move on), the fields named in `fields` are copied to the master, and the duplicate goes to the
+    /// trash.
+    public func mergeItem(_ duplicate: String, into master: String, fields: [String] = []) {
+        locked { state in
+            guard let source = state.items[duplicate], state.items[master] != nil else { return }
+            state.libraryVersion += 1
+            let version = state.libraryVersion
+            for child in state.items.values where child.parentKey == duplicate {
+                state.items[child.key]?.parentKey = master
+                state.items[child.key]?.version = version
+            }
+            for name in fields { state.items[master]?.fields[name] = source.fields[name] }
+            state.items[master]?.version = version
+            state.items[duplicate]?.trashed = true
+            state.items[duplicate]?.version = version
+        }
+    }
+
     /// Every live note, in the order made.
     public var notes: [Note] {
         locked { state in

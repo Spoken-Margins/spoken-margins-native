@@ -116,3 +116,56 @@ final class ZoteroConnectionTests: XCTestCase {
         XCTAssertNil(sent?.header("Zotero-API-Key"), "the fake leaves the key out of its log")
     }
 }
+
+/// #4342: a replacement key whose Keychain write doesn't read back never wipes the key that worked before it.
+final class ZoteroKeySwapTests: XCTestCase {
+    /// An in-memory Keychain whose writes of the listed key values are dropped (an empty value deletes, as in the app).
+    private final class Keychain {
+        var entries: [String: String] = [:]
+        var dropped: Set<String> = []
+        func load(_ account: String) -> String? { entries[account] }
+        func save(_ value: String, _ account: String) {
+            if account == "apiKey", dropped.contains(value) { return }
+            entries[account] = value.isEmpty ? nil : value
+        }
+    }
+
+    private let old = ZoteroKeptCredentials(userID: 1, apiKey: "oldkey", libraryName: "mara")
+    private let new = ZoteroKeptCredentials(userID: 2, apiKey: "newkey", libraryName: "lena")
+
+    private func swap(_ keychain: Keychain, previous: ZoteroKeptCredentials?) -> ZoteroKeySwap.Outcome {
+        ZoteroKeySwap.keep(new, replacing: previous, load: keychain.load, save: keychain.save)
+    }
+
+    func testANewKeyThatReadsBackIsKept() {
+        let keychain = Keychain()
+        ZoteroKeySwap.write(old, save: keychain.save)
+        XCTAssertEqual(swap(keychain, previous: old), .kept)
+        XCTAssertEqual(keychain.entries, ["userID": "2", "apiKey": "newkey", "libraryName": "lena"])
+    }
+
+    func testAFailedWriteOfTheNewKeyPutsTheOldOneBack() {
+        let keychain = Keychain()
+        ZoteroKeySwap.write(old, save: keychain.save)
+        keychain.dropped = ["newkey"]
+        XCTAssertEqual(swap(keychain, previous: old), .restoredPrevious)
+        XCTAssertEqual(keychain.entries, ["userID": "1", "apiKey": "oldkey", "libraryName": "mara"], "user ID and name match the old key")
+    }
+
+    func testWhenTheOldKeyWontGoBackEitherEverythingIsCleared() {
+        let keychain = Keychain()
+        ZoteroKeySwap.write(old, save: keychain.save)
+        keychain.dropped = ["newkey", "oldkey"]
+        // The old key's own entry stays from before, so it would still read back: drop it as a failing Keychain would.
+        keychain.entries["apiKey"] = "stale"
+        XCTAssertEqual(swap(keychain, previous: old), .cleared)
+        XCTAssertEqual(keychain.entries, [:])
+    }
+
+    func testAFailedFirstConnectLeavesNothing() {
+        let keychain = Keychain()
+        keychain.dropped = ["newkey"]
+        XCTAssertEqual(swap(keychain, previous: nil), .cleared)
+        XCTAssertEqual(keychain.entries, [:])
+    }
+}

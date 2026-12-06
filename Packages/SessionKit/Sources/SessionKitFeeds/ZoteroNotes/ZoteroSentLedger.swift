@@ -11,8 +11,12 @@ public enum ZoteroNoteState: String, Codable, Equatable, Sendable {
     case pending
     /// In Zotero, as the app last wrote or adopted it.
     case sent
-    /// Its paper left My Library (deleted or moved to the trash), taking the note with it.
-    case goneFromLibrary
+    /// The entry it sat on left My Library (deleted, moved to the trash, or merged into another entry). The note may be
+    /// gone with it, waiting in the trash, or moved to the merged entry, so it is read again (`ZoteroNotesAPI.note`) at
+    /// its paper's next search: missing is `deletedInZotero`; alive under a live entry is `sent` (or
+    /// `changedInZotero`) again. Not counted meanwhile. The raw value is the name an earlier version of #4342 wrote
+    /// for "gone for good", so a ledger written then reads as this state and its notes recover.
+    case needsCheck = "goneFromLibrary"
     /// The listener edited it in Zotero. Edits in Zotero win: it is never overwritten.
     case changedInZotero
     /// The listener deleted it in Zotero. It is never recreated.

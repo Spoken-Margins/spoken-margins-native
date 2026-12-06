@@ -594,7 +594,7 @@ final class ZoteroNoteSyncPassTests: XCTestCase {
         clock.advance(600)
         _ = try await zoteroPass(f, server, clock: clock)
         let ledger = try account(f, server)
-        XCTAssertEqual(ledger.notes["session-gut:m1"]?.state, .goneFromLibrary)
+        XCTAssertEqual(ledger.notes["session-gut:m1"]?.state, .deletedInZotero, "read again: 404, never recreated")
         XCTAssertEqual(ledger.papers["gut"]?.skip, .notInMyLibrary)
         XCTAssertEqual(ZoteroSyncReport(account: ledger).noteCount, 0)
     }
@@ -607,10 +607,116 @@ final class ZoteroNoteSyncPassTests: XCTestCase {
         clock.advance(600)
         _ = try await zoteroPass(f, server, clock: clock)
         let ledger = try account(f, server)
-        XCTAssertEqual(ledger.notes["session-gut:m1"]?.state, .goneFromLibrary)
+        XCTAssertEqual(ledger.notes["session-gut:m1"]?.state, .needsCheck, "in the trash with its entry: read again later")
         XCTAssertEqual(ledger.papers["gut"]?.skip, .notInMyLibrary)
         XCTAssertNil(ledger.papers["gut"]?.parentKey)
         XCTAssertEqual(ZoteroSyncReport(account: ledger).noteCount, 0)
+    }
+
+    func testAnEntryRestoredFromTheTrashGetsItsNotesBackAndTheirEditsGoOut() async throws {
+        let (f, server, parent) = try journeyLibrary()
+        let clock = ZoteroTestClock()
+        _ = try await zoteroPass(f, server, clock: clock)
+        let key = try sentNoteKey(f, server, "m1")
+        server.trashItem(parent)
+        clock.advance(600)
+        _ = try await zoteroPass(f, server, clock: clock)
+        XCTAssertEqual(ZoteroSyncReport(account: try account(f, server)).noteCount, 0, "in the trash: not counted")
+        server.restoreItem(parent)
+        // Nothing is pending on the paper: its notes waiting for a check make its search due on the normal schedule.
+        clock.advance(600)
+        _ = try await zoteroPass(f, server, clock: clock)
+        var ledger = try account(f, server)
+        XCTAssertEqual(ledger.papers["gut"]?.parentKey, parent)
+        XCTAssertNil(ledger.papers["gut"]?.skip, "back in My Library, not Skipped")
+        XCTAssertEqual(ledger.notes["session-gut:m1"]?.state, .sent)
+        XCTAssertEqual(ledger.notes["session-gut:m2"]?.state, .sent)
+        XCTAssertEqual(ZoteroSyncReport(account: ledger).noteCount, 2)
+        XCTAssertEqual(server.notes.count, 2, "nothing written twice")
+
+        try f.addMargin(itemId: "gut", id: "m1", words: "Ask Lena about the rat result.")
+        let edit = try await zoteroPass(f, server, clock: clock)
+        XCTAssertEqual(edit.updated, 1)
+        XCTAssertTrue(server.notes.first { $0.key == key }!.html.contains("rat result"))
+        ledger = try account(f, server)
+        XCTAssertEqual(ledger.notes["session-gut:m1"]?.state, .sent)
+    }
+
+    func testAnEntryMergedIntoADuplicateKeepsItsNotesOnTheMaster() async throws {
+        let (f, server, parent) = try journeyLibrary()
+        // The master has no DOI, and the merge keeps it that way: only the notes say where the paper went.
+        let master = server.addPaper(title: "Gut feelings (duplicate)")
+        let clock = ZoteroTestClock()
+        _ = try await zoteroPass(f, server, clock: clock)
+        let key = try sentNoteKey(f, server, "m1")
+        server.mergeItem(parent, into: master)
+        clock.advance(600)
+        _ = try await zoteroPass(f, server, clock: clock)
+        let ledger = try account(f, server)
+        XCTAssertEqual(ledger.notes["session-gut:m1"]?.state, .sent)
+        XCTAssertEqual(ledger.notes["session-gut:m1"]?.parentKey, master)
+        XCTAssertEqual(ledger.papers["gut"]?.parentKey, master)
+        XCTAssertNil(ledger.papers["gut"]?.skip)
+        XCTAssertEqual(ZoteroSyncReport(account: ledger).noteCount, 2)
+
+        try f.addMargin(itemId: "gut", id: "m1", words: "Ask Lena about the rat result.")
+        try f.addMargin(itemId: "gut", id: "m5", words: "A new Margin after the merge.")
+        let after = try await zoteroPass(f, server, clock: clock)
+        XCTAssertEqual(after.updated, 1)
+        XCTAssertEqual(after.created, 1)
+        XCTAssertTrue(server.notes.first { $0.key == key }!.html.contains("rat result"))
+        XCTAssertEqual(server.notes(parent: master).count, 3)
+    }
+
+    func testAMergeThatKeepsTheDOIMatchesTheMasterAndKeepsItsNotes() async throws {
+        let (f, server, parent) = try journeyLibrary()
+        let master = server.addPaper(title: "Gut feelings (duplicate)")
+        let clock = ZoteroTestClock()
+        _ = try await zoteroPass(f, server, clock: clock)
+        server.mergeItem(parent, into: master, fields: ["DOI"])
+        clock.advance(600)
+        _ = try await zoteroPass(f, server, clock: clock)
+        let ledger = try account(f, server)
+        XCTAssertEqual(ledger.papers["gut"]?.parentKey, master)
+        XCTAssertEqual(ledger.notes.values.filter { $0.itemId == "gut" && $0.state == .sent && $0.parentKey == master }.count, 2)
+        XCTAssertEqual(server.notes(parent: master).count, 2)
+    }
+
+    func testANoteTrashedOnItsOwnUnderARestoredEntryIsDeletedInZotero() async throws {
+        let (f, server, parent) = try journeyLibrary()
+        let clock = ZoteroTestClock()
+        _ = try await zoteroPass(f, server, clock: clock)
+        let key = try sentNoteKey(f, server, "m1")
+        server.trashItem(parent)
+        clock.advance(600)
+        _ = try await zoteroPass(f, server, clock: clock)
+        server.restoreItem(parent)
+        server.trashItem(key)
+        clock.advance(600)
+        _ = try await zoteroPass(f, server, clock: clock)
+        let ledger = try account(f, server)
+        XCTAssertEqual(ledger.notes["session-gut:m1"]?.state, .deletedInZotero)
+        XCTAssertEqual(ledger.notes["session-gut:m2"]?.state, .sent)
+    }
+
+    func testALedgerWrittenWithGoneFromLibraryRecoversOnTheNextSearch() async throws {
+        let (f, server, parent) = try journeyLibrary()
+        let clock = ZoteroTestClock()
+        _ = try await zoteroPass(f, server, clock: clock)
+        // An earlier version of this PR wrote "goneFromLibrary" and cleared the paper's entry.
+        var text = try String(contentsOf: f.ledgerURL, encoding: .utf8)
+        text = text.replacingOccurrences(of: "\"state\":\"sent\"", with: "\"state\":\"goneFromLibrary\"")
+        try Data(text.utf8).write(to: f.ledgerURL)
+        try f.ledger.update(userID: server.userID) { account in
+            account.papers["gut"]?.parentKey = nil
+            account.papers["gut"]?.skip = .notInMyLibrary
+            account.papers["gut"]?.nextSearchAt = clock.now
+        }
+        XCTAssertEqual(ZoteroSyncReport(account: try account(f, server)).noteCount, 0)
+        _ = try await zoteroPass(f, server, clock: clock)
+        let ledger = try account(f, server)
+        XCTAssertEqual(ledger.papers["gut"]?.parentKey, parent)
+        XCTAssertEqual(ZoteroSyncReport(account: ledger).noteCount, 2)
     }
 
     // MARK: Background, burst, cancellation

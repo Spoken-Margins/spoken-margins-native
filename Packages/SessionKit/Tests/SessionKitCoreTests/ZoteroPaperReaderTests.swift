@@ -253,7 +253,33 @@ final class ZoteroPaperReaderTests: XCTestCase {
             ("doi: 10.1037/0012-1649.42.3.391.", canonical),
             ("https://doi.org/10.1037%2F0012-1649.42.3.391", canonical),
             ("10.1002/(SICI)1097-4571(199806)49:8<693::AID-ASI4>3.0.CO;2-0", "10.1002/(sici)1097-4571(199806)49:8<693::aid-asi4>3.0.co;2-0"),
-            ("urn:doi:", nil), ("https://www.doi.org/", nil), (".", nil)
+            ("urn:doi:", nil), ("https://www.doi.org/", nil), (".", nil),
+            // Wrapping punctuation a DOI is quoted or bracketed in, the info: URI, and a link's query and fragment.
+            ("10.1037/0012-1649.42.3.391)", canonical),
+            ("(10.1037/0012-1649.42.3.391)", canonical),
+            ("(doi:10.1037/0012-1649.42.3.391).", canonical),
+            ("10.1037/0012-1649.42.3.391]", canonical),
+            ("[https://doi.org/10.1037/0012-1649.42.3.391]", canonical),
+            ("\"10.1037/0012-1649.42.3.391\"", canonical),
+            ("'10.1037/0012-1649.42.3.391'", canonical),
+            ("<10.1037/0012-1649.42.3.391>", canonical),
+            ("10.1037/0012-1649.42.3.391>", canonical),
+            ("10.1000/abc(123)", "10.1000/abc(123)"),
+            ("10.1000/abc(123))", "10.1000/abc(123)"),
+            ("(10.1000/abc(123))", "10.1000/abc(123)"),
+            ("10.1000/abc[1]", "10.1000/abc[1]"),
+            ("10.1000/abc[1]].", "10.1000/abc[1]"),
+            ("10.1002/(SICI)1097-4571(199806)49:8<693::AID-ASI4>3.0.CO;2-0)", "10.1002/(sici)1097-4571(199806)49:8<693::aid-asi4>3.0.co;2-0"),
+            ("info:doi/10.1037/0012-1649.42.3.391", canonical),
+            ("INFO:DOI/10.1037/0012-1649.42.3.391", canonical),
+            ("info:doi/", nil),
+            ("https://doi.org/10.1037/0012-1649.42.3.391?via%3Dihub", canonical),
+            ("https://doi.org/10.1037/0012-1649.42.3.391#section-2", canonical),
+            ("https://dx.doi.org/10.1037/0012-1649.42.3.391?a=1#b", canonical),
+            ("https://doi.org/10.1000/a%23b", "10.1000/a#b"),
+            ("https://doi.org/?q=1", nil),
+            ("10.1000/a#b", "10.1000/a#b"),
+            (")", nil), ("\"\"", nil)
         ]
         for (raw, expected) in cases {
             XCTAssertEqual(ZoteroPaperReader.normalizedDOI(raw), expected, raw ?? "nil")

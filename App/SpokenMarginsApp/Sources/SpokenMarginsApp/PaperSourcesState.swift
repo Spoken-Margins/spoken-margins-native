@@ -26,15 +26,14 @@ struct ZoteroCredentialStore: Sendable {
         return ZoteroConnection(userID: id, libraryName: load("libraryName"))
     }
 
-    func keep(userID: Int, apiKey: String, libraryName: String?) {
-        save(String(userID), "userID")
-        save(apiKey, "apiKey")
-        save(libraryName ?? "", "libraryName")
+    /// Keeps a new key, or puts the previous one back when the new one doesn't read back (`ZoteroKeySwap.keep`).
+    func keep(_ new: ZoteroKeptCredentials, replacing previous: ZoteroKeptCredentials?) -> ZoteroKeySwap.Outcome {
+        ZoteroKeySwap.keep(new, replacing: previous, load: load, save: save)
     }
 
     /// An empty value deletes the Keychain entry.
     func clear() {
-        for account in ["apiKey", "userID", "libraryName"] { save("", account) }
+        ZoteroKeySwap.clear(save: save)
     }
 }
 
@@ -566,17 +565,27 @@ final class PaperSourcesState: ObservableObject {
         case .success(let value): access = value
         }
         // Kept and read back off the main thread. An empty value deletes the entry, so reading the key back is how a
-        // failed Keychain write shows.
+        // failed Keychain write shows. A replacement that doesn't read back puts the working key back (its user ID and
+        // name with it), so the page, the sync and the Keychain go on agreeing on it.
         let credentials = credentials
-        let kept = await Task.detached(priority: .userInitiated) { () -> Bool in
-            credentials.keep(userID: access.userID, apiKey: key, libraryName: access.username)
-            guard credentials.apiKey() == key else {
-                credentials.clear()
-                return false
-            }
-            return true
+        let new = ZoteroKeptCredentials(userID: access.userID, apiKey: key, libraryName: access.username)
+        let previous = connection.flatMap { connection in
+            apiKey.map { ZoteroKeptCredentials(userID: connection.userID, apiKey: $0, libraryName: connection.libraryName) }
+        }
+        let kept = await Task.detached(priority: .userInitiated) {
+            credentials.keep(new, replacing: previous)
         }.value
-        guard kept else { return Self.keychainProblem }
+        switch kept {
+        case .kept:
+            break
+        case .restoredPrevious:
+            // In-memory state already matches the key that went back.
+            return Self.keychainProblem
+        case .cleared:
+            // Nothing is in the Keychain (cleared off the main thread): the page and the sync say not connected too.
+            if previous != nil { forgetConnection() }
+            return Self.keychainProblem
+        }
         connectionGeneration += 1
         let accountChanged = connection?.userID != access.userID
         self.apiKey = key
@@ -659,8 +668,13 @@ final class PaperSourcesState: ObservableObject {
     /// with their last papers, and are read again once it is connected again; notes already in Zotero stay, and so
     /// does the ledger of what was sent (one per user ID).
     func disconnect() {
-        connectionGeneration += 1
         credentials.clear()
+        forgetConnection()
+    }
+
+    /// Disconnect's state, sync and defaults, for a Keychain already cleared.
+    private func forgetConnection() {
+        connectionGeneration += 1
         apiKey = nil
         connection = nil
         collections = []

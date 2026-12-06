@@ -153,21 +153,46 @@ public enum ZoteroPaperReader {
 
     private static func isDigit(_ byte: UInt8) -> Bool { byte >= 0x30 && byte <= 0x39 }
 
-    /// Lower-cased DOI with any `doi:`, `urn:doi:`, `https://doi.org/`, `https://www.doi.org/` or `https://dx.doi.org/`
-    /// prefix, spaces and a trailing `.`, `,` or `;` (sentence punctuation, #4342) removed; nil unless what's left
-    /// starts `10.`.
+    /// Lower-cased DOI with any `doi:`, `urn:doi:`, `info:doi/`, `https://doi.org/`, `https://www.doi.org/` or
+    /// `https://dx.doi.org/` prefix (and a link's `?query` and `#fragment`), spaces, wrapping quotes and brackets, and a
+    /// trailing `.`, `,` or `;` (sentence punctuation, #4342) removed; nil unless what's left starts `10.`.
     public static func normalizedDOI(_ raw: String?) -> String? {
         guard var text = clean(raw)?.lowercased() else { return nil }
-        for prefix in [
+        // A DOI starts with "10.", so quotes and opening brackets in front of it (or of its link) only wrap it.
+        let openers: Set<Character> = ["(", "[", "<", "\"", "'"]
+        while let first = text.first, openers.contains(first) { text.removeFirst() }
+        let links = [
             "https://doi.org/", "http://doi.org/", "https://www.doi.org/", "http://www.doi.org/", "https://dx.doi.org/",
-            "http://dx.doi.org/", "www.doi.org/", "dx.doi.org/", "doi.org/", "urn:doi:", "doi:"
-        ] {
-            if text.hasPrefix(prefix) { text.removeFirst(prefix.count); break }
+            "http://dx.doi.org/", "www.doi.org/", "dx.doi.org/", "doi.org/"
+        ]
+        if let link = links.first(where: { text.hasPrefix($0) }) {
+            text.removeFirst(link.count)
+            // A link's query and fragment aren't the DOI; a `?` or `#` in the DOI itself is escaped in a link.
+            if let end = text.firstIndex(where: { $0 == "?" || $0 == "#" }) { text = String(text[..<end]) }
+        } else if let scheme = ["urn:doi:", "info:doi/", "doi:"].first(where: { text.hasPrefix($0) }) {
+            text.removeFirst(scheme.count)
         }
         text = text.trimmingCharacters(in: .whitespaces)
         text = text.removingPercentEncoding ?? text
-        while let last = text.last, ".,;".contains(last) { text.removeLast() }
+        text = trimmingTrailingPunctuation(text)
         guard text.hasPrefix("10."), text.contains("/"), !text.contains(where: \.isWhitespace) else { return nil }
+        return text
+    }
+
+    /// Drops sentence punctuation and closing quotes after a DOI, and a closing bracket with no opening one before it, so
+    /// "(10.1/x)." loses its ")." but "10.1002/(sici)…(199806)" keeps its own brackets.
+    private static func trimmingTrailingPunctuation(_ raw: String) -> String {
+        var text = raw
+        let pairs: [Character: Character] = [")": "(", "]": "[", ">": "<"]
+        while let last = text.last {
+            if ".,;\"'".contains(last) {
+                text.removeLast()
+            } else if let opener = pairs[last], text.filter({ $0 == last }).count > text.filter({ $0 == opener }).count {
+                text.removeLast()
+            } else {
+                break
+            }
+        }
         return text
     }
 

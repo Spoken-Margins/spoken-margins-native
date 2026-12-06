@@ -53,6 +53,8 @@ public struct ZoteroNoteRecordReply: Equatable, Sendable {
     public var html: String
     public var parentItem: String?
     public var tags: [String]
+    /// In the trash (`data.deleted`). The key read with `note(key:)` may be any item, an entry included.
+    public var deleted: Bool
 }
 
 /// A page of a list call.
@@ -352,18 +354,18 @@ public struct ZoteroNotesAPI: Sendable {
                 DOI = (try? box.decodeIfPresent(String.self, forKey: .DOI)) ?? nil
                 extra = (try? box.decodeIfPresent(String.self, forKey: .extra)) ?? nil
                 archiveID = (try? box.decodeIfPresent(String.self, forKey: .archiveID)) ?? nil
-                if let number = (try? box.decodeIfPresent(Int.self, forKey: .deleted)) ?? nil {
-                    deleted = number != 0
-                } else if let flag = (try? box.decodeIfPresent(Bool.self, forKey: .deleted)) ?? nil {
-                    deleted = flag
-                } else if let text = (try? box.decodeIfPresent(String.self, forKey: .deleted)) ?? nil {
-                    deleted = text == "1" || text.lowercased() == "true"
-                } else {
-                    deleted = false
-                }
+                deleted = ZoteroNotesAPI.trashFlag(in: box, forKey: .deleted)
             }
             private enum Key: String, CodingKey { case itemType, DOI, extra, archiveID, deleted }
         }
+    }
+
+    /// Zotero writes `"deleted": 1` (some clients `true`) on a trashed item, and leaves it out otherwise.
+    static func trashFlag<K: CodingKey>(in box: KeyedDecodingContainer<K>, forKey key: K) -> Bool {
+        if let number = (try? box.decodeIfPresent(Int.self, forKey: key)) ?? nil { return number != 0 }
+        if let flag = (try? box.decodeIfPresent(Bool.self, forKey: key)) ?? nil { return flag }
+        if let text = (try? box.decodeIfPresent(String.self, forKey: key)) ?? nil { return text == "1" || text.lowercased() == "true" }
+        return false
     }
 
     struct NoteRecord: Decodable {
@@ -374,18 +376,23 @@ public struct ZoteroNotesAPI: Sendable {
             var note: String?
             var parentItem: String?
             var tags: [Tag]?
+            var deleted: Bool
             struct Tag: Decodable { var tag: String }
             init(from decoder: Decoder) throws {
                 let box = try decoder.container(keyedBy: Key.self)
                 note = (try? box.decodeIfPresent(String.self, forKey: .note)) ?? nil
                 parentItem = (try? box.decodeIfPresent(String.self, forKey: .parentItem)) ?? nil
                 tags = (try? box.decodeIfPresent([Tag].self, forKey: .tags)) ?? nil
+                deleted = ZoteroNotesAPI.trashFlag(in: box, forKey: .deleted)
             }
-            private enum Key: String, CodingKey { case note, parentItem, tags }
+            private enum Key: String, CodingKey { case note, parentItem, tags, deleted }
         }
 
         var reply: ZoteroNoteRecordReply {
-            ZoteroNoteRecordReply(key: key, version: version, html: data.note ?? "", parentItem: data.parentItem, tags: (data.tags ?? []).map(\.tag))
+            ZoteroNoteRecordReply(
+                key: key, version: version, html: data.note ?? "", parentItem: data.parentItem, tags: (data.tags ?? []).map(\.tag),
+                deleted: data.deleted
+            )
         }
     }
 }

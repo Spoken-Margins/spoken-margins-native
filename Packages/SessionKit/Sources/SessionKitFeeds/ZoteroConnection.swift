@@ -130,3 +130,58 @@ public struct ZoteroKeyAccess: Codable, Equatable, Sendable {
         private enum Key: String, CodingKey { case userID, username, access }
     }
 }
+
+/// A connection as it is kept in the Keychain (#4342): three entries, written and read through the app's closures, so
+/// the rule for swapping keys is host-tested. It is never logged.
+public struct ZoteroKeptCredentials: Equatable, Sendable {
+    public var userID: Int
+    public var apiKey: String
+    public var libraryName: String?
+
+    public init(userID: Int, apiKey: String, libraryName: String?) {
+        self.userID = userID
+        self.apiKey = apiKey
+        self.libraryName = libraryName
+    }
+}
+
+public enum ZoteroKeySwap {
+    public typealias Load = (_ account: String) -> String?
+    public typealias Save = (_ value: String, _ account: String) -> Void
+
+    /// Where Connect and Disconnect left the Keychain.
+    public enum Outcome: Equatable, Sendable {
+        /// The new key reads back.
+        case kept
+        /// The new key didn't read back, so the key that worked before it is back, and reads back.
+        case restoredPrevious
+        /// Nothing reads back (or there was nothing before): every entry is cleared, so the page, the sync and the
+        /// Keychain all say not connected.
+        case cleared
+    }
+
+    /// Writes the three entries. An empty value deletes an entry.
+    public static func write(_ credentials: ZoteroKeptCredentials, save: Save) {
+        save(String(credentials.userID), "userID")
+        save(credentials.apiKey, "apiKey")
+        save(credentials.libraryName ?? "", "libraryName")
+    }
+
+    public static func clear(save: Save) {
+        for account in ["apiKey", "userID", "libraryName"] { save("", account) }
+    }
+
+    /// Keeps a new key, reading it back, since a failed Keychain write shows only that way. When it doesn't read back,
+    /// the key that worked before goes back in rather than leaving the listener with no key while the screens still say
+    /// connected; when that doesn't read back either, or there was none, everything is cleared.
+    public static func keep(_ new: ZoteroKeptCredentials, replacing previous: ZoteroKeptCredentials?, load: Load, save: Save) -> Outcome {
+        write(new, save: save)
+        if load("apiKey") == new.apiKey { return .kept }
+        if let previous {
+            write(previous, save: save)
+            if load("apiKey") == previous.apiKey { return .restoredPrevious }
+        }
+        clear(save: save)
+        return .cleared
+    }
+}

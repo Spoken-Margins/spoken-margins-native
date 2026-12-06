@@ -232,6 +232,11 @@ public enum ZoteroNoteSyncPass {
             account.notes.values.contains { $0.itemId == itemId && $0.state == .pending }
         }
 
+        /// Notes whose entry left My Library, read again at their paper's next search.
+        private func notesToCheck(_ itemId: String) -> [String] {
+            account.notes.filter { $0.value.itemId == itemId && $0.value.state == .needsCheck }.map(\.key).sorted()
+        }
+
         private func checkStillCurrent() throws {
             try Task.checkCancellation()
             guard keyIsCurrent() else { throw CancellationError() }
@@ -252,7 +257,7 @@ public enum ZoteroNoteSyncPass {
             }
             var due = account.papers.filter { itemId, paper in
                 paper.hasIdentifier && paper.parentKey == nil && paper.skip != .refused
-                    && (paper.nextSearchAt ?? .distantPast) <= date && hasPendingNotes(itemId)
+                    && (paper.nextSearchAt ?? .distantPast) <= date && (hasPendingNotes(itemId) || !notesToCheck(itemId).isEmpty)
             }.map(\.key)
             guard !due.isEmpty else { return }
             try checkStillCurrent()
@@ -263,8 +268,10 @@ public enum ZoteroNoteSyncPass {
                     guard let parent = paper.parentKey, refreshed.deleted.contains(parent) else { continue }
                     account.papers[itemId]?.parentKey = nil
                     account.papers[itemId]?.nextSearchAt = nil
+                    // Not gone for good: the entry may come back from the trash, or have been merged into another
+                    // entry that now holds its notes. They are read again below.
                     for (key, note) in account.notes where note.parentKey == parent && note.isInZotero {
-                        account.notes[key]?.state = .goneFromLibrary
+                        account.notes[key]?.state = .needsCheck
                     }
                     // Its entry is gone: it is matched again now, like any paper whose search is due.
                     if !due.contains(itemId) { due.append(itemId) }
@@ -293,8 +300,73 @@ public enum ZoteroNoteSyncPass {
                     account.papers[itemId] = paper
                 }
             }
+            var entries: [String: Bool] = [:]
+            for itemId in due {
+                for key in notesToCheck(itemId) {
+                    try checkStillCurrent()
+                    try await check(key, entries: &entries)
+                }
+            }
             try save()
             try stopOnBackoff(refreshed.backoff)
+        }
+
+        /// Reads a note whose entry left My Library. Missing, or trashed on its own under its paper's live entry: deleted
+        /// in Zotero, never recreated. Alive under a live entry (the same one restored, or the one it was merged into):
+        /// counted again, `sent` or `changedInZotero` by its words, and its paper is matched to that entry when the
+        /// search found none. Under an entry still in the trash: left to the next search.
+        private mutating func check(_ key: String, entries: inout [String: Bool]) async throws {
+            guard var note = account.notes[key], let noteKey = note.noteKey else {
+                // Never reached Zotero: it waits to be sent like any other.
+                account.notes[key]?.state = .pending
+                return
+            }
+            let reply: ZoteroNoteRecordReply
+            do {
+                reply = try await api.note(key: noteKey)
+            } catch ZoteroAPIError.notFound {
+                note.state = .deletedInZotero
+                account.notes[key] = note
+                return
+            }
+            guard var paper = account.papers[note.itemId], let parent = reply.parentItem else {
+                // A note with no entry is no longer the app's to keep up to date.
+                note.state = .deletedInZotero
+                account.notes[key] = note
+                return
+            }
+            let parentIsLive: Bool
+            if parent == paper.parentKey {
+                parentIsLive = true
+            } else if let known = entries[parent] {
+                parentIsLive = known
+            } else {
+                do {
+                    parentIsLive = try await !api.note(key: parent).deleted
+                } catch ZoteroAPIError.notFound {
+                    parentIsLive = false
+                }
+                entries[parent] = parentIsLive
+            }
+            guard parentIsLive else { return }
+            if reply.deleted {
+                note.state = .deletedInZotero
+                account.notes[key] = note
+                return
+            }
+            let digest = ListeningEdition.digest(ZoteroNotePlainText.plain(reply.html))
+            note.state = digest == note.sentPlainDigest ? .sent : .changedInZotero
+            note.parentKey = parent
+            note.version = reply.version
+            account.notes[key] = note
+            if paper.parentKey == nil {
+                paper.parentKey = parent
+                paper.skip = nil
+                paper.entryCount = nil
+                paper.searchCount = 0
+                paper.nextSearchAt = nil
+                account.papers[note.itemId] = paper
+            }
         }
 
         private func missed(_ paper: inout ZoteroPaperRecord, at date: Date) {
