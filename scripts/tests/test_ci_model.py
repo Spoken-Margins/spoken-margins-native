@@ -183,29 +183,6 @@ def logged(result, text):
     return any(text in line for line in result['log'])
 
 
-# A lane_rearm.py that always asks for a lane run, as the script did before #4755, and one that stands down green
-# when lane.yml is not active, as #4755 makes it. Both answer the interface ci_model.b_rearm calls.
-REARM_ALWAYS_DISPATCHES = '''import argparse, subprocess, sys
-def main(argv=None, api=None, out=sys.stdout):
-    parser = argparse.ArgumentParser()
-    for flag in ('--repo', '--trunk', '--head', '--results'):
-        parser.add_argument(flag)
-    args = parser.parse_args(argv)
-    try:
-        api.dispatch_lane(args.trunk, 1, args.head)
-    except subprocess.CalledProcessError:
-        print('::error::PR #1: could not start its merge run', file=out)
-        return 1
-    return 0
-'''
-REARM_STANDS_DOWN = REARM_ALWAYS_DISPATCHES.replace(
-    '    try:\n',
-    "    if api.get('actions/workflows/lane.yml').get('state') != 'active':\n"
-    "        print('lane.yml is not active: nothing to start', file=out)\n"
-    "        return 0\n"
-    '    try:\n', 1)
-
-
 class ScenarioTests(unittest.TestCase):
     """What the model says about the pipeline on this tree (SNAPSHOT of 2026-11-20).
 
@@ -233,22 +210,11 @@ class ScenarioTests(unittest.TestCase):
         if not result['merged']:
             self.assertTrue(logged(result, 'merge policy check still running'), ci_model.summary(result))
 
-    def test_b4_a_failing_rearm_job_stops_the_audit(self):
-        """Pinned on a fixture whose lane_rearm.py always dispatches the disabled lane (the defect before #4755)."""
-        result = on_fixture('b4-lane-armed-before-checks', {'scripts/lane_rearm.py': REARM_ALWAYS_DISPATCHES})
-        self.assertTrue(logged(result, 'rearm: ::error::PR #1: could not start its merge run'), ci_model.summary(result))
-        if not result['merged']:
-            self.assertTrue(logged(result, 'not audited (checks failed)'), ci_model.summary(result))
-
-    def test_b4_unsticks_when_rearm_stands_down_with_the_lane_off(self):
-        result = on_fixture('b4-lane-armed-before-checks', {'scripts/lane_rearm.py': REARM_STANDS_DOWN})
-        self.assertTrue(result['merged'], ci_model.summary(result))
-        self.assertTrue(logged(result, 'rearm: lane.yml is not active'))
-
-    def test_b4_on_this_tree_either_merges_or_is_stuck_by_the_rearm_job(self):
+    def test_b4_a_pr_armed_before_its_checks_finish_merges(self):
+        # The `rearm` jobs that dispatched the disabled lane.yml and failed (the defect before #4755) are gone (#4769).
         result = outcome('b4-lane-armed-before-checks')
-        if not result['merged']:
-            self.assertTrue(logged(result, 'not audited (checks failed)'), ci_model.summary(result))
+        self.assertTrue(result['merged'], ci_model.summary(result))
+        self.assertFalse(logged(result, ' rearm: '), ci_model.summary(result))
 
     def test_b5_a_cancelled_lane_conflicts_check_no_longer_stops_the_audit(self):
         result = outcome('b5-lane-conflicts-cancelled')

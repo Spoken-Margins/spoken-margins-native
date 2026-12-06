@@ -38,7 +38,8 @@ Small PRs are batched: one Claude call per batch, one comment per PR. The commen
 
 Where it runs: .github/workflows/claude-audit.yml on hosted Linux (#2170), or, by hand, the owner's Mac. In a
 workflow the token comes from CLAUDE_CODE_OAUTH_TOKEN, a PR from a fork is never read, and because a label change made
-with the workflow's own token starts no run, the re-arm and the tap check also dispatch the workflow they need.
+with the workflow's own token starts no run, the tap check also dispatches the workflow it needs, and the re-arm
+is skipped (below).
 
 Re-arm: the runner merges an audio, persistence or packet PR only on a run
 after a clean audit, and nothing starts that run. So after each audit batch,
@@ -46,10 +47,12 @@ and again at the end of every run, the script removes and re-adds `automerge`
 on each PR that has the label, whose newest audit of the head opens "No
 blocking findings" (the runner's own rule, #441), whose newest lane report is
 a PASS on the head from before that audit, and that nobody has re-labelled
-since the audit. Re-arming waits while a same-head automerge job still holds
-a slot, without consuming the re-arm; a later pass retries when it completes.
-The label event starts the lane's
-automerge job, which tests and merges. Each audit re-arms at most once.
+since the audit. The label event, made with a person's token when the script
+runs by hand, wakes the merge-queue label bridge. Each audit re-arms at most once.
+In a workflow the re-arm is skipped (#4769): its label change, made with the
+workflow token, starts no run, and the merge run it used to dispatch belonged to
+lane.yml, which is gone. Merge policy's re-run after the audit is what lets the
+merge queue take the PR.
 
 Inherited findings (#712): a PR that brings in another PR's commits inherits that PR's blocking audit of them
 (scripts/lane_inherited_holds.py), and the runner holds it. The audit prompt lists them. A resolution comment on
@@ -97,7 +100,6 @@ sys.path.insert(0, str(sm_paths.repo(__file__) / "scripts"))  # the public check
 import comment_trust
 import design_queue  # #3866: what counts as an issue's Design comment (one definition)
 import owner_tap_alert
-from lane_dedupe import GitHubApi, automerge_holds_a_slot
 from lane_audit_policy import PERSISTENCE_PATTERNS, NEVER_RISKY_RE
 import lane_inherited_holds as inherited
 
@@ -886,13 +888,6 @@ def dispatch_workflow(workflow: str, *fields: str) -> str:
     return problem
 
 
-def start_merge_run(number: int, head: str) -> str:
-    """Dispatch lane.yml's merge run for this PR, and return '' or why not. In a workflow the re-arm's label change
-    starts no run, but a dispatch does. The label change comes after it and stays: its event is what stops a second
-    re-arm, so it must not exist unless the run was started."""
-    return dispatch_workflow("lane.yml", f"pr={number}", f"head={head}", "auto=true")
-
-
 def say_on_pr(number: int, text: str, comments: list[dict] | None = None, marker: str = "") -> None:
     """Post a note on the PR for what would otherwise wait with only a line in this job's log, at most once per marker
     among <comments>. Opens with neither `**` nor "Lane": it is not an audit or a lane report. A failure is only logged."""
@@ -933,26 +928,16 @@ def rearm_pass(prs: list[dict], dry_run: bool) -> None:
                 if dry_run:
                     print(f"  re-arm #{n}: no ({why})")
                 continue
-            if automerge_holds_a_slot(GitHubApi(REPO), n, pr['headRefOid']):
-                log(f"re-arm #{n}: deferred until the same-head automerge job completes")
-                continue
             if dry_run:
                 log(f"dry-run: would re-arm #{n} on {pr['headRefOid'][:7]} ({why})")
                 continue
             head7 = pr['headRefOid'][:7]
             if in_a_workflow():
-                # Before the label change: its event stops every later re-arm, so with the label changed first a
-                # dispatch that failed could never be tried again (#3501 audit). The run takes far longer to start
-                # than the label takes to come back, so it never reads the PR without it.
-                problem = start_merge_run(n, pr['headRefOid'])
-                if problem:
-                    REARMED.add(n)  # the next run of this job tries again, not the next pass of this one
-                    log(f"re-arm #{n} failed: couldn't dispatch the merge run: {problem}")
-                    say_on_pr(n, f"The audit of `{head7}` is clean, but its merge run could not be started ({problem}). "
-                                 "The audit job tries again on its next run, within about 15 minutes. "
-                                 "Nobody needs to push or re-label.",
-                              comments, f"<!-- rearm-note: dispatch {pr['headRefOid']} -->")
-                    continue
+                # The workflow token's label change starts no run, and lane.yml, whose merge run this used to
+                # dispatch, is gone (#4769). Merge policy's re-run after the audit hands the PR to the merge queue.
+                log(f"re-arm #{n}: skipped in a workflow (no lane.yml run to start)")
+                REARMED.add(n)
+                continue
             edit = ["gh", "pr", "edit", str(n), "--repo", REPO]
             removed = run(edit + ["--remove-label", AUTOMERGE], cwd=REPO_ROOT, check=False)
             if removed.returncode != 0:

@@ -22,8 +22,8 @@
 # calls with 23 open) is read at most once in 15 minutes. Before, each start read them all, about 13 times an hour.
 # One waiting run at a time also means a burst can drop one PR's start; the next full read picks that PR up.
 #
-# A label change made with this job's token starts no workflow run, so the re-arm after a clean audit also dispatches
-# lane.yml, and the tap check dispatches owner-tap-alert.yml.
+# A label change made with this job's token starts no workflow run, so the tap check dispatches owner-tap-alert.yml,
+# and the script skips its re-arm here (#4769: the lane.yml merge run it dispatched is gone).
 name: claude-audit
 
 # Start (#4866): the `workflow_run` below replaces the 15-minute cron. The VPS (ops/dispatch-backstop/) fires
@@ -37,7 +37,7 @@ on:
   # which ops/codex/sm_codex_audit.py reads as standing in for a lane PASS (#4746). With only the schedule left, the
   # audit ran 3 times in the 24 hours to 2026-11-20 15:00 UTC against a 15-minute cron, and 11 risky PRs waited.
   workflow_run:
-    workflows: [lane, hosted-portable, hosted-web]
+    workflows: [hosted-portable, hosted-web]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -50,7 +50,7 @@ permissions:
   contents: read
   pull-requests: write  # the audit comment and the re-arm's labels
   issues: write
-  actions: write  # dispatching lane.yml and owner-tap-alert.yml, and reading whether an automerge job holds a slot
+  actions: write  # dispatching owner-tap-alert.yml and re-running the merge policy check
   checks: read
   statuses: read
 

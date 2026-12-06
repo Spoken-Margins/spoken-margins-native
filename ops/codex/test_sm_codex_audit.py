@@ -512,89 +512,6 @@ class InheritedFindings(unittest.TestCase):
             self.assertEqual(A.head_holds(366, HEAD), ([], "offline"))
 
 
-class RearmWhileLaneFinishes(unittest.TestCase):
-    def api_response(self, cmd, **kwargs):
-        path = cmd[-1]
-        if 'actions/workflows/lane.yml/runs?' in path:
-            if self.api_error:
-                raise self.api_error
-            runs = [self.active_run] if 'status=in_progress&' in path else []
-            return json.dumps({'total_count': len(runs), 'workflow_runs': runs})
-        if '/actions/runs/100/jobs?' in path:
-            return json.dumps(self.jobs)
-        self.fail(f'unexpected API request: {cmd}')
-
-    def setUp(self):
-        no_holds = patch.object(A, 'head_holds', return_value=([], None))  # #712: no lookup of other PRs' audits here
-        no_holds.start()
-        self.addCleanup(no_holds.stop)
-        self.armed = pr(**Rearm.ARMED)
-        self.active_run = {'id': 100, 'status': 'in_progress',
-                           'display_title': f'lane pr=366 head={HEAD} lane=false auto=true'}
-        self.jobs = {'total_count': 1, 'jobs': [{'name': 'automerge', 'status': 'in_progress'}]}
-        self.api_error = None
-
-    def test_rearm_waits_without_consuming_it_then_retries_after_completion(self):
-        # A posted PASS but still has labels/cleanup to finish. B would be deduped away.
-        with patch.object(A, 'fetch_open_prs', return_value=[self.armed]), \
-                patch.object(A, 'fetch_comments', return_value=[Rearm.LANE, Rearm.CLEAN]), \
-                patch.object(A, 'fetch_label_events', return_value=[]), \
-                patch.object(A, 'REARMED', set()), patch.object(A, 'log'), \
-                patch.object(A, 'run', return_value=SimpleNamespace(returncode=0)) as edit, \
-                patch('subprocess.check_output', side_effect=self.api_response):
-            for status in ('in_progress', 'queued', None):
-                with self.subTest(status=status):
-                    self.jobs['jobs'] = [{'name': 'automerge', 'status': status}] if status else []
-                    self.jobs['total_count'] = len(self.jobs['jobs'])
-                    A.rearm_pass([self.armed], False)
-                    edit.assert_not_called()
-                    self.assertNotIn(366, A.REARMED)
-            self.jobs = {'total_count': 1, 'jobs': [
-                {'name': 'automerge', 'status': 'completed', 'conclusion': 'success'}]}
-            A.rearm_pass([self.armed], False)
-            self.assertEqual(edit.call_count, 2)
-            self.assertIn('--remove-label', edit.call_args_list[0].args[0])
-            self.assertIn('--add-label', edit.call_args_list[1].args[0])
-            self.assertIn(366, A.REARMED)
-
-    def test_api_doubt_defers_rearm_without_consuming_it(self):
-        with patch.object(A, 'fetch_open_prs', return_value=[self.armed]), \
-                patch.object(A, 'fetch_comments', return_value=[Rearm.LANE, Rearm.CLEAN]), \
-                patch.object(A, 'fetch_label_events', return_value=[]), \
-                patch.object(A, 'REARMED', set()), patch.object(A, 'log'), \
-                patch.object(A, 'run', return_value=SimpleNamespace(returncode=0)) as edit, \
-                patch('subprocess.check_output', side_effect=self.api_response):
-            self.api_error = OSError('offline')
-            A.rearm_pass([self.armed], False)
-            edit.assert_not_called()
-            self.assertNotIn(366, A.REARMED)
-            self.api_error = None
-            self.jobs = {'total_count': 2, 'jobs': []}
-            A.rearm_pass([self.armed], False)
-            edit.assert_not_called()
-            self.assertNotIn(366, A.REARMED)
-
-    def test_unrelated_or_skipped_jobs_do_not_delay_rearm(self):
-        names = [f'lane pr=367 head={HEAD} lane=false auto=true',
-                 f'lane pr=366 head={OLD} lane=false auto=true',
-                 f'lane pr=366 head={HEAD} lane=true auto=false',
-                 self.active_run['display_title']]
-        for name in names:
-            with self.subTest(name=name), \
-                    patch.object(A, 'fetch_open_prs', return_value=[self.armed]), \
-                    patch.object(A, 'fetch_comments', return_value=[Rearm.LANE, Rearm.CLEAN]), \
-                    patch.object(A, 'fetch_label_events', return_value=[]), \
-                    patch.object(A, 'REARMED', set()), patch.object(A, 'log'), \
-                    patch.object(A, 'run', return_value=SimpleNamespace(returncode=0)) as edit, \
-                    patch('subprocess.check_output', side_effect=self.api_response):
-                self.active_run['display_title'] = name
-                self.jobs = {'total_count': 1, 'jobs': [
-                    {'name': 'automerge', 'status': 'completed', 'conclusion': 'skipped'}
-                    if name == names[-1] else {'name': 'automerge', 'status': 'in_progress'}]}
-                A.rearm_pass([self.armed], False)
-                self.assertEqual(edit.call_count, 2)
-
-
 class Batching(unittest.TestCase):
     def test_large_pr_goes_alone(self):
         self.assertEqual(A.make_batches([(1, 100), (2, 401), (3, 100)]), [[2], [1, 3]])
@@ -1094,21 +1011,18 @@ class HostedAudit(unittest.TestCase):
         with patch.dict(os.environ, {"CLAUDE_CODE_OAUTH_TOKEN": ""}):
             self.assertFalse(A.carries_token("anything"))
 
-    def rearm(self, env, dispatch_code=0, codes=None, add_label_code=0, extra_comments=()):
+    def rearm(self, env, add_label_code=0, extra_comments=()):
         armed = pr(**Rearm.ARMED)
         answers = []
-        codes = iter(codes or [])
 
         def run(cmd, **kwargs):
             answers.append(cmd)
-            if cmd[:3] == ["gh", "workflow", "run"]:
-                return SimpleNamespace(returncode=next(codes, dispatch_code), stderr="HTTP 502")
             return SimpleNamespace(returncode=add_label_code if "--add-label" in cmd else 0, stderr="HTTP 502")
         with patch.dict(os.environ, env), patch.object(A, "head_holds", return_value=([], None)), \
                 patch.object(A, "fetch_open_prs", return_value=[armed]), \
                 patch.object(A, "fetch_comments", return_value=[Rearm.LANE, Rearm.CLEAN, *extra_comments]), \
                 patch.object(A, "fetch_label_events", return_value=[]), patch.object(A, "REARMED", set()), \
-                patch.object(A, "automerge_holds_a_slot", return_value=False), patch.object(A, "log") as log, \
+                patch.object(A, "log") as log, \
                 patch.object(A.time, "sleep"), patch.object(A, "run", run):
             A.rearm_pass([armed], False)
         return answers, log
@@ -1121,52 +1035,20 @@ class HostedAudit(unittest.TestCase):
     def dispatches(answers):
         return [cmd for cmd in answers if cmd[:3] == ["gh", "workflow", "run"]]
 
-    def test_in_a_workflow_the_re_arm_dispatches_the_merge_run_and_then_changes_the_label(self):
-        answers, _ = self.rearm(self.WORKFLOW)
-        dispatch = answers[0]  # first: the label's event stops a second re-arm, so it must not outlive a failed dispatch
-        self.assertEqual(dispatch[:4], ["gh", "workflow", "run", "lane.yml"])
-        self.assertEqual(dispatch[dispatch.index("--ref") + 1], A.BASE_BRANCH)
-        for field in ("pr=366", f"head={HEAD}", "auto=true"):
-            self.assertIn(field, dispatch)
-        self.assertTrue(any("--remove-label" in cmd for cmd in answers))
-        self.assertTrue(any("--add-label" in cmd for cmd in answers))
-        self.assertEqual(self.said(answers), [])
-
-    def test_a_dispatch_that_fails_once_is_tried_again_and_the_re_arm_goes_on(self):
-        answers, _ = self.rearm(self.WORKFLOW, codes=[1, 0])
-        self.assertEqual(len(self.dispatches(answers)), 2)
-        self.assertTrue(any("--add-label" in cmd for cmd in answers))
-        self.assertEqual(self.said(answers), [])
-
-    def test_a_dispatch_that_keeps_failing_changes_no_label_and_says_so_on_the_pr(self):
-        # #3501 audit: the label's event used to outlive the failed dispatch, so no later run tried, and nothing said so.
-        answers, _ = self.rearm(self.WORKFLOW, dispatch_code=1)
-        self.assertEqual(len(self.dispatches(answers)), 3)
-        self.assertFalse(any("--remove-label" in cmd for cmd in answers))  # so rearm_decision says yes again next run
-        said = self.said(answers)
-        self.assertEqual(len(said), 1)
-        body = said[0][said[0].index("--body") + 1]
-        self.assertIn("HTTP 502", body)
-        self.assertIn(HEAD[:7], body)
-
-    def test_the_note_on_the_pr_is_not_read_as_a_report_or_an_audit_and_is_said_once_per_head(self):
-        answers, _ = self.rearm(self.WORKFLOW, dispatch_code=1)
-        body = self.said(answers)[0][self.said(answers)[0].index("--body") + 1]
-        note = {"body": body, "createdAt": "2030-01-01T00:00:00Z", "created_at": "2030-01-01T00:00:00Z"}
-        self.assertIsNone(A.newest_lane_comment([note]))
-        self.assertIsNone(A.head_audit([note], HEAD))
-        again, _ = self.rearm(self.WORKFLOW, dispatch_code=1, extra_comments=[note])
-        self.assertEqual(self.said(again), [])
-        self.assertEqual(len(self.dispatches(again)), 3)  # it still tries
+    def test_in_a_workflow_the_re_arm_changes_no_label_and_dispatches_nothing(self):
+        # #4769: lane.yml, whose merge run the workflow re-arm dispatched, is gone, and a label change made with the
+        # workflow token starts no run. Merge policy's re-run after the audit hands the PR to the merge queue.
+        answers, log = self.rearm(self.WORKFLOW)
+        self.assertEqual(answers, [])
+        self.assertTrue(any("skipped in a workflow" in call.args[0] for call in log.call_args_list))
 
     def test_a_label_that_could_not_be_added_back_is_said_on_the_pr(self):
-        for env in (self.WORKFLOW, {}):
-            with self.subTest(env=env), patch.dict(os.environ):
-                os.environ.pop("GITHUB_ACTIONS", None)
-                answers, _ = self.rearm(env, add_label_code=1)
-                said = self.said(answers)
-                self.assertEqual(len(said), 1)
-                self.assertIn("add it back", said[0][said[0].index("--body") + 1])
+        with patch.dict(os.environ):
+            os.environ.pop("GITHUB_ACTIONS", None)
+            answers, _ = self.rearm({}, add_label_code=1)
+        said = self.said(answers)
+        self.assertEqual(len(said), 1)
+        self.assertIn("add it back", said[0][said[0].index("--body") + 1])
 
     def audit_prs_with(self, env, *, decisions=(), cands=(), claude=(True, "ok"), comments=(), dry_run=False):
         """audit_prs over one listed PR, returning its exit code and the notes it posted."""
@@ -1246,10 +1128,6 @@ class HostedAudit(unittest.TestCase):
             answers, _ = self.rearm({})
         self.assertFalse(any(cmd[:3] == ["gh", "workflow", "run"] for cmd in answers))
         self.assertTrue(any("--add-label" in cmd for cmd in answers))
-
-    def test_a_refused_dispatch_is_logged(self):
-        _, log = self.rearm(self.WORKFLOW, dispatch_code=1)
-        self.assertTrue(any("couldn't dispatch the merge run" in call.args[0] for call in log.call_args_list))
 
     def test_in_a_workflow_the_tap_check_dispatches_the_alert(self):
         with patch.dict(os.environ, self.WORKFLOW), \

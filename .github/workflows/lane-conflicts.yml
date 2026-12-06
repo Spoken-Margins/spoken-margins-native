@@ -1,25 +1,21 @@
-# Catch a merge conflict with next on a hosted job, before the PR waits for a Mac (#683).
+# Catch a merge conflict with main on a hosted job, before the merge queue meets it (#683).
 #
-# A conflict was found only when the PR's job reached a Mac runner: #604 passed T2, waited three hours in the
+# A conflict was once found only when the PR's job reached a Mac runner: #604 passed T2, waited three hours in the
 # queue, and ended in a 0-second job that said "does not merge cleanly into next". This job asks the same
-# question on a GitHub-hosted Linux runner (the owner's VPS until #2442), so a Mac slot is never spent on it.
-# For every open PR into next
+# question on a GitHub-hosted Linux runner. For every open PR into main (vars.SM_TRUNK)
 # that carries `automerge` or `lane:queued`, scripts/lane_conflicts.py tries `git merge --no-commit --no-ff` of
-# the PR head onto next's tip in a throwaway worktree. A clean merge does nothing. On a conflict it posts one
-# comment naming the files (in the Mac finisher's hand-off format), adds `needs-mac`, removes `lane:queued` and
-# `automerge`, and cancels the PR's lane runs whose Mac job has not started. It never pushes to any branch.
+# the PR head onto main's tip in a throwaway worktree. A clean merge does nothing. On a conflict it posts one
+# hand-off comment naming the files, adds `conflict-resolver` (or `needs-mac`), removes `lane:queued` and
+# `automerge`, and asks the merge-queue bridge to dequeue the PR. It never pushes to any branch.
 #
-# Triggers: a lane label or a push on a PR, and every push to next. Each runs the same sweep of all armed PRs,
-# since a PR merged ahead of one is what creates most conflicts. GitHub starts no workflow for events made
-# with the workflow token, so the lane runner's own merges to next do not trigger the sweep; the next label,
-# push or owner merge does, and the Mac's own merge check (lane-runner.py) still backstops every case.
-# `pull_request` runs are built from the PR's merge ref, which GitHub does not create for a PR that already
+# Triggers: a lane label or a push on a PR, and every push to main. Each runs the same sweep of all armed PRs,
+# since a PR merged ahead of one is what creates most conflicts, and the merge queue's own merge check still
+# backstops every case. `pull_request` runs are built from the PR's merge ref, which GitHub does not create for a PR that already
 # conflicts, so those PRs are found by the sweep instead.
 #
-# The lane runner merges with the workflow token, which starts no workflow, so the runner's own merges to the trunk
-# never trigger the sweep either, and a `pull_request` run is not started at all for a PR GitHub can't build a merge
-# ref for (#4538: #4477 sat armed and silent for hours). An hourly sweep, ahead of the hourly dispatch at twenty past,
-# hands off a PR made stale by a runner merge or left without a merge ref within the hour. Since #4866 that hourly start
+# A `pull_request` run is not started at all for a PR GitHub can't build a merge ref for (#4538: #4477 sat armed
+# and silent for hours). An hourly sweep, ahead of the hourly dispatch at twenty past, hands off a PR made stale by
+# another merge or left without a merge ref within the hour. Since #4866 that hourly start
 # is the VPS's (ops/dispatch-backstop/ fires `workflow_dispatch` when no run began in the last 60 minutes): GitHub ran the
 # hourly cron 3 times of 24 in the 24 hours to 2026-11-21. The pull_request and push events above are the usual start; the
 # one daily cron is the last resort if the VPS is down. Besides git's conflicts the sweep also hands off an armed PR
@@ -52,7 +48,7 @@ permissions:
   contents: read
   pull-requests: write
   issues: write
-  # write: cancelling the conflicting PR's queued lane runs (scripts/lane_dedupe.py helpers).
+  # write: dispatching merge-queue-label-bridge.yml to dequeue a handed-off PR (lane_conflicts.release_queue).
   actions: write
 
 jobs:
@@ -88,7 +84,6 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/lane_conflicts.py
-            scripts/lane_dedupe.py
           sparse-checkout-cone-mode: false
       - name: Check armed PRs for conflicts with the base
         env:

@@ -1,6 +1,6 @@
 # Can the last shipped build still open what this PR's code writes? (#317)
 #
-# On PRs into next that touch storage, sharing or a stored type, on the Mac's self-hosted runner:
+# On PRs into main that touch storage, sharing or a stored type, on a GitHub-hosted Mac:
 # 1. The frozen packet reader in Packages/SessionKit/Tests/ShippedReader still matches the shipped
 #    tag (scripts/freeze-shipped-reader.sh --check). SharingTests reads every exported packet with it
 #    in every --plan fast run; this step makes sure nobody edited the frozen copy.
@@ -8,9 +8,9 @@
 #    (scripts/check-build29-database.sh). --plan fast doesn't run this, so it is the reason this
 #    workflow exists.
 #
-# The job runs on the free GitHub-hosted Mac (xcode-27), not the lane's Mac (#2596). It needs macOS because
-# the writer builds SessionKit's test target, which uses ShazamKit and AVFoundation. The same
-# pull_request trigger limits as lane.yml apply (GitHub builds the run from the PR's merge ref).
+# The job runs on the free GitHub-hosted Mac (xcode-27) (#2596). It needs macOS because the writer builds
+# SessionKit's test target, which uses ShazamKit and AVFoundation. GitHub builds a pull_request run from the
+# PR's merge ref, so a same-repo PR runs its own copy of this file.
 name: shipped-build-compat
 
 on:
