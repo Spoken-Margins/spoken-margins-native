@@ -122,7 +122,7 @@ public enum LiveSessionWatchSessions {
     /// since it ended. The window runs from when End was tapped, not from the earlier time the listener said it stopped.
     /// The phone's Live Activity, the Live row and the session screen offer Resume exactly while this is in the future.
     public static func resumableUntil(id: String, sessions: [String: LiveSession]) -> Date? {
-        guard let session = sessions[id], session.savedItemId == nil, session.isQuick != true,
+        guard let session = sessions[id], session.savedItemId == nil || session.isAppendedToBook, session.isQuick != true,
               let end = session.endedAt, session.endReason != EndReason.placeholder.rawValue else { return nil }
         // Another named session started since it ended: that one is what the listener is doing.
         let startedSince = sessions.values.contains { $0.id != id && $0.isQuick != true && $0.savedItemId == nil && $0.startedAt >= end }
@@ -145,6 +145,8 @@ public enum LiveSessionWatchSessions {
             session.margins[index].filingNote = nil
         }
         session.resumedAt = at
+        // A session appended to its book at End (#1989) runs again; the app takes its block back off the book.
+        if session.isAppendedToBook { session.savedItemId = nil }
         return session
     }
 
@@ -157,7 +159,7 @@ public enum LiveSessionWatchSessions {
         if running == nil {
             recentlyEnded = sessions
                 .filter { session in
-                    guard session.isQuick != true, session.savedItemId == nil, let end = session.endHeardAt,
+                    guard session.isQuick != true, session.savedItemId == nil || session.isAppendedToBook, let end = session.endHeardAt,
                           session.endReason != EndReason.placeholder.rawValue else { return false }
                     let since = now.timeIntervalSince(end)
                     return since >= 0 && since <= WatchContract.resumeWindow

@@ -69,6 +69,13 @@ public struct LiveSession: Codable, Equatable, Sendable {
     /// only: `startedAt` stays the tap time, because the clock, each Margin's offset, filing and store order all
     /// run from it. Optional for the same reason as `sessionDescription`.
     public var statedStartedAt: Date?
+    /// The outside book this session is on (#1989): the Library item an audiobook or paper-book session is appended to
+    /// when it ends (`OutsideBookAppend`). Optional, so a session from an earlier build reads unchanged and an earlier
+    /// build reading one ignores it (it saves the session as its own item, as before).
+    public var bookItemId: String?
+    /// True when `endPositionMs` is the estimate the End sheet filled in and the listener left as it was (#1989), so
+    /// every screen says "about". Nil or false: the listener said it. Optional for the same reason as `bookItemId`.
+    public var endPositionIsEstimate: Bool?
 
     public init(
         id: String, kind: ElsewhereKind = .meeting, title: String = "", startedAt: Date, endedAt: Date? = nil,

@@ -258,10 +258,17 @@ public enum LiveSessionText {
     /// For a session with no transcript or recording (an audiobook in another app, a paper book): a short
     /// record of the session, one line per Margin with how far in it was taken and the listener's own
     /// "where I am", never a claimed position. Each Margin sits on its line.
-    public static func notes(_ session: LiveSession) -> Built {
-        var text = "\(session.kind.label) session"
-        if let bracket = session.bracket { text += ", \(bracket)" }
-        text += "."
+    /// `heading` replaces the first line ("Audiobook session, Chapter 4 to Chapter 6."): an outside book's session block
+    /// is headed by its date and range instead (#1989, `OutsideBookAppend`).
+    public static func notes(_ session: LiveSession, heading: String? = nil) -> Built {
+        var text: String
+        if let heading {
+            text = heading
+        } else {
+            text = "\(session.kind.label) session"
+            if let bracket = session.bracket { text += ", \(bracket)" }
+            text += "."
+        }
         var placed: [LiveSessionAlignment.Placed] = []
         for margin in session.margins.sorted(by: { $0.markedAt < $1.markedAt }) {
             text += "\n\n"
