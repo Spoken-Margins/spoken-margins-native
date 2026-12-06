@@ -59,9 +59,11 @@ extension Gate1AppModel {
             guard let self, let off, off.removedSession != nil else { return }
             if let kept = off.record { SavedMarginPhotoIndex.shared.add(kept) } else { SavedMarginPhotoIndex.shared.remove(itemId: bookItemId) }
             await OutsideBookShelf.shared.reload(itemId: bookItemId, store: store)
-            refreshLibraryRowsInBackground(mustPublish: true)
-            refreshMarginRowsInBackground(forItem: bookItemId)
-            if activeItemId == bookItemId { refreshSelectedItemInBackground() }
+            hangTelemetry.labels.scoped("bookTakeOff") {
+                refreshLibraryRowsInBackground(mustPublish: true)
+                refreshMarginRowsInBackground(forItem: bookItemId)
+                if activeItemId == bookItemId { refreshSelectedItemInBackground() }
+            }
         }
     }
 
@@ -86,9 +88,11 @@ extension Gate1AppModel {
             }
             guard let self else { return }
             await OutsideBookShelf.shared.reload(itemId: itemId, store: store)
-            refreshLibraryRowsInBackground(mustPublish: true)
-            refreshMarginRowsInBackground(forItem: itemId)
-            if activeItemId == itemId { refreshSelectedItemInBackground() }
+            hangTelemetry.labels.scoped("bookEdit") {
+                refreshLibraryRowsInBackground(mustPublish: true)
+                refreshMarginRowsInBackground(forItem: itemId)
+                if activeItemId == itemId { refreshSelectedItemInBackground() }
+            }
         }
     }
 
