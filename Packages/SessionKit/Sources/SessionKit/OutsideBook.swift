@@ -85,7 +85,7 @@ public struct OutsideBookStop: Codable, Equatable, Sendable {
             return OutsideBookStop(positionMs: ms, isEstimate: session.endPositionIsEstimate == true)
         }
         if let place = session.endPlace, !(session.kind == .paper && place.unit == .time) {
-            return OutsideBookStop(place: place)
+            return OutsideBookStop(place: place, isEstimate: session.endPositionIsEstimate == true)
         }
         return nil
     }
@@ -242,6 +242,21 @@ public enum OutsideBookPlaces {
     }
 }
 
+extension OutsideBookPlaces {
+    /// Every session's Margin labels, keyed by the saved Margin's id: the Margins tab's place line for a book (#1989).
+    public static func labelsBySavedMarginId(_ record: LiveSessionRecord) -> [String: String] {
+        var labels: [String: String] = [:]
+        for part in OutsideBookAppend.parts(of: record) {
+            guard let links = part.savedMarginIds else { continue }
+            for margin in part.session.margins {
+                guard let savedId = links[margin.id], let label = label(for: margin, in: part.session) else { continue }
+                labels[savedId] = label
+            }
+        }
+        return labels
+    }
+}
+
 /// The End sheet's prefilled answer (#1989): for an audiobook, the start plus the time since, at 1× (DESIGN.md §2.5);
 /// for a paper book, the furthest page the listener said in the session. Nil when there is nothing to go on.
 public enum OutsideBookEndEstimate {
@@ -351,6 +366,39 @@ public enum OutsideBookAppend {
             text: off.text + separator + block.text, placed: placed, textStart: start,
             replacedSavedMarginIds: off.removedSavedMarginIds, recordWithoutLinks: newRecord
         )
+    }
+
+    /// "Change Where I Stopped…" on a session header (#1989 Design, screen 7): the session's stop becomes what the
+    /// listener says, kept as said, and its Margins' places are worked out again from it (they are read from the session
+    /// whenever they are shown). The book's text is left alone: it is the notes, and nothing places by it but the Margins'
+    /// own lines. Nil when the record has no such session or the stop is before the start.
+    public static func changeStop(sessionId: String, to read: LiveSessionWhere, in record: LiveSessionRecord) -> LiveSessionRecord? {
+        func changed(_ session: LiveSession) -> LiveSession? {
+            var session = session
+            if session.kind == .paper {
+                guard let place = read.place else { return nil }
+                if let start = session.startPlace, start.unit == place.unit, place.value < start.value { return nil }
+                session.endPlace = place
+                session.endWhere = place.sentenceLabel
+            } else {
+                guard let ms = read.positionMs else { return nil }
+                if let start = session.startPositionMs, ms < start { return nil }
+                session.endPositionMs = ms
+            }
+            session.endPositionIsEstimate = nil
+            return session
+        }
+        var record = record
+        if record.session.id == sessionId {
+            guard let session = changed(record.session) else { return nil }
+            record.session = session
+            return record
+        }
+        guard var later = record.laterSessions, let index = later.firstIndex(where: { $0.session.id == sessionId }),
+              let session = changed(later[index].session) else { return nil }
+        later[index].session = session
+        record.laterSessions = later
+        return record
     }
 
     /// The planned record with this session's live → saved Margin links filled in.

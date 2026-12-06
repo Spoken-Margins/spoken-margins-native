@@ -251,6 +251,31 @@ final class OutsideBookTests: XCTestCase {
         XCTAssertEqual(OutsideBookEndEstimate.estimate(for: paper, at: day1)?.place?.label, "page 120")
     }
 
+    func testChangingWhereIStoppedKeepsItAsSaidAndRefusesAStopBeforeTheStart() throws {
+        let estimated = audiobookSession(id: "s1", at: day1, from: 600_000, minutes: 50, endMs: 3_600_000, estimate: true)
+        let plan = OutsideBookAppend.plan(bookItemId: "book", bookTitle: "T", bookText: "", record: nil, session: estimated, timeZone: utc)
+        let record = OutsideBookAppend.record(plan, links: links(for: plan))
+        let read = OutsideBookField.read(kind: .audiobook, text: "1:31:40")
+        let changed = try XCTUnwrap(OutsideBookAppend.changeStop(sessionId: "s1", to: read, in: record))
+        XCTAssertEqual(OutsideBookStop.from(changed.session)?.label, "1:31:40")
+        XCTAssertNotEqual(OutsideBookPlaces.label(for: changed.session.margins[1], in: changed.session),
+                          OutsideBookPlaces.label(for: record.session.margins[1], in: record.session))
+        XCTAssertNil(OutsideBookAppend.changeStop(sessionId: "s1", to: OutsideBookField.read(kind: .audiobook, text: "5:00"), in: record))
+        XCTAssertNil(OutsideBookAppend.changeStop(sessionId: "nope", to: read, in: record))
+    }
+
+    func testARunningSessionKeepsItsBookAcrossARelaunch() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "outside-relaunch-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var running = LiveSession(id: "s", kind: .paper, title: "Middlemarch", startedAt: day1)
+        running.bookItemId = "book"
+        running.bookAuthor = "George Eliot"
+        try LiveSessionStore.save(running, in: directory)
+        let loaded = try XCTUnwrap(LiveSessionStore.load(from: directory))
+        XCTAssertEqual(loaded.bookItemId, "book")
+        XCTAssertEqual(loaded.bookAuthor, "George Eliot")
+    }
+
     // MARK: The index
 
     func testPickUpIsNewestFirstLeavesFinishedOutAndHoldsThree() {

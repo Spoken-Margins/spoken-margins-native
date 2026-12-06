@@ -69,6 +69,25 @@ final class OutsideBookWritesTests: XCTestCase {
         XCTAssertNil(notLast.removedSession)
     }
 
+    func testTheMarginsTabSaysWhereInTheBookNeverAPercent() throws {
+        let newBook = try XCTUnwrap(OutsideBook.makeItem(id: "book", kind: .audiobook, title: "The Tide Clock", author: nil, createdAt: day1))
+        let appended = try LiveSessionWrites.appendToBook(session("s1", at: day1, from: 0, count: 2), bookItemId: "book", newBook: newBook, record: nil, timeZone: utc, in: store)
+        try appended.record.save(in: root)
+        let entries = try MarginRowsReading.item("book", store: store, liveSessionDirectory: root)
+        XCTAssertEqual(entries.privateRows.count, 2)
+        let places = entries.privateRows.compactMap { $0.place?.outsidePlace }.sorted()
+        XCTAssertEqual(places, ["about 1:00", "about 2:00"])
+        for row in entries.privateRows {
+            let line = MarginRowWording.placeLine(
+                mediaTimeMs: row.interjection.anchor.mediaTimeMs, paragraph: row.place?.paragraph, roughPercent: row.interjection.roughPercent,
+                outsidePlace: row.place?.outsidePlace, createdAt: row.interjection.createdAt, now: day1)
+            XCTAssertTrue(line.hasPrefix("About "), line)
+            XCTAssertFalse(line.contains("%"), line)
+        }
+        // Without the records folder, the rows read as before.
+        XCTAssertTrue(try MarginRowsReading.item("book", store: store).privateRows.allSatisfy { $0.place?.outsidePlace == nil })
+    }
+
     func testEndingOnAFinishedBookUnfinishesIt() throws {
         var book = try XCTUnwrap(OutsideBook.makeItem(id: "book", kind: .paper, title: "Middlemarch", author: nil, createdAt: day1))
         book.sourceCompletedAt = day1

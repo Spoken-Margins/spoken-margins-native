@@ -73,9 +73,11 @@ public struct LiveSession: Codable, Equatable, Sendable {
     /// when it ends (`OutsideBookAppend`). Optional, so a session from an earlier build reads unchanged and an earlier
     /// build reading one ignores it (it saves the session as its own item, as before).
     public var bookItemId: String?
-    /// True when `endPositionMs` is the estimate the End sheet filled in and the listener left as it was (#1989), so
+    /// True when the stop (`endPositionMs`, or `endPlace` for a paper book) is the estimate the End sheet filled in and the listener left as it was (#1989), so
     /// every screen says "about". Nil or false: the listener said it. Optional for the same reason as `bookItemId`.
     public var endPositionIsEstimate: Bool?
+    /// The author typed on the New sheet, for a book that End creates (#1989). Read only when the book doesn't exist yet.
+    public var bookAuthor: String?
 
     public init(
         id: String, kind: ElsewhereKind = .meeting, title: String = "", startedAt: Date, endedAt: Date? = nil,
