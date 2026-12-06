@@ -183,8 +183,8 @@ public struct ItemDetailLoader {
         // Only when the map on screen is this phone's own: a friend's current map keeps its scene rows and wording.
         detail.listeningMapFollowsChapters = isNativeAudio && proposal?.id == localProposal?.id && ChapterFollowingMap.follows(
             proposal: localProposal, projection: localProjection, publisherChapters: mediaChapters)
-        detail.chapterSummariesTooLittleSpeech = detail.listeningMapFollowsChapters
-            && ChapterFollowingMap.everyChapterTooShort(localProposal)
+        detail.chapterSummariesSavedStop = detail.listeningMapFollowsChapters
+            ? ChapterFollowingMap.savedStop(localProposal) : nil
         detail.chapterSummaries = isNativeAudio
             ? ChapterFollowingMap.summaries(proposal: localProposal, publisherChapters: mediaChapters) : [:]
         detail.startsOnMedia = startsOnMedia(LibraryItemSummary(item), store: store)

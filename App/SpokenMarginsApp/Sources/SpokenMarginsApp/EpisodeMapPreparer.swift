@@ -433,6 +433,7 @@ final class EpisodeMapPreparer {
                 var scenes: [PortableListeningMapScene] = []
                 var chapterWordCounts: [Int] = []
                 var languageRefused = false
+                var undecided = false
                 job.stage = .generateSummaries
                 try await self.saveJob(job, store: store)
                 if chapterMode {
@@ -452,18 +453,30 @@ final class EpisodeMapPreparer {
                     let words = ChapterSummaryText.wordCount(text)
                     chapterWordCounts.append(words)
                     var label: ListeningMapSummaryValidator.SceneLabel?
-                    // A chapter with too little speech (a sponsor read) keeps its title with no sentence.
-                    if words >= ChapterSummaryButtonState.minimumChapterWords {
+                    // Why a chapter has no sentence, saved on its scene so the card is right after a relaunch.
+                    var blankReason: String?
+                    if words < ChapterSummaryButtonState.minimumChapterWords {
+                        // A chapter with too little speech (a sponsor read) keeps its title with no sentence.
+                        blankReason = ChapterFollowingMap.tooLittleSpeechReason
+                    } else {
                         let detailed = await labeler.detailedAnswer(
                             text: text, chapterNumber: draft.order + 1,
                             mode: .chapter(publisherTitle: draft.publisherTitle ?? ""))
-                        if case .label(let accepted) = detailed.answer { label = accepted }
-                        languageRefused = languageRefused || detailed.unsupportedLanguage
+                        switch detailed.answer {
+                        case .label(let accepted): label = accepted
+                        case .rejected: break // the model's answer was checked and refused: decided, with no sentence
+                        case .modelFailed:
+                            // Busy or not ready on both tries: the chapter is still undecided, so the run ends Try again.
+                            blankReason = ChapterFollowingMap.modelFailedReason
+                            undecided = true
+                        }
+                        if detailed.unsupportedLanguage {
+                            blankReason = ChapterFollowingMap.unsupportedLanguageReason
+                            languageRefused = true
+                        }
                     }
-                    let tooShort = words < ChapterSummaryButtonState.minimumChapterWords
                     let scene = EpisodeMapAssembly.scene(
-                        draft: draft, label: label, landmarks: allLandmarks, chapterMode: true,
-                        blankReason: tooShort ? ChapterFollowingMap.tooLittleSpeechReason : nil)
+                        draft: draft, label: label, landmarks: allLandmarks, chapterMode: true, blankReason: blankReason)
                     scenes.append(scene)
                     if var progress = self.chapterProgress[item.id] {
                         progress.decided += 1
@@ -522,12 +535,16 @@ final class EpisodeMapPreparer {
                 self.status = EpisodeMapAssembly.completionStatus(scenes: scenes)
                 if chapterMode {
                     let saved = scenes.contains { $0.eligibility == .eligible && $0.summaryText?.isEmpty == false }
-                    let reason: EpisodeMapProgress.StopReason = languageRefused
-                        ? .language
-                        : EpisodeMapProgress.reasonForNoSummaries(
-                            chapterWordCounts: chapterWordCounts, minimumWords: ChapterSummaryButtonState.minimumChapterWords)
-                    if saved || initialJob.policy == .explicit {
-                        self.setChapterProgress(item.id, saved ? .done : .stopped(reason))
+                    // Done only when every chapter is decided; a chapter the model never answered keeps the retry.
+                    let done = saved && !undecided
+                    let reason: EpisodeMapProgress.StopReason = undecided
+                        ? .other
+                        : languageRefused
+                            ? .language
+                            : EpisodeMapProgress.reasonForNoSummaries(
+                                chapterWordCounts: chapterWordCounts, minimumWords: ChapterSummaryButtonState.minimumChapterWords)
+                    if done || initialJob.policy == .explicit {
+                        self.setChapterProgress(item.id, done ? .done : .stopped(reason))
                     } else {
                         self.chapterProgress[item.id] = nil // a background pass that saved nothing shows nothing
                     }

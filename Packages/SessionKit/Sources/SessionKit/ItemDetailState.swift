@@ -31,8 +31,8 @@ public struct ItemDetailState: Equatable, Sendable {
     public var listeningMapFollowsChapters = false
     /// Each publisher chapter's on-device sentence, by chapter id, matched by title and order (#2060).
     public var chapterSummaries: [String: String] = [:]
-    /// The saved chapter map has no sentence because every chapter was too short (#2060): the button stays hidden.
-    public var chapterSummariesTooLittleSpeech = false
+    /// What the saved chapter map says about missing sentences (#2060, `ChapterFollowingMap.savedStop`).
+    public var chapterSummariesSavedStop: EpisodeMapProgress.StopReason?
     /// The publisher's own chapters, in time order, without transcript-made sections (#2060).
     public var publisherMediaChapters: [MediaTimelineChapter] { ChapterFollowingMap.publisherChapters(mediaChapters) }
     /// What a chapter row shows under its title: the publisher's description, then the on-device sentence (#2060).

@@ -121,7 +121,7 @@ public struct ChapterSummaryButtonState: Equatable, Sendable {
     ///   - downloadState: the episode's download, read while the run waits for it: a failed download stops the run.
     ///   - isWaitingForDownload: the preparer still holds this item's request for when the download lands. A request it
     ///     dropped (a transcript failure, another path that took the download) can't leave the button stuck on Downloading.
-    ///   - savedTooLittleSpeech: the saved map follows the chapters and every chapter was too short for a sentence.
+    ///   - savedStop: what the saved chapter map says about missing sentences (`ChapterFollowingMap.savedStop`).
     public static func state(
         isPodcastEpisode: Bool,
         mediaChapters: [MediaTimelineChapter],
@@ -131,7 +131,7 @@ public struct ChapterSummaryButtonState: Equatable, Sendable {
         progress: EpisodeMapProgress?,
         downloadState: PodcastDownloadState? = nil,
         isWaitingForDownload: Bool = true,
-        savedTooLittleSpeech: Bool = false
+        savedStop: EpisodeMapProgress.StopReason? = nil
     ) -> ChapterSummaryButtonState {
         let chapters = ChapterFollowingMap.publisherChapters(mediaChapters)
         guard isPodcastEpisode, !chapters.isEmpty, modelAvailable else { return .init(kind: .hidden) }
@@ -140,8 +140,9 @@ public struct ChapterSummaryButtonState: Equatable, Sendable {
             case .downloading:
                 switch downloadState {
                 case .streamingOnly: return .init(kind: .hidden, reasonLine: reason(.cannotDownload))
-                case .failed, .evicted, nil: return .init(kind: .tryAgain, reasonLine: reason(.download))
-                case .downloading, .waitingForWiFi, .availableOffline:
+                // Waiting for Wi-Fi is what an offline tap leaves: say so rather than spin (Design: "Download failed or offline").
+                case .failed, .evicted, .waitingForWiFi, nil: return .init(kind: .tryAgain, reasonLine: reason(.download))
+                case .downloading, .availableOffline:
                     guard isWaitingForDownload else { return .init(kind: .tryAgain, reasonLine: reason(.other)) }
                     return .init(kind: .downloading)
                 }
@@ -159,9 +160,11 @@ public struct ChapterSummaryButtonState: Equatable, Sendable {
         let withOwnDescription = chapters.filter { ($0.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").isEmpty == false }
         if withOwnDescription.count == chapters.count { return .init(kind: .hidden) }
         if followsChapters {
-            // Every chapter is decided once the map follows them; a run that saved no sentence at all earns no tag.
+            // A chapter the model never decided keeps the retry, whatever else was written.
+            if savedStop == .other { return .init(kind: .tryAgain, reasonLine: reason(.other)) }
+            // A run that saved no sentence at all earns no tag.
             if savedSummaries.isEmpty, withOwnDescription.isEmpty {
-                if savedTooLittleSpeech { return .init(kind: .hidden, reasonLine: reason(.tooLittleSpeech)) }
+                if let savedStop, hidesButton(savedStop) { return .init(kind: .hidden, reasonLine: reason(savedStop)) }
                 return .init(kind: .tryAgain, reasonLine: reason(.other))
             }
             return .init(kind: .done)

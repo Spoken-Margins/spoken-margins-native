@@ -166,6 +166,29 @@ final class EpisodeMapPreparerTests: XCTestCase {
             publisherChapters: try fixture.store.loadTranscriptTimelineChapters(itemId: fixture.itemId)))
     }
 
+    /// A chapter the model never answered (busy on both tries) is saved as undecided, and the run ends Try again, not
+    /// done, though another chapter got its sentence (audit on c42eeac).
+    func testAChapterTheModelNeverAnsweredKeepsTheRetry() async throws {
+        let talk = Self.chapterTalk
+        let fixture = try makeFixture(
+            modelClient: BusyAfterFirstChapterModel(),
+            timeline: TranscriptTimeline(segments: [
+                .init(id: "seg-1", startMs: 0, endMs: 12_000, text: talk),
+                .init(id: "seg-2", startMs: 12_000, endMs: 30_000, text: talk),
+            ], chapters: [], durationMs: 30_000))
+        try saveChapters(fixture.store, itemId: fixture.itemId)
+
+        fixture.model.prepareEpisodeMap(itemId: fixture.itemId)
+        await (try XCTUnwrap(fixture.model.episodeMapPreparationTask)).value
+
+        let proposal = try XCTUnwrap(fixture.store.loadPortableListeningMapProposals(itemId: fixture.itemId).first)
+        XCTAssertEqual(proposal.scenes[0].summaryText, ChapterSentenceModel.sentence)
+        XCTAssertNil(proposal.scenes[1].summaryText)
+        XCTAssertEqual(proposal.scenes[1].eligibilityReason, ChapterFollowingMap.modelFailedReason)
+        XCTAssertEqual(fixture.model.episodeMapPreparer.chapterProgress[fixture.itemId]?.stage, .stopped(.other))
+        XCTAssertEqual(ChapterFollowingMap.savedStop(proposal), .other)
+    }
+
     /// A tap on another chaptered episode while a map runs says so on that episode's card, with no banner.
     func testAChapterTapWhileAnotherMapRunsStopsAsBusy() async throws {
         let fixture = try makeFixture(hangFirstTranscription: true, modelClient: ChapterSentenceModel())
@@ -614,6 +637,20 @@ private struct ChapterSentenceModel: LocalFoundationModelClient {
     func summarizeInterjections(context: String) async throws -> String { "" }
     func labelListeningMapChapter(text: String, chapterNumber: Int) async throws -> LocalListeningMapLabel {
         LocalListeningMapLabel(title: "A model title", description: Self.sentence, eligibility: .unknown)
+    }
+    func summarizeListeningMap(labels: [LocalListeningMapLabel]) async throws -> String { "" }
+}
+
+/// Answers the first chapter, then is busy for every later call: a fault of the moment, not a verdict on the text.
+private final class BusyAfterFirstChapterModel: LocalFoundationModelClient, @unchecked Sendable {
+    private let lock = NSLock()
+    private var calls = 0
+    func availability() -> LocalFoundationModelAvailability { .available }
+    func summarizeInterjections(context: String) async throws -> String { "" }
+    func labelListeningMapChapter(text: String, chapterNumber: Int) async throws -> LocalListeningMapLabel {
+        let call = lock.withLock { calls += 1; return calls }
+        guard call == 1 else { throw LocalFoundationModelError.unavailable("busy") }
+        return LocalListeningMapLabel(title: "A model title", description: ChapterSentenceModel.sentence, eligibility: .eligible)
     }
     func summarizeListeningMap(labels: [LocalListeningMapLabel]) async throws -> String { "" }
 }

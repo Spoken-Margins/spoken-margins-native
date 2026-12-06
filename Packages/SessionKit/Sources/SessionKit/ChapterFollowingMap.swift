@@ -10,11 +10,22 @@ public enum ChapterFollowingMap {
     /// The reason a chapter-mode scene with too little speech carries, so the saved map still says why it has no
     /// sentence after a relaunch (#2060). It never leaves the phone: chapter maps are not exported.
     public static let tooLittleSpeechReason = "too_little_speech"
+    /// The model was busy or not ready for this chapter on both tries: it is still undecided, so the button offers a retry.
+    public static let modelFailedReason = "model_failed"
+    /// The model can't work in the chapter's language.
+    public static let unsupportedLanguageReason = "unsupported_language"
 
-    /// The saved chapter map has no sentence because every chapter was too short.
-    public static func everyChapterTooShort(_ proposal: PortableListeningMapProposalArtifact?) -> Bool {
-        guard let proposal, !proposal.scenes.isEmpty else { return false }
-        return proposal.scenes.allSatisfy { $0.summaryText == nil && $0.eligibilityReason == tooLittleSpeechReason }
+    /// What a saved chapter map says about why sentences are missing, so the card is right after a relaunch (#2060):
+    /// a chapter the model never decided means Try again; no sentence at all because every chapter was too short, or
+    /// because the model refused the language, hides the button with that reason. Nil when nothing is missing for a
+    /// reason the card shows.
+    public static func savedStop(_ proposal: PortableListeningMapProposalArtifact?) -> EpisodeMapProgress.StopReason? {
+        guard let proposal, !proposal.scenes.isEmpty else { return nil }
+        if proposal.scenes.contains(where: { $0.eligibilityReason == modelFailedReason }) { return .other }
+        guard !proposal.scenes.contains(where: { $0.summaryText?.isEmpty == false }) else { return nil }
+        if proposal.scenes.allSatisfy({ $0.eligibilityReason == tooLittleSpeechReason }) { return .tooLittleSpeech }
+        if proposal.scenes.contains(where: { $0.eligibilityReason == unsupportedLanguageReason }) { return .language }
+        return nil
     }
 
     /// A scene that starts within this of its chapter's start counts as starting with it.

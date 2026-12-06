@@ -42,15 +42,24 @@ final class ChapterSummariesTests: XCTestCase {
         XCTAssertTrue(ChapterFollowingMap.follows(proposal: map, projection: nil, publisherChapters: chapters))
     }
 
-    func testAMapWhoseEveryChapterWasTooShortSaysSoAfterARelaunch() {
-        let draft = EpisodeSceneDraft(
-            id: "a-scene-1", order: 0, startMs: 0, endMs: 1, startTranscriptSegmentId: nil, endTranscriptSegmentId: nil,
-            publisherTitle: "A")
-        let short = EpisodeMapAssembly.scene(
-            draft: draft, label: nil, landmarks: [], chapterMode: true, blankReason: ChapterFollowingMap.tooLittleSpeechReason)
-        XCTAssertTrue(ChapterFollowingMap.everyChapterTooShort(Self.proposal(scenes: [short])))
-        XCTAssertFalse(ChapterFollowingMap.everyChapterTooShort(Self.chapterMap()))
-        XCTAssertFalse(ChapterFollowingMap.everyChapterTooShort(nil))
+    /// The saved map says why sentences are missing, so the card is right after a relaunch (audit on c42eeac).
+    func testASavedMapSaysWhySentencesAreMissing() {
+        func blank(_ id: String, _ reason: String?) -> PortableListeningMapScene {
+            let draft = EpisodeSceneDraft(
+                id: id, order: 0, startMs: 0, endMs: 1, startTranscriptSegmentId: nil, endTranscriptSegmentId: nil,
+                publisherTitle: id)
+            return EpisodeMapAssembly.scene(draft: draft, label: nil, landmarks: [], chapterMode: true, blankReason: reason)
+        }
+        let written = Self.chapterMap().scenes[1]
+        XCTAssertEqual(ChapterFollowingMap.savedStop(Self.proposal(scenes: [blank("a", ChapterFollowingMap.tooLittleSpeechReason)])), .tooLittleSpeech)
+        XCTAssertEqual(ChapterFollowingMap.savedStop(Self.proposal(scenes: [
+            blank("a", ChapterFollowingMap.tooLittleSpeechReason), blank("b", ChapterFollowingMap.unsupportedLanguageReason),
+        ])), .language)
+        // One chapter the model never answered is undecided, even beside a written one.
+        XCTAssertEqual(ChapterFollowingMap.savedStop(Self.proposal(scenes: [written, blank("b", ChapterFollowingMap.modelFailedReason)])), .other)
+        XCTAssertNil(ChapterFollowingMap.savedStop(Self.chapterMap()))
+        XCTAssertNil(ChapterFollowingMap.savedStop(Self.proposal(scenes: [blank("a", nil)])), "a checked and refused answer is decided")
+        XCTAssertNil(ChapterFollowingMap.savedStop(nil))
     }
 
     func testOnlyTranscriptSectionsKeepTheOldSplitScenes() {
@@ -221,9 +230,18 @@ final class ChapterSummariesTests: XCTestCase {
         XCTAssertEqual(kind(follows: true, saved: [:]), .tryAgain, "a run that saved no sentence earns no tag")
         let tooShort = ChapterSummaryButtonState.state(
             isPodcastEpisode: true, mediaChapters: Self.publisherChapters, modelAvailable: true,
-            followsChapters: true, savedSummaries: [:], progress: nil, savedTooLittleSpeech: true)
+            followsChapters: true, savedSummaries: [:], progress: nil, savedStop: .tooLittleSpeech)
         XCTAssertEqual(tooShort.kind, .hidden, "every chapter too short hides the button after a relaunch too")
         XCTAssertEqual(tooShort.reasonLine, ChapterSummaryButtonState.reason(.tooLittleSpeech))
+        func saved(_ stop: EpisodeMapProgress.StopReason?, summaries: [String: String]) -> ChapterSummaryButtonState {
+            ChapterSummaryButtonState.state(
+                isPodcastEpisode: true, mediaChapters: Self.publisherChapters, modelAvailable: true,
+                followsChapters: true, savedSummaries: summaries, progress: nil, savedStop: stop)
+        }
+        XCTAssertEqual(saved(.language, summaries: [:]).kind, .hidden, "a language refusal hides the button after a relaunch")
+        XCTAssertEqual(saved(.language, summaries: [:]).reasonLine, ChapterSummaryButtonState.reason(.language))
+        // Two sentences written and the rest never answered: no tag, the retry stays (audit on c42eeac).
+        XCTAssertEqual(saved(.other, summaries: ["intro": "x", "ana": "y"]).kind, .tryAgain)
     }
 
     func testEveryRunStateHasItsExactLabelReasonAndVoiceOverWords() {
@@ -286,7 +304,9 @@ final class ChapterSummariesTests: XCTestCase {
         XCTAssertEqual(state(.downloading, download: nil).kind, .tryAgain)
         XCTAssertEqual(state(.downloading, download: .evicted).kind, .tryAgain)
         XCTAssertEqual(state(.downloading, waiting: false).reasonLine, ChapterSummaryButtonState.reason(.other))
-        XCTAssertEqual(state(.downloading, download: .waitingForWiFi).kind, .downloading)
+        // An offline tap leaves the download waiting for Wi-Fi: Try again with the connection line, not a spinning ring.
+        XCTAssertEqual(state(.downloading, download: .waitingForWiFi).kind, .tryAgain)
+        XCTAssertEqual(state(.downloading, download: .waitingForWiFi).reasonLine, ChapterSummaryButtonState.reason(.download))
         // A finished run shows the tag at once, before the screen's reload of the saved map lands.
         XCTAssertEqual(state(.done).kind, .done)
         XCTAssertEqual(ChapterSummaryButtonState(kind: .done).accessibilityLabel, "Chapter summaries written by on-device AI")
