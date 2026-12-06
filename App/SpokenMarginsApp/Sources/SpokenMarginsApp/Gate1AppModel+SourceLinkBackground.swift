@@ -95,6 +95,10 @@ extension Gate1AppModel {
         if Self.isRemotePDFHandoff(handoff) {
             return try await importRemotePDFInBackground(url: url)
         }
+        // A Google Doc is tried once as a Word export (#2998). Never for a feed item or a search result.
+        if feedEntry == nil, !episodeOnly, let doc = GoogleDocLink.parse(trimmed) {
+            return try await importGoogleDocInBackground(doc)
+        }
         let request = LinkResolutionRequest(
             id: handoff.id,
             inputURL: url.absoluteString,

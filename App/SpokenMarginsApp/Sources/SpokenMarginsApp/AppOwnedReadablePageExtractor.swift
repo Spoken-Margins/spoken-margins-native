@@ -14,6 +14,8 @@ enum ReadablePageExtractionError: Error, LocalizedError, Equatable {
     case invalidResult
     case busy
     case httpStatus(Int)
+    /// The page sent the reader to a sign-in page (#2998): saving it would save the sign-in form.
+    case signInRequired
 
     var errorDescription: String? {
         switch self {
@@ -26,6 +28,7 @@ enum ReadablePageExtractionError: Error, LocalizedError, Equatable {
         case .invalidResult: "No readable article text was found."
         case .busy: "Another article is being read. Try again in a moment."
         case .httpStatus(let status): "The site answered with HTTP \(status) instead of the article."
+        case .signInRequired: "The site asked for a sign-in."
         }
     }
 }
@@ -165,6 +168,9 @@ final class AppOwnedReadablePageExtractor: NSObject, WKNavigationDelegate, Reada
             return .cancel
         case .refuse(.tooManyRedirects):
             finish(.failure(ReadablePageExtractionError.tooManyRedirects))
+            return .cancel
+        case .refuse(.signInRequired):
+            finish(.failure(ReadablePageExtractionError.signInRequired))
             return .cancel
         }
     }

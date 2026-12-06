@@ -92,7 +92,9 @@ extension Gate1AppModel {
             return (try NativePDFDocumentExtractor.extractStructured(fromFile: url, sourceSHA256: hash), hash)
         }.value
         let fileTitle = url.deletingPathExtension().lastPathComponent
-        let title = extracted.title ?? (fileTitle.isEmpty ? "Shared PDF" : fileTitle)
+        // Meet's long file names become short titles, as the share card says (#2998).
+        let title = MeetingDocTitle.shortTitle(forFileName: url.lastPathComponent)
+            ?? extracted.title ?? (fileTitle.isEmpty ? "Shared PDF" : fileTitle)
         let encodedName = url.lastPathComponent.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "shared.pdf"
         let handoff = BrowserTextHandoff(
             captureMode: .markdownFile,

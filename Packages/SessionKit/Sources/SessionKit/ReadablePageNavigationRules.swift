@@ -18,7 +18,13 @@ public struct ReadablePageNavigationRules: Sendable {
         /// called that (#4776).
         case handedToAnotherApp
         case tooManyRedirects
+        /// The page was sent to a sign-in page (Google, Microsoft): what would be read is the sign-in form, not the page
+        /// the listener asked for, so nothing is saved (#2998). Fixed for the whole class, not only Google Docs.
+        case signInRequired
     }
+
+    /// Hosts that are only ever a sign-in page.
+    public static let signInHosts: Set<String> = ["accounts.google.com", "login.microsoftonline.com", "login.live.com"]
 
     public enum Decision: Equatable, Sendable {
         case load
@@ -57,6 +63,7 @@ public struct ReadablePageNavigationRules: Sendable {
             return .refuse(.pageLeftHTTPS)
         }
         if !contactedHosts.contains(host) { contactedHosts.append(host) }
+        if Self.signInHosts.contains(host) { return .refuse(.signInRequired) }
         if isRedirect, url != currentURL {
             redirectCount += 1
             currentURL = url

@@ -72,6 +72,14 @@ public enum SourceFileItemBuilder {
         itemId: String,
         createdAt: Date
     ) throws -> PreparedObsidianImport {
+        var imported = imported
+        // Google Meet's long file names become short titles ("Budget sync notes · 3 Dec", #2998). For a Word file or a PDF
+        // only, and only when the name is one of Google's; it then wins over the file's own title.
+        let fileExtension = fileURL.pathExtension.lowercased()
+        if fileExtension == "docx" || fileExtension == "pdf",
+           let short = MeetingDocTitle.shortTitle(forFileName: fileURL.lastPathComponent) {
+            imported.title = short
+        }
         if let document = imported.structuredDocument {
             let title = imported.title ?? fileURL.deletingPathExtension().lastPathComponent
             let map = StructuredDocumentImport.listeningMap(for: document, title: title, itemId: itemId)

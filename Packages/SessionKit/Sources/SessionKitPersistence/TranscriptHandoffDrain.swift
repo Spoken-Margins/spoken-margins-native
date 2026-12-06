@@ -16,9 +16,22 @@ public enum TranscriptHandoffDrain {
         public var fileName: String
     }
 
+    /// A Word file that isn't a transcript, added as a document by the app's own document import (#2998, one Word rule).
+    public struct ImportedDocument: Equatable, Sendable {
+        public var itemId: String
+        public var title: String
+
+        public init(itemId: String, title: String) {
+            self.itemId = itemId
+            self.title = title
+        }
+    }
+
     public struct Report: Sendable {
         /// Transcripts now in the Library, oldest share first. The same words shared twice are one id, listed once.
         public var added: [Added] = []
+        /// Word files that aren't transcripts, now in the Library as documents, oldest share first (#2998).
+        public var documents: [Added] = []
         /// Files that can't be added, each with its own sentence. Their files are gone.
         public var refusals: [TranscriptImportMessage] = []
         /// Files left for the next drain because the store could not save them.
@@ -26,13 +39,14 @@ public enum TranscriptHandoffDrain {
         /// What stopped the drain, when the store threw. For Diagnostics only: the listener reads nothing from it.
         public var storeError: (any Error)?
 
-        public var isEmpty: Bool { added.isEmpty && refusals.isEmpty && keptForRetry == 0 }
+        public var isEmpty: Bool { added.isEmpty && documents.isEmpty && refusals.isEmpty && keptForRetry == 0 }
     }
 
     public static func run(
         folder: TranscriptHandoffFolder,
         store: SQLiteSessionStore,
         docxText: @escaping @Sendable (Data) throws -> String,
+        importDocument: (@Sendable (_ fileURL: URL, _ fileName: String) async throws -> ImportedDocument)? = nil,
         now: Date = Date(),
         stillListeningItemIds: Set<String> = [],
         timeZone: TimeZone = .current
@@ -70,19 +84,41 @@ public enum TranscriptHandoffDrain {
                 report.keptForRetry += entries.count - index
                 return report
             }
-            folder.delete(entry)
             switch outcome {
             case .added(let itemId, let title, let readded):
+                folder.delete(entry)
                 if seen.insert(itemId).inserted {
                     report.added.append(Added(itemId: itemId, title: title, readded: readded, fileName: entry.fileName))
                 }
             case .failed(let message):
+                folder.delete(entry)
                 report.refusals.append(message)
             case .notTranscript:
-                // A `.docx` whose text is not a transcript. A `.vtt` or `.srt` never gets here (it is a transcript or fails).
-                let kind: TranscriptImportMessage.Kind = (entry.fileName as NSString).pathExtension.lowercased() == "docx"
-                    ? .docxNotATranscript : .unsupportedType
-                report.refusals.append(TranscriptImportMessage(kind, fileName: entry.fileName))
+                // One Word rule (#2998): a `.docx` that isn't a transcript is a document, as it is from Files. A `.vtt` or
+                // `.srt` never gets here (it is a transcript or fails). The file goes only once the import has answered.
+                let isWord = (entry.fileName as NSString).pathExtension.lowercased() == "docx"
+                guard isWord, let importDocument else {
+                    folder.delete(entry)
+                    report.refusals.append(TranscriptImportMessage(.unsupportedType, fileName: entry.fileName))
+                    continue
+                }
+                do {
+                    let document = try await importDocument(entry.dataURL, entry.fileName)
+                    folder.delete(entry)
+                    if seen.insert(document.itemId).inserted {
+                        report.documents.append(Added(
+                            itemId: document.itemId, title: document.title, readded: false, fileName: entry.fileName))
+                    }
+                } catch let message as TranscriptImportMessage {
+                    // The file can't be read as a document: that is its answer.
+                    folder.delete(entry)
+                    report.refusals.append(message)
+                } catch {
+                    // A store that can't save is not an answer: this file and the ones after it wait for the next drain.
+                    report.storeError = error
+                    report.keptForRetry += entries.count - index
+                    return report
+                }
             }
         }
         return report

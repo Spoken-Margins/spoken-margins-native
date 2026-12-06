@@ -54,6 +54,10 @@ extension Gate1AppModel {
             reportFailure("Enter a valid podcast, RSS, or audio URL.")
             return false
         }
+        // A Google Doc is tried once as a Word export on this tap; a private one shows the copy steps (#2998).
+        if let doc = GoogleDocLink.parse(trimmed) {
+            return await importGoogleDocLink(doc, urlString: urlString, sourceSurface: sourceSurface, startSession: startSession)
+        }
         let request = LinkResolutionRequest(
             id: "source-link-\(Int(Date().timeIntervalSince1970))",
             inputURL: url.absoluteString,
@@ -86,7 +90,8 @@ extension Gate1AppModel {
     @discardableResult
     func importSourceLink(urlString: String, sourceSurface: String, startSession: Bool = true) -> Bool {
         let shouldStartSession = startSession && !hasActiveSession
-        if hasActiveSession, sourceLinkResolver == nil {
+        // A Google Doc needs a fetch, so it always takes the async path (#2998).
+        if (hasActiveSession || GoogleDocLink.parse(urlString) != nil), sourceLinkResolver == nil {
             Task { @MainActor in
                 _ = await importSourceLinkAsync(
                     urlString: urlString,

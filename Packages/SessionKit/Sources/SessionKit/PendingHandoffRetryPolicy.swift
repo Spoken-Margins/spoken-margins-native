@@ -61,6 +61,7 @@ public enum PendingHandoffRetryPolicy {
         if let mapped = storeOutcome(error) { return mapped }
         if isTransientNetworkFailure(error) { return .waitingForNetwork }
         if let notPlayable = error as? SourceLinkNotPlayableError { return .notPlayable(reason: notPlayable.message) }
+        if let privateDoc = error as? GoogleDocNeedsSignInError { return .needsSignIn(documentURL: privateDoc.documentURL) }
         return .quarantined(reason: readableReason(for: error))
     }
 
@@ -87,6 +88,17 @@ public struct SourceLinkNotPlayableError: Error, Equatable, LocalizedError, Send
     public var errorDescription: String? { message }
 }
 
+/// A shared Google Doc link whose export wants a sign-in (#2998). Not a failure to keep: the payload is dropped, so the
+/// app won't fetch it again, and the listener gets "That Google Doc is private" with Show how (the copy steps).
+public struct GoogleDocNeedsSignInError: Error, Equatable, LocalizedError, Sendable {
+    /// The Doc's own page, for Open in Google Docs.
+    public let documentURL: String
+
+    public init(documentURL: String) { self.documentURL = documentURL }
+
+    public var errorDescription: String? { "That Google Doc is private, so it wasn't added." }
+}
+
 public enum PendingHandoffOutcome: Equatable, Sendable {
     case imported
     /// Left pending: the next activation, or the network coming back, retries it.
@@ -97,6 +109,8 @@ public enum PendingHandoffOutcome: Equatable, Sendable {
     case notPlayable(reason: String)
     case deletedInvalidPayload
     case missing
+    /// A private Google Doc (#2998): the payload is deleted, not quarantined, and the listener is shown the copy steps.
+    case needsSignIn(documentURL: String)
 
     /// The value written to diagnostics under `pendingSourceLinkPayload:<id>`. The reason is readable text for the
     /// listener's failed inbox and can name a page or a file, so the export carries only which kind of stop it was (#3548).
@@ -108,6 +122,7 @@ public enum PendingHandoffOutcome: Equatable, Sendable {
         case .notPlayable: return "quarantined:link_not_playable"
         case .deletedInvalidPayload: return "deleted_invalid_payload"
         case .missing: return "missing"
+        case .needsSignIn: return "deleted_private_google_doc"
         }
     }
 }
@@ -131,6 +146,13 @@ public enum PendingHandoffDrain {
         public var announcedFailures: [String] {
             outcomes.compactMap { entry -> String? in
                 if case .quarantined(let reason) = entry.outcome { return reason } else { return nil }
+            }
+        }
+
+        /// The private Google Docs this pass dropped, in order, for the "Show how" banner (#2998).
+        public var privateGoogleDocs: [String] {
+            outcomes.compactMap { entry -> String? in
+                if case .needsSignIn(let documentURL) = entry.outcome { return documentURL } else { return nil }
             }
         }
 
@@ -162,7 +184,7 @@ public enum PendingHandoffDrain {
             } catch {
                 let decided = PendingHandoffRetryPolicy.outcome(for: error, storeOutcome: storeOutcome)
                 switch decided {
-                case .deletedInvalidPayload:
+                case .deletedInvalidPayload, .needsSignIn:
                     try? await deletePayload(payloadID)
                 case .quarantined(let reason), .notPlayable(let reason):
                     try? await quarantine(payloadID, reason)

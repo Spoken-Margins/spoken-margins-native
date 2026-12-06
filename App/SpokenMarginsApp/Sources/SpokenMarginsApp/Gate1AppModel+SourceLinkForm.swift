@@ -49,6 +49,7 @@ extension Gate1AppModel {
         }
         sourceLinkGate.begin()
         sourceLinkSafariOffer = nil
+        googleDocSteps = nil
         sourceLinkImportState = "resolving"
         // The listener's words while it resolves; `SourceLinkImportStatusView` moves to the long-wait line (#5049).
         sourceLinkImportMessage = SourceLinkProgressMessage.looking
@@ -71,6 +72,10 @@ extension Gate1AppModel {
                 if awaitsCandidateReview {
                     sourceLinkImportState = "review"
                     sourceLinkImportMessage = "Choose the matching podcast episode."
+                } else if !imported, googleDocSteps != nil {
+                    // A private Google Doc: the sheet shows the copy steps and stays open (#2998).
+                    sourceLinkImportState = "review"
+                    sourceLinkImportMessage = "This Doc opens only with your Google sign-in."
                 } else {
                     sourceLinkImportState = imported ? "success" : "failure"
                     sourceLinkImportMessage = imported ? "Source added." : (sourceLinkSafariOffer?.message ?? lastError ?? "This source could not be added.")
@@ -115,6 +120,7 @@ extension Gate1AppModel {
         sourceLinkImportState = "idle"
         sourceLinkImportMessage = nil
         sourceLinkSafariOffer = nil
+        googleDocSteps = nil
     }
 
     static let collectionImportNeedsChoiceMessage = "Several episodes match this link. Add it on its own to choose one."

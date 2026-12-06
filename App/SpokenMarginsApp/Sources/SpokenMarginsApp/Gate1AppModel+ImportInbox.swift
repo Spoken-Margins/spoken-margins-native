@@ -194,12 +194,15 @@ extension Gate1AppModel {
         var failedSharedArticles = 0
         var transcriptRefusals: [TranscriptImportMessage] = []
         var audioRefusals: [(fileName: String, error: Error)] = []
+        // A private Google Doc shared from another app (#2998): dropped, not kept, with Show how for the copy steps.
+        var privateGoogleDoc: URL?
         // The failure goes last, so a success banner for another share in the same drain can't cover it.
         defer {
             reportPendingHandoffsAdded(itemIds: addedItemIds, outcomes: importOutcomes)
             announceFailedSharedArticles(count: failedSharedArticles)
             reportTranscriptHandoffRefusals(transcriptRefusals)
             reportSharedAudioRefusals(audioRefusals)
+            if let privateGoogleDoc { reportPrivateGoogleDoc(privateGoogleDoc) }
         }
 
         do {
@@ -226,6 +229,7 @@ extension Gate1AppModel {
                 record: { self.diagnostics["pendingSourceLinkPayload:\($0)"] = $1.diagnosticValue }
             )
             noteSourceLinkDrain(report)
+            privateGoogleDoc = report.privateGoogleDocs.last.flatMap(URL.init(string:))
         } catch {
             diagnostics["pendingSourceLinkImport"] = "unavailable:\(SafeErrorText.describe(error))"
         }

@@ -12,8 +12,6 @@ public struct TranscriptImportMessage: Error, LocalizedError, Equatable, Sendabl
         case tooLarge
         /// A `.docx` that won't unzip or parse.
         case docxUnreadable
-        /// A `.docx` whose text isn't a meeting transcript.
-        case docxNotATranscript
         /// Open In, a file in iCloud Drive that can't be read yet.
         case couldNotRead
         /// Open In, a plain-text type that isn't a transcript, text or Markdown.
@@ -51,9 +49,6 @@ public struct TranscriptImportMessage: Error, LocalizedError, Equatable, Sendabl
             return "\(name) is larger than 10 MB, so nothing was added."
         case .docxUnreadable:
             return "\(name) couldn't be read as a Word document. Save it again as .docx and try again."
-        case .docxNotATranscript:
-            // Only the share sheet still says this: + › Import from Files adds a Word document as a document (#4594).
-            return "\(name) isn't a meeting transcript. To add it as a document, use + › Import from Files."
         case .couldNotRead:
             return "\(name) couldn't be read. If it's in iCloud Drive, open it in Files so it downloads, then try again."
         case .unsupportedType:

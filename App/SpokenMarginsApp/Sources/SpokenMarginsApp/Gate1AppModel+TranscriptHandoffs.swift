@@ -33,17 +33,25 @@ extension Gate1AppModel {
             guard waiting > 0 else { return result }
             let store = try requireStore()
             let stillListening = engine?.itemIdsStillListening ?? []
+            let originalStore = try? pdfOriginalStore()
+            let clipStore = pdfClipStore()
             let report = await Task.detached(priority: .userInitiated) {
                 await TranscriptHandoffDrain.run(
                     folder: folder, store: store, docxText: { try DocxPlainText.text(from: $0) },
+                    // One Word rule (#2998): a Word file that isn't a transcript is a document, as it is from Files.
+                    importDocument: { url, name in
+                        try await Self.importSharedWordDocument(
+                            url, fileName: name, store: store, originalStore: originalStore, clipStore: clipStore,
+                            stillListeningItemIds: stillListening)
+                    },
                     stillListeningItemIds: stillListening)
             }.value
             if let storeError = report.storeError {
                 diagnostics["pendingTranscriptHandoffsKept"] = "\(report.keptForRetry):\(SafeErrorText.describe(storeError))"
             }
             result.refusals = report.refusals
-            result.addedItemIds = report.added.map(\.itemId)
-            if !report.added.isEmpty { await finishSharedTranscripts(itemIds: result.addedItemIds, store: store) }
+            result.addedItemIds = report.added.map(\.itemId) + report.documents.map(\.itemId)
+            if !result.addedItemIds.isEmpty { await finishSharedTranscripts(itemIds: result.addedItemIds, store: store) }
         } catch {
             diagnostics["pendingTranscriptHandoffsKept"] = "unavailable:\(SafeErrorText.describe(error))"
         }

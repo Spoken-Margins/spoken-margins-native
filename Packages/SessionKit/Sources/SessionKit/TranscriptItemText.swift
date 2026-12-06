@@ -116,9 +116,10 @@ public struct TranscriptItemText: Equatable, Sendable {
 
     // MARK: Title
 
-    /// The first that applies: the transcript's header title; "Meeting on ‹date›" for a Zoom file name; the file
-    /// name without its extensions; "Meeting transcript".
+    /// The first that applies: Google Meet's own file name made short ("Design review · 2 Dec", #2998); the transcript's
+    /// header title; "Meeting on ‹date›" for a Zoom file name; the file name without its extensions; "Meeting transcript".
     static func title(for transcript: ImportedTranscript, fileName: String, zoomStart: Date?, timeZone: TimeZone, now: Date = Date()) -> String {
+        if let short = MeetingDocTitle.shortTitle(forFileName: (fileName as NSString).lastPathComponent) { return short }
         if let header = transcript.title?.trimmingCharacters(in: .whitespacesAndNewlines), !header.isEmpty { return header }
         if let zoomStart { return "Meeting on " + meetingDateText(zoomStart, now: now, timeZone: timeZone) }
         let base = nameWithoutExtensions(fileName)

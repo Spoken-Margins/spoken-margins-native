@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
@@ -47,12 +48,15 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         /// An MP3, M4A or M4B file, copied into the App Group unread under the name it was shared with; the app imports it
         /// through the same import as a pick from Files (#5683).
         case audioFile(name: String)
+        /// A Google Docs document link (#2998): tried once as a Word export on this share, ahead of the page's text
+        /// (Docs draws its pages on a canvas, so the text is worthless). The original link string is kept for the handoff.
+        case googleDoc(GoogleDocLink, link: String)
 
         /// A link the app would download again, rather than content the share carried.
         var isLink: Bool {
             switch self {
             case .sourceLink, .remotePDF: true
-            case .localPDF, .browserText, .sharedText, .spokenMarginsPackage, .transcriptFile, .audioFile: false
+            case .localPDF, .browserText, .sharedText, .spokenMarginsPackage, .transcriptFile, .audioFile, .googleDoc: false
             }
         }
     }
@@ -69,6 +73,10 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
     private let titleLabel = UILabel()
     private let statusLabel = UILabel()
     private let closeButton = UIButton(type: .system)
+    /// The Google Doc export under way (#2998), held so Done or the 8 s ceiling can end it; it finishes only once.
+    private var googleDocTask: Task<Void, Never>?
+    private var googleDocFinished = false
+    private var stepsHost: UIViewController?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -76,6 +84,13 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         preferredContentSize = CGSize(width: 320, height: 148)
         configureStatusUI()
         updateStatus("Adding to your library…")
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        // Swiped away while a Doc opens: the link handoff stays for the app, as Done keeps it (#2998).
+        googleDocFinished = true
+        googleDocTask?.cancel()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -365,7 +380,13 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                     startSession: false
                 )
                 handoffId = try SourceLinkHandoffStore.appGroup().save(handoff)
-                showSaved("Sent PDF to Spoken Margins.")
+                // A PDF saved from Google Docs under Meet's long name is called by its short title (#2998).
+                let pdfName = URL(string: inputURL)?.lastPathComponent ?? ""
+                if let short = MeetingDocTitle.shortTitle(forFileName: pdfName) {
+                    showSaved("Sent \(TranscriptImportMessage.displayName(for: short)) to Spoken Margins.")
+                } else {
+                    showSaved("Sent PDF to Spoken Margins.")
+                }
             case .success(.browserText(let payload)), .success(.sharedText(let payload)):
                 try saveBrowserText(payload)
                 handoffId = payload.id
@@ -376,6 +397,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 showSaved("Sent \(Self.transcriptTitle(name)) to Spoken Margins.")
             case .success(.audioFile(let name)):
                 showSaved("Sent \(Self.transcriptTitle(name)) to Spoken Margins.")
+            case .success(.googleDoc(let link, let inputURL)):
+                handoffId = try beginGoogleDoc(link, inputURL: inputURL)
             case .failure(let error):
                 throw error
             }
@@ -400,6 +423,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         case .success(.spokenMarginsPackage): route = "spoken_margins_package"
         case .success(.transcriptFile): route = "transcript_file"
         case .success(.audioFile): route = "audio_file"
+        case .success(.googleDoc): route = "google_doc"
         case .failure: route = "failed"
         }
         var failureError = failure
@@ -541,9 +565,99 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
     }
 
     @objc private func close() {
+        // Done while a Doc opens keeps the link handoff, so the app fetches it when it next comes forward.
+        googleDocFinished = true
+        googleDocTask?.cancel()
         guard !didCompleteRequest else { return }
         didCompleteRequest = true
         extensionContext?.completeRequest(returningItems: nil)
+    }
+
+    // MARK: Google Docs (#2998)
+
+    /// The longest the card waits for Google before it leaves the link for the app.
+    nonisolated private static let googleDocCeiling: TimeInterval = 8
+
+    /// Starts a Google Doc share. The link handoff is written first, so swiping the card away loses nothing; it is replaced
+    /// by the Word file when the export arrives, and deleted when the copy steps show, so the app won't fetch it again.
+    private func beginGoogleDoc(_ link: GoogleDocLink, inputURL: String) throws -> String {
+        let store = try SourceLinkHandoffStore.appGroup()
+        let handoffId = try store.save(SourceLinkHandoff(
+            id: "source-link-\(UUID().uuidString)", inputURL: inputURL, sourceSurface: "share_sheet", startSession: false))
+        updateStatus("Opening the Google Doc\u{2026}")
+        closeButton.isHidden = false
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("GoogleDocExport-\(UUID().uuidString)")
+        googleDocTask = Task { [weak self] in
+            let result = await withTaskGroup(of: GoogleDocExportResult?.self) { group in
+                group.addTask { await GoogleDocExportFetcher.fetch(link, into: folder, timeout: Self.googleDocCeiling) }
+                group.addTask {
+                    try? await Task.sleep(nanoseconds: UInt64(Self.googleDocCeiling * 1_000_000_000))
+                    return nil
+                }
+                let first = await group.next() ?? nil
+                group.cancelAll()
+                return first
+            }
+            await MainActor.run { self?.finishGoogleDoc(result, handoffId: handoffId, store: store) }
+            try? FileManager.default.removeItem(at: folder)
+        }
+        return handoffId
+    }
+
+    /// Ends a Google Doc share once: the Word file, the copy steps, or the link left for the app.
+    private func finishGoogleDoc(_ result: GoogleDocExportResult?, handoffId: String, store: SourceLinkHandoffStore) {
+        guard !googleDocFinished, !didCompleteRequest else { return }
+        googleDocFinished = true
+        switch result {
+        case .file(let fileURL, let name):
+            do {
+                let folder = TranscriptHandoffFolder(baseDirectory: store.rootDirectory)
+                try folder.save(from: fileURL, originalName: name)
+                try? store.deletePayload(payloadID: handoffId)
+                showSaved("Sent \(Self.transcriptTitle(name)) to Spoken Margins.")
+            } catch let message as TranscriptImportMessage where message.kind == .tooLarge {
+                try? store.deletePayload(payloadID: handoffId)
+                showError(message.errorDescription ?? "")
+            } catch {
+                showSaved("Sent link to Spoken Margins.")
+            }
+        case .needsSignIn:
+            try? store.deletePayload(payloadID: handoffId)
+            showGoogleDocSteps()
+        case .tooLarge:
+            try? store.deletePayload(payloadID: handoffId)
+            showError(TranscriptImportMessage(.tooLarge, fileName: "Google Doc").errorDescription ?? "")
+        case .unavailable, .failed, nil:
+            // Offline, Google busy, or no answer in 8 s: the app tries the link when it next comes forward.
+            showSaved("Sent link to Spoken Margins.")
+        }
+    }
+
+    /// The copy steps inside the card: the app's own view, hosted. There is no Open button (an extension can't open another
+    /// app), so the first step reads "Open it, tap ⋯", and Done closes the card. It stays until Done, VoiceOver or not.
+    private func showGoogleDocSteps() {
+        updateStatus("This Doc opens only with your Google sign-in.")
+        statusLabel.isHidden = true
+        closeButton.isHidden = false
+        preferredContentSize = CGSize(width: 320, height: 600)
+        cardView.backgroundColor = GoogleDocStepsColor.uiColor(GoogleDocStepsPalette.bone)
+        cardView.layer.borderWidth = traitCollection.userInterfaceStyle == .dark ? 0.75 : 0
+        cardView.layer.borderColor = GoogleDocStepsColor.uiColor(GoogleDocStepsPalette.border)
+            .resolvedColor(with: traitCollection).cgColor
+        let host = UIHostingController(rootView: GoogleDocCopyStepsView(firstStepLabel: "Open it, tap \u{22EF}"))
+        host.view.backgroundColor = .clear
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        addChild(host)
+        cardView.addSubview(host.view)
+        NSLayoutConstraint.activate([
+            host.view.leadingAnchor.constraint(equalTo: cardView.leadingAnchor),
+            host.view.trailingAnchor.constraint(equalTo: cardView.trailingAnchor),
+            host.view.topAnchor.constraint(equalTo: iconView.bottomAnchor, constant: 8),
+            host.view.bottomAnchor.constraint(equalTo: cardView.bottomAnchor)
+        ])
+        host.didMove(toParent: self)
+        stepsHost = host
+        UIAccessibility.post(notification: .screenChanged, argument: host.view)
     }
 
     nonisolated private static func sharedImport(
@@ -558,6 +672,10 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
             // first, so the link search below never scans megabytes of base64.
             let pagePDF = SourceLinkShareRepresentation.pagePDF(fromPageResults: results)
             results.removeValue(forKey: SourceLinkShareRepresentation.pagePDFKey)
+            // A Google Doc open in Safari takes the Doc path before its page text (#2998).
+            if let url = firstWebURL(in: results), let doc = GoogleDocLink.parse(url.absoluteString) {
+                return .googleDoc(doc, link: url.absoluteString)
+            }
             if browserResultsDescribePDF(results) {
                 if let pagePDF,
                    let persisted = persistedPDFImport(from: pagePDF.data, suggestedName: pagePDF.suggestedFilename) {
@@ -703,6 +821,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
 
     /// What the status line calls the file: its name without the extension, as the app titles the item.
     private static func transcriptTitle(_ name: String) -> String {
+        // Meet's long file names are called by their short title, as the app titles the item (#2998).
+        if let short = MeetingDocTitle.shortTitle(forFileName: name) { return TranscriptImportMessage.displayName(for: short) }
         let stem = (name as NSString).deletingPathExtension
         return TranscriptImportMessage.displayName(for: stem.isEmpty ? name : stem)
     }
@@ -719,7 +839,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
     }
 
     nonisolated private static func sharedURLImport(_ url: URL, forcePDF: Bool = false) -> SharedImport {
-        forcePDF || url.pathExtension.lowercased() == "pdf"
+        if !forcePDF, let doc = GoogleDocLink.parse(url.absoluteString) { return .googleDoc(doc, link: url.absoluteString) }
+        return forcePDF || url.pathExtension.lowercased() == "pdf"
             ? .remotePDF(url.absoluteString)
             : .sourceLink(url.absoluteString)
     }

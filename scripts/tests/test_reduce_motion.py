@@ -98,10 +98,11 @@ class ReduceMotionTests(unittest.TestCase):
     def test_no_bare_animation_anywhere_in_the_app_outside_the_helper(self):
         """#3725: newer code missed `withMotion`. A plain `withAnimation` or `.animation(` fails here.
 
-        Two files animate on purpose and choose the branch themselves from the Reduce Motion setting:
-        the edge-swipe-back screen (fades instead of sliding) and the batch export jump (no animation).
+        Three files animate on purpose and choose the branch themselves from the Reduce Motion setting:
+        the edge-swipe-back screen (fades instead of sliding), the batch export jump (no animation), and the Google Doc
+        copy steps (#2998), which the share extension compiles too, where `ReduceMotion.swift` isn't.
         """
-        allowed = {"ReduceMotion.swift", "EdgeSwipeBackTransition.swift", "BatchExportScreen.swift"}
+        allowed = {"ReduceMotion.swift", "EdgeSwipeBackTransition.swift", "BatchExportScreen.swift", "GoogleDocCopyStepsView.swift"}
         offenders = []
         for path in sorted((ROOT / "App").rglob("*.swift")):
             if path.name in allowed or "Tests" in path.parts[-3:-1] or path.parent.name.endswith("Tests"):

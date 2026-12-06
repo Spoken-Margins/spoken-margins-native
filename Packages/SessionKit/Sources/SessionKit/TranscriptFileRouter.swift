@@ -7,7 +7,7 @@ public enum TranscriptFileRouter {
     public enum Route: Equatable, Sendable {
         case transcript(ImportedTranscript)
         /// Not a transcript. The decoded text, so the caller can import it as ordinary text (a `.txt`, as today)
-        /// or refuse it with `TranscriptImportMessage.Kind.docxNotATranscript` (a `.docx`).
+        /// or as a document (a `.docx`: one Word rule for every entry point, #2998).
         case notTranscript(text: String)
         case failed(TranscriptImportMessage)
     }

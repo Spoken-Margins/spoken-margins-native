@@ -25,6 +25,7 @@ NO_PILL = {
     ("ExperienceMarginDetailView.swift", "*"): "a sheet from Margins",
     ("ExperiencePlayQueueScreen.swift", "*"): "a sheet from the Library",
     ("ExperienceAddSourceFlow.swift", "*"): "the add-source sheet",
+    ("GoogleDocOpenButton.swift", "GoogleDocStepsSheetPresentation"): "Show how's copy steps, a sheet over the root view (#2998)",
     ("ExperienceReactionsScreen.swift", "*"): "a sheet from the item screen",
     ("LiveSessionMarginDetailView.swift", "*"): "a sheet from the live session",
     ("LiveMarginMoveSheet.swift", "*"): "Move to an Item, a sheet from the live session (#4233)",

@@ -241,11 +241,30 @@ final class TranscriptHandoffDrainTests: XCTestCase {
 
     private func drain(
         folder: TranscriptHandoffFolder? = nil, store: SQLiteSessionStore? = nil, now: Date = Date(timeIntervalSince1970: 1_000),
-        stillListening: Set<String> = []
+        stillListening: Set<String> = [],
+        importDocument: (@Sendable (URL, String) async throws -> TranscriptHandoffDrain.ImportedDocument)? = nil
     ) async -> TranscriptHandoffDrain.Report {
         await TranscriptHandoffDrain.run(
-            folder: folder ?? self.folder, store: store ?? self.store, docxText: docx, now: now,
+            folder: folder ?? self.folder, store: store ?? self.store, docxText: docx,
+            importDocument: importDocument ?? Self.buildDocument, now: now,
             stillListeningItemIds: stillListening, timeZone: utc)
+    }
+
+    /// The app's document import, short of saving: the Word file read and built into an item the way + › Files does,
+    /// under the name it was shared with (#2998). A refused file throws, as the app's import does.
+    @Sendable private static func buildDocument(_ url: URL, _ fileName: String) async throws -> TranscriptHandoffDrain.ImportedDocument {
+        let named = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true).appendingPathComponent(fileName)
+        try FileManager.default.createDirectory(at: named.deletingLastPathComponent(), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: named.deletingLastPathComponent()) }
+        try FileManager.default.copyItem(at: url, to: named)
+        let imported: ImportedSourceText
+        do { imported = try WordDocumentImport.read(data: Data(contentsOf: named), fileName: fileName) } catch {
+            throw TranscriptImportMessage(.docxUnreadable, fileName: fileName)
+        }
+        let prepared = try SourceFileItemBuilder.prepare(
+            imported, fileURL: named, itemId: "document-\(fileName)", createdAt: Date(timeIntervalSince1970: 1_000))
+        return .init(itemId: prepared.item.id, title: prepared.item.title)
     }
 
     private func itemCount() throws -> Int { try StoreRawSQL.ids(kind: "item", at: path).count }
@@ -335,16 +354,88 @@ final class TranscriptHandoffDrainTests: XCTestCase {
     func testARefusedFileIsRemovedAndReportedWithItsOwnSentence() async throws {
         try share("empty.vtt", "")
         try share("no-cues.vtt", "WEBVTT\n\nNOTE nothing was said here\n")
-        try share("prose.docx", try wordDocument(["Minutes", "", "We agreed to meet again.", "Nothing here is a transcript."]))
         try share("broken.docx", "this is not a zip file")
 
         let report = await drain()
         XCTAssertEqual(report.added, [])
-        XCTAssertEqual(report.refusals.map(\.kind), [.empty, .noTimedLines, .docxNotATranscript, .docxUnreadable])
-        XCTAssertEqual(report.refusals.map(\.fileName), ["empty.vtt", "no-cues.vtt", "prose.docx", "broken.docx"])
+        XCTAssertEqual(report.refusals.map(\.kind), [.empty, .noTimedLines, .docxUnreadable])
+        XCTAssertEqual(report.refusals.map(\.fileName), ["empty.vtt", "no-cues.vtt", "broken.docx"])
         XCTAssertEqual(report.keptForRetry, 0)
         XCTAssertEqual(try waiting(), 0, "a refusal is an answer: nothing is retried forever")
         XCTAssertEqual(try itemCount(), 0)
+    }
+
+    // MARK: One Word rule (#2998)
+
+    /// A Word file that isn't a transcript is a document from the share sheet too, as it is from Files: Gemini's notes
+    /// and an essay both arrive as Text items, titled short when the name is Google's. The share sheet used to refuse them.
+    func testAWordFileThatIsNotATranscriptBecomesADocument() async throws {
+        try share("Budget sync - 2026_12_03 10_00 GMT - Notes by Gemini.docx",
+                  try wordDocument(["Budget sync", "", "Summary", "We agreed to move the launch a week."]))
+        try share("essay.docx", try wordDocument(["Minutes", "", "We agreed to meet again.", "Nothing here is a transcript."]))
+
+        let report = await drain()
+        XCTAssertEqual(report.refusals, [])
+        XCTAssertEqual(report.added, [], "neither is a transcript")
+        XCTAssertEqual(report.documents.map(\.fileName), [
+            "Budget sync - 2026_12_03 10_00 GMT - Notes by Gemini.docx", "essay.docx"])
+        XCTAssertEqual(report.documents.first?.title.hasPrefix("Budget sync notes \u{00B7} "), true)
+        XCTAssertEqual(report.documents.last?.title, "essay")
+        XCTAssertEqual(try waiting(), 0)
+    }
+
+    /// The file stays until the document import has answered, so a kill during the import keeps it for the next drain.
+    func testAWordFileIsKeptUntilTheDocumentImportAnswers() async throws {
+        try share("essay.docx", try wordDocument(["Minutes", "", "We agreed to meet again."]))
+        let folder: TranscriptHandoffFolder = self.folder
+        let report = await drain(importDocument: { url, name in
+            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "still there while it is imported")
+            XCTAssertEqual(try folder.pending().count, 1)
+            return .init(itemId: "doc-1", title: name)
+        })
+        XCTAssertEqual(report.documents.map(\.itemId), ["doc-1"])
+        XCTAssertEqual(try waiting(), 0)
+    }
+
+    /// A store that can't save a document is not an answer: the file stays for the next drain, as a transcript's does.
+    func testAWordFileTheStoreCannotSaveStaysForTheNextDrain() async throws {
+        try share("essay.docx", try wordDocument(["Minutes", "", "We agreed to meet again."]))
+        struct StoreDown: Error {}
+        let report = await drain(importDocument: { _, _ in throw StoreDown() })
+        XCTAssertEqual(report.documents, [])
+        XCTAssertEqual(report.refusals, [])
+        XCTAssertEqual(report.keptForRetry, 1)
+        XCTAssertNotNil(report.storeError)
+        XCTAssertEqual(try waiting(), 1, "kept, not lost")
+        let again = await drain()
+        XCTAssertEqual(again.documents.map(\.fileName), ["essay.docx"])
+        XCTAssertEqual(try waiting(), 0)
+    }
+
+    /// A real Google Docs Word export, through the share drain as the share card leaves it. The file can't be committed
+    /// (it is someone else's Doc), so this runs only with `GOOGLE_DOC_EXPORT=<path to a .docx Google exported>`.
+    func testARealGoogleDocsExportIsAddedAsADocument() async throws {
+        guard let path = ProcessInfo.processInfo.environment["GOOGLE_DOC_EXPORT"] else {
+            throw XCTSkip("set GOOGLE_DOC_EXPORT to a .docx exported from Google Docs")
+        }
+        let name = (path as NSString).lastPathComponent
+        try share(name, try Data(contentsOf: URL(fileURLWithPath: path)))
+        let report = await drain()
+        XCTAssertEqual(report.refusals, [])
+        XCTAssertEqual(report.documents.count + report.added.count, 1)
+        print("real-export:", report.documents.map(\.title), report.added.map(\.title))
+    }
+
+    /// A Meet transcript saved from Google Docs is still a transcript, with its short title.
+    func testAMeetTranscriptDocIsATranscriptWithAShortTitle() async throws {
+        let teams = try XCTUnwrap(TranscriptFixtures.all["teams-docx.txt"])
+        try share("Design review - 2026_12_02 15_00 GMT - Transcript.docx",
+                  try wordDocument(teams.components(separatedBy: "\n").filter { !$0.isEmpty }))
+        let report = await drain()
+        XCTAssertEqual(report.refusals, [])
+        XCTAssertEqual(report.documents, [])
+        let added = try XCTUnwrap(report.added.first)
+        XCTAssertTrue(added.title.hasPrefix("Design review \u{00B7} "), added.title)
     }
 
     func testOneRefusalDoesNotStopTheFilesAfterIt() async throws {

@@ -33,6 +33,11 @@ final class TranscriptFixtureFilesTests: XCTestCase {
         let teams = try XCTUnwrap(TranscriptFixtures.all["teams-docx.txt"])
         try writeDocx(paragraphs: teams.components(separatedBy: "\n").filter { !$0.isEmpty }, to: out.appendingPathComponent("teams-meeting.docx"))
         XCTAssertTrue(FileManager.default.fileExists(atPath: out.appendingPathComponent("teams-meeting.docx").path))
+        // Meet's files as Google names them (#2998, J15): Gemini's notes are a document, the transcript is a transcript.
+        try writeDocx(paragraphs: ["Budget sync", "Summary", "We agreed to move the launch a week.", "Next steps", "Ada sends the plan."],
+                      to: out.appendingPathComponent("Budget sync - 2026_12_03 10_00 GMT - Notes by Gemini.docx"))
+        try writeDocx(paragraphs: teams.components(separatedBy: "\n").filter { !$0.isEmpty },
+                      to: out.appendingPathComponent("Design review - 2026_12_02 15_00 GMT - Transcript.docx"))
     }
 
     /// The Word files the journey writes are read the way the app reads them: the Teams-style one is a transcript, the essay is not.

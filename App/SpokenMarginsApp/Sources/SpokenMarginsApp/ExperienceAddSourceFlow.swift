@@ -36,7 +36,10 @@ struct ExperienceAddSourceFlow: View {
     var body: some View {
         NavigationStack {
             Group {
-                if showsPinnedTextAction {
+                if let googleDoc = model.googleDocSteps {
+                    // A private Google Doc: the copy steps take the sheet's place until Back or Close (#2998).
+                    GoogleDocCopyStepsView(bottomAccessory: GoogleDocOpenButton(documentURL: googleDoc) { dismiss() })
+                } else if showsPinnedTextAction {
                     ScrollView {
                         pastedTextSource
                             .padding(20)
@@ -74,10 +77,23 @@ struct ExperienceAddSourceFlow: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(AppColors.bone)
-            .navigationTitle(showsPinnedTextAction ? "Add Text" : "Add to Library")
+            // The copy steps' large title is their only heading (#2998).
+            .navigationTitle(model.googleDocSteps != nil ? "" : (showsPinnedTextAction ? "Add Text" : "Add to Library"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if showsRouteBack {
+                if model.googleDocSteps != nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            model.googleDocSteps = nil
+                            model.resetSourceLinkImportState()
+                            showsRoutePicker = true
+                        } label: {
+                            Image(systemName: "chevron.left")
+                        }
+                        .accessibilityLabel("Back to Add to Library")
+                        .accessibilityIdentifier("googleDoc.steps.back")
+                    }
+                } else if showsRouteBack {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
                             focusedField = nil
@@ -110,7 +126,14 @@ struct ExperienceAddSourceFlow: View {
             .onChange(of: model.sourceLinkImportState) { _, state in
                 if state == "success" { dismiss() }
             }
-            .onAppear { model.resetSourceLinkImportState() }
+            .onAppear {
+                model.resetSourceLinkImportState()
+                model.isAddSourceSheetShowing = true
+            }
+            .onDisappear {
+                model.googleDocSteps = nil
+                model.isAddSourceSheetShowing = false
+            }
         }
         // Every way in fits at the large detent without scrolling (#3217); a half-height sheet would hide some of them.
         .presentationDetents([.large])
@@ -171,7 +194,7 @@ struct ExperienceAddSourceFlow: View {
 
     /// Paste & go sits in the bottom inset of the route picker, in thumb reach at the medium detent (#145).
     private var showsPasteAndGo: Bool {
-        showsRoutePicker && model.sourceLinkCandidateReview == nil
+        showsRoutePicker && model.sourceLinkCandidateReview == nil && model.googleDocSteps == nil
     }
 
     private var routePicker: some View {
