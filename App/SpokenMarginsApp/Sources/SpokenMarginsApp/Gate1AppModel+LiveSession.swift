@@ -139,14 +139,22 @@ extension Gate1AppModel {
     func removeLiveSessionRecord(itemId: String) {
         // Nothing shows this item's photos again, even before the files below are gone (#4180).
         SavedMarginPhotoIndex.shared.remove(itemId: itemId)
+        OutsideBookShelf.shared.remove(itemId: itemId)
         guard let directory = Self.liveSessionDirectory else { return }
+        let store = store
         // The record's folder walk and unlink go off the main actor (#2510).
         Task.detached(priority: .utility) {
-            // The session's photos go with it (#2708): the record names the session whose folder holds them.
+            // The session's photos go with it (#2708): the record names the session whose folder holds them, and an
+            // outside book names every session's (#1989).
             if let record = LiveSessionRecord.load(itemId: itemId, from: directory) {
-                LiveSessionPhotoStore(root: directory).removeFolder(sessionId: record.session.id)
+                for part in OutsideBookAppend.parts(of: record) {
+                    LiveSessionPhotoStore(root: directory).removeFolder(sessionId: part.session.id)
+                }
             }
             LiveSessionRecord.remove(itemId: itemId, from: directory)
+            if let store, OutsideBookIndex.load(from: directory)?.entry(itemId: itemId) != nil {
+                OutsideBookShelf.saveEntry(nil, itemId: itemId, in: directory, store: store)
+            }
         }
     }
 

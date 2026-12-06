@@ -27,6 +27,7 @@ NO_PILL = {
     ("ExperienceAddSourceFlow.swift", "*"): "the add-source sheet",
     ("ExperienceReactionsScreen.swift", "*"): "a sheet from the item screen",
     ("LiveSessionMarginDetailView.swift", "*"): "a sheet from the live session",
+    ("LiveSessionStartSheet.swift", "*"): "the book start and End sheets, from the live session (#1989)",
     ("LiveMarginMoveSheet.swift", "*"): "Move to an Item, a sheet from the live session (#4233)",
     ("MarginsArrivalPreviewView.swift", "*"): "a full-screen cover over the item screen (#3216)",
     ("ExperienceMarginsScreen.swift", "SharedMarginDetailView"): "a sheet from Margins",

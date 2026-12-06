@@ -31,6 +31,12 @@ final class LiveSessionFinish: ObservableObject {
         publish()
     }
 
+    /// Back to open after a save that keeps the screen up: ending one book to start another (#1989).
+    func reopen() {
+        flow.saveFailed()
+        publish()
+    }
+
     func discarded() {
         flow.discarded()
         publish()

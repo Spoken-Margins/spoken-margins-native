@@ -161,7 +161,10 @@ final class WatchMarginReceiver: NSObject {
     private func apply(_ requests: [(sessionId: String, at: Date)]) async -> Bool {
         guard !requests.isEmpty else { return false }
         let result = await files.applyResumes(requests.map { LiveSessionFileWorker.ResumeRequest(sessionId: $0.sessionId, at: $0.at) })
-        for session in result.resumed { await LiveSessionActivities.showRunning(session) }
+        for session in result.resumed {
+            OutsideBookBridge.resumed(session)
+            await LiveSessionActivities.showRunning(session)
+        }
         for id in result.refused { await LiveSessionActivities.end(sessionId: id) }
         return !result.resumed.isEmpty
     }

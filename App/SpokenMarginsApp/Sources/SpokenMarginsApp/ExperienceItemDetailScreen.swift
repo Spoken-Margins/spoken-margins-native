@@ -15,6 +15,7 @@ struct ExperienceItemDetailScreen: View {
     @EnvironmentObject private var sharingCoordinator: Build23SharingCoordinator
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.liveSessionWindow) private var liveSessionWindow
     /// Saved live-session photos for Recent Margins (#4180), observed directly so they appear once the launch load finishes.
     @ObservedObject private var photoIndex = SavedMarginPhotoIndex.shared
 
@@ -46,6 +47,11 @@ struct ExperienceItemDetailScreen: View {
     @State private var selectedSharedMargin: SharedMarginRow?
     /// The reading view: every Margin here in full (#5685).
     @State private var showsReadingView = false
+    // Outside books (#1989)
+    @ObservedObject private var bookShelf = OutsideBookShelf.shared
+    @State private var editsBook = false
+    @State private var bookTitleDraft = ""
+    @State private var bookAuthorDraft = ""
     /// The document's drafts (#5523): the Drafts sheet, an earlier draft's Margins, and "Make it a draft of…".
     @State private var showsDrafts = false
     @State private var earlierDraftMargins: DraftDetail.EarlierMargins?
@@ -118,6 +124,21 @@ struct ExperienceItemDetailScreen: View {
                 // A plain stack, not a lazy one: on a friend's item the lazy stack's placement and its on-screen
                 // bookkeeping fed each other and never settled, freezing the screen on scroll (#3781). The sections are short.
                 VStack(alignment: .leading, spacing: 22) {
+                  if let bookKind = outsideBookKind {
+                    // An outside book's page (#1989): the hero and its sessions. Description, completion, structure,
+                    // Listening Map, download and "Skip to your Margins" don't apply to a book played or read elsewhere.
+                    OutsideBookPageContent(
+                        itemId: model.selectedItem.id, kind: bookKind, title: model.selectedItem.title,
+                        author: bookShelf.entry(itemId: model.selectedItem.id)?.author,
+                        margins: itemMargins,
+                        onOpen: { unplacedMargin = $0 },
+                        onReadAll: { showsReadingView = true },
+                        onChangeStop: { sessionId, text in
+                            let itemId = model.selectedItem.id
+                            Task { await model.changeOutsideBookStop(itemId: itemId, sessionId: sessionId, kind: bookKind, text: text) }
+                        }
+                    )
+                  } else {
                     // A friend's waiting Margins lead: who sent them, then the title, then how many and what a
                     // Margin is (#3219), whether or not they can play yet (#5400). Mark complete stays in the options
                     // menu until the ones that play are heard (2026-11-02).
@@ -174,6 +195,7 @@ struct ExperienceItemDetailScreen: View {
                     EarlierDraftMarginsRows(drafts: model.selectedItem.drafts) { earlierDraftMargins = $0 }
                     itemLinks
                     advanced
+                  }
                 }
                 .padding(.horizontal, horizontalSizeClass == .regular ? 30 : 18)
                 .padding(.vertical, 22)
@@ -182,7 +204,9 @@ struct ExperienceItemDetailScreen: View {
             }
             // The main listening button stays pinned at the bottom, within thumb reach, above the mini player (#149).
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(alignment: .leading, spacing: 8) { startControls(.pinned) }
+                VStack(alignment: .leading, spacing: 8) {
+                    if outsideBookKind != nil { bookStartButton } else { startControls(.pinned) }
+                }
                     .padding(.horizontal, horizontalSizeClass == .regular ? 30 : 18)
                     .padding(.vertical, 10)
                     .frame(maxWidth: 900)
@@ -195,7 +219,7 @@ struct ExperienceItemDetailScreen: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("item.screen")
             .announcesScreenChange()
-            .navigationTitle(model.selectedItem.sourceNoun.capitalized)
+            .navigationTitle(outsideBookKind != nil ? "Book" : model.selectedItem.sourceNoun.capitalized)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -225,6 +249,9 @@ struct ExperienceItemDetailScreen: View {
                             Button("Share Margins", systemImage: "square.and.arrow.up", action: share)
                                 .accessibilityIdentifier("item.menu.share.button")
                         }
+                      if outsideBookKind != nil {
+                        bookMenuItems
+                      } else {
                         Button("Export", systemImage: "doc.text") {
                             model.openExport(sessionId: model.selectedItem.sessions.first?.id)
                         }
@@ -300,6 +327,7 @@ struct ExperienceItemDetailScreen: View {
                             }
                             .accessibilityIdentifier("item.delete.button")
                         }
+                      }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                             .frame(width: 44, height: 44)
@@ -376,6 +404,12 @@ struct ExperienceItemDetailScreen: View {
                 Button("OK", role: .cancel) {}
             } message: { explanation in
                 Text(explanation.message)
+            }
+            .alert("Edit Title and Author", isPresented: $editsBook) {
+                TextField("Title", text: $bookTitleDraft)
+                TextField("Author", text: $bookAuthorDraft)
+                Button("Save") { model.editOutsideBook(itemId: model.selectedItem.id, title: bookTitleDraft, author: bookAuthorDraft) }
+                Button("Cancel", role: .cancel) {}
             }
             .alert("Move to Recently Deleted?", isPresented: $confirmsTrash) {
                 Button("Cancel", role: .cancel) {}
@@ -980,6 +1014,44 @@ struct ExperienceItemDetailScreen: View {
                 }
             }
         }
+    }
+
+    // MARK: Outside book (#1989)
+
+    /// The book's kind when this item is an outside book, else nil.
+    private var outsideBookKind: ElsewhereKind? { OutsideBook.kind(referenceType: model.selectedItem.externalReferenceType) }
+
+    /// The pinned Start Session, in the existing pinned slot: it opens the live session with this book's Pick up sheet.
+    private var bookStartButton: some View {
+        Button {
+            LiveSessionLinkRouter.shared.openPickUp(bookItemId: model.selectedItem.id, window: liveSessionWindow)
+        } label: {
+            Label("Start Session", systemImage: "clock.badge").frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .filledActionButton()
+        .accessibilityIdentifier("book.startSession")
+    }
+
+    /// The book's ⋯ menu after Share Margins, which every item's menu leads with.
+    @ViewBuilder
+    private var bookMenuItems: some View {
+        Button("Export", systemImage: "doc.text") {
+            model.openExport(sessionId: model.selectedItem.sessions.first?.id)
+        }
+        .disabled(model.selectedItem.sessions.isEmpty)
+        Button("Edit Title and Author…", systemImage: "pencil") {
+            bookTitleDraft = model.selectedItem.title
+            bookAuthorDraft = bookShelf.entry(itemId: model.selectedItem.id)?.author ?? ""
+            editsBook = true
+        }
+        .accessibilityIdentifier("book.edit")
+        let finished = bookShelf.entry(itemId: model.selectedItem.id)?.isFinished ?? false
+        Button(finished ? "Mark Not Finished" : "Mark as Finished", systemImage: finished ? "arrow.uturn.backward.circle" : "checkmark.circle") {
+            model.setOutsideBookFinished(itemId: model.selectedItem.id, finished: !finished)
+        }
+        .accessibilityIdentifier("book.finished")
+        Button("Delete Book", systemImage: "trash", role: .destructive) { confirmsTrash = true }
+            .accessibilityIdentifier("item.delete.button")
     }
 
     /// "Make it a draft of…" is for text the listener imported from a file (#5523).

@@ -181,6 +181,7 @@ enum LiveSessionResumer {
     /// The card, the Live row and the Watch after a session ran again.
     @MainActor
     static func settle(_ resumed: LiveSession) async {
+        OutsideBookBridge.resumed(resumed)
         await LiveSessionActivities.showRunning(resumed, startIfNone: true)
         WatchMarginReceiver.shared.processInbox() // the pass sends the Watch its board
         NotificationCenter.default.post(name: LiveSessionSpokenMargins.changedOnDisk, object: nil)

@@ -24,18 +24,22 @@ struct LiveSessionView: View, Equatable {
     private let openedByLink: Bool
     /// Opened by the meetings door on "Where should this go?" (#4678): setup offers Try It for 30 Seconds.
     private let offersPractice: Bool
+    /// Opened by a book's Start Session (the book page or its Library row, #1989): the Pick up sheet for that book opens.
+    private let pickUpBookId: String?
     @Environment(\.dismiss) private var dismiss
     @StateObject private var controller: LiveSessionController
     @StateObject private var feed: ScreenInputsFeed<ModelInputs>
     @ObservedObject private var links = LiveSessionLinkRouter.shared
     @ObservedObject private var capture = LiveSessionSpokenCapture.shared
+    @ObservedObject private var shelf = OutsideBookShelf.shared
 
     /// `sessionId` opens that session (from the Library's Live row); nil opens the running one, or the setup card.
-    init(model: Gate1AppModel, sessionId: String? = nil, openedByLink: Bool = false, offersPractice: Bool = false) {
+    init(model: Gate1AppModel, sessionId: String? = nil, openedByLink: Bool = false, offersPractice: Bool = false, pickUpBookId: String? = nil) {
         self.model = model
         self.sessionId = sessionId
         self.openedByLink = openedByLink
         self.offersPractice = offersPractice
+        self.pickUpBookId = pickUpBookId
         _controller = StateObject(wrappedValue: LiveSessionController(sessionId: sessionId))
         _feed = StateObject(wrappedValue: ScreenInputsFeed(model: model, read: ModelInputs.init))
     }
@@ -45,7 +49,7 @@ struct LiveSessionView: View, Equatable {
         ScreenRedrawProbe.recordEqualityCheck("liveSession")
         #endif
         return lhs.model === rhs.model && lhs.sessionId == rhs.sessionId && lhs.openedByLink == rhs.openedByLink
-            && lhs.offersPractice == rhs.offersPractice
+            && lhs.offersPractice == rhs.offersPractice && lhs.pickUpBookId == rhs.pickUpBookId
     }
 
     /// Everything this screen's body shows from the model. Buttons still read the model when they run.
@@ -66,6 +70,18 @@ struct LiveSessionView: View, Equatable {
     }
 
     private struct MarginTarget: Identifiable { let id: String }
+    /// The start screen's sheets (#1989): a new book, picking a book up, or today's setup for a meeting or something else.
+    private enum StartSheet: Identifiable, Equatable {
+        case book(LiveSessionStartSheet.Mode)
+        case other(ElsewhereKind)
+        var id: String {
+            switch self {
+            case let .book(.new(kind)): "new-\(kind.rawValue)"
+            case let .book(.pickUp(entry)): "pickUp-\(entry.itemId)"
+            case let .other(kind): "other-\(kind.rawValue)"
+            }
+        }
+    }
     /// Move to an Item for these Margins, or every Margin that can move when `marginIds` is nil (#4233).
     private struct MoveRequest: Identifiable {
         let id = UUID()
@@ -113,6 +129,15 @@ struct LiveSessionView: View, Equatable {
     @State private var wantsWriteAfterAlert = false
     /// Set once the recording screen has gone; the change handler opens the writing sheet (or waits for an alert).
     @State private var wantsWritePhoto = false
+    // Outside books (#1989)
+    @State private var startSheet: StartSheet?
+    /// A book's Start Session while another session runs: "The Tide Clock is still running."
+    @State private var pickUpOverRunning: OutsideBookIndex.Entry?
+    /// End It and Start: the book to pick up once the running session has ended.
+    @State private var pendingPickUp: OutsideBookIndex.Entry?
+    @State private var askedPickUp = false
+    @State private var asksFileNewBook = false
+    @State private var fileNewBookTitle = ""
     // Ending
     @State private var showsEndCard = false
     @State private var showsLineUp = false
@@ -138,7 +163,7 @@ struct LiveSessionView: View, Equatable {
                 if let session = controller.session {
                     LiveSessionStage(pane: paneContent(session), pill: pill, dock: stageDock(session))
                 } else if finish.showsSetup && linkLanding == .show {
-                    setupScreen
+                    if offersPractice { setupScreen } else { startScreen }
                 } else {
                     Color.clear
                 }
@@ -199,7 +224,10 @@ struct LiveSessionView: View, Equatable {
         .onChange(of: controller.didLoad) { _, _ in
             applyLink()
             closeIfTheLinkFoundNoSession()
+            askPickUpIfAsked()
         }
+        .onChange(of: shelf.index) { _, _ in askPickUpIfAsked() }
+        .task { model.loadOutsideBookShelf() }
         .onChange(of: controller.session?.id) { _, _ in
             showsEndCard = false
             // A session started on this screen after a practice ended opens on Margins, as any new session does (#4678).
@@ -304,6 +332,19 @@ struct LiveSessionView: View, Equatable {
         // Ending asks "when did it end?" in a sheet on this stable root, which nothing redraws: the sheet once closed
         // by itself before the listener could answer (#2831). Only its own End and Cancel close it.
         .trackedSheet(isPresented: $showsEndCard) { endSheet }
+        .trackedSheet(item: $startSheet) { sheet in startSheetView(sheet) }
+        .confirmationDialog(
+            "\(controller.session.map { $0.title.isEmpty ? "A session" : $0.title } ?? "A session") is still running.",
+            isPresented: Binding(get: { pickUpOverRunning != nil }, set: { if !$0 { pickUpOverRunning = nil } }),
+            titleVisibility: .visible,
+            presenting: pickUpOverRunning
+        ) { entry in
+            Button("End It and Start") {
+                pendingPickUp = entry
+                showsEndCard = true
+            }
+            Button("Go to It") {}
+        }
         .trackedSheet(item: $openMargin) { target in marginScreen(target) }
         .trackedSheet(item: $moveRequest) { request in
             if let session = controller.session {
@@ -398,11 +439,104 @@ struct LiveSessionView: View, Equatable {
         links.runningScreenDisappeared()
     }
 
+    // MARK: Start (#1989)
+
+    private var startScreen: some View {
+        LiveSessionStartScreen(
+            pickUp: shelf.pickUp,
+            onPickUp: { startSheet = .book(.pickUp($0)) },
+            onNew: { chosen in
+                if OutsideBook.isBookKind(chosen) {
+                    startSheet = .book(.new(chosen))
+                } else {
+                    kind = chosen
+                    startSheet = .other(chosen)
+                }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func startSheetView(_ sheet: StartSheet) -> some View {
+        switch sheet {
+        case let .book(mode):
+            LiveSessionStartSheet(mode: mode) { bookTitle, author, read in
+                startSheet = nil
+                startBook(mode: mode, title: bookTitle, author: author, read: read)
+            } onClose: {
+                startSheet = nil
+            }
+        case let .other(chosen):
+            // Today's setup for a meeting or something else, minus the paragraph and the picker: the tile chose the kind.
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(chosen == .meeting ? "New meeting" : "New session")
+                            .font(.system(.title2, design: .serif).weight(.bold))
+                            .accessibilityAddTraits(.isHeader)
+                        setupCard(fromTile: true)
+                        Text("Only your Margins are kept. Nothing else is recorded.")
+                            .font(.footnote)
+                            .foregroundStyle(AppColors.secondaryText)
+                    }
+                    .padding(20)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .background(AppColors.bone)
+                .miniPlayerKeepOut() // a sheet, which the pill never covers; the scan reads every stack root
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    startButton.padding(.horizontal, 20).padding(.vertical, 10).background(AppColors.bone)
+                }
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { startSheet = nil } label: { Image(systemName: "xmark").font(.body.weight(.semibold)).minimumTapTarget() }
+                            .tint(AppColors.evergreen)
+                            .accessibilityLabel("Close")
+                    }
+                }
+            }
+            .presentationDetents([.large])
+        }
+    }
+
+    /// Starts a session on a book: a book on Pick up, or a new one that End creates (so a discarded first session
+    /// leaves no empty book behind).
+    private func startBook(mode: LiveSessionStartSheet.Mode, title bookTitle: String, author: String?, read: LiveSessionWhere) {
+        isPractice = false
+        let bookKind: ElsewhereKind
+        let bookItemId: String
+        switch mode {
+        case let .new(chosen):
+            bookKind = chosen
+            bookItemId = "item-book-\(UUID().uuidString.lowercased())"
+        case let .pickUp(entry):
+            bookKind = entry.kind
+            bookItemId = entry.itemId
+        }
+        controller.start(
+            kind: bookKind, title: bookTitle,
+            startPositionMs: read.positionMs, startWhere: read.text, startPlace: read.place,
+            bookItemId: bookItemId, bookAuthor: author
+        )
+    }
+
+    /// The book page's or Library row's Start Session: the Pick up sheet, or, with another session running, the choice
+    /// between ending it and going to it. Asked once the session and the books index are loaded.
+    private func askPickUpIfAsked() {
+        guard let pickUpBookId, !askedPickUp, controller.didLoad, let entry = shelf.entry(itemId: pickUpBookId) else { return }
+        askedPickUp = true
+        if let running = controller.session, running.endedAt == nil {
+            if running.bookItemId != pickUpBookId { pickUpOverRunning = entry }
+        } else if controller.session == nil {
+            startSheet = .book(.pickUp(entry))
+        }
+    }
+
     // MARK: Setup
 
     private var setupScreen: some View {
         ScrollView {
-            setupCard
+            setupCard(fromTile: false)
                 .padding(20)
                 .frame(maxWidth: 720)
                 .frame(maxWidth: .infinity)
@@ -419,21 +553,25 @@ struct LiveSessionView: View, Equatable {
         }
     }
 
-    private var setupCard: some View {
+    /// `fromTile`: opened from a start screen tile (#1989), which already chose the kind, so the picture, its paragraph
+    /// and the kind picker are left out.
+    private func setupCard(fromTile: Bool) -> some View {
         let fields = LiveSessionSetupFields.setup(for: kind)
         // On bone with no panel of its own: the picture is the only card, so there is no card in a card (#4678 Design).
         return VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                LiveSessionSetupPicture()
-                Text("Only your Margins are kept. Nothing around you is recorded.")
-                    .font(.footnote)
-                    .foregroundStyle(AppColors.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+            if !fromTile {
+                VStack(alignment: .leading, spacing: 10) {
+                    LiveSessionSetupPicture()
+                    Text("Only your Margins are kept. Nothing around you is recorded.")
+                        .font(.footnote)
+                        .foregroundStyle(AppColors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Picker("Kind", selection: $kind) {
+                    ForEach(ElsewhereKind.allCases, id: \.self) { Text($0.pickerLabel).tag($0) }
+                }
+                .segmentedUnlessLargeText()
             }
-            Picker("Kind", selection: $kind) {
-                ForEach(ElsewhereKind.allCases, id: \.self) { Text($0.pickerLabel).tag($0) }
-            }
-            .segmentedUnlessLargeText()
             AppTextField(kind == .meeting ? "Meeting name" : "Title", text: $title)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("liveSession.setup.title")
@@ -1056,13 +1194,80 @@ struct LiveSessionView: View, Equatable {
 
     // MARK: Ending
 
+    @ViewBuilder
     private var endSheet: some View {
-        ScrollView {
-            if let session = controller.session { endCard(session).padding(16) }
+        if let session = controller.session, OutsideBook.isBookKind(session.kind) {
+            bookEndSheet(session)
+        } else {
+            ScrollView {
+                if let session = controller.session { endCard(session).padding(16) }
+            }
+            .background(AppColors.bone)
+            .presentationDetents([.medium])
+            .interactiveDismissDisabled()
         }
-        .background(AppColors.bone)
-        .presentationDetents([.medium])
-        .interactiveDismissDisabled()
+    }
+
+    /// An audiobook's or paper book's End (#1989): one question, then the session is appended to its book and the book's
+    /// page opens. A session filed as "Not a book" ends as today, on the finish card.
+    private func bookEndSheet(_ session: LiveSession) -> some View {
+        LiveSessionBookEndSheet(session: session, pickUp: shelf.pickUp) { when, read, isEstimate, book in
+            let target: (id: String, title: String?)?
+            switch book {
+            case .keep: target = session.bookItemId.map { ($0, nil) }
+            case let .existing(entry): target = (entry.itemId, entry.title)
+            case let .new(newTitle): target = ("item-book-\(UUID().uuidString.lowercased())", newTitle)
+            case .notABook: target = nil
+            }
+            guard controller.end(
+                when: when, endPositionMs: read.positionMs, endWhere: read.text, endPlace: read.place,
+                endIsEstimate: isEstimate, bookItemId: target?.id, bookTitle: target?.title
+            ) else { return }
+            showsEndCard = false
+            if let target { saveIntoBook(bookItemId: target.id) } else { pendingPickUp = nil }
+        } onStillGoing: {
+            showsEndCard = false
+            pendingPickUp = nil
+            Task { await controller.remindStillGoing() }
+        } onClose: {
+            showsEndCard = false
+            pendingPickUp = nil
+        }
+        .interactiveDismissDisabled(false)
+    }
+
+    /// Appends the ended session to its book, then opens the book's page once this screen has gone. With End It and
+    /// Start, the screen stays and the next book's Pick up sheet opens instead.
+    private func saveIntoBook(bookItemId: String) {
+        guard let ended = controller.session, finish.beginSaving() else { return }
+        Task {
+            do {
+                let saved = try await model.saveLiveSession(ended, intoBook: bookItemId)
+                if let next = pendingPickUp {
+                    pendingPickUp = nil
+                    finish.reopen()
+                    controller.close()
+                    model.announceSavedLiveSession(saved)
+                    startSheet = .book(.pickUp(shelf.entry(itemId: next.itemId) ?? next))
+                    return
+                }
+                finish.saved(saved, dismiss: { dismiss() }, announce: openBook)
+            } catch {
+                controller.errorMessage = ListenerErrorText.line(prefix: "Couldn't save:", error: error)
+                finish.saveFailed()
+            }
+        }
+    }
+
+    private func fileUnderBook(id: String, title: String?) {
+        controller.fileUnderBook(id: id, title: title)
+        saveIntoBook(bookItemId: id)
+    }
+
+    /// After End, the book's own page (#1989 Design, flow 6), not a banner.
+    private func openBook(_ saved: Gate1AppModel.SavedLiveSession) {
+        controller.releaseKeepingEndedCard()
+        model.openSavedLiveSession(saved)
     }
 
     private func endCard(_ session: LiveSession) -> some View {
@@ -1105,6 +1310,32 @@ struct LiveSessionView: View, Equatable {
                     LiveSessionLineUpPicture(chip: chip, isPractice: false)
                     Text("Zoom, Teams, Meet and Webex transcripts work.")
                         .font(.footnote).foregroundStyle(AppColors.watchSecondary)
+                }
+            }
+            // An audiobook or paper session with no book (ended on the Watch, or "Not a book") can still join one (#1989).
+            if OutsideBook.isBookKind(session.kind), session.bookItemId == nil, session.savedItemId == nil {
+                Menu {
+                    ForEach(shelf.pickUp) { entry in
+                        Button(entry.title) { fileUnderBook(id: entry.itemId, title: entry.title) }
+                    }
+                    Button("New Book…") {
+                        fileNewBookTitle = session.title
+                        asksFileNewBook = true
+                    }
+                } label: {
+                    Label("File Under a Book…", systemImage: "books.vertical").frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .filledActionButton()
+                .disabled(finish.isSaving)
+                .accessibilityIdentifier("liveSession.finish.fileUnderBook")
+                .alert("New book", isPresented: $asksFileNewBook) {
+                    TextField("Title", text: $fileNewBookTitle)
+                    Button("Add") {
+                        let trimmed = fileNewBookTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else { return }
+                        fileUnderBook(id: "item-book-\(UUID().uuidString.lowercased())", title: trimmed)
+                    }
+                    Button("Cancel", role: .cancel) {}
                 }
             }
             Button { showsLineUp = true } label: {
