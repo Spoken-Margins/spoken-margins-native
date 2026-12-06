@@ -54,12 +54,17 @@ public enum LiveSessionWrites {
         let plan = OutsideBookAppend.plan(
             bookItemId: item.id, bookTitle: item.title, bookText: item.text ?? "", record: record, session: session, timeZone: timeZone
         )
-        try deleteMargins(ids: plan.replacedSavedMarginIds, itemId: item.id, in: store)
+        // An earlier copy of this session (a second End, or End after a Resume): a saved Margin the listener changed
+        // since (edited, starred, noted, shared or deleted) stays as it is and keeps its link; only untouched ones are
+        // re-created from the live session.
+        let kept = try changedSince(links: plan.replacedLinks, itemId: item.id, in: store)
+        try deleteMargins(ids: plan.replacedSavedMarginIds.filter { !kept.values.contains($0) }, itemId: item.id, in: store)
         item.text = plan.text
         item.sourceCompletedAt = nil
         try store.seed(item: item)
-        let linked = try LiveSessionMarginPlacer.placeLinked(plan.placed, itemId: item.id, repository: store)
+        let linked = try LiveSessionMarginPlacer.placeLinked(plan.placed.filter { kept[$0.id] == nil }, itemId: item.id, repository: store)
         let links = Dictionary(linked.map { ($0.liveId, $0.saved.id) }, uniquingKeysWith: { first, _ in first })
+            .merging(kept) { new, _ in new }
         return BookAppend(item: item, linked: linked, record: OutsideBookAppend.record(plan, links: links))
     }
 
@@ -73,10 +78,34 @@ public enum LiveSessionWrites {
         }
         let off = OutsideBookAppend.takeOff(sessionId: sessionId, bookText: item.text ?? "", record: record)
         guard off.removedSession != nil else { return off }
+        // A Margin the listener changed since End is never deleted by a Resume: the block stays on the book, and the
+        // next End replaces it, keeping that Margin (see `appendToBook`).
+        guard try changedSince(links: off.removedLinks, itemId: item.id, in: store).isEmpty else {
+            return OutsideBookAppend.TakeOff(text: item.text ?? "", record: record, removedSavedMarginIds: [], removedSession: nil)
+        }
         try deleteMargins(ids: off.removedSavedMarginIds, itemId: item.id, in: store)
         item.text = off.text
         try store.seed(item: item)
         return off
+    }
+
+    /// The links whose saved Margin the listener has changed since it was placed: deleted, edited, starred, given a
+    /// note, shared or tidied. Transcription filling in words is not a change.
+    static func changedSince(links: [String: String], itemId: String, in store: SQLiteSessionStore) throws -> [String: String] {
+        guard !links.isEmpty else { return [:] }
+        let byId = Dictionary(try store.loadInterjections(itemId: itemId).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return links.filter { _, savedId in
+            guard let margin = byId[savedId] else { return true } // gone for good: never re-created
+            return listenerChanged(margin)
+        }
+    }
+
+    static func listenerChanged(_ margin: Interjection) -> Bool {
+        if margin.status != "active" { return true }
+        if margin.isStarredForSharing == true || !(margin.privateSharingNote ?? "").isEmpty { return true }
+        if !(margin.sharedAs ?? []).isEmpty || margin.tidyDecision != nil { return true }
+        if let shown = margin.displayText, shown != margin.transcript, shown != margin.cleanedTranscript { return true }
+        return false
     }
 
     private static func deleteMargins(ids: [String], itemId: String, in store: SQLiteSessionStore) throws {

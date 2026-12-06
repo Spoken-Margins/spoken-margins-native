@@ -116,6 +116,7 @@ extension Gate1AppModel {
 
     private func completionMarkingChanged(_ itemIds: [String]) {
         refreshLibraryRowsInBackground(mustPublish: true)
+        if let store { OutsideBookShelf.shared.refreshIfListed(itemIds: itemIds, store: store) } // Pick up (#1989)
         if itemIds.contains(selectedItem.id) { refreshSelectedItemInBackground() }
     }
 

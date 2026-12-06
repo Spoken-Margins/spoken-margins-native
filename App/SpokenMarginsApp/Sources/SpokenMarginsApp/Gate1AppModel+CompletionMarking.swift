@@ -14,6 +14,7 @@ extension Gate1AppModel {
             listeningSignals.finish(itemId: id)
             marginOutput.noteCompletion(ofItem: id) // One note per item mode (#587).
             refreshLibraryRowsInBackground(mustPublish: true)
+            OutsideBookShelf.shared.refresh(itemId: id, referenceType: item.externalReferenceType, store: store) // Pick up (#1989)
             try reloadSelectedItemAfterCompletionChange(id: id, store: store)
             presentCompletionUndo(itemId: id, title: item.title, markedAt: item.sourceCompletedAt ?? Date())
             saveCompletedSpokenNoteToExportFolder(item) // A spoken note goes to the export folder (#3661).

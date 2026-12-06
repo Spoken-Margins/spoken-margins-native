@@ -279,6 +279,13 @@ final class OutsideBookTests: XCTestCase {
         XCTAssertNil(blankStart.endPositionIsEstimate)
     }
 
+    func testTheMovedInRowNamesItsSource() {
+        XCTAssertEqual(OutsideBookWords.movedInRow(sourceTitles: ["Quick session"], marginCount: 1), "Moved in · from a quick session · 1 Margin")
+        XCTAssertEqual(OutsideBookWords.movedInRow(sourceTitles: ["Walk notes", "Walk notes "], marginCount: 2), "Moved in · from “Walk notes” · 2 Margins")
+        XCTAssertEqual(OutsideBookWords.movedInRow(sourceTitles: ["A", "B"], marginCount: 2), "Moved in · from 2 sessions · 2 Margins")
+        XCTAssertEqual(OutsideBookWords.movedInRow(sourceTitles: [nil], marginCount: 1), "Moved in · from another session · 1 Margin")
+    }
+
     func testTheEndSheetsEstimate() {
         let running = LiveSession(id: "s", kind: .audiobook, startedAt: day1, startPositionMs: 2_480_000)
         let estimate = OutsideBookEndEstimate.estimate(for: running, at: day1.addingTimeInterval(2_510))

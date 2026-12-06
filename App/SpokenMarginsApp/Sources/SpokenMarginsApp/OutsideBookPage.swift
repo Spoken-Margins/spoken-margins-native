@@ -24,6 +24,8 @@ struct OutsideBookPageContent: View {
     @State private var risen = true
     @State private var changing: LiveSession?
     @State private var changeText = ""
+    /// Older sessions opened in place.
+    @State private var openSessions: Set<String> = []
 
     /// The light ochre in both modes: the dark ochre all but disappears on the cream card (#1989 Design, screen 7).
     private static let cardBar = Color(red: 0xC2 / 255, green: 0x85 / 255, blue: 0x29 / 255)
@@ -135,14 +137,19 @@ struct OutsideBookPageContent: View {
         }
     }
 
-    private func newestSession(_ part: LiveSessionRecord.LaterSession) -> some View {
+    /// A session's Margins on the book, in the order they were made.
+    private func cards(for part: LiveSessionRecord.LaterSession) -> [(LiveSessionMargin, MarginRow)] {
         let byId = marginsById
-        let cards: [(LiveSessionMargin, MarginRow)] = part.session.margins
+        return part.session.margins
             .sorted { $0.markedAt < $1.markedAt }
             .compactMap { live in
                 guard let savedId = part.savedMarginIds?[live.id], let row = byId[savedId] else { return nil }
                 return (live, row)
             }
+    }
+
+    private func newestSession(_ part: LiveSessionRecord.LaterSession) -> some View {
+        let cards = cards(for: part)
         return VStack(alignment: .leading, spacing: 10) {
             header(part)
             ForEach(Array(cards.enumerated()), id: \.element.1.id) { index, card in
@@ -205,21 +212,36 @@ struct OutsideBookPageContent: View {
 
     private func olderRow(_ part: LiveSessionRecord.LaterSession) -> some View {
         let count = (part.savedMarginIds ?? [:]).values.filter { marginsById[$0] != nil }.count
-        return Button(action: onReadAll) {
-            HStack {
-                Text(OutsideBookWords.olderSessionRow(part.session, marginCount: count))
-                    .font(.subheadline).foregroundStyle(AppColors.text).multilineTextAlignment(.leading)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(AppColors.secondaryText)
+        let isOpen = openSessions.contains(part.session.id)
+        return VStack(alignment: .leading, spacing: 10) {
+            // Opens in place under its own heading, so each session's Margins stay together (Design, screen 7); the
+            // reading view groups a text by paragraphs, not by session.
+            Button {
+                if isOpen { openSessions.remove(part.session.id) } else { openSessions.insert(part.session.id) }
+            } label: {
+                HStack {
+                    Text(OutsideBookWords.olderSessionRow(part.session, marginCount: count))
+                        .font(.subheadline).foregroundStyle(AppColors.text).multilineTextAlignment(.leading)
+                    Spacer(minLength: 8)
+                    Image(systemName: isOpen ? "chevron.down" : "chevron.right")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(AppColors.secondaryText)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            Button("Change Where I Stopped…", systemImage: "pencil") {
-                changeText = OutsideBookStop.from(part.session)?.fieldText ?? ""
-                changing = part.session
+            .buttonStyle(.plain)
+            .accessibilityValue(isOpen ? "Open" : "Closed")
+            .accessibilityAddTraits(.isHeader)
+            .contextMenu {
+                Button("Change Where I Stopped…", systemImage: "pencil") {
+                    changeText = OutsideBookStop.from(part.session)?.fieldText ?? ""
+                    changing = part.session
+                }
+            }
+            if isOpen {
+                ForEach(cards(for: part), id: \.1.id) { card in
+                    marginCard(live: card.0, row: card.1, session: part.session)
+                }
             }
         }
     }
@@ -227,9 +249,8 @@ struct OutsideBookPageContent: View {
     private var movedInRow: some View {
         Button(action: onReadAll) {
             HStack {
-                // The Design's "Moved in · from <source> · N Margins": a moved Margin keeps no note of where it came from, so the
-                // source reads as another session (Default taken on #1989).
-                Text("Moved in · from another session · " + MarginCountText.count(movedIn.count))
+                Text(OutsideBookWords.movedInRow(
+                    sourceTitles: movedIn.map { $0.interjection.movedOrigin?.fromLiveSessionTitle }, marginCount: movedIn.count))
                     .font(.subheadline).foregroundStyle(AppColors.text)
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(AppColors.secondaryText)

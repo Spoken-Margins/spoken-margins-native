@@ -202,6 +202,14 @@ final class OutsideBookShelf: ObservableObject {
         Task { await reload(itemId: itemId, store: store) }
     }
 
+    /// A completion change from anywhere (the row's Mark Complete, Select's bulk Mark, their Undo): a book already on
+    /// the shelf is read again, so Pick up and the book page's ⋯ follow.
+    func refreshIfListed(itemIds: [String], store: SQLiteSessionStore) {
+        for itemId in itemIds where index?.entry(itemId: itemId) != nil {
+            Task { await reload(itemId: itemId, store: store) }
+        }
+    }
+
     /// The file's read-modify-write, called off the main thread. A missing file is rebuilt from every book first, so one
     /// save never leaves an index that holds only that book.
     nonisolated static func saveEntry(_ entry: OutsideBookIndex.Entry?, itemId: String, in directory: URL, store: SQLiteSessionStore) {

@@ -121,4 +121,27 @@ final class OutsideBookWritesTests: XCTestCase {
         XCTAssertThrowsError(try LiveSessionWrites.appendToBook(session("s2", at: day2, from: 0, count: 1), bookItemId: "book", newBook: fresh, record: appended.record, timeZone: utc, in: store))
         XCTAssertEqual(try store.loadItem(id: "book").text, before)
     }
+    func testAResumeNeverUndoesWhatTheListenerChangedOnTheBook() throws {
+        let newBook = try XCTUnwrap(OutsideBook.makeItem(id: "book", kind: .audiobook, title: "T", author: nil, createdAt: day1))
+        var s1 = session("s1", at: day1, from: 0, count: 3)
+        let first = try LiveSessionWrites.appendToBook(s1, bookItemId: "book", newBook: newBook, record: nil, timeZone: utc, in: store)
+        let saved = first.linked.map(\.saved.id)
+        // The listener edits one Margin's words and deletes another on the book page.
+        try store.updateInterjection(id: saved[0], sessionId: first.linked[0].saved.sessionId, itemId: "book") { $0.displayText = "edited words" }
+        try store.updateInterjection(id: saved[1], sessionId: first.linked[1].saved.sessionId, itemId: "book") { $0.status = "deleted" }
+        let textBefore = try store.loadItem(id: "book").text
+        // Resume: nothing comes off, so nothing the listener changed is lost.
+        let off = try LiveSessionWrites.takeOffBook(sessionId: "s1", bookItemId: "book", record: first.record, in: store)
+        XCTAssertNil(off.removedSession)
+        XCTAssertEqual(try store.loadItem(id: "book").text, textBefore)
+        // End again with one more Margin: the edit stays, the deleted one stays deleted, and nothing is doubled.
+        s1.margins.append(s1.margin(id: "s1-3", text: "s1 note 3", markedAt: day1.addingTimeInterval(240)))
+        let second = try LiveSessionWrites.appendToBook(s1, bookItemId: "book", newBook: nil, record: first.record, timeZone: utc, in: store)
+        let active = try active()
+        XCTAssertEqual(active.count, 3, active.map(\.id).description) // 0 (edited), 2 (re-created), 3 (new)
+        XCTAssertEqual(active.first { $0.id == saved[0] }?.displayText, "edited words")
+        XCTAssertEqual(try store.loadInterjections(itemId: "book").first { $0.id == saved[1] }?.status, "deleted")
+        XCTAssertEqual(second.record.savedMarginIds?["s1-0"], saved[0])
+        XCTAssertEqual(second.record.savedMarginIds?["s1-1"], saved[1])
+    }
 }

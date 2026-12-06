@@ -203,6 +203,22 @@ public enum OutsideBookWords {
         parts.append(MarginCountText.count(marginCount))
         return parts.joined(separator: " · ")
     }
+
+    /// "Moved in · from a quick session · 1 Margin" (Design, screen 7): the source each moved Margin keeps
+    /// (`MovedMarginOrigin.fromLiveSessionTitle`). One source by name, a quick session as such, several as "from 2
+    /// sessions", and no origin at all as "from another session".
+    public static func movedInRow(sourceTitles: [String?], marginCount: Int) -> String {
+        let named = Set(sourceTitles.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) })
+        let from: String
+        switch named.count {
+        case 0: from = "from another session"
+        case 1:
+            let title = named.first ?? ""
+            from = title.isEmpty || title == "Quick session" ? "from a quick session" : "from “\(title)”"
+        default: from = "from \(named.count) sessions"
+        }
+        return ["Moved in", from, MarginCountText.count(marginCount)].joined(separator: " · ")
+    }
 }
 
 /// The start and End sheets' one big field (#1989), read the way the existing fields are (`LiveSessionWhere`): a clock
@@ -303,6 +319,9 @@ public enum OutsideBookAppend {
         /// Saved Margin ids of an earlier copy of this same session that was taken off first (a second End, or an End
         /// after a Resume whose take-off didn't run). The caller deletes them from the book.
         public var replacedSavedMarginIds: [String]
+        /// The replaced copy's live Margin id → saved Margin id, so the caller can keep a saved Margin the listener
+        /// changed instead of re-creating it.
+        public var replacedLinks: [String: String] = [:]
         /// The record as it is before this session's saved Margin ids are known; `record(with:)` adds them.
         public var recordWithoutLinks: LiveSessionRecord
     }
@@ -313,6 +332,8 @@ public enum OutsideBookAppend {
         public var record: LiveSessionRecord?
         public var removedSavedMarginIds: [String]
         public var removedSession: LiveSession?
+        /// The removed session's live Margin id → saved Margin id.
+        public var removedLinks: [String: String] = [:]
 
         public init(text: String, record: LiveSessionRecord?, removedSavedMarginIds: [String], removedSession: LiveSession?) {
             self.text = text
@@ -341,7 +362,9 @@ public enum OutsideBookAppend {
         while text.hasSuffix("\n") { text.removeLast() }
         let removed = (last.savedMarginIds ?? [:]).values.sorted()
         guard let first = all.first else {
-            return TakeOff(text: text, record: nil, removedSavedMarginIds: removed, removedSession: last.session)
+            var off = TakeOff(text: text, record: nil, removedSavedMarginIds: removed, removedSession: last.session)
+            off.removedLinks = last.savedMarginIds ?? [:]
+            return off
         }
         var kept = record
         kept.session = first.session
@@ -350,7 +373,9 @@ public enum OutsideBookAppend {
         kept.firstTextStart = first.textStart == 0 ? nil : first.textStart
         let later = Array(all.dropFirst())
         kept.laterSessions = later.isEmpty ? nil : later
-        return TakeOff(text: text, record: kept, removedSavedMarginIds: removed, removedSession: last.session)
+        var off = TakeOff(text: text, record: kept, removedSavedMarginIds: removed, removedSession: last.session)
+        off.removedLinks = last.savedMarginIds ?? [:]
+        return off
     }
 
     /// The book's text and record with `session` appended. A copy of the same session already at the end is replaced,
@@ -383,10 +408,12 @@ public enum OutsideBookAppend {
             fresh.firstTextStart = start == 0 ? nil : start
             newRecord = fresh
         }
-        return Plan(
+        var plan = Plan(
             text: off.text + separator + block.text, placed: placed, textStart: start,
             replacedSavedMarginIds: off.removedSavedMarginIds, recordWithoutLinks: newRecord
         )
+        plan.replacedLinks = off.removedLinks
+        return plan
     }
 
     /// "Change Where I Stopped…" on a session header (#1989 Design, screen 7): the session's stop becomes what the
