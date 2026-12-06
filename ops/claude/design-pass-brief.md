@@ -12,11 +12,12 @@ Your job is a screen a listener finds beautiful and obvious, not a spec. On 2026
 
 {{ISSUES}}
 
-These issues describe one flow or one family of screens. Design them together, once, and then write one **Design** comment per issue.
+These issues describe one flow or one family of screens. Design them together, once, and then write one **Design** comment per issue. If the owner's ask behind them spans other open issues too, those are part of the flow: read them and design the whole flow (`Design/packet.md`, "Design the flow, build the issue").
 
 ## 1. Read
 
-- `Design/board.md` first: the owner's verdicts on past Designs (the Export screen, Settings and the podcast-finding quiz so far). Each Bad entry ends in principles. Your Design must break none of them, and `design.md` says in one line per principle how it avoids that failure. Each Good entry is a pattern to learn from.
+- `Design/packet.md` first: the design starting packet. It says how to place a feature in the listener's journey and among the other features before designing it, the rules that come from that, and the target flow for Your AI work (2026-12-06). With it, `Design/user-flow/README.md`: the user-flow map, the eight-rule checklist and `scripts/flow_audit.py`.
+- `Design/board.md` next: the owner's verdicts on past Designs (the Export screen, Settings and the podcast-finding quiz so far). Each Bad entry ends in principles. Your Design must break none of them, and `design.md` says in one line per principle how it avoids that failure. Each Good entry is a pattern to learn from.
 - `Design/visual-language.md`: what this app looks like, its tokens, type, motion, and the bottom-of-screen rule. Every mockup follows it.
 - `Design/tried.md`: what the owner has rejected. Don't offer it again.
 - `docs/decisions.md`, the entries of 2026-11-09, 2026-11-10 and 2026-11-12 on what a Design comment holds.
@@ -36,8 +37,9 @@ When a screen has no capture, draw your "before" mockup from the code, and label
 
 ## 3. Design: the problem before the parts
 
-Write `{{OUT_DIR}}/design.md` with these five parts, in this order. Keep each short.
+Write `{{OUT_DIR}}/design.md` with these parts, in this order. Keep each short.
 
+0. **Where it sits.** The eight placement answers in `Design/packet.md`, "Before you design: place it": the owner's ask whole (his words, and every issue carrying a piece of it), use case and stage, before, after, output and the way back, other doors for the same job (`python3 scripts/flow_audit.py --job "<job>"`), combinations, and what a new listener sees. Run `python3 scripts/flow_audit.py --feature <id>` for each feature you change, and write the map record for each feature you add. A part of the owner's outcome you would leave out is a **Decision for Cole**, never a Default taken.
 1. **The job.** In one sentence, in the listener's words, what they came to this screen to do. For example: "get my Margins into Obsidian".
 2. **First look.** What the listener must see in the first second, without scrolling, at default text size, with the mini-player showing. The main action is always in it.
 3. **Every element on trial.** List every element on the screen today: each heading, paragraph, control, row and button. Give each one a verdict:
@@ -84,7 +86,7 @@ Nothing is posted before fresh reviewers have read it. Give reviewers the render
    - **Not on the board:** it repeats none of the failures in `Design/board.md` (give the critic that file).
 
    Any "no" is a gap. Fix it, render again, and send it back to the same critic, with a short list of what changed and why. Don't start a fresh critic for each round: on 2026-12-01 three fresh critics in a row on #5602 flip-flopped (one asked for a looping row under the grid, the next called it decoration), while the critic kept on #5605 converged in two rounds. An owner's decision (for example, his four tiles on #5602) is not open to the critic: tell it so, and reject a fix that undoes one, in `review.md`. Post nothing until the critic says yes to every line, or you have tried three times. If you hit the limit, post the best version, and list the critic's open points in Defaults taken.
-2. **Gap finder** (Agent tool, `model: opus`): every principle in `Design/board.md` the draft breaks, then missed states, flows around it that break, owner outcomes not met, starting states not covered, contradictions with `Design/`, `docs/journeys.md` or the record, and anything a listener would see half-built.
+2. **Gap finder** (Agent tool, `model: opus`): every rule in `Design/packet.md` the draft breaks and every placement answer it got wrong or skipped (give it the packet, the issues that carry the same ask, and the output of `python3 scripts/flow_audit.py --feature <id>` for each feature), then every principle in `Design/board.md` the draft breaks, then missed states, flows around it that break, owner outcomes not met, starting states not covered, contradictions with `Design/`, `docs/journeys.md` or the record, and anything a listener would see half-built.
 3. **Builder read** (Agent tool, `model: sonnet`): could a builder build the plan's PR from the mockups and notes without making a design call? Every question it asks is a gap.
 
 Fix every real gap. Write `{{OUT_DIR}}/review.md`: each finding, and what you did about it (fixed, or rejected with why).
@@ -95,19 +97,20 @@ Write one draft per issue, `{{OUT_DIR}}/issue-N.md`, to be posted as that issue'
 
 1. **The picture.** Publish the board (the before-and-after mockup page, with the CSS inlined) as an Artifact when you have the Artifact tool, and link it on the second line. Otherwise say on that line where the PNGs are, in `{{OUT_DIR}}/mockups/png`. Either way, add a collapsed `<details><summary>Mockup source</summary>` block with the mockup HTML. It links `kit.css`, so a builder saves it in `Design/mockup-kit/` and renders it there. Keep that HTML under 25 KB.
 2. **In three lines:** the job, what the listener now sees first, and what was cut or merged.
-3. **Flow:** the listener's steps, one per line, naming the screen at each.
-4. **Screens:** for each mockup state, the exact strings, which kit part or SwiftUI component draws each element (for example "grouped list, `Form` section" or "pinned action bar, `safeAreaInset(edge: .bottom)`"), spacing that the mockup doesn't make obvious, and VoiceOver labels. The mockup is the layout, so don't restate in prose what the picture shows.
-5. **Around it:** how the feature meets the flows before and after it, and what must still work there.
-6. **Outcomes:** every outcome the owner asked for, quoted from the issue or the record, each with where the design meets it.
-7. **Device conditions:** the rows of `device-conditions.md` this flow meets, so the builder writes those host tests.
-8. **Starting states:** the listener-history states this flow meets (a first run, a finished episode, a friend's Margins on an item already heard, and so on), each with its expected behaviour.
-9. **PR plan:**
+3. **Where it sits:** the placement answers from `design.md` part 0, short: use case and stage, before and after, the way back, the other doors and what happens to each, the combination, and which checklist findings (F1 to F8) the Design clears or adds.
+4. **Flow:** the listener's steps, one per line, naming the screen at each.
+5. **Screens:** for each mockup state, the exact strings, which kit part or SwiftUI component draws each element (for example "grouped list, `Form` section" or "pinned action bar, `safeAreaInset(edge: .bottom)`"), spacing that the mockup doesn't make obvious, and VoiceOver labels. The mockup is the layout, so don't restate in prose what the picture shows.
+6. **Around it:** how the feature meets the flows before and after it, and what must still work there.
+7. **Outcomes:** every outcome the owner asked for, quoted from the issue or the record, each with where the design meets it.
+8. **Device conditions:** the rows of `device-conditions.md` this flow meets, so the builder writes those host tests.
+9. **Starting states:** the listener-history states this flow meets (a first run, a finished episode, a friend's Margins on an item already heard, and so on), each with its expected behaviour.
+10. **PR plan:**
    - One PR for the whole issue (Cole, 2026-11-23). It merges whole: a listener can start, finish and leave the feature, and the flows around it still work.
    - Split it into two PRs only when a database or packet change must ship before the feature. The first PR then holds only that change.
-   - Name the PR's files and the host tests that prove it.
+   - Name the PR's files and the host tests that prove it, and the `Design/user-flow/user-flow.json` records the PR adds or changes (`Design/user-flow/README.md`, "Adding or changing a feature").
    - The builder can't run a simulator. So the after-captures, side by side with these mockups, are steps the lane or the Test Desk runs after the PR is armed. They are never a first step the builder must finish.
-10. **Defaults taken:** every taste or technical call you made, numbered, with the options you weighed and why you picked yours, including the directions you didn't choose. The owner can veto by number.
-11. **Checked:** the files, captures (with their commit) and comments this design rests on, and the critic's final verdict.
+11. **Defaults taken:** every taste or technical call you made, numbered, with the options you weighed and why you picked yours, including the directions you didn't choose. The owner can veto by number.
+12. **Checked:** the files, captures (with their commit) and comments this design rests on, and the critic's final verdict.
 
 ## 7. Post
 

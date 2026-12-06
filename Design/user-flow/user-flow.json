@@ -1,0 +1,5678 @@
+{
+ "about": "The user-flow map: stages, use cases, the states a listener passes through in each, and every listener-facing feature placed between two states. scripts/flow_audit.py checks it. Read Design/user-flow/README.md before editing.",
+ "commit": "24931373",
+ "stages": {
+  "new": "First session: empty Library, no Margin yet.",
+  "familiar": "Has items, has played, has made Margins, knows the tabs.",
+  "expert": "Has routines: follows, collections, exports, sharing, AI, rules."
+ },
+ "use_cases": {
+  "all": {
+   "name": "Every listener",
+   "states": [
+    "c.cold",
+    "c.first_sound",
+    "c.first_margin",
+    "c.found_again"
+   ]
+  },
+  "podcasts": {
+   "name": "Podcasts",
+   "states": [
+    "pod.none",
+    "pod.following",
+    "pod.listening",
+    "pod.answered",
+    "pod.routine",
+    "pod.reviewing"
+   ]
+  },
+  "articles": {
+   "name": "Articles and pages",
+   "states": [
+    "art.none",
+    "art.added",
+    "art.listening",
+    "art.answered",
+    "art.routine",
+    "art.reviewing"
+   ]
+  },
+  "papers": {
+   "name": "Papers and documents (PDF, arXiv, Zotero, Word)",
+   "states": [
+    "pap.none",
+    "pap.added",
+    "pap.navigating",
+    "pap.answered",
+    "pap.exported"
+   ]
+  },
+  "pkm": {
+   "name": "Notes (Obsidian, a notes folder, Readwise)",
+   "states": [
+    "pkm.none",
+    "pkm.destination_set",
+    "pkm.note_written",
+    "pkm.linked",
+    "pkm.routine"
+   ]
+  },
+  "friends": {
+   "name": "Sharing with friends",
+   "states": [
+    "fr.none",
+    "fr.sent",
+    "fr.friend_heard",
+    "fr.replied",
+    "fr.heard_reply",
+    "fr.following_friend"
+   ]
+  },
+  "book_club": {
+   "name": "Book club",
+   "states": [
+    "bc.none",
+    "bc.member",
+    "bc.posting",
+    "bc.hearing",
+    "bc.left"
+   ]
+  },
+  "your_ai": {
+   "name": "Your AI",
+   "states": [
+    "ai.none",
+    "ai.handed",
+    "ai.answer_in",
+    "ai.routine"
+   ]
+  },
+  "meetings": {
+   "name": "Meetings",
+   "states": [
+    "mt.none",
+    "mt.captured",
+    "mt.answered"
+   ]
+  },
+  "books_elsewhere": {
+   "name": "Books heard in another app",
+   "states": [
+    "bk.none",
+    "bk.added",
+    "bk.answered"
+   ]
+  }
+ },
+ "states": {
+  "c.cold": "Just installed; has seen nothing.",
+  "c.first_sound": "Something is playing for the first time.",
+  "c.first_margin": "Has made a first Margin.",
+  "c.found_again": "Has found and heard an earlier Margin again.",
+  "pod.none": "Follows no show.",
+  "pod.following": "Follows at least one show.",
+  "pod.listening": "Plays episodes.",
+  "pod.answered": "Leaves Margins on episodes.",
+  "pod.routine": "Triages new episodes: collections, Show less, skips.",
+  "pod.reviewing": "Comes back to their Margins.",
+  "art.none": "Has no article.",
+  "art.added": "Has an article or page in the Library.",
+  "art.listening": "Plays articles.",
+  "art.answered": "Leaves Margins on articles.",
+  "art.routine": "Follows writers and feeds, or a read-later service.",
+  "art.reviewing": "Comes back to their Margins on articles.",
+  "pap.none": "Has no paper.",
+  "pap.added": "Has a PDF, arXiv paper or document in the Library.",
+  "pap.navigating": "Moves through it by Timeline, figures, chapters and summaries.",
+  "pap.answered": "Leaves Margins on it.",
+  "pap.exported": "Has their Margins in Zotero or as comments in the document.",
+  "pkm.none": "Has not chosen a notes destination.",
+  "pkm.destination_set": "Has chosen where Margins go.",
+  "pkm.note_written": "A Margin has become a note.",
+  "pkm.linked": "Notes link back into the app, and linked notes come in.",
+  "pkm.routine": "Margins flow to notes without thinking about it.",
+  "fr.none": "Has shared nothing.",
+  "fr.sent": "Has sent Margins by link or file.",
+  "fr.friend_heard": "A friend opened and heard them.",
+  "fr.replied": "The friend replied.",
+  "fr.heard_reply": "The sender heard the reply in place.",
+  "fr.following_friend": "A friend's new Margins arrive in Following.",
+  "bc.none": "In no club.",
+  "bc.member": "Started or joined a club.",
+  "bc.posting": "Posts to it.",
+  "bc.hearing": "Hears others' posts.",
+  "bc.left": "Has left.",
+  "ai.none": "Has not used an AI with the app.",
+  "ai.handed": "Has given an AI a prompt or data.",
+  "ai.answer_in": "The AI's answer is inside the app as something usable: a collection, follows, rules, stops, an item.",
+  "ai.routine": "Repeats it without copy and paste.",
+  "mt.none": "No meeting in the app.",
+  "mt.captured": "A meeting is in the app: live session, transcript or notes link.",
+  "mt.answered": "Has Margins on it.",
+  "bk.none": "No outside book.",
+  "bk.added": "A book heard in another app is in the Library.",
+  "bk.answered": "Has Margins on it."
+ },
+ "features": [
+  {
+   "id": "add-paste-and-go",
+   "name": "Paste (on the Add sheet)",
+   "job": "add something to my library",
+   "use_cases": [
+    "articles",
+    "podcasts"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "c.cold"
+   ],
+   "before": "art.none",
+   "after": "art.added",
+   "entry": {
+    "screen": "ExperienceAddSourceFlow",
+    "taps_from_launch": 2,
+    "cite": "ExperienceAddSourceFlow.swift:317"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "Library item from the copied link; the sheet closes, the item does not open",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "item-details"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "add-paste-text",
+    "add-source-link",
+    "clipboard-link-card"
+   ],
+   "origin": {
+    "issue": "unknown (Guess: PasteAndGoBar predates the tracker)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Flow-map job j08 (1 tap on the sheet). The same copied link is also offered by the Library's clipboard card; opening the Add sheet 'settles' that card (ExperienceLibraryScreen.swift:266).",
+   "role": "step"
+  },
+  {
+   "id": "add-paste-text",
+   "name": "Paste Text",
+   "job": "add something to my library",
+   "use_cases": [
+    "articles",
+    "your_ai"
+   ],
+   "stage": "familiar",
+   "shown_from": "new",
+   "needs": [
+    "c.cold"
+   ],
+   "before": "art.none",
+   "after": "art.added",
+   "entry": {
+    "screen": "AddSource.text",
+    "taps_from_launch": 2,
+    "cite": "ExperienceAddSourceFlow.swift:368"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "Library text item",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "now-playing-player"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "listening-options-conversation",
+    "share-extension-and-safari"
+   ],
+   "origin": {
+    "issue": "unknown (Guess: predates the tracker)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "'Paste & Add' (ExperienceAddSourceFlow.swift:362). The share extension takes shared text such as a ChatGPT reply as its own item too (#662), overlapping this and Paste Assistant Response.",
+   "role": "step"
+  },
+  {
+   "id": "add-source-link",
+   "name": "Add to Library: Link or Podcast",
+   "job": "add something to my library",
+   "use_cases": [
+    "articles",
+    "papers",
+    "podcasts"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "c.cold"
+   ],
+   "before": "art.none",
+   "after": "art.added",
+   "entry": {
+    "screen": "AddSource.link",
+    "taps_from_launch": 2,
+    "cite": "ExperienceAddSourceFlow.swift:304"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "Library item (article, PDF, episode)",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "follow-from-item",
+    "item-details",
+    "now-playing-player"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "add-paste-and-go",
+    "add-paste-text",
+    "clipboard-link-card",
+    "share-extension-and-safari"
+   ],
+   "origin": {
+    "issue": "unknown (Guess: predates the tracker)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Failure can hand off to Safari (PasteAndGoBar.swift:173) and come back via the Safari extension. Personas P3: an arXiv abstract link was refused after ~41 s (#5049).",
+   "role": "step"
+  },
+  {
+   "id": "add-voice-margin-intent",
+   "name": "Shortcuts: Add Voice Margin (save a recording as a Margin)",
+   "job": "make a margin without the screen",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "pod.listening"
+   ],
+   "before": "pod.listening",
+   "after": "pod.answered",
+   "entry": {
+    "screen": "OUTSIDE_APP",
+    "taps_from_launch": null,
+    "cite": "AddVoiceMarginShortcutIntent.swift:8"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "spoken Margin from a Shortcut's audio file, on an item, the live session, the player or a quick session",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "margins-tab"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "record-margin-intent",
+    "siri-add-margin",
+    "watch-margin"
+   ],
+   "origin": {
+    "issue": "#4924",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "merged-unproven",
+   "notes": "#4924 open, needs-owner, no Design comment. Shortcuts-only; no in-app entry or mention found.",
+   "role": "step"
+  },
+  {
+   "id": "apple-podcasts-import-guide",
+   "name": "Import from Apple Podcasts (Shortcut guide)",
+   "job": "bring my shows from another app",
+   "use_cases": [
+    "podcasts"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "pod.none"
+   ],
+   "before": "pod.none",
+   "after": "pod.following",
+   "entry": {
+    "screen": "FollowSheet",
+    "taps_from_launch": 3,
+    "cite": "ApplePodcastsImportGuide.swift:5"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "opens a shared Shortcut's link; the Shortcut's last step opens the app's import preview",
+    "returns_via": "opml-import",
+    "terminal": null
+   },
+   "feeds": [
+    "opml-import"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "opml-import"
+   ],
+   "origin": {
+    "issue": "#4290",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4290 Design 2026-11-22"
+   },
+   "status": "merged-unproven",
+   "notes": "Issue #4290 still open with needs-owner (publishing the Shortcut). The guide leaves for the Shortcuts app and comes back through the OPML preview (#4284).",
+   "role": "step",
+   "distinct_because": "a guide that ends in opml-import"
+  },
+  {
+   "id": "arrival-follow-card",
+   "name": "Follow <show>? at the end of a friend's item",
+   "job": "hear a friend's margins",
+   "use_cases": [
+    "friends",
+    "podcasts"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "fr.friend_heard"
+   ],
+   "before": "fr.friend_heard",
+   "after": "pod.following",
+   "entry": {
+    "screen": "PlaybackScreen",
+    "taps_from_launch": null,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/ArrivalFollowCard.swift:4"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "a followed show",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "friend-arrival-in-app"
+   ],
+   "siblings": [
+    "catalog-drawer"
+   ],
+   "origin": {
+    "issue": "#4672",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4672 Design 2026-11-22"
+   },
+   "status": "merged-unproven",
+   "notes": "Shown once at the end of the item a friend's file or link opened on a first launch (rule 5 of #4672). #4672 is open with agent-verify.",
+   "role": "step",
+   "distinct_because": "a step inside the arrival, not a separate door"
+  },
+  {
+   "id": "audio-preparation-queue",
+   "name": "Preparing Audio queue and Automatic Audio Preparation",
+   "job": "listen offline",
+   "use_cases": [
+    "articles",
+    "papers"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "art.added"
+   ],
+   "before": "art.added",
+   "after": "art.listening",
+   "entry": {
+    "screen": "ExperienceAudioPreparationQueueScreen",
+    "taps_from_launch": 1,
+    "cite": "ExperienceLibraryScreen.swift:148"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "prepared on-device narration audio",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "now-playing-player",
+    "offline-storage"
+   ],
+   "fed_by": [
+    "add-source-link",
+    "import-from-files"
+   ],
+   "siblings": [
+    "offline-storage",
+    "podcast-download"
+   ],
+   "origin": {
+    "issue": "#3215",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Status line shows only while audio is queued (#3764). The policy picker lives in Settings › Storage (SettingsScreen.swift:485), apart from the queue it governs. Prioritize/arrows reorder (ExperienceAudioPreparationQueueScreen.swift:83).",
+   "role": "step"
+  },
+  {
+   "id": "batch-export-sessions",
+   "name": "Export sessions (one file per session)",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "pkm"
+   ],
+   "stage": "expert",
+   "shown_from": "new",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "c.found_again",
+   "after": "pkm.note_written",
+   "entry": {
+    "screen": "BatchExportScreen",
+    "taps_from_launch": 3,
+    "cite": "ExperienceMarginsScreen.swift:177"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "N Markdown files via the share sheet",
+    "returns_via": null,
+    "terminal": "Guess: AirDrop/Save to Files each time (BatchExportScreen.swift:201)"
+   },
+   "feeds": [],
+   "fed_by": [
+    "margins-tab"
+   ],
+   "siblings": [
+    "margins-export-menu",
+    "notes-folder-destination",
+    "session-export"
+   ],
+   "origin": {
+    "issue": "pre-history; placed by #3211",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#3211 Design 2026-11-10"
+   },
+   "status": "shipped",
+   "notes": "Flow-map job j13 (3 taps). 'All Sessions' filter exports sessions with no Margins (BatchExportScreen.swift:33). Overlaps 'All Margins, one file' in the same menu.",
+   "role": "step"
+  },
+  {
+   "id": "book-club",
+   "name": "Book club (start, invite, join, post, hear)",
+   "job": "share margins with a group",
+   "use_cases": [
+    "book_club"
+   ],
+   "stage": "expert",
+   "shown_from": "familiar",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "c.first_margin",
+   "after": "bc.hearing",
+   "entry": {
+    "screen": "ClubScreen",
+    "taps_from_launch": null,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/ClubScreen.swift:5"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "posts in an end-to-end encrypted club mailbox, heard on the club screen; the invite link leaves by the share sheet",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [],
+   "siblings": [
+    "share-margins-sender"
+   ],
+   "origin": {
+    "issue": "#1799",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#1799 Design 2026-12-03"
+   },
+   "status": "merged-unproven",
+   "notes": "Built only with SM_CLUB_CREATION (Debug and phone build, project.yml:42-55), not TestFlight. Club option appears in 'Where should this go?' after the first Margin (MarginDestinationSheet.swift:384), i.e. offered to a new listener. club-feed is the same ClubScreen thread. J20. returns_via was 'club-feed' (not a recorded feature).",
+   "passes": [
+    "bc.member",
+    "bc.posting",
+    "bc.left"
+   ],
+   "role": "step"
+  },
+  {
+   "id": "catalog-drawer",
+   "name": "Browse podcasts and writers (catalog drawer, packs, Not for me)",
+   "job": "find new shows to follow",
+   "use_cases": [
+    "podcasts",
+    "articles"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "c.cold"
+   ],
+   "before": "pod.none",
+   "after": "pod.following",
+   "entry": {
+    "screen": "CatalogDrawerView",
+    "taps_from_launch": 2,
+    "cite": "ExperienceAddSourceFlow.swift:277"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "followed shows; hidden sources list",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "following-new-episodes",
+    "not-for-me"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "follow-sheet-paste"
+   ],
+   "origin": {
+    "issue": "#4285",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4285 Design 2026-11-14"
+   },
+   "status": "shipped",
+   "notes": "Reached three ways: Following › + › Browse (FollowSheet.swift:66), Library › + › Find a Podcast tile (ExperienceAddSourceFlow.swift:277), and the first-run pick screen's 'A podcast' tile (FirstRunPickScreen.swift:218). Packs and Not for me came from #4285; the drawer itself predates it.",
+   "role": "step"
+  },
+  {
+   "id": "clipboard-link-card",
+   "name": "Copied link card on the Library",
+   "job": "add something to my library",
+   "use_cases": [
+    "articles",
+    "podcasts"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "c.cold"
+   ],
+   "before": "art.none",
+   "after": "art.added",
+   "entry": {
+    "screen": "ExperienceLibraryScreen",
+    "taps_from_launch": 0,
+    "cite": "ExperienceLibraryScreen.swift:118"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "Import or Import & Play of the copied link",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "item-details",
+    "now-playing-player"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "add-paste-and-go",
+    "add-source-link",
+    "follow-sheet-paste"
+   ],
+   "origin": {
+    "issue": "#1379",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "merged-unproven",
+   "notes": "Third door for the same copied link (card, Add sheet Paste, Link field Paste at ExperienceAddSourceFlow.swift:317). #1379 open, no Design comment.",
+   "role": "step"
+  },
+  {
+   "id": "copy-with-context",
+   "name": "Copy with Context / Copy notes",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "pkm",
+    "your_ai"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "c.found_again",
+   "after": "ai.handed",
+   "entry": {
+    "screen": "ExperienceMarginsScreen",
+    "taps_from_launch": 2,
+    "cite": "ExperienceMarginsScreen.swift:675"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "Margin text plus surrounding passage on the clipboard",
+    "returns_via": null,
+    "terminal": "Guess: pasted into notes or a chatbot; no return"
+   },
+   "feeds": [],
+   "fed_by": [
+    "margins-tab"
+   ],
+   "siblings": [
+    "export-this-margin",
+    "pasted-assistant-response"
+   ],
+   "origin": {
+    "issue": "pre-history",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Three copies of the control: Margins row context menu, Margin details (ExperienceMarginDetailView.swift:127), Manage Margin (Gate1RootView.swift:317); plus 'Copy notes' per AI turn (PlaybackScreen.swift:1846).",
+   "role": "step",
+   "distinct_because": "the clipboard, for anywhere"
+  },
+  {
+   "id": "export-all-follows",
+   "name": "Export all follows (Following.opml)",
+   "job": "take my shows to another app",
+   "use_cases": [
+    "podcasts"
+   ],
+   "stage": "expert",
+   "shown_from": "familiar",
+   "needs": [
+    "pod.following"
+   ],
+   "before": "pod.routine",
+   "after": "pod.routine",
+   "entry": {
+    "screen": "ExperienceSourcesScreen",
+    "taps_from_launch": 3,
+    "cite": "FollowListsScreen.swift:104"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "Following.opml via share sheet",
+    "returns_via": "opml-import",
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "following-collections"
+   ],
+   "siblings": [
+    "opml-import"
+   ],
+   "origin": {
+    "issue": "#4046",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4046 Design 2026-11-13"
+   },
+   "status": "merged-unproven",
+   "notes": "Writes every followed show with its lists and opens the share sheet (Gate1AppModel+ListLinks.swift:234). Comes back in through OPML import, so it has a way back.",
+   "role": "step"
+  },
+  {
+   "id": "export-listening-signals",
+   "name": "Export Listening Signals (Settings › Privacy)",
+   "job": "send listening data to my ai",
+   "use_cases": [
+    "your_ai"
+   ],
+   "stage": "expert",
+   "shown_from": "familiar",
+   "needs": [
+    "history:2w"
+   ],
+   "before": "pod.listening",
+   "after": "pod.listening",
+   "entry": {
+    "screen": "SettingsScreen",
+    "taps_from_launch": 3,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/SettingsScreen.swift:629"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "raw I4 JSONL research log via share sheet, no prompt",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [],
+   "siblings": [
+    "rules-send-my-listening",
+    "your-ai-new-shows",
+    "your-ai-share-with-signals"
+   ],
+   "origin": {
+    "issue": "#483",
+    "kind": "research",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Born as a D3 research tap: '#483 Done when 4: Settings › Diagnostics has Export listening signals… Owner check: export the file for the D3 M2 evaluation'. Kept in Privacy when #5472 replaced it on Your AI (ExportListeningSignalsButton.swift:3-4). Shown on a fresh install; says 'Nothing Recorded Yet' only after a tap. No real end outside the app: none: no consumer in the app reads the file back; it was built so the owner could feed research/D3/evaluate.py",
+   "role": "step"
+  },
+  {
+   "id": "export-this-margin",
+   "name": "Export this Margin (More on Margin details)",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "pkm"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "c.found_again",
+   "after": "pkm.note_written",
+   "entry": {
+    "screen": "ExperienceMarginDetailView",
+    "taps_from_launch": 3,
+    "cite": "ExperienceMarginDetailView.swift:144"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "one Margin as Markdown (with audio for a spoken one) via share sheet",
+    "returns_via": null,
+    "terminal": "Guess: pasting one thought into another app"
+   },
+   "feeds": [],
+   "fed_by": [
+    "margin-detail"
+   ],
+   "siblings": [
+    "copy-with-context",
+    "item-markdown-export"
+   ],
+   "origin": {
+    "issue": "#493",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Sits beside Copy with Context and Share this Margin in the same More menu (ExperienceMarginDetailView.swift:127-150).",
+   "role": "step"
+  },
+  {
+   "id": "find-the-good-parts",
+   "name": "Find the good parts with your AI (Labs)",
+   "job": "skip to the parts worth hearing",
+   "use_cases": [
+    "articles",
+    "your_ai"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "art.added",
+    "ai.handed"
+   ],
+   "before": "ai.handed",
+   "after": "ai.answer_in",
+   "entry": {
+    "screen": "SettingsScreen",
+    "taps_from_launch": 3,
+    "cite": "FindGoodPartsSheet.swift:360"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "written stops (silent Margins) on one text item, after a copy to the AI and a paste back",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "skim"
+   ],
+   "fed_by": [
+    "item-details",
+    "listening-options"
+   ],
+   "siblings": [
+    "listening-edition-import",
+    "listening-options-conversation",
+    "skim"
+   ],
+   "origin": {
+    "issue": "#5475",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5475 Design 2026-12-03"
+   },
+   "status": "merged-unproven",
+   "notes": "Off by default behind Settings › About › Labs (SettingsScreen.swift:644); then on the item ⋯ and Listening options for texts over 20 min (GoodPartsPrompt.swift:147). Your AI's brief prompt also offers stops when Labs is on (YourAISettingsScreen.swift:230): two AI doors for one job.",
+   "role": "step"
+  },
+  {
+   "id": "first-margin-prompt",
+   "name": "Tap to add a Margin (first-run prompt card)",
+   "job": "make a margin while listening",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "c.first_sound"
+   ],
+   "before": "c.first_sound",
+   "after": "c.first_margin",
+   "entry": {
+    "screen": "PlaybackScreen",
+    "taps_from_launch": 1,
+    "cite": "FirstMarginPromptCard.swift:3"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "opens Add a Margin; never shown again after a tap, dismiss or first Margin",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "record-margin-button"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "record-margin-button"
+   ],
+   "origin": {
+    "issue": "#2852",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5602 Design 2026-12-01 (#2852 had none)"
+   },
+   "status": "shipped",
+   "notes": "Since #5602 shown at the first natural pause, not as audio starts (FirstMarginPromptCard.swift:3-5). Correctly gated to new listeners.",
+   "role": "step",
+   "distinct_because": "the record button's first-run teaching card"
+  },
+  {
+   "id": "first-run-pick",
+   "name": "What do you want to hear first? (four tiles + Skip)",
+   "job": "hear something on first launch",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [],
+   "before": "c.cold",
+   "after": "c.first_sound",
+   "entry": {
+    "screen": "FirstRunPickScreen",
+    "taps_from_launch": 0,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/FirstRunPickScreen.swift:92"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "sound from a podcast, article, PDF or the Welcome",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "catalog-drawer",
+    "first-margin-prompt",
+    "welcome-how-it-works"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "guided-tour"
+   ],
+   "origin": {
+    "issue": "#5602",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5602 Design 2026-12-01"
+   },
+   "status": "shipped",
+   "notes": "Overlay over the root (Gate1RootView.swift:64); owed only to a truly new install (FirstRunGuide.swift:15-31). A friend's file comes first. Skip lands on the Library with the tour card.",
+   "role": "step"
+  },
+  {
+   "id": "follow-from-item",
+   "name": "Follow this source (item screen and Listening options)",
+   "job": "follow a show",
+   "use_cases": [
+    "podcasts",
+    "articles"
+   ],
+   "stage": "familiar",
+   "shown_from": "new",
+   "needs": [
+    "art.added"
+   ],
+   "before": "art.listening",
+   "after": "pod.following",
+   "entry": {
+    "screen": "ExperienceItemDetailScreen",
+    "taps_from_launch": 1,
+    "cite": "ExperienceItemDetailScreen.swift:186"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "followed show row on Following",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "following-new-episodes"
+   ],
+   "fed_by": [
+    "add-source-link",
+    "share-extension-and-safari"
+   ],
+   "siblings": [
+    "catalog-drawer",
+    "follow-sheet-paste"
+   ],
+   "origin": {
+    "issue": "unknown (Guess: predates the tracker)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "ManualSourceFollowButton (Gate1RootView.swift:232) is placed on the item screen and again in Listening options via PlaybackFollowOptionsView.swift:8, with a 'Pending feed choices' list there too: two doors to the same follow inside one item.",
+   "role": "step"
+  },
+  {
+   "id": "follow-papers",
+   "name": "Follow papers from Zotero or PubMed",
+   "job": "get a paper into the app",
+   "use_cases": [
+    "papers"
+   ],
+   "stage": "expert",
+   "shown_from": "familiar",
+   "needs": [
+    "pap.added"
+   ],
+   "before": "pap.added",
+   "after": "pap.added",
+   "entry": {
+    "screen": "FollowSheet",
+    "taps_from_launch": 3,
+    "cite": "FollowSheet.swift:75"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "a followed paper list; new papers arrive in Following",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "pdf-arxiv-import"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "zotero-send-margins"
+   ],
+   "origin": {
+    "issue": "#4341",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4341 Design 2026-11-15"
+   },
+   "status": "merged-unproven",
+   "notes": "Connecting your own library is in Settings > Connected Apps > Zotero (SettingsScreen.swift:602), a second door; the follow itself is in Following > +.",
+   "role": "step"
+  },
+  {
+   "id": "follow-sheet-paste",
+   "name": "Follow a show (Following › + › Paste a show link)",
+   "job": "follow a show",
+   "use_cases": [
+    "podcasts",
+    "articles"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "pod.none"
+   ],
+   "before": "pod.none",
+   "after": "pod.following",
+   "entry": {
+    "screen": "FollowSheet",
+    "taps_from_launch": 3,
+    "cite": "ExperienceSourcesScreen.swift:334"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "followed show row on Following",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "following-collections",
+    "following-new-episodes"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "catalog-drawer",
+    "follow-from-item"
+   ],
+   "origin": {
+    "issue": "#3205",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "One sheet whose only job is following (FollowSheet.swift:4). Empty Following also offers 'Paste a feed link' (ExperienceSourcesScreen.swift:223), which follows a copied link at once. #3205 had no Design comment.",
+   "role": "step"
+  },
+  {
+   "id": "following-collections",
+   "name": "Following lists / collections (chips, Lists screen, Share list, Export all follows)",
+   "job": "group my shows and items",
+   "use_cases": [
+    "podcasts",
+    "articles",
+    "friends"
+   ],
+   "stage": "expert",
+   "shown_from": "familiar",
+   "needs": [
+    "pod.following"
+   ],
+   "before": "pod.routine",
+   "after": "pod.routine",
+   "entry": {
+    "screen": "ExperienceSourcesScreen",
+    "taps_from_launch": 2,
+    "cite": "ExperienceSourcesScreen.swift:326"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "named list of shows, shown as chips; also a Library collection of saved episodes",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "export-all-follows",
+    "library-collections"
+   ],
+   "fed_by": [
+    "follow-sheet-paste"
+   ],
+   "siblings": [
+    "library-collections",
+    "quick-folder"
+   ],
+   "origin": {
+    "issue": "#4046",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4046 Design 2026-11-13"
+   },
+   "status": "merged-unproven",
+   "notes": "Lists button hidden until something is followed (ExperienceSourcesScreen.swift:323). Cross-tab collection link #4343 and auto Library collections #5583 (both open). Two creation doors for one collection: Following › Collections… and Library › Add to Collection (J8 step 4).",
+   "role": "step"
+  },
+  {
+   "id": "following-friends",
+   "name": "Friends on Following (N new, their items)",
+   "job": "hear a friend's margins",
+   "use_cases": [
+    "friends"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "fr.friend_heard"
+   ],
+   "before": "fr.friend_heard",
+   "after": "fr.following_friend",
+   "entry": {
+    "screen": "FollowingFriendItemsScreen",
+    "taps_from_launch": 1,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/FollowingFriendRows.swift:74"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "the friend's items, each opening its own screen",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "friend-arrival-in-app"
+   ],
+   "fed_by": [
+    "friend-arrival-in-app",
+    "reply-mailbox"
+   ],
+   "siblings": [],
+   "origin": {
+    "issue": "#3291",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Friend row on Following (flow-map s021, ExperienceSourcesScreen.swift:387 at map commit); pushed list only when the friend sent Margins on more than one item. J13 covers it.",
+   "role": "step",
+   "distinct_because": "later and ongoing: a friend's new Margins, not the first arrival"
+  },
+  {
+   "id": "following-new-episodes",
+   "name": "Following tab: one row per show, N new, Show screen and Up next",
+   "job": "find what to play next",
+   "use_cases": [
+    "podcasts",
+    "articles"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "pod.following"
+   ],
+   "before": "pod.following",
+   "after": "pod.listening",
+   "entry": {
+    "screen": "ExperienceSourcesScreen",
+    "taps_from_launch": 1,
+    "cite": "ExperienceSourcesScreen.swift:5"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "episode added to the Library and opened or played",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "item-details",
+    "now-playing-player",
+    "rule-suggestion-card",
+    "show-less"
+   ],
+   "fed_by": [
+    "catalog-drawer",
+    "follow-papers",
+    "follow-sheet-paste",
+    "opml-import"
+   ],
+   "siblings": [
+    "library-collections",
+    "play-queue"
+   ],
+   "origin": {
+    "issue": "#1865",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Rows, Quiet group, and the Show screen with 'how new items arrive' (Let me pick / Add every new item) are #1865 (no Design); the Up next card is #3863 (Design 2026-11-13, still open). Followed-article imports are logged to listening signals (Gate1AppModel+FollowedSources.swift:539).",
+   "role": "step"
+  },
+  {
+   "id": "footnote-card",
+   "name": "Footnote card (notes read where cited)",
+   "job": "see what narration skips",
+   "use_cases": [
+    "articles",
+    "papers"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "pap.navigating"
+   ],
+   "before": "pap.navigating",
+   "after": "pap.navigating",
+   "entry": {
+    "screen": "PlaybackScreen",
+    "taps_from_launch": 1,
+    "cite": "FootnoteCardView.swift:4"
+   },
+   "output": {
+    "kind": "none",
+    "what": "a card while a note is read at its citation",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "listening-controls-settings"
+   ],
+   "siblings": [
+    "source-text-peek"
+   ],
+   "origin": {
+    "issue": "#3777",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#3777 Design 2026-11-13"
+   },
+   "status": "merged-unproven",
+   "notes": "#3777 open (needs-owner, found-on-phone). Choice set in two places, see listening-controls-settings.",
+   "role": "control"
+  },
+  {
+   "id": "friend-arrival-in-app",
+   "name": "A friend's Margins arrive (From <friend>, arrival preview, Start with this Margin)",
+   "job": "hear a friend's margins",
+   "use_cases": [
+    "friends",
+    "podcasts"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "fr.sent"
+   ],
+   "before": "c.cold",
+   "after": "fr.friend_heard",
+   "entry": {
+    "screen": "MarginsArrivalPreviewView",
+    "taps_from_launch": 1,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/MarginsArrivalPreviewView.swift:7"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "the friend's item in the Library with their Margins playing in place; sender listed in Following",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "arrival-follow-card",
+    "following-friends",
+    "share-replies-back"
+   ],
+   "fed_by": [
+    "share-margins-sender"
+   ],
+   "siblings": [
+    "web-listener-arrival"
+   ],
+   "origin": {
+    "issue": "#3216",
+    "kind": "owner-prototype",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Link or file opens the item with no Import step (ruling r01; #3291); Play on a fresh item with unheard friend Margins opens the arrival preview cover (flow-map e190, ExperienceItemDetailScreen.swift:678 at map commit). 'From Cole' intro is FriendMarginsIntroViews.swift:5 (#3219). On a first launch it comes before the pick screen (FirstRunPickScreen.swift:7).",
+   "role": "step"
+  },
+  {
+   "id": "friend-help",
+   "name": "Get Help for someone sent Margins",
+   "job": "learn how the app works",
+   "use_cases": [
+    "friends"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "fr.sent"
+   ],
+   "before": "fr.sent",
+   "after": "fr.sent",
+   "entry": {
+    "screen": "HelpScreen",
+    "taps_from_launch": 3,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/FriendHelpScreen.swift:45"
+   },
+   "output": {
+    "kind": "none",
+    "what": "short answers to a receiver's questions",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [],
+   "siblings": [
+    "help-screen"
+   ],
+   "origin": {
+    "issue": "#5268",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5268 Design 2026-11-24"
+   },
+   "status": "merged-unproven",
+   "notes": "Sheet under a stuck friend screen (FriendHelpScreen.swift:80) and FriendHelpSection inside Help (HelpScreen.swift:49). #5268 open, agent-verify.",
+   "role": "control",
+   "distinct_because": "help inside the friend's arrival"
+  },
+  {
+   "id": "google-doc-meeting-notes",
+   "name": "Google Doc / Meet notes link",
+   "job": "get a meeting into the app",
+   "use_cases": [
+    "meetings",
+    "articles"
+   ],
+   "stage": "familiar",
+   "shown_from": "new",
+   "needs": [],
+   "before": "mt.none",
+   "after": "mt.captured",
+   "entry": {
+    "screen": "AddSource.link",
+    "taps_from_launch": 3,
+    "cite": "Gate1AppModel+GoogleDoc.swift:6"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "the Doc's Word export imported as an item; a private Doc shows copy steps",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "record-margin-button"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "live-session",
+    "meeting-transcript-import"
+   ],
+   "origin": {
+    "issue": "#2998",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#2998 Design 2026-12-03"
+   },
+   "status": "merged-unproven",
+   "notes": "GoogleDocImport.swift:4; #2998 open, needs-owner.",
+   "role": "step"
+  },
+  {
+   "id": "guided-tour",
+   "name": "Start with a two-minute tour (Library card, Help checklist)",
+   "job": "learn how the app works",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [],
+   "before": "c.first_sound",
+   "after": "c.first_margin",
+   "entry": {
+    "screen": "ExperienceLibraryScreen",
+    "taps_from_launch": 1,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/ExperienceLibraryScreen.swift:321"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "tour ends at Open Session Export (export file via share sheet)",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "share-margins-sender"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "first-run-pick",
+    "welcome-how-it-works"
+   ],
+   "origin": {
+    "issue": "#1020",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Card shows on a fresh install until core steps are done (OnboardingProgress.swift:107-108), under the pick screen. Core steps include 'Export or copy your Margins' (OnboardingProgress.swift:22-26, HelpScreen.swift:36) and the tour's last stage is Open Session Export (PlaybackScreen.swift:1954): an expert job taught to a new listener. #4679 demotes the tour. No real end outside the app: none: the export step exists to tick a checklist box",
+   "role": "step"
+  },
+  {
+   "id": "hands-free-stop-phrase",
+   "name": "End a Margin by saying “stop margin”",
+   "job": "finish a margin hands-free",
+   "use_cases": [
+    "podcasts",
+    "articles",
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "pod.answered",
+   "after": "pod.answered",
+   "entry": {
+    "screen": "SettingsScreen",
+    "taps_from_launch": 3,
+    "cite": "SettingsScreen.swift:440"
+   },
+   "output": {
+    "kind": "none",
+    "what": "a spoken 'stop margin' / 'end margin' ends and saves the recording",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "record-margin-button"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "headphone-double-press-margin"
+   ],
+   "origin": {
+    "issue": "#3940",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#3940 Design 2026-11-13"
+   },
+   "status": "merged-unproven",
+   "notes": "On by default (SettingsScreen.swift:23 @AppStorage default true); the toggle sits in Settings > Listening > Controls. Owner rule 2026-11-10 (#3650): a Margin never ends on silence. Still needs-human-validation.",
+   "role": "control"
+  },
+  {
+   "id": "headphone-double-press-margin",
+   "name": "Headphone double press: Add a Margin",
+   "job": "make a margin without the screen",
+   "use_cases": [
+    "podcasts",
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "pod.listening"
+   ],
+   "before": "pod.listening",
+   "after": "pod.answered",
+   "entry": {
+    "screen": "SettingsScreen",
+    "taps_from_launch": 3,
+    "cite": "SettingsScreen.swift:432"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "starts (and with #3650 ends and saves) a spoken Margin from the headset",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "margins-tab"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "hands-free-stop-phrase",
+    "live-activity-speak-margin",
+    "record-margin-intent",
+    "siri-add-margin",
+    "watch-margin"
+   ],
+   "origin": {
+    "issue": "#3650",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Picker in Settings > Listening > Controls (skip forward vs Add a Margin). Guess: default is skip forward, so a listener must find the setting to use it.",
+   "role": "step",
+   "distinct_because": "works with the phone in a pocket, from headphones"
+  },
+  {
+   "id": "hear-it-land",
+   "name": "Hear it land (first Margin played back in place)",
+   "job": "know my margin was saved",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "c.first_margin",
+   "after": "c.found_again",
+   "entry": {
+    "screen": "PlaybackScreen",
+    "taps_from_launch": null,
+    "cite": "Gate1AppModel+HearItLand.swift:59"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "automatic playback of the new Margin (spoken) or its card (written), then the source moves on",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "margin-destination-sheet"
+   ],
+   "fed_by": [
+    "record-margin-button",
+    "written-margin"
+   ],
+   "siblings": [],
+   "origin": {
+    "issue": "#4713",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "merged-unproven",
+   "notes": "Real-use proof PASS recorded 2026-11-24 on PR #5243; issue still open with agent-verify. No Design comment on #4713. Only the first spoken Margin plays back.",
+   "role": "step"
+  },
+  {
+   "id": "help-screen",
+   "name": "How Spoken Margins Works (Help)",
+   "job": "learn how the app works",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "new",
+   "shown_from": "familiar",
+   "needs": [],
+   "before": "c.first_sound",
+   "after": "c.first_sound",
+   "entry": {
+    "screen": "HelpScreen",
+    "taps_from_launch": 3,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/SettingsScreen.swift:790"
+   },
+   "output": {
+    "kind": "none",
+    "what": "help text; Start or Resume Guided Tour",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "guided-tour"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "friend-help",
+    "welcome-how-it-works"
+   ],
+   "origin": {
+    "issue": "#1020",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Settings › Help & Diagnostics; also a root sheet (Gate1RootView.swift:87). Its 'Learn the core loop' checklist counts exporting as onboarding (HelpScreen.swift:36). Support link opens Safari (flow-map e024).",
+   "role": "control"
+  },
+  {
+   "id": "hidden-senders",
+   "name": "Hidden senders and Margins (Show again)",
+   "job": "control what friends see about me",
+   "use_cases": [
+    "friends"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "fr.friend_heard"
+   ],
+   "before": "fr.friend_heard",
+   "after": "fr.friend_heard",
+   "entry": {
+    "screen": "SettingsScreen",
+    "taps_from_launch": 3,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/SettingsScreen.swift:639"
+   },
+   "output": {
+    "kind": "none",
+    "what": "a sender or Margin shown again",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [],
+   "siblings": [
+    "opened-receipts"
+   ],
+   "origin": {
+    "issue": "#2846",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "merged-unproven",
+   "notes": "Appears only once something is hidden (HiddenSendersSettingsSection.swift:4-6), so it follows the flow. Hide itself is on the friend's Margin; #2846 open.",
+   "role": "control"
+  },
+  {
+   "id": "import-from-files",
+   "name": "Import from Files (PDF, EPUB, docs, audiobooks, .json, .spokenmargins)",
+   "job": "add something to my library",
+   "use_cases": [
+    "papers",
+    "books_elsewhere",
+    "articles"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "c.cold"
+   ],
+   "before": "pap.none",
+   "after": "pap.added",
+   "entry": {
+    "screen": "ExperienceAddSourceFlow",
+    "taps_from_launch": 2,
+    "cite": "ExperienceAddSourceFlow.swift:397"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "Library items; a link-list .json becomes a collection; a Listening Edition .json goes to the edition import",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "item-details",
+    "library-collections",
+    "listening-edition-import",
+    "timeline-and-pictures"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "listening-edition-import",
+    "quick-folder"
+   ],
+   "origin": {
+    "issue": "unknown (Guess: predates the tracker)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "The tile's help line tells a new listener about 'A Listening Edition collection (.json) or a Margins packet (.spokenmargins)' (ExperienceAddSourceFlow.swift:401), expert-only formats on a first-day screen.",
+   "role": "step",
+   "distinct_because": "starts from a file in Files, not a link"
+  },
+  {
+   "id": "import-inbox",
+   "name": "Import Inbox (failed shares, links waiting)",
+   "job": "fix something that didn't come in",
+   "use_cases": [
+    "articles",
+    "friends",
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "art.added"
+   ],
+   "before": "art.added",
+   "after": "art.added",
+   "entry": {
+    "screen": "ImportInboxScreen",
+    "taps_from_launch": 3,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/SettingsScreen.swift:574"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "retried or deleted imports",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "packet-open-failure"
+   ],
+   "siblings": [
+    "packet-open-failure"
+   ],
+   "origin": {
+    "issue": "#4781",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4781 Design 2026-11-23"
+   },
+   "status": "shipped",
+   "notes": "Row on Settings › Notes & Files (In section) with a count; also 'See why' on the Library's failed-share banner (flow-map e188/e189). Never opens by itself (ImportInboxScreen.swift:4-7).",
+   "role": "recovery"
+  },
+  {
+   "id": "item-details",
+   "name": "Item details (sessions, chapters, map scenes, item menu)",
+   "job": "see an item's details",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "art.added"
+   ],
+   "before": "art.added",
+   "after": "art.listening",
+   "entry": {
+    "screen": "ExperienceItemDetailScreen",
+    "taps_from_launch": 1,
+    "cite": "ExperienceLibraryScreen.swift:944"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "playback from a chapter, scene or session",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "find-the-good-parts",
+    "library-collections",
+    "now-playing-player",
+    "play-queue",
+    "prepare-listening-map",
+    "show-less"
+   ],
+   "fed_by": [
+    "add-source-link",
+    "following-new-episodes",
+    "share-extension-and-safari"
+   ],
+   "siblings": [],
+   "origin": {
+    "issue": "unknown (Guess: predates the tracker)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Flow-map job j07 (0 taps once open). The ⋯ menu stacks Export, PDF/Word comment export, Find the good parts, Make it a draft of…, Show less (ExperienceItemDetailScreen.swift:255-300).",
+   "role": "step"
+  },
+  {
+   "id": "item-markdown-export",
+   "name": "Export Margins from <item> as Markdown (per item group)",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "pkm"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "c.found_again",
+   "after": "pkm.note_written",
+   "entry": {
+    "screen": "ExperienceMarginsScreen",
+    "taps_from_launch": 1,
+    "cite": "ExperienceMarginsScreen.swift:457"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "the notes-folder note for one item, as a .md via the share sheet",
+    "returns_via": null,
+    "terminal": "for Notion and other non-folder apps (#493)"
+   },
+   "feeds": [],
+   "fed_by": [
+    "margins-tab"
+   ],
+   "siblings": [
+    "export-this-margin",
+    "margins-export-menu",
+    "notes-folder-destination",
+    "session-export"
+   ],
+   "origin": {
+    "issue": "#493",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Gate1AppModel+MarginMarkdownShare.swift:7. Item screen's Export opens a different screen (session-export) for nearly the same output.",
+   "role": "step"
+  },
+  {
+   "id": "library-ai-reply-card",
+   "name": "Library card: Your AI's reply",
+   "job": "bring my ai's answer back into the app",
+   "use_cases": [
+    "your_ai"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "ai.handed"
+   ],
+   "before": "ai.handed",
+   "after": "ai.answer_in",
+   "entry": {
+    "screen": "ExperienceLibraryScreen",
+    "taps_from_launch": 0,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/ClipboardLinkOfferCard.swift:230"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "the AI's list imported",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "your-ai-new-shows",
+    "your-ai-share-with-signals"
+   ],
+   "siblings": [
+    "rules-paste-reply",
+    "your-ai-paste-reply"
+   ],
+   "origin": {
+    "issue": "#5472",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5472 Design 2026-11-29"
+   },
+   "status": "merged-unproven",
+   "notes": "Shows only when iOS's link check fires for the copied reply and a reply is expected (#5472 Design; whether probableWebURL fires for JSON is unknown).",
+   "role": "step"
+  },
+  {
+   "id": "library-collections",
+   "name": "Library collections (Add to Collection, Collections view, Play All)",
+   "job": "group my shows and items",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "art.added"
+   ],
+   "before": "art.listening",
+   "after": "art.routine",
+   "entry": {
+    "screen": "ItemCollectionSheet",
+    "taps_from_launch": 2,
+    "cite": "ExperienceLibraryScreen.swift:1009"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "Library collection row with Play All and queue",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "now-playing-player",
+    "play-queue"
+   ],
+   "fed_by": [
+    "following-collections",
+    "link-list-arrival",
+    "quick-folder"
+   ],
+   "siblings": [
+    "following-collections",
+    "play-queue",
+    "quick-folder"
+   ],
+   "origin": {
+    "issue": "#3769",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#3769 Design 2026-11-13, 2026-11-19"
+   },
+   "status": "shipped",
+   "notes": "Add to Collection sheet from #490; collection screen and rows #3769/#5473/#5584 (LibraryCollectionScreen.swift:9). Collections view toggle appears only once a collection exists (ExperienceLibraryScreen.swift:413).",
+   "role": "step"
+  },
+  {
+   "id": "link-list-arrival",
+   "name": "Link list arrival (daily brief lands as a collection)",
+   "job": "add something to my library",
+   "use_cases": [
+    "your_ai",
+    "articles",
+    "podcasts"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "ai.handed"
+   ],
+   "before": "ai.handed",
+   "after": "ai.answer_in",
+   "entry": {
+    "screen": "OUTSIDE_APP",
+    "taps_from_launch": null,
+    "cite": "Gate1AppModel+QuickFolderLinkLists.swift:13"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "Library collection of the listed links (e.g. 'Daily Brief')",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "library-collections",
+    "play-queue"
+   ],
+   "fed_by": [
+    "quick-folder"
+   ],
+   "siblings": [
+    "import-from-files"
+   ],
+   "origin": {
+    "issue": "#4683",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4683 Design 2026-11-22"
+   },
+   "status": "shipped",
+   "notes": "A link list (docs/link-list-format.md) arrives by Quick Folder, Files or the Add Link List shortcut and becomes a collection (ExperienceAddSourceFlow.swift:589). No separate 'Daily Brief' screen: it is a collection named by the AI.",
+   "role": "step"
+  },
+  {
+   "id": "listening-controls-settings",
+   "name": "Listening controls: skip lengths, text navigation, footnotes, headphone double-press",
+   "job": "control how it plays",
+   "use_cases": [
+    "podcasts",
+    "articles",
+    "papers"
+   ],
+   "stage": "familiar",
+   "shown_from": "new",
+   "needs": [
+    "pod.listening"
+   ],
+   "before": "pod.listening",
+   "after": "pod.listening",
+   "entry": {
+    "screen": "SettingsScreen",
+    "taps_from_launch": 3,
+    "cite": "SettingsScreen.swift:417"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "skip unit and lengths; footnote reading choice",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "footnote-card",
+    "now-playing-player"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "footnote-card"
+   ],
+   "origin": {
+    "issue": "#5609 (page layout)",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5609 Design 2026-12-01"
+   },
+   "status": "merged-unproven",
+   "notes": "Footnotes is both a global picker here (SettingsScreen.swift:407) and a per-item question asked on the Timeline (ExperienceTimelineRailScreen.swift:24, :657).",
+   "role": "control"
+  },
+  {
+   "id": "listening-edition-import",
+   "name": "Import Listening Edition",
+   "job": "get chapters and scene summaries for an item",
+   "use_cases": [
+    "articles",
+    "your_ai"
+   ],
+   "stage": "expert",
+   "shown_from": "new",
+   "needs": [
+    "art.added",
+    "ai.handed"
+   ],
+   "before": "ai.handed",
+   "after": "ai.answer_in",
+   "entry": {
+    "screen": "ListeningEditionImportScreen",
+    "taps_from_launch": 3,
+    "cite": "SettingsScreen.swift:578"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "Library item with an AI-made scene map; optional ready notification",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "item-details",
+    "skim"
+   ],
+   "fed_by": [
+    "import-from-files"
+   ],
+   "siblings": [
+    "find-the-good-parts",
+    "prepare-listening-map"
+   ],
+   "origin": {
+    "issue": "#136 (earliest found; feature predates it)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "A Shortcuts + chatbot recipe (docs/pkm-workflows.md:5, a doc file). Three doors: Settings › Notes & Files (SettingsScreen.swift:578), Files import (.json), and the Import Listening Edition shortcut (AddArticleShortcutIntent.swift:185). Shown on a fresh install though it needs an AI recipe built elsewhere.",
+   "role": "step"
+  },
+  {
+   "id": "listening-options",
+   "name": "Listening options sheet (⋯ on Now Playing)",
+   "job": "control how it plays",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "c.first_sound"
+   ],
+   "before": "art.listening",
+   "after": "art.listening",
+   "entry": {
+    "screen": "PlaybackScreen.listeningOptions",
+    "taps_from_launch": 2,
+    "cite": "PlaybackScreen.swift:754"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "speed, voice, follow, summary, Margins, Details, Timeline, Export",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "find-the-good-parts",
+    "listening-options-conversation",
+    "timeline-and-pictures",
+    "voices"
+   ],
+   "fed_by": [
+    "now-playing-player"
+   ],
+   "siblings": [
+    "item-details",
+    "voices"
+   ],
+   "origin": {
+    "issue": "#5333 (layout); content unknown",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "One sheet holds unrelated groups (PlaybackScreen.swift:503-520): speed, sleep timer, text, download (playbackRateControl, :1224), follow options, prepared audio, voice row, on-device speech status, summary and Margins, Find the good parts, Conversation, and the Details/Timeline/Export dock.",
+   "role": "control"
+  },
+  {
+   "id": "listening-options-conversation",
+   "name": "Conversation: Summarize Notes and Paste Assistant Response",
+   "job": "send my margins to my ai and bring its answer back",
+   "use_cases": [
+    "your_ai"
+   ],
+   "stage": "expert",
+   "shown_from": "new",
+   "needs": [
+    "c.first_margin",
+    "ai.handed"
+   ],
+   "before": "ai.handed",
+   "after": "ai.answer_in",
+   "entry": {
+    "screen": "PastedAssistantResponseView",
+    "taps_from_launch": 3,
+    "cite": "PlaybackScreen.swift:1811"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "a chatbot reply as a playable turn on the item; on-device summary",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "now-playing-player"
+   ],
+   "fed_by": [
+    "now-playing-player"
+   ],
+   "siblings": [
+    "add-paste-text",
+    "find-the-good-parts"
+   ],
+   "origin": {
+    "issue": "unknown (Guess: Gate 1; #43 Live Activity sync for AI responses)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Drawn in every Listening options sheet with 'paste a response from another chatbot' (PlaybackScreen.swift:1833) for a first-day listener. Copy notes leaves by pasteboard; the reply returns by paste. A parallel AI door to Settings › Your AI.",
+   "role": "step"
+  },
+  {
+   "id": "live-activity-speak-margin",
+   "name": "Live Activity: Mark / Speak a Margin / Finish",
+   "job": "make a margin without the screen",
+   "use_cases": [
+    "meetings",
+    "books_elsewhere"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "mt.captured"
+   ],
+   "before": "mt.captured",
+   "after": "mt.answered",
+   "entry": {
+    "screen": "OUTSIDE_APP",
+    "taps_from_launch": null,
+    "cite": "LiveSessionActivities.swift:6"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "blind Mark or spoken Margin on the running live session",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "live-session"
+   ],
+   "fed_by": [
+    "live-session"
+   ],
+   "siblings": [
+    "record-margin-intent",
+    "watch-margin"
+   ],
+   "origin": {
+    "issue": "#2481 (finish button #3499)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "merged-unproven",
+   "notes": "Lock Screen card exists only while a live session runs (LiveSessionActivities.swift:62). #2481 open, ready, no Design comment.",
+   "role": "step",
+   "distinct_because": "works from the Lock Screen"
+  },
+  {
+   "id": "live-session",
+   "name": "Live Session (meeting or outside book: blind Marks, spoken Margins, line up)",
+   "job": "get a meeting into the app",
+   "use_cases": [
+    "meetings",
+    "books_elsewhere"
+   ],
+   "stage": "familiar",
+   "shown_from": "new",
+   "needs": [],
+   "before": "mt.none",
+   "after": "mt.captured",
+   "entry": {
+    "screen": "ExperienceAddSourceFlow",
+    "taps_from_launch": 2,
+    "cite": "ExperienceAddSourceFlow.swift:281"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "a Library item from the recording and/or transcript, with Margins placed",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "live-activity-speak-margin",
+    "margins-tab",
+    "move-misfiled-margin"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "google-doc-meeting-notes",
+    "meeting-transcript-import"
+   ],
+   "origin": {
+    "issue": "#1989 / #2481",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#1989 Design 2026-12-03"
+   },
+   "status": "merged-unproven",
+   "notes": "A tile in the Add sheet on a fresh install ('Margins on a meeting or book', ExperiencePresentation.swift:128). Also offered by the destination sheet's More to try 'meetings' row (MarginDestinationMoreToTry.swift:25).",
+   "role": "step",
+   "distinct_because": "captures while the meeting happens; the others import afterward"
+  },
+  {
+   "id": "lock-screen-live-activity",
+   "name": "Lock Screen Live Activity",
+   "job": "control how it plays",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "c.first_sound"
+   ],
+   "before": "c.first_sound",
+   "after": "c.first_sound",
+   "entry": {
+    "screen": "OUTSIDE_APP",
+    "taps_from_launch": null,
+    "cite": "App/SpokenMarginsGate2Widget/Sources/Gate2LiveActivityWidget.swift:384"
+   },
+   "output": {
+    "kind": "none",
+    "what": "play/pause, skip, next chapter, record a Margin, shared Margin actions",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "now-playing-player"
+   ],
+   "siblings": [
+    "now-playing-player",
+    "watch-app"
+   ],
+   "origin": {
+    "issue": "unknown (Guess: Gate 2; #58, #115, #1940 are later work)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Record, next shared Margin and next chapter buttons (Gate2LiveActivityWidget.swift:384-410). Owner-only checks: agents can't see the real Lock Screen (LiveActivityTourPreview.swift:4).",
+   "role": "control",
+   "distinct_because": "outside the app, on the Lock Screen"
+  },
+  {
+   "id": "manage-margin",
+   "name": "Manage this Margin (edit, star, delete with undo, private note)",
+   "job": "fix a margin that came out wrong",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "c.found_again",
+   "after": "c.found_again",
+   "entry": {
+    "screen": "InterjectionDetailView",
+    "taps_from_launch": 4,
+    "cite": "ExperienceMarginDetailView.swift:150"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "edited, starred or deleted Margin",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "margins-tab"
+   ],
+   "fed_by": [
+    "margin-detail"
+   ],
+   "siblings": [
+    "margin-tidy",
+    "move-misfiled-margin",
+    "transcription-retry"
+   ],
+   "origin": {
+    "issue": "#990 (moved, older feature)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Only when the open item and loaded session are this Margin's (flow-map e161 condition; More menu at ExperienceMarginDetailView.swift:150), so from the Margins tab it can be missing. InterjectionDetailView at Gate1RootView.swift:255; has a second Copy with Context (Gate1RootView.swift:317).",
+   "role": "step"
+  },
+  {
+   "id": "margin-destination-sheet",
+   "name": "Where should this go? (after the first Margin)",
+   "job": "choose where my margins go",
+   "use_cases": [
+    "pkm",
+    "friends",
+    "your_ai",
+    "book_club",
+    "meetings"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "c.found_again",
+   "after": "pkm.destination_set",
+   "entry": {
+    "screen": "ExperienceLibraryScreen",
+    "taps_from_launch": null,
+    "cite": "MarginDestinationSheet.swift:129"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "one destination set up (notes folder, Readwise, a person, your AI, a book club); More to try rows",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "notes-folder-destination",
+    "obsidian-linked-notes",
+    "readwise-send"
+   ],
+   "fed_by": [
+    "hear-it-land"
+   ],
+   "siblings": [
+    "notes-folder-destination"
+   ],
+   "origin": {
+    "issue": "#4672",
+    "kind": "owner-prototype",
+    "designed": true,
+    "design_ref": "#4672 Design 2026-11-22"
+   },
+   "status": "merged-unproven",
+   "notes": "Asked once on a cold install after the first Margin is heard (MarginDestinationSheet.swift:5-12); re-openable from Settings > Notes & Files (SettingsScreen.swift:568). Quiz row is off: quizAvailable false until #4709 (Gate1AppModel+MarginDestination.swift:40).",
+   "role": "step"
+  },
+  {
+   "id": "margin-detail",
+   "name": "Margin details (play, transcript, go to moment, Copy with Context, More)",
+   "job": "find and hear my margins again",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "c.found_again",
+   "after": "c.found_again",
+   "entry": {
+    "screen": "ExperienceMarginDetailView",
+    "taps_from_launch": 2,
+    "cite": "ExperienceMarginsScreen.swift:617"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "one Margin's recording, words and place; exits to Now Playing at the moment",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "export-this-margin",
+    "manage-margin",
+    "margin-tidy",
+    "paper-note"
+   ],
+   "fed_by": [
+    "margins-tab"
+   ],
+   "siblings": [
+    "margins-reading-view"
+   ],
+   "origin": {
+    "issue": "pre-history; chevron split #1866",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Also from Now's Recent/Nearby Margins (PlaybackScreen.swift:792, PlaybackNowView.swift:79) and the Timeline (flow-map e137; line drifted since the map). Paper role picker sits here for PDFs (ExperienceMarginDetailView.swift:262).",
+   "role": "step",
+   "distinct_because": "a step after picking a Margin, not a separate door"
+  },
+  {
+   "id": "margin-tidy",
+   "name": "Tidy version card",
+   "job": "fix a margin that came out wrong",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "c.found_again",
+   "after": "c.found_again",
+   "entry": {
+    "screen": "ExperienceMarginDetailView",
+    "taps_from_launch": 3,
+    "cite": "ExperienceMarginDetailView.swift:251"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "an approved tidy text for a spoken Margin; recording and transcript kept",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "notes-folder-destination",
+    "pdf-word-comment-export"
+   ],
+   "fed_by": [
+    "record-margin-button"
+   ],
+   "siblings": [
+    "manage-margin"
+   ],
+   "origin": {
+    "issue": "#4339",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4339 Design 2026-11-15"
+   },
+   "status": "merged-unproven",
+   "notes": "Also inside the PDF comment export sheet (PDFCommentExportSheet.swift:270). #4339 open, needs-owner.",
+   "role": "step"
+  },
+  {
+   "id": "margins-backup-import",
+   "name": "Open the web's Margins backup (.zip) in the app",
+   "job": "move my margins between web and app",
+   "use_cases": [
+    "friends",
+    "all"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "fr.friend_heard"
+   ],
+   "before": "fr.friend_heard",
+   "after": "c.found_again",
+   "entry": {
+    "screen": "OUTSIDE_APP",
+    "taps_from_launch": null,
+    "cite": "Gate1AppModel+MarginsBackup.swift:15"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "every packet in the zip imported, one summary; Library rows update",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "margins-tab"
+   ],
+   "fed_by": [],
+   "siblings": [],
+   "origin": {
+    "issue": "#4719",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "merged-unproven",
+   "notes": "Merged in PR #5865 (HEAD 24931373), Part of #4719. Any .zip opened is taken (line 14). The app has no 'back up' of its own; the backup is made only by the web listener.",
+   "role": "step"
+  },
+  {
+   "id": "margins-export-menu",
+   "name": "Margins tab Export menu: All Margins, one file",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "pkm",
+    "all"
+   ],
+   "stage": "expert",
+   "shown_from": "new",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "c.found_again",
+   "after": "pkm.note_written",
+   "entry": {
+    "screen": "ExperienceMarginsScreen",
+    "taps_from_launch": 2,
+    "cite": "ExperienceMarginsScreen.swift:167"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "one Markdown file of every Margin via the share sheet",
+    "returns_via": null,
+    "terminal": "Guess: a one-off dump to Files/notes app; the listener's job ends there"
+   },
+   "feeds": [],
+   "fed_by": [
+    "margins-tab"
+   ],
+   "siblings": [
+    "batch-export-sessions",
+    "export-this-margin",
+    "item-markdown-export",
+    "notes-folder-destination",
+    "session-export",
+    "todays-margins-shortcut"
+   ],
+   "origin": {
+    "issue": "#1866 / #3211",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#3211 Design 2026-11-10"
+   },
+   "status": "shipped",
+   "notes": "The toolbar Export menu is drawn with no condition (ExperienceMarginsScreen.swift:162-193), so it shows on a fresh install with no Margins. Same menu holds 'Paper notes table' (line 179).",
+   "role": "step"
+  },
+  {
+   "id": "margins-reading-view",
+   "name": "Read all N (every Margin of an item in one scroll)",
+   "job": "find and hear my margins again",
+   "use_cases": [
+    "all",
+    "pkm",
+    "book_club"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "c.found_again",
+   "after": "c.found_again",
+   "entry": {
+    "screen": "ExperienceMarginsScreen",
+    "taps_from_launch": 2,
+    "cite": "ExperienceMarginsScreen.swift:222"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "in-source-order notebook of own and friends' Margins",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "margin-detail"
+   ],
+   "fed_by": [
+    "margins-tab"
+   ],
+   "siblings": [
+    "item-markdown-export",
+    "margins-tab"
+   ],
+   "origin": {
+    "issue": "#5685",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5685 Design 2026-12-02"
+   },
+   "status": "merged-unproven",
+   "notes": "Built on SessionKit ItemNotebook (MarginsReadingView.swift:105-134); also from the item screen (ExperienceItemDetailScreen.swift:376). This is the only 'Notebook'; no weekly review or morning brief exists in this scope.",
+   "role": "step"
+  },
+  {
+   "id": "margins-tab",
+   "name": "Margins tab (Mine / Starred / Shared, by item, newest first)",
+   "job": "find and hear my margins again",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "c.first_margin",
+   "after": "c.found_again",
+   "entry": {
+    "screen": "ExperienceMarginsScreen",
+    "taps_from_launch": 1,
+    "cite": "ExperienceRootViews.swift:44"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "list of Margins; row plays the moment, chevron opens details",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "item-markdown-export",
+    "margin-detail",
+    "margins-export-menu",
+    "margins-reading-view"
+   ],
+   "fed_by": [
+    "record-margin-button",
+    "siri-add-margin",
+    "written-margin"
+   ],
+   "siblings": [
+    "margins-reading-view",
+    "next-margin-pill",
+    "skip-to-your-margins"
+   ],
+   "origin": {
+    "issue": "#1866",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "A tab, so visible on a fresh install; empty state routes to Now Playing or the Library (ExperienceMarginsScreen.swift:471). Flow-map j04/j05 cost 0 taps.",
+   "role": "step",
+   "passes": [
+    "pod.reviewing",
+    "art.reviewing"
+   ]
+  },
+  {
+   "id": "meeting-transcript-import",
+   "name": "Import a meeting transcript (VTT, SRT, txt, docx)",
+   "job": "get a meeting into the app",
+   "use_cases": [
+    "meetings"
+   ],
+   "stage": "familiar",
+   "shown_from": "new",
+   "needs": [],
+   "before": "mt.none",
+   "after": "mt.captured",
+   "entry": {
+    "screen": "ExperienceAddSourceFlow",
+    "taps_from_launch": 3,
+    "cite": "ExperienceAddSourceFlow.swift:538"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "a transcript item in the Library",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "record-margin-button"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "google-doc-meeting-notes",
+    "live-session"
+   ],
+   "origin": {
+    "issue": "#2997",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#2997 Design 2026-11-13"
+   },
+   "status": "merged-unproven",
+   "notes": "J15. Also via share extension handoffs (Gate1AppModel+TranscriptHandoffs.swift:6) and the Quick Folder. #2997 open, agent-verify.",
+   "role": "step"
+  },
+  {
+   "id": "move-misfiled-margin",
+   "name": "Move to an Item (live-session Margin onto a Library item)",
+   "job": "fix a margin that came out wrong",
+   "use_cases": [
+    "meetings",
+    "podcasts",
+    "books_elsewhere"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "mt.captured"
+   ],
+   "before": "mt.answered",
+   "after": "pod.answered",
+   "entry": {
+    "screen": "LiveSessionMarginDetailView",
+    "taps_from_launch": null,
+    "cite": "LiveSessionMarginDetailView.swift:210"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "Margins moved onto an item, with a place where one can be found",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "margins-tab"
+   ],
+   "fed_by": [
+    "live-session",
+    "siri-add-margin",
+    "watch-margin"
+   ],
+   "siblings": [
+    "manage-margin"
+   ],
+   "origin": {
+    "issue": "#4233",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4233 Design 2026-11-15"
+   },
+   "status": "shipped",
+   "notes": "J16. Only live-session Margins can move; a Margin filed on the wrong Library item has no move. Guess: Siri/Watch quick-session Margins reach it only through the live session's screen.",
+   "role": "step"
+  },
+  {
+   "id": "mute-show",
+   "name": "Mute this show / Quiet",
+   "job": "hear less of what i don't want",
+   "use_cases": [
+    "podcasts"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "pod.following"
+   ],
+   "before": "pod.routine",
+   "after": "pod.routine",
+   "entry": {
+    "screen": "ExperienceSourcesScreen",
+    "taps_from_launch": 2,
+    "cite": "ExperienceSourcesScreen.swift:1298"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "show moved to the collapsed Quiet group",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "follow-sheet-paste"
+   ],
+   "siblings": [
+    "not-for-me",
+    "show-less",
+    "unfollow-show"
+   ],
+   "origin": {
+    "issue": "#1865",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Context menu on a show row (ExperienceSourcesScreen.swift:1298 and :1334) and Quiet on the Show screen (ExperienceShowScreen.swift:4). Guess: Mute and Quiet are the same switch under two names.",
+   "role": "step"
+  },
+  {
+   "id": "next-margin-pill",
+   "name": "Next Margin pill (Margins off / Next Margin in 1:18)",
+   "job": "find and hear my margins again",
+   "use_cases": [
+    "podcasts",
+    "friends",
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "pod.answered",
+   "after": "pod.reviewing",
+   "entry": {
+    "screen": "PlaybackScreen",
+    "taps_from_launch": 1,
+    "cite": "PlaybackScreen.swift:358"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "skips to the next Margin's lead-in, or turns Margins off for this listen",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "margins-tab"
+   ],
+   "siblings": [
+    "skip-to-your-margins"
+   ],
+   "origin": {
+    "issue": "#5689 / #5637 (owner's prototype v3)",
+    "kind": "owner-prototype",
+    "designed": true,
+    "design_ref": "#5689 Design 2026-12-02; #5637 Design 2026-12-02"
+   },
+   "status": "shipped",
+   "notes": "NextMarginPill.swift:4-7. Same job as Skip to your Margins on the item screen; the two sit on different screens.",
+   "role": "step"
+  },
+  {
+   "id": "not-for-me",
+   "name": "Not for me (catalog)",
+   "job": "hear less of what i don't want",
+   "use_cases": [
+    "podcasts",
+    "articles"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "c.cold"
+   ],
+   "before": "pod.none",
+   "after": "pod.following",
+   "entry": {
+    "screen": "CatalogDrawerView",
+    "taps_from_launch": 5,
+    "cite": "CatalogPackScreen.swift:106"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "source hidden from the catalog (and unfollowed); 'Not for me (H)' screen with Show again",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "catalog-drawer"
+   ],
+   "siblings": [
+    "mute-show",
+    "show-less",
+    "unfollow-show"
+   ],
+   "origin": {
+    "issue": "#4285",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4285 Design 2026-11-14"
+   },
+   "status": "shipped",
+   "notes": "A fourth way to say 'less of this', kept in its own store (Gate1AppModel+NotForMe.swift:4) apart from Show less marks and rules; only reachable inside the drawer (CatalogDrawer.swift:919).",
+   "role": "step"
+  },
+  {
+   "id": "notes-folder-destination",
+   "name": "Notes folder destination (Margin Output)",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "pkm",
+    "papers"
+   ],
+   "stage": "expert",
+   "shown_from": "new",
+   "needs": [
+    "c.first_margin",
+    "pkm.destination_set"
+   ],
+   "before": "pkm.none",
+   "after": "pkm.routine",
+   "entry": {
+    "screen": "SettingsScreen",
+    "taps_from_launch": 3,
+    "cite": "PKMSettingsViews.swift:84"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "one Markdown note per source in a chosen folder, written on Mark Complete",
+    "returns_via": null,
+    "terminal": "the notes folder IS the destination; the listener reads and links there"
+   },
+   "feeds": [],
+   "fed_by": [
+    "margin-tidy",
+    "record-margin-button"
+   ],
+   "siblings": [
+    "batch-export-sessions",
+    "copy-with-context",
+    "export-this-margin",
+    "item-markdown-export",
+    "margins-export-menu",
+    "obsidian-linked-notes",
+    "readwise-send",
+    "session-export",
+    "todays-margins-shortcut",
+    "zotero-send-margins"
+   ],
+   "origin": {
+    "issue": "#492 (multiple destinations; older feature #161)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Notes & Files card is the first row of Settings on a fresh install (SettingsScreen.swift:139). Sources finished before choosing it get no note (PKMSettingsViews.swift:166). Test Desk follow-ups #5550-#5554.",
+   "role": "step",
+   "passes": [
+    "pkm.note_written"
+   ]
+  },
+  {
+   "id": "now-playing-player",
+   "name": "Now Playing (transport, scrubber, speed, sleep timer, Return to Source)",
+   "job": "control how it plays",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "art.added"
+   ],
+   "before": "art.added",
+   "after": "c.first_sound",
+   "entry": {
+    "screen": "PlaybackScreen",
+    "taps_from_launch": 1,
+    "cite": "ExperienceLibraryScreen.swift:1263"
+   },
+   "output": {
+    "kind": "none",
+    "what": "playback",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "listening-options",
+    "lock-screen-live-activity",
+    "skim",
+    "timeline-and-pictures"
+   ],
+   "fed_by": [
+    "following-new-episodes",
+    "item-details",
+    "play-queue"
+   ],
+   "siblings": [
+    "lock-screen-live-activity",
+    "watch-app"
+   ],
+   "origin": {
+    "issue": "unknown (Guess: Gate 1; sleep timer #87, warning/fade #1979)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Speed is a tap-to-cycle chip on the dock (PlaybackScreen.swift:720) and again, with a long-press menu, inside Listening options together with the sleep timer, source text and Download Again (PlaybackScreen.swift:1241-1299). A rate popover with 'Transcript:'/'Prepared audio:' status lines exists but is never placed (PlaybackScreen.swift:1366, unused).",
+   "role": "control",
+   "distinct_because": "the player itself"
+  },
+  {
+   "id": "obsidian-linked-notes",
+   "name": "Link notes for Obsidian / Create notes for people",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "pkm"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "pkm.destination_set"
+   ],
+   "before": "pkm.destination_set",
+   "after": "pkm.linked",
+   "entry": {
+    "screen": "MarginOutputDestinationScreen",
+    "taps_from_launch": 4,
+    "cite": "PKMSettingsViews.swift:170"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "notes with links to source, publisher and people for Obsidian's graph",
+    "returns_via": null,
+    "terminal": "the vault IS the destination; links point inside the vault"
+   },
+   "feeds": [],
+   "fed_by": [
+    "notes-folder-destination"
+   ],
+   "siblings": [
+    "notes-folder-destination"
+   ],
+   "origin": {
+    "issue": "#4727",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4727 Design 2026-11-29"
+   },
+   "status": "merged-unproven",
+   "notes": "Closed issue. #5552: the source note has no back link into the app, so pkm.linked (back into the app) is not reached. #5553: switches hidden behind a status-looking row.",
+   "role": "step",
+   "distinct_because": "a different destination: an Obsidian vault with links"
+  },
+  {
+   "id": "offline-storage",
+   "name": "Offline Storage (budget, clear reproducible audio, Recently Deleted)",
+   "job": "free up storage",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "new",
+   "needs": [
+    "art.added"
+   ],
+   "before": "art.routine",
+   "after": "art.routine",
+   "entry": {
+    "screen": "ExperienceStorageScreen",
+    "taps_from_launch": 3,
+    "cite": "SettingsScreen.swift:463"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "space freed; budget set",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "audio-preparation-queue",
+    "podcast-download"
+   ],
+   "siblings": [
+    "audio-preparation-queue"
+   ],
+   "origin": {
+    "issue": "#72",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Flow-map job j12 (2 taps on the screen). Settings › Storage also carries 'Prepare Chapters and Scenes Ahead' (SettingsScreen.swift:498), a hear-it-well choice filed under storage.",
+   "role": "control"
+  },
+  {
+   "id": "opened-receipts",
+   "name": "Show when links are opened (and Don't tell <friend>)",
+   "job": "control what friends see about me",
+   "use_cases": [
+    "friends"
+   ],
+   "stage": "familiar",
+   "shown_from": "new",
+   "needs": [],
+   "before": "c.cold",
+   "after": "fr.sent",
+   "entry": {
+    "screen": "SettingsScreen",
+    "taps_from_launch": 3,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/SettingsScreen.swift:615"
+   },
+   "output": {
+    "kind": "none",
+    "what": "a preference; Opened marks on sent links",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "share-margins-sender"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "hidden-senders"
+   ],
+   "origin": {
+    "issue": "#5275",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5275 Design 2026-11-24"
+   },
+   "status": "merged-unproven",
+   "notes": "Settings › Privacy, on by default and visible on a fresh install before anything was ever sent. Per-friend Don't tell under 'From Ana' (FriendMarginsIntroViews.swift:6). #5275 open.",
+   "role": "control"
+  },
+  {
+   "id": "opml-import",
+   "name": "Import from another app (OPML)",
+   "job": "bring my shows from another app",
+   "use_cases": [
+    "podcasts"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "pod.none"
+   ],
+   "before": "pod.none",
+   "after": "pod.following",
+   "entry": {
+    "screen": "OPMLImportScreen",
+    "taps_from_launch": 3,
+    "cite": "FollowSheet.swift:95"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "followed shows from an .opml file",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "following-new-episodes"
+   ],
+   "fed_by": [
+    "export-all-follows"
+   ],
+   "siblings": [
+    "apple-podcasts-import-guide"
+   ],
+   "origin": {
+    "issue": "#463",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Preview with ticks, then Follow N (OPMLImportScreen.swift:6). Also inside the catalog drawer (CatalogDrawer.swift:1179). Personas run confirmed the preview behaves (docs/design/first-run-personas.md).",
+   "role": "step"
+  },
+  {
+   "id": "outside-books",
+   "name": "Books heard elsewhere (New audiobook / New paper book)",
+   "job": "keep margins on a book heard elsewhere",
+   "use_cases": [
+    "books_elsewhere"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "bk.none"
+   ],
+   "before": "bk.none",
+   "after": "bk.answered",
+   "entry": {
+    "screen": "ExperienceAddSourceFlow",
+    "taps_from_launch": 3,
+    "cite": "LiveSessionStartSheet.swift:118"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "one Library book item collecting each session's Margins",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "item-details"
+   ],
+   "fed_by": [
+    "watch-app"
+   ],
+   "siblings": [
+    "import-from-files"
+   ],
+   "origin": {
+    "issue": "#1989",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#1989 Design 2026-12-03"
+   },
+   "status": "merged-unproven",
+   "notes": "Reached through the Live session tile on the Add sheet (ExperienceAddSourceFlow.swift:280), so a book is added under 'Live'. #1989 open; Gate1AppModel+OutsideBook.swift first appears 2026-12-06. J21 is the proof path.",
+   "role": "step",
+   "passes": [
+    "bk.added"
+   ]
+  },
+  {
+   "id": "packet-open-failure",
+   "name": "Couldn't open the friend's file or link",
+   "job": "hear a friend's margins",
+   "use_cases": [
+    "friends"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "fr.sent"
+   ],
+   "before": "fr.sent",
+   "after": "fr.sent",
+   "entry": {
+    "screen": "PacketOpenFailureSheet",
+    "taps_from_launch": null,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/PacketOpenFailureSheet.swift:4"
+   },
+   "output": {
+    "kind": "none",
+    "what": "a sentence, one next step (Try again) and Get Help",
+    "returns_via": "friend-arrival-in-app",
+    "terminal": null
+   },
+   "feeds": [
+    "friend-help"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "import-inbox"
+   ],
+   "origin": {
+    "issue": "#3801",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Over whatever is open; Try again retries a link fetch (flow-map s010). On first launch the withdrawn drawer comes back after it (PacketOpenFailureSheet.swift:99).",
+   "role": "recovery",
+   "distinct_because": "recovery when a file or link fails"
+  },
+  {
+   "id": "paper-note",
+   "name": "Paper note (Purpose, Key findings, three Evidence)",
+   "job": "answer a paper",
+   "use_cases": [
+    "papers"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "pap.added"
+   ],
+   "before": "pap.navigating",
+   "after": "pap.answered",
+   "entry": {
+    "screen": "ExperienceItemDetailScreen",
+    "taps_from_launch": 1,
+    "cite": "ExperienceItemDetailScreen.swift:189"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "Margins tagged with paper roles, arranged as a note on the item screen",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "paper-notes-table",
+    "zotero-send-margins"
+   ],
+   "fed_by": [
+    "record-margin-button",
+    "written-margin"
+   ],
+   "siblings": [
+    "margin-detail"
+   ],
+   "origin": {
+    "issue": "#4340",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4340 Design 2026-11-15"
+   },
+   "status": "merged-unproven",
+   "notes": "PaperNoteSection.swift:4-7; role picker also on Margin details (ExperienceMarginDetailView.swift:262).",
+   "role": "step"
+  },
+  {
+   "id": "paper-notes-table",
+   "name": "Paper notes table (Markdown or CSV)",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "papers"
+   ],
+   "stage": "expert",
+   "shown_from": "new",
+   "needs": [
+    "pap.answered"
+   ],
+   "before": "pap.answered",
+   "after": "pap.exported",
+   "entry": {
+    "screen": "ExperienceMarginsScreen",
+    "taps_from_launch": 3,
+    "cite": "ExperienceMarginsScreen.swift:179"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "one row per paper with a Paper note, via share sheet",
+    "returns_via": null,
+    "terminal": "a literature table for a spreadsheet or notes app"
+   },
+   "feeds": [],
+   "fed_by": [
+    "paper-note"
+   ],
+   "siblings": [
+    "margins-export-menu",
+    "zotero-send-margins"
+   ],
+   "origin": {
+    "issue": "#4340",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4340 Design 2026-11-15"
+   },
+   "status": "merged-unproven",
+   "notes": "Menu row shown disabled on a fresh install until a Paper note exists (ExperienceMarginsScreen.swift:180).",
+   "role": "step"
+  },
+  {
+   "id": "pasted-assistant-response",
+   "name": "Paste Assistant Response (Conversation panel)",
+   "job": "bring my ai's answer back into the app",
+   "use_cases": [
+    "your_ai"
+   ],
+   "stage": "expert",
+   "shown_from": "familiar",
+   "needs": [
+    "ai.handed"
+   ],
+   "before": "ai.handed",
+   "after": "ai.answer_in",
+   "entry": {
+    "screen": "PastedAssistantResponseView",
+    "taps_from_launch": 3,
+    "cite": "PlaybackScreen.swift:1828"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "an assistant turn on the session, playable; a stops reply opens Find the good parts instead",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "copy-with-context"
+   ],
+   "siblings": [],
+   "origin": {
+    "issue": "pre-history (before the 2026-11-13 graft)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Always in Listening options with an active session (PlaybackScreen.swift:519), copy 'paste a response from another chatbot' (line 1833), no prompt or handoff out. Gate1AppModel+Summary.swift:215 reroutes stop replies to #5475's preview: a second door for J17's job.",
+   "role": "step"
+  },
+  {
+   "id": "pdf-arxiv-import",
+   "name": "PDF and arXiv link import, with figure/table clips on the Timeline",
+   "job": "get a paper into the app",
+   "use_cases": [
+    "papers"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [],
+   "before": "pap.none",
+   "after": "pap.navigating",
+   "entry": {
+    "screen": "AddSource.link",
+    "taps_from_launch": 2,
+    "cite": "Gate1AppModel+RemotePDF.swift:4"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "a PDF item with chapters, figure and table clips (#3895)",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "paper-note",
+    "pdf-word-comment-export"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "follow-papers"
+   ],
+   "origin": {
+    "issue": "#758 (clips #3895)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "J7. Also Files import ('PDF or Word, from Files' on the first-run pick, FirstRunPickScreen.swift:546) and a first-run sample paper (FirstRunSamplePaper.swift).",
+   "role": "step"
+  },
+  {
+   "id": "pdf-word-comment-export",
+   "name": "Export PDF / Word with my Margins as comments",
+   "job": "put my margins back into the document",
+   "use_cases": [
+    "papers",
+    "pkm"
+   ],
+   "stage": "expert",
+   "shown_from": "familiar",
+   "needs": [
+    "pap.answered"
+   ],
+   "before": "pap.answered",
+   "after": "pap.exported",
+   "entry": {
+    "screen": "ExperienceItemDetailScreen",
+    "taps_from_launch": 2,
+    "cite": "ExperienceItemDetailScreen.swift:262"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "a copy of the PDF (#4338) or .docx (#4595) with real comments, via share sheet",
+    "returns_via": "revised-drafts-reimport",
+    "terminal": "the annotated document goes to a co-author or reviewer"
+   },
+   "feeds": [],
+   "fed_by": [
+    "margin-tidy",
+    "paper-note"
+   ],
+   "siblings": [
+    "session-export",
+    "zotero-send-margins"
+   ],
+   "origin": {
+    "issue": "#4338 (Word: #4595)",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4338 Design 2026-11-15; #4595 none"
+   },
+   "status": "shipped",
+   "notes": "Disabled until the item has own Margins (ExperienceItemDetailScreen.swift:263). Word row only when a .docx original is kept (line 267).",
+   "role": "step"
+  },
+  {
+   "id": "play-over-music",
+   "name": "Play over music",
+   "job": "choose how it sounds",
+   "use_cases": [
+    "podcasts",
+    "articles"
+   ],
+   "stage": "familiar",
+   "shown_from": "new",
+   "needs": [
+    "c.first_sound"
+   ],
+   "before": "art.listening",
+   "after": "art.listening",
+   "entry": {
+    "screen": "SettingsScreen",
+    "taps_from_launch": 3,
+    "cite": "SettingsScreen.swift:373"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "narration mixes over other apps' music",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "now-playing-player"
+   ],
+   "fed_by": [],
+   "siblings": [],
+   "origin": {
+    "issue": "#4677",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4677 Design 2026-12-03"
+   },
+   "status": "merged-unproven",
+   "notes": "Settings toggle plus a one-time 'Play over your music?' hint and an 'Over music' chip on Now Playing (PlaybackMusicMix.swift:4). #4677 open (ready).",
+   "role": "control"
+  },
+  {
+   "id": "play-queue",
+   "name": "Play queue (Play Next, Add to Queue)",
+   "job": "line up what plays next",
+   "use_cases": [
+    "podcasts",
+    "articles"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "art.added",
+    "pod.listening"
+   ],
+   "before": "pod.listening",
+   "after": "pod.routine",
+   "entry": {
+    "screen": "ExperiencePlayQueueScreen",
+    "taps_from_launch": 2,
+    "cite": "ExperienceItemDetailScreen.swift:603"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "queued items play in order",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "now-playing-player"
+   ],
+   "fed_by": [
+    "item-details",
+    "library-collections",
+    "link-list-arrival"
+   ],
+   "siblings": [
+    "following-new-episodes",
+    "library-collections"
+   ],
+   "origin": {
+    "issue": "#1990",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "The Library's queue row shows only while something is queued (ExperiencePlayQueueScreen.swift:7). Collections' Play All also queues the rest, a second way to line items up.",
+   "role": "step"
+  },
+  {
+   "id": "podcast-download",
+   "name": "Podcast episode download",
+   "job": "listen offline",
+   "use_cases": [
+    "podcasts"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "pod.listening"
+   ],
+   "before": "pod.listening",
+   "after": "pod.listening",
+   "entry": {
+    "screen": "ExperienceItemDetailScreen",
+    "taps_from_launch": 1,
+    "cite": "ExperienceItemDetailScreen.swift:1227"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "episode audio saved on the device",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "now-playing-player",
+    "offline-storage"
+   ],
+   "fed_by": [
+    "following-new-episodes"
+   ],
+   "siblings": [
+    "audio-preparation-queue"
+   ],
+   "origin": {
+    "issue": "unknown (#986 only moved the code)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Download Again on the item screen and on Now Playing's secondary row (PlaybackScreen.swift:1243).",
+   "role": "step"
+  },
+  {
+   "id": "prepare-listening-map",
+   "name": "Prepare Listening Map (on-device chapters and scenes)",
+   "job": "get chapters and scene summaries for an item",
+   "use_cases": [
+    "podcasts",
+    "articles",
+    "papers"
+   ],
+   "stage": "familiar",
+   "shown_from": "new",
+   "needs": [
+    "art.added"
+   ],
+   "before": "art.added",
+   "after": "pap.navigating",
+   "entry": {
+    "screen": "ExperienceItemDetailScreen",
+    "taps_from_launch": 2,
+    "cite": "ExperienceItemDetailScreen.swift:1307"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "scene map with summaries on the item",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "skim",
+    "timeline-and-pictures"
+   ],
+   "fed_by": [
+    "item-details"
+   ],
+   "siblings": [
+    "find-the-good-parts",
+    "listening-edition-import"
+   ],
+   "origin": {
+    "issue": "#3450",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "merged-unproven",
+   "notes": "Also automatic via Settings › Storage › Prepare Chapters and Scenes Ahead (SettingsScreen.swift:498). #3450 open, needs-human-validation.",
+   "role": "step"
+  },
+  {
+   "id": "quick-folder",
+   "name": "Quick Folder (watched folder, becomes a collection)",
+   "job": "add something to my library",
+   "use_cases": [
+    "articles",
+    "papers",
+    "your_ai",
+    "pkm"
+   ],
+   "stage": "expert",
+   "shown_from": "new",
+   "needs": [
+    "art.added"
+   ],
+   "before": "art.added",
+   "after": "art.routine",
+   "entry": {
+    "screen": "AddSource.quickFolder",
+    "taps_from_launch": 2,
+    "cite": "ExperienceAddSourceFlow.swift:415"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "items from new files; the folder as a Library collection; a Following row when files wait or the folder breaks",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "library-collections",
+    "link-list-arrival"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "import-from-files",
+    "import-inbox",
+    "library-collections"
+   ],
+   "origin": {
+    "issue": "#3770",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#3770 Design 2026-11-13"
+   },
+   "status": "merged-unproven",
+   "notes": "Three homes: Add sheet tile, Following row per folder (ExperienceSourcesScreen.swift:215), and Settings › Notes & Files rows (SettingsScreen.swift:572). Picked folder becomes a collection per #3769 (ExperienceAddSourceFlow.swift:589). #3770 open.",
+   "role": "step"
+  },
+  {
+   "id": "read-later-services",
+   "name": "Read Later Services (Readwise Reader, Raindrop.io)",
+   "job": "add something to my library",
+   "use_cases": [
+    "articles"
+   ],
+   "stage": "expert",
+   "shown_from": "new",
+   "needs": [
+    "art.added"
+   ],
+   "before": "art.added",
+   "after": "art.routine",
+   "entry": {
+    "screen": "ReadLaterScreen",
+    "taps_from_launch": 3,
+    "cite": "SettingsScreen.swift:606"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "articles picked one by one become Library items",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "item-details"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "share-extension-and-safari"
+   ],
+   "origin": {
+    "issue": "unknown (Guess: predates the tracker; #621, #944 are later fixes)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Manual picker, not a sync: 'Add to Spoken Margins' per article (PKMSettingsViews.swift:472). The same screen holds the outbound 'Send Margins to Readwise' section (PKMSettingsViews.swift:457), so an import screen also exports.",
+   "role": "step",
+   "distinct_because": "pulls from a read-later service the listener already uses"
+  },
+  {
+   "id": "readwise-send",
+   "name": "Send Margins to Readwise",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "pkm",
+    "articles"
+   ],
+   "stage": "expert",
+   "shown_from": "familiar",
+   "needs": [
+    "pkm.destination_set"
+   ],
+   "before": "pkm.none",
+   "after": "pkm.note_written",
+   "entry": {
+    "screen": "ReadLaterScreen",
+    "taps_from_launch": 3,
+    "cite": "PKMSettingsViews.swift:504"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "Margins as Readwise highlights, synced once a minute while active",
+    "returns_via": null,
+    "terminal": "Readwise IS the destination"
+   },
+   "feeds": [],
+   "fed_by": [
+    "record-margin-button"
+   ],
+   "siblings": [
+    "notes-folder-destination",
+    "zotero-send-margins"
+   ],
+   "origin": {
+    "issue": "#172",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Two doors: Settings > Connected Apps > Read Later Services and the destination sheet's My notes > Readwise (MarginDestinationSheet.swift:475). The same token connection also imports Read Later documents (PKMSettingsViews.swift:441). returns_via was 'readwise-open-in-readwise(guess: ExperienceItemDetailScreen.swift:1517 opens Safari, not back in)' (not a recorded feature).",
+   "role": "step",
+   "distinct_because": "a different destination: Readwise"
+  },
+  {
+   "id": "recipient-import-choice",
+   "name": "Import shared Margins (choice sheet)",
+   "job": "hear a friend's margins",
+   "use_cases": [
+    "friends"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "fr.sent"
+   ],
+   "before": "fr.sent",
+   "after": "fr.friend_heard",
+   "entry": {
+    "screen": "Build23RecipientSharingExperience",
+    "taps_from_launch": null,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/SharedPacketImportSheet.swift:25"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "imported Margins on the listener's copy of the item",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "friend-arrival-in-app"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "friend-arrival-in-app"
+   ],
+   "origin": {
+    "issue": "#3291",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Only when the file needs a choice: already imported, a Listening Map, or the episode is missing (flow-map s008); can hop into Add to Library to supply the source (e049). Reachable only from outside the app (flow-map screen reachable=false).",
+   "role": "step"
+  },
+  {
+   "id": "record-margin-button",
+   "name": "Add a Margin (record a spoken Margin)",
+   "job": "make a margin while listening",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "c.first_sound"
+   ],
+   "before": "c.first_sound",
+   "after": "c.first_margin",
+   "entry": {
+    "screen": "PlaybackScreen",
+    "taps_from_launch": 2,
+    "cite": "PlaybackScreen.swift:730"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "spoken Margin anchored to the source, transcribed on device",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "hear-it-land",
+    "margin-destination-sheet",
+    "margin-detail",
+    "margins-tab",
+    "notes-folder-destination"
+   ],
+   "fed_by": [
+    "first-margin-prompt"
+   ],
+   "siblings": [
+    "headphone-double-press-margin",
+    "live-activity-speak-margin",
+    "record-margin-intent",
+    "siri-add-margin",
+    "watch-margin",
+    "written-margin"
+   ],
+   "origin": {
+    "issue": "pre-history (before the 2026-11-13 repo graft)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Also on the mini player microphone (MiniPlayer.swift:143, flow-map e061-e069) and the first-run prompt card (FirstMarginPromptCard.swift:3, #2852/#5602). J3 and J11 cover it.",
+   "role": "step",
+   "passes": [
+    "pod.answered",
+    "art.answered",
+    "pap.answered"
+   ]
+  },
+  {
+   "id": "record-margin-intent",
+   "name": "Siri / Shortcuts: Record a Margin (opens the app and records)",
+   "job": "make a margin without the screen",
+   "use_cases": [
+    "podcasts",
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "expert",
+   "needs": [
+    "pod.listening"
+   ],
+   "before": "pod.listening",
+   "after": "pod.answered",
+   "entry": {
+    "screen": "OUTSIDE_APP",
+    "taps_from_launch": 1,
+    "cite": "RecordMarginShortcutIntent.swift:42"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "spoken Margin on the player's item or the live session",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "margins-tab"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "add-voice-margin-intent",
+    "headphone-double-press-margin",
+    "siri-add-margin"
+   ],
+   "origin": {
+    "issue": "#4923",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "merged-unproven",
+   "notes": "Flow-map job j18 (1 tap). Help teaches only the Shortcut, not the Siri phrase, until #4814's phone check (SpokenMarginsAppShortcuts.swift:34-36), so only a listener who builds a Shortcut/Back Tap finds it. Still status: needs-human-validation.",
+   "role": "step"
+  },
+  {
+   "id": "reply-mailbox",
+   "name": "Reply box on a share link (friend's answers come back quietly)",
+   "job": "answer a friend's margins",
+   "use_cases": [
+    "friends"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "fr.sent"
+   ],
+   "before": "fr.sent",
+   "after": "fr.heard_reply",
+   "entry": {
+    "screen": "ExperienceSourcesScreen",
+    "taps_from_launch": null,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/ReplyBoxCoordinator.swift:20"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "friend's replies imported onto the item, banner; Stop and Report rows",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "following-friends"
+   ],
+   "fed_by": [
+    "share-margins-sender",
+    "web-reply-share"
+   ],
+   "siblings": [
+    "share-replies-back",
+    "web-reply-share"
+   ],
+   "origin": {
+    "issue": "#4675",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4675 Design 2026-11-22"
+   },
+   "status": "merged-unproven",
+   "notes": "Built only with SM_LINK_REPLIES, which follows SM_SHARE_LINK_CREATION (ReplyBoxCoordinator.swift:7-9). Pickup on foreground or Following pull-down. Report/Stop rows in a friend card's About (ReplyBoxCardActions.swift:4).",
+   "role": "step"
+  },
+  {
+   "id": "revised-drafts-reimport",
+   "name": "Revised drafts (Draft 2 of 2, Make it a draft of…)",
+   "job": "keep my margins across revisions of my document",
+   "use_cases": [
+    "papers",
+    "pkm"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "pap.answered"
+   ],
+   "before": "pap.exported",
+   "after": "pap.answered",
+   "entry": {
+    "screen": "ExperienceItemDetailScreen",
+    "taps_from_launch": 2,
+    "cite": "ExperienceItemDetailScreen.swift:280"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "a new draft linked to earlier drafts; earlier Margins reachable from the new draft",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "margins-reading-view"
+   ],
+   "fed_by": [
+    "pdf-word-comment-export"
+   ],
+   "siblings": [],
+   "origin": {
+    "issue": "#5523",
+    "kind": "owner-prototype",
+    "designed": true,
+    "design_ref": "#5523 Design 2026-12-04"
+   },
+   "status": "merged-unproven",
+   "notes": "Gate1AppModel+Drafts.swift:5-7, DraftsSheet.swift:4-8; auto-match on import (Gate1AppModel+FileImport.swift:361). #5523 open, owner check owed after PR #5778.",
+   "role": "step"
+  },
+  {
+   "id": "rule-suggestion-card",
+   "name": "Suggested rule card on Following ('Skip <show> episodes about “x”?')",
+   "job": "hear less of what i don't want",
+   "use_cases": [
+    "podcasts",
+    "articles"
+   ],
+   "stage": "expert",
+   "shown_from": "familiar",
+   "needs": [
+    "pod.routine",
+    "history:2w"
+   ],
+   "before": "pod.routine",
+   "after": "pod.routine",
+   "entry": {
+    "screen": "ExperienceSourcesScreen",
+    "taps_from_launch": 1,
+    "cite": "FollowingListCards.swift:100"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "a listening rule turned on; matching episodes skipped ('Hear it anyway' to override)",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "following-new-episodes",
+    "show-less"
+   ],
+   "siblings": [
+    "show-less"
+   ],
+   "origin": {
+    "issue": "#4046",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4046 Design 2026-11-13"
+   },
+   "status": "merged-unproven",
+   "notes": "On-device learner over Show less marks (RuleSuggestionWords, ShowLessAndSuggestions.swift:64). The Rules screen (Following › Lists › Rules) is where these land and where 'Send my listening' lives, so on-device rules and AI rules overlap.",
+   "role": "step"
+  },
+  {
+   "id": "rules-paste-reply",
+   "name": "Rules: Paste reply › From your AI rule cards (Turn on / No thanks)",
+   "job": "bring my ai's answer back into the app",
+   "use_cases": [
+    "your_ai",
+    "podcasts"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "ai.handed"
+   ],
+   "before": "ai.handed",
+   "after": "ai.answer_in",
+   "entry": {
+    "screen": "RulesScreen",
+    "taps_from_launch": 4,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/TalkWithYourAICard.swift:67"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "listening rules turned on; Worth sending to a friend list",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "share-margins-sender",
+    "show-less"
+   ],
+   "fed_by": [
+    "rules-send-my-listening"
+   ],
+   "siblings": [
+    "library-ai-reply-card",
+    "your-ai-paste-reply"
+   ],
+   "origin": {
+    "issue": "#4050",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4050 Design 2026-12-03"
+   },
+   "status": "merged-unproven",
+   "notes": "Cards with Would skip m of n preview (RulesScreen.swift:225-240). A worthSending reply pasted via Paste & go opens Rules (J18 step 8).",
+   "role": "step"
+  },
+  {
+   "id": "rules-send-my-listening",
+   "name": "Rules: Talk it over with your AI › Send my listening",
+   "job": "send listening data to my ai",
+   "use_cases": [
+    "your_ai",
+    "podcasts"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "pod.listening",
+    "history:30d"
+   ],
+   "before": "pod.routine",
+   "after": "ai.handed",
+   "entry": {
+    "screen": "RulesScreen",
+    "taps_from_launch": 4,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/TalkWithYourAICard.swift:42"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "'Spoken Margins listening <date>.md' (summary, optional Margin words, rules how-to) via share sheet",
+    "returns_via": "rules-paste-reply",
+    "terminal": null
+   },
+   "feeds": [
+    "rules-paste-reply"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "export-listening-signals",
+    "your-ai-new-shows",
+    "your-ai-share-with-signals"
+   ],
+   "origin": {
+    "issue": "#4050",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4050 Design 2026-11-13, 2026-12-03"
+   },
+   "status": "merged-unproven",
+   "notes": "Following › Collections button (hidden while nothing is followed, ExperienceSourcesScreen.swift:322-331) › Rules (FollowListsScreen.swift:115) › Send my listening. Includes 'Include what my Margins say' switch (SendMyListeningSheet.swift:35). Merged in PR #5757 (2026-12-04); #4050 open.",
+   "role": "step"
+  },
+  {
+   "id": "session-export",
+   "name": "Share this session / Export Session (ExportScreen)",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "pkm",
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "c.first_sound"
+   ],
+   "before": "c.found_again",
+   "after": "pkm.note_written",
+   "entry": {
+    "screen": "ExportScreen",
+    "taps_from_launch": 3,
+    "cite": "ExperienceItemDetailScreen.swift:255"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "one session's Markdown (and spoken-note audio) via share sheet or Copy",
+    "returns_via": null,
+    "terminal": "Guess: a one-off document; no import path back"
+   },
+   "feeds": [],
+   "fed_by": [
+    "record-margin-button"
+   ],
+   "siblings": [
+    "batch-export-sessions",
+    "export-this-margin",
+    "item-markdown-export",
+    "margins-export-menu"
+   ],
+   "origin": {
+    "issue": "pre-history (guided tour stage exportSession)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Five doors: item options > Export, session row doc.text (ExperienceItemDetailScreen.swift:1183), Timeline toolbar (ExperienceTimelineRailScreen.swift:218), Listening options > Export (PlaybackScreen.swift:852), and the guided tour's Open Session Export (PlaybackScreen.swift:1954), which teaches a new listener export.",
+   "role": "step"
+  },
+  {
+   "id": "share-beta-instructions",
+   "name": "Share beta instructions",
+   "job": "invite a friend to the app",
+   "use_cases": [
+    "friends"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [],
+   "before": "c.first_sound",
+   "after": "c.first_sound",
+   "entry": {
+    "screen": "SettingsScreen",
+    "taps_from_launch": 3,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/SettingsScreen.swift:807"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "fixed message with spokenmargins.com/join via share sheet",
+    "returns_via": "web-app-invite",
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [],
+   "siblings": [
+    "share-margins-sender",
+    "web-app-invite"
+   ],
+   "origin": {
+    "issue": "#1770",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Only while distributed via TestFlight; removed before the App Store (SettingsScreen.swift:804-806). No real end outside the app: none: the friend installs; nothing comes back to the sender",
+   "role": "step"
+  },
+  {
+   "id": "share-diagnostics",
+   "name": "Share Diagnostics",
+   "job": "report a problem to the developer",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "new",
+   "needs": [],
+   "before": "c.cold",
+   "after": "c.cold",
+   "entry": {
+    "screen": "SettingsScreen",
+    "taps_from_launch": 1,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/SettingsScreen.swift:744"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "diagnostics file via share sheet",
+    "returns_via": null,
+    "terminal": "the developer is the destination: it is a bug report, not a listener result"
+   },
+   "feeds": [],
+   "fed_by": [],
+   "siblings": [],
+   "origin": {
+    "issue": "#4781",
+    "kind": "diagnostic",
+    "designed": true,
+    "design_ref": "#4781 Design 2026-11-23"
+   },
+   "status": "shipped",
+   "notes": "Two doors on one tab: a 'Diagnostics' toolbar button on the Settings root (SettingsScreen.swift:193) and a row in Help & Diagnostics (SettingsScreen.swift:772), plus a Shortcuts action. Top-right of Settings on a fresh install. No real end outside the app: none: the developer is the destination; nothing comes back in-app",
+   "role": "control"
+  },
+  {
+   "id": "share-extension-and-safari",
+   "name": "Share sheet, Safari extension and Add Article shortcut",
+   "job": "add something to my library",
+   "use_cases": [
+    "articles",
+    "papers",
+    "podcasts"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "c.cold"
+   ],
+   "before": "art.none",
+   "after": "art.added",
+   "entry": {
+    "screen": "OUTSIDE_APP",
+    "taps_from_launch": null,
+    "cite": "SpokenMarginsApp.swift:253"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "Library item opened on its item screen",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "item-details"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "add-paste-text",
+    "add-source-link"
+   ],
+   "origin": {
+    "issue": "unknown (Guess: Gate 5 era, before the tracker; #658, #662 are later fixes)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Flow-map edges e176, e177, e180 land on the item screen. Nothing in the app shows a new listener that the extension or shortcut exists. Guess: discovery is only through Help.",
+   "role": "step",
+   "distinct_because": "starts outside the app, in Safari or another app's share sheet"
+  },
+  {
+   "id": "share-follow-list",
+   "name": "Share list (collection as OPML, optional rules)",
+   "job": "share my follows with a friend",
+   "use_cases": [
+    "podcasts",
+    "friends"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "pod.following"
+   ],
+   "before": "pod.routine",
+   "after": "pod.routine",
+   "entry": {
+    "screen": "FollowListScreen",
+    "taps_from_launch": 4,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/FollowListScreen.swift:365"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "<list>.opml via share sheet",
+    "returns_via": "follow-sheet-paste",
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "your-ai-new-shows"
+   ],
+   "siblings": [],
+   "origin": {
+    "issue": "#4046",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4046 Design 2026-11-13"
+   },
+   "status": "merged-unproven",
+   "notes": "Include this list's rules switch when the list has rules on. A friend brings it back through Follow sheet paste / Add a list by link. returns_via was 'add-list-by-link (guess id, Follow sheet paste, other scope)' (not a recorded feature).",
+   "role": "step"
+  },
+  {
+   "id": "share-link-consent",
+   "name": "Share as a link? (first-link consent alert)",
+   "job": "send margins to a friend",
+   "use_cases": [
+    "friends"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "pod.answered",
+   "after": "fr.sent",
+   "entry": {
+    "screen": "Build23SenderSharingExperience",
+    "taps_from_launch": 3,
+    "cite": "Packages/SessionKit/Sources/SessionKit/ServerSendConsent.swift:80"
+   },
+   "output": {
+    "kind": "none",
+    "what": "consent recorded; then share sheet",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "share-margins-sender"
+   ],
+   "fed_by": [],
+   "siblings": [],
+   "origin": {
+    "issue": "#3750",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Shown once per install before the first link is made (flow-map s004, ShareLinkSender.swift:454 at map commit). Guess: origin may be the share-link server consent work under #3216; title string is ServerSendConsent.title.",
+   "role": "step"
+  },
+  {
+   "id": "share-margins-sender",
+   "name": "Share Margins (Share link / Send as a file)",
+   "job": "send margins to a friend",
+   "use_cases": [
+    "friends",
+    "podcasts",
+    "articles"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "pod.answered",
+   "after": "fr.sent",
+   "entry": {
+    "screen": "Build23SenderSharingExperience",
+    "taps_from_launch": 2,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/Build23SenderSharingExperience.swift:408"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": ".spokenmargins file or share link via the system share sheet (Messages etc.)",
+    "returns_via": "reply-mailbox",
+    "terminal": null
+   },
+   "feeds": [
+    "friend-arrival-in-app",
+    "web-listener-arrival"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "share-replies-back",
+    "web-reply-share"
+   ],
+   "origin": {
+    "issue": "#3216",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Entries: Now Playing Share (PlaybackScreen.swift:747), finished card (PlaybackScreen.swift:606), Margins tab item heading (flow-map e147), item header (e184), Margin detail More (e158); five doors to one sheet. Link is the main button when built with SM_SHARE_LINK_CREATION, file is second (#3750, Build23SenderSharingExperience.swift:397); paused/ended links lead with file (#1728). Returns via the friend's reply file or reply box. returns_via was 'share-replies-back-received' (not a recorded feature).",
+   "role": "step"
+  },
+  {
+   "id": "share-replies-back",
+   "name": "Share replies with <friend>",
+   "job": "answer a friend's margins",
+   "use_cases": [
+    "friends"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "fr.friend_heard"
+   ],
+   "before": "fr.friend_heard",
+   "after": "fr.replied",
+   "entry": {
+    "screen": "ExperienceMarginsScreen",
+    "taps_from_launch": 1,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/ExperienceMarginsScreen.swift:371"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "replies-only .spokenmargins packet or link via share sheet",
+    "returns_via": "friend-arrival-in-app",
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "friend-arrival-in-app"
+   ],
+   "siblings": [
+    "share-margins-sender",
+    "web-reply-share"
+   ],
+   "origin": {
+    "issue": "#3221",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Row under an item's heading on the Margins tab once the listener answered a friend's Margins (flow-map s002); Now Playing Share opens the same sheet with replies picked (flow-map s06). Opens the same Build23 sender sheet as share-margins-sender.",
+   "role": "step"
+  },
+  {
+   "id": "show-less",
+   "name": "Show less like this",
+   "job": "hear less of what i don't want",
+   "use_cases": [
+    "podcasts",
+    "articles"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "pod.following",
+    "pod.listening"
+   ],
+   "before": "pod.routine",
+   "after": "pod.routine",
+   "entry": {
+    "screen": "ExperienceShowScreen",
+    "taps_from_launch": 4,
+    "cite": "ExperienceSourcesScreen.swift:1319"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "episode marked; stops counting as new; feeds the rule learner",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "rule-suggestion-card"
+   ],
+   "fed_by": [
+    "following-new-episodes"
+   ],
+   "siblings": [
+    "mute-show",
+    "not-for-me",
+    "rule-suggestion-card",
+    "unfollow-show"
+   ],
+   "origin": {
+    "issue": "#4046",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4046 Design 2026-11-13"
+   },
+   "status": "merged-unproven",
+   "notes": "On Show screen episode rows and on the item screen's menu (ExperienceItemDetailScreen.swift:284), the same mark. Each mark reruns the learner (Gate1AppModel+ShowLess.swift:31). #4046 is still open.",
+   "role": "step"
+  },
+  {
+   "id": "siri-add-margin",
+   "name": "Siri / Shortcuts: Add Margin (dictated text)",
+   "job": "make a margin without the screen",
+   "use_cases": [
+    "podcasts",
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "pod.listening"
+   ],
+   "before": "pod.listening",
+   "after": "pod.answered",
+   "entry": {
+    "screen": "OUTSIDE_APP",
+    "taps_from_launch": null,
+    "cite": "SpokenMarginsAppShortcuts.swift:20"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "written Margin on the playing item, a chosen Library item, the live session or a quick session",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "margins-tab",
+    "todays-margins-shortcut"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "add-voice-margin-intent",
+    "headphone-double-press-margin",
+    "record-margin-intent",
+    "watch-margin",
+    "written-margin"
+   ],
+   "origin": {
+    "issue": "#1073 (route widened in #3880)",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#3880 Design 2026-11-09"
+   },
+   "status": "shipped",
+   "notes": "AddMarginShortcutIntent.swift:48-51. Help teaches the phrases (SpokenMarginsAppShortcuts.swift:10). A Margin filed into a quick session needs a way back to an item: see move-misfiled-margin.",
+   "role": "step"
+  },
+  {
+   "id": "skim",
+   "name": "Skim and Next chapter (with summary)",
+   "job": "skip to the parts worth hearing",
+   "use_cases": [
+    "podcasts",
+    "articles",
+    "papers"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "pap.navigating"
+   ],
+   "before": "art.listening",
+   "after": "pap.navigating",
+   "entry": {
+    "screen": "PlaybackScreen",
+    "taps_from_launch": 1,
+    "cite": "PlaybackScreen.swift:575"
+   },
+   "output": {
+    "kind": "none",
+    "what": "playback moves to the next chapter or Margin; a skipped chapter's summary is read",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "find-the-good-parts",
+    "listening-edition-import",
+    "prepare-listening-map"
+   ],
+   "siblings": [
+    "find-the-good-parts",
+    "next-margin-pill",
+    "timeline-and-pictures"
+   ],
+   "origin": {
+    "issue": "#460",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Skim #460 (no Design), Next chapter summary #569, text Skim #1471; same buttons on the Lock Screen (#115).",
+   "role": "step"
+  },
+  {
+   "id": "skip-to-your-margins",
+   "name": "Skip to your Margins (item screen)",
+   "job": "find and hear my margins again",
+   "use_cases": [
+    "podcasts",
+    "articles",
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "pod.answered",
+   "after": "pod.reviewing",
+   "entry": {
+    "screen": "ExperienceItemDetailScreen",
+    "taps_from_launch": 1,
+    "cite": "ExperienceItemDetailScreen.swift:793"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "plays from your first voiced Margin's lead-in and skims to the next",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "record-margin-button"
+   ],
+   "siblings": [
+    "margins-tab",
+    "next-margin-pill"
+   ],
+   "origin": {
+    "issue": "#5637 (bug #5794 open)",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5637 Design 2026-12-02"
+   },
+   "status": "merged-unproven",
+   "notes": "MarginsTabSource.swift:212-224. #5794 (open bug): it offered Margins already passed.",
+   "role": "step"
+  },
+  {
+   "id": "source-text-peek",
+   "name": "Source text and Find in text",
+   "job": "see what narration skips",
+   "use_cases": [
+    "articles",
+    "papers"
+   ],
+   "stage": "familiar",
+   "shown_from": "new",
+   "needs": [
+    "c.first_sound"
+   ],
+   "before": "art.listening",
+   "after": "art.listening",
+   "entry": {
+    "screen": "NativeTextPeekView",
+    "taps_from_launch": 2,
+    "cite": "PlaybackScreen.swift:268"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "reader at the playing sentence; search jumps",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "now-playing-player"
+   ],
+   "fed_by": [
+    "now-playing-player"
+   ],
+   "siblings": [
+    "footnote-card",
+    "timeline-and-pictures"
+   ],
+   "origin": {
+    "issue": "#1547 (bug fix; feature predates it)",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Two doors: tap a passage on the Now pane (PlaybackScreen.swift:268) or the Text icon inside Listening options (PlaybackScreen.swift:1254). Find in text sits only on the Timeline pane's toolbar (PlaybackScreen.swift:476).",
+   "role": "control"
+  },
+  {
+   "id": "spoken-note",
+   "name": "Spoken Note (dictate an idea, read it back, export)",
+   "job": "capture my own idea",
+   "use_cases": [
+    "pkm"
+   ],
+   "stage": "familiar",
+   "shown_from": "new",
+   "needs": [],
+   "before": "c.cold",
+   "after": "pkm.note_written",
+   "entry": {
+    "screen": "ExperienceAddSourceFlow",
+    "taps_from_launch": 2,
+    "cite": "ExperienceAddSourceFlow.swift:283"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "a note item; Mark Complete writes it to the export folder (#3661), Export gives text or audio+text (#3660)",
+    "returns_via": null,
+    "terminal": "the notes folder IS the destination"
+   },
+   "feeds": [
+    "notes-folder-destination"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "notes-folder-destination",
+    "record-margin-button"
+   ],
+   "origin": {
+    "issue": "#3660 / #3661",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Add sheet tile on a fresh install (ExperiencePresentation.swift:129). Export choice dialog at ExportScreen.swift:431.",
+   "role": "step"
+  },
+  {
+   "id": "terms-before-you-listen",
+   "name": "Before you listen (Terms + On-Device Voice picture)",
+   "job": "agree to terms",
+   "use_cases": [
+    "articles",
+    "papers"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [],
+   "before": "c.cold",
+   "after": "c.first_sound",
+   "entry": {
+    "screen": "SpokenMarginsTermsView",
+    "taps_from_launch": 1,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/SpokenMarginsTermsView.swift:117"
+   },
+   "output": {
+    "kind": "none",
+    "what": "Terms accepted or iOS voice chosen",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "voices",
+    "welcome-how-it-works"
+   ],
+   "fed_by": [],
+   "siblings": [],
+   "origin": {
+    "issue": "#2853",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Sheet at the first Play of text read by an on-device voice only (Gate1RootView.swift:72; PlaybackTermsGate). Picture added by #5597 (OnDeviceVoicePicture.swift:3). Podcasts never meet it.",
+   "role": "step"
+  },
+  {
+   "id": "timeline-and-pictures",
+   "name": "Timeline (chapters, scenes, Margins, figures and pictures)",
+   "job": "find a place in an item",
+   "use_cases": [
+    "papers",
+    "articles",
+    "podcasts"
+   ],
+   "stage": "familiar",
+   "shown_from": "new",
+   "needs": [
+    "c.first_sound"
+   ],
+   "before": "pap.added",
+   "after": "pap.navigating",
+   "entry": {
+    "screen": "ExperienceTimelineRailScreen",
+    "taps_from_launch": 2,
+    "cite": "PlaybackScreen.swift:629"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "jump to a chapter/scene; a figure or table at full size",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "now-playing-player"
+   ],
+   "fed_by": [
+    "import-from-files",
+    "prepare-listening-map"
+   ],
+   "siblings": [
+    "item-details",
+    "source-text-peek"
+   ],
+   "origin": {
+    "issue": "#3895",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Four doors: pane switch, pull past the end of Now, Listening options dock, and guided tour (flow-map e108, e109, e125, e128). Pictures load only when the Timeline opens (#4411, owner's call 2026-11-17).",
+   "role": "step"
+  },
+  {
+   "id": "todays-margins-shortcut",
+   "name": "Shortcuts: Today's Margins",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "pkm",
+    "your_ai"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "pod.answered",
+   "after": "pkm.note_written",
+   "entry": {
+    "screen": "OUTSIDE_APP",
+    "taps_from_launch": null,
+    "cite": "TodaysMarginsShortcutIntent.swift:35"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "the day's Margins as Markdown text handed to a Shortcut",
+    "returns_via": null,
+    "terminal": "the listener's own automation is the destination"
+   },
+   "feeds": [],
+   "fed_by": [
+    "siri-add-margin",
+    "watch-margin"
+   ],
+   "siblings": [
+    "copy-with-context",
+    "margins-export-menu",
+    "notes-folder-destination"
+   ],
+   "origin": {
+    "issue": "#1991",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "merged-unproven",
+   "notes": "#1991 open, validate-by-use, no Design. Not mentioned in-app outside Shortcuts (guess, not grepped in Help).",
+   "role": "step"
+  },
+  {
+   "id": "transcription-retry",
+   "name": "Transcript and context Retry on a Margin row",
+   "job": "fix a margin that came out wrong",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "c.first_margin",
+   "after": "c.found_again",
+   "entry": {
+    "screen": "ExperienceMarginsScreen",
+    "taps_from_launch": 2,
+    "cite": "ExperienceMarginsScreen.swift:633"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "re-run transcription or context capture for one Margin",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "margin-detail"
+   ],
+   "fed_by": [
+    "record-margin-button"
+   ],
+   "siblings": [
+    "manage-margin"
+   ],
+   "origin": {
+    "issue": "#3856",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#3856 Design 2026-11-13"
+   },
+   "status": "shipped",
+   "notes": "Shown only on rows that need one (ExperienceMarginsScreen.swift:72). Margin detail also offers Open Settings when speech permission is missing (ExperienceMarginDetailView.swift:333).",
+   "role": "recovery",
+   "distinct_because": "recovery when transcription fails"
+  },
+  {
+   "id": "unfollow-show",
+   "name": "Unfollow a show",
+   "job": "hear less of what i don't want",
+   "use_cases": [
+    "podcasts",
+    "articles"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "pod.following"
+   ],
+   "before": "pod.routine",
+   "after": "pod.routine",
+   "entry": {
+    "screen": "ExperienceSourcesScreen",
+    "taps_from_launch": 3,
+    "cite": "ExperienceSourcesScreen.swift:1241"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "show removed from Following, with Undo",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "follow-sheet-paste"
+   ],
+   "siblings": [
+    "mute-show",
+    "not-for-me",
+    "show-less"
+   ],
+   "origin": {
+    "issue": "#1865",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Swipe or long press, then confirm (flow-map job j03, 3 taps). Also on the Show screen and Pack rows (Gate1AppModel+NotForMe.swift:152).",
+   "role": "step",
+   "distinct_because": "stops following entirely, not narrowing"
+  },
+  {
+   "id": "voices",
+   "name": "Voice (App Voice picker, Download Voices, Listening options voice row)",
+   "job": "choose how it sounds",
+   "use_cases": [
+    "articles",
+    "papers",
+    "books_elsewhere"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "art.added"
+   ],
+   "before": "art.listening",
+   "after": "art.listening",
+   "entry": {
+    "screen": "SettingsScreen",
+    "taps_from_launch": 3,
+    "cite": "SettingsScreen.swift:278"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "narration voice chosen or downloaded",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "audio-preparation-queue",
+    "now-playing-player"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "listening-options"
+   ],
+   "origin": {
+    "issue": "#1819",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Two doors: Settings › Listening › Voice (SettingsScreen.swift:278, Download Voices :366) and Listening options' ListeningOptionsVoiceRow (PlaybackScreen.swift:513). First listen also asks via the Terms sheet ('Agree and Enable On-Device Voice' / 'Use iOS Voice').",
+   "role": "control"
+  },
+  {
+   "id": "watch-app",
+   "name": "Apple Watch app",
+   "job": "make a margin away from the phone",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "pod.listening",
+   "after": "pod.listening",
+   "entry": {
+    "screen": "OUTSIDE_APP",
+    "taps_from_launch": null,
+    "cite": "App/SpokenMarginsWatchApp/Sources/SpokenMarginsWatchApp.swift:4"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "spoken Margin filed in the live session on the phone",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "outside-books"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "lock-screen-live-activity"
+   ],
+   "origin": {
+    "issue": "#2487",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "merged-unproven",
+   "notes": "Home has Record, Start/End session, Resume and a microphone test (SpokenMarginsWatchApp.swift:74; WatchMicrophoneTest.swift), the last a diagnostic on a listener screen. #2487 open, needs-human-validation.",
+   "role": "step"
+  },
+  {
+   "id": "watch-margin",
+   "name": "Apple Watch: speak a Margin from the wrist",
+   "job": "make a margin without the screen",
+   "use_cases": [
+    "podcasts",
+    "meetings",
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "pod.listening"
+   ],
+   "before": "pod.listening",
+   "after": "pod.answered",
+   "entry": {
+    "screen": "OUTSIDE_APP",
+    "taps_from_launch": null,
+    "cite": "WatchMarginReceiver.swift:9"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "spoken Margin (or Lock Screen Mark) filed onto the live session, the playing item or a quick session",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "margins-tab",
+    "move-misfiled-margin"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "headphone-double-press-margin",
+    "live-activity-speak-margin",
+    "siri-add-margin"
+   ],
+   "origin": {
+    "issue": "#2487",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "merged-unproven",
+   "notes": "#2487 open with status: needs-human-validation, no Design comment. Settings > Help & Diagnostics has 'Keep Spoken Margins on Your Watch' (SettingsScreen.swift:797).",
+   "role": "step",
+   "distinct_because": "works from the watch"
+  },
+  {
+   "id": "watch-tip",
+   "name": "Keep Spoken Margins on Your Watch",
+   "job": "keep the app on my watch",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "c.first_sound"
+   ],
+   "before": "c.first_sound",
+   "after": "c.first_sound",
+   "entry": {
+    "screen": "SettingsScreen",
+    "taps_from_launch": 3,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/SettingsScreen.swift:796"
+   },
+   "output": {
+    "kind": "none",
+    "what": "a card teaching watchOS Return to App",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [],
+   "siblings": [],
+   "origin": {
+    "issue": "#4563",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4563 Design 2026-11-22"
+   },
+   "status": "merged-unproven",
+   "notes": "Row shows only with a paired Watch that has the app (SettingsScreen.swift:46-48).",
+   "role": "control"
+  },
+  {
+   "id": "web-app-invite",
+   "name": "Get the iPhone app (one-time card in the browser)",
+   "job": "install the app",
+   "use_cases": [
+    "friends"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "fr.replied"
+   ],
+   "before": "fr.replied",
+   "after": "fr.replied",
+   "entry": {
+    "screen": "WebAppInvite",
+    "taps_from_launch": null,
+    "cite": "Web/src/app/screens/NowPlaying.tsx:917"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "join page then TestFlight",
+    "returns_via": "first-run-pick",
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "web-reply-share"
+   ],
+   "siblings": [
+    "share-beta-instructions"
+   ],
+   "origin": {
+    "issue": "#3216",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Shown once per browser right after the first reply leaves (flow-map s056). The app's first launch is a cold install, so the friend's Margins do not follow them in unless they re-open the link.",
+   "role": "step"
+  },
+  {
+   "id": "web-listener-arrival",
+   "name": "Browser listener: From <sender>, Start with unheard Margins",
+   "job": "hear a friend's margins",
+   "use_cases": [
+    "friends",
+    "podcasts",
+    "articles"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "fr.sent"
+   ],
+   "before": "fr.sent",
+   "after": "fr.friend_heard",
+   "entry": {
+    "screen": "WebArrivalPreview",
+    "taps_from_launch": null,
+    "cite": "Web/src/app/screens/Arrival.tsx:402"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "the episode playing in the browser with the sender's Margins",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "web-app-invite",
+    "web-reply-share"
+   ],
+   "fed_by": [
+    "share-margins-sender"
+   ],
+   "siblings": [
+    "friend-arrival-in-app"
+   ],
+   "origin": {
+    "issue": "#3216",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Link opens app.spokenmargins.com (flow-map WebArrivalOpening Arrival.tsx:286); listen-here card for articles/PDFs (#5265, ArrivalListen.tsx:252); Report this link on every arrival (s039). Guess: issue that created the web listener predates the shallow git history.",
+   "role": "step",
+   "distinct_because": "a friend with no app, in a browser"
+  },
+  {
+   "id": "web-reply-share",
+   "name": "Browser reply: Record/Write a Margin, then Send or Save as a file",
+   "job": "answer a friend's margins",
+   "use_cases": [
+    "friends"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "fr.friend_heard"
+   ],
+   "before": "fr.friend_heard",
+   "after": "fr.replied",
+   "entry": {
+    "screen": "WebShareMargins",
+    "taps_from_launch": null,
+    "cite": "Web/src/app/screens/NowPlaying.tsx:759"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": ".spokenmargins file via the browser share sheet or a download",
+    "returns_via": "friend-arrival-in-app",
+    "terminal": null
+   },
+   "feeds": [
+    "web-app-invite"
+   ],
+   "fed_by": [
+    "web-listener-arrival"
+   ],
+   "siblings": [
+    "reply-mailbox",
+    "share-replies-back"
+   ],
+   "origin": {
+    "issue": "#3216",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "The web cannot make links (receive-only, 2026-11-05), so a reply goes back as a file the sender taps in Messages (flow-map s05, s060). Save as a file downloads <title>.spokenmargins (BROWSER_DOWNLOAD).",
+   "role": "step",
+   "distinct_because": "a friend with no app, in a browser"
+  },
+  {
+   "id": "welcome-how-it-works",
+   "name": "How it works (Welcome sample read aloud)",
+   "job": "learn how the app works",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [],
+   "before": "c.cold",
+   "after": "c.first_sound",
+   "entry": {
+    "screen": "PlaybackScreen",
+    "taps_from_launch": 1,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/FirstRunPickScreen.swift:228"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "the text Welcome plays",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "first-margin-prompt"
+   ],
+   "fed_by": [
+    "terms-before-you-listen"
+   ],
+   "siblings": [
+    "guided-tour",
+    "help-screen"
+   ],
+   "origin": {
+    "issue": "#4679",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Seeded when the Library is empty (Gate1AppModel+LibrarySeeding.swift:60-69). Cole's recorded welcome Margin (#4712) is not built, so the core idea is still told, not shown (docs/design/first-run.md short version 2).",
+   "role": "step"
+  },
+  {
+   "id": "where-people-reacted",
+   "name": "Where people reacted",
+   "job": "see where several people reacted",
+   "use_cases": [
+    "friends",
+    "book_club"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "fr.heard_reply"
+   ],
+   "before": "fr.heard_reply",
+   "after": "fr.heard_reply",
+   "entry": {
+    "screen": "ExperienceReactionsScreen",
+    "taps_from_launch": 2,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/ExperienceItemDetailScreen.swift:671"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "places several people left Margins, with an on-device summary that cites them",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "friend-arrival-in-app",
+    "reply-mailbox"
+   ],
+   "siblings": [],
+   "origin": {
+    "issue": "#476",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "merged-unproven",
+   "notes": "Offered once an item has Margins from two or more people (ExperienceItemDetailScreen.swift:658). #476 open, needs-human-validation, stream F1.",
+   "role": "step"
+  },
+  {
+   "id": "written-margin",
+   "name": "Write a Margin",
+   "job": "make a margin while listening",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "c.first_sound"
+   ],
+   "before": "c.first_sound",
+   "after": "c.first_margin",
+   "entry": {
+    "screen": "PlaybackScreen",
+    "taps_from_launch": 2,
+    "cite": "PlaybackScreen.swift:731"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "written Margin at the playing place, optionally read aloud by an app voice",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "hear-it-land",
+    "margin-detail",
+    "margins-tab"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "record-margin-button",
+    "siri-add-margin"
+   ],
+   "origin": {
+    "issue": "pre-history; screen split in #3491",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "shipped",
+   "notes": "Also 'Write instead' from the recorder (MarginRecordingScreen.swift:349) and the mic-denied card (PlaybackScreen.swift:919). Flow-map job j09 costs 0 taps from Now.",
+   "role": "step",
+   "distinct_because": "writing instead of speaking"
+  },
+  {
+   "id": "your-ai-new-shows",
+   "name": "Your AI: New shows (ask your AI for a collection to follow)",
+   "job": "find new shows to follow",
+   "use_cases": [
+    "your_ai",
+    "podcasts"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "c.first_sound"
+   ],
+   "before": "pod.none",
+   "after": "pod.following",
+   "entry": {
+    "screen": "AIBriefFlow",
+    "taps_from_launch": 4,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/YourAISettingsScreen.swift:118"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "a brief copied, or shared with the listening signals file ('Share, with my listening history')",
+    "returns_via": "your-ai-paste-reply",
+    "terminal": null
+   },
+   "feeds": [
+    "following-collections"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "catalog-drawer",
+    "export-listening-signals",
+    "rules-send-my-listening",
+    "your-ai-share-with-signals"
+   ],
+   "origin": {
+    "issue": "#5474",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5474 Design 2026-12-03"
+   },
+   "status": "merged-unproven",
+   "notes": "Three tap questions, brief, then Paste on the same sheet (AIBriefFlow.swift:7-14). Its share button sends the signals file with no switch (AIBriefFlow.swift:393-399, label AIBriefJob.shareBrief), a fourth door for the signals file. #5474 open needs-owner.",
+   "role": "step"
+  },
+  {
+   "id": "your-ai-paste-reply",
+   "name": "Your AI: Paste your AI's reply / Choose a File / Quick Folder",
+   "job": "bring my ai's answer back into the app",
+   "use_cases": [
+    "your_ai",
+    "podcasts"
+   ],
+   "stage": "expert",
+   "shown_from": "familiar",
+   "needs": [
+    "ai.handed"
+   ],
+   "before": "ai.handed",
+   "after": "ai.answer_in",
+   "entry": {
+    "screen": "YourAISettingsScreen",
+    "taps_from_launch": 3,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/YourAISettingsScreen.swift:333"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "a collection to follow (preview, then Following)",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "your-ai-share-with-signals"
+   ],
+   "siblings": [
+    "find-the-good-parts",
+    "library-ai-reply-card",
+    "pasted-assistant-response",
+    "rules-paste-reply",
+    "your-ai-new-shows"
+   ],
+   "origin": {
+    "issue": "#5608",
+    "kind": "product",
+    "designed": false,
+    "design_ref": null
+   },
+   "status": "merged-unproven",
+   "notes": "One-tap clipboard read (#5608), Choose a File… (YourAISettingsScreen.swift:280), Quick Folder picker. Lists only, never text. Same paste path as the Library card (Gate1AppModel+LinkListArrival.swift:317).",
+   "role": "step"
+  },
+  {
+   "id": "your-ai-share-with-signals",
+   "name": "Your AI: Include my listening signals + Share with Your AI / Copy Prompt",
+   "job": "send listening data to my ai",
+   "use_cases": [
+    "your_ai",
+    "podcasts"
+   ],
+   "stage": "expert",
+   "shown_from": "familiar",
+   "needs": [
+    "history:2w",
+    "pod.following"
+   ],
+   "before": "pod.listening",
+   "after": "ai.handed",
+   "entry": {
+    "screen": "YourAISettingsScreen",
+    "taps_from_launch": 3,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/YourAISettingsScreen.swift:179"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "prompt text plus 'Spoken Margins listening signals.jsonl' via share sheet",
+    "returns_via": "your-ai-paste-reply",
+    "terminal": null
+   },
+   "feeds": [
+    "library-ai-reply-card",
+    "your-ai-paste-reply"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "export-listening-signals",
+    "rules-send-my-listening",
+    "your-ai-new-shows"
+   ],
+   "origin": {
+    "issue": "#5472",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5472 Design 2026-11-29"
+   },
+   "status": "merged-unproven",
+   "notes": "Settings › Connected Apps › Your AI (SettingsScreen.swift:591), also 'Where should this go?' › An AI (MarginDestinationSheet.swift:324). The signals file is the same raw JSONL Export Listening Signals makes (#5472 Design: ListeningSignals.swift:69-108). #5472 open needs-owner.",
+   "role": "step"
+  },
+  {
+   "id": "zotero-send-margins",
+   "name": "Send Margins to Zotero as notes",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "papers",
+    "pkm"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "pap.answered"
+   ],
+   "before": "pap.answered",
+   "after": "pap.exported",
+   "entry": {
+    "screen": "ZoteroSettingsScreen",
+    "taps_from_launch": 4,
+    "cite": "ZoteroSettingsScreen.swift:5"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "child notes on the paper's Zotero entry",
+    "returns_via": null,
+    "terminal": "Zotero IS the researcher's destination"
+   },
+   "feeds": [],
+   "fed_by": [
+    "paper-note",
+    "record-margin-button"
+   ],
+   "siblings": [
+    "follow-papers",
+    "notes-folder-destination",
+    "pdf-word-comment-export",
+    "readwise-send"
+   ],
+   "origin": {
+    "issue": "#4342",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#4342 Design 2026-11-22 and 2026-12-03"
+   },
+   "status": "armed",
+   "notes": "PR #5864 armed 2026-12-06, not on main. Same Zotero connection already used for following (#4341), so sending is a second job on one Settings screen.",
+   "role": "step",
+   "distinct_because": "a different destination: Zotero"
+  }
+ ],
+ "new_listener_path": {
+  "about": "Screens a listener passes through in their first session. A feature whose entry is on one of these is in front of a new listener; one behind Settings or a menu elsewhere is merely reachable (F2 warns, F2 fails only on these).",
+  "screens": [
+   "FirstRunPickScreen",
+   "ExperienceLibraryScreen",
+   "PlaybackScreen",
+   "PlaybackScreen.listeningOptions",
+   "CatalogDrawerView",
+   "ExperienceAddSourceFlow",
+   "ExperienceMarginsScreen",
+   "ExperienceSourcesScreen",
+   "MarginDestinationSheet",
+   "MarginsArrivalPreviewView",
+   "PastedAssistantResponseView"
+  ]
+ }
+}
