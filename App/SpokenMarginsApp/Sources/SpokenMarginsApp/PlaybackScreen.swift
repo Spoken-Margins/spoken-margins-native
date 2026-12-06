@@ -414,10 +414,9 @@ struct PlaybackScreen: View {
                                 .accessibilityHidden(true)
                         }
                         paneStack(proxy: proxy)
-                            // The pane's content fades as it scrolls under the switch row in the split (#5490 Design). On
-                            // an iPhone the system's own top edge effect is already soft, and in the stacked layout the
-                            // bar's background is opaque, so nothing changes there.
-                            .scrollEdgeEffectStyle(.soft, for: .top)
+                            // The pane's content fades as it scrolls under the switch row in the split (#5490 Design).
+                            // The stacked layout keeps the system's own choice.
+                            .scrollEdgeEffectStyle(activeSplit == nil ? .automatic : .soft, for: .top)
                             .safeAreaInset(edge: .top, spacing: 0) {
                                 if let split = activeSplit { splitSwitchRow(split) }
                             }

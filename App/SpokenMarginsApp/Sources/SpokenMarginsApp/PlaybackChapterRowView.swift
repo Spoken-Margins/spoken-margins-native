@@ -93,9 +93,12 @@ struct PlaybackChapterRowView: View {
             }
             .accessibilityIdentifier("playback.dock.chapter.button")
         } else {
-            // The title above already names the item; the row keeps its height and its Skim arrows.
-            Color.clear
-                .frame(maxWidth: .infinity, minHeight: 44)
+            // The title above already names the item. The row keeps the height a title would take, so leaving it out
+            // never changes the rows' height, which decides whether the title fits above them (#5490).
+            Text(" ")
+                .lineLimit(titleLineLimit, reservesSpace: reservesTitleSpace)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .hidden()
                 .accessibilityHidden(true)
         }
     }

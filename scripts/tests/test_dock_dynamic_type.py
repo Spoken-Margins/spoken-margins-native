@@ -94,7 +94,8 @@ class DockDynamicTypeTests(unittest.TestCase):
     def test_the_chapter_row_keeps_one_height_whatever_it_shows(self):
         # The dock never changes height while the listener scrubs or starts a source (#357, #430).
         row = _strip((APP / "PlaybackChapterRowView.swift").read_text())
-        self.assertEqual(row.count("reservesSpace: reservesTitleSpace"), 2, "title and waiting text reserve alike")
+        # The title, the waiting text, and the blank a title shown right above leaves in the split (#5490) reserve alike.
+        self.assertEqual(row.count("reservesSpace: reservesTitleSpace"), 3, "title, waiting text and blank reserve alike")
         accessibility = row[row.index("if dynamicTypeSize.isAccessibilitySize {"):row.index("} else {")]
         self.assertNotIn("if backward", accessibility, "the control line is not removed when both sides are hidden")
         self.assertIn(".frame(minHeight: 44)", accessibility)
