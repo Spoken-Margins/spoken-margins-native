@@ -94,7 +94,15 @@ export function packetShowFor(show: Show | undefined, episode: Episode): Show | 
 
 /** The listener's own copy of the packet's episode: by guid, then audio address, then page. */
 export function findEpisode(read: PacketRead, episodes: readonly Episode[]): Episode | undefined {
-  const { guid, audioUrl, pageUrl } = read.episode;
+  return findSameEpisode(read.episode, episodes);
+}
+
+/** A stored episode that is this one: by guid, then audio address, then page (#5510 shares it with a search tap). */
+export function findSameEpisode(
+  identity: { guid?: string; audioUrl?: string; pageUrl?: string },
+  episodes: readonly Episode[],
+): Episode | undefined {
+  const { guid, audioUrl, pageUrl } = identity;
   const trimmedGuid = guid?.trim();
   if (trimmedGuid) {
     const byGuid = episodes.find((e) => e.guid?.trim() === trimmedGuid);

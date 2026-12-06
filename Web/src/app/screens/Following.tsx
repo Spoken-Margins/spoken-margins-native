@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { useRestoreFocus } from '../focus.ts';
 import type { Episode, Show } from '../../shared/model.ts';
 import { useData } from '../data.tsx';
@@ -8,6 +8,8 @@ import { followedShows, isFollowed, onShowList, unfollowToast } from '../logic/f
 import { followingMatches, followingRows, libraryRows, newestFirst, type LibraryRow } from '../logic/library.ts';
 import { inLibrary, libraryCountForShow, SHARED_SHOW_PREFIX } from '../logic/library-membership.ts';
 import { plainError } from '../logic/messages.ts';
+import { searchEpisodeOpen, searchSections, type SearchSectionKey } from '../logic/search-episode.ts';
+import type { EpisodeHit, ShowsAndEpisodes } from '../ports.ts';
 import { checkedLabel, needsRelayLine } from '../logic/refresh.ts';
 import { normalizeFeedUrl, suggestionsToShow } from '../logic/suggestions.ts';
 import { usePlayer } from '../player.tsx';
@@ -199,7 +201,7 @@ export function Following({
           {rows.map(showRow)}
         </ul>
       )}
-      {followOpen && <FollowSheet onClose={() => setFollowOpen(false)} initialQuery={followQuery} />}
+      {followOpen && <FollowSheet onClose={() => setFollowOpen(false)} onPlay={onPlay} initialQuery={followQuery} />}
     </div>
   );
 }
@@ -237,7 +239,7 @@ function RefreshNotes() {
   );
 }
 
-function Artwork({ show }: { show: Show }) {
+function Artwork({ show }: { show: Pick<Show, 'title' | 'artworkUrl'> }) {
   const [broken, setBroken] = useState(false);
   if (!show.artworkUrl || broken) {
     return (
@@ -704,14 +706,20 @@ function looksLikeUrl(text: string): boolean {
   return /^https?:\/\//i.test(text) || /^[\w-]+(\.[\w-]+)+\/?\S*$/.test(text);
 }
 
-function FollowSheet({ onClose, initialQuery }: { onClose: () => void; initialQuery?: string }) {
+function FollowSheet({ onClose, onPlay, initialQuery }: { onClose: () => void; onPlay: () => void; initialQuery?: string }) {
   const data = useData();
+  const player = usePlayer();
   const [query, setQuery] = useState(initialQuery ?? '');
-  const [results, setResults] = useState<Show[]>();
+  const [results, setResults] = useState<ShowsAndEpisodes>();
+  const [expanded, setExpanded] = useState<ReadonlySet<SearchSectionKey>>(new Set());
+  // Bumped by every answer, so a new Search draws fresh rows (and their rise) rather than reusing the last ones.
+  const [answer, setAnswer] = useState(0);
   const [searching, setSearching] = useState(false);
   const { busy: following, problem, setProblem, followFeed } = useFollowFeed(onClose);
   const busy = following || searching;
   const dialog = useRef<HTMLDialogElement>(null);
+  const headings = useRef(new Map<SearchSectionKey, HTMLHeadingElement>());
+  const [focusSection, setFocusSection] = useState<SearchSectionKey>();
   useRestoreFocus('#following-title');
 
   useEffect(() => {
@@ -719,15 +727,23 @@ function FollowSheet({ onClose, initialQuery }: { onClose: () => void; initialQu
     if (d && !d.open) d.showModal();
   }, []);
 
+  useEffect(() => {
+    if (!focusSection) return;
+    headings.current.get(focusSection)?.focus({ preventScroll: true });
+    setFocusSection(undefined);
+  }, [focusSection]);
+
   /** The name search: what Search does, and what runs by itself when the sheet is given a name to look for. */
   const runSearch = useCallback(
     async (text: string) => {
       setSearching(true);
       setProblem(undefined);
       try {
-        const found = await services.sources.searchPodcasts(text);
+        const found = await services.sources.searchShowsAndEpisodes(text);
         setResults(found);
-        if (found.length === 0) setProblem(`No shows found for “${text}”. Try another name, or paste the show’s feed address.`);
+        setExpanded(new Set());
+        setAnswer((n) => n + 1);
+        if (found.shows.length + found.episodes.length === 0) setProblem(`Nothing found for “${text}”. Try fewer words, or paste the show’s feed link.`);
       } catch (error) {
         setProblem(plainError(error));
       } finally {
@@ -757,19 +773,43 @@ function FollowSheet({ onClose, initialQuery }: { onClose: () => void; initialQu
     await runSearch(text);
   };
 
+  /**
+   * Plays an episode result (#5510). The mirror is written before `open`, and nothing is awaited ahead of it, so
+   * `play()` keeps Safari's tap gesture. The show is stored unfollowed: it stays out of Following until followed.
+   */
+  const playHit = (hit: EpisodeHit) => {
+    const plan = searchEpisodeOpen(data.shows, data.episodes, hit, new Date().toISOString());
+    if (plan.episode) void data.storeSearchEpisode(plan.show, plan.episode);
+    void player.open(plan.openId, plan.episode ? { episode: plan.episode } : {});
+    onClose();
+    onPlay();
+  };
+
   // Only followed shows carry the tag: an unfollowed one offers Follow again (#4426, #646).
   const followedList = followedShows(data.shows);
   const followed = new Set(followedList.map((s) => normalizeFeedUrl(s.feedUrl)));
+  const sections = results ? searchSections(results, expanded) : [];
+  const found = sections.length > 0;
+  // The first 8 rows of an answer rise in, 40 ms apart, in screen order; rows shown by "Show all" don't.
+  let risen = 0;
+  const rise = (): CSSProperties | undefined => {
+    if (risen >= 8) return undefined;
+    return { animationDelay: `${40 * risen++}ms` };
+  };
+  const showAll = (key: SearchSectionKey) => {
+    setExpanded((current) => new Set([...current, key]));
+    setFocusSection(key);
+  };
   return (
     <dialog ref={dialog} className="sheet" aria-labelledby="follow-title" onCancel={onClose}>
       <header className="sheet-header">
-        <h2 id="follow-title">Follow a show</h2>
+        <h2 id="follow-title">Find a show or episode</h2>
         <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
           <CloseIcon />
         </button>
       </header>
       <form className="follow-form" onSubmit={(event) => void submit(event)}>
-        <label htmlFor="follow-query">Show name, or a feed or Substack address</label>
+        <label htmlFor="follow-query">Name of a show or episode, or a feed link</label>
         <div className="follow-input">
           <input
             id="follow-query"
@@ -778,43 +818,109 @@ function FollowSheet({ onClose, initialQuery }: { onClose: () => void; initialQu
             autoComplete="off"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Hard Fork, or name.substack.com/feed"
+            placeholder="Hard Fork Jensen Huang"
           />
           <button type="submit" className="button button-primary" disabled={busy}>
             {busy ? 'Looking…' : looksLikeUrl(query.trim()) ? 'Follow' : 'Search'}
           </button>
         </div>
       </form>
-      {/* The app's Follow sheet footer, word for word (#4176): where a paid show's private RSS link comes from. */}
+      {problem && <ProblemLine problem={problem} />}
+      {sections.map((section) => {
+        const label = section.key === 'shows' ? 'Shows' : 'Episodes';
+        const animate = expanded.size === 0;
+        return (
+          <section key={`${section.key}-${answer}`} className="search-section">
+            <h3
+              className="section-heading"
+              tabIndex={-1}
+              ref={(el) => {
+                if (el) headings.current.set(section.key, el);
+                else headings.current.delete(section.key);
+              }}
+            >
+              {label}
+            </h3>
+            <ul className="rows" aria-label={section.key === 'shows' ? 'Shows that match' : 'Episodes that match'}>
+              {section.key === 'shows'
+                ? section.rows.map((show) => {
+                    const style = animate ? rise() : undefined;
+                    return (
+                    <li key={show.feedUrl} className={style ? 'row show-row search-rise' : 'row show-row'} style={style}>
+                      <span className="row-open">
+                        <Artwork show={show} />
+                        <span className="row-main">
+                          <span className="row-title">{show.title}</span>
+                          {show.author && <span className="row-meta">{show.author}</span>}
+                        </span>
+                      </span>
+                      {followed.has(normalizeFeedUrl(show.feedUrl)) ? (
+                        <span className="tag tag-quiet">Following</span>
+                      ) : (
+                        <button type="button" className="button" disabled={busy} onClick={() => void followFeed(show.feedUrl)}>
+                          Follow
+                        </button>
+                      )}
+                    </li>
+                    );
+                  })
+                : section.rows.map((hit) => <EpisodeHitRow key={hit.trackId} hit={hit} disabled={busy} style={animate ? rise() : undefined} onPlay={() => playHit(hit)} />)}
+              {section.moreCount !== undefined && (
+                <li className="search-more-row">
+                  <button type="button" className="search-more" aria-expanded="false" onClick={() => showAll(section.key)}>
+                    {`Show all ${section.rows.length + section.moreCount} ${section.key === 'shows' ? 'shows' : 'episodes'}`}
+                  </button>
+                </li>
+              )}
+            </ul>
+          </section>
+        );
+      })}
+      {results?.episodesFailed && found && (
+        <p className="muted search-status" role="status">
+          Episode search didn’t answer. Tap Search to try again.
+        </p>
+      )}
+      {!found && (
+        <SuggestedShows inSheet busy={busy} followedFeedUrls={followedList.map((s) => s.feedUrl)} onFollow={(feedUrl) => void followFeed(feedUrl)} />
+      )}
+      {/* The app's Follow sheet footer, word for word (#4176): where a paid show's private RSS link comes from. At the foot (#5510). */}
       <p className="muted" data-testid="follow-private-feed-hint">
         Or type a show’s feed link. For a paid show, such as one on Patreon, copy your private RSS link from the creator’s page.
       </p>
-      {problem && <ProblemLine problem={problem} />}
-      {!results?.length && (
-        <SuggestedShows inSheet busy={busy} followedFeedUrls={followedList.map((s) => s.feedUrl)} onFollow={(feedUrl) => void followFeed(feedUrl)} />
-      )}
-      {results && results.length > 0 && (
-        <ul className="rows" aria-label="Search results">
-          {results.map((show) => (
-            <li key={show.feedUrl} className="row show-row">
-              <span className="row-open">
-                <Artwork show={show} />
-                <span className="row-main">
-                  <span className="row-title">{show.title}</span>
-                  {show.author && <span className="row-meta">{show.author}</span>}
-                </span>
-              </span>
-              {followed.has(normalizeFeedUrl(show.feedUrl)) ? (
-                <span className="tag tag-quiet">Following</span>
-              ) : (
-                <button type="button" className="button" disabled={busy} onClick={() => void followFeed(show.feedUrl)}>
-                  Follow
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
     </dialog>
+  );
+}
+
+/** Typographic apostrophes in a shown title; the stored title stays Apple's. */
+function displayTitle(title: string): string {
+  return title.replace(/'/g, '’');
+}
+
+/** One episode result (#5510): the show's art, its name over the title, date and length, and a play disc. One button. */
+function EpisodeHitRow({ hit, disabled, style, onPlay }: { hit: EpisodeHit; disabled: boolean; style?: CSSProperties; onPlay: () => void }) {
+  const date = shortDate(hit.publishedAt);
+  const length = minutes(hit.durationSeconds);
+  const name = ['Play ' + hit.title + ' from ' + hit.showName, date, length].filter(Boolean).join(', ');
+  return (
+    <li className={style ? 'row show-row search-rise' : 'row show-row'} style={style}>
+      <button type="button" className="row-open episode-hit" aria-label={name} data-testid={`search-episode-${hit.trackId}`} disabled={disabled} onClick={onPlay}>
+        <Artwork show={{ title: hit.showName, artworkUrl: hit.artworkUrl }} />
+        <span className="row-main">
+          <span className="row-kicker">{hit.showName}</span>
+          <span className="row-title episode-hit-title">{displayTitle(hit.title)}</span>
+          {(date || length) && (
+            <span className="row-meta">
+              {date && <span>{date}</span>}
+              {date && length && <span aria-hidden="true">·</span>}
+              {length && <span>{length}</span>}
+            </span>
+          )}
+        </span>
+        <span className="play-disc" aria-hidden="true">
+          <PlayIcon />
+        </span>
+      </button>
+    </li>
   );
 }

@@ -62,6 +62,7 @@ PATH_SCHEMA_RULES = [
     ("fixtures/voice-model-catalog/neighbour-inputs.json", "voice-model-catalog-neighbour-inputs.schema.json"),
     ("fixtures/podcast-search/test-names.json", "podcast-search-test-list.schema.json"),
     ("fixtures/podcast-search/itunes-responses/*.json", "itunes-search-response.schema.json"),
+    ("fixtures/podcast-search/itunes-episode-responses/*.json", "itunes-search-response.schema.json"),
     ("fixtures/feeds/zotero-*.json", "zotero-library-item.schema.json", "array"),
     ("fixtures/feeds/zotero-api/group-collections.json", "zotero-collection.schema.json", "array"),
     ("fixtures/feeds/zotero-api/collection-record.json", "zotero-collection.schema.json"),

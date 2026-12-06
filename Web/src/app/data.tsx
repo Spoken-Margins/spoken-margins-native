@@ -9,6 +9,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { formatClock } from '../shared/clock.ts';
 import type { Episode, Margin, PlaybackPosition, Show } from '../shared/model.ts';
 import { browserStorage, mergeMirror, pruneMirror, readMirror } from './logic/position-mirror.ts';
+import { storeMirrorFirst } from './logic/search-episode.ts';
 import { broughtBackRow, dismissedRow, findStoredShow, followedAgainRecord, refollowWrites, refreshable, restoredDismissal, unfollowedRecord } from './logic/follow-state.ts';
 import { addedRow, inLibrary, isMigrated, membershipRow, prepareLibrary, removedRow, restoredRow, stillMovedOut } from './logic/library-membership.ts';
 import { mergeRefresh } from './logic/refresh.ts';
@@ -54,6 +55,11 @@ export interface DataApi extends Snapshot {
    */
   applyRefresh(showId: string, read: FeedRead): Promise<number>;
   updateEpisode(episode: Episode): Promise<void>;
+  /**
+   * Stores an episode tapped in the Follow sheet's search (#5510), and its show record when given: the mirror at once,
+   * so the player finds it in the same tap, then the write. A failed write shows "wasn't saved"; it never rejects.
+   */
+  storeSearchEpisode(show: Show | undefined, episode: Episode): Promise<void>;
   addMargin(margin: Margin): Promise<void>;
   /**
    * Remembers, on each Margin a packet was just written from, the id that packet gives it (`sharedAs`, #4174). Built from
@@ -371,6 +377,32 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [run],
   );
 
+  const storeSearchEpisode = useCallback(
+    (show: Show | undefined, episode: Episode): Promise<void> => {
+      const next = (d: Snapshot): Snapshot => ({
+        ...d,
+        shows: show ? upsert(d.shows, [show], (s) => s.id) : d.shows,
+        episodes: upsert(d.episodes, [episode], (e) => e.id),
+      });
+      return storeMirrorFirst(
+        () => {
+          setData(next);
+          dataRef.current = next(dataRef.current);
+        },
+        async () => {
+          const failed = await run('episode', `“${episode.title}” wasn’t saved.`, async () => {
+            if (show) await putMany('shows', [show]);
+            await putMany('episodes', [episode]);
+          });
+          if (failed) throw failed;
+        },
+        // `run` has already told the listener; the episode plays on from the mirror this session.
+        () => undefined,
+      );
+    },
+    [run],
+  );
+
   /** Writes the Margin exactly as given. */
   const saveMargin = useCallback(
     async (margin: Margin) => {
@@ -529,8 +561,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const migrated = isMigrated(data.settings);
 
   const api = useMemo<DataApi>(
-    () => ({ ...data, ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, addMargin, addSharedAs, markSentThrough, markFromIntro, setStarred, setHeard, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice }),
-    [data, ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, addMargin, addSharedAs, markSentThrough, markFromIntro, setStarred, setHeard, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice],
+    () => ({ ...data, ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, storeSearchEpisode, addMargin, addSharedAs, markSentThrough, markFromIntro, setStarred, setHeard, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice }),
+    [data, ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, storeSearchEpisode, addMargin, addSharedAs, markSentThrough, markFromIntro, setStarred, setHeard, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice],
   );
   return <DataContext.Provider value={api}>{children}</DataContext.Provider>;
 }

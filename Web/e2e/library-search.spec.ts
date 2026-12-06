@@ -14,8 +14,8 @@ test.beforeEach(async ({ page }, info) => {
 test('the Library search filters the list as you type, and clearing it brings everything back', async ({ page }, info) => {
   await page.goto('./#following');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  await page.getByLabel('Show name, or a feed or Substack address').fill(`${FEED_ORIGIN}/enclosure-only-episodes.rss`);
-  await page.getByRole('dialog', { name: 'Follow a show' }).getByRole('button', { name: 'Follow' }).click();
+  await page.getByLabel('Name of a show or episode, or a feed link').fill(`${FEED_ORIGIN}/enclosure-only-episodes.rss`);
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
   await expect(page.getByText(/Following .*Open it to pick episodes/)).toBeVisible();
   await followAndAdd(page, 'Spoken Margins Test Show', EPISODES);
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Library' }).click();
@@ -50,8 +50,8 @@ const tab = (page: Page, name: string) => page.getByRole('navigation', { name: '
 async function followFeed(page: Page): Promise<void> {
   await tab(page, 'Following').click();
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  await page.getByLabel('Show name, or a feed or Substack address').fill(`${FEED_ORIGIN}/enclosure-only-episodes.rss`);
-  await page.getByRole('dialog', { name: 'Follow a show' }).getByRole('button', { name: 'Follow' }).click();
+  await page.getByLabel('Name of a show or episode, or a feed link').fill(`${FEED_ORIGIN}/enclosure-only-episodes.rss`);
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
   await expect(page.getByText(/Following .*Open it to pick episodes/)).toBeVisible();
   await followAndAdd(page, 'Spoken Margins Test Show', EPISODES);
 }
