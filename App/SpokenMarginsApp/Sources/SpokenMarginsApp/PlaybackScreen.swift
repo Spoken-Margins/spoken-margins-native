@@ -400,7 +400,7 @@ struct PlaybackScreen: View {
                         if let split = activeSplit {
                             splitColumn(split)
                             Rectangle()
-                                .fill(.white.opacity(0.18))
+                                .fill(Self.dockHairline)
                                 .frame(width: CGFloat(PlayerSplitLayout.hairline))
                                 .padding(.horizontal, CGFloat(PlayerSplitLayout.gutter))
                                 .padding(.vertical, 8)
@@ -618,7 +618,7 @@ struct PlaybackScreen: View {
         .frame(maxWidth: 620)
         .frame(maxWidth: .infinity)
         .background(AppColors.listeningBackground)
-        .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.18)).frame(height: 1) }
+        .overlay(alignment: .top) { Rectangle().fill(Self.dockHairline).frame(height: 1) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.controls")
     }
@@ -686,6 +686,8 @@ struct PlaybackScreen: View {
         }
     }
 
+    /// The line along the dock's top, and between the landscape split's column and pane (#5490): one colour, one use.
+    private static let dockHairline = Color.white.opacity(0.18)
     private static let dockTopPadding: CGFloat = 6
     private static let dockBottomPadding: CGFloat = 2
 
@@ -1030,26 +1032,28 @@ struct PlaybackScreen: View {
     private var titleInSplitColumn: Bool { activeSplit != nil && !dynamicTypeSize.isAccessibilitySize }
 
     /// The controls column: the title at its top when it goes there, the dock's rows at its bottom, where the thumb finds
-    /// Add a Margin as in portrait. When the rows are taller than the column (accessibility sizes) it scrolls, resting
-    /// at its end, so play/pause and Add a Margin are in view and the chapter row is a scroll up.
+    /// Add a Margin as in portrait. The rows scroll when they are taller than the room under the title (accessibility
+    /// sizes), resting at their end, so play/pause and Add a Margin are in view and the chapter row is a scroll up. The
+    /// title stays outside that scroll: a spacer inside a scroll view has no height to take, so it could not hold the
+    /// title at the top.
     private func splitColumn(_ split: PlayerSplitLayout.Split) -> some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: PlaybackPositionSlider.rowGapOverlap) {
-                if titleInSplitColumn {
-                    playbackTitleBlock
-                        .padding(.bottom, 10)
-                }
-                Spacer(minLength: 0)
-                dockRows
+        VStack(alignment: .leading, spacing: 10) {
+            if titleInSplitColumn {
+                playbackTitleBlock
             }
-            .frame(maxWidth: .infinity, minHeight: splitColumnHeight, alignment: .bottom)
+            ScrollView(.vertical, showsIndicators: false) {
+                dockRows
+                    // As tall as the scroll at the least, with the rows at its bottom.
+                    .frame(maxWidth: .infinity, minHeight: splitColumnHeight, alignment: .bottom)
+            }
+            .defaultScrollAnchor(.bottom)
+            .scrollBounceBehavior(.basedOnSize)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { splitColumnHeight = $0 }
         }
-        .defaultScrollAnchor(.bottom)
-        .scrollBounceBehavior(.basedOnSize)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { splitColumnHeight = $0 }
         // The column's transport and Margin buttons are a size smaller than portrait's (`playerSplitColumn`).
         .environment(\.playerSplitColumn, true)
         .frame(width: CGFloat(split.columnWidth))
+        .frame(maxHeight: .infinity, alignment: .top)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.splitColumn")
     }
