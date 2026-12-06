@@ -64,6 +64,11 @@ extension Gate1AppModel {
     /// that goes to the episode map, or a source that has no on-device map).
     func beginListeningMapGeneration() -> Bool {
         guard !isGeneratingListeningMap else { return false }
+        // A podcast episode with publisher chapters gets chapter summaries from the same episode map (#2060).
+        if selectedItem.isNativeAudio, !selectedItem.publisherMediaChapters.isEmpty {
+            prepareEpisodeMap(itemId: selectedItem.id, policy: .explicit)
+            return false
+        }
         guard selectedItem.chapters.isEmpty, selectedItem.mediaChapters.isEmpty else {
             reportSuccess("This \(selectedItem.sourceNoun.inSentence) already has a Listening Map.")
             return false

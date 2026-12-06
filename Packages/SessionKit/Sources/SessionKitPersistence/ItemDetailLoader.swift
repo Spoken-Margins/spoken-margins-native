@@ -177,6 +177,18 @@ public struct ItemDetailLoader {
         ).includingTimelineSource(
             try? store.loadStructuredDocument(itemId: id),
             elements: try? store.loadSourceElements(itemId: id))
+        // Chapter summaries (#2060): only this phone's own map counts, never a friend's.
+        let localProposal = ChapterFollowingMap.localProposal(in: committed)
+        let localProjection = localProposal.flatMap { local in projection?.proposalId == local.id ? projection : nil }
+        // Only when the map on screen is this phone's own: a friend's current map keeps its scene rows and wording.
+        detail.listeningMapFollowsChapters = isNativeAudio && proposal?.id == localProposal?.id && ChapterFollowingMap.follows(
+            proposal: localProposal, projection: localProjection, publisherChapters: mediaChapters)
+        detail.chapterSummariesSavedStop = detail.listeningMapFollowsChapters
+            ? ChapterFollowingMap.savedStop(localProposal) : nil
+        // Worked out from the address, so the hidden button stays hidden after a relaunch (audit on 129eec8).
+        detail.chapterSummariesMediaCanDownload = ChapterSummaryDownload.canDownload(mediaURL: item.media?.url)
+        detail.chapterSummaries = isNativeAudio
+            ? ChapterFollowingMap.summaries(proposal: localProposal, publisherChapters: mediaChapters) : [:]
         detail.startsOnMedia = startsOnMedia(LibraryItemSummary(item), store: store)
         detail.drafts = DraftDetailLoader.load(item: item, ownMargins: itemOwnMargins, store: store) // #5523
         return detail

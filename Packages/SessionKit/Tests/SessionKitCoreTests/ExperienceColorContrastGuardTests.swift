@@ -326,6 +326,9 @@ final class AppColorUsageGuardTests: XCTestCase {
         "border@0.45": .noText, "watchSecondary@0.24": .noText,
         // Play over music (#4677): a level tile's unselected border and the settings sheet's divider.
         "watchSecondary@0.35": .noText, "watchSecondary@0.4": .noText,
+        // Chapter summaries (#2060): the placeholder bars under a chapter being written (pulsing between two alphas) and
+        // the clear end of the bone fade behind the item screen's pinned buttons. No text sits on either.
+        "secondaryText@0.12": .noText, "secondaryText@0.24": .noText, "bone@0": .noText,
         // The playback card's plates and the pressed states of the buttons: `pressedFillPairs` (#3739 slice 3).
         "watchControl@0.8": .audited, "watchControl@0.72": .audited, "panel@0.75": .audited,
         "listeningAccent@0.75": .audited, "captureBackground@0.78": .audited,

@@ -1607,10 +1607,13 @@ struct PlaybackScreen: View {
                         Button {
                             model.jumpToChapter(chapter, fromTimeline: true)
                         } label: {
+                            // A publisher's chapter has its exact start and one detail line, as on the rail (#2060).
+                            let exact = model.selectedItem.mediaChapters.first { $0.id == chapter.id }
                             TimelineRow(
-                                percent: "\(chapter.percent)%",
+                                percent: exact.map { formatPlaybackTime($0.startMs) } ?? "\(chapter.percent)%",
                                 title: chapter.title,
-                                subtitle: "Starts around \(chapter.percent)%",
+                                // An article's or PDF's chapter keeps its percent line; a podcast's shows its one detail line.
+                                subtitle: exact.map { model.selectedItem.chapterDetailLine($0) ?? "" } ?? "Starts around \(chapter.percent)%",
                                 isCurrent: model.isCurrentTimelineChapter(chapter)
                             )
                         }
@@ -1623,7 +1626,7 @@ struct PlaybackScreen: View {
                             TimelineRow(
                                 percent: formatPlaybackTime(chapter.startMs),
                                 title: chapter.title,
-                                subtitle: chapter.description ?? "Starts at \(formatPlaybackTime(chapter.startMs))",
+                                subtitle: model.selectedItem.chapterDetailLine(chapter) ?? "",
                                 isCurrent: model.isCurrentTimelineMediaChapter(chapter)
                             )
                         }
@@ -1707,7 +1710,7 @@ struct PlaybackScreen: View {
     private var timelineEntries: [PlaybackTimelineEntry] {
         let hasChapters = !model.selectedItem.chapters.isEmpty
             || !visibleMediaChapters.isEmpty
-            || !model.selectedItem.listeningMapScenes.isEmpty
+            || !timelineListeningMapScenes.isEmpty
         let hasSummary = !model.selectedItem.overview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let sourceHeaderEntries: [PlaybackTimelineEntry]
         if hasSummary {
@@ -1737,7 +1740,7 @@ struct PlaybackScreen: View {
                     )))
                 )
             } +
-            model.selectedItem.listeningMapScenes.map { scene in
+            timelineListeningMapScenes.map { scene in
                 PlaybackTimelineEntry.listeningMapScene(
                     scene,
                     max(0, min(100, Int(
@@ -1780,6 +1783,11 @@ struct PlaybackScreen: View {
             .filter { $0.targetType != .item && !turnIds.contains($0.targetId) }
             .map { PlaybackTimelineEntry.interjection($0) }
         return sourceHeaderEntries + sourceEntries + turnEntries + orphanedTurnInterjections
+    }
+
+    /// The map's scene rows; none when the map follows the publisher's chapters, whose rows carry its sentences (#2060).
+    private var timelineListeningMapScenes: [MediaTimelineChapter] {
+        model.selectedItem.listeningMapFollowsChapters ? [] : model.selectedItem.listeningMapScenes
     }
 
     private var visibleMediaChapters: [MediaTimelineChapter] {
@@ -2119,10 +2127,13 @@ private struct TimelineRow: View {
                                 .clipShape(Capsule())
                         }
                     }
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(AppColors.secondaryText)
-                        .lineLimit(3)
+                    // A chapter with no description or summary draws no second line (#2060).
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(AppColors.secondaryText)
+                            .lineLimit(3)
+                    }
                 }
             }
         }

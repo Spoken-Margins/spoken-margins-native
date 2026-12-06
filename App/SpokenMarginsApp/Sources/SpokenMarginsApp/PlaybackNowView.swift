@@ -46,7 +46,7 @@ struct PlaybackNowView: View {
 
         VStack(alignment: .leading, spacing: 8) {
             if let sceneSummary {
-                Text("In this scene")
+                Text(model.selectedItem.listeningMapFollowsChapters ? "In this chapter" : "In this scene") // #2060
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(AppColors.watchSecondary)
                     .accessibilityAddTraits(.isHeader)

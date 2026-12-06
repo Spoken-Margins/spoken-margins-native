@@ -94,15 +94,15 @@ final class ManifestBoundTests: XCTestCase {
         let root = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let stored = (0..<5_000).map { proposal(id: "edition-map-rev\($0)", at: $0) }
-        XCTAssertEqual(SharedMarginExport.mapProposals(stored, currentProposalID: "edition-map-rev17", for: markedPublicItem()).map(\.id), ["edition-map-rev17"])
-        XCTAssertEqual(SharedMarginExport.mapProposals(stored, currentProposalID: "gone", for: markedPublicItem()).map(\.id), ["edition-map-rev4999"])
-        XCTAssertEqual(SharedMarginExport.mapProposals(stored, currentProposalID: nil, for: markedPublicItem()).map(\.id), ["edition-map-rev4999"])
-        XCTAssertTrue(SharedMarginExport.mapProposals([], currentProposalID: nil, for: markedPublicItem()).isEmpty)
+        XCTAssertEqual(SharedMarginExport.mapProposals(stored, currentProposalID: "edition-map-rev17", for: markedPublicItem(), mediaChapters: []).map(\.id), ["edition-map-rev17"])
+        XCTAssertEqual(SharedMarginExport.mapProposals(stored, currentProposalID: "gone", for: markedPublicItem(), mediaChapters: []).map(\.id), ["edition-map-rev4999"])
+        XCTAssertEqual(SharedMarginExport.mapProposals(stored, currentProposalID: nil, for: markedPublicItem(), mediaChapters: []).map(\.id), ["edition-map-rev4999"])
+        XCTAssertTrue(SharedMarginExport.mapProposals([], currentProposalID: nil, for: markedPublicItem(), mediaChapters: []).isEmpty)
 
         let prepared = try SpokenMarginsPackageBuilder.prepare(
             packageId: "many-proposals-package", createdAt: fixedDate, item: podcastItem(), itemTransportSelection: .reference,
             selections: sixMargins(evidenceID: nil),
-            mapProposals: SharedMarginExport.mapProposals(stored, currentProposalID: nil, for: markedPublicItem())
+            mapProposals: SharedMarginExport.mapProposals(stored, currentProposalID: nil, for: markedPublicItem(), mediaChapters: [])
         )
         let manifest = try exportPacket(prepared, to: root.appendingPathComponent("many-proposals.spokenmargins"))
         XCTAssertEqual(manifest.artifacts.filter { $0.kind == SpokenMarginsArtifactKind.listeningMapProposal }.count, 1)

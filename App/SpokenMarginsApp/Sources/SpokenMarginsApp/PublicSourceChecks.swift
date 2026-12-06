@@ -70,7 +70,8 @@ extension Gate1AppModel {
             return SharedMarginExport.withheldSceneCount(
                 try store.loadPortableListeningMapProposals(itemId: itemId),
                 currentProposalID: try store.loadResolvedListeningMapProjection(itemId: itemId)?.proposalId,
-                for: item)
+                for: item,
+                mediaChapters: try store.loadTranscriptTimelineChapters(itemId: itemId))
         }
         guard !Task.isCancelled, selectedItem.id == itemId else { return }
         sharingState.withheldMapSceneCount = count ?? 0

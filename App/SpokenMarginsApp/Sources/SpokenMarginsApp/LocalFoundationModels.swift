@@ -32,10 +32,20 @@ struct LocalInterjectionClaimInventory {
     var claims: [String]
 }
 
+/// What a scene's label is for (#2060): an ordinary scene gets a title and a summary; a publisher's chapter keeps the
+/// publisher's title and gets only one plain sentence.
+enum ListeningMapLabelMode: Equatable, Sendable {
+    case scene
+    case chapter(publisherTitle: String)
+}
+
 protocol LocalFoundationModelClient: Sendable {
     func availability() -> LocalFoundationModelAvailability
     func summarizeInterjections(context: String) async throws -> String
     func labelListeningMapChapter(text: String, chapterNumber: Int) async throws -> LocalListeningMapLabel
+    /// The label in `mode`. Clients that know no chapter prompt take the default below: the scene prompt, with the
+    /// publisher's title put back.
+    func labelListeningMapChapter(text: String, chapterNumber: Int, mode: ListeningMapLabelMode) async throws -> LocalListeningMapLabel
     func summarizeListeningMap(labels: [LocalListeningMapLabel]) async throws -> String
     /// "Where people reacted" (#476): the reply to `MarginLayerSynthesis.prompt`, one cited sentence per line.
     func summarizeReactions(prompt: String) async throws -> String
@@ -45,6 +55,14 @@ protocol LocalFoundationModelClient: Sendable {
 }
 
 extension LocalFoundationModelClient {
+    func labelListeningMapChapter(text: String, chapterNumber: Int, mode: ListeningMapLabelMode) async throws -> LocalListeningMapLabel {
+        let label = try await labelListeningMapChapter(text: text, chapterNumber: chapterNumber)
+        guard case .chapter(let publisherTitle) = mode else { return label }
+        return LocalListeningMapLabel(
+            title: publisherTitle, description: label.description,
+            eligibility: label.eligibility, eligibilityReason: label.eligibilityReason)
+    }
+
     func summarizeReactions(prompt: String) async throws -> String {
         throw LocalFoundationModelError.unavailable(availability().description)
     }
@@ -148,6 +166,24 @@ struct AppleFoundationModelClient: LocalFoundationModelClient {
             throw LocalFoundationModelError.invalidStructuredResponse
         }
         return label
+    }
+
+    /// The chapter prompt (#2060): the publisher's chapter keeps its title, and the model writes one plain sentence under
+    /// 80 characters in its own words. The text is cut to the same 6,000 characters as a scene's.
+    func labelListeningMapChapter(text: String, chapterNumber: Int, mode: ListeningMapLabelMode) async throws -> LocalListeningMapLabel {
+        guard case .chapter(let publisherTitle) = mode else {
+            return try await labelListeningMapChapter(text: text, chapterNumber: chapterNumber)
+        }
+        try requireAvailability()
+        let prompt = """
+        Summarize this chapter of a podcast episode for a listener deciding whether to hear it. Return only JSON with fields "description", "eligibility", and "eligibilityReason". The description must be one plain sentence, under 80 characters, in your own words, saying what the chapter is about. Do not repeat the chapter title and do not quote the transcript. Eligibility must be "eligible", "excluded", or "unknown". Use "excluded" only when the chapter itself is plainly an advertisement, a sponsor read, a trailer or credits. Use "unknown" when uncertain.
+
+        CHAPTER \(chapterNumber) TITLE: \(publisherTitle)
+        CHAPTER TEXT:
+        \(String(text.prefix(6_000)))
+        """
+        let raw = try await respond(to: prompt, maximumResponseTokens: 120)
+        return try LocalInterjectionDecoder.decodeChapterSummary(raw, publisherTitle: publisherTitle)
     }
 
     func summarizeListeningMap(labels: [LocalListeningMapLabel]) async throws -> String {
@@ -736,6 +772,19 @@ struct AppleFoundationModelClient: LocalFoundationModelClient {
 }
 
 extension ListeningMapSummaryValidator {
+    /// Checks a label in `mode` (#2060): a chapter's sentence by the chapter rules, a scene's label by the scene rules.
+    static func validate(_ label: LocalListeningMapLabel, mode: ListeningMapLabelMode, sourceText: String) throws -> SceneLabel {
+        guard case .chapter(let publisherTitle) = mode else { return try validate(label, sourceText: sourceText) }
+        return try validateChapterSummary(
+            description: label.description,
+            eligibility: label.eligibility,
+            eligibilityReason: label.eligibilityReason,
+            publisherTitle: publisherTitle,
+            sourceText: sourceText,
+            language: transcriptLanguage(of: sourceText)
+        )
+    }
+
     /// Checks the on-device model's label for one scene (#482); keeps the call site in the model to one line.
     static func validate(_ label: LocalListeningMapLabel, sourceText: String) throws -> SceneLabel {
         try validate(

@@ -829,6 +829,8 @@ final class Gate1AppModel: ObservableObject {
     }
 
     var listeningMapGenerationAvailabilityDescription: String {
+        // An episode with publisher chapters gets its summaries from the Chapters card (#2060): Advanced says nothing.
+        if selectedItem.isNativeAudio, !selectedItem.publisherMediaChapters.isEmpty { return "" }
         if !selectedItem.listeningMapScenes.isEmpty {
             return selectedItem.listeningMapAvailabilityDescription
         }

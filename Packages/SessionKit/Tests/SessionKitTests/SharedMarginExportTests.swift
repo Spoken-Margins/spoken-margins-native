@@ -164,7 +164,7 @@ final class SharedMarginExportTests: XCTestCase {
                        status: "ready", externalReferenceType: "file")
         pdf.publicSourceMark = PublicSourceMark(url: "file:///private/var/Doc.pdf", checkedAt: date) // a file can never earn it
 
-        let exported = SharedMarginExport.mapProposals([model, other], currentProposalID: model.id, for: pdf)
+        let exported = SharedMarginExport.mapProposals([model, other], currentProposalID: model.id, for: pdf, mediaChapters: [])
         XCTAssertEqual(exported.map(\.id), [model.id])
         let scene = exported[0].scenes[0]
         XCTAssertEqual(scene.startAnchor.startChar, 0)
@@ -296,7 +296,7 @@ final class SharedMarginExportTests: XCTestCase {
         let paid = Item(id: "paid", title: "Paid", mediaType: "audio", text: nil, externalReference: "https://www.patreon.com/rss/show",
                         status: "ready", externalReferenceType: "url")
         for source in [file, paid] {
-            let exported = SharedMarginExport.mapProposals([modelWrittenProposal()], currentProposalID: nil, for: source)
+            let exported = SharedMarginExport.mapProposals([modelWrittenProposal()], currentProposalID: nil, for: source, mediaChapters: [])
             let json = String(decoding: try JSONEncoder().encode(exported), as: UTF8.self)
             XCTAssertFalse(json.contains("Model "), json)
             XCTAssertTrue(json.contains("Publisher summary"), "the publisher's own words still go")
@@ -305,7 +305,7 @@ final class SharedMarginExportTests: XCTestCase {
     }
 
     func testAPacketFromAMarkedPublicSourceKeepsItsMap() throws {
-        let exported = SharedMarginExport.mapProposals([modelWrittenProposal()], currentProposalID: nil, for: markedPublicItem())
+        let exported = SharedMarginExport.mapProposals([modelWrittenProposal()], currentProposalID: nil, for: markedPublicItem(), mediaChapters: [])
         let json = String(decoding: try JSONEncoder().encode(exported), as: UTF8.self)
         XCTAssertTrue(json.contains("Model title") && json.contains("Model summary"), json)
     }
@@ -314,12 +314,12 @@ final class SharedMarginExportTests: XCTestCase {
         let unmarked = Item(id: "pdf", title: "Doc", mediaType: "text", text: nil, externalReference: "file:///private/var/Doc.pdf",
                             status: "ready", externalReferenceType: "file")
         let proposals = [modelWrittenProposal()]
-        let held = SharedMarginExport.withheldSceneCount(proposals, currentProposalID: nil, for: unmarked)
-        let sent = SharedMarginExport.mapProposals(proposals, currentProposalID: nil, for: unmarked)
+        let held = SharedMarginExport.withheldSceneCount(proposals, currentProposalID: nil, for: unmarked, mediaChapters: [])
+        let sent = SharedMarginExport.mapProposals(proposals, currentProposalID: nil, for: unmarked, mediaChapters: [])
         XCTAssertEqual(held, 1, "one scene is the model's; the publisher's scene is not counted")
         XCTAssertEqual(sent.first?.scenes.filter { $0.title == nil && $0.summaryText == nil }.count, held, "the count is what the packet strips")
-        XCTAssertEqual(SharedMarginExport.withheldSceneCount(proposals, currentProposalID: nil, for: markedPublicItem()), 0, "a public source holds nothing back")
-        XCTAssertEqual(SharedMarginExport.withheldSceneCount([], currentProposalID: nil, for: unmarked), 0)
+        XCTAssertEqual(SharedMarginExport.withheldSceneCount(proposals, currentProposalID: nil, for: markedPublicItem(), mediaChapters: []), 0, "a public source holds nothing back")
+        XCTAssertEqual(SharedMarginExport.withheldSceneCount([], currentProposalID: nil, for: unmarked, mediaChapters: []), 0)
     }
 
     private func modelWrittenProposal() -> PortableListeningMapProposalArtifact {
