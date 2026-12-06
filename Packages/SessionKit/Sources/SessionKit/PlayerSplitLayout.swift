@@ -49,7 +49,7 @@ public enum PlayerSplitLayout {
     public static let switchTrailingRoom: Double = 106
     /// The switch row's height: 44 pt slots inside its 4 pt padding.
     public static let switchRowHeight: Double = 52
-    /// The space between the window's top content edge and the switch, and between the switch and the pane's content.
+    /// The least space between the top of the window and the switch; and between the switch and the pane's content.
     public static let topPadding: Double = 10
     public static let switchToContent: Double = 8
     /// The least space under the arrangement, counting the window's own bottom safe area.
@@ -77,15 +77,36 @@ public enum PlayerSplitLayout {
             extraBottom: max(minimumBottom - max(safeBottom, 0), 0))
     }
 
-    /// The column's and the pane's height: from `contentTop` (the bottom of the navigation bar, in window points) to the
-    /// bottom of the window less its safe area and `extraBottom`, less `topPadding`.
-    public static func columnHeight(_ split: Split, height: Double, contentTop: Double, safeBottom: Double) -> Double {
-        max(height - max(contentTop, 0) - max(safeBottom, 0) - split.extraBottom - topPadding, 0)
+    /// Where the pane switch's row starts, from the top of the window, given `barBottom`, the bottom of the navigation
+    /// bar (the status bar is hidden in landscape, so the bar is the whole top inset). The switch is level with the
+    /// bar's Back button, centred on the bar's row, and never closer than `topPadding` to the top edge (#5490 Design).
+    public static func switchTop(barBottom: Double) -> Double {
+        max(topPadding, max(barBottom, 0) / 2 - switchRowHeight / 2)
+    }
+
+    /// Where the column's first row (the guided-start line or the title) starts: under the bar's Back button.
+    public static func columnTop(barBottom: Double) -> Double {
+        max(barBottom, 0) + columnGapUnderBack
+    }
+
+    /// The gap between the bar's bottom (Back) and the column's first row.
+    public static let columnGapUnderBack: Double = 6
+
+    /// The column's height from its first row to the bottom of the window less its safe area and `extraBottom`.
+    public static func columnHeight(_ split: Split, height: Double, barBottom: Double, safeBottom: Double) -> Double {
+        max(height - columnTop(barBottom: barBottom) - max(safeBottom, 0) - split.extraBottom, 0)
     }
 
     /// The height the pane's content gets under its switch row: what Now, Timeline and Margins scroll in.
-    public static func paneContentHeight(_ split: Split, height: Double, contentTop: Double, safeBottom: Double) -> Double {
-        max(columnHeight(split, height: height, contentTop: contentTop, safeBottom: safeBottom)
-            - switchRowHeight - switchToContent, 0)
+    public static func paneContentHeight(_ split: Split, height: Double, barBottom: Double, safeBottom: Double) -> Double {
+        let top = switchTop(barBottom: barBottom) + switchRowHeight + switchToContent
+        return max(height - top - max(safeBottom, 0) - split.extraBottom, 0)
+    }
+
+    /// Whether the item's title goes at the top of the column (#5490 Design: "whenever it fits whole"): it takes at most
+    /// `maxLines` lines at the column's width, and the whole title block, with the space under it, fits in `room`, the
+    /// column's height above its rows. Otherwise it stays on the Now page, where it is never cut off either.
+    public static func columnTitleFits(titleLines: Int, maxLines: Int, blockHeight: Double, room: Double) -> Bool {
+        titleLines > 0 && titleLines <= maxLines && blockHeight <= room
     }
 }

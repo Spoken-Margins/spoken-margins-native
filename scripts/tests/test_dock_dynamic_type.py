@@ -61,7 +61,15 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertIn("isPhone: UIDevice.current.userInterfaceIdiom == .phone", split)
         column = split[split.index("private func splitColumn"):split.index("private func splitSwitchRow")]
         self.assertIn("dockRows", column)
-        self.assertIn(".defaultScrollAnchor(.bottom)", column)
+        # The audit on 545e869: resting at the bottom alone left play/pause above the scroll's top (#5480); the column
+        # keeps the transport in view by the bounded dock's own rule.
+        self.assertIn(".splitColumnScroll(", column)
+        dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())
+        scroll = dock[dock.index("struct SplitColumnScroll"):dock.index("func dockKeepsInView")]
+        self.assertIn("BoundedDockHeight.scrollAnchorY(", scroll)
+        self.assertIn("scroller.scrollTo(DockKeepInView.keepID, anchor: .top)", scroll)
+        # The title goes in the column only when it fits whole (never cut off).
+        self.assertIn("splitTitleFit.fits(", split)
         self.assertIn("PlaybackPaneSwitchView(", split[split.index("private func splitSwitchRow"):])
         # The stacked dock is drawn only when the screen does not split, and the pane is the same view either way.
         self.assertIn("if activeSplit == nil, !timelineDock.hidesDock { playbackControls }", playback)

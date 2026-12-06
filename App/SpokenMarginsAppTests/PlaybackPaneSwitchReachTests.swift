@@ -192,7 +192,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
     /// The least height the pane's content gets under its switch in the split (`PlayerSplitLayoutTests.paneContentMinimum`
     /// in SessionKit): three lines of passage at accessibility-large and a drag (#5490 Done when 1 and 2).
-    private static let splitPaneContentMinimum: CGFloat = 230
+    private static let splitPaneContentMinimum: CGFloat = 280
 
     /// #5490: a phone held on its side splits the player. Before, an iPhone in landscape at accessibility-large left the
     /// pane about 130 pt under a stacked dock, and the stacked rows here (the switch under the dock's cap) still passed.
@@ -225,6 +225,17 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         if !column.insetBy(dx: -0.5, dy: -0.5).contains(play) {
             problems.append("the play button at \(play) is not whole inside the column \(column)")
         }
+        // The switch sits level with the bar's Back button, the bar's background hidden behind it (#5490 Design). A tap
+        // near the top of each slot, inside the bar's row, must reach the switch, not the navigation bar.
+        if let keyWindow = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first?.keyWindow {
+            for (slot, frame) in zip(slots, slotFrames) {
+                for point in [CGPoint(x: frame.midX, y: frame.minY + 6), CGPoint(x: frame.midX, y: frame.midY)] {
+                    if let hit = keyWindow.hitTest(point, with: nil), Self.isInsideNavigationBar(hit) {
+                        problems.append("a tap at \(point) on \(slot) lands on the navigation bar, not the switch")
+                    }
+                }
+            }
+        }
         if let switchBottom = slotFrames.map(\.maxY).max() {
             let content = window.height - CGFloat(PlayerSplitLayout.minimumBottom) - switchBottom
                 - CGFloat(PlayerSplitLayout.switchToContent)
@@ -234,6 +245,15 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             }
         }
         return problems
+    }
+
+    private static func isInsideNavigationBar(_ view: UIView) -> Bool {
+        var current: UIView? = view
+        while let candidate = current {
+            if candidate is UINavigationBar { return true }
+            current = candidate.superview
+        }
+        return false
     }
 
     /// The least the screen above the dock is seen to keep. The dock asks for `BoundedDockHeight.nowPaneReserve`; measured

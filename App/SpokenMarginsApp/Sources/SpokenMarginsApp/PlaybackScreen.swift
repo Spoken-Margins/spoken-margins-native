@@ -54,8 +54,12 @@ struct PlaybackScreen: View {
     @State private var paneAreaHeight: CGFloat = 0
     /// The window around the screen, measured: whether the player splits on a phone held on its side (#5490).
     @State private var splitWindow = PlaybackSplitWindow.unknown
-    /// The split's controls column as drawn, so its rows can rest at its bottom (#5490).
+    /// The split's controls column as drawn, the height of its rows, and of the guided-start line at its top: the room the
+    /// title has above the rows (#5490).
     @State private var splitColumnHeight: CGFloat = 0
+    @State private var splitRowsHeight: CGFloat = 0
+    @State private var splitEyebrowHeight: CGFloat = 0
+    @State private var splitTitleFit = PlayerSplitColumnTitleFitCache()
     @State private var selectedInterjection: Interjection?
     @State private var isPastingAssistantResponse = false
     @State private var mediaScrubState = PlaybackScrubState()
@@ -399,6 +403,9 @@ struct PlaybackScreen: View {
                     HStack(spacing: 0) {
                         if let split = activeSplit {
                             splitColumn(split)
+                                // On rotation the column's rows glide up into place (#5490 Design); in one step under
+                                // Reduce Motion.
+                                .motionTransition(.move(edge: .bottom).combined(with: .opacity))
                             Rectangle()
                                 .fill(Self.dockHairline)
                                 .frame(width: CGFloat(PlayerSplitLayout.hairline))
@@ -407,6 +414,10 @@ struct PlaybackScreen: View {
                                 .accessibilityHidden(true)
                         }
                         paneStack(proxy: proxy)
+                            // The pane's content fades as it scrolls under the switch row in the split (#5490 Design). On
+                            // an iPhone the system's own top edge effect is already soft, and in the stacked layout the
+                            // bar's background is opaque, so nothing changes there.
+                            .scrollEdgeEffectStyle(.soft, for: .top)
                             .safeAreaInset(edge: .top, spacing: 0) {
                                 if let split = activeSplit { splitSwitchRow(split) }
                             }
@@ -420,8 +431,12 @@ struct PlaybackScreen: View {
                     }
                     .padding(.leading, activeSplit.map { CGFloat(max($0.leadingInset - splitWindow.leading, 0)) } ?? 0)
                     .padding(.trailing, activeSplit.map { CGFloat(max($0.trailingInset - splitWindow.trailing, 0)) } ?? 0)
-                    .padding(.top, activeSplit == nil ? 0 : CGFloat(PlayerSplitLayout.topPadding))
                     .padding(.bottom, activeSplit.map { CGFloat($0.extraBottom) } ?? 0)
+                    // In the split the arrangement runs up under the navigation bar, whose background is hidden there, so
+                    // the switch sits level with Back and the column starts under it (#5490 Design). The stacked layout
+                    // keeps the bar's safe area as before.
+                    .ignoresSafeArea(.container, edges: activeSplit == nil ? [] : .top)
+                    .motionAnimation(.smooth(duration: 0.45), value: activeSplit != nil)
                 }
                 // The window around the screen: its size and safe areas decide the split (#5490). The navigation bar is
                 // part of the top safe area here, so the arrangement starts under it.
@@ -499,7 +514,9 @@ struct PlaybackScreen: View {
             // A bar that is only visible once content scrolls under it hands the status bar its style back to the
             // system, so in light mode the clock and battery were dark on this dark green screen (#4607). Same colour
             // as the screen, so nothing changes to the eye; the colour scheme below now reaches the status bar.
-            .toolbarBackground(.visible, for: .navigationBar)
+            // In the landscape split the bar's background is hidden, so the pane switch can sit level with Back (#5490).
+            // There is no status bar on an iPhone held on its side, so #4607 doesn't arise there.
+            .toolbarBackground(activeSplit == nil ? .visible : .hidden, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 PlaybackLeadingToolbar(
@@ -507,7 +524,8 @@ struct PlaybackScreen: View {
                     returnToNow: { selectedPane = .now }
                 ) { libraryExitButton() }
                 // "Guided start · 2 of 3" while the guided start runs (#5602).
-                if let firstRunGuide {
+                // In the landscape split it heads the controls column instead (#5490 Design).
+                if let firstRunGuide, activeSplit == nil {
                     ToolbarItem(placement: .principal) { FirstRunGuideEyebrow(guide: firstRunGuide) }
                 }
                 if selectedPane == .timeline,
@@ -644,7 +662,8 @@ struct PlaybackScreen: View {
                 skimForward: model.skimForward,
                 playNextItem: { [queuedNext = model.chapterRowForwardControl == .playNextItem ? model.chapterRowQueuedNextId : nil] in
                     if let queuedNext { model.playNextQueuedItem(expectedId: queuedNext) }
-                }
+                },
+                sourceTitleShownAbove: titleInSplitColumn
             )
             playbackPosition
             // At large text in a short landscape window, the transport and every row under it stay in view (#5458).
@@ -1027,33 +1046,78 @@ struct PlaybackScreen: View {
             safeBottom: Double(splitWindow.bottom), isPhone: UIDevice.current.userInterfaceIdiom == .phone)
     }
 
-    /// The item's title heads the split's column at standard sizes; at accessibility sizes the column has no room for it,
-    /// so it stays at the top of the Now page, never truncated (#5490 Design).
-    private var titleInSplitColumn: Bool { activeSplit != nil && !dynamicTypeSize.isAccessibilitySize }
+    /// The item's title heads the split's column whenever it fits there whole, in two lines above the rows; otherwise it
+    /// stays at the top of the Now page (#5490 Design). It is never cut off in either place.
+    private var titleInSplitColumn: Bool {
+        guard let split = activeSplit else { return false }
+        let show = model.selectedItem.isNativeAudio
+            ? PlaybackTitleMode.showName(
+                sourceTitle: model.libraryItems.first(where: { $0.id == model.selectedItem.id })?.sourceTitle)
+            : nil
+        return splitTitleFit.fits(
+            title: model.playbackItemHeaderTitle, showLine: show,
+            sleepTag: PlaybackSourceLabels.sleepTag(state: model.sleepTimerState, remainingSeconds: model.sleepTimerRemainingSeconds),
+            width: CGFloat(split.columnWidth),
+            room: splitColumnHeight - splitRowsHeight - splitEyebrowHeight,
+            size: dynamicTypeSize)
+    }
 
-    /// The controls column: the title at its top when it goes there, the dock's rows at its bottom, where the thumb finds
-    /// Add a Margin as in portrait. The rows scroll when they are taller than the room under the title (accessibility
-    /// sizes), resting at their end, so play/pause and Add a Margin are in view and the chapter row is a scroll up. The
-    /// title stays outside that scroll: a spacer inside a scroll view has no height to take, so it could not hold the
-    /// title at the top.
-    private func splitColumn(_ split: PlayerSplitLayout.Split) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if titleInSplitColumn {
-                playbackTitleBlock
+    /// The column's title: the item's title in the column's size, with the show under it for a podcast.
+    private var splitColumnTitle: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            PlaybackSourceTitleView(
+                title: model.playbackItemHeaderTitle,
+                sourceName: model.libraryItems.first(where: { $0.id == model.selectedItem.id })?.sourceTitle,
+                sleepTimerState: model.sleepTimerState,
+                sleepTimerRemainingSeconds: model.sleepTimerRemainingSeconds,
+                showItem: model.openCurrentPlaybackItem,
+                inSplitColumn: true
+            )
+            if model.selectedItem.isNativeAudio,
+               let show = PlaybackTitleMode.showName(
+                   sourceTitle: model.libraryItems.first(where: { $0.id == model.selectedItem.id })?.sourceTitle) {
+                Text(show)
+                    .font(.footnote)
+                    .foregroundStyle(AppColors.watchSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("playback.showTitle")
             }
-            ScrollView(.vertical, showsIndicators: false) {
-                dockRows
-                    // As tall as the scroll at the least, with the rows at its bottom.
-                    .frame(maxWidth: .infinity, minHeight: splitColumnHeight, alignment: .bottom)
-            }
-            .defaultScrollAnchor(.bottom)
-            .scrollBounceBehavior(.basedOnSize)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { splitColumnHeight = $0 }
         }
+        .padding(.bottom, PlayerSplitColumnTitle.spacingBelow)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("playback.splitColumn.title")
+    }
+
+    /// The controls column, under the bar's Back button: the guided-start line and the title at its top when they go
+    /// there, and the dock's rows at its bottom, where the thumb finds Add a Margin as in portrait. The rows scroll when
+    /// they are taller than the room under the title (accessibility sizes), with play/pause always whole
+    /// (`splitColumnScroll`). The title stays outside that scroll: a spacer inside a scroll view has no height to take.
+    private func splitColumn(_ split: PlayerSplitLayout.Split) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let firstRunGuide {
+                // "Guided start · 2 of 3", above the title (#5602, #5490 Design).
+                FirstRunGuideEyebrow(guide: firstRunGuide)
+                    .padding(.bottom, 6)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { splitEyebrowHeight = $0 }
+                    .onDisappear { splitEyebrowHeight = 0 }
+            }
+            if titleInSplitColumn {
+                splitColumnTitle
+            }
+            dockRows
+                .splitColumnScroll(rowsHeight: $splitRowsHeight)
+        }
+        .padding(.top, CGFloat(PlayerSplitLayout.columnTop(barBottom: Double(splitWindow.top))))
         // The column's transport and Margin buttons are a size smaller than portrait's (`playerSplitColumn`).
         .environment(\.playerSplitColumn, true)
         .frame(width: CGFloat(split.columnWidth))
         .frame(maxHeight: .infinity, alignment: .top)
+        // The whole column under Back, measured without the title: the room the title and the rows share.
+        .background {
+            Color.clear.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                splitColumnHeight = max(height - CGFloat(PlayerSplitLayout.columnTop(barBottom: Double(splitWindow.top))), 0)
+            }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.splitColumn")
     }
@@ -1067,6 +1131,8 @@ struct PlaybackScreen: View {
                 .id("playback.timeline")
             Spacer(minLength: 0)
         }
+        // Level with the bar's Back button, the bar's background hidden behind it (#5490 Design).
+        .padding(.top, CGFloat(PlayerSplitLayout.switchTop(barBottom: Double(splitWindow.top))))
         .padding(.bottom, CGFloat(PlayerSplitLayout.switchToContent))
         .background(AppColors.listeningBackground)
     }
@@ -1141,13 +1207,19 @@ struct PlaybackScreen: View {
         }
     }
 
+    /// In the landscape split's column at accessibility sizes the scrubber's labels go under the bar, so the bar keeps
+    /// the column's width (#5490 Design). The labels' own sizes decide nothing here: a slider has no fixed width, so a
+    /// side-by-side row always "fits" and a fit test would never move them.
+    private var scrubberLabelsUnderBar: Bool { activeSplit != nil && dynamicTypeSize.isAccessibilitySize }
+
     @ViewBuilder
     private var playbackPosition: some View {
         if model.isMediaPlaybackSnapshot, mediaDurationMs > 0 {
-            HStack(spacing: 8) {
+            PlaybackScrubberRow(labelsUnderBar: scrubberLabelsUnderBar) {
                 Text(formatPlaybackTime(Int(scrubberDisplaySeconds * 1_000)))
-                    .frame(minWidth: 36, alignment: .trailing)
+                    .frame(minWidth: 36, alignment: scrubberLabelsUnderBar ? .leading : .trailing)
                     .accessibilityIdentifier("playback.progress.label")
+            } bar: {
                 PlaybackPositionSlider(
                     value: Binding(
                         get: { mediaScrubState.displayedValue(canonicalValue: canonicalMediaSeconds, range: mediaScrubRange) },
@@ -1187,18 +1259,20 @@ struct PlaybackScreen: View {
                     model.recordDeveloperDiagnostic("scrub.media.display", ["canonical": String(value), "displayed": String(mediaScrubState.displayedValue(canonicalValue: value, range: mediaScrubRange)), "editing": String(mediaScrubState.isEditing), "range": String(mediaScrubRange.upperBound)])
                 }
                 .disabled(model.snapshot.isRecording)
+            } trailing: {
                 Text("−\(formatPlaybackTime(displayMediaRemainingMs))")
-                    .frame(minWidth: 42, alignment: .leading)
+                    .frame(minWidth: 42, alignment: scrubberLabelsUnderBar ? .trailing : .leading)
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(AppColors.watchSecondary)
         } else if !model.isMediaPlaybackSnapshot,
                   textLength > 0,
                   model.canShowFullPlaybackScrubber {
-            HStack(spacing: 8) {
+            PlaybackScrubberRow(labelsUnderBar: scrubberLabelsUnderBar) {
                 Text("\(textScrubberPercent)%")
-                    .frame(minWidth: 34, alignment: .trailing)
+                    .frame(minWidth: 34, alignment: scrubberLabelsUnderBar ? .leading : .trailing)
                     .accessibilityIdentifier("playback.progress.label")
+            } bar: {
                 PlaybackPositionSlider(
                     value: Binding(
                         get: { textScrubState.displayedValue(canonicalValue: canonicalTextOffset, range: textScrubRange) },
@@ -1236,6 +1310,7 @@ struct PlaybackScreen: View {
                     model.recordDeveloperDiagnostic("scrub.text.display", ["canonical": String(value), "displayed": String(textScrubState.displayedValue(canonicalValue: value, range: textScrubRange)), "editing": String(textScrubState.isEditing), "range": String(textScrubRange.upperBound)])
                 }
                 .disabled(model.snapshot.isRecording)
+            } trailing: {
                 // Compact and as wide as its text, so the slider keeps the rest of the row (#1442). The slider's
                 // VoiceOver value above already says the time left in words.
                 Text(textTimeEstimate?.compactRemainingText ?? "100%")
@@ -1252,14 +1327,16 @@ struct PlaybackScreen: View {
                 percent: model.displayPlaybackProgressPercent,
                 estimate: model.isMediaPlaybackSnapshot ? nil : textTimeEstimate // starter audio still shows time left
             )
-            HStack(spacing: 8) {
+            PlaybackScrubberRow(labelsUnderBar: scrubberLabelsUnderBar) {
                 Text("\(model.displayPlaybackProgressPercent)%")
-                    .frame(minWidth: 34, alignment: .trailing)
+                    .frame(minWidth: 34, alignment: scrubberLabelsUnderBar ? .leading : .trailing)
                     .accessibilityIdentifier("playback.progress.label")
+            } bar: {
                 ProgressView(value: Double(model.displayPlaybackProgressPercent), total: 100)
                     .tint(AppColors.accent)
                     .accessibilityLabel("Playback progress")
                     .accessibilityValue(barLabels.accessibilityValue)
+            } trailing: {
                 Text(barLabels.trailing)
                     .fixedSize(horizontal: true, vertical: false)
                     .allowsHitTesting(false)

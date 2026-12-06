@@ -28,11 +28,11 @@ final class PlayerSplitLayoutTests: XCTestCase {
     /// height (UIKit's landscape bar) and the status bar is hidden; 44 pt is the regular bar, the worst case kept here.
     private static let barBottoms: [Double] = [32, 44]
 
-    /// The least height the pane's content gets under its switch. At accessibility-large the passage's body text is
-    /// about 40 pt a line, so three lines and the page's own padding fit with room for a 40 pt drag (#5490 Done when 1
-    /// and 2); the stacked dock left about 70 pt of passage. The Back to playing band (`BoundedDockHeight.nowPaneReserve`)
-    /// fits in it with a tap target of page above it.
-    static let paneContentMinimum: Double = 230
+    /// The least height the pane's content gets under its switch (the Design's figure). At accessibility 5 the passage's
+    /// body text is about 53 pt a line, so three lines, the page's padding and Back to playing's band
+    /// (`BoundedDockHeight.nowPaneReserve`) fit, with room for a 40 pt drag (#5490 Done when 1 and 2); the stacked dock
+    /// left about 70 pt of passage.
+    static let paneContentMinimum: Double = 280
 
     private func split(_ phone: Phone) throws -> PlayerSplitLayout.Split {
         try XCTUnwrap(PlayerSplitLayout.decide(
@@ -95,7 +95,7 @@ final class PlayerSplitLayoutTests: XCTestCase {
             let split = try split(phone)
             for barBottom in Self.barBottoms {
                 let content = PlayerSplitLayout.paneContentHeight(
-                    split, height: phone.height, contentTop: barBottom, safeBottom: phone.bottom)
+                    split, height: phone.height, barBottom: barBottom, safeBottom: phone.bottom)
                 XCTAssertGreaterThanOrEqual(content, Self.paneContentMinimum, "\(phone.name), bar to \(barBottom)")
                 let bandAndThreeLines: Double = BoundedDockHeight.nowPaneReserve + 120
                 XCTAssertGreaterThanOrEqual(content, bandAndThreeLines,
@@ -109,10 +109,10 @@ final class PlayerSplitLayoutTests: XCTestCase {
     /// must give the pane's content well over twice that much.
     func testTheSplitGivesThePaneMoreThanTwiceWhatTheStackedDockLeft() throws {
         let pro = try split(Self.phones[2])
-        let content = PlayerSplitLayout.paneContentHeight(pro, height: 402, contentTop: 44, safeBottom: 21)
+        let content = PlayerSplitLayout.paneContentHeight(pro, height: 402, barBottom: 44, safeBottom: 21)
         let stackedLeft: Double = 130
         XCTAssertGreaterThan(content, stackedLeft * 2 - 30)
-        XCTAssertGreaterThan(content, 230)
+        XCTAssertGreaterThan(content, Self.paneContentMinimum)
     }
 
     func testAPhoneWithNoHomeIndicatorKeepsRoomUnderTheControls() throws {
@@ -120,5 +120,33 @@ final class PlayerSplitLayoutTests: XCTestCase {
         XCTAssertEqual(se.extraBottom, PlayerSplitLayout.minimumBottom)
         let pro = try split(Self.phones[2])
         XCTAssertEqual(pro.extraBottom, 0)
+    }
+
+    /// The audit on 545e869: the column took the title at every standard size and cut a long one off with "…". It goes
+    /// there only when it fits whole: two lines at most, and room above the rows for the whole block.
+    func testTheTitleGoesInTheColumnOnlyWhenItFitsWhole() {
+        XCTAssertTrue(PlayerSplitLayout.columnTitleFits(titleLines: 1, maxLines: 2, blockHeight: 40, room: 120))
+        XCTAssertTrue(PlayerSplitLayout.columnTitleFits(titleLines: 2, maxLines: 2, blockHeight: 120, room: 120))
+        XCTAssertFalse(PlayerSplitLayout.columnTitleFits(titleLines: 3, maxLines: 2, blockHeight: 60, room: 300),
+                       "a third line would be cut off")
+        XCTAssertFalse(PlayerSplitLayout.columnTitleFits(titleLines: 2, maxLines: 2, blockHeight: 121, room: 120),
+                       "no room above the rows")
+        XCTAssertFalse(PlayerSplitLayout.columnTitleFits(titleLines: 0, maxLines: 2, blockHeight: 0, room: 120),
+                       "an empty title")
+        XCTAssertFalse(PlayerSplitLayout.columnTitleFits(titleLines: 1, maxLines: 2, blockHeight: 40, room: 0),
+                       "before the column is measured")
+    }
+
+    /// The audit on 545e869: the switch sat under the bar, which cost the pane the bar's height. It is level with the
+    /// bar's Back button now, and the column's first row starts under Back.
+    func testTheSwitchIsLevelWithTheBarAndTheColumnStartsUnderIt() {
+        for barBottom in Self.barBottoms {
+            let top = PlayerSplitLayout.switchTop(barBottom: barBottom)
+            XCTAssertLessThan(top, barBottom, "the switch row starts within the bar's row (bar to \(barBottom))")
+            XCTAssertGreaterThanOrEqual(top, PlayerSplitLayout.topPadding)
+            XCTAssertGreaterThanOrEqual(PlayerSplitLayout.columnTop(barBottom: barBottom), barBottom)
+        }
+        // A tall bar centres the switch on its row.
+        XCTAssertEqual(PlayerSplitLayout.switchTop(barBottom: 96), 22)
     }
 }

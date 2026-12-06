@@ -18,6 +18,9 @@ struct MarginAddButtons: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// In the landscape split's column the row is 44 pt tall, not 52 (#5490).
     @Environment(\.playerSplitColumn) private var inSplitColumn
+    /// In the split's column the pencil scales with the label's text, so a large "Record" never sits beside a small
+    /// glyph (#5490 Design); elsewhere it keeps its two fixed sizes.
+    @ScaledMetric(relativeTo: .headline) private var scaledPencil: CGFloat = 22
     let record: () -> Void
     let write: () -> Void
     let recordIdentifier: String
@@ -41,8 +44,8 @@ struct MarginAddButtons: View {
                 Image(systemName: "square.and.pencil")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: dynamicTypeSize.isAccessibilitySize ? 32 : 24, height: dynamicTypeSize.isAccessibilitySize ? 32 : 24)
-                    .frame(width: rowHeight, height: rowHeight)
+                    .frame(width: pencilSide, height: pencilSide)
+                    .frame(width: max(rowHeight, pencilSide + 12), height: max(rowHeight, pencilSide + 12))
             }
             .buttonStyle(InterjectButtonStyle())
             .accessibilityLabel("Write a Margin")
@@ -52,6 +55,11 @@ struct MarginAddButtons: View {
     }
 
     private var rowHeight: CGFloat { inSplitColumn ? PlayerSplitControlSize.marginRowHeight : 52 }
+
+    private var pencilSide: CGFloat {
+        if inSplitColumn { return scaledPencil }
+        return dynamicTypeSize.isAccessibilitySize ? 32 : 24
+    }
 }
 
 struct InterjectButtonStyle: ButtonStyle {

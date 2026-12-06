@@ -46,4 +46,25 @@ final class PlaybackSourceLabelsTests: XCTestCase {
             XCTAssertNil(PlaybackSourceLabels.preparedAudio(fraction: fraction, isNativeAudio: false))
         }
     }
+
+    /// #5490: in the landscape split the item's title heads the column right above the Skim row, so a chapterless item's
+    /// row leaves the title out instead of repeating it. Neighbouring inputs: empty, whitespace, the same title, a chapter.
+    func testTheChapterRowLeavesOutATitleShownRightAboveIt() {
+        let rows: [(String?, String, String?)] = [
+            (nil, "An article", nil),
+            ("", "An article", nil),
+            ("  \n", "An article", nil),
+            ("An article", "An article", nil),
+            (" An article ", "An article", nil),
+            ("Part two", "An article", "Part two"),
+            ("  Part two ", "An article", "Part two"),
+        ]
+        for (chapter, source, expected) in rows {
+            XCTAssertEqual(PlaybackSourceLabels.chapterRowTitle(chapter, sourceTitle: source, sourceTitleShownAbove: true),
+                           expected, "chapter \(String(describing: chapter))")
+            XCTAssertEqual(PlaybackSourceLabels.chapterRowTitle(chapter, sourceTitle: source, sourceTitleShownAbove: false),
+                           PlaybackSourceLabels.chapterTitle(chapter, sourceTitle: source),
+                           "without the title above, chapter \(String(describing: chapter))")
+        }
+    }
 }

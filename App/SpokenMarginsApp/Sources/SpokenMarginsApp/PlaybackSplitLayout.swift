@@ -45,3 +45,111 @@ enum PlayerSplitControlSize {
     static let playDiameter: CGFloat = 56
     static let marginRowHeight: CGFloat = 44
 }
+
+/// The item's title at the top of the landscape split's column (#5490 Design): `.title3` serif bold, up to two lines,
+/// never cut off. It goes there only when it fits whole above the column's rows; otherwise it stays at the top of the
+/// Now page. In practice that is the column at standard sizes and the Now page at accessibility sizes.
+@MainActor
+enum PlayerSplitColumnTitle {
+    static let maxLines = 2
+    static let titleFont = Font.system(.title3, design: .serif).weight(.bold)
+    /// Space between the title block and the rows under it in the column.
+    static let spacingBelow: CGFloat = 10
+
+    /// The UIKit twin of `titleFont` at `size`, for measuring.
+    static func measuringFont(_ size: DynamicTypeSize) -> UIFont {
+        font(.title3, size: size, weight: .bold, serif: true)
+    }
+
+    static func font(_ style: UIFont.TextStyle, size: DynamicTypeSize, weight: UIFont.Weight, serif: Bool) -> UIFont {
+        let traits = UITraitCollection(preferredContentSizeCategory: PlaybackTitleFit.contentSizeCategory(size))
+        let points = UIFont.preferredFont(forTextStyle: style, compatibleWith: traits).pointSize
+        let base = UIFont.systemFont(ofSize: points, weight: weight).fontDescriptor
+        return UIFont(descriptor: serif ? (base.withDesign(.serif) ?? base) : base, size: points)
+    }
+
+    /// Whether the title block (the title, the show line under it for a podcast, and the sleep tag when a timer runs)
+    /// fits whole in `room`, the column's height left above its rows, at `width`.
+    static func fits(title: String, showLine: String?, sleepTag: String?, width: CGFloat, room: CGFloat,
+                     size: DynamicTypeSize) -> Bool {
+        guard width > 0, room > 0 else { return false }
+        let titleFont = measuringFont(size)
+        let titleLines = PlaybackTitleFit.lineCount(of: title, font: titleFont, width: width)
+        var height = CGFloat(titleLines) * titleFont.lineHeight
+        if let showLine, !showLine.isEmpty {
+            let footnote = font(.footnote, size: size, weight: .regular, serif: false)
+            height += 4 + CGFloat(PlaybackTitleFit.lineCount(of: showLine, font: footnote, width: width)) * footnote.lineHeight
+        }
+        if sleepTag != nil {
+            height += 4 + font(.caption1, size: size, weight: .medium, serif: false).lineHeight
+        }
+        return PlayerSplitLayout.columnTitleFits(
+            titleLines: titleLines, maxLines: maxLines, blockHeight: Double(height + spacingBelow), room: Double(room))
+    }
+}
+
+/// Remembers the last title fit, so the screen measures the title with TextKit only when something it depends on
+/// changes, not on every playback tick that redraws the screen.
+@MainActor
+final class PlayerSplitColumnTitleFitCache {
+    private struct Key: Equatable {
+        var title: String
+        var showLine: String?
+        var sleepTag: String?
+        var width: CGFloat
+        var room: CGFloat
+        var size: DynamicTypeSize
+    }
+
+    private var last: (key: Key, fits: Bool)?
+
+    func fits(title: String, showLine: String?, sleepTag: String?, width: CGFloat, room: CGFloat,
+              size: DynamicTypeSize) -> Bool {
+        // Whole points, so a half-point wobble in a measured height never flips the title between places.
+        let key = Key(title: title, showLine: showLine, sleepTag: sleepTag, width: width.rounded(), room: room.rounded(),
+                      size: size)
+        if let last, last.key == key { return last.fits }
+        let fits = PlayerSplitColumnTitle.fits(title: title, showLine: showLine, sleepTag: sleepTag, width: key.width,
+                                               room: key.room, size: size)
+        last = (key, fits)
+        return fits
+    }
+}
+
+/// The scrubber's row: the position label, the bar and the time-left label side by side, as always; or, in the
+/// landscape split's column at accessibility sizes, the bar on its own line with the two labels under it, one at each
+/// end, so the bar keeps the column's width (#5490 Design). The labels never shrink or truncate either way.
+struct PlaybackScrubberRow<Leading: View, Bar: View, Trailing: View>: View {
+    let labelsUnderBar: Bool
+    let leading: Leading
+    let bar: Bar
+    let trailing: Trailing
+
+    init(labelsUnderBar: Bool, @ViewBuilder leading: () -> Leading, @ViewBuilder bar: () -> Bar,
+         @ViewBuilder trailing: () -> Trailing) {
+        self.labelsUnderBar = labelsUnderBar
+        self.leading = leading()
+        self.bar = bar()
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        if labelsUnderBar {
+            // The slider's touch area reaches 4 pt past its row (`PlaybackPositionSlider.rowGapOverlap`): clear of the labels.
+            VStack(spacing: 6) {
+                bar
+                HStack(spacing: 8) {
+                    leading
+                    Spacer(minLength: 8)
+                    trailing
+                }
+            }
+        } else {
+            HStack(spacing: 8) {
+                leading
+                bar
+                trailing
+            }
+        }
+    }
+}
