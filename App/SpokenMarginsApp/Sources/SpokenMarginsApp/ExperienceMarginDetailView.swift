@@ -167,9 +167,7 @@ struct ExperienceMarginDetailView: View {
     private func removeEndTail(_ tail: MarginEndAttemptTail) {
         guard !endTailBusy else { return }
         endTailBusy = true
-        let margin = current.interjection
-        Task {
-            let removal = await model.removeMarginEndTail(margin, tail: tail)
+        model.removeMarginEndTail(current.interjection, tail: tail) { removal in
             endTailBusy = false
             guard let removal else {
                 endTailFailed = true
@@ -189,18 +187,22 @@ struct ExperienceMarginDetailView: View {
     }
 
     private func undoEndTail() {
-        guard let removal = endTailRemoval else { return }
-        if model.undoMarginEndTail(current.interjection, removal: removal) {
-            withMotion(.easeInOut(duration: 0.3)) { endTailRemoval = nil }
-            AccessibilityNotification.Announcement("Put back.").post()
-        } else {
-            model.reportFailure("Couldn't put the words back.")
+        guard let removal = endTailRemoval, !endTailBusy else { return }
+        endTailBusy = true
+        model.undoMarginEndTail(current.interjection, removal: removal) { undone in
+            endTailBusy = false
+            if undone {
+                withMotion(.easeInOut(duration: 0.3)) { endTailRemoval = nil }
+                AccessibilityNotification.Announcement("Put back.").post()
+            } else {
+                model.reportFailure("Couldn't put the words back.")
+            }
         }
     }
 
     /// The sheet closed or the Tidy card was answered: the removal stands, its backup goes, and Undo is gone.
     private func settleEndTailRemoval() {
-        endTailRemoval?.finish()
+        if let removal = endTailRemoval { model.finishMarginEndTail(removal) }
         endTailRemoval = nil
     }
 

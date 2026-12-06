@@ -26,49 +26,84 @@ extension Gate1AppModel {
         recordDeveloperDiagnostic("margin.endTail.leaveIn", ["tokens": String(tail.tokens.count)])
     }
 
-    /// "Remove": the recording and the words lose the tail together, or nothing changes (nil). This Margin's own
-    /// playback stops first; a playing source is left alone.
-    func removeMarginEndTail(_ margin: Interjection, tail: MarginEndAttemptTail) async -> MarginEndTailRemoval.Removal? {
-        guard let path = margin.audioPath, let audioURL = resolvedInterjectionAudioURL(for: path) else { return nil }
+    /// "Remove": the recording and the words lose the tail together, or nothing changes (nil to `done`). This
+    /// Margin's own playback stops first; a playing source is left alone. The file work (cut, backup, swap) runs off
+    /// the main thread; the words are one engine write on it, as every Margin tap's is.
+    func removeMarginEndTail(
+        _ margin: Interjection, tail: MarginEndAttemptTail, done: @escaping (MarginEndTailRemoval.Removal?) -> Void
+    ) {
+        guard let path = margin.audioPath, let audioURL = resolvedInterjectionAudioURL(for: path) else { return done(nil) }
         if isPlayingInterjectionAudio(margin) { stopInterjectionAudioPlayback() }
         let before = MarginEndAttemptTail.Words(margin)
-        guard let prepared = await MarginEndTailRemoval.prepare(tail: tail, before: before, audioURL: audioURL) else {
-            recordDeveloperDiagnostic("margin.endTail.remove", ["result": "notPrepared"])
-            return nil
+        Task {
+            var removal: MarginEndTailRemoval.Removal?
+            if let prepared = await MarginEndTailRemoval.prepare(tail: tail, before: before, audioURL: audioURL) {
+                let backedUp = (try? await Self.offMain { MarginEndTailRemoval.backUp(prepared) }) ?? false
+                let written = backedUp && hangTelemetry.labels.scoped("marginEndTail.remove") {
+                    writeMarginEndTailWords(margin, tail: tail, before: prepared.before, after: prepared.after)
+                }
+                let swapped = written ? ((try? await Self.offMain { MarginEndTailRemoval.swapIn(prepared) }) ?? false) : false
+                if swapped {
+                    removal = MarginEndTailRemoval.removal(for: prepared)
+                } else {
+                    if written {
+                        hangTelemetry.labels.scoped("marginEndTail.putBack") {
+                            _ = putBackMarginEndTailWords(margin, before: prepared.before, after: prepared.after)
+                        }
+                    }
+                    _ = try? await Self.offMain { MarginEndTailRemoval.discard(prepared) }
+                }
+            }
+            recordDeveloperDiagnostic("margin.endTail.remove", ["result": removal == nil ? "failed" : "removed"])
+            refreshMarginRowsInBackground(forItem: margin.itemId)
+            done(removal)
         }
-        let removal = MarginEndTailRemoval.commit(
-            prepared,
-            writeWords: { before, after in writeMarginEndTailWords(margin, tail: tail, before: before, after: after) },
-            putBackWords: { before, after in putBackMarginEndTailWords(margin, before: before, after: after) }
-        )
-        recordDeveloperDiagnostic("margin.endTail.remove", ["result": removal == nil ? "failed" : "removed"])
-        refreshMarginRowsInBackground(forItem: margin.itemId)
-        return removal
     }
 
-    /// Undo of Remove, while the sheet is open. False means the removal stands.
-    func undoMarginEndTail(_ margin: Interjection, removal: MarginEndTailRemoval.Removal) -> Bool {
+    /// Undo of Remove, while the sheet is open. `done(false)` means the removal stands.
+    func undoMarginEndTail(_ margin: Interjection, removal: MarginEndTailRemoval.Removal, done: @escaping (Bool) -> Void) {
+        guard removal.beginUndo() else { return done(false) }
         if isPlayingInterjectionAudio(margin) { stopInterjectionAudioPlayback() }
-        let undone = removal.undo(
-            putBackWords: { before, after in putBackMarginEndTailWords(margin, before: before, after: after) },
-            writeWords: { before, after in
-                var written = false
-                run { engine in
-                    written = try engine.putBackEndTail(interjectionId: margin.id, sessionId: margin.sessionId, before: after, after: before)
-                    snapshot = engine.snapshot
-                }
-                return written
+        Task {
+            let wordsBack = hangTelemetry.labels.scoped("marginEndTail.undo") {
+                putBackMarginEndTailWords(margin, before: removal.before, after: removal.after)
             }
-        )
-        refreshMarginRowsInBackground(forItem: margin.itemId)
-        return undone
+            guard wordsBack else {
+                removal.cancelUndo()
+                return done(false)
+            }
+            guard (try? await Self.offMain { removal.restoreRecording() }) ?? false else {
+                hangTelemetry.labels.scoped("marginEndTail.undo") {
+                    _ = writeMarginEndTailWordsBack(margin, removal: removal)
+                }
+                removal.cancelUndo()
+                refreshMarginRowsInBackground(forItem: margin.itemId)
+                return done(false)
+            }
+            refreshMarginRowsInBackground(forItem: margin.itemId)
+            done(true)
+        }
+    }
+
+    /// The sheet closed or Tidy was answered: the removal stands; its backup is deleted off the main thread.
+    func finishMarginEndTail(_ removal: MarginEndTailRemoval.Removal) {
+        Task.detached(priority: .utility) { removal.finish() }
     }
 
     /// Deletes recordings kept for an Undo that the app was killed before finishing (`*.before-trim`): the removal
-    /// stands. Run once at launch, beside the cut-short marks' setup.
+    /// stands. Started once at launch, off the main thread.
     func sweepMarginEndTailBackups() {
-        let removed = MarginEndTailRemoval.sweepLeftoverBackups()
-        if removed > 0 { recordDeveloperDiagnostic("margin.endTail.backupSwept", ["count": String(removed)]) }
+        Task.detached(priority: .utility) { _ = MarginEndTailRemoval.sweepLeftoverBackups() }
+    }
+
+    /// Re-applies the removal's words when its recording couldn't be put back, so words and audio stay matched.
+    private func writeMarginEndTailWordsBack(_ margin: Interjection, removal: MarginEndTailRemoval.Removal) -> Bool {
+        var written = false
+        run { engine in
+            written = try engine.putBackEndTail(interjectionId: margin.id, sessionId: margin.sessionId, before: removal.after, after: removal.before)
+            snapshot = engine.snapshot
+        }
+        return written
     }
 
     private func writeMarginEndTailWords(

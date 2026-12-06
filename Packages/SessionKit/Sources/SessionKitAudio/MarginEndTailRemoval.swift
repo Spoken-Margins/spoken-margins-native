@@ -33,55 +33,51 @@ public enum MarginEndTailRemoval {
 
     /// Makes the removal: backup, words, swap. `writeWords(before, after)` writes `after` only while the Margin holds
     /// `before` and says whether it did; `putBackWords(before, after)` is its reverse. Nil means nothing changed.
+    /// The app runs the same steps with the file ones off the main thread (`backUp`, `swapIn`, `discard`).
     public static func commit(
         _ prepared: Prepared,
         writeWords: (MarginEndAttemptTail.Words, MarginEndAttemptTail.Words) -> Bool,
         putBackWords: (MarginEndAttemptTail.Words, MarginEndAttemptTail.Words) -> Bool
     ) -> Removal? {
-        let backup = backupURL(for: prepared.audioURL)
-        let files = FileManager.default
-        try? files.removeItem(at: backup)
-        guard (try? files.copyItem(at: prepared.audioURL, to: backup)) != nil else {
-            prepared.trim.throwAway()
+        guard backUp(prepared) else {
+            discard(prepared)
             return nil
         }
         guard writeWords(prepared.before, prepared.after) else {
-            prepared.trim.throwAway()
-            try? files.removeItem(at: backup)
+            discard(prepared)
             return nil
         }
-        guard prepared.trim.swapIn() else {
+        guard swapIn(prepared) else {
             _ = putBackWords(prepared.before, prepared.after)
-            try? files.removeItem(at: backup)
+            discard(prepared)
             return nil
         }
-        PendingBackups.add(backup)
-        return Removal(before: prepared.before, after: prepared.after, audioURL: prepared.audioURL, backupURL: backup)
+        return removal(for: prepared)
     }
 
-    /// The backups held for an Undo, by path, so launch deletes exactly those an app that was killed left behind
-    /// without walking the recordings.
-    enum PendingBackups {
-        static let key = "marginEndTailPendingBackups"
-        nonisolated(unsafe) static var defaults: UserDefaults = .standard
-        private static let lock = NSLock()
+    /// Step 1 (file work): copies the original recording to its backup. False means nothing to undo from: stop.
+    public static func backUp(_ prepared: Prepared) -> Bool {
+        let backup = backupURL(for: prepared.audioURL)
+        try? FileManager.default.removeItem(at: backup)
+        return (try? FileManager.default.copyItem(at: prepared.audioURL, to: backup)) != nil
+    }
 
-        static var all: [String] { lock.withLock { defaults.stringArray(forKey: key) ?? [] } }
+    /// Step 3 (file work): swaps the cut copy in. On success the backup is listed for the launch sweep.
+    public static func swapIn(_ prepared: Prepared) -> Bool {
+        guard prepared.trim.swapIn() else { return false }
+        PendingBackups.add(backupURL(for: prepared.audioURL))
+        return true
+    }
 
-        static func add(_ url: URL) {
-            lock.withLock {
-                var paths = defaults.stringArray(forKey: key) ?? []
-                if !paths.contains(url.path) { paths.append(url.path) }
-                defaults.set(paths, forKey: key)
-            }
-        }
+    /// Throws the cut copy and any backup away: the removal did not happen.
+    public static func discard(_ prepared: Prepared) {
+        prepared.trim.throwAway()
+        try? FileManager.default.removeItem(at: backupURL(for: prepared.audioURL))
+    }
 
-        static func remove(_ url: URL) {
-            lock.withLock {
-                let paths = (defaults.stringArray(forKey: key) ?? []).filter { $0 != url.path }
-                defaults.set(paths, forKey: key)
-            }
-        }
+    /// The removal held for Undo, after a successful `swapIn`.
+    public static func removal(for prepared: Prepared) -> Removal {
+        Removal(before: prepared.before, after: prepared.after, audioURL: prepared.audioURL, backupURL: backupURL(for: prepared.audioURL))
     }
 
     /// A removal held for Undo until the sheet closes.
@@ -102,28 +98,39 @@ public enum MarginEndTailRemoval {
 
         /// Puts the words and the recording back, once. `putBackWords(before, after)` writes `before` only while the
         /// Margin holds `after`; `writeWords` is its reverse, used when the recording can't be put back. False means
-        /// the removal stands (and is kept for another try only when nothing was written).
+        /// the removal stands (and is kept for another try only when nothing was written). The app runs the same
+        /// steps with the file one off the main thread (`beginUndo`, `restoreRecording`, `cancelUndo`).
         public func undo(
             putBackWords: (MarginEndAttemptTail.Words, MarginEndAttemptTail.Words) -> Bool,
             writeWords: (MarginEndAttemptTail.Words, MarginEndAttemptTail.Words) -> Bool
         ) -> Bool {
-            guard claim() else { return false }
+            guard beginUndo() else { return false }
             guard putBackWords(before, after) else {
-                release()
+                cancelUndo()
                 return false
             }
-            do {
-                _ = try FileManager.default.replaceItemAt(audioURL, withItemAt: backupURL)
-                PendingBackups.remove(backupURL)
-                return true
-            } catch {
+            guard restoreRecording() else {
                 _ = writeWords(before, after)
-                release()
+                cancelUndo()
                 return false
             }
+            return true
         }
 
-        /// The sheet closed or the Tidy card was answered: the removal stands and the backup goes. Once.
+        /// Claims the removal for an Undo. False when it was already undone or finished.
+        public func beginUndo() -> Bool { claim() }
+
+        /// Gives a claimed Undo back after a failure, so the removal stands and can be tried again.
+        public func cancelUndo() { release() }
+
+        /// File work of an Undo: the backup goes back in place of the cut recording.
+        public func restoreRecording() -> Bool {
+            guard (try? FileManager.default.replaceItemAt(audioURL, withItemAt: backupURL)) != nil else { return false }
+            PendingBackups.remove(backupURL)
+            return true
+        }
+
+        /// The sheet closed or the Tidy card was answered: the removal stands and the backup goes (file work). Once.
         public func finish() {
             guard claim() else { return }
             try? FileManager.default.removeItem(at: backupURL)
