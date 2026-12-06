@@ -31,7 +31,7 @@ import {
   type FileFallback,
 } from '../logic/reply-send.ts';
 import { forgetReplyBox, useReplyBox } from '../reply-boxes.ts';
-import { SKIP_SECONDS, usePlayer } from '../player.tsx';
+import { usePlayer } from '../player.tsx';
 import type { RecordedVoice, VoiceRecording } from '../ports.ts';
 import { services } from '../services.ts';
 import { useUi } from '../ui.tsx';
@@ -260,6 +260,8 @@ export function NowPlaying({
 }) {
   const player = usePlayer();
   const data = useData();
+  // How far Back and Forward jump: the listener's choice on Settings › Listening, 15 until they pick (#3576).
+  const skipSeconds = data.settings.skipSeconds;
   // `reply`: the friend's Margin this Margin answers, and whether it still does (#4107). It lives here so it carries from
   // Record to "Write instead". `resume`: a friend's clip was stopped to record, so the episode carries on afterwards.
   const [composer, setComposer] = useState<{ kind: 'write' | 'record'; at: number; reply?: ReplyChoice; resume?: boolean } | null>(null);
@@ -475,14 +477,14 @@ export function NowPlaying({
           {/* Speed sits on the right: on an iPhone the volume indicator slides in over the left edge (#3037). The
               spacer on the left keeps Play centred. */}
           <span className="speed-button-spacer" aria-hidden="true" />
-          <button type="button" className="icon-button transport-skip" aria-label={`Back ${SKIP_SECONDS} seconds`} onClick={() => player.skip(-SKIP_SECONDS)}>
-            <BackIcon />
+          <button type="button" className="icon-button transport-skip" aria-label={`Back ${skipSeconds} seconds`} onClick={() => player.skip(-skipSeconds)}>
+            <BackIcon seconds={skipSeconds} />
           </button>
           <button type="button" className="play-button" aria-label={player.playing ? 'Pause' : 'Play'} onClick={player.toggle}>
             {player.playing ? <PauseIcon size={30} /> : <PlayIcon size={30} />}
           </button>
-          <button type="button" className="icon-button transport-skip" aria-label={`Forward ${SKIP_SECONDS} seconds`} onClick={() => player.skip(SKIP_SECONDS)}>
-            <ForwardIcon />
+          <button type="button" className="icon-button transport-skip" aria-label={`Forward ${skipSeconds} seconds`} onClick={() => player.skip(skipSeconds)}>
+            <ForwardIcon seconds={skipSeconds} />
           </button>
           <button type="button" className="speed-button" aria-label={`Speed ${player.rate} times. Change speed`} onClick={() => player.setRate(nextSpeed(player.rate))}>
             {player.rate}×
@@ -563,14 +565,14 @@ export function NowPlaying({
             </span>
             {/* Back and forward beside Play/Pause, as on Now (Cole, 2026-12-04, #5801). */}
             <span className="mc-dock-transport">
-              <button type="button" className="icon-button transport-skip" aria-label={`Back ${SKIP_SECONDS} seconds`} onClick={() => player.skip(-SKIP_SECONDS)}>
-                <BackIcon />
+              <button type="button" className="icon-button transport-skip" aria-label={`Back ${skipSeconds} seconds`} onClick={() => player.skip(-skipSeconds)}>
+                <BackIcon seconds={skipSeconds} />
               </button>
             <button type="button" className="mc-dock-play" aria-label={player.playing ? 'Pause' : 'Play'} onClick={player.toggle}>
               {player.playing ? <PauseIcon size={24} /> : <PlayIcon size={24} />}
             </button>
-              <button type="button" className="icon-button transport-skip" aria-label={`Forward ${SKIP_SECONDS} seconds`} onClick={() => player.skip(SKIP_SECONDS)}>
-                <ForwardIcon />
+              <button type="button" className="icon-button transport-skip" aria-label={`Forward ${skipSeconds} seconds`} onClick={() => player.skip(skipSeconds)}>
+                <ForwardIcon seconds={skipSeconds} />
               </button>
             </span>
           </div>

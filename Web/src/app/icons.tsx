@@ -82,16 +82,18 @@ export const CheckIcon = ({ size }: { size?: number }) => (
     <path d="M5 12.5l4.5 4.5L19 7.5" strokeWidth="2.2" />
   </Icon>
 );
-export const BackIcon = () => (
-  <Icon>
+/** Back, with the length it jumps drawn inside (#3576: the listener picks it on Settings › Listening). */
+export const BackIcon = ({ seconds, size }: { seconds: number; size?: number }) => (
+  <Icon size={size}>
     <path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" />
-    <text x="12" y="15.2" textAnchor="middle" fontSize="7.5" fill="currentColor" stroke="none" fontWeight="700">15</text>
+    <text x="12" y="15.2" textAnchor="middle" fontSize="7.5" fill="currentColor" stroke="none" fontWeight="700">{seconds}</text>
   </Icon>
 );
-export const ForwardIcon = () => (
-  <Icon>
+/** Forward, with the length it jumps drawn inside (#3576). */
+export const ForwardIcon = ({ seconds, size }: { seconds: number; size?: number }) => (
+  <Icon size={size}>
     <path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4h-4" />
-    <text x="12" y="15.2" textAnchor="middle" fontSize="7.5" fill="currentColor" stroke="none" fontWeight="700">15</text>
+    <text x="12" y="15.2" textAnchor="middle" fontSize="7.5" fill="currentColor" stroke="none" fontWeight="700">{seconds}</text>
   </Icon>
 );
 export const PenIcon = () => (

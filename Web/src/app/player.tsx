@@ -23,8 +23,8 @@ import { ended, NOTHING_HEARD, replyForComposer, started, type ReplyMemory } fro
 import { primeSpeech, readWrittenMargin, speakLine, tone, type Reading } from './speech.ts';
 import { contextLine, contextText } from './logic/arrival-card.ts';
 import { useRelay, useUi } from './ui.tsx';
+import { seekOffset } from './logic/skip.ts';
 
-export const SKIP_SECONDS = 15;
 const SAVE_EVERY_MS = 5000;
 /** How long a written Margin stays on the screen after its moment. */
 const WRITTEN_SHOWN_MS = 10_000;
@@ -1026,8 +1026,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // The lock screen's Play and Pause act on whatever is sounding, as the main button does (#4473).
       ['play', resumeSound],
       ['pause', pauseSound],
-      ['seekbackward', (d) => skip(-(d.seekOffset ?? SKIP_SECONDS))],
-      ['seekforward', (d) => skip(d.seekOffset ?? SKIP_SECONDS)],
+      // The listener's length is read when the action fires, so a change on Settings needs no new handlers (#3576).
+      ['seekbackward', (d) => skip(-seekOffset(d, dataRef.current.settings.skipSeconds))],
+      ['seekforward', (d) => skip(seekOffset(d, dataRef.current.settings.skipSeconds))],
       ['seekto', (d) => d.seekTime !== undefined && seek(d.seekTime)],
     ];
     for (const [action, handler] of handlers) {

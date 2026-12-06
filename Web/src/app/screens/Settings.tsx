@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useData } from '../data.tsx';
 import { saveFile } from '../download.ts';
 import { DownloadIcon } from '../icons.tsx';
 import { backupSummary, buildBackup } from '../logic/backup.ts';
 import { plainError } from '../logic/messages.ts';
+import { SKIP_CHOICES } from '../logic/skip.ts';
 import { lastBackupLine, persistNote } from '../logic/storage.ts';
 import { services } from '../services.ts';
 import { modelSizeLabel } from '../../transcribe/catalog.ts';
@@ -22,6 +23,8 @@ export function Settings() {
 
       {/* The control comes first and the long explanation folds away: a short screen to scan, with the
           full text one tap down. Sections aren't labelled regions, so the screen adds no landmarks. */}
+      <ListeningSection />
+
       <section className="settings-section">
         <h2>Reading feeds through our server</h2>
         <label className="switch-row">
@@ -248,5 +251,99 @@ function TranscriptionSection() {
         </button>
       )}
     </section>
+  );
+}
+
+/**
+ * Listening › Back and Forward (#3576): how far the player's Back and Forward jump, one tap among four lengths. Saved on
+ * tap like the switches below; the fill moves once the write has landed, and a refused write keeps the old length (the
+ * storage card says why). Until the stored settings load, nothing is checked and the choices are disabled, so a wrong 15
+ * never shows and a tap can't be overwritten by the late load.
+ */
+function ListeningSection() {
+  const { settings, setSetting, ready } = useData();
+  const chosen = settings.skipSeconds;
+  return (
+    <section className="settings-section">
+      <h2>Listening</h2>
+      <div className="skip-card">
+        <div className="skip-head">
+          <span id="skip-label" className="switch-label">
+            Back and Forward
+          </span>
+          {ready && <SkipPreview seconds={chosen} />}
+        </div>
+        <div className="skip-choices" role="radiogroup" aria-labelledby="skip-label">
+          {SKIP_CHOICES.map((n) => (
+            <label key={n} className="skip-choice">
+              <input
+                type="radio"
+                name="skip-seconds"
+                className="visually-hidden"
+                value={n}
+                aria-label={`${n} seconds`}
+                checked={ready && chosen === n}
+                disabled={!ready}
+                onChange={() => void setSetting('skipSeconds', n)}
+              />
+              <span aria-hidden="true">{n} sec</span>
+            </label>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const ROLL_MS = 300;
+
+/**
+ * The card's only explanation: the two buttons as Now Playing draws them, with the chosen length inside (#3576). On a
+ * change the old number rolls out and the new one in, and each arrow kicks once the way it jumps; with Reduce Motion
+ * the number just changes. Nothing moves on first render, and Now Playing's own icons never animate.
+ */
+function SkipPreview({ seconds }: { seconds: number }) {
+  const shown = useRef(seconds);
+  const [rollFrom, setRollFrom] = useState<number>();
+  useEffect(() => {
+    const before = shown.current;
+    shown.current = seconds;
+    if (before === seconds) return;
+    if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setRollFrom(undefined);
+      return;
+    }
+    setRollFrom(before);
+    const timer = setTimeout(() => setRollFrom(undefined), ROLL_MS);
+    return () => clearTimeout(timer);
+  }, [seconds]);
+  const rolling = rollFrom !== undefined;
+  const numbers = (
+    <>
+      {rolling && (
+        <text key={`old-${rollFrom}`} className="skip-roll-out" x="12" y="15.2" textAnchor="middle" fontSize="7.5" fill="currentColor" stroke="none" fontWeight="700">
+          {rollFrom}
+        </text>
+      )}
+      <text key={`new-${seconds}`} className={rolling ? 'skip-roll-in' : undefined} x="12" y="15.2" textAnchor="middle" fontSize="7.5" fill="currentColor" stroke="none" fontWeight="700">
+        {seconds}
+      </text>
+    </>
+  );
+  return (
+    <span className="skip-preview" aria-hidden="true" data-seconds={seconds}>
+      <svg className="icon" width={32} height={32} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" focusable="false">
+        <g className={rolling ? 'skip-kick-back' : undefined}>
+          <path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" />
+        </g>
+        {numbers}
+      </svg>
+      <svg className="icon" width={32} height={32} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" focusable="false">
+        <g className={rolling ? 'skip-kick-forward' : undefined}>
+          <path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4h-4" />
+        </g>
+        {numbers}
+      </svg>
+    </span>
   );
 }
