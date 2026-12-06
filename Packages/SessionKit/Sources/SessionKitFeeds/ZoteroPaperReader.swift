@@ -153,15 +153,20 @@ public enum ZoteroPaperReader {
 
     private static func isDigit(_ byte: UInt8) -> Bool { byte >= 0x30 && byte <= 0x39 }
 
-    /// Lower-cased DOI with any `doi:`, `https://doi.org/` or `https://dx.doi.org/` prefix and spaces removed; nil
-    /// unless what's left starts `10.`.
+    /// Lower-cased DOI with any `doi:`, `urn:doi:`, `https://doi.org/`, `https://www.doi.org/` or `https://dx.doi.org/`
+    /// prefix, spaces and a trailing `.`, `,` or `;` (sentence punctuation, #4342) removed; nil unless what's left
+    /// starts `10.`.
     public static func normalizedDOI(_ raw: String?) -> String? {
         guard var text = clean(raw)?.lowercased() else { return nil }
-        for prefix in ["https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/", "doi.org/", "doi:"] {
+        for prefix in [
+            "https://doi.org/", "http://doi.org/", "https://www.doi.org/", "http://www.doi.org/", "https://dx.doi.org/",
+            "http://dx.doi.org/", "www.doi.org/", "dx.doi.org/", "doi.org/", "urn:doi:", "doi:"
+        ] {
             if text.hasPrefix(prefix) { text.removeFirst(prefix.count); break }
         }
         text = text.trimmingCharacters(in: .whitespaces)
         text = text.removingPercentEncoding ?? text
+        while let last = text.last, ".,;".contains(last) { text.removeLast() }
         guard text.hasPrefix("10."), text.contains("/"), !text.contains(where: \.isWhitespace) else { return nil }
         return text
     }

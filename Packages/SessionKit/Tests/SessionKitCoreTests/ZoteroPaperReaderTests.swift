@@ -241,7 +241,19 @@ final class ZoteroPaperReaderTests: XCTestCase {
             ("10.1002/J.1556-6678.2010.TB00025.X", "10.1002/j.1556-6678.2010.tb00025.x"),
             ("10.1002/(sici)1097-4571%2819930101%2944", "10.1002/(sici)1097-4571(19930101)44"),
             ("", nil), ("   ", nil), (nil, nil), ("xxxxx", nil), ("10.1037", nil), ("11.1037/abc", nil), ("10.1037/a b", nil),
-            ("https://example.org/10.1037/abc", nil)
+            ("https://example.org/10.1037/abc", nil),
+            // #4342: the forms a DOI is pasted or printed in, and sentence punctuation after it.
+            ("https://www.doi.org/10.1037/0012-1649.42.3.391", canonical),
+            ("http://www.doi.org/10.1037/0012-1649.42.3.391", canonical),
+            ("urn:doi:10.1037/0012-1649.42.3.391", canonical),
+            ("URN:DOI:10.1037/0012-1649.42.3.391", canonical),
+            ("10.1037/0012-1649.42.3.391.", canonical),
+            ("10.1037/0012-1649.42.3.391,", canonical),
+            ("10.1037/0012-1649.42.3.391;", canonical),
+            ("doi: 10.1037/0012-1649.42.3.391.", canonical),
+            ("https://doi.org/10.1037%2F0012-1649.42.3.391", canonical),
+            ("10.1002/(SICI)1097-4571(199806)49:8<693::AID-ASI4>3.0.CO;2-0", "10.1002/(sici)1097-4571(199806)49:8<693::aid-asi4>3.0.co;2-0"),
+            ("urn:doi:", nil), ("https://www.doi.org/", nil), (".", nil)
         ]
         for (raw, expected) in cases {
             XCTAssertEqual(ZoteroPaperReader.normalizedDOI(raw), expected, raw ?? "nil")
