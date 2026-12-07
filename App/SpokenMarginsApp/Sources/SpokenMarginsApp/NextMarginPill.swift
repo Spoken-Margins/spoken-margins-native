@@ -148,10 +148,10 @@ struct NextMarginPillFrame: ViewModifier {
     }
 }
 
-/// The pill's shape: a capsule at one line (an 18 pt radius on its 36 pt height), and a rounded rectangle when its words
-/// wrap, so the ends never cut into a second line the way a `Capsule` did (#5896).
+/// The pill's shape: a capsule at one line (up to 44 pt tall, at every size up to the cap), and a rounded rectangle when
+/// its words wrap, so the ends never cut into a second line the way a `Capsule` did (#5896).
 struct NextMarginPillShape: Shape {
-    static let cornerRadius: CGFloat = 18
+    static let cornerRadius: CGFloat = 22
 
     func path(in rect: CGRect) -> Path {
         RoundedRectangle(cornerRadius: min(Self.cornerRadius, rect.height / 2)).path(in: rect)

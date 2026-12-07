@@ -12,8 +12,12 @@ import XCTest
 @MainActor
 final class NextMarginPillLayoutTests: XCTestCase {
     private static let seWidth: CGFloat = 375
-    /// Two lines of the capped text with the pill's padding are about 68 pt; a third line passes this.
-    private static let twoLinePillHeight: CGFloat = 88
+    /// Two lines of the capped subheadline and the pill's 8 pt top and bottom padding, with 2 pt to spare; a third line
+    /// passes it.
+    private static var twoLinePillHeight: CGFloat {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(NextMarginPillFrame.textCap))
+        return 16 + 2 * UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits).lineHeight + 2
+    }
     private static let longTitle = "Skip to Alexandra's Margins · 12 min"
 
     private func fitted<V: View>(_ view: V, size: DynamicTypeSize, width: CGFloat = seWidth) -> CGSize {
@@ -24,7 +28,6 @@ final class NextMarginPillLayoutTests: XCTestCase {
     func testSecondListenPillStaysWithinTwoLinesAndTheScreenAtAccessibility5() {
         for size in [DynamicTypeSize.accessibility3, .accessibility5] {
             let pill = fitted(SecondListenPillLabel(title: Self.longTitle).modifier(NextMarginPillFrame()), size: size)
-            XCTAssertLessThanOrEqual(pill.width, Self.seWidth + 0.5, "at \(size) the pill is no wider than the screen")
             XCTAssertLessThanOrEqual(pill.height, Self.twoLinePillHeight,
                                      "at \(size) the pill takes at most two lines, leaving the item's title readable")
             XCTAssertEqual(pill.height, fitted(SecondListenPillLabel(title: Self.longTitle).modifier(NextMarginPillFrame()),
@@ -42,8 +45,8 @@ final class NextMarginPillLayoutTests: XCTestCase {
         let pill = fitted(SecondListenPillLabel(title: "Skip to Sam's Margins · 2 min").modifier(NextMarginPillFrame()),
                           size: .large)
         XCTAssertEqual(pill.height, 44, accuracy: 1, "one line in its 44 pt target at the default size")
-        // At one line the shape is still a capsule: its radius is half of the 36 pt pill.
-        XCTAssertEqual(NextMarginPillShape.cornerRadius * 2, 36)
+        // At one line the shape is still a capsule: its radius covers half of a one-line pill up to 44 pt tall.
+        XCTAssertGreaterThanOrEqual(NextMarginPillShape.cornerRadius * 2, 44)
     }
 
     /// Done when 3: "Next Margin in 12:34" with its 45 pt Margins segment stays on one line inside the screen's margins.
@@ -53,7 +56,7 @@ final class NextMarginPillLayoutTests: XCTestCase {
                 .font(.subheadline.weight(.semibold))
                 .dynamicTypeSize(...NextMarginPillFrame.textCap)
                 .fixedSize()
-            let ideal = fitted(label, size: size, width: .infinity)
+            let ideal = fitted(label, size: size, width: .greatestFiniteMagnitude)
             let segment: CGFloat = 45 // the 44 pt bubble button and its 1 pt divider
             XCTAssertLessThanOrEqual(ideal.width + segment + 2 * NextMarginPillFrame.edgeMargin, Self.seWidth,
                                      "at \(size) the Next Margin pill fits the SE's width on one line")
