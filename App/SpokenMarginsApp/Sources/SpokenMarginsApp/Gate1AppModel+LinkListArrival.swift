@@ -202,9 +202,10 @@ extension Gate1AppModel {
             attempted: true, notTried: nil, allLanded: failed == 0, changedAnything: madeItems || suggested > 0,
             message: banner.message, kind: banner.kind, aiListKey: opensPreview ? plan.followList?.key : nil,
             collectionID: collectionID)
-        // Your AI's brief shows a filled Library collection on its own page, so no banner says it twice (#5604).
+        // Your AI's brief shows a filled Library collection on its own page, so no banner says it twice (#5604). Only a
+        // clean success: a warning (some links failed) keeps its banner and its Undo.
         let briefShowsIt = showsOwnArrival && route == .pasteAndGo && collectionID != nil && plan.followList == nil
-            && suggestedURLs.isEmpty && banner.kind != .failure
+            && suggestedURLs.isEmpty && banner.kind == .success
         // Paste & go says a failure under its own bar; every other route, and every success, is a banner.
         if !opensPreview, !briefShowsIt, banner.kind != .failure || route != .pasteAndGo {
             let undo = banner.offersUndo

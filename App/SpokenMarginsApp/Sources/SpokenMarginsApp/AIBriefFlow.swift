@@ -144,6 +144,8 @@ struct AIBriefFlow: View {
                     .accessibilityIdentifier("aiBrief.libraryDone")
             } else {
                 Button(AIBriefJob.cancel) { finish() }
+                    // While a reply is read the sheet stays, so its arrival is never left unsaid (no banner shows for it).
+                    .disabled(paste == .reading)
                     .accessibilityIdentifier("aiBrief.cancel")
             }
         }
@@ -492,6 +494,11 @@ struct AIBriefFlow: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("aiBrief.quickFolderSaves")
                 primaryButton(AIBriefJob.done, symbol: nil, id: "aiBrief.done", isEnabled: true) { finish() }
+                // An AI that can't save files still ends with the Paste line, so Paste stays on hand.
+                secondaryButton(paste == .reading ? AIBriefJob.readingReply : AIBriefJob.pasteReply, id: "aiBrief.paste") {
+                    pasteFromClipboard()
+                }
+                .disabled(paste == .reading)
             } else if answers.step == .paste {
                 primaryButton(paste == .reading ? AIBriefJob.readingReply : AIBriefJob.pasteReply, symbol: "doc.on.clipboard",
                               id: "aiBrief.paste", isEnabled: paste != .reading) {
