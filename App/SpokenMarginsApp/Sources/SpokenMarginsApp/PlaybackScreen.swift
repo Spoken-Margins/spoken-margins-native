@@ -630,7 +630,7 @@ struct PlaybackScreen: View {
                 // scroll under it (#5898). In the scrolling rows, Mark complete arriving at three quarters of an item
                 // made them taller than the dock, and resting at the bottom put the bar under the switch on an iPhone SE
                 // at accessibility3 and 5. The chapter row stays a scroll up, as #1933 chose.
-                if dynamicTypeSize.isAccessibilitySize { playbackPosition }
+                if dynamicTypeSize.isAccessibilitySize { playbackPosition.dockPinnedUnderHeader() }
             }
         }
         .padding(.horizontal, 22)
@@ -1096,8 +1096,8 @@ struct PlaybackScreen: View {
                 ))
             }
 
-            // The chapter title is not repeated here: the dock's chapter row, right above the bar, already shows it
-            // and opens the same item details (#1475).
+            // The chapter title is not repeated here: the dock's chapter row, right above the bar (just under it at
+            // accessibility sizes, #5898), already shows it and opens the same item details (#1475).
         }
         // A container, so the title button and the lines below keep their own identifiers: an identifier on a plain
         // stack is copied onto every child, which made the old Library chevron the first "playback.title" button (#2894).

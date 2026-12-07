@@ -157,9 +157,17 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
     private static let progressIdentifiers = ["playback.progress.label", "playback.scrubber", "playback.timeLeft.label"]
 
-    private static func progressFrames(in nodes: [AccessibilityNode]) -> [CGRect] {
-        progressIdentifiers.compactMap { id in nodes.first(where: { $0.identifier == id })?.frame }
+    /// The elapsed and time-left labels' frames, without the scrubber, whose 44 pt bar reaches into the gaps either side
+    /// of its row (`PlaybackPositionSlider.rowGapOverlap`).
+    private static func progressLabelFrames(in nodes: [AccessibilityNode]) -> [CGRect] {
+        ["playback.progress.label", "playback.timeLeft.label"].compactMap { id in
+            nodes.first(where: { $0.identifier == id })?.frame
+        }
     }
+
+    /// How far below the switch a pinned progress label may start: the gap and the label centred in the slider's
+    /// 36 pt row. The chapter row (about 50 pt at accessibility sizes) never fits in it.
+    private static let pinnedProgressLabelMostBelowSwitch: CGFloat = 24
 
     private static func progressProblems(in nodes: [AccessibilityNode], window: CGSize) -> [String] {
         let switchFrames = slots.compactMap { slot in nodes.first(where: { $0.identifier == slot })?.frame }
@@ -238,8 +246,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         guard size.isAccessibilitySize, let switchTop = slotFrames.map(\.minY).min(),
               let slotsBottom = slotFrames.map(\.maxY).max() else { return problems }
         // At accessibility sizes the progress bar and times are pinned under the switch (#5898), so the pinned header
-        // ends at the lowest of the two.
-        let switchBottom = max(slotsBottom, progressFrames(in: nodes).map(\.maxY).max() ?? slotsBottom)
+        // ends at the bottom of their labels. Only labels starting right under the switch count: a bar that scrolled
+        // with the rows again, just above play/pause, must not move the header down to it and hide the fault.
+        let pinnedLabels = progressLabelFrames(in: nodes).filter {
+            $0.minY >= slotsBottom - 0.5 && $0.minY <= slotsBottom + Self.pinnedProgressLabelMostBelowSwitch
+        }
+        let switchBottom = max(slotsBottom, pinnedLabels.map(\.maxY).max() ?? slotsBottom)
 
         let capTop = window.height - window.height * CGFloat(BoundedDockHeight.maxFraction)
         let pastCapForTheTransport = play.minY - switchBottom <= switchToPlayWhenPastCap

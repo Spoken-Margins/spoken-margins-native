@@ -44,17 +44,21 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
 
     @State private var rowsHeight: CGFloat = 0
     @State private var pinnedHeight: CGFloat = 0
+    @State private var pinnedUnderHeaderHeight: CGFloat = 0
     @State private var keepInViewTop: CGFloat?
     @State private var visibleHeight: CGFloat = 0
 
     /// While a card is pinned over the panes in a window too short for the rows from the transport down, the dock gives
     /// way to the card (#5483): the switch scrolls with the rows and the dock is only play/pause's floor high, so the
     /// card's words and its Listen and Dismiss get the rest. The card's height is elastic (its words scroll), so it is
-    /// never measured into the dock's height; only whether one is showing.
+    /// never measured into the dock's height; only whether one is showing. A row pinned under the header
+    /// (`dockPinnedUnderHeader()`, the progress bar, #5898) scrolls with the switch when the dock gives way, so it never
+    /// decides whether it does: the dock gives way to a card exactly where it did before that row was pinned.
     private var yieldsToCard: Bool {
         BoundedDockHeight.yieldsToCard(
             cardShowing: cardShowing, rowsFromKeep: Double(rowsHeight - (keepInViewTop ?? rowsHeight)),
-            available: Double(availableHeight), pinned: Double(pinnedHeight + spacing + outsideHeight))
+            available: Double(availableHeight),
+            pinned: Double(max(pinnedHeight - pinnedUnderHeaderHeight, 0) + spacing + outsideHeight))
     }
 
     /// Where the transport's top sits in the scroll's content: under the switch too while the switch scrolls.
@@ -153,6 +157,7 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
             .onPreferenceChange(PlaybackDockHeightPreferenceKey.self) { rowsHeight = $0 }
             .onPreferenceChange(DockKeepInViewTopPreferenceKey.self) { keepInViewTop = $0 }
             .onPreferenceChange(PinnedDockHeaderHeightPreferenceKey.self) { pinnedHeight = $0 }
+            .onPreferenceChange(DockPinnedUnderHeaderHeightPreferenceKey.self) { pinnedUnderHeaderHeight = $0 }
         } else {
             VStack(spacing: spacing) {
                 pinned
@@ -172,6 +177,28 @@ extension View {
                                        value: proxy.frame(in: .named(DockKeepInView.space)).minY)
             }
         )
+    }
+}
+
+extension View {
+    /// Marks a row pinned in a bounded dock's header under its first row, as the progress bar is under the pane switch
+    /// (#5898). Its height (with the gap above it) is left out of whether the dock gives way to a card (`yieldsToCard`).
+    /// Outside such a dock it does nothing.
+    func dockPinnedUnderHeader() -> some View {
+        background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: DockPinnedUnderHeaderHeightPreferenceKey.self,
+                                       value: proxy.size.height + PlaybackPositionSlider.rowGapOverlap)
+            }
+        )
+    }
+}
+
+private struct DockPinnedUnderHeaderHeightPreferenceKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value += nextValue()
     }
 }
 
