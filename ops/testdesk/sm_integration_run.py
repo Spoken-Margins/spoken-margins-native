@@ -1366,8 +1366,8 @@ def stalled_out(journey: str, said: dict) -> bool:
 def journey_fail_groups(failed: list[str], suspects: list[str], previous: Optional[str],
                         said: Optional[dict] = None) -> list[dict]:
     """One issue per gating journey that failed, except that every journey that stalled is one issue (#5849, #5869):
-    one stalled simulator filed ten on 2026-12-05, each claimed by its own session, and all ten were green at the next
-    three cuts. The range to search is every merge since the last candidate."""
+    stalled simulators filed ten over two cuts on 2026-12-05, each claimed by its own session, and all ten were green
+    at the next three cuts. The range to search is every merge since the last candidate."""
     stalled = [t for t in failed if stalled_out(t, said)]
     if len(stalled) < 2:
         stalled = []
@@ -1388,7 +1388,7 @@ def journey_fail_groups(failed: list[str], suspects: list[str], previous: Option
             'actual': (f'Each of these stopped at the shared playback start wait ({START_WAIT_MARKER} in its failure; '
                        'PlaybackStartWait.swift) or on XCTest timing out on the app ("Timed out while evaluating UI '
                        f'query" and the like): it {failure_basis(True)}. The failure lines in xcode-tests.log say what '
-                       'the player showed; a step that took minutes in that log is the simulator, not the app.'),
+                       'the player showed; a step that took minutes in that log is usually the simulator; the re-run tells which.'),
             'root_cause': ('Unconfirmed. One cause for all of them: playback start broke, the app hung, or the simulator '
                            'stalled. Inference from #5848 and #5869: ten scripts red at b38bc5e and 1377fe8 this way went '
                            'green at the next three cuts with no playback change, so re-run before bisecting.'),
