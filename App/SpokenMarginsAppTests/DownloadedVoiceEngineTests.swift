@@ -140,7 +140,15 @@ final class DownloadedVoiceEngineTests: XCTestCase {
             onFallback: { reason, offset, _ in events.record("iOS voice took over (\(reason)) at \(offset)") },
             onRestore: { _ in progress.recordRestore() },
             onStall: { kind, fields in events.record("\(kind) \(fields["cause"] ?? "")\(fields["recovery"].map { " -> \($0)" } ?? "")") },
-            onPauseLog: { kind, _ in events.record("pause \(kind)") }
+            onPauseLog: { kind, _ in events.record("pause \(kind)") },
+            // #5932, as #2731 did for the Kitten tests in SupertonicSpeechTests: the claim is which voice renders each
+            // chunk, not that the player's clock advances. A volume-0 AVPlayer on a loaded hosted Mac, with Kitten's
+            // first inference in the process on two threads beside it, can sit still for 5 s; the watchdog then
+            // re-seats it and, at the second stall, hands the item to the iOS voice (`RecordingFallbackAudioClient`
+            // here). That is the likely cause of 3 of 3 flagged first runs ("3 of 4 chunks", then nothing for 45 s)
+            // whose retries passed in 14 to 18 s; it was inferred, not seen, so the event log above names the cause if
+            // the test fails again. Stall handling has its own tests.
+            stallThreshold: .seconds(3600)
         )
         // Two paragraphs, not four: the item only needs a chunk before the phone cools and a chunk after it (#2819).
         let text = (0..<2).map { _ in
