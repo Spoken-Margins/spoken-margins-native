@@ -114,6 +114,8 @@ final class DownloadedVoiceEngineTests: XCTestCase {
         let chosen = StampedVoiceRenderer(engine: "kokoro", templateURL: try makeTestWAV(duration: 0.2))
         let allowed = Flag()
         let progress = ProgressLog()
+        let events = PlayerEventLog()
+        let fallback = RecordingFallbackAudioClient()
         let started = expectation(description: "audio started")
         started.assertForOverFulfill = false
         let client = SupertonicSpeechPlaybackClient(
@@ -127,13 +129,18 @@ final class DownloadedVoiceEngineTests: XCTestCase {
             observesPlayerLifecycle: false,
             onDeviceRenderingAllowed: { allowed.value },
             pressureRenderer: kitten,
-            fallbackClient: RecordingFallbackAudioClient(),
+            fallbackClient: fallback,
+            onGenerationStateChange: { state, reason in events.record("state \(state)\(reason.map { " (\($0))" } ?? "")") },
             onGenerationProgress: { value in
                 progress.record(value)
+                events.record("progress \(value.completedChunks)/\(value.totalChunks)\(value.isRestingAhead ? " resting" : "")")
                 // The phone cools as soon as Kitten has rendered the first chunk.
                 if value.completedChunks >= 1 { allowed.value = true }
             },
-            onRestore: { _ in progress.recordRestore() }
+            onFallback: { reason, offset, _ in events.record("iOS voice took over (\(reason)) at \(offset)") },
+            onRestore: { _ in progress.recordRestore() },
+            onStall: { kind, fields in events.record("\(kind) \(fields["cause"] ?? "")\(fields["recovery"].map { " -> \($0)" } ?? "")") },
+            onPauseLog: { kind, _ in events.record("pause \(kind)") }
         )
         // Two paragraphs, not four: the item only needs a chunk before the phone cools and a chunk after it (#2819).
         let text = (0..<2).map { _ in
@@ -156,7 +163,7 @@ final class DownloadedVoiceEngineTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(200))
         }
         let waited = ContinuousClock.now - begun
-        XCTAssertEqual(progress.completed, progress.total, "Kitten stopped at \(progress.completed) of \(progress.total) chunks after \(waited)")
+        XCTAssertEqual(progress.completed, progress.total, "Kitten stopped at \(progress.completed) of \(progress.total) chunks after \(waited); resting ahead: \(progress.isRestingAhead); iOS voice: \(fallback.events); player: \(events.summary)")
         XCTAssertTrue(allowed.value, "the phone cooled during the generation")
         let rendersDuringItem = await chosen.renderCount
         XCTAssertEqual(rendersDuringItem, 0, "the downloaded voice never takes a chunk back mid-item")
@@ -394,4 +401,19 @@ private final class ProgressLog: @unchecked Sendable {
     var completed: Int { lock.withLock { last.completedChunks } }
     var total: Int { lock.withLock { last.totalChunks } }
     var restores: Int { lock.withLock { restoreCount } }
+    var isRestingAhead: Bool { lock.withLock { last.isRestingAhead } }
+}
+
+/// #5932: what the player did during a test, in order (state changes with their stop reasons, stalls, pauses, hand-overs
+/// to the iOS voice), so a failure says why the generation stopped instead of only where.
+private final class PlayerEventLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [String] = []
+    private let begun = ContinuousClock.now
+    func record(_ entry: String) {
+        let elapsed = ContinuousClock.now - begun
+        let ms = elapsed.components.seconds * 1_000 + elapsed.components.attoseconds / 1_000_000_000_000_000
+        lock.withLock { entries.append("+\(ms)ms \(entry)") }
+    }
+    var summary: String { lock.withLock { entries.suffix(30).joined(separator: "; ") } }
 }
