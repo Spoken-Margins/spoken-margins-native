@@ -17,6 +17,9 @@ struct PlaybackChapterRowView: View {
     /// What the silence is while playback starts. It takes the title's place in this fixed-height row, so the
     /// dock never changes height while the listener scrubs or starts a source (#357, #430).
     var waitingText: String?
+    /// The waiting text is why the last start ended without sound, not a wait (#5905): its own identifier and a mark,
+    /// so it never reads as still loading.
+    var startGaveUp = false
     let showItem: () -> Void
     let nextChapter: () -> Void
     var skimBackward: () -> Void = {}
@@ -73,12 +76,15 @@ struct PlaybackChapterRowView: View {
 
     @ViewBuilder private var titleView: some View {
         if let waitingText {
-            Text(waitingText)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if startGaveUp { Image(systemName: "exclamationmark.circle").accessibilityHidden(true) }
+                Text(waitingText)
+                    .lineLimit(titleLineLimit, reservesSpace: reservesTitleSpace)
+                    .accessibilityIdentifier(startGaveUp ? "playback.startGaveUp.label" : "playback.starting.label")
+            }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(AppColors.watchSecondary)
-                .lineLimit(titleLineLimit, reservesSpace: reservesTitleSpace)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .accessibilityIdentifier("playback.starting.label")
         } else {
             Button(action: showItem) {
                 Text(PlaybackSourceLabels.chapterTitle(title, sourceTitle: sourceTitle))
