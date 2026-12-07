@@ -58,7 +58,7 @@ final class Gate1FlowUITests: XCTestCase {
         editor.typeText(#"{"schemaVersion":"spoken-margins.listening-edition.v1","title":"Portable test article","text":"A short source.","generator":"Fixture author","overview":"An overview","scenes":[{"title":"A scene","description":"Orientation text","summary":"Summary text","startBlock":1,"endBlock":1}]}"#)
         scrollToButton(containingLabel: "Preview").tap()
         let keyboardDismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
-        XCTAssertEqual(XCTWaiter().wait(for: [keyboardDismissed], timeout: 3), .completed)
+        XCTAssertEqual(XCTWaiter().wait(for: [keyboardDismissed], timeout: 3), .completed, "Preview left the keyboard up")
         XCTAssertTrue(app.staticTexts["Portable test article"].waitForExistence(timeout: 5))
         // The Import button is pinned to the bottom of the screen, so it is hittable without scrolling (#1472).
         let importButton = app.buttons["listeningEdition.import"]
@@ -104,8 +104,7 @@ final class Gate1FlowUITests: XCTestCase {
         captureScreen(named: "long-response-action-and-editor")
         action.tap()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
-        let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Pause"), object: app.buttons["playback.play.button"])
-        XCTAssertEqual(XCTWaiter().wait(for: [playing], timeout: 15), .completed)
+        if let stalled = app.waitForPlaybackStart(timeout: 15) { XCTFail("The response never played: \(stalled)") }
     }
 
     func testPlaybackScrubberAcceptsPhysicalDrag() throws {
@@ -124,8 +123,10 @@ final class Gate1FlowUITests: XCTestCase {
         start.tap()
         let slider = app.sliders["playback.scrubber"]
         XCTAssertTrue(slider.waitForExistence(timeout: 8), app.debugDescription)
-        let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Pause"), object: app.buttons["playback.play.button"])
-        XCTAssertEqual(XCTWaiter().wait(for: [playing], timeout: 60), .completed)
+        if let stalled = app.waitForPlaybackStart(timeout: 60) {
+            XCTFail("The article never played: \(stalled)")
+            return
+        }
         func percent() -> Double {
             Double((slider.value as? String ?? "").components(separatedBy: " ").first ?? "") ?? -1
         }
@@ -654,7 +655,9 @@ final class Gate1FlowUITests: XCTestCase {
         seededStart.tap()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
         let playPause = element("playback.play.button")
-        XCTAssertTrue(waitUntil(playPause, "label == %@ AND enabled == true", "Pause", timeout: 20), "The episode never reached the playing state")
+        if let stalled = app.waitForPlaybackStart(timeout: 20, requireEnabled: true) {
+            XCTFail("The episode never reached the playing state: \(stalled)")
+        }
         scrollToElement("playback.interject.button").tap()
 
         XCTAssertTrue(element("recording.screen").waitForExistence(timeout: 4))
