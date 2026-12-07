@@ -8,6 +8,11 @@ import XCTest
 /// one the engine had given up on, which reads "Play" (#5905), so the cut's diagnosis and a cloud session had nothing
 /// to go on.
 extension XCUIApplication {
+    /// Leads every report, so the phone-build run can tell scripts that stopped at this wait from other failures and
+    /// file them as one issue: on 2026-12-05 one stalled simulator filed nine (#5849). `sm_integration_run.py` reads
+    /// the same text as `START_WAIT_MARKER`.
+    static let playbackStartMarker = "[start wait]"
+
     /// Nil once the play button reads "Pause" (and is enabled, when asked) within `timeout`; otherwise what the player
     /// showed at the timeout.
     func waitForPlaybackStart(timeout: TimeInterval, requireEnabled: Bool = false) -> String? {
@@ -15,7 +20,7 @@ extension XCUIApplication {
         let format = requireEnabled ? "label == %@ AND enabled == true" : "label == %@"
         let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: format, "Pause"), object: playPause)
         guard XCTWaiter().wait(for: [playing], timeout: timeout) != .completed else { return nil }
-        return playbackStartReport(after: timeout)
+        return "\(Self.playbackStartMarker) \(playbackStartReport(after: timeout))"
     }
 
     /// The player's state in words, for a start that did not reach "Pause" in time.
