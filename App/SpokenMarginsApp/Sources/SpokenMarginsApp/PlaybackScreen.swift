@@ -568,8 +568,8 @@ struct PlaybackScreen: View {
                 backwardSpeech: model.chapterRowBackwardSpeech,
                 forwardSpeech: model.chapterRowForwardSpeech,
                 skimLocked: model.snapshot.isRecording,
-                waitingText: model.snapshot.status == .starting
-                    ? PlaybackStartWatch.waitingText(isMedia: model.isMediaPlaybackSnapshot) : nil,
+                waitingText: model.playbackStartSlotText, // "Preparing voice…", or why a start ended without sound (#5905)
+                startGaveUp: model.playbackStartGaveUp,
                 showItem: model.openCurrentPlaybackItem,
                 nextChapter: model.nextChapterFromChapterRow,
                 skimBackward: model.skimBackward,

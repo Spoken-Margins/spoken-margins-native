@@ -105,7 +105,7 @@ struct MiniPlayerBar: View {
                                 if let chapter = model.playbackChapterHeaderTitle {
                                     Text(chapter).lineLimit(1)
                                 }
-                                Text(model.snapshot.status == .starting ? PlaybackStartWatch.waitingText(isMedia: model.isMediaPlaybackSnapshot) : "\(model.displayPlaybackProgressPercent)%")
+                                Text(model.miniPlayerStartSlotText ?? "\(model.displayPlaybackProgressPercent)%")
                                     .monospacedDigit()
                             }
                             .font(.caption)
@@ -119,7 +119,7 @@ struct MiniPlayerBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open Now Playing")
-            .accessibilityValue("\(model.playbackItemHeaderTitle)\(DraftDetail.spokenSuffix(model.playbackDraftNumber)), \(model.playbackChapterHeaderTitle ?? "Source"), \(model.displayPlaybackProgressPercent) percent")
+            .accessibilityValue("\(model.playbackItemHeaderTitle)\(DraftDetail.spokenSuffix(model.playbackDraftNumber)), \(model.playbackChapterHeaderTitle ?? "Source"), \(model.playbackStartGaveUp ? model.playbackStartSlotText ?? "" : "\(model.displayPlaybackProgressPercent) percent")")
             .accessibilityIdentifier("miniPlayer.open.button")
 
             HStack(spacing: Self.controlSpacing) {
@@ -133,10 +133,13 @@ struct MiniPlayerBar: View {
                             .layoutPriority(-1)
                             .accessibilityHidden(true)
                     }
-                    Text(model.snapshot.status == .starting ? PlaybackStartWatch.waitingText(isMedia: model.isMediaPlaybackSnapshot) : "\(model.displayPlaybackProgressPercent)%")
+                    Text(model.miniPlayerStartSlotText ?? "\(model.displayPlaybackProgressPercent)%")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(AppColors.secondaryText)
-                        .fixedSize()
+                        // The give-up words are wider than "100%": they may shrink, never push the transport (#5905).
+                        .lineLimit(1)
+                        .minimumScaleFactor(model.playbackStartGaveUp ? 0.7 : 1)
+                        .fixedSize(horizontal: !model.playbackStartGaveUp, vertical: true)
                         .accessibilityHidden(true)
                     Spacer(minLength: 4)
                 }
