@@ -175,6 +175,9 @@ class RankingTests(unittest.TestCase):
         samples = replay(events, self.policy)
         self.assertEqual(["2026-09-02", "2026-09-03", "2026-09-04"], [s["day"] for s in samples])
         self.assertEqual(0, evaluate_main([str(fixture)]))
+        # Its rows for an item with no followed source (#5870) are read past, never ranked.
+        self.assertIn('"schema_version":"i4-engagement.2"', fixture.read_text(encoding="utf-8"))
+        self.assertFalse(any(row["source"]["subscription_kind"] == "none" for row in events))
 
     def test_synthetic_log_is_deterministic_and_has_six_signal_types(self):
         first = generate(seed=9, source_count=60, weeks=3)
