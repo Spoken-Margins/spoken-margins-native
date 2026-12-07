@@ -5,7 +5,8 @@ player went, and the tap on "One file per session" opened nothing, in both of xc
 idle while it plays, so each step's idle wait runs about 9 s, which is how the article reached its end mid-menu.
 
 Swift can't run here, so this reads the sources: in each test function, a tap on a `…Menu.button` that comes after
-the seeded start must have a pause helper call between the two.
+a seeded start (a Library row's Start button, or the helper that taps one) must have a pause helper call between
+the two.
 """
 import re
 import unittest
@@ -13,7 +14,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 UI_TESTS = ROOT / "App" / "SpokenMarginsAppUITests"
-START = '"queue.start.item-pill"'
+# A Library row's Start button, or the helper that taps one.
+START = re.compile(r'"queue\.start\.[\w-]+"|\bstartSeededLibraryItem\(\)')
 MENU = re.compile(r'"[\w.]*Menu\.button"')
 PAUSE = re.compile(r"\bpausePlayback\w*\(\)")
 TEST_FUNC = re.compile(r"^\s*func (test\w+)\(")
@@ -31,7 +33,7 @@ def menus_opened_while_playing(text: str) -> list[str]:
             continue
         if name is None:
             continue
-        if START in line:
+        if START.search(line):
             playing = True
         elif PAUSE.search(line):
             playing = False
@@ -56,6 +58,11 @@ class PauseBeforeMenuTests(unittest.TestCase):
         # A pause named only in a comment doesn't count.
         commented = unpaused.replace("    app.buttons[\"playback.home", "    // pausePlaybackIfNeeded()\n    app.buttons[\"playback.home")
         self.assertEqual(menus_opened_while_playing(commented), ["testA"])
+        # Another row's Start button, or the helper that taps one, starts it too.
+        other_row = unpaused.replace("item-pill", "item-ui-text-regression")
+        self.assertEqual(menus_opened_while_playing(other_row), ["testA"])
+        helper = unpaused.replace('app.buttons["queue.start.item-pill"].tap()', "startSeededLibraryItem()")
+        self.assertEqual(menus_opened_while_playing(helper), ["testA"])
         # A menu in a test that never starts the article, or a start in another test, is fine.
         no_start = 'func testB() throws {\n    scrollToElement("margins.exportMenu.button").tap()\n}\n'
         self.assertEqual(menus_opened_while_playing(unpaused.split("let exportMenu")[0] + "}\n" + no_start), [])
