@@ -74,8 +74,14 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                        let column = nodes.first(where: { $0.identifier == "playback.splitColumn" })?.frame,
                        let play = nodes.first(where: { $0.identifier == "playback.play.button" })?.frame {
                         // The landscape split (#5490): the card is in the pane, play/pause whole in the column beside it.
+                        // The card starts at the top of the pane's content, under the switch; the window has no
+                        // bottom safe area here, so the pane's content ends `minimumBottom` above the window's bottom.
+                        let paneContent = window.size.height - CGFloat(PlayerSplitLayout.minimumBottom) - card.minY
                         if card.intersects(column) {
                             problem = "the card at \(card) overlaps the controls column at \(column)"
+                        } else if card.height > paneContent * CGFloat(PlayerSplitLayout.pinnedCardShare) + 1 {
+                            // The audit on 7ba8957: the card's only cap was 380 pt, so it could fill the whole pane.
+                            problem = "the card is \(card.height) pt tall, over 75% of the pane's \(paneContent) pt"
                         } else if !column.insetBy(dx: -0.5, dy: -0.5).contains(play)
                                     || play.maxY > window.size.height + 0.5 {
                             problem = "play/pause at \(play) is not whole inside the column \(column)"

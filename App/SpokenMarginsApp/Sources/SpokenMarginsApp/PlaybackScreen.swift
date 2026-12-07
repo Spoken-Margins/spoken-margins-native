@@ -59,6 +59,8 @@ struct PlaybackScreen: View {
     @State private var splitColumnHeight: CGFloat = 0
     @State private var splitRowsHeight: CGFloat = 0
     @State private var splitEyebrowHeight: CGFloat = 0
+    @State private var splitChapterRowHeight: CGFloat = 0
+    @State private var splitChapterRowVisible = false
     @State private var splitTitleFit = PlayerSplitColumnTitleFitCache()
     @State private var selectedInterjection: Interjection?
     @State private var isPastingAssistantResponse = false
@@ -417,6 +419,13 @@ struct PlaybackScreen: View {
                             // The pane's content fades as it scrolls under the switch row in the split (#5490 Design).
                             // The stacked layout keeps the system's own choice.
                             .scrollEdgeEffectStyle(activeSplit == nil ? .automatic : .soft, for: .top)
+                            // A friend's card takes at most 75% of the split's pane (#5490 Design); nil elsewhere.
+                            .environment(\.pinnedCardSplitCap, activeSplit.map { split in
+                                CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(
+                                    paneContent: PlayerSplitLayout.paneContentHeight(
+                                        split, height: Double(splitWindow.height), barBottom: Double(splitWindow.top),
+                                        safeBottom: Double(splitWindow.bottom))))
+                            })
                             .safeAreaInset(edge: .top, spacing: 0) {
                                 if let split = activeSplit { splitSwitchRow(split) }
                             }
@@ -645,25 +654,31 @@ struct PlaybackScreen: View {
     private var dockRows: some View {
         // The scrubber's 44 pt bar reaches into the gaps either side of it (`PlaybackPositionSlider.rowGapOverlap`).
         VStack(spacing: PlaybackPositionSlider.rowGapOverlap) {
-            PlaybackChapterRowView(
-                title: model.playbackChapterHeaderTitle,
-                sourceTitle: model.playbackItemHeaderTitle,
-                backward: model.chapterRowBackwardControl,
-                forward: model.chapterRowForwardControl,
-                backwardSpeech: model.chapterRowBackwardSpeech,
-                forwardSpeech: model.chapterRowForwardSpeech,
-                skimLocked: model.snapshot.isRecording,
-                waitingText: model.snapshot.status == .starting
-                    ? PlaybackStartWatch.waitingText(isMedia: model.isMediaPlaybackSnapshot) : nil,
-                showItem: model.openCurrentPlaybackItem,
-                nextChapter: model.nextChapterFromChapterRow,
-                skimBackward: model.skimBackward,
-                skimForward: model.skimForward,
-                playNextItem: { [queuedNext = model.chapterRowForwardControl == .playNextItem ? model.chapterRowQueuedNextId : nil] in
-                    if let queuedNext { model.playNextQueuedItem(expectedId: queuedNext) }
-                },
-                sourceTitleShownAbove: titleInSplitColumn
-            )
+            if !dropsChapterRowInSplit {
+                PlaybackChapterRowView(
+                    title: model.playbackChapterHeaderTitle,
+                    sourceTitle: model.playbackItemHeaderTitle,
+                    backward: model.chapterRowBackwardControl,
+                    forward: model.chapterRowForwardControl,
+                    backwardSpeech: model.chapterRowBackwardSpeech,
+                    forwardSpeech: model.chapterRowForwardSpeech,
+                    skimLocked: model.snapshot.isRecording,
+                    waitingText: model.snapshot.status == .starting
+                        ? PlaybackStartWatch.waitingText(isMedia: model.isMediaPlaybackSnapshot) : nil,
+                    showItem: model.openCurrentPlaybackItem,
+                    nextChapter: model.nextChapterFromChapterRow,
+                    skimBackward: model.skimBackward,
+                    skimForward: model.skimForward,
+                    playNextItem: { [queuedNext = model.chapterRowForwardControl == .playNextItem ? model.chapterRowQueuedNextId : nil] in
+                        if let queuedNext { model.playNextQueuedItem(expectedId: queuedNext) }
+                    },
+                    sourceTitleShownAbove: titleInSplitColumn
+                )
+                // Measured in the split, so the title's room can leave this row out (`titleInSplitColumn`).
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { splitChapterRowHeight = $0 }
+                .onAppear { splitChapterRowVisible = true }
+                .onDisappear { splitChapterRowVisible = false }
+            }
             playbackPosition
             // At large text in a short landscape window, the transport and every row under it stay in view (#5458).
             playbackTransport.dockKeepsInView()
@@ -1049,30 +1064,47 @@ struct PlaybackScreen: View {
     /// stays at the top of the Now page (#5490 Design). It is never cut off in either place.
     private var titleInSplitColumn: Bool {
         guard let split = activeSplit else { return false }
-        let show = model.selectedItem.isNativeAudio
+        let titleMode = PlaybackTitleMode.choose(cardSlotHeld: model.pinnedMarginCard != nil)
+        let show = model.selectedItem.isNativeAudio && titleMode.showsSeparateShowLine
             ? PlaybackTitleMode.showName(
                 sourceTitle: model.libraryItems.first(where: { $0.id == model.selectedItem.id })?.sourceTitle)
             : nil
+        // The rows' height without a Skim row the column leaves out when the title is above it (`dropsChapterRowInSplit`),
+        // so whether the title fits never depends on whether that row is drawn.
+        let optionalRow = splitChapterRowVisible && chapterRowIsOptionalInSplit
+            ? splitChapterRowHeight + PlaybackPositionSlider.rowGapOverlap : 0
         return splitTitleFit.fits(
             title: model.playbackItemHeaderTitle, showLine: show,
             sleepTag: PlaybackSourceLabels.sleepTag(state: model.sleepTimerState, remainingSeconds: model.sleepTimerRemainingSeconds),
             width: CGFloat(split.columnWidth),
-            room: splitColumnHeight - splitRowsHeight - splitEyebrowHeight,
-            size: dynamicTypeSize)
+            room: splitColumnHeight - (splitRowsHeight - optionalRow) - splitEyebrowHeight,
+            size: dynamicTypeSize, compact: titleMode == .compact)
     }
 
-    /// The column's title: the item's title in the column's size, with the show under it for a podcast.
+    /// The Skim row when it carries nothing but a title: no Skim arrows (`showsSkimRow`, #1666) and no waiting text.
+    /// Today it names the item; in the split, with the title right above it, it would only repeat it, so the column
+    /// leaves it out (#5490 Design, "dropped only when today would not show it").
+    private var chapterRowIsOptionalInSplit: Bool {
+        !model.showsSkimRow && model.snapshot.status != .starting
+    }
+
+    private var dropsChapterRowInSplit: Bool { titleInSplitColumn && chapterRowIsOptionalInSplit }
+
+    /// The column's title: the item's title in the column's size, with the show under it for a podcast; while a friend's
+    /// card is pinned, today's one compact line, which already is the show (#3598).
     private var splitColumnTitle: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let titleMode = PlaybackTitleMode.choose(cardSlotHeld: model.pinnedMarginCard != nil)
+        return VStack(alignment: .leading, spacing: 4) {
             PlaybackSourceTitleView(
                 title: model.playbackItemHeaderTitle,
+                mode: titleMode,
                 sourceName: model.libraryItems.first(where: { $0.id == model.selectedItem.id })?.sourceTitle,
                 sleepTimerState: model.sleepTimerState,
                 sleepTimerRemainingSeconds: model.sleepTimerRemainingSeconds,
                 showItem: model.openCurrentPlaybackItem,
                 inSplitColumn: true
             )
-            if model.selectedItem.isNativeAudio,
+            if titleMode.showsSeparateShowLine, model.selectedItem.isNativeAudio,
                let show = PlaybackTitleMode.showName(
                    sourceTitle: model.libraryItems.first(where: { $0.id == model.selectedItem.id })?.sourceTitle) {
                 Text(show)

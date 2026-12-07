@@ -119,6 +119,8 @@ struct PinnedMarginCardBody: View {
     let navigationLocked: Bool
     let perform: (PinnedMarginCard.Action.Job) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The landscape split's tighter cap: 75% of the pane (#5490). Nil elsewhere.
+    @Environment(\.pinnedCardSplitCap) private var splitCap
     @AccessibilityFocusState private var focusedPart: Part?
 
     /// The parts VoiceOver or Switch Control can focus, so the tone-only card's timer waits while one has focus (#3720).
@@ -136,7 +138,7 @@ struct PinnedMarginCardBody: View {
     static let maxContentHeight: CGFloat = 380
 
     var body: some View {
-        HeightCap(maxHeight: Self.maxContentHeight) {
+        HeightCap(maxHeight: min(Self.maxContentHeight, splitCap ?? Self.maxContentHeight)) {
             VStack(alignment: .leading, spacing: 8) {
                 // The words scroll inside the card once they would push it past its cap; the buttons are always whole.
                 ViewThatFits(in: .vertical) {

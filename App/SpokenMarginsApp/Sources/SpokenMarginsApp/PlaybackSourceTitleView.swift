@@ -13,7 +13,7 @@ struct PlaybackSourceTitleView: View {
     let showItem: () -> Void
     /// At the top of the landscape split's column (#5490): `.title3` serif bold in up to two lines, with the sleep tag
     /// under it so the title has the column's whole width. The screen puts it there only when it fits whole
-    /// (`PlayerSplitColumnTitle`), so it is never cut off.
+    /// (`PlayerSplitColumnTitle`), so it is never cut off. While a friend's card is pinned it is today's compact line.
     var inSplitColumn = false
 
     var body: some View {
@@ -22,7 +22,7 @@ struct PlaybackSourceTitleView: View {
             : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         layout {
             Button(action: showItem) {
-                switch inSplitColumn ? .full : mode {
+                switch mode {
                 case .full where inSplitColumn:
                     Text(title)
                         .font(PlayerSplitColumnTitle.titleFont)

@@ -1,4 +1,6 @@
+import SessionKit
 import SwiftUI
+import UIKit
 
 /// The window around the playback screen, as measured from inside its navigation stack: what `PlayerSplitLayout`
 /// decides the landscape split from (#5490). The screen's size there is inside its safe area, and the navigation bar is
@@ -37,6 +39,9 @@ extension EnvironmentValues {
     /// smaller there, every target still 44 pt or more: in a 300 pt column portrait's 62 / 76 pt buttons and 52 pt
     /// Margin row took room the pane needs, and the owner calls the portrait controls "far too bulky" (Design/brief.md).
     @Entry var playerSplitColumn = false
+    /// In the landscape split, the tallest a friend's card's words and buttons may be: 75% of the pane, padding included
+    /// (`PlayerSplitLayout.pinnedCardMaxContentHeight`, #5490 Design). Nil elsewhere, where the card keeps its own cap.
+    @Entry var pinnedCardSplitCap: CGFloat?
 }
 
 /// The landscape split's sizes for the controls column's buttons (#5490 Design, Default 11).
@@ -71,8 +76,16 @@ enum PlayerSplitColumnTitle {
     /// Whether the title block (the title, the show line under it for a podcast, and the sleep tag when a timer runs)
     /// fits whole in `room`, the column's height left above its rows, at `width`.
     static func fits(title: String, showLine: String?, sleepTag: String?, width: CGFloat, room: CGFloat,
-                     size: DynamicTypeSize) -> Bool {
+                     size: DynamicTypeSize, compact: Bool = false) -> Bool {
         guard width > 0, room > 0 else { return false }
+        if compact {
+            // While a friend's card is pinned the title is today's one small line (`PlaybackTitleMode.compact`), cut to
+            // one line by design with the full title read by VoiceOver, and no separate show line.
+            var height = font(.subheadline, size: size, weight: .regular, serif: false).lineHeight
+            if sleepTag != nil { height += 4 + font(.caption1, size: size, weight: .medium, serif: false).lineHeight }
+            return PlayerSplitLayout.columnTitleFits(
+                titleLines: 1, maxLines: maxLines, blockHeight: Double(height + spacingBelow), room: Double(room))
+        }
         let titleFont = measuringFont(size)
         let titleLines = PlaybackTitleFit.lineCount(of: title, font: titleFont, width: width)
         var height = CGFloat(titleLines) * titleFont.lineHeight
@@ -99,18 +112,19 @@ final class PlayerSplitColumnTitleFitCache {
         var width: CGFloat
         var room: CGFloat
         var size: DynamicTypeSize
+        var compact: Bool
     }
 
     private var last: (key: Key, fits: Bool)?
 
     func fits(title: String, showLine: String?, sleepTag: String?, width: CGFloat, room: CGFloat,
-              size: DynamicTypeSize) -> Bool {
+              size: DynamicTypeSize, compact: Bool) -> Bool {
         // Whole points, so a half-point wobble in a measured height never flips the title between places.
         let key = Key(title: title, showLine: showLine, sleepTag: sleepTag, width: width.rounded(), room: room.rounded(),
-                      size: size)
+                      size: size, compact: compact)
         if let last, last.key == key { return last.fits }
         let fits = PlayerSplitColumnTitle.fits(title: title, showLine: showLine, sleepTag: sleepTag, width: key.width,
-                                               room: key.room, size: size)
+                                               room: key.room, size: size, compact: compact)
         last = (key, fits)
         return fits
     }

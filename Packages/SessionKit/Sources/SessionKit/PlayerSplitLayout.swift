@@ -109,4 +109,20 @@ public enum PlayerSplitLayout {
     public static func columnTitleFits(titleLines: Int, maxLines: Int, blockHeight: Double, room: Double) -> Bool {
         titleLines > 0 && titleLines <= maxLines && blockHeight <= room
     }
+
+    /// The most of the pane a card pinned over it (a friend's Margin with Listen and Dismiss) may take in the split: 75% of
+    /// the pane's content height, so the passage keeps a quarter (#5490 Design, "Friend's card (J9)").
+    public static let pinnedCardShare: Double = 0.75
+
+    /// The pinned card's own vertical padding around its words and buttons (12 pt inside, 8 pt outside, top and bottom).
+    public static let pinnedCardPadding: Double = 40
+
+    /// The tallest the card's words and buttons may be inside its padding, for a pane whose content under the switch is
+    /// `paneContent` tall. Never under a floor that keeps the headline and the buttons whole.
+    public static func pinnedCardMaxContentHeight(paneContent: Double) -> Double {
+        max(paneContent * pinnedCardShare - pinnedCardPadding, pinnedCardFloor)
+    }
+
+    /// The least height of the card's words and buttons: a headline line and a stacked pair of 44 pt buttons.
+    public static let pinnedCardFloor: Double = 120
 }

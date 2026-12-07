@@ -149,4 +149,21 @@ final class PlayerSplitLayoutTests: XCTestCase {
         // A tall bar centres the switch on its row.
         XCTAssertEqual(PlayerSplitLayout.switchTop(barBottom: 96), 22)
     }
+
+    /// The audit on 7ba8957: in the split a friend's card could take the whole pane (its only cap was 380 pt). It takes
+    /// at most 75% of the pane's content, padding included, on every phone.
+    func testAFriendsCardTakesAtMostThreeQuartersOfThePane() throws {
+        for phone in Self.phones {
+            let split = try split(phone)
+            for barBottom in Self.barBottoms {
+                let pane = PlayerSplitLayout.paneContentHeight(split, height: phone.height, barBottom: barBottom,
+                                                               safeBottom: phone.bottom)
+                let card = PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: pane) + PlayerSplitLayout.pinnedCardPadding
+                let share: Double = card / pane
+                XCTAssertLessThanOrEqual(share, PlayerSplitLayout.pinnedCardShare + 0.001, "\(phone.name), bar to \(barBottom)")
+                XCTAssertLessThan(card, 380, "\(phone.name): under the portrait cap")
+            }
+        }
+        XCTAssertEqual(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: 100), PlayerSplitLayout.pinnedCardFloor)
+    }
 }
