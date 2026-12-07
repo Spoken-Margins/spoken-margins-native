@@ -14,6 +14,12 @@ Your job is a screen a listener finds beautiful and obvious, not a spec. On 2026
 
 These issues describe one flow or one family of screens. Design them together, once, and then write one **Design** comment per issue. If the owner's ask behind them spans other open issues too, those are part of the flow: read them and design the whole flow (`Design/packet.md`, "Design the flow, build the issue").
 
+### The ask family and the map
+
+The issues and map records below were gathered by `scripts/design_context.py` (#5933), not by a search: every issue linked to this batch by `Part of`, a **Same ask** line or a mention, in either direction and whatever its label or state (designed, `ready`, built, or closed in the last 90 days), with its Design and PRs; the owner's quoted words; and the user-flow map features those issues touch, with their scorecards. The same text is in `{{OUT_DIR}}/context.md`. Read every family issue's Design before you design. On 2026-12-03 #5475 was designed without #5474's and #5604's, and the flow lost listening signals and podcasts.
+
+{{CONTEXT}}
+
 ## 1. Read
 
 - `Design/packet.md` first: the design starting packet. It says how to place a feature in the listener's journey and among the other features before designing it, the rules that come from that, and the target flow for Your AI work (2026-12-06). With it, `Design/user-flow/README.md`: the user-flow map, the eight-rule checklist and `scripts/flow_audit.py`.
@@ -39,7 +45,7 @@ When a screen has no capture, draw your "before" mockup from the code, and label
 
 Write `{{OUT_DIR}}/design.md` with these parts, in this order. Keep each short.
 
-0. **Where it sits.** The eight placement answers in `Design/packet.md`, "Before you design: place it": the owner's ask whole (his words, and every issue carrying a piece of it), use case and stage, before, after, output and the way back, other doors for the same job (`python3 scripts/flow_audit.py --job "<job>"`), combinations, and what a new listener sees. Run `python3 scripts/flow_audit.py --feature <id>` for each feature you change, and write the map record for each feature you add. A part of the owner's outcome you would leave out is a **Decision for Cole**, never a Default taken.
+0. **Where it sits.** The eight placement answers in `Design/packet.md`, "Before you design: place it": the owner's ask whole (his words, and every issue carrying a piece of it), use case and stage, before, after, output and the way back, other doors for the same job (`python3 scripts/flow_audit.py --job "<job>"`), combinations, and what a new listener sees. Run `python3 scripts/flow_audit.py --feature <id>` for each feature you change, and write the map record for each feature you add. Name every family issue and every map feature in the context file, one line each: this design joins it, merges it, retires it, or differs from it (and then what that sibling's next pass should change). A part of the owner's outcome you would leave out is a **Decision for Cole**, never a Default taken.
 1. **The job.** In one sentence, in the listener's words, what they came to this screen to do. For example: "get my Margins into Obsidian".
 2. **First look.** What the listener must see in the first second, without scrolling, at default text size, with the mini-player showing. The main action is always in it.
 3. **Every element on trial.** List every element on the screen today: each heading, paragraph, control, row and button. Give each one a verdict:
@@ -48,7 +54,7 @@ Write `{{OUT_DIR}}/design.md` with these parts, in this order. Keep each short.
    - **move** behind a tap
    - **cut**
 
-   Ask whether each control should exist at all. Two controls that set the same thing are one too many: merge them, don't explain the clash. Cut before you add. A design that only adds is suspect.
+   Ask whether each control should exist at all. Two controls that set the same thing are one too many: merge them, don't explain the clash. Cut before you add, and join before you build alone. A design that only adds is suspect, and so is one that stands beside its siblings without joining them.
 4. **Words.** Labels name the result, not the mechanism. Before you add a caption, try a better label, a picture, an icon or a preview of the result. Allow at most one line of footnote text per group, and only for something a listener could get wrong at a cost (losing data, sending something to someone).
 5. **Two or three directions.** Sketch each as a rough mockup (section 4). Pick one, and in one paragraph say why it beats the others for this job. The others go in Defaults taken.
 
@@ -86,7 +92,7 @@ Nothing is posted before fresh reviewers have read it. Give reviewers the render
    - **Not on the board:** it repeats none of the failures in `Design/board.md` (give the critic that file).
 
    Any "no" is a gap. Fix it, render again, and send it back to the same critic, with a short list of what changed and why. Don't start a fresh critic for each round: on 2026-12-01 three fresh critics in a row on #5602 flip-flopped (one asked for a looping row under the grid, the next called it decoration), while the critic kept on #5605 converged in two rounds. An owner's decision (for example, his four tiles on #5602) is not open to the critic: tell it so, and reject a fix that undoes one, in `review.md`. Post nothing until the critic says yes to every line, or you have tried three times. If you hit the limit, post the best version, and list the critic's open points in Defaults taken.
-2. **Gap finder** (Agent tool, `model: opus`): every rule in `Design/packet.md` the draft breaks and every placement answer it got wrong or skipped (give it the packet, the issues that carry the same ask, and the output of `python3 scripts/flow_audit.py --feature <id>` for each feature), then every principle in `Design/board.md` the draft breaks, then missed states, flows around it that break, owner outcomes not met, starting states not covered, contradictions with `Design/`, `docs/journeys.md` or the record, and anything a listener would see half-built.
+2. **Gap finder** (Agent tool, `model: opus`): every rule in `Design/packet.md` the draft breaks and every placement answer it got wrong or skipped (give it the packet, `{{OUT_DIR}}/context.md`, and the output of `python3 scripts/flow_audit.py --feature <id>` for each feature; a family issue or map feature in that file that **Where it sits** does not name is a gap), then every principle in `Design/board.md` the draft breaks, then missed states, flows around it that break, owner outcomes not met, starting states not covered, contradictions with `Design/`, `docs/journeys.md` or the record, and anything a listener would see half-built.
 3. **Builder read** (Agent tool, `model: sonnet`): could a builder build the plan's PR from the mockups and notes without making a design call? Every question it asks is a gap.
 
 Fix every real gap. Write `{{OUT_DIR}}/review.md`: each finding, and what you did about it (fixed, or rejected with why).
@@ -96,8 +102,8 @@ Fix every real gap. Write `{{OUT_DIR}}/review.md`: each finding, and what you di
 Write one draft per issue, `{{OUT_DIR}}/issue-N.md`, to be posted as that issue's comment. Its first line is exactly `**Design**`. The picture leads, and the build notes follow.
 
 1. **The picture.** Publish the board (the before-and-after mockup page, with the CSS inlined) as an Artifact when you have the Artifact tool, and link it on the second line. Otherwise say on that line where the PNGs are, in `{{OUT_DIR}}/mockups/png`. Either way, add a collapsed `<details><summary>Mockup source</summary>` block with the mockup HTML. It links `kit.css`, so a builder saves it in `Design/mockup-kit/` and renders it there. Keep that HTML under 25 KB.
-2. **In three lines:** the job, what the listener now sees first, and what was cut or merged.
-3. **Where it sits:** the placement answers from `design.md` part 0, short: use case and stage, before and after, the way back, the other doors and what happens to each, the combination, and which checklist findings (F1 to F8) the Design clears or adds.
+2. **In four lines:** the job, what the listener now sees first, what it joins, and what was cut or merged.
+3. **Where it sits:** the placement answers from `design.md` part 0, short: use case and stage, before and after, the way back, the other doors and what happens to each, the combination, and which checklist findings (F1 to F8) the Design clears or adds. Then one line for each family issue and map feature in the context file: joins it, merges it, retires it, or differs from it, and what that sibling's next pass should change.
 4. **Flow:** the listener's steps, one per line, naming the screen at each.
 5. **Screens:** for each mockup state, the exact strings, which kit part or SwiftUI component draws each element (for example "grouped list, `Form` section" or "pinned action bar, `safeAreaInset(edge: .bottom)`"), spacing that the mockup doesn't make obvious, and VoiceOver labels. The mockup is the layout, so don't restate in prose what the picture shows.
 6. **Around it:** how the feature meets the flows before and after it, and what must still work there.
@@ -137,7 +143,7 @@ Post only what passed review. When the run is running out, post the issues that 
 
 Not part of the worker's prompt: the worker cuts the brief at this section's heading. A project thread the hourly dispatch started on a design batch (2026-11-29) follows sections 1 to 6 with these changes.
 
-- **Placeholders.** The batch is the issues in your first message. `{{OUT_DIR}}` is your scratchpad. For captures, look in this order:
+- **Placeholders.** The batch is the issues in your first message. `{{OUT_DIR}}` is your scratchpad. `{{CONTEXT}}` is the file you write first, before reading anything else: `python3 scripts/design_context.py <the batch's numbers> --out {{OUT_DIR}}/context.md`; read it whole. For captures, look in this order:
   1. `Design/flow-map/captures/` (web and sharing screens).
   2. The issue's own images and the project files under `/mnt/project-files/` (fixture captures from the Test Desk).
   3. When the thread is linked to the owner's Mac and the Test Desk folder is approved, its screen tours: `artifacts/lane/integration-*/tour/screens/tour-{light,dark}-NN-*.png`. Use test-simulator captures only, never one from his phone.
