@@ -36,7 +36,7 @@
           "required": ["id", "title", "published_at", "duration_seconds"],
           "properties": {
             "id": {
-              "description": "The feed entry id when the item came from one (joins item_published rows), else library-<Library item id>.",
+              "description": "The feed entry id when the item came from one (joins item_published rows), else library-<Library item id>. In an i4-engagement.2 row, library-<first 24 hex digits of the SHA-256 of the Library item id>, because a Library id can hold a slug of the page link.",
               "type": "string",
               "minLength": 1
             },

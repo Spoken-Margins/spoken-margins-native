@@ -87,7 +87,9 @@ final class ListeningSignalUnfollowedItemsTests: XCTestCase {
         XCTAssertEqual(lines.count, rows.count, "every written line reads back")
 
         for intake in intakes {
-            let itemRows = rows.filter { $0.item?.id == "library-\(intake.item.id)" }
+            let itemId = ListeningSignalContext.unfollowedItemId(intake.item.id)
+            XCTAssertFalse(itemId.contains(intake.item.id), "the Library id, which can hold a slug of the link, is not logged")
+            let itemRows = rows.filter { $0.item?.id == itemId }
             XCTAssertEqual(itemRows.map(\.event.name), ["listened", "margin", "finish"], intake.name)
             for row in itemRows {
                 XCTAssertEqual(row.source.id, intake.sourceId, intake.name)
@@ -174,5 +176,35 @@ final class ListeningSignalUnfollowedItemsTests: XCTestCase {
         let tour = Item(id: "tour", title: "Welcome", mediaType: "guided_tour", text: "Hi", externalReference: nil,
                         status: "ready", externalReferenceType: "guided_onboarding")
         XCTAssertNil(ListeningSignalContext.unfollowedContext(for: tour))
+    }
+
+    /// A title that is itself a link never reaches the log as one, and a slug of the link in the
+    /// Library id (`item-browser-…-https-host-path`) doesn't either.
+    func testNoLinkReachesARowThroughATitleOrTheItemId() throws {
+        let names: [(String?, String?)] = [
+            ("https://secret.example/feed?token=abc", "secret.example"),
+            ("Feed at feed://secret.example/abc", nil),
+            ("Systems Weekly", "Systems Weekly"),
+            ("   ", nil),
+            (nil, nil),
+        ]
+        for (name, expected) in names {
+            XCTAssertEqual(ListeningSignalContext.displayName(name), expected, name ?? "nil")
+        }
+        var item = Item(id: "item-browser-https-host-example-private-path-token-abc", title: "A page", mediaType: "text",
+                        text: "Words", externalReference: "https://host.example/private/path?token=abc", status: "ready",
+                        externalReferenceType: "url")
+        item.showTitle = "https://host.example/private/path"
+        let context = try XCTUnwrap(ListeningSignalContext.unfollowedContext(for: item))
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let row = String(decoding: try encoder.encode(ListeningSignal(event: .finish, at: epoch, source: context.source, item: context.item)), as: UTF8.self)
+        for secret in ["private", "path", "token", "https"] {
+            XCTAssertFalse(row.contains(secret), "\(secret) in \(row)")
+        }
+        XCTAssertEqual(context.source.id, "none-host.example")
+        XCTAssertEqual(context.item.id, ListeningSignalContext.unfollowedItemId(item.id))
+        XCTAssertEqual(context.item.id, ListeningSignalContext.unfollowedItemId(item.id), "stable across calls")
+        XCTAssertEqual(context.item.id.count, "library-".count + 24)
     }
 }

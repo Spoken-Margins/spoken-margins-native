@@ -585,7 +585,7 @@ final class ListeningSignalRecorderTests: XCTestCase {
         // A page shared in from Safari, from a site nobody follows (#5870): version 2 rows.
         let site = ListeningSignalSource(id: "none-darioamodei.com", title: "darioamodei.com",
                                          subscriptionKind: ListeningSignalSource.unfollowedKind, contentKind: "article")
-        let essay = ListeningSignalItem(id: "library-item-browser-pace-2", title: "We Must Pace the Frontier, Part 2", publishedAt: time("2026-09-05T08:00:00Z"))
+        let essay = ListeningSignalItem(id: ListeningSignalContext.unfollowedItemId("item-browser-pace-2"), title: "We Must Pace the Frontier, Part 2", publishedAt: time("2026-09-05T08:00:00Z"))
         let essayStart = time("2026-09-05T20:50:00Z")
         for tick in 0...120 { recorder.noteListening(source: site, item: essay, at: essayStart.addingTimeInterval(Double(tick) * 0.5)) }
         recorder.endListening()

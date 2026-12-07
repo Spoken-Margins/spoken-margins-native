@@ -70,7 +70,7 @@ final class ListeningSignalSubscriptionChangeTests: XCTestCase {
         XCTAssertEqual(followed.filter { $0.event.name == "listened" }.map(\.event), [.listened(seconds: 2)], "Confirmed playing after a persisted follow must count even when the repository object stays the same")
         XCTAssertTrue(followed.allSatisfy { $0.source.id == "source" && $0.item?.id == "entry" })
         XCTAssertEqual(rows.filter { !$0.source.isFollowed }.map(\.event), [.listened(seconds: 1)], "Listening before the follow stays the item's own")
-        XCTAssertTrue(rows.filter { !$0.source.isFollowed }.allSatisfy { $0.source.id == "none-notes" && $0.item?.id == "library-item" })
+        XCTAssertTrue(rows.filter { !$0.source.isFollowed }.allSatisfy { $0.source.id == "none-notes" && $0.item?.id == ListeningSignalContext.unfollowedItemId("item") })
     }
     private func afterUnfollow(reset: Bool = false) throws {
         try follow()

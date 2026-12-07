@@ -1,3 +1,8 @@
+#if canImport(CryptoKit)
+import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 
 /// I4, the on-device engagement log that D3 ranks followed sources from (#483, #176).
@@ -258,7 +263,7 @@ public enum ListeningSignalContext {
         guard item.mediaType != "guided_tour", item.externalReferenceType != "guided_onboarding" else { return nil }
         let kind = unfollowedContentKind(for: item)
         let host = [item.externalReference, item.media?.url].lazy.compactMap(webHost).first
-        let name = nonEmpty(item.sourceTitle) ?? nonEmpty(item.showTitle) ?? host
+        let name = displayName(item.sourceTitle) ?? displayName(item.showTitle) ?? host
         let source = ListeningSignalSource(
             id: "none-" + sourceKey(name ?? kind),
             title: name ?? unfollowedTitle(forKind: kind),
@@ -266,12 +271,28 @@ public enum ListeningSignalContext {
             contentKind: kind
         )
         let signalItem = ListeningSignalItem(
-            id: "library-\(item.id)",
+            id: unfollowedItemId(item.id),
             title: nonEmpty(item.title) ?? untitled,
             publishedAt: item.createdAt ?? Date(timeIntervalSince1970: 0),
             durationSeconds: item.media?.durationMs.map { Double($0) / 1_000 }
         )
         return (source, signalItem)
+    }
+
+    /// An opaque, stable item id for an unfollowed row. A Library id can hold a slug of the page's
+    /// link (`item-browser-<title-and-url>`), and a pasted link is where a path or token is most
+    /// likely, so the row carries a digest of the id instead of the id itself.
+    public static func unfollowedItemId(_ libraryItemId: String) -> String {
+        let digest = SHA256.hash(data: Data(libraryItemId.utf8)).map { String(format: "%02x", $0) }.joined()
+        return "library-\(digest.prefix(24))"
+    }
+
+    /// A source or show title fit to log. One that is itself a link is reduced to its host, and any
+    /// other text holding `://` is dropped, so no link reaches the log through a title.
+    static func displayName(_ value: String?) -> String? {
+        guard let name = nonEmpty(value) else { return nil }
+        if let host = webHost(name) { return host }
+        return name.contains("://") ? nil : name
     }
 
     static func unfollowedContentKind(for item: Item) -> String {
