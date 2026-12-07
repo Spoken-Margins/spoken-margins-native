@@ -211,4 +211,18 @@ final class ClipboardIntakeClassifierTests: XCTestCase {
         XCTAssertEqual(OpenInSafariOffer.shareBackHint, "Then tap Share › Spoken Margins.")
         XCTAssertEqual(OpenInSafariOffer.reason(forHTTPStatus: 404), "the page wasn't found (HTTP 404).")
     }
+
+    /// #5892: a share that added something answers the offer on screen; a return with nothing added keeps the advice.
+    func testOnlyAShareThatAddedSomethingAnswersTheOfferOnScreen() {
+        XCTAssertTrue(OpenInSafariOffer.isAnsweredByShare(importState: "failure", offerShown: true, sharedItemsAdded: 1))
+        XCTAssertTrue(OpenInSafariOffer.isAnsweredByShare(importState: "failure", offerShown: true, sharedItemsAdded: 3))
+        // Back from Safari without sharing, or the share failed: the message and Open in Safari stay.
+        XCTAssertFalse(OpenInSafariOffer.isAnsweredByShare(importState: "failure", offerShown: true, sharedItemsAdded: 0))
+        // A failure with no Safari offer (offline, a bad link) is not what the share answers.
+        XCTAssertFalse(OpenInSafariOffer.isAnsweredByShare(importState: "failure", offerShown: false, sharedItemsAdded: 1))
+        // A link still resolving, a podcast choice or an idle sheet is left alone.
+        for state in ["idle", "resolving", "review", "success"] {
+            XCTAssertFalse(OpenInSafariOffer.isAnsweredByShare(importState: state, offerShown: true, sharedItemsAdded: 1), state)
+        }
+    }
 }
