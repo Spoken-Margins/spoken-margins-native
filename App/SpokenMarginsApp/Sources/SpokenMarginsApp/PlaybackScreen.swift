@@ -1141,8 +1141,9 @@ struct PlaybackScreen: View {
                 sourceTitle: model.libraryItems.first(where: { $0.id == model.selectedItem.id })?.sourceTitle)
             : nil
         // The rows' height without a Skim row the column leaves out when the title is above it (`dropsChapterRowInSplit`),
-        // so whether the title fits never depends on whether that row is drawn.
-        let optionalRow = splitChapterRowVisible && chapterRowIsOptionalInSplit
+        // so whether the title fits never depends on whether that row is drawn. A row the column keeps, because the
+        // compact line is the show and the row is the only place the item's title is drawn, stays in the count.
+        let optionalRow = splitChapterRowVisible && chapterRowIsOptionalInSplit && columnTitleNamesItem
             ? splitChapterRowHeight + PlaybackPositionSlider.rowGapOverlap : 0
         return splitTitleFit.fits(
             title: model.playbackItemHeaderTitle, showLine: show,
@@ -1164,7 +1165,12 @@ struct PlaybackScreen: View {
     /// which is the show when the item has one (#3598); then the Skim row is still the only place the item's title is
     /// drawn, so it keeps both its title and its place.
     private var columnShowsItemTitle: Bool {
-        guard titleInSplitColumn else { return false }
+        titleInSplitColumn && columnTitleNamesItem
+    }
+
+    /// Whether the column's title, when it is drawn, is the item's title rather than the show's compact line. It reads
+    /// no layout, so `titleInSplitColumn` can use it without asking itself.
+    private var columnTitleNamesItem: Bool {
         let titleMode = PlaybackTitleMode.choose(cardSlotHeld: model.pinnedMarginCard != nil)
         guard titleMode == .compact else { return true }
         let title = model.playbackItemHeaderTitle
@@ -1254,8 +1260,9 @@ struct PlaybackScreen: View {
                 .frame(width: CGFloat(split.switchWidth))
                 .id("playback.timeline")
             Spacer(minLength: 0)
-            // Timeline's Find, drawn here while the bar is hidden. Export is not repeated: the player's one Export is the
-            // dock row's, which the column draws (#5601, `test_playback_one_share.py`).
+            // Timeline's two bar buttons, Find and Export, drawn here while the bar is hidden, in the room the switch leaves
+            // them (#5490 Design). Export is the Timeline's own button, the one portrait shows at the top right; the
+            // player's row keeps its Export too, as in portrait (#5601 counts the player's own doors).
             if selectedPane == .timeline {
                 if FindInTextPresentation.buttonState(isRecordedAudio: model.selectedItem.isNativeAudio, text: model.selectedItem.text) != .hidden {
                     Button { isFindInTextPresented = true } label: {
@@ -1265,6 +1272,7 @@ struct PlaybackScreen: View {
                     .accessibilityLabel(FindInTextPresentation.buttonLabel)
                     .accessibilityIdentifier("playback.findInText.button")
                 }
+                TimelineExportButton(onPlayerPlate: true)
             }
         }
         // Level with Back at the top of the column (#5490 Design).

@@ -75,6 +75,30 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertIn("if activeSplit == nil, !timelineDock.hidesDock { playbackControls }", playback)
         self.assertEqual(playback.count("paneStack(proxy: proxy)"), 1)
 
+    def test_the_split_keeps_timelines_find_and_export_beside_the_switch(self):
+        # Audit on 3de0bed and b226fde: hiding the bar in the split also hid the Timeline's own Export, and the switch
+        # row put back only Find. The Design keeps both at the pane's top right, as portrait has them; the Timeline and
+        # the switch row draw the one TimelineExportButton.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        row = playback[playback.index("private func splitSwitchRow"):playback.index("private var playbackHeader")]
+        timeline_row = row[row.index("if selectedPane == .timeline"):]
+        self.assertIn("FindInTextPresentation.buttonLabel", timeline_row)
+        self.assertIn("TimelineExportButton(", timeline_row)
+        rail = _strip((APP / "ExperienceTimelineRailScreen.swift").read_text())
+        self.assertIn("struct TimelineExportButton: View", rail)
+        toolbar = rail[rail.index("ToolbarItem(placement: .topBarTrailing)"):]
+        self.assertIn("TimelineExportButton(", toolbar[:toolbar.index("ToolbarItemGroup(placement: .keyboard)")])
+
+    def test_the_column_title_counts_the_skim_row_it_does_not_drop(self):
+        # Audit on b226fde (not established): while a card is pinned and the compact line is the show, the Skim row
+        # stays, yet its height was taken off the room the title needs. Only a row the column really drops comes off.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        fit = playback[playback.index("private var titleInSplitColumn"):playback.index("private var chapterRowIsOptionalInSplit")]
+        optional_row = fit[fit.index("let optionalRow"):fit.index("return splitTitleFit.fits(")]
+        self.assertIn("columnTitleNamesItem", optional_row)
+        shows = playback[playback.index("private var columnShowsItemTitle"):playback.index("private var dropsChapterRowInSplit")]
+        self.assertIn("titleInSplitColumn && columnTitleNamesItem", re.sub(r"\s+", " ", shows))
+
     def test_the_bound_comes_from_the_tested_rule(self):
         dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())
         self.assertIn("BoundedDockHeight.height(", dock)
