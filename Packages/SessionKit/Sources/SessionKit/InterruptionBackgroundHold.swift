@@ -17,7 +17,14 @@ import Foundation
 /// the interruption began (#4412). An announcement does that first. Another app starting its microphone for
 /// dictation, or starting its audio a moment after our pause, never shows either: "clear" there means the other
 /// app hasn't started yet, and taking the session back would interrupt it, so its first press would fail. With
-/// nothing seen, only a real end resumes. A real end, the
+/// nothing seen, only a real end resumes.
+///
+/// Seeing something first is not enough on its own. Dictation plays a start tone, or turns the silence hint on, as
+/// its microphone opens, and then records in silence; the owner's phone showed the watch take that silence for the
+/// end and resume 2.1 s in, twice, stopping his dictation each time (build 39, `eb5bfb1`). So the watch also reads
+/// whether another app holds the microphone (`OtherAudio.otherAppHoldsMicrophone`), and never counts the audio clear
+/// while it does. An announcement that listens for a spoken reply resumes once the reply's microphone closes.
+/// A real end, the
 /// listener's own Play, Pause or Stop, or the system taking the time back all stop the watch, and a session that
 /// can't be activated (a phone call) leaves playback paused. A failed activation or watch timeout stops the watch
 /// but keeps the background time, so the app can still receive a real interruption end.
@@ -47,11 +54,16 @@ public final class InterruptionBackgroundHold {
     public struct OtherAudio: Equatable, Sendable {
         public var isPlaying: Bool
         public var secondaryShouldBeSilenced: Bool
-        public var isClear: Bool { !isPlaying && !secondaryShouldBeSilenced }
+        /// Another app is recording: the route has a microphone, or a Bluetooth HFP output, while our own session
+        /// isn't recording (`OtherAppMicrophone`). Dictation plays nothing while it records, so without this the
+        /// watch reads it as quiet (#4412, owner's phone on build 39).
+        public var otherAppHoldsMicrophone: Bool
+        public var isClear: Bool { !isPlaying && !secondaryShouldBeSilenced && !otherAppHoldsMicrophone }
 
-        public init(isPlaying: Bool, secondaryShouldBeSilenced: Bool) {
+        public init(isPlaying: Bool, secondaryShouldBeSilenced: Bool, otherAppHoldsMicrophone: Bool = false) {
             self.isPlaying = isPlaying
             self.secondaryShouldBeSilenced = secondaryShouldBeSilenced
+            self.otherAppHoldsMicrophone = otherAppHoldsMicrophone
         }
     }
 
@@ -100,6 +112,8 @@ public final class InterruptionBackgroundHold {
     private var clearSince: Date?
     /// Whether the watch has seen other audio playing, or the silence hint on, since this interruption began.
     private var sawOtherAudio = false
+    /// Whether the watch has seen another app holding the microphone since this interruption began.
+    private var sawOtherMicrophone = false
 
     public private(set) var outcome: Outcome?
     public var isHolding: Bool { release != nil }
@@ -152,6 +166,7 @@ public final class InterruptionBackgroundHold {
         outcome = .held
         clearSince = nil
         sawOtherAudio = false
+        sawOtherMicrophone = false
         self.resume = resume
         if resume != nil, let watch { scheduleCheck(hold: hold, after: watch.pollInterval) }
     }
@@ -181,6 +196,7 @@ public final class InterruptionBackgroundHold {
         }
         let audio = watch.probe()
         if !audio.isClear { sawOtherAudio = true }
+        if audio.otherAppHoldsMicrophone { sawOtherMicrophone = true }
         if audio.isClear, sawOtherAudio {
             let since = clearSince ?? time
             clearSince = since
@@ -228,6 +244,8 @@ public final class InterruptionBackgroundHold {
         let heldSeconds = heldSince.map { now().timeIntervalSince($0) } ?? 0
         var fields = extra
         fields["outcome"] = ending.rawValue
+        // Only when seen, so an export tells dictation apart from an announcement or another app's audio.
+        if sawOtherMicrophone { fields["otherMicrophone"] = "seen" }
         fields["heldMs"] = String(max(0, Int((heldSeconds * 1_000).rounded())))
         record(Self.eventKind, fields)
     }

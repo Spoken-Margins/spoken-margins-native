@@ -37,6 +37,7 @@
 		5E894548E5C48572F8F55264 /* icon-512.png in Resources */ = {isa = PBXBuildFile; fileRef = 57C1F61B420E53CF05698E57 /* icon-512.png */; };
 		60CCBE5FA9DA3D41F34CEE77 /* capabilities in Resources */ = {isa = PBXBuildFile; fileRef = 24A38466A3585C2A50A7F79A /* capabilities */; };
 		619015F5E8AF963DD2866EE3 /* licenses in Resources */ = {isa = PBXBuildFile; fileRef = 1FB65F7C5B34151CFB025D14 /* licenses */; };
+		625F347349DB0CCC66048253 /* Welcome in Resources */ = {isa = PBXBuildFile; fileRef = D1EB6D8C5B105EBB5F051CDC /* Welcome */; };
 		6304A6370B93105D89F1B52B /* WatchDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DFB70895F5471D1B12C9AFC /* WatchDiagnostics.swift */; };
 		65126FD4AD9AE90D96C36EC7 /* icon-256.png in Resources */ = {isa = PBXBuildFile; fileRef = 742BEE6988765C9B1F078C8B /* icon-256.png */; };
 		684EA2C33191BCFF763905E3 /* catalog.json in Resources */ = {isa = PBXBuildFile; fileRef = 454A82B2CAACCCAED5C33E03 /* catalog.json */; };
@@ -214,6 +215,7 @@
 		C35CC3A6D5622D241C4A34DB /* WatchContractState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchContractState.swift; sourceTree = "<group>"; };
 		C52D1CADC5773F67C398A2B2 /* SourceLinkPreprocessor.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = SourceLinkPreprocessor.js; sourceTree = "<group>"; };
 		C715B5A788ED6FA76A27C38E /* items */ = {isa = PBXFileReference; lastKnownFileType = folder; name = items; path = Contracts/fixtures/items; sourceTree = SOURCE_ROOT; };
+		D1EB6D8C5B105EBB5F051CDC /* Welcome */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Welcome; path = App/SpokenMarginsApp/Resources/Welcome; sourceTree = SOURCE_ROOT; };
 		D4496EC29B7D27207827F29D /* TranscriptHandoffFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptHandoffFolder.swift; sourceTree = "<group>"; };
 		D8F75089EB72A10C4E2E79E1 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		DCF082C6D01456C6743B188A /* ClipboardIntakeClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardIntakeClassifier.swift; sourceTree = "<group>"; };
@@ -409,6 +411,7 @@
 				E0ABF1D829406CA5F06567CD /* maps */,
 				0B8C44619E7FAF16175EC2D7 /* Supertonic */,
 				13B8FED93087CC3C8B2ABB2B /* VoiceCatalog */,
+				D1EB6D8C5B105EBB5F051CDC /* Welcome */,
 				309AFF0A8DEE6F55779150C3 /* App/Gate2Shared/Sources */,
 				80D99F51C549D6610240142C /* App/SharedSources */,
 				A48539047E47FADD9FC73899 /* App/SpokenMarginsApp/Sources */,
@@ -884,6 +887,7 @@
 				E1A30C458CE0DA8DB0031D9C /* Legal in Resources */,
 				BFAB396D17668E220C6104D8 /* Supertonic in Resources */,
 				CD45496AF323E47A44B24DB1 /* VoiceCatalog in Resources */,
+				625F347349DB0CCC66048253 /* Welcome in Resources */,
 				6868081D16F070053E862F47 /* browserTextCapture.js in Resources */,
 				60CCBE5FA9DA3D41F34CEE77 /* capabilities in Resources */,
 				684EA2C33191BCFF763905E3 /* catalog.json in Resources */,

@@ -2070,7 +2070,8 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         XCTAssertTrue(model.selectedItem.text.contains("Link or Podcast"))
         XCTAssertTrue(model.selectedItem.text.contains("document, PDF, DRM-free EPUB"))
         XCTAssertTrue(model.selectedItem.text.contains("Summarize Notes synthesizes"))
-        XCTAssertTrue(model.selectedItem.text.contains("enable Spoken Margins Text"))
+        // The exact Safari wording is pinned by SessionKit's WelcomeSampleTests (#5527 rewrote it, #5940).
+        XCTAssertTrue(model.selectedItem.text.contains("tap Share, then Spoken Margins"))
         XCTAssertFalse(model.selectedItem.text.contains("You Can't Inspect the Pill"))
         XCTAssertEqual(model.selectedItem.chapters.count, 6, "the welcome title heads its opening, then five sections")
     }

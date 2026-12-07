@@ -209,13 +209,7 @@ struct ExperienceTimelineRailScreen: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button(action: model.openExport) {
-                    Image(systemName: "doc.text")
-                        .frame(width: 44, height: 44)
-                }
-                // On the always-dark plate (embedded in Now Playing) the default tint is too dark in light mode (#3733).
-                .tint(onReturnToPlayback != nil ? AppColors.listeningAccent : AppColors.evergreen)
-                .accessibilityLabel("Export session")
+                TimelineExportButton(onPlayerPlate: onReturnToPlayback != nil)
             }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -967,6 +961,24 @@ struct ExperienceTimelineRailScreen: View {
 
     private static func humanize(_ value: String) -> String {
         value.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+}
+
+/// The Timeline's Export, at its top right. The player's landscape split hides the navigation bar and draws this same
+/// button beside the pane switch, so Timeline keeps Find and Export there as in portrait (#5490 Design).
+struct TimelineExportButton: View {
+    @EnvironmentObject private var model: Gate1AppModel
+    let onPlayerPlate: Bool
+
+    var body: some View {
+        Button(action: model.openExport) {
+            Image(systemName: "doc.text")
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        // On the always-dark plate (embedded in Now Playing) the default tint is too dark in light mode (#3733).
+        .tint(onPlayerPlate ? AppColors.listeningAccent : AppColors.evergreen)
+        .accessibilityLabel("Export session")
     }
 }
 
