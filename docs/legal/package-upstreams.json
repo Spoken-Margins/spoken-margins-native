@@ -26,8 +26,8 @@
     },
     "xn-ptts": {
       "newer": {
-        "through": "v0.8.0",
-        "why": "project.yml pins it exactly (exactVersion 0.4.2), and the downloadable Phonon voice is the Core ML bundle exported for v0.4.2 (Contracts/voice-models/sources.json). A bump is its own change: re-export or re-check the bundle, update the signed catalog, and a by-ear check. Since v0.4.2 the Swift API only gains calls (more languages, temperature, seed) while the compiled core changes too; v0.8.0 fades in each chunk to remove a click (#4579, 2026-11-18; #5567, 2026-12-01)."
+        "through": "v0.8.1",
+        "why": "project.yml pins it exactly (exactVersion 0.4.2), and the downloadable Phonon voice is the Core ML bundle exported for v0.4.2 (Contracts/voice-models/sources.json). A bump is its own change: re-export or re-check the bundle, update the signed catalog, and a by-ear check. Since v0.4.2 the Swift API only gains calls (more languages, temperature, seed) while the compiled core changes too; v0.8.0 fades in each chunk to remove a click; v0.8.1 removes no API and attaches the same Core ML zip as v0.8.0, its changes being the server, Japanese text and Android builds (#4579, 2026-11-18; #5567, 2026-12-01; #5947, 2026-12-07)."
       }
     }
   }
