@@ -488,7 +488,11 @@
       ],
       "note": "Runs the downloadable Phonon voice (#2704). Swift Package Manager fetches tag v0.4.2 (cc0c32bc), whose manifest pins Gradium's compiled PhononCore.xcframework.zip by SHA-256. The Rust core links about 150 crates on iOS, all MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, Unlicense or BSL-1.0 (dual with Apache); none is GPL-family or MPL. scripts/phonon-core-source-check.sh builds the core from the tagged source and checks the release library links the same crates.",
       "tracks": {
-        "swiftPackage": "xn-ptts"
+        "swiftPackage": "xn-ptts",
+        "manifests": [
+          "scripts/welcome-render/Package.swift",
+          "scripts/welcome-render/Package.resolved"
+        ]
       }
     },
     {

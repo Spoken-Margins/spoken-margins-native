@@ -8,14 +8,14 @@ import Foundation
 /// Cole's welcome Margin names the audio by its SHA-256 (`ExactLocalAudioImport`), so the bytes never change once he
 /// has recorded it: an item seeded from this file, unmodified, is what his packet lands on.
 public struct WelcomePiece: Codable, Equatable, Sendable {
-    public struct Chapter: Codable, Equatable, Sendable {
+    public struct WelcomeChapter: Codable, Equatable, Sendable {
         public let title: String
         /// Where the chapter starts in the audio file, as Apple's decoder plays it.
         public let startMs: Int
     }
 
     /// One paragraph of `welcome-piece.md` and where it is heard, for the reader view.
-    public struct Paragraph: Codable, Equatable, Sendable {
+    public struct WelcomeParagraph: Codable, Equatable, Sendable {
         /// Index into `chapters`.
         public let chapter: Int
         public let startMs: Int
@@ -23,7 +23,7 @@ public struct WelcomePiece: Codable, Equatable, Sendable {
         public let text: String
     }
 
-    public struct Voice: Codable, Equatable, Sendable {
+    public struct WelcomeVoice: Codable, Equatable, Sendable {
         public let catalogId: String
         public let runtime: String
         public let name: String
@@ -32,7 +32,7 @@ public struct WelcomePiece: Codable, Equatable, Sendable {
     /// The app bundle's folder: `App/SpokenMarginsApp/Resources/Welcome`.
     public static let folderName = "Welcome"
     public static let manifestFileName = "welcome-piece.json"
-    /// The chapter Cole's welcome Margin opens: he records it as "Talking back" begins.
+    /// The chapter Cole's welcome Margin opens: he records it in the pause before "Talking back" begins.
     public static let welcomeMarginChapterTitle = "Talking back"
     /// Everything the welcome bundles stays under 1 MB (Cole, 2026-10-05).
     public static let bundledByteBudget = 1_000_000
@@ -44,17 +44,18 @@ public struct WelcomePiece: Codable, Equatable, Sendable {
     public let audioSHA256: String
     public let audioByteCount: Int
     public let durationMs: Int
-    public let voice: Voice
-    public let chapters: [Chapter]
-    public let paragraphs: [Paragraph]
+    public let voice: WelcomeVoice
+    public let chapters: [WelcomeChapter]
+    public let paragraphs: [WelcomeParagraph]
 
     /// Reads `welcome-piece.json` from `folder`, the bundle's `Welcome` folder.
     public static func load(from folder: URL) throws -> WelcomePiece {
         try JSONDecoder().decode(WelcomePiece.self, from: Data(contentsOf: folder.appending(path: manifestFileName)))
     }
 
-    /// Where "Talking back" starts: the moment Cole's welcome Margin is pinned to.
-    public var welcomeMarginMomentMs: Int? {
+    /// Where "Talking back" starts. Cole's Margin sits wherever he paused, in the gap just before this; his packet's
+    /// anchor, not this, is its moment.
+    public var talkingBackStartMs: Int? {
         chapters.first { $0.title == Self.welcomeMarginChapterTitle }?.startMs
     }
 }

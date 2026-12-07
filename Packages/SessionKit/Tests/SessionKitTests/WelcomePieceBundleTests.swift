@@ -17,7 +17,7 @@ final class WelcomePieceBundleTests: XCTestCase {
         let folder = try TestInputs.directory(.welcomePiece)
         let piece = try WelcomePiece.load(from: folder)
         let audio = try Data(contentsOf: folder.appending(path: piece.audioFile))
-        XCTAssertEqual(sha256(audio), piece.audioSHA256, "re-run scripts/render-welcome-piece.sh, never edit the m4a alone")
+        XCTAssertEqual(sha256(audio), piece.audioSHA256, "the m4a and its manifest come from one scripts/render-welcome-piece.sh run")
         XCTAssertEqual(audio.count, piece.audioByteCount)
         XCTAssertEqual(piece.voice.catalogId, PhononVoice.catalogId)
         XCTAssertTrue(PhononVoice.isKnownVoice(piece.voice.name))
@@ -28,7 +28,7 @@ final class WelcomePieceBundleTests: XCTestCase {
         XCTAssertEqual(piece.chapters.map(\.startMs), piece.chapters.map(\.startMs).sorted())
         XCTAssertLessThan(try XCTUnwrap(piece.chapters.last).startMs, piece.durationMs)
         XCTAssertTrue((100_000...150_000).contains(piece.durationMs), "\(piece.durationMs) ms")
-        XCTAssertTrue((40_000...60_000).contains(try XCTUnwrap(piece.welcomeMarginMomentMs)))
+        XCTAssertTrue((40_000...60_000).contains(try XCTUnwrap(piece.talkingBackStartMs)))
 
         // The reader view's text is the text that was spoken, paragraph for paragraph, in its chapter.
         let markdown = try String(contentsOf: folder.appending(path: piece.textFile), encoding: .utf8)
@@ -37,6 +37,7 @@ final class WelcomePieceBundleTests: XCTestCase {
         for line in markdown.components(separatedBy: .newlines).map({ $0.trimmingCharacters(in: .whitespaces) }) {
             if line.hasPrefix("## ") {
                 chapter += 1
+                guard chapter < piece.chapters.count else { return XCTFail("the manifest has no chapter \(line)") }
                 XCTAssertEqual(piece.chapters[chapter].title, String(line.dropFirst(3)))
             } else if !line.isEmpty, !line.hasPrefix("# ") {
                 paragraphs.append((chapter, line))
@@ -72,7 +73,7 @@ final class WelcomePieceBundleTests: XCTestCase {
         // The app's audio-file importer reads these marks (LocalSourceImporters.embeddedChapters).
         let locales = try await asset.load(.availableChapterLocales)
         let groups = try await asset.loadChapterMetadataGroups(bestMatchingPreferredLanguages: locales.map(\.identifier))
-        var marks: [WelcomePiece.Chapter] = []
+        var marks: [WelcomePiece.WelcomeChapter] = []
         for group in groups {
             let title = try await group.items.first?.load(.stringValue)
             marks.append(.init(title: try XCTUnwrap(title), startMs: Int((group.timeRange.start.seconds * 1000).rounded())))
@@ -89,7 +90,8 @@ final class WelcomePieceBundleTests: XCTestCase {
     func testPacketNamingTheBundledAudioLandsAtTalkingBackOnAnItemSeededFromIt() throws {
         let folder = try TestInputs.directory(.welcomePiece)
         let piece = try WelcomePiece.load(from: folder)
-        let moment = try XCTUnwrap(piece.welcomeMarginMomentMs)
+        // Cole pauses after "Here's one now." and records, so his Margin sits in the pause before "Talking back".
+        let moment = try XCTUnwrap(piece.talkingBackStartMs) - 500
         let root = FileManager.default.temporaryDirectory.appending(path: "WelcomePieceBundleTests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -143,13 +145,15 @@ final class WelcomePieceBundleTests: XCTestCase {
         XCTAssertEqual(manifest.requiredCapabilities, [SharedCommentaryLayerArtifact.schemaVersion])
         let contents = try SpokenMarginsPackageArchive.read(from: packet, extractingAssetsTo: root.appending(path: "assets"))
 
-        // The app's order (Gate1AppModel.confirmSpokenMarginsPackageImport): match, admit the file's bytes, import.
-        let digest: (Item) -> String? = { $0.id == item.id ? piece.audioSHA256 : nil }
+        // The app's order (Gate1AppModel.confirmSpokenMarginsPackageImport): match by the stored file's digest, admit
+        // the file's bytes, import.
+        let assets = try store.loadOwnedOfflineAssets()
+        let digest: (Item) -> String? = { SharedPacketItemMatcher.ownedAudiobookDigest(for: $0, assets: assets) }
         let itemId = try XCTUnwrap(SharedPacketItemMatcher.matchingItemId(
             for: contents.manifest.item, among: store.listItems(), ownedAudiobookDigest: digest
         ))
         XCTAssertEqual(itemId, item.id)
-        let localIdentity = SharedPacketItemMatcher.localIdentity(for: item, ownedAudiobookDigest: piece.audioSHA256)
+        let localIdentity = SharedPacketItemMatcher.localIdentity(for: item, ownedAudiobookDigest: digest(item))
         XCTAssertEqual(try LocalAudioPacketAdmission.admitted(
             contents, recipient: localIdentity, itemId: item.id, actualDigest: sha256(Data(contentsOf: localFile))
         ), .exactEdition)

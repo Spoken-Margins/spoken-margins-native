@@ -4,13 +4,20 @@
 # welcome-piece.json (chapters, paragraph times, digest) beside it. Mac with Apple silicon only.
 #
 # Never re-render once Cole's welcome Margin is recorded: his packet names the m4a by its SHA-256, so new bytes
-# orphan it. Change the words first, then he records.
+# orphan it. Change the words first, then he records. The script refuses while a packet sits in the folder.
 #
-# Usage: scripts/render-welcome-piece.sh [bitrate]   (default 24000; try 32000 to compare by ear)
+# Usage: scripts/render-welcome-piece.sh [--force] [bitrate]   (default 24000; try 32000 to compare by ear)
 set -euo pipefail
 root=${0:A:h:h}
-bitrate=${1:-24000}
 dir=$root/App/SpokenMarginsApp/Resources/Welcome
+force=0
+if [[ ${1:-} == --force ]]; then force=1; shift; fi
+bitrate=${1:-24000}
+packets=($dir/*.spokenmargins(N))
+if (( ${#packets} && ! force )); then
+  echo "Cole's welcome Margin names this audio by its digest; a re-render orphans it. Use --force only with a new recording." >&2
+  exit 1
+fi
 work=${SM_WELCOME_WORK:-$HOME/Library/Caches/sm-welcome-render}
 models=$work/model/phonon-31m-en-coreml
 mkdir -p $work
@@ -25,7 +32,7 @@ fi
 swift build -c release --disable-keychain --package-path $root/scripts/welcome-render --scratch-path $work/build >$work/build.log 2>&1 \
   || { tail -20 $work/build.log; exit 1; }
 $work/build/release/welcome-render --models $models --text $dir/welcome-piece.md \
-  --wav $work/piece.wav --timings $work/timings.json --sentence-pause 0.05 2>$work/render.log
+  --wav $work/piece.wav --timings $work/timings.json 2>$work/render.log
 
 afconvert -f m4af -d aach -b $bitrate $work/piece.wav $work/piece.m4a
 manifest=$root/scripts/welcome_piece_manifest.py

@@ -3,12 +3,12 @@ import Foundation
 import PhononTTS
 
 // welcome-render --models <phonon bundle dir> --text <welcome-piece.md> --wav <out.wav> --timings <out.json>
-//                [--voice Alfie] [--sentence-pause 0.3] [--paragraph-pause 0.6] [--chapter-pause 1.4]
+//                [--voice Alfie] [--sentence-pause 0.05] [--paragraph-pause 0.6] [--chapter-pause 1.4]
 //
 // Speaks each paragraph of the Markdown script with Phonon, joins them with silence, and writes one mono WAV plus
-// the start of every chapter and paragraph in milliseconds. Sentences are spoken one at a time with a short gap,
-// because Phonon reads at about 200 words a minute, brisk for someone's first two minutes with the app. `# ` is the title and is not spoken; `## ` starts a
-// chapter, whose heading is not spoken either.
+// the start of every chapter and paragraph in milliseconds. `# ` is the title and is not spoken; `## ` starts a
+// chapter, whose heading is not spoken either. Sentences are spoken one at a time, so each keeps Phonon's own lead-in
+// and tail (about 0.2 s): Phonon reads at about 200 words a minute, brisk for someone's first two minutes with the app.
 
 struct Paragraph: Codable {
     let chapter: Int
@@ -45,7 +45,7 @@ let script = try String(contentsOfFile: argument("--text"), encoding: .utf8)
 let wavURL = URL(fileURLWithPath: argument("--wav"))
 let timingsURL = URL(fileURLWithPath: argument("--timings"))
 let voice = argument("--voice", default: "Alfie")
-let sentencePause = Double(argument("--sentence-pause", default: "0.3"))!
+let sentencePause = Double(argument("--sentence-pause", default: "0.05"))!
 let paragraphPause = Double(argument("--paragraph-pause", default: "0.6"))!
 let chapterPause = Double(argument("--chapter-pause", default: "1.4"))!
 
@@ -104,7 +104,10 @@ let timings = Timings(
     voice: voice,
     sampleRate: rate,
     durationMs: ms(samples.count),
-    chapters: chapterTitles.indices.map { Chapter(title: chapterTitles[$0], startMs: chapterStarts[$0] ?? 0) },
+    chapters: chapterTitles.indices.map { index in
+        guard let start = chapterStarts[index] else { fatalError("chapter \(chapterTitles[index]) has no text") }
+        return Chapter(title: chapterTitles[index], startMs: start)
+    },
     paragraphs: paragraphs
 )
 let encoder = JSONEncoder()
