@@ -3,8 +3,9 @@ import Foundation
 /// The welcome Item and Listening Map every new Library starts with (#959). Moved out of
 /// Gate1AppModel so the text and the stored fields are pinned by tests that run on Linux. The text
 /// must not change while ``Gate1AppModel``'s seed version stays 2: existing Libraries do not reseed. #5602 rewrote the
-/// first paragraph in plain words for new installs only: the version stays 2, because a bump would put the Welcome back
-/// into an existing Library its listener emptied.
+/// first paragraph in plain words for new installs only, and #5527 its Safari sentence (Share, then Spoken Margins, in
+/// place of the Shortcut): the version stays 2, because a bump would put the Welcome back into an existing Library its
+/// listener emptied.
 public enum WelcomeSample {
     public static let fileName = "Welcome to Spoken Margins.md"
     public static let listeningMapOverview = "Take a guided tour of the Listening Map, playback navigation, spoken Margins, and the three ways to add your own sources."
@@ -31,7 +32,7 @@ public enum WelcomeSample {
 
         ## Load your own sources
 
-        Return to Library and tap Add. Choose Paste Text or Link or Podcast, then Add to Library. You can also choose a document, PDF, DRM-free EPUB, or an MP3, M4A, M4B, or audio-bearing MP4 audiobook. Adding a source keeps your current listening session in place; choose the new item when you are ready to listen. In Safari, enable Spoken Margins Text under Manage Extensions to capture selected text or a readable article, or run the Add Article to Spoken Margins Shortcut from Safari’s Share menu. You can also share a PDF, Markdown file, or text file directly to Spoken Margins.
+        Return to Library and tap Add. Choose Paste Text or Link or Podcast, then Add to Library. You can also choose a document, PDF, DRM-free EPUB, or an MP3, M4A, M4B, or audio-bearing MP4 audiobook. Adding a source keeps your current listening session in place; choose the new item when you are ready to listen. In Safari, tap Share, then Spoken Margins, to add the page you are reading. Or turn on Spoken Margins Text under Manage Extensions and tap it to send the readable page. You can also share a PDF, Markdown file, or text file directly to Spoken Margins.
 
         ## Keep what matters
 

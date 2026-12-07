@@ -566,6 +566,7 @@ final class AppColorUsageGuardTests: XCTestCase {
     /// Gate2LiveActivityWidget: the Margin circle's ring, white at 86% on its 16% fill (#4764), measured by its pair.
     /// LiveSessionLineUpPicture: the speaker circle, white at 16%, behind a white letter (#4678); LiveSessionDock: the
     /// practice ring's empty track, white at 14%, with no text on it (#4678).
+    /// SafariShareStepsPicture: the app icon's drop shadow in Help, black at 18%, with no text on it (#5527).
     private static let systemColorBaseline: [String: Int] = [
         "AppTopBanners.swift": 1, "EdgeSwipeBackTransition.swift": 1, "MarginRecordingScreen.swift": 2,
         "FirstMarginPromptCard.swift": 2, "FootnoteCardView.swift": 2, "Gate1RootView.swift": 1, "Gate2LiveActivityWidget.swift": 14,
@@ -573,7 +574,8 @@ final class AppColorUsageGuardTests: XCTestCase {
         "LiveSessionDock.swift": 1, "LiveSessionLineUpPicture.swift": 1, "MiniPlayer.swift": 1,
         "PinnedMarginCardView.swift": 4, "PlaybackFeedbackTagView.swift": 3, "PlaybackLivePassageView.swift": 1,
         "PlaybackMarginRowView.swift": 1, "PlaybackMarginTranscriptionStatusView.swift": 1, "PlaybackPositionSlider.swift": 1,
-        "PlaybackScreen.swift": 5, "PlaybackSpokenNoteAudioVersion.swift": 1, "SpeechAskCardView.swift": 3, "WatchUntetheredView.swift": 28
+        "PlaybackScreen.swift": 5, "PlaybackSpokenNoteAudioVersion.swift": 1, "SafariShareStepsPicture.swift": 1,
+        "SpeechAskCardView.swift": 3, "WatchUntetheredView.swift": 28
     ]
 
     private func systemColorUses() throws -> [String: Int] {
