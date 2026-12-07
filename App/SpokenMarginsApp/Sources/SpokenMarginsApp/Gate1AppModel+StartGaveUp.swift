@@ -12,31 +12,27 @@ extension Gate1AppModel {
 
     /// Another voice has the transport over the failed item (a friend's Margin heard in a dead episode's place, a shared
     /// Margin, the listener's own Margin, a recording): the give-up words would contradict what is sounding, and Play
-    /// would reach that voice, not the start.
+    /// would reach that voice, not the start. The same tests `playPause()` routes by: a Margin moment holds Play only
+    /// while its voice plays, not while it lets the source play between Margins (audit of 8485465).
     private var anotherVoiceHasTransport: Bool {
-        marginMomentConductor != nil || playingImportedCommentary != nil || ownMarginVoiceHasTransport
+        marginMomentConductor?.isPlayingVoice == true || playingImportedCommentary != nil || ownMarginVoiceHasTransport
             || marginVoiceIsHeldForRecording || snapshot.skimBridgeState != nil
-    }
-
-    /// The failed start as the slots and Retry see it: `.idle` stands in while another voice has the transport.
-    private var visibleStartForGiveUp: PlaybackStartGaveUp.Start {
-        anotherVoiceHasTransport ? .init(itemId: snapshot.itemId, status: .idle, lastFailure: nil) : playbackStartForGiveUp
     }
 
     /// The words for the Now pane's title slot and the mini player's percentage slot: "Preparing voice…" while a start is
     /// silent, the give-up line after one ended without sound, nil otherwise (the title or the percentage show).
     var playbackStartSlotText: String? {
-        PlaybackStartGaveUp.slotText(visibleStartForGiveUp, isMedia: isMediaPlaybackSnapshot)
+        PlaybackStartGaveUp.slotText(playbackStartForGiveUp, isMedia: isMediaPlaybackSnapshot, anotherVoiceHasTransport: anotherVoiceHasTransport)
     }
 
     /// The mini player's form of the same slot: the give-up words are shorter there (`PlaybackStartGaveUp.shortLine`).
     var miniPlayerStartSlotText: String? {
-        PlaybackStartGaveUp.slotText(visibleStartForGiveUp, isMedia: isMediaPlaybackSnapshot, short: true)
+        PlaybackStartGaveUp.slotText(playbackStartForGiveUp, isMedia: isMediaPlaybackSnapshot, short: true, anotherVoiceHasTransport: anotherVoiceHasTransport)
     }
 
     /// The last start ended without sound, so the slot shows the give-up line rather than the waiting words.
     var playbackStartGaveUp: Bool {
-        PlaybackStartGaveUp.isGivenUp(visibleStartForGiveUp)
+        PlaybackStartGaveUp.isGivenUp(playbackStartForGiveUp, anotherVoiceHasTransport: anotherVoiceHasTransport)
     }
 
     /// Called on every snapshot change. On the change that ends a start without sound, the banner says so and offers

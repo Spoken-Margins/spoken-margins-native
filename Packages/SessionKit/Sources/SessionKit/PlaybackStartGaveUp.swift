@@ -63,10 +63,17 @@ public enum PlaybackStartGaveUp {
     /// What the Now pane's title slot and the mini player's percentage slot show while playback is not under way: the
     /// waiting words while a start is silent, the give-up line after one ended without sound, otherwise nil (the
     /// title or the percentage).
-    /// `short` is the mini player's form.
-    public static func slotText(_ start: Start, isMedia: Bool, short: Bool = false) -> String? {
+    /// `short` is the mini player's form. `anotherVoiceHasTransport`: a Margin's voice, a recording or a skim bridge has
+    /// Play over the failed item, so the give-up words would contradict what is sounding and stand down; a silent start
+    /// keeps its waiting words regardless (audit of 8485465).
+    public static func slotText(_ start: Start, isMedia: Bool, short: Bool = false, anotherVoiceHasTransport: Bool = false) -> String? {
         if start.status == .starting { return PlaybackStartWatch.waitingText(isMedia: isMedia) }
-        guard isGivenUp(start) else { return nil }
+        guard isGivenUp(start, anotherVoiceHasTransport: anotherVoiceHasTransport) else { return nil }
         return short ? shortLine(isMedia: isMedia) : statusLine(isMedia: isMedia)
+    }
+
+    /// Given up, and nothing else has Play: what the slots show and what the banner's Retry acts on.
+    public static func isGivenUp(_ start: Start, anotherVoiceHasTransport: Bool) -> Bool {
+        !anotherVoiceHasTransport && isGivenUp(start)
     }
 }

@@ -83,6 +83,12 @@ final class PlaybackStartGaveUpTests: XCTestCase {
         XCTAssertEqual(PlaybackStartGaveUp.slotText(S(itemId: "a", status: .failed, lastFailure: failure), isMedia: true),
                        "Audio didn't load. Tap Play to try again.")
         XCTAssertEqual(PlaybackStartGaveUp.slotText(S(itemId: "a", status: .starting, lastFailure: failure), isMedia: true), "Loading audio…")
+        // A Margin moment between voices lets the source start again: its silent start keeps the waiting words, and a
+        // give-up then is told. Only while a Margin's voice (or a recording) has Play do the give-up words stand down.
+        XCTAssertEqual(PlaybackStartGaveUp.slotText(starting, isMedia: false, anotherVoiceHasTransport: true), "Preparing voice…")
+        XCTAssertNil(PlaybackStartGaveUp.slotText(failed, isMedia: false, anotherVoiceHasTransport: true))
+        XCTAssertFalse(PlaybackStartGaveUp.isGivenUp(failed, anotherVoiceHasTransport: true))
+        XCTAssertTrue(PlaybackStartGaveUp.isGivenUp(failed, anotherVoiceHasTransport: false))
     }
 
     private static func start(_ snapshot: SessionSnapshot) -> PlaybackStartGaveUp.Start {
