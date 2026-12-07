@@ -53,6 +53,7 @@ REPORT_LOOKBACK = dt.timedelta(days=7)
 KEEP_EVIDENCE = 20
 FAIL_LABELS = 'ready,priority,bug,regression'
 TOUR_LABELS = 'ready,bug,area: groundwork'  # a failing tour test is tracked, not a blocker (#3822)
+START_WAIT_MARKER = '[start wait]'  # leads PlaybackStartWait.swift's report; journeys that say it file as one (#5849)
 CLAUDE = Path(os.environ.get('SM_CLAUDE_CLI', Path.home() / '.local' / 'bin' / 'claude'))
 KEYCHAIN_SERVICE = 'claude-code-oauth'
 CLAUDE_MODEL = 'opus'
@@ -1347,15 +1348,45 @@ def journeys_report_text(sha: str, result: dict, *, started: float, finished: fl
     return '\n'.join(lines) + '\n'
 
 
-def journey_fail_groups(failed: list[str], suspects: list[str], previous: Optional[str]) -> list[dict]:
-    """One issue per gating journey that failed: the range to search is every merge since the last candidate."""
-    groups = fallback_groups(failed, tuple(failed))
+def stopped_at_start_wait(journey: str, said: dict) -> bool:
+    """Whether a failed journey (a class or one test) stopped at the playback start wait: one of its tests said
+    START_WAIT_MARKER in a failed attempt, and none failed only for another reason, which needs its own issue rather
+    than a re-run. `said` is the run's retry_failures, keyed by test, under the journey's class when the listing names
+    the class."""
+    tests = [messages for test, messages in (said or {}).items() if test == journey or test.startswith(journey + '/')]
+    marked = [any(START_WAIT_MARKER in message for message in messages) for messages in tests if messages]
+    return any(marked) and all(marked)
+
+
+def journey_fail_groups(failed: list[str], suspects: list[str], previous: Optional[str],
+                        said: Optional[dict] = None) -> list[dict]:
+    """One issue per gating journey that failed, except that every journey that stopped at the shared playback start
+    wait is one issue (#5849): one stalled simulator filed nine on 2026-12-05, each claimed by its own session, and all
+    nine were green at the next three cuts. The range to search is every merge since the last candidate."""
+    stalled = [t for t in failed if stopped_at_start_wait(t, said)]
+    if len(stalled) < 2:
+        stalled = []
+    groups = fallback_groups([t for t in failed if t not in stalled], tuple(failed))
     span = (f'any of the merges since the last scripted-journeys PASS ({previous or "none on #184"}): '
             + (', '.join(suspects) if suspects else 'unknown'))
     for group in groups:
         group['steps'] = (f"Run `--plan journeys --only-testing {group['tests'][0]}` at the commit below, then at the merges in "
                           'Suspect, oldest first, until it passes.')
         group['suspect'] = span
+    if stalled:
+        groups.append({
+            'tests': stalled, 'title': f'Playback never starts in {len(stalled)} scripted journeys on {BASE_BRANCH}',
+            'steps': (f"Run `--plan journeys --only-testing {stalled[0]}` at the commit below. If it passes, the run's "
+                      'simulator stalled: run every test above once more and close this issue when they pass. If it '
+                      'fails, run it at the merges in Suspect, oldest first, until it passes.'),
+            'expected': 'Playback reaches "Pause" within the scripts\' start wait.',
+            'actual': (f'Each of these stopped at the shared playback start wait ({START_WAIT_MARKER} in its failure; '
+                       f'PlaybackStartWait.swift): it {failure_basis(True)}. The failure line in xcode-tests.log says '
+                       'what the player showed.'),
+            'root_cause': ('Unconfirmed. One cause for all of them: playback start broke, or the simulator stalled. '
+                           'Inference from #5848: nine scripts red at b38bc5e and 1377fe8 for this reason went green at '
+                           'the next three cuts with no playback change, so re-run before bisecting.'),
+            'suspect': span})
     return groups
 
 
@@ -1480,8 +1511,9 @@ def journeys_run(ops: Ops, sha: str, why: str, *, now: Optional[float] = None, a
             report = ops.post_report(body, evidence)
             ops.log(f"{result['verdict']} {sha[:7]}: {report}")
             if result['verdict'] == 'FAIL':
-                filed = ops.file_failures(journey_fail_groups(result['gating_failed'], suspects, previous), sha, report,
-                                          evidence, None)
+                filed = ops.file_failures(journey_fail_groups(result['gating_failed'], suspects, previous,
+                                                              result.get('retry_failures')),
+                                          sha, report, evidence, None)
                 ops.log(f'filed or updated: {filed}')
             elif result['verdict'] == 'PASS':
                 drop_bundles(evidence)
