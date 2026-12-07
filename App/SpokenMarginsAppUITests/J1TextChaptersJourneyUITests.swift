@@ -38,11 +38,9 @@ final class J1TextChaptersJourneyUITests: XCTestCase {
             // paused-at-0:00 article.
             let playPause = app.buttons["playback.play.button"]
             XCTAssertTrue(playPause.waitForExistence(timeout: 8), "Playback control is missing")
-            let started = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "label == %@ AND enabled == true", "Pause"), object: playPause)
-            guard XCTWaiter().wait(for: [started], timeout: 20) == .completed else {
+            if let stalled = app.waitForPlaybackStart(timeout: 20, requireEnabled: true) {
                 screenshot("J1 text chapters: the fixture article had not started after 20 s")
-                throw XCTSkip("INCONCLUSIVE: the fixture article had not started after 20 s (#1815), so \"playback unchanged\" cannot be judged")
+                throw XCTSkip("INCONCLUSIVE: the fixture article had not started (#1815), so \"playback unchanged\" cannot be judged: \(stalled)")
             }
             playPause.tap()
             let paused = XCTNSPredicateExpectation(
