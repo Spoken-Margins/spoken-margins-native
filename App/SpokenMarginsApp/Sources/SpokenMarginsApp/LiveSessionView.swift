@@ -26,7 +26,9 @@ struct LiveSessionView: View, Equatable {
     private let offersPractice: Bool
     /// Opened by a book's Start Session (the book page or its Library row, #1989): the Pick up sheet for that book opens.
     private let pickUpBookId: String?
-    @Environment(\.dismiss) private var dismiss
+    /// The presentation's dismiss, held rather than read from the environment: SwiftUI hands the screen a new one when its
+    /// presenter redraws, which ran this whole body on each model publish (#5918). `keepsDismiss` below keeps it current.
+    @State private var dismiss = PresentationDismiss()
     @StateObject private var controller: LiveSessionController
     @StateObject private var feed: ScreenInputsFeed<ModelInputs>
     @ObservedObject private var links = LiveSessionLinkRouter.shared
@@ -335,6 +337,7 @@ struct LiveSessionView: View, Equatable {
         let _ = ScreenRedrawProbe.printsChanges.contains("liveSession") ? Self._printChanges() : ()
         #endif
         screenCore
+        .keepsDismiss(dismiss)
         // Outside books (#1989): the Pick up list, a book's start sheet, and a book picked up while another session runs.
         .onChange(of: shelf.index) { _, _ in askPickUpIfAsked() }
         .task { model.loadOutsideBookShelf() }
