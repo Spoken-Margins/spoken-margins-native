@@ -181,6 +181,13 @@ public struct OpenInSafariOffer: Equatable, Sendable {
         "Spoken Margins couldn't read this page: \(reason)"
     }
 
+    /// Whether items a share just added answer an offer still on screen (#5892). The listener followed the advice (Open
+    /// in Safari, then Share › Spoken Margins) and came back: the old "couldn't read this page" is stale, and left up it
+    /// read as a second failure over the Added banner. A return with nothing added leaves the offer, so the advice stays.
+    public static func isAnsweredByShare(importState: String, offerShown: Bool, sharedItemsAdded: Int) -> Bool {
+        importState == "failure" && offerShown && sharedItemsAdded > 0
+    }
+
     /// Why the article fallback failed, in the listener's words, from the page's HTTP status.
     public static func reason(forHTTPStatus status: Int) -> String {
         switch status {
