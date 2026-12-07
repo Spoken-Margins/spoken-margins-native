@@ -4,6 +4,7 @@
     scripts/design_context.py 5475                       print the context for a batch of one
     scripts/design_context.py 5474 5475 --out ctx.md     write it to a file (the design pass's prompt reads it)
     scripts/design_context.py 5475 --json                the family and features as JSON, for scripts
+    scripts/design_context.py --use-case podcasts --out ctx.md   one listener flow's context, for a flow review (#5935)
 
 Why: on 2026-12-03 #5475 was designed alone. `scripts/design_queue.py` joins only issues that are still waiting
 for a design, so its siblings #5474 and #5604, both already designed, never reached the session, and listening
@@ -30,6 +31,13 @@ An `area: groundwork` issue reached only by plain mentions is left out: pipeline
 evidence and are not siblings of a design. Pull requests are never family members; they are listed under the
 issue they name with `Closes`, `Fixes`, `Resolves` or `Part of`.
 
+A flow (--use-case, #5935). The flow review (ops/claude/flow-review-brief.md) ranks one listener flow's issues
+instead of designing one batch. Its context starts from the map, not from issues: every feature whose `use_cases`
+names the flow, the issues those features' origin, design_ref or notes name (the seeds), and every issue linked to a
+seed one hop out (FLOW_HOPS). The file lists the flow's open issues first, with the features each one names, then
+the issues already closed, the owner's words, every `flow_audit.py` finding on the flow (its features, the jobs they
+share, and F8 for its states), and each feature's scorecard. It is cut at FLOW_MAX_WORDS.
+
 Reads through `gh api` (REST, so it runs in a cloud session too); writes only the --out file.
 """
 from __future__ import annotations
@@ -54,6 +62,10 @@ MAX_FAMILY = 40          # family members beyond the batch; ordered hop, strong 
 MAX_FETCH = 160          # issues read in one run, so a hub can never turn one run into hundreds of calls
 MAX_WORDS = 6000         # the issue's cap on what the prompt grows by
 QUOTE_WORDS = 150        # one owner line, at most
+FLOW_HOPS = 1            # a flow starts from up to ~50 seed issues, so one hop out already reaches the follow-ups
+FLOW_MAX_FETCH = 320     # a flow's seeds plus their links; about 3 calls each, well inside GitHub's hourly limit
+FLOW_MAX_FAMILY = 150
+FLOW_MAX_WORDS = 9000
 
 PART_OF = design_queue.PART_OF
 MENTION = design_queue.MENTION
@@ -193,7 +205,8 @@ def newest_design(comments: list):
 # The family
 # ---------------------------------------------------------------------------
 
-def collect(batch: list, gh: GitHub, now: dt.datetime) -> dict:
+def collect(batch: list, gh: GitHub, now: dt.datetime, hops: int = 2, max_fetch: int = MAX_FETCH,
+            max_family: int = MAX_FAMILY, open_first: bool = False) -> dict:
     """{'batch': [nodes], 'family': [nodes], 'skipped': {...}} where a node is
     {number, title, state, labels, hop, strong, via: [(from, kind, direction)], design, prs, body_trusted, body}."""
     cache: dict = {}
@@ -201,7 +214,7 @@ def collect(batch: list, gh: GitHub, now: dt.datetime) -> dict:
 
     def load(n: int):
         if n not in cache:
-            if gh.reads >= MAX_FETCH:
+            if gh.reads >= max_fetch:
                 return None
             issue = gh.issue(n)
             if issue and issue.get('pull_request'):
@@ -229,7 +242,7 @@ def collect(batch: list, gh: GitHub, now: dt.datetime) -> dict:
             continue
         nodes[n] = {'hop': 0, 'via': []}
 
-    for hop in (1, 2):
+    for hop in range(1, hops + 1):
         for n in sorted(k for k, v in nodes.items() if v['hop'] == hop - 1):
             entry = cache[n]
             found = {m: (kind, 'names') for m, kind in outgoing(entry['issue'], entry['comments']).items()}
@@ -276,9 +289,10 @@ def collect(batch: list, gh: GitHub, now: dt.datetime) -> dict:
                'url': issue.get('html_url') or f'https://github.com/{gh.repo}/issues/{n}'}
         (batch_nodes if node['hop'] == 0 else family).append(row)
 
-    family.sort(key=lambda r: (r['hop'], not r['strong'], -r['number']))
-    cut = [r['number'] for r in family[MAX_FAMILY:]]
-    family = family[:MAX_FAMILY]
+    # A flow (open_first) keeps open issues ahead of closed ones at the cap: it ranks open work, closed is history.
+    family.sort(key=lambda r: ((r['state'] != 'open') if open_first else False, r['hop'], not r['strong'], -r['number']))
+    cut = [r['number'] for r in family[max_family:]]
+    family = family[:max_family]
     for row in batch_nodes + family:
         n = row['number']
         design = newest_design(cache[n]['comments'])
@@ -421,6 +435,116 @@ def cap_words(text: str, max_words: int, batch: list) -> str:
     return text
 
 
+# ---------------------------------------------------------------------------
+# A flow (#5935)
+# ---------------------------------------------------------------------------
+
+def flow_features(doc: dict, use_case: str) -> list:
+    """The map features whose `use_cases` names this flow, in map order."""
+    if use_case not in (doc.get('use_cases') or {}):
+        raise ValueError(f"no use case {use_case!r} in the map; known: {', '.join(doc.get('use_cases') or {})}")
+    return [f for f in doc.get('features') or [] if use_case in (f.get('use_cases') or [])]
+
+
+def feature_issues(feature: dict) -> set:
+    origin = feature.get('origin') or {}
+    text = ' '.join(str(x or '') for x in (origin.get('issue'), origin.get('design_ref'), feature.get('notes')))
+    return {int(n) for n in ISSUE_REF.findall(text)}
+
+
+def flow_seeds(doc: dict, use_case: str) -> dict:
+    """{issue number: [feature ids that name it]} for the flow's features, issues in number order."""
+    seeds: dict = {}
+    for feature in flow_features(doc, use_case):
+        for n in sorted(feature_issues(feature)):
+            seeds.setdefault(n, []).append(feature['id'])
+    return dict(sorted(seeds.items()))
+
+
+def flow_findings(doc: dict, use_case: str, findings: list) -> list:
+    """The audit findings on this flow: its features, the jobs its features do (F4, F4w), and F8 on its states."""
+    features = flow_features(doc, use_case)
+    ids = {f['id'] for f in features}
+    jobs = {f['job'] for f in features}
+    name = doc['use_cases'][use_case]['name']
+    out = []
+    for finding in findings:
+        if finding.get('feature') in ids or (finding.get('job') in jobs and finding['rule'] in ('F4', 'F4w')):
+            out.append(finding)
+        elif finding['rule'] == 'F8' and finding['why'].startswith(f'{name}:'):
+            out.append(finding)
+    return out
+
+
+def render_flow(use_case: str, found: dict, doc: dict, findings: list, seeds: dict,
+                max_words: int = FLOW_MAX_WORDS) -> str:
+    uc = doc['use_cases'][use_case]
+    rows = found['batch'] + found['family']
+    open_rows = sorted((r for r in rows if r['state'] == 'open'), key=lambda r: r['number'])
+    closed_rows = sorted((r for r in rows if r['state'] != 'open'), key=lambda r: r['number'])
+    features = flow_features(doc, use_case)
+    out = [f"# Flow context: {uc['name']} ({use_case})", '',
+           'Built by `scripts/design_context.py --use-case` (#5935) for a flow review '
+           '(`ops/claude/flow-review-brief.md`). Rank every open issue below; one not ranked is read as overlooked.',
+           '', "## The flow's states", '']
+    out += [f"{i}. {s}: {doc['states'].get(s, '?')}" for i, s in enumerate(uc['states'], 1)]
+
+    def line(row: dict) -> str:
+        names = seeds.get(row['number'])
+        return issue_line(row) + (f" Map: {', '.join(names)}." if names else '')
+
+    out += ['', f'## Open issues in this flow ({len(open_rows)})', '',
+            'Seeds (named by a feature, "Map:") and every issue linked to one. Queue labels are as they are now.', '']
+    out += [line(r) for r in open_rows] or ['- None open.']
+    # Closed issues are history: one line of numbers, so the word cap goes to open work and the features.
+    out += ['', f'## Closed (built or retired) ({len(closed_rows)})', '',
+            (', '.join(f"#{r['number']}" for r in closed_rows) or 'None.')]
+    skipped = found['skipped']
+    left = [f"{len(skipped['old'])} closed over {FAMILY_CLOSED_DAYS} days ago" if skipped['old'] else '',
+            f"{len(skipped['groundwork'])} groundwork issues only mentioned" if skipped['groundwork'] else '',
+            f"{len(skipped['cut'])} past the {FLOW_MAX_FAMILY}-issue cap" if skipped['cut'] else '',
+            f"{len(skipped['unread'])} links not read (not an issue here, or past the {FLOW_MAX_FETCH}-read cap)"
+            if skipped['unread'] else '']
+    if any(left):
+        out += ['', 'Left out: ' + '; '.join(x for x in left if x) + '.']
+
+    out += ['', "## The owner's words", '']
+    quoted = [(r['number'], q) for r in open_rows + closed_rows if r['body_trusted'] for q in owner_lines(r['body'])]
+    out += [f'- #{n}: {q}' for n, q in quoted] or ['- None found in the Evidence sections.']
+
+    mine = flow_findings(doc, use_case, findings)
+    out += ['', f'## Audit findings on this flow ({len(mine)})', '']
+    out += [f"- {x['rule']} [{x['severity']}] {x['feature'] or (repr(x['job']) if x['job'] else '')}: {x['why']}".replace(' : ', ': ')
+            for x in mine] or ['- None.']
+
+    out += ['', f'## Features ({len(features)})', '',
+            'One line each (its findings are above). The whole scorecard: '
+            '`python3 scripts/flow_audit.py --feature <id>`.', '']
+    for feature in features:
+        output = feature.get('output') or {}
+        out.append(f"- {feature['id']}: {feature.get('name', '')}. {feature.get('before')} to {feature.get('after')}; "
+                   f"job '{feature.get('job')}'; stage {feature.get('stage')}, shown from {feature.get('shown_from')}; "
+                   f"output {output.get('kind')}" + (f": {output.get('what')}" if output.get('what') else '') + '.')
+    text = '\n'.join(out).rstrip() + '\n'
+    return cap_flow(text, max_words, use_case)
+
+
+def cap_flow(text: str, max_words: int, use_case: str) -> str:
+    capped = cap_words(text, max_words, [])
+    return capped.replace('`python3 scripts/design_context.py `', f'`python3 scripts/design_context.py --use-case {use_case}`')
+
+
+def build_flow(use_case: str, gh: GitHub = None, now: dt.datetime = None, map_path: Path = flow_audit.MAP) -> str:
+    """The flow review's context for one use case."""
+    gh = gh or GitHub()
+    now = now or dt.datetime.now(dt.timezone.utc)
+    doc = flow_audit.load(map_path)
+    seeds = flow_seeds(doc, use_case)
+    found = collect(list(seeds), gh, now, hops=FLOW_HOPS, max_fetch=FLOW_MAX_FETCH, max_family=FLOW_MAX_FAMILY,
+                    open_first=True)
+    return render_flow(use_case, found, doc, flow_audit.audit(doc), seeds)
+
+
 def build(batch: list, gh: GitHub = None, now: dt.datetime = None, map_path: Path = flow_audit.MAP) -> str:
     """The context file's text for a batch."""
     gh = gh or GitHub()
@@ -431,14 +555,23 @@ def build(batch: list, gh: GitHub = None, now: dt.datetime = None, map_path: Pat
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('issues', nargs='+', type=int)
+    parser.add_argument('issues', nargs='*', type=int)
+    parser.add_argument('--use-case', help='one listener flow from Design/user-flow/user-flow.json (#5935)')
     parser.add_argument('--out', type=Path)
     parser.add_argument('--json', action='store_true')
     parser.add_argument('--repo', default=REPO)
     args = parser.parse_args(argv)
+    if bool(args.issues) == bool(args.use_case):
+        parser.error('give issue numbers or --use-case, not both and not neither')
+    if args.use_case and args.json:
+        parser.error('--json is for a batch; --use-case writes the flow context as Markdown')
+    if args.use_case and args.use_case not in flow_audit.load().get('use_cases', {}):
+        parser.error(f"no use case {args.use_case!r}; known: {', '.join(flow_audit.load()['use_cases'])}")
     gh = GitHub(args.repo)
     try:
-        if args.json:
+        if args.use_case:
+            text = build_flow(args.use_case, gh)
+        elif args.json:
             found = collect(args.issues, gh, dt.datetime.now(dt.timezone.utc))
             doc = flow_audit.load()
             numbers = {r['number'] for r in found['batch'] + found['family']}
