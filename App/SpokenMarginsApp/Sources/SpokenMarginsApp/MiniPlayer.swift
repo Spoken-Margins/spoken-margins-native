@@ -136,7 +136,10 @@ struct MiniPlayerBar: View {
                     Text(model.miniPlayerStartSlotText ?? "\(model.displayPlaybackProgressPercent)%")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(AppColors.secondaryText)
-                        .fixedSize()
+                        // The give-up words are wider than "100%": they may shrink, never push the transport (#5905).
+                        .lineLimit(1)
+                        .minimumScaleFactor(model.playbackStartGaveUp ? 0.7 : 1)
+                        .fixedSize(horizontal: !model.playbackStartGaveUp, vertical: true)
                         .accessibilityHidden(true)
                     Spacer(minLength: 4)
                 }

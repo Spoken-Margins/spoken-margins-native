@@ -232,10 +232,7 @@ extension Gate1AppModel {
                         self?.reportBundledVoiceTookOver(block: block, offset: offset)
                     }
                 },
-                onStall: { [weak self] kind, fields in Task { @MainActor [weak self] in
-                    self?.recordDeveloperDiagnostic(kind, fields)
-                    if kind == PlaybackStartGaveUp.voiceStallPausedKind { self?.noteVoiceStallPaused() } // no longer a silent Play (#5905)
-                } },
+                onStall: { [weak self] kind, fields in Task { @MainActor [weak self] in self?.recordDeveloperDiagnostic(kind, fields) } },
                 onPauseLog: { [weak self] kind, fields in Task { @MainActor [weak self] in self?.recordDeveloperDiagnostic(kind, fields) } },
                 onResumeDecision: { [weak self] fields in Task { @MainActor [weak self] in self?.recordDeveloperDiagnostic("supertonic.resume", fields) } },
                 onRenderPace: { [weak self] summary in Task { @MainActor [weak self] in self?.diagnostics["onDeviceRenderPace"] = summary } },

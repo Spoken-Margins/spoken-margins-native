@@ -29,13 +29,13 @@ public enum PlaybackStartGaveUp {
     /// The key of the banner's Retry, so a start that later plays can take the offer away.
     public static let retryKey = "playback.startGaveUp"
 
-    /// The player's last start ended without sound and no start has confirmed since. The engine keeps the failure until a
-    /// start confirms (`forgetStartFailure`), and a later pause of the failed player leaves it `.paused` with the
-    /// failure kept (the same reading as `CantPlayListening.isStartFailure`), so the words stay until the listener
-    /// tries again. A new attempt is `.starting` and shows "Preparing voice…" instead.
+    /// The player's last start ended without sound and it has not moved since. Only `.failed` counts: anything that
+    /// later pauses the failed player (a review giving its place back, a recording) leaves the failure string kept
+    /// but is something else happening, so the words don't claim it. A new attempt is `.starting` and shows
+    /// "Preparing voice…" instead.
     public static func isGivenUp(_ start: Start) -> Bool {
         guard start.itemId != nil else { return false }
-        return (start.status == .failed || start.status == .paused) && start.lastFailure?.hasPrefix(failurePrefix) == true
+        return start.status == .failed && start.lastFailure?.hasPrefix(failurePrefix) == true
     }
 
     /// This change is the moment a start was given up: the same item was starting and now isn't, with the failure. The
@@ -50,7 +50,7 @@ public enum PlaybackStartGaveUp {
         isMedia ? "Audio didn't load. Tap Play to try again." : "Voice didn't start. Tap Play to try again."
     }
 
-    /// The mini player's shorter form: its slot sits beside the transport and is not truncated at accessibility sizes.
+    /// The mini player's shorter form: its slot sits beside the transport.
     public static func shortLine(isMedia: Bool) -> String {
         isMedia ? "Audio didn't load" : "Voice didn't start"
     }
@@ -59,14 +59,6 @@ public enum PlaybackStartGaveUp {
     public static func bannerMessage(isMedia: Bool) -> String {
         isMedia ? "The audio didn't load, so nothing is playing." : "The voice didn't start, so nothing is playing."
     }
-
-    /// The on-device voice's last resort for a player that makes no progress: it lets go of the player, keeps the place,
-    /// and the control shows Play (`SupertonicSpeechPlaybackClient.pauseForTap`). It reports this kind; until #5905 that
-    /// pause, too, was silent, so the banner below goes with it.
-    public static let voiceStallPausedKind = "supertonic.stall_paused"
-
-    /// The banner for that pause; it carries the same Retry as a given-up start (Play from the same place).
-    public static let voiceStallPausedMessage = "The voice stopped making sound, so it paused."
 
     /// What the Now pane's title slot and the mini player's percentage slot show while playback is not under way: the
     /// waiting words while a start is silent, the give-up line after one ended without sound, otherwise nil (the

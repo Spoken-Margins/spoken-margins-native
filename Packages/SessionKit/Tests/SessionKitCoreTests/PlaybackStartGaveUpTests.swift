@@ -78,8 +78,9 @@ final class PlaybackStartGaveUpTests: XCTestCase {
         // A paused start that was never failed, or a listener's ordinary pause, says nothing.
         XCTAssertNil(PlaybackStartGaveUp.slotText(S(itemId: "a", status: .paused, lastFailure: nil), isMedia: false))
         XCTAssertNil(PlaybackStartGaveUp.slotText(S(itemId: "a", status: .idle, lastFailure: nil), isMedia: true))
-        // A failed player that something then paused still has given up: the words stay until a new attempt.
-        XCTAssertEqual(PlaybackStartGaveUp.slotText(S(itemId: "a", status: .paused, lastFailure: failure), isMedia: true),
+        // A failed player that something then paused (a review, a recording) is something else now: no claim.
+        XCTAssertNil(PlaybackStartGaveUp.slotText(S(itemId: "a", status: .paused, lastFailure: failure), isMedia: true))
+        XCTAssertEqual(PlaybackStartGaveUp.slotText(S(itemId: "a", status: .failed, lastFailure: failure), isMedia: true),
                        "Audio didn't load. Tap Play to try again.")
         XCTAssertEqual(PlaybackStartGaveUp.slotText(S(itemId: "a", status: .starting, lastFailure: failure), isMedia: true), "Loading audio…")
     }

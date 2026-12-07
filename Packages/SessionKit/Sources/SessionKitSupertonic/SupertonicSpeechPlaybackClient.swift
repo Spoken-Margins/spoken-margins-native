@@ -3076,7 +3076,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
     private func pauseForTap(_ fields: [String: String]) {
         var fields = fields
         fields["recovery"] = "paused_for_tap"
-        onStall?(PlaybackStartGaveUp.voiceStallPausedKind, fields)
+        onStall?("supertonic.stall_paused", fields)
         // The tap may land before this monitor samples the pause; it must start a fresh monitor
         // rather than inherit this stall and pause the new player too.
         let usesSystemVoice = lock.withLock { () -> Bool in

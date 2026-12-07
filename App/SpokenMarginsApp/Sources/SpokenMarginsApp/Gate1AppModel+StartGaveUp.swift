@@ -10,20 +10,33 @@ extension Gate1AppModel {
         .init(itemId: snapshot.itemId, status: snapshot.status, lastFailure: snapshot.lastFailure)
     }
 
+    /// Another voice has the transport over the failed item (a friend's Margin heard in a dead episode's place, a shared
+    /// Margin, the listener's own Margin, a recording): the give-up words would contradict what is sounding, and Play
+    /// would reach that voice, not the start.
+    private var anotherVoiceHasTransport: Bool {
+        marginMomentConductor != nil || playingImportedCommentary != nil || ownMarginVoiceHasTransport
+            || marginVoiceIsHeldForRecording || snapshot.skimBridgeState != nil
+    }
+
+    /// The failed start as the slots and Retry see it: `.idle` stands in while another voice has the transport.
+    private var visibleStartForGiveUp: PlaybackStartGaveUp.Start {
+        anotherVoiceHasTransport ? .init(itemId: snapshot.itemId, status: .idle, lastFailure: nil) : playbackStartForGiveUp
+    }
+
     /// The words for the Now pane's title slot and the mini player's percentage slot: "Preparing voice…" while a start is
     /// silent, the give-up line after one ended without sound, nil otherwise (the title or the percentage show).
     var playbackStartSlotText: String? {
-        PlaybackStartGaveUp.slotText(playbackStartForGiveUp, isMedia: isMediaPlaybackSnapshot)
+        PlaybackStartGaveUp.slotText(visibleStartForGiveUp, isMedia: isMediaPlaybackSnapshot)
     }
 
     /// The mini player's form of the same slot: the give-up words are shorter there (`PlaybackStartGaveUp.shortLine`).
     var miniPlayerStartSlotText: String? {
-        PlaybackStartGaveUp.slotText(playbackStartForGiveUp, isMedia: isMediaPlaybackSnapshot, short: true)
+        PlaybackStartGaveUp.slotText(visibleStartForGiveUp, isMedia: isMediaPlaybackSnapshot, short: true)
     }
 
     /// The last start ended without sound, so the slot shows the give-up line rather than the waiting words.
     var playbackStartGaveUp: Bool {
-        PlaybackStartGaveUp.isGivenUp(playbackStartForGiveUp)
+        PlaybackStartGaveUp.isGivenUp(visibleStartForGiveUp)
     }
 
     /// Called on every snapshot change. On the change that ends a start without sound, the banner says so and offers
@@ -35,7 +48,7 @@ extension Gate1AppModel {
             return
         }
         let before = PlaybackStartGaveUp.Start(itemId: old.itemId, status: old.status, lastFailure: old.lastFailure)
-        guard PlaybackStartGaveUp.justGaveUp(from: before, to: playbackStartForGiveUp), !friendMarginsTookIt else { return }
+        guard PlaybackStartGaveUp.justGaveUp(from: before, to: playbackStartForGiveUp), !friendMarginsTookIt, !anotherVoiceHasTransport else { return }
         let itemId = snapshot.itemId
         reportFailure(
             PlaybackStartGaveUp.bannerMessage(isMedia: isMediaPlaybackSnapshot),
@@ -48,22 +61,9 @@ extension Gate1AppModel {
         diagnostics["recentFailure"] = snapshot.lastFailure ?? "playback_start_failed"
     }
 
-    /// The on-device voice paused itself because its player made no sound (`PlaybackStartGaveUp.voiceStallPausedKind`):
-    /// the same banner and Retry, so the listener knows why the control shows Play.
-    func noteVoiceStallPaused() {
-        let itemId = snapshot.itemId
-        reportFailure(
-            PlaybackStartGaveUp.voiceStallPausedMessage,
-            itemId: itemId,
-            retry: UserFeedbackEvent.Retry(key: PlaybackStartGaveUp.retryKey, action: { [weak self] in
-                self?.retryGivenUpStart(itemId: itemId)
-            })
-        )
-    }
-
-    /// The banner's Retry: the same as tapping Play on that item, and nothing if something else is playing by then.
+    /// The banner's Retry: the same as tapping Play on that item, and nothing once anything else has happened.
     private func retryGivenUpStart(itemId: String?) {
-        guard snapshot.itemId == itemId, !snapshot.status.isPlaybackActive else { return }
+        guard snapshot.itemId == itemId, playbackStartGaveUp else { return } // only while the failed start is what Play reaches
         playPauseTapped()
     }
 }
