@@ -45,8 +45,9 @@ public struct FollowingSourceSignals: Equatable, Sendable {
 
 /// Reads per-source signals from an I4 JSON Lines log, keyed by the log's `source.id` (the
 /// followed source's SourceIdentity id, not its FeedSubscription id). Tolerant, unlike the research
-/// evaluator: a line that isn't a JSON object, an unknown event, or a row without a source
-/// is skipped, so a newer or damaged log still ranks with whatever it can read.
+/// evaluator: a line that isn't a JSON object, an unknown event, a row without a source, or a row
+/// for an item with no followed source (`subscription_kind: none`, #5870) is skipped, so a newer
+/// or damaged log still ranks with whatever it can read.
 public enum FollowingSignalLog {
     /// A missing or unreadable file means no signals, which ranks newest-first.
     public static func signals(contentsOf url: URL) -> [String: FollowingSourceSignals] {
@@ -68,7 +69,10 @@ public enum FollowingSignalLog {
         for line in data.split(separator: UInt8(ascii: "\n")) {
             guard let row = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
                   let event = row["event"] as? String,
-                  let sourceID = (row["source"] as? [String: Any])?["id"] as? String,
+                  let source = row["source"] as? [String: Any],
+                  let sourceID = source["id"] as? String,
+                  // An item added without a follow (#5870) ranks no followed source.
+                  source["subscription_kind"] as? String != ListeningSignalSource.unfollowedKind,
                   let item = row["item"] as? [String: Any],
                   let itemID = item["id"] as? String else { continue }
             var tally = tallies[sourceID] ?? Tally()

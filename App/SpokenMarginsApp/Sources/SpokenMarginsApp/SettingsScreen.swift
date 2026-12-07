@@ -624,7 +624,7 @@ struct SettingsScreen: View, Equatable {
                 #if canImport(UIKit)
                 SettingsExplained(
                     topic: .listeningSignals, info: $info,
-                    explanation: "A private log of listening time, Margins, shares and finishes for followed sources: titles, times and counts, never Margin text or audio. It stays on this device unless you export it."
+                    explanation: "A private log of listening time, Margins, shares and finishes for everything you listen to, from followed shows or added yourself: titles, times and counts, never Margin text, audio or links. It stays on this device unless you export it."
                 ) {
                     ExportListeningSignalsButton(
                         exportFileURL: { [model] in await model.listeningSignals.exportFileURL() },

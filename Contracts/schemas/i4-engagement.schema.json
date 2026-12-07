@@ -2,11 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://spokenmargins.app/schemas/i4-engagement.schema.json",
   "title": "I4 engagement signal (one line of the on-device listening log)",
-  "description": "One JSON object per line of the UTF-8 JSON Lines file the app appends to in Application Support and exports from Settings (#483). Rows carry opaque ids, display titles, kinds, times and counts only: never Margin text, transcripts, audio, packet payloads or feed URLs. Timestamps are UTC RFC 3339. Readers should skip unknown fields; D3's research evaluator rejects unknown events on purpose.",
+  "description": "One JSON object per line of the UTF-8 JSON Lines file the app appends to in Application Support and exports from Settings (#483). Rows carry opaque ids, display titles, kinds, times and counts only: never Margin text, transcripts, audio, packet payloads or feed URLs. Timestamps are UTC RFC 3339. Rows for an item from a followed source are i4-engagement.1; rows for any other Library item (a page from Safari or the share sheet, a pasted link, a PDF, EPUB or Markdown file) are i4-engagement.2, with the same fields and source.subscription_kind none (#5870), so a reader that knows only version 1 can skip them. The log has no time window: it keeps every row since recording began on the device, and the export copies all of it. Readers should skip unknown fields; D3's research evaluator rejects unknown events on purpose.",
   "type": "object",
   "required": ["schema_version", "event", "at", "source", "item"],
   "properties": {
-    "schema_version": { "const": "i4-engagement.1" },
+    "schema_version": { "enum": ["i4-engagement.1", "i4-engagement.2"] },
     "event": {
       "enum": ["item_published", "listened", "margin", "share", "export", "packet_import", "dismiss", "finish"]
     },
@@ -16,13 +16,13 @@
       "format": "date-time"
     },
     "source": {
-      "description": "The followed source the item belongs to.",
+      "description": "The followed source the item belongs to. In an i4-engagement.2 row, the site, show or kind of file of an item with no followed source: id is none-<site, show or kind>, title is its name or host.",
       "type": "object",
       "required": ["id", "title", "subscription_kind", "content_kind", "categories"],
       "properties": {
         "id": { "type": "string", "minLength": 1, "pattern": "^[^/:]+$" },
         "title": { "type": "string", "minLength": 1 },
-        "subscription_kind": { "enum": ["podcast_feed", "article_feed", "website", "bridged_site"] },
+        "subscription_kind": { "enum": ["podcast_feed", "article_feed", "website", "bridged_site", "none"] },
         "content_kind": { "type": "string", "minLength": 1 },
         "categories": { "type": "array", "items": { "type": "string" } }
       }
@@ -36,7 +36,7 @@
           "required": ["id", "title", "published_at", "duration_seconds"],
           "properties": {
             "id": {
-              "description": "The feed entry id when the item came from one (joins item_published rows), else library-<Library item id>.",
+              "description": "The feed entry id when the item came from one (joins item_published rows), else library-<Library item id>. In an i4-engagement.2 row, library-<first 24 hex digits of the SHA-256 of the Library item id>, because a Library id can hold a slug of the page link.",
               "type": "string",
               "minLength": 1
             },
@@ -56,6 +56,11 @@
     "from_other": { "description": "packet_import: false when this device exported the same packet.", "type": "boolean" }
   },
   "allOf": [
+    {
+      "if": { "properties": { "schema_version": { "const": "i4-engagement.2" } } },
+      "then": { "properties": { "source": { "properties": { "subscription_kind": { "const": "none" }, "id": { "pattern": "^none-[^/:]+$" } } } } },
+      "else": { "properties": { "source": { "properties": { "subscription_kind": { "not": { "const": "none" } } } } } }
+    },
     {
       "if": { "properties": { "event": { "const": "listened" } } },
       "then": { "required": ["seconds"], "properties": { "item": { "type": "object" } } }

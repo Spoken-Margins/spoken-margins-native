@@ -30,6 +30,10 @@ public final class ListeningSignalCollector: @unchecked Sendable {
         var durationMs: Int?
         var episodeGUID: String?
         var createdAt: Date?
+        // Read only for an item with no followed source (#5870): its show and kind name the source.
+        var showTitle: String?
+        var mediaType: String
+        var externalReferenceType: String?
 
         init(_ item: Item) {
             title = item.title
@@ -40,6 +44,9 @@ public final class ListeningSignalCollector: @unchecked Sendable {
             durationMs = item.media?.durationMs
             episodeGUID = item.episodeGUID
             createdAt = item.createdAt
+            showTitle = item.showTitle
+            mediaType = item.mediaType
+            externalReferenceType = item.externalReferenceType
         }
     }
 
@@ -112,7 +119,7 @@ public final class ListeningSignalCollector: @unchecked Sendable {
     public func record(_ event: ListeningSignalEvent, itemId: String?,
                        repository: (any SessionRepository)?, at: Date = Date()) {
         queue.async {
-            // An item without a followed source logs no row, but the packet is still ours (#867).
+            // Noted even when no row can be written (the item is gone), so the packet stays ours (#867).
             if case .export(let packetId?, _) = event { self.recorder.noteExportedPacket(packetId) }
             guard let itemId, let repository, let context = self.resolve(itemId, repository) else { return }
             self.recorder.record(event, source: context.source, item: context.item, at: at)
