@@ -675,7 +675,7 @@ struct PlaybackScreen: View {
                     playNextItem: { [queuedNext = model.chapterRowForwardControl == .playNextItem ? model.chapterRowQueuedNextId : nil] in
                         if let queuedNext { model.playNextQueuedItem(expectedId: queuedNext) }
                     },
-                    sourceTitleShownAbove: titleInSplitColumn
+                    sourceTitleShownAbove: columnShowsItemTitle
                 )
                 // Measured in the split, so the title's room can leave this row out (`titleInSplitColumn`).
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { splitChapterRowHeight = $0 }
@@ -1152,14 +1152,28 @@ struct PlaybackScreen: View {
             size: dynamicTypeSize, compact: titleMode == .compact)
     }
 
-    /// The Skim row when it carries nothing but a title: no Skim arrows (`showsSkimRow`, #1666) and no waiting text.
-    /// Today it names the item; in the split, with the title right above it, it would only repeat it, so the column
-    /// leaves it out (#5490 Design, "dropped only when today would not show it").
+    /// The Skim row when it carries nothing but a title: no Skim arrows (`showsSkimRow`, #1666), no Next chapter or
+    /// queued-item button in its forward slot, and no waiting text. Today it names the item; in the split, with the
+    /// title right above it, it would only repeat it, so the column leaves it out (#5490 Design, "dropped only when
+    /// today would not show it"). A row that holds Next chapter stays, so the split never loses a control.
     private var chapterRowIsOptionalInSplit: Bool {
-        !model.showsSkimRow && model.snapshot.status != .starting
+        !model.showsSkimRow && model.chapterRowForwardControl == .hidden && model.snapshot.status != .starting
     }
 
-    private var dropsChapterRowInSplit: Bool { titleInSplitColumn && chapterRowIsOptionalInSplit }
+    /// Whether the column's title names the item itself. While a friend's card is pinned it draws one compact line,
+    /// which is the show when the item has one (#3598); then the Skim row is still the only place the item's title is
+    /// drawn, so it keeps both its title and its place.
+    private var columnShowsItemTitle: Bool {
+        guard titleInSplitColumn else { return false }
+        let titleMode = PlaybackTitleMode.choose(cardSlotHeld: model.pinnedMarginCard != nil)
+        guard titleMode == .compact else { return true }
+        let title = model.playbackItemHeaderTitle
+        return PlaybackTitleMode.compactLine(
+            title: title,
+            sourceName: model.libraryItems.first(where: { $0.id == model.selectedItem.id })?.sourceTitle) == title
+    }
+
+    private var dropsChapterRowInSplit: Bool { columnShowsItemTitle && chapterRowIsOptionalInSplit }
 
     /// The column's title: the item's title in the column's size, with the show under it for a podcast; while a friend's
     /// card is pinned, today's one compact line, which already is the show (#3598).
