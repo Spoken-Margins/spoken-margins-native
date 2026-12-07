@@ -184,6 +184,38 @@ final class SpokenNoteCleanRendererTests: XCTestCase {
         XCTAssertNil(SpokenNoteCleanFiles.readLayout(inNoteFolder: folder), "Shorter pauses is not made by it")
     }
 
+    /// #5879: the coordinator's stall clock starts when the render starts, because a take's transcript reports only
+    /// once the whole take is read. So `renderStarted` comes once, after every transcript and before any render
+    /// progress, and the render's own progress follows it.
+    func testRenderStartedComesOnceBetweenTheTranscriptsAndTheRender() async throws {
+        let a = try take("a", seconds: 4, seed: 6)
+        let b = try take("b", seconds: 4, seed: 7)
+        final class Events: @unchecked Sendable {
+            private let lock = NSLock()
+            private var items: [Double?] = [] // nil is renderStarted
+            func add(_ item: Double?) { lock.withLock { items.append(item) } }
+            var all: [Double?] { lock.withLock { items } }
+        }
+        let events = Events()
+        let readShare = 0.6 / 0.85 // Without ums: transcripts are 0.6 of the note's length, the render 0.25
+        _ = try await SpokenNoteCleanPipeline(silentFlags: flags, transcriber: FakeTranscriber(segments: umWords))
+            .run(requested: [a.0, b.0], noteFolder: folder, version: .withoutUms) { fraction in
+                events.add(fraction)
+            } renderStarted: {
+                events.add(nil)
+            }
+        let all = events.all
+        XCTAssertEqual(all.filter { $0 == nil }.count, 1)
+        let start = try XCTUnwrap(all.firstIndex(where: { $0 == nil }))
+        let before = all[..<start].compactMap { $0 }
+        let after = all[(start + 1)...].compactMap { $0 }
+        XCTAssertEqual(before.count, 2, "one report per transcribed take, both before the render")
+        XCTAssertEqual(try XCTUnwrap(before.last), readShare, accuracy: 0.0001)
+        XCTAssertFalse(after.isEmpty)
+        XCTAssertTrue(after.allSatisfy { $0 >= readShare - 0.0001 }, "nothing after the start is a transcript's report")
+        XCTAssertEqual(try XCTUnwrap(after.last), 1, accuracy: 0.0001)
+    }
+
     func testWithoutUmsFailsWhenNoTakeCanBeTranscribed() async throws {
         let a = try take("a", seconds: 4, seed: 3)
         let pipeline = SpokenNoteCleanPipeline(silentFlags: flags, transcriber: FakeTranscriber(segments: nil))
