@@ -127,8 +127,8 @@ test('the page never sends a POST or PUT to /api/v1/links, however a listener sh
 
   await page.goto('./#following');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  await page.getByLabel('Show name, or a feed or Substack address').fill(FEED);
-  await page.getByRole('dialog', { name: 'Follow a show' }).getByRole('button', { name: 'Follow' }).click();
+  await page.getByLabel('Name of a show or episode, or a feed link').fill(FEED);
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
   await page.getByRole('button', { name: /Play the newest episode/ }).click();
   const nowPlaying = page.getByRole('dialog', { name: EPISODE_3 });
   await nowPlaying.getByRole('button', { name: 'Write a Margin' }).click();

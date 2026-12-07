@@ -175,6 +175,8 @@ final class Gate1AppModel: ObservableObject {
     @Published var exportFileURL: URL?
     @Published var exportShareCandidates: [Interjection] = []
     @Published var exportSessionId: String?
+    /// Export was opened from the player, so its leading button returns there (#5601).
+    @Published var exportReturnsToPlayback = false
     @Published var exportFormat = UserDefaults.standard.string(forKey: "exportFormat") ?? "markdown"
     @Published var exportScope = UserDefaults.standard.string(forKey: "exportScope") ?? "full_session"
     @Published var exportIncludesSourceText = UserDefaults.standard.object(forKey: "exportIncludesSourceText") as? Bool ?? false
@@ -829,6 +831,8 @@ final class Gate1AppModel: ObservableObject {
     }
 
     var listeningMapGenerationAvailabilityDescription: String {
+        // An episode with publisher chapters gets its summaries from the Chapters card (#2060): Advanced says nothing.
+        if selectedItem.isNativeAudio, !selectedItem.publisherMediaChapters.isEmpty { return "" }
         if !selectedItem.listeningMapScenes.isEmpty {
             return selectedItem.listeningMapAvailabilityDescription
         }
@@ -1913,6 +1917,7 @@ final class Gate1AppModel: ObservableObject {
         if let marginLink = MarginDeepLink(url: url) { openMargin(marginLink); return }
         if clubs.open(url) { return } // a book club invite, before share links: `/c/` is on the share hosts too (#1799)
         if ShareLinkURL.isOnShareHost(url) { openShareLink(url); return }
+        if handleOpenedMarginsBackup(url) { return } // the web's "Back up all Margins" .zip: every packet in one step (#4719)
         if handleOpenedFile(url) { return } // a Listening Edition `.json`, or a transcript or text file opened from Files or AirDrop (#2997)
         if url.scheme == "spokenmargins", url.host == "listening-edition" {
             do {

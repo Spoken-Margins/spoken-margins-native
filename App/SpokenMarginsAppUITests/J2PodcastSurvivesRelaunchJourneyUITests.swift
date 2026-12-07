@@ -111,10 +111,7 @@ final class J2PodcastSurvivesRelaunchJourneyUITests: XCTestCase {
 
     private func waitUntilPlaying(_ message: String) throws {
         XCTAssertTrue(playPause.waitForExistence(timeout: 5), "Playback control is missing")
-        let playing = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label == %@ AND enabled == true", "Pause"), object: playPause
-        )
-        XCTAssertEqual(XCTWaiter().wait(for: [playing], timeout: 10), .completed, message)
+        if let stalled = app.waitForPlaybackStart(timeout: 10, requireEnabled: true) { XCTFail("\(message): \(stalled)") }
     }
 
     /// Taps the position slider at a fraction of its width, as a listener would.

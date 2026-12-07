@@ -15,6 +15,7 @@ struct ExportScreen: View {
     /// The session this screen showed when its Share opened the sheet. Opening the sheet moves `exportSessionId` to the
     /// newest pass with a sendable Margin, so it is put back when the sheet closes, with a fresh preview (#5306).
     @State private var sessionBeforeShare: String?
+    @State private var returnsToPlaybackBeforeShare = false
 
     var body: some View {
         NavigationStack {
@@ -155,10 +156,25 @@ struct ExportScreen: View {
             .accessibilityIdentifier("export.screen")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(action: model.openHome) {
-                        Label("Home", systemImage: "arrow.left")
+                    // Opened from the player's Export, Back returns there with playback untouched (#5601); from
+                    // anywhere else it is Home, as before.
+                    if model.exportReturnsToPlayback {
+                        // The arrow and the word drawn as one label: a toolbar shows a Label as its icon alone, and
+                        // `.labelStyle(.titleAndIcon)` did not change that in the leading slot (Test Desk, 0fc3468e).
+                        Button(action: model.returnFromExportToPlayback) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.left")
+                                Text("Back")
+                            }
+                        }
+                        .accessibilityLabel("Back to Now Playing")
+                        .accessibilityIdentifier("export.home.button")
+                    } else {
+                        Button(action: model.openHome) {
+                            Label("Home", systemImage: "arrow.left")
+                        }
+                        .accessibilityIdentifier("export.home.button")
                     }
-                    .accessibilityIdentifier("export.home.button")
                 }
                 // One tap to the Share Margins sheet for the same item (#5306): the friend sheet the item screen's Share opens.
                 ToolbarItem(placement: .topBarTrailing) {
@@ -172,7 +188,12 @@ struct ExportScreen: View {
             .onChange(of: model.isSharingInterjectionsPresented) { _, isPresented in
                 guard !isPresented, let sessionId = sessionBeforeShare else { return }
                 sessionBeforeShare = nil
+                // Back to the player, as it was when Share opened (#5601). Read from the switch's start: the sheet's
+                // own Export reopens this screen, and clears the flag, before this runs.
+                let returnsToPlayback = returnsToPlaybackBeforeShare
+                returnsToPlaybackBeforeShare = false
                 model.openExport(sessionId: sessionId)
+                if returnsToPlayback, model.screen == .export { model.exportReturnsToPlayback = true }
             }
             .alert(
                 shareExplanation?.title ?? "",
@@ -203,7 +224,10 @@ struct ExportScreen: View {
             case .share:
                 let sessionId = model.exportSessionId
                 model.hangTelemetry.labels.scoped("exportShare") { model.openItemShareSheet() }
-                if model.isSharingInterjectionsPresented { sessionBeforeShare = sessionId }
+                if model.isSharingInterjectionsPresented {
+                    sessionBeforeShare = sessionId
+                    returnsToPlaybackBeforeShare = model.exportReturnsToPlayback
+                }
             case .nothingYet(let explanation): shareExplanation = explanation
             }
         }

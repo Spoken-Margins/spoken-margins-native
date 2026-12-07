@@ -77,7 +77,7 @@ struct PlaybackScreen: View {
     @AppStorage(GoodPartsLabs.defaultsKey) private var goodPartsLabsOn = false
     @Environment(\.openURL) private var openURL
 
-    private enum OptionsDestination { case item, timeline, export, margins, paste, sourceText, findGoodParts }
+    private enum OptionsDestination { case item, timeline, margins, paste, sourceText, findGoodParts }
     @State private var timelinePull = TimelinePullHolder()
     @State private var playbackTick = 0 // bumped by each progress tick, so this screen follows the clock (#2074)
     @StateObject private var nowScene: NowSceneController
@@ -703,15 +703,9 @@ struct PlaybackScreen: View {
                 .buttonStyle(InterjectButtonStyle())
                 .accessibilityIdentifier("playback.skim.return.button")
             } else if model.snapshot.phase == .finished {
-                // #142: the same spoken + written row as during playback, so the flow is
-                // finish, add a recap Margin, then Share.
+                // #142: the same spoken + written row as during playback, so the flow is finish, add a recap Margin,
+                // then Share, which is the row's Share directly above (#5601: no second Share here).
                 marginRow
-                Button(action: model.openPlaybackShare) {
-                    Label("Share", systemImage: "square.and.arrow.up").minimumTapTarget()
-                }
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.white)
-                .accessibilityIdentifier("playback.finished.share.button")
             } else {
                 // Computed here, where the screen follows the playback clock; the diagnostics sit behind a row that
                 // is always there, because a button that shows nothing gets no appear or change callbacks (#2968).
@@ -727,65 +721,108 @@ struct PlaybackScreen: View {
     private static let dockTopPadding: CGFloat = 6
     private static let dockBottomPadding: CGFloat = 2
 
-    /// Library, speed, Share and More under the transport, and Next while a queued item waits (#5357). Without Next the
-    /// row is exactly as it was. With it, the row takes words where they fit and icons where they don't, and at
-    /// accessibility sizes Next gets a full-width line of its own under the row, so no text shrinks and no control is
-    /// pushed off the screen. These are plain buttons, which take taps only on what they draw, and the speed and More
-    /// frames sat outside their buttons: each was a target the size of its word (#430). The 44 pt target is the label's.
+    /// Library, speed, Export, Share and More under the transport, and Next while a queued item waits (#5357).
+    ///
+    /// This row is the player's only Share and its only Export, at every point in the item (#5601): the late Share
+    /// beside Mark complete and the finished-state Share under the Margin buttons are gone, and Export moved here out of
+    /// More. The owner asked three times for one Share on Now and an Export near the end of an item. A guard
+    /// (`scripts/tests/test_playback_one_share.py`) fails if a second Share or a second Export door comes back.
+    ///
+    /// The row takes words where they fit and icons where they don't. At accessibility1 to 3 Library, speed and More are
+    /// icons on the first line and Export and Share labelled on the second; at accessibility4 and 5 the five are icons on
+    /// one line. Next is a full-width line under them. These are plain buttons, which take taps only on what
+    /// they draw, and the speed and More frames sat outside their buttons: each was a target the size of its word (#430).
+    /// The 44 pt target is the label's.
     @ViewBuilder
     private var playbackDockBottomRow: some View {
-        let words = !dynamicTypeSize.isAccessibilitySize
         let queueSkip = model.queueSkipControl
-        if queueSkip != .hidden, let queuedNext = model.chapterRowQueuedNextId {
-            let next = { (style: PlaybackQueueNextButton.Style) in
-                PlaybackQueueNextButton(style: style, queuedTitle: model.queuedTitle(queuedNext),
-                                        isDisabled: queueSkip == .disabled) {
-                    model.playNextQueuedItem(expectedId: queuedNext) // the id drawn, so a late tap starts nothing
-                }
+        let queuedNext = queueSkip != .hidden ? model.chapterRowQueuedNextId : nil
+        let next = { (style: PlaybackQueueNextButton.Style) -> PlaybackQueueNextButton? in
+            guard let queuedNext else { return nil }
+            return PlaybackQueueNextButton(style: style, queuedTitle: model.queuedTitle(queuedNext),
+                                           isDisabled: queueSkip == .disabled) {
+                model.playNextQueuedItem(expectedId: queuedNext) // the id drawn, so a late tap starts nothing
             }
-            if words {
-                ViewThatFits(in: .horizontal) {
-                    PlaybackSecondaryControlsRow {
-                        libraryButton(words: true)
-                        playbackRateButton
-                        playbackShareButton
-                        listeningOptionsButton(words: true)
-                        next(.words)
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("playback.secondaryRow.words")
+        }
+        if !dynamicTypeSize.isAccessibilitySize {
+            ViewThatFits(in: .horizontal) {
+                PlaybackSecondaryControlsRow {
+                    libraryButton(words: true)
+                    playbackRateButton
+                    playbackExportButton(words: true)
+                    playbackShareButton(words: true)
+                    listeningOptionsButton(words: true)
+                    next(.words)
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("playback.secondaryRow.words")
+                // Five 44 pt icons, the speed and Next fit an iPhone SE only with the tighter gap.
+                PlaybackSecondaryControlsRow(spacing: queuedNext == nil ? 20 : 14) {
+                    libraryButton(words: false)
+                    playbackRateButton
+                    playbackExportButton(words: false)
+                    playbackShareButton(words: false)
+                    listeningOptionsButton(words: false)
+                    next(.icon)
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("playback.secondaryRow.icons")
+                // Last: on a 375 pt phone above the default size, five icons, the speed and Next are too wide for one
+                // line, so Next takes a full-width line of its own under the five (with nothing queued the icons row
+                // above always fits first).
+                VStack(spacing: 8) {
                     PlaybackSecondaryControlsRow(spacing: 20) {
                         libraryButton(words: false)
                         playbackRateButton
-                        playbackShareButton
-                        listeningOptionsButton(words: false)
-                        next(.icon)
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("playback.secondaryRow.icons")
-                }
-            } else {
-                // The first line is the row a listener without a queue sees, unchanged; it stops growing at
-                // accessibility3 so it stays inside an iPhone SE (`PlaybackSecondaryControlsRow`, #5501).
-                VStack(spacing: 8) {
-                    PlaybackSecondaryControlsRow {
-                        libraryButton(words: false)
-                        playbackRateButton
-                        playbackShareButton
+                        playbackExportButton(words: false)
+                        playbackShareButton(words: false)
                         listeningOptionsButton(words: false)
                     }
                     next(.line)
                 }
                 .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("playback.secondaryRow.twoLines")
+                .accessibilityIdentifier("playback.secondaryRow.iconsAndNextLine")
             }
         } else {
-            PlaybackSecondaryControlsRow {
-                libraryButton(words: words)
-                playbackRateButton
-                playbackShareButton
-                listeningOptionsButton(words: words)
+            // The Design's phone 7 up to accessibility3: Library, speed and More as icons, then Export and Share as
+            // labelled buttons on a line of their own, so a listener with large text reads the two words (#5601). Both
+            // lines stop growing at accessibility3 (#5501). Fixed layouts, not ViewThatFits: the bounded dock measures
+            // these rows to keep play/pause in view, and a ViewThatFits here measured taller than what it drew.
+            // At accessibility4 and 5 the rows above (play/pause, Add a Margin) keep growing and the dock has no room for
+            // a second line under its cap: the pane switch was pushed 58 pt out of its place on an SE at accessibility5
+            // (#5458, PlaybackPaneSwitchReachTests, Test Desk on 1a5b7fd1). There the five are 44 pt icons on one
+            // line, which fits an SE because the row is drawn at accessibility3; VoiceOver still says "Export" and
+            // "Share Margins". The words line is 44 pt, the tap minimum, rather than the Design's 52.
+            VStack(spacing: 8) {
+                if dynamicTypeSize >= .accessibility4 {
+                    PlaybackSecondaryControlsRow(spacing: 12) {
+                        libraryButton(words: false)
+                        playbackRateButton
+                        playbackExportButton(words: false)
+                        playbackShareButton(words: false)
+                        listeningOptionsButton(words: false, side: TapTarget.minimum)
+                    }
+                } else {
+                    PlaybackSecondaryControlsRow {
+                        libraryButton(words: false)
+                        playbackRateButton
+                        listeningOptionsButton(words: false)
+                    }
+                    HStack(spacing: 12) {
+                        playbackExportButton(words: true, labelled: true)
+                        playbackShareButton(words: true, labelled: true)
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .dynamicTypeSize(...PlaybackSecondaryControlsRow<EmptyView>.largestTypeSize)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("playback.waysOut.line")
+                }
+                next(.line)
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("playback.secondaryRow.twoLines")
         }
     }
 
@@ -820,27 +857,61 @@ struct PlaybackScreen: View {
     }
 
     /// Share without opening More (#1507): the Share Margins sheet opens on its review, so Share here and Share
-    /// there are two taps to the iOS share sheet. An icon, because the row has no room for a fourth word.
-    private var playbackShareButton: some View {
+    /// there are two taps to the iOS share sheet. The player's only Share (#5601): the word at default size, the arrow
+    /// in the icons row.
+    private func playbackShareButton(words: Bool, labelled: Bool = false) -> some View {
         Button(action: model.openPlaybackShare) {
-            Image(systemName: "square.and.arrow.up")
-                .frame(minWidth: dynamicTypeSize.isAccessibilitySize ? 52 : 44, minHeight: dynamicTypeSize.isAccessibilitySize ? 52 : 44)
-                .contentShape(Rectangle())
+            if labelled {
+                Label("Share", systemImage: "square.and.arrow.up")
+                    .frame(maxWidth: .infinity, minHeight: TapTarget.minimum)
+                    .contentShape(Rectangle())
+            } else if words {
+                Text("Share").minimumTapTarget()
+            } else {
+                Image(systemName: "square.and.arrow.up")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
         }
-        .fixedSize(horizontal: true, vertical: false)
+        .fixedSize(horizontal: !labelled, vertical: false)
         .accessibilityLabel("Share Margins")
         .accessibilityHint("Opens the review of the Margins here, with Share ready")
         .accessibilityIdentifier("playback.shareMargins.button")
     }
 
-    private func listeningOptionsButton(words: Bool) -> some View {
+    /// The player's only Export (#5601), moved here from More's Listening options so it is one tap away at every point
+    /// in the item, the end included. Opened here, Export's leading button reads Back and returns to this screen.
+    /// Dimmed, not hidden, with no active session, the rule More's Export had.
+    private func playbackExportButton(words: Bool, labelled: Bool = false) -> some View {
+        Button { model.openExport(returningToPlayback: true) } label: {
+            if labelled {
+                Label("Export", systemImage: "doc.text")
+                    .frame(maxWidth: .infinity, minHeight: TapTarget.minimum)
+                    .contentShape(Rectangle())
+            } else if words {
+                Text("Export").minimumTapTarget()
+            } else {
+                Image(systemName: "doc.text")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+        }
+        .fixedSize(horizontal: !labelled, vertical: false)
+        .disabled(!model.hasActiveSession)
+        .accessibilityLabel("Export")
+        .accessibilityHint("Opens Export, to save a Markdown or JSON file of this listen")
+        .accessibilityIdentifier("playback.export.button")
+    }
+
+    private func listeningOptionsButton(words: Bool, side fixedSide: CGFloat? = nil) -> some View {
         Button {
             isPlaybackOptionsPresented = true
         } label: {
             if words {
-                Label("More", systemImage: "ellipsis").minimumTapTarget()
+                // The word alone, so the row reads as five equal words (#5601).
+                Text("More").minimumTapTarget()
             } else {
-                let side: CGFloat = dynamicTypeSize.isAccessibilitySize ? 52 : 44
+                let side: CGFloat = fixedSide ?? (dynamicTypeSize.isAccessibilitySize ? 52 : 44)
                 Image(systemName: "ellipsis").frame(minWidth: side, minHeight: side).contentShape(Rectangle())
             }
         }
@@ -930,10 +1001,8 @@ struct PlaybackScreen: View {
 
     private var sessionActionDock: some View {
         ListeningOptionsActionDock(
-            exportDisabled: !model.hasActiveSession,
             showDetails: { closeOptions(to: .item) },
-            showTimeline: openTimeline,
-            showExport: { closeOptions(to: .export) }
+            showTimeline: openTimeline
         )
     }
 
@@ -956,7 +1025,6 @@ struct PlaybackScreen: View {
         switch destination {
         case .item: model.openCurrentPlaybackItem()
         case .timeline: openTimeline()
-        case .export: model.openExport()
         case .margins: model.openMargins()
         case .paste: isPastingAssistantResponse = true
         case .sourceText: openSourceText()
@@ -1858,10 +1926,13 @@ struct PlaybackScreen: View {
                         Button {
                             model.jumpToChapter(chapter, fromTimeline: true)
                         } label: {
+                            // A publisher's chapter has its exact start and one detail line, as on the rail (#2060).
+                            let exact = model.selectedItem.mediaChapters.first { $0.id == chapter.id }
                             TimelineRow(
-                                percent: "\(chapter.percent)%",
+                                percent: exact.map { formatPlaybackTime($0.startMs) } ?? "\(chapter.percent)%",
                                 title: chapter.title,
-                                subtitle: "Starts around \(chapter.percent)%",
+                                // An article's or PDF's chapter keeps its percent line; a podcast's shows its one detail line.
+                                subtitle: exact.map { model.selectedItem.chapterDetailLine($0) ?? "" } ?? "Starts around \(chapter.percent)%",
                                 isCurrent: model.isCurrentTimelineChapter(chapter)
                             )
                         }
@@ -1874,7 +1945,7 @@ struct PlaybackScreen: View {
                             TimelineRow(
                                 percent: formatPlaybackTime(chapter.startMs),
                                 title: chapter.title,
-                                subtitle: chapter.description ?? "Starts at \(formatPlaybackTime(chapter.startMs))",
+                                subtitle: model.selectedItem.chapterDetailLine(chapter) ?? "",
                                 isCurrent: model.isCurrentTimelineMediaChapter(chapter)
                             )
                         }
@@ -1958,7 +2029,7 @@ struct PlaybackScreen: View {
     private var timelineEntries: [PlaybackTimelineEntry] {
         let hasChapters = !model.selectedItem.chapters.isEmpty
             || !visibleMediaChapters.isEmpty
-            || !model.selectedItem.listeningMapScenes.isEmpty
+            || !timelineListeningMapScenes.isEmpty
         let hasSummary = !model.selectedItem.overview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let sourceHeaderEntries: [PlaybackTimelineEntry]
         if hasSummary {
@@ -1988,7 +2059,7 @@ struct PlaybackScreen: View {
                     )))
                 )
             } +
-            model.selectedItem.listeningMapScenes.map { scene in
+            timelineListeningMapScenes.map { scene in
                 PlaybackTimelineEntry.listeningMapScene(
                     scene,
                     max(0, min(100, Int(
@@ -2031,6 +2102,11 @@ struct PlaybackScreen: View {
             .filter { $0.targetType != .item && !turnIds.contains($0.targetId) }
             .map { PlaybackTimelineEntry.interjection($0) }
         return sourceHeaderEntries + sourceEntries + turnEntries + orphanedTurnInterjections
+    }
+
+    /// The map's scene rows; none when the map follows the publisher's chapters, whose rows carry its sentences (#2060).
+    private var timelineListeningMapScenes: [MediaTimelineChapter] {
+        model.selectedItem.listeningMapFollowsChapters ? [] : model.selectedItem.listeningMapScenes
     }
 
     private var visibleMediaChapters: [MediaTimelineChapter] {
@@ -2370,10 +2446,13 @@ private struct TimelineRow: View {
                                 .clipShape(Capsule())
                         }
                     }
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(AppColors.secondaryText)
-                        .lineLimit(3)
+                    // A chapter with no description or summary draws no second line (#2060).
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(AppColors.secondaryText)
+                            .lineLimit(3)
+                    }
                 }
             }
         }

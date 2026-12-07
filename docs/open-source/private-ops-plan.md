@@ -31,8 +31,6 @@ Buckets:
 | `ops/dial/` (gate, deploy.sh, systemd units) | The Dial: paces threads from #589, deploys to the VPS | Private | Owner pacing, owner VPS. |
 | `ops/disk/` (disk relief, lane prune, plist) | Frees disk; moves artifacts to `SlawBulk` | Private | Names the owner's external drives and home layout. |
 | `ops/lane/sm_lane_power_guard.py` + plist | Pauses runner services on battery or lid closed | Private | The owner's Mac and runner service names. |
-| `ops/lane/sm_lane_open.py` | Pings the Dial relay when a runner is idle | Private | Uses the relay URL and token secrets. |
-| `ops/lane/sm_lane_stall.py` | Lane stall detection | Example | Goes with the lane (see `scripts/` lane row). |
 | `ops/ledger/` | Claude and Codex plan usage reports | Private | The owner's subscriptions and session logs. |
 | `ops/power/` (Amphetamine, keep-awake plist) | Keeps the Mac awake for builds | Private | The owner's Mac and apps. |
 | `ops/testdesk/` (integration run, revert, plist) | Integration run on `next`'s tip; reverts a culprit | Private | Acts with the owner's account (reverts, labels). |

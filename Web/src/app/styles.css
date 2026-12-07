@@ -1723,11 +1723,18 @@ button:disabled {
 
 .follow-input {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
+/* At large text the button wraps to its own full-width line under the field (#5510). */
+.follow-input .button {
+  flex: 1 0 auto;
+  min-width: 108px;
+}
+
 .follow-input input {
-  flex: 1;
+  flex: 1 1 160px;
   min-width: 0;
   min-height: 44px;
   padding: 0 12px;
@@ -3086,4 +3093,134 @@ body:not(:has(.mini-player)) .toasts {
   color: inherit;
   font-size: 1rem;
   text-align: left;
+}
+
+/* ---------- Follow sheet results (#5510) ---------- */
+
+/* The sheet is the panel: its lists are rows with one hairline under each, not a card inside a card. */
+.sheet .rows {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+
+.sheet .rows > li + li {
+  border-top: 0;
+}
+
+.sheet .rows > li {
+  border-bottom: 1px solid var(--rule);
+}
+
+.sheet .rows > li.search-more-row {
+  border-bottom: 0;
+}
+
+.search-section .section-heading {
+  margin: 4px 0 2px;
+}
+
+.search-section .section-heading:focus {
+  outline: none;
+}
+
+.search-section .section-heading:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+}
+
+.episode-hit {
+  align-items: flex-start;
+  width: 100%;
+  text-align: start;
+}
+
+.episode-hit .artwork {
+  margin-top: 2px;
+}
+
+.episode-hit .row-main {
+  overflow-wrap: anywhere;
+}
+
+.episode-hit .row-meta > span {
+  white-space: nowrap;
+}
+
+.episode-hit-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+/* Safari's page zoom narrows the layout width: at large text a title's later words aren't cut. */
+@media (max-width: 300px) {
+  .episode-hit-title {
+    display: block;
+    -webkit-line-clamp: unset;
+    line-clamp: unset;
+    overflow: visible;
+  }
+}
+
+.play-disc {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--tint-soft);
+  color: var(--tint);
+}
+
+.play-disc svg {
+  width: 20px;
+  height: 20px;
+}
+
+.search-more {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--tint);
+  font: inherit;
+  font-weight: 650;
+  text-align: start;
+  cursor: pointer;
+}
+
+.search-status {
+  margin-top: 8px;
+}
+
+.library-look-for {
+  margin-top: 12px;
+}
+
+@keyframes search-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.search-rise {
+  animation: search-rise 0.45s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-rise {
+    animation: none;
+  }
 }

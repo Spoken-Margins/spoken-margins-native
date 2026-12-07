@@ -20,11 +20,18 @@ public enum ListeningMapExportResolver {
         let projection = try repository.loadResolvedListeningMapProjection(itemId: item.id)
         // A scene title is the model's words unless the source is marked public (#3449): without the mark the scene
         // still places a chapter, with no title.
-        let proposal = SharedListeningMapPlacement.proposal(
+        let placed = SharedListeningMapPlacement.proposal(
             for: projection,
             committed: try repository.loadPortableListeningMapProposals(itemId: item.id),
             layers: try repository.loadImportedCommentaryLayers(itemId: item.id)
-        ).map { MapTextDisclosure.proposal($0, for: item) }
+        )
+        // On-device chapter summaries never leave the phone (#2060): the export keeps the publisher's chapters only.
+        if let placed, ChapterFollowingMap.staysOnDevice(
+            proposal: placed, projection: projection,
+            publisherChapters: try repository.loadTranscriptTimelineChapters(itemId: item.id)) {
+            return legacy
+        }
+        let proposal = placed.map { MapTextDisclosure.proposal($0, for: item) }
         let scenes = SceneStarts(scenes: proposal?.scenes ?? [], projection: projection).chapters
         guard !scenes.isEmpty else { return legacy }
 

@@ -7012,10 +7012,8 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         )
 
         XCTAssertFalse(model.canGenerateListeningMap)
-        XCTAssertEqual(
-            model.listeningMapGenerationAvailabilityDescription,
-            "This podcast already includes publisher chapters. A generated Listening Map is unnecessary."
-        )
+        // Its summaries come from the Chapters card (#2060), so Advanced says nothing about a map.
+        XCTAssertEqual(model.listeningMapGenerationAvailabilityDescription, "")
     }
 
     /// Every field of a Library row except `storageRecencyRank`, so a new field is still compared.

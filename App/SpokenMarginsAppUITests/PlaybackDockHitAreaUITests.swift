@@ -39,8 +39,9 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
         XCTContext.runActivity(named: "Play/Pause flips from each edge") { _ in
             let playPause = app.buttons["playback.play.button"]
             // Wait for the start to finish, so a missed tap can't be covered by auto-start flipping the label.
-            XCTAssertTrue(waitFor(playPause, "label == %@ AND enabled == true", "Pause", timeout: 20),
-                          "The article never reached the visible playing state")
+            if let stalled = app.waitForPlaybackStart(timeout: 20, requireEnabled: true) {
+                XCTFail("The article never reached the visible playing state: \(stalled)")
+            }
             for point in edgePoints(of: playPause) {
                 let before = playPause.label
                 tap(point)
@@ -142,8 +143,9 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
         // swipe sent into that, and the Library opening after it, race the start. Wait for the start to finish first,
         // as the dock test does, so the swipe is the only thing happening.
         let playPause = app.buttons["playback.play.button"]
-        XCTAssertTrue(waitFor(playPause, "label == %@ AND enabled == true", "Pause", timeout: 20),
-                      "The article never reached the visible playing state")
+        if let stalled = app.waitForPlaybackStart(timeout: 20, requireEnabled: true) {
+            XCTFail("The article never reached the visible playing state: \(stalled)")
+        }
 
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 6, dy: 0))
         let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
@@ -165,8 +167,9 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
         start.tap()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8), "Now Playing did not open")
         let playPause = app.buttons["playback.play.button"]
-        XCTAssertTrue(waitFor(playPause, "label == %@ AND enabled == true", "Pause", timeout: 20),
-                      "The episode never reached the visible playing state")
+        if let stalled = app.waitForPlaybackStart(timeout: 20, requireEnabled: true) {
+            XCTFail("The episode never reached the visible playing state: \(stalled)")
+        }
         playPause.tap()
         XCTAssertTrue(waitFor(playPause, "label == %@", "Play"), "The episode did not pause")
 

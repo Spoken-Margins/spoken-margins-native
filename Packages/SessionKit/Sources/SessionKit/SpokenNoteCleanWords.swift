@@ -8,6 +8,9 @@ public enum SpokenNoteCleanState: Equatable, Sendable {
     case untilPlayed
     /// Being made; `fraction` from 0 to 1. The note plays as recorded meanwhile.
     case making(fraction: Double)
+    /// Being made, but stuck at `fraction` while the note plays, even after one fresh start (#5879): the listener is
+    /// told to pause so it can finish. It goes on being made, and is `making` again as soon as it moves.
+    case needsPause(fraction: Double)
     /// Made and playing: `recordedMs` long as recorded, `versionMs` long with shorter pauses.
     case ready(recordedMs: Int, versionMs: Int)
     /// No pause long enough to shorten: the note plays as recorded.
@@ -60,6 +63,8 @@ public enum SpokenNoteCleanWords {
             return ("Long pauses are shortened when the note plays. Your recording stays as it is.", nil)
         case .making(let fraction):
             return ("Shortening long pauses… \(percent(fraction))%. Playing as recorded until it's ready.", nil)
+        case .needsPause(let fraction):
+            return ("Shortening long pauses is stuck at \(percent(fraction))% while the note plays. Pause to let it finish. Playing as recorded until then.", nil)
         case .ready(let recordedMs, let versionMs):
             return (
                 "Long pauses are shortened. Your recording stays as it is.",
@@ -84,6 +89,8 @@ public enum SpokenNoteCleanWords {
             return ("Filler words like um and uh are removed, and long pauses shortened, when the note plays. Your recording stays as it is.", nil)
         case .making(let fraction):
             return ("Removing ums… \(percent(fraction))%. Playing as recorded until it's ready.", nil)
+        case .needsPause(let fraction):
+            return ("Removing ums is stuck at \(percent(fraction))% while the note plays. Pause to let it finish. Playing as recorded until then.", nil)
         case .ready(let recordedMs, let versionMs):
             return (
                 "Filler words and long pauses are removed. Your recording stays as it is.",
@@ -105,6 +112,7 @@ public enum SpokenNoteCleanWords {
         if version == .withoutUms {
             switch state {
             case .making(let fraction): return "Removing ums… \(percent(fraction))%"
+            case .needsPause: return "Pause to finish removing ums"
             case .ready(let recordedMs, let versionMs): return "\(ShareCleanupWords.withoutUms) · \(shorter(savedMs: recordedMs - versionMs))"
             default: break
             }
@@ -114,6 +122,8 @@ public enum SpokenNoteCleanWords {
             return nil
         case .making(let fraction):
             return "Shortening pauses… \(percent(fraction))%"
+        case .needsPause:
+            return "Pause to finish shortening pauses"
         case .ready(let recordedMs, let versionMs):
             return "Shorter pauses · \(shorter(savedMs: recordedMs - versionMs))"
         case .hot, .failed:

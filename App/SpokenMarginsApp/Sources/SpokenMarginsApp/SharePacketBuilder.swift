@@ -131,9 +131,10 @@ enum SharePacketBuilder {
     /// The item's current map proposal, as much of it as the packet may carry: a source not marked public keeps its
     /// model-written scenes on this phone (#3449). Share makes the same call itself.
     static func mapProposals(
-        _ proposals: [PortableListeningMapProposalArtifact], currentProposalID: String?, for item: Item
+        _ proposals: [PortableListeningMapProposalArtifact], currentProposalID: String?, for item: Item,
+        mediaChapters: [MediaTimelineChapter]
     ) -> [PortableListeningMapProposalArtifact] {
-        SharedMarginExport.mapProposals(proposals, currentProposalID: currentProposalID, for: item)
+        SharedMarginExport.mapProposals(proposals, currentProposalID: currentProposalID, for: item, mediaChapters: mediaChapters)
     }
 
     /// The packet's manifest and assets, before any voice is re-encoded. `senderID` is the id a friend can hide: the

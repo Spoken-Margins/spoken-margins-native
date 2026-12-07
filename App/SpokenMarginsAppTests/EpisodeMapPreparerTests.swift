@@ -20,17 +20,22 @@ final class EpisodeMapPreparerTests: XCTestCase {
         let transcriber: ScriptedEpisodeTranscriber
     }
 
-    private func makeFixture(hangFirstTranscription: Bool = false) throws -> Fixture {
+    private func makeFixture(
+        hangFirstTranscription: Bool = false,
+        modelClient: any LocalFoundationModelClient = UnavailableFoundationModel(),
+        timeline: TranscriptTimeline? = nil
+    ) throws -> Fixture {
         let root = FileManager.default.temporaryDirectory.appending(path: "p957-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let itemId = "p957-\(UUID().uuidString)"
         let audioURL = root.appending(path: "episode.mp3")
         try Data((0..<2_048).map { UInt8($0 % 251) }).write(to: audioURL)
         let transcriber = ScriptedEpisodeTranscriber(hangFirstCall: hangFirstTranscription)
+        if let timeline { transcriber.timeline = timeline }
         let model = Gate1AppModel(
             audioPlaybackClient: NoopAudioPlaybackClient(),
             sourceTranscriptionClient: transcriber,
-            localFoundationModelClient: UnavailableFoundationModel(),
+            localFoundationModelClient: modelClient,
             databaseURLOverride: root.appending(path: "library.sqlite")
         )
         model.resetAndSeed()
@@ -114,6 +119,108 @@ final class EpisodeMapPreparerTests: XCTestCase {
         let transient = try model.episodeMapDirectory(itemId: itemId).appending(path: "Transient")
         XCTAssertFalse(FileManager.default.fileExists(atPath: transient.path), "the transcript is deleted once the map is saved")
         XCTAssertTrue(try store.loadOwnedOfflineAssets().filter { $0.itemId == itemId }.isEmpty, "no asset rows are left for the item")
+    }
+
+    // MARK: chapter summaries (#2060)
+
+    private static let chapterTalk = Array(repeating: "the long conversation about how a small town keeps its library open", count: 5)
+        .joined(separator: " and ")
+
+    private func saveChapters(_ store: SQLiteSessionStore, itemId: String) throws {
+        try store.saveTranscriptTimeline(SourceTranscriptTimeline(
+            id: "publisher-\(itemId)", itemId: itemId, createdAt: Date(timeIntervalSince1970: 5),
+            timeline: TranscriptTimeline(segments: [], chapters: [
+                MediaTimelineChapter(id: "intro", title: "Cold open", startMs: 0, transcriptSegmentId: "seg-1"),
+                MediaTimelineChapter(id: "talk", title: "The talk", startMs: 12_000, transcriptSegmentId: "seg-2"),
+            ], durationMs: 30_000)))
+    }
+
+    /// One scene per publisher chapter with the publisher's titles; a chapter under 40 words gets no sentence; the card's
+    /// progress ends done with the sentence it showed, and no failure or download banner is involved.
+    func testAChapterRunWritesOneSentencePerChapterUnderThePublishersTitles() async throws {
+        let fixture = try makeFixture(
+            modelClient: ChapterSentenceModel(),
+            timeline: TranscriptTimeline(segments: [
+                .init(id: "seg-1", startMs: 0, endMs: 12_000, text: "Welcome back to the show"),
+                .init(id: "seg-2", startMs: 12_000, endMs: 30_000, text: Self.chapterTalk),
+            ], chapters: [], durationMs: 30_000))
+        try saveChapters(fixture.store, itemId: fixture.itemId)
+
+        fixture.model.prepareEpisodeMap(itemId: fixture.itemId)
+        XCTAssertEqual(fixture.model.episodeMapPreparer.chapterProgress[fixture.itemId]?.stage, .transcribing)
+        await (try XCTUnwrap(fixture.model.episodeMapPreparationTask)).value
+
+        let proposal = try XCTUnwrap(fixture.store.loadPortableListeningMapProposals(itemId: fixture.itemId).first)
+        XCTAssertEqual(proposal.scenes.map(\.id), ["intro-scene-1", "talk-scene-1"])
+        XCTAssertEqual(proposal.scenes.map(\.title), ["Cold open", "The talk"], "the model's own title is discarded")
+        XCTAssertNil(proposal.scenes[0].summaryText, "five words is too little speech")
+        XCTAssertEqual(proposal.scenes[0].eligibilityReason, ChapterFollowingMap.tooLittleSpeechReason)
+        XCTAssertEqual(proposal.scenes[1].summaryText, ChapterSentenceModel.sentence)
+        XCTAssertEqual(proposal.scenes[1].eligibility, .eligible)
+        let progress = try XCTUnwrap(fixture.model.episodeMapPreparer.chapterProgress[fixture.itemId])
+        XCTAssertEqual(progress.stage, .done)
+        XCTAssertEqual(progress.decided, 2)
+        XCTAssertEqual(progress.summaries, ["talk": ChapterSentenceModel.sentence])
+        XCTAssertTrue(ChapterFollowingMap.follows(
+            proposal: proposal, projection: nil,
+            publisherChapters: try fixture.store.loadTranscriptTimelineChapters(itemId: fixture.itemId)))
+    }
+
+    /// A chapter the model never answered (busy on both tries) is saved as undecided, and the run ends Try again, not
+    /// done, though another chapter got its sentence (audit on c42eeac).
+    func testAChapterTheModelNeverAnsweredKeepsTheRetry() async throws {
+        let talk = Self.chapterTalk
+        let fixture = try makeFixture(
+            modelClient: BusyAfterFirstChapterModel(),
+            timeline: TranscriptTimeline(segments: [
+                .init(id: "seg-1", startMs: 0, endMs: 12_000, text: talk),
+                .init(id: "seg-2", startMs: 12_000, endMs: 30_000, text: talk),
+            ], chapters: [], durationMs: 30_000))
+        try saveChapters(fixture.store, itemId: fixture.itemId)
+
+        fixture.model.prepareEpisodeMap(itemId: fixture.itemId)
+        await (try XCTUnwrap(fixture.model.episodeMapPreparationTask)).value
+
+        let proposal = try XCTUnwrap(fixture.store.loadPortableListeningMapProposals(itemId: fixture.itemId).first)
+        XCTAssertEqual(proposal.scenes[0].summaryText, ChapterSentenceModel.sentence)
+        XCTAssertNil(proposal.scenes[1].summaryText)
+        XCTAssertEqual(proposal.scenes[1].eligibilityReason, ChapterFollowingMap.modelFailedReason)
+        XCTAssertEqual(fixture.model.episodeMapPreparer.chapterProgress[fixture.itemId]?.stage, .stopped(.other))
+        XCTAssertEqual(ChapterFollowingMap.savedStop(proposal), .other)
+    }
+
+    /// A tap on another chaptered episode while a map runs says so on that episode's card, with no banner.
+    func testAChapterTapWhileAnotherMapRunsStopsAsBusy() async throws {
+        let fixture = try makeFixture(hangFirstTranscription: true, modelClient: ChapterSentenceModel())
+        let other = "\(fixture.itemId)-other"
+        try fixture.store.saveItem(Item(
+            id: other, title: "Other episode", mediaType: TargetType.transcriptBackedMedia.rawValue, text: nil,
+            externalReference: nil, status: "ready",
+            media: ItemMedia(sourceType: .nativeMediaFile, url: fixture.audioURL.absoluteString, durationMs: 30_000)))
+        try saveChapters(fixture.store, itemId: other)
+
+        fixture.model.prepareEpisodeMap(itemId: fixture.itemId)
+        fixture.model.prepareEpisodeMap(itemId: other)
+        XCTAssertEqual(fixture.model.episodeMapPreparer.chapterProgress[other]?.stage, .stopped(.busy))
+        XCTAssertEqual(fixture.model.episodeMapPreparationItemId, fixture.itemId, "the first run goes on")
+        fixture.model.episodeMapPreparer.cancel(itemId: fixture.itemId)
+        await fixture.model.episodeMapPreparationTask?.value
+        fixture.model.removeEpisodeMapArtifacts(itemId: other)
+    }
+
+    /// A double tap, or a tap while the While Charging pass holds the same episode, is one run with no warning.
+    func testASecondChapterTapOnTheSameEpisodeIsTheSameRun() async throws {
+        let fixture = try makeFixture(hangFirstTranscription: true, modelClient: ChapterSentenceModel())
+        try saveChapters(fixture.store, itemId: fixture.itemId)
+        fixture.model.prepareEpisodeMap(itemId: fixture.itemId)
+        let task = try XCTUnwrap(fixture.model.episodeMapPreparationTask)
+        let messageBefore = fixture.model.statusMessage
+        fixture.model.prepareEpisodeMap(itemId: fixture.itemId)
+        XCTAssertEqual(fixture.model.statusMessage, messageBefore, "no busy warning")
+        XCTAssertEqual(fixture.model.episodeMapPreparer.chapterProgress[fixture.itemId]?.stage, .transcribing)
+        fixture.model.episodeMapPreparer.cancel(itemId: fixture.itemId)
+        await task.value
+        XCTAssertNil(fixture.model.episodeMapPreparer.chapterProgress[fixture.itemId], "a cancel shows nothing")
     }
 
     // MARK: an item that is not there
@@ -491,7 +598,7 @@ private actor CallCounter {
 }
 
 private final class ScriptedEpisodeTranscriber: SourceTranscriptionClient, @unchecked Sendable {
-    let timeline = TranscriptTimeline(
+    var timeline = TranscriptTimeline(
         segments: [
             .init(id: "seg-1", startMs: 0, endMs: 12_000, text: "Distributed episode maps keep spoken margins aligned across dynamic editions"),
             .init(id: "seg-2", startMs: 12_000, endMs: 30_000, text: "Listeners hear a private summary bridge between the scenes of a long conversation")
@@ -520,6 +627,32 @@ private final class ScriptedEpisodeTranscriber: SourceTranscriptionClient, @unch
         }
         return timeline
     }
+}
+
+/// An available model that answers every chapter with the same grounded sentence and its own title, which a chapter run
+/// must discard. It implements only the scene method, so the protocol's chapter default is what runs.
+private struct ChapterSentenceModel: LocalFoundationModelClient {
+    static let sentence = "How a small town keeps its library open."
+    func availability() -> LocalFoundationModelAvailability { .available }
+    func summarizeInterjections(context: String) async throws -> String { "" }
+    func labelListeningMapChapter(text: String, chapterNumber: Int) async throws -> LocalListeningMapLabel {
+        LocalListeningMapLabel(title: "A model title", description: Self.sentence, eligibility: .unknown)
+    }
+    func summarizeListeningMap(labels: [LocalListeningMapLabel]) async throws -> String { "" }
+}
+
+/// Answers the first chapter, then is busy for every later call: a fault of the moment, not a verdict on the text.
+private final class BusyAfterFirstChapterModel: LocalFoundationModelClient, @unchecked Sendable {
+    private let lock = NSLock()
+    private var calls = 0
+    func availability() -> LocalFoundationModelAvailability { .available }
+    func summarizeInterjections(context: String) async throws -> String { "" }
+    func labelListeningMapChapter(text: String, chapterNumber: Int) async throws -> LocalListeningMapLabel {
+        let call = lock.withLock { calls += 1; return calls }
+        guard call == 1 else { throw LocalFoundationModelError.unavailable("busy") }
+        return LocalListeningMapLabel(title: "A model title", description: ChapterSentenceModel.sentence, eligibility: .eligible)
+    }
+    func summarizeListeningMap(labels: [LocalListeningMapLabel]) async throws -> String { "" }
 }
 
 private struct UnavailableFoundationModel: LocalFoundationModelClient {

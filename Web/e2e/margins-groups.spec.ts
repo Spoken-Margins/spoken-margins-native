@@ -33,8 +33,8 @@ async function marginOnFourEpisodes(page: Page): Promise<void> {
 test('a long Margins list opens on the newest group, and a group’s title opens and folds it', async ({ page }, info) => {
   await page.goto('./#following');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  await page.getByLabel('Show name, or a feed or Substack address').fill(`${FEED_ORIGIN}/enclosure-only-episodes.rss`);
-  await page.getByRole('dialog', { name: 'Follow a show' }).getByRole('button', { name: 'Follow' }).click();
+  await page.getByLabel('Name of a show or episode, or a feed link').fill(`${FEED_ORIGIN}/enclosure-only-episodes.rss`);
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
   await expect(page.getByText(/Following .*episode/)).toBeVisible();
   await marginOnFourEpisodes(page);
   await page.reload();

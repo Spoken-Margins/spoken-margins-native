@@ -18,10 +18,9 @@
 # While `Web/package.json` is not on the branch (the UI is still landing), the job says so and passes without
 # installing anything. Once it is there the job runs for real, with no further workflow change.
 #
-# No secrets, a read-only token, no pull_request_target, same-repo PRs only. This workflow touches `.github/`, so
-# the runner never merges a PR that changes it: it waits for the owner's merge tap. This check holds up `automerge`
-# (#3535): the runner waits for "hosted web: build and Playwright" on any diff in `paths` below (lane-runner.py
-# hosted_web_check, test-scope.py HOSTED_WEB_PREFIXES; a test keeps them equal). Rename the job there too.
+# No secrets, a read-only token, no pull_request_target, same-repo PRs only. A PR that changes this file waits for
+# the owner's merge tap, like any `.github/` change. "hosted web: build and Playwright" is a required check of the
+# "protect main" ruleset (#3535, #4693): rename the job there too.
 #
 # Dispatch it by hand on any branch with `gh workflow run hosted-web.yml --ref <branch>`.
 name: hosted-web
@@ -33,7 +32,7 @@ on:
     # No paths filter: a required check must report on every PR and merge group, and a workflow a paths filter skips
     # leaves its check pending, which would block the merge queue (#4693). The `changes` job below (hosted Linux,
     # seconds) decides instead: the web app, the share-link page its specs drive on the real server (#3355), and this
-    # file, so a change to the job proves itself. With none of them changed, `web` and `rearm` are skipped, and a
+    # file, so a change to the job proves itself. With none of them changed, `web` is skipped, and a
     # skipped job reports success.
   # GitHub's merge queue (#4693): harmless until the "protect main" ruleset requires the queue.
   merge_group:
@@ -226,43 +225,3 @@ jobs:
         run: |
           seconds=$(( $(date +%s) - STARTED ))
           echo "hosted web took ${seconds}s on ${ImageOS:-$RUNNER_OS}." | tee -a "$GITHUB_STEP_SUMMARY"
-
-  rearm:
-    # Start the merge run of each armed PR on this head again, now that this workflow run is over (lane-runner.py
-    # WAITING, scripts/lane_rearm.py). It is a job here, not a workflow_run workflow, because GitHub starts no
-    # workflow_run for a run that GITHUB_TOKEN caused, and the lane's own dispatches of this workflow are such runs:
-    # their PRs would never have been started again. A dispatch sent with GITHUB_TOKEN does start lane.yml. It waits for
-    # every other job, so the PR's last check has recorded before the merge run reads it. `always()` also runs it after
-    # a failure or a cancel, so the PR gets its report (a PASS, or a FAIL it can be fixed from). The script comes from the PR's base
-    # (the trunk, or the lane-check/** base under test), never the PR's head, and the head reaches the shell only through env. Same-repo runs only.
-    name: rearm
-    needs: [changes, web]
-    # Not in a merge group (the queue merges, not the lane), and not when `web` had nothing to test (the PR's other
-    # workflows re-arm it, as before the paths filter moved into `changes`).
-    if: always() && github.event_name != 'merge_group' && needs.changes.outputs.web == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: write  # dispatching lane.yml
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: ${{ github.event.pull_request.base.ref || vars.SM_TRUNK || 'main' }}
-          persist-credentials: false
-          sparse-checkout: scripts/lane_rearm.py
-          sparse-checkout-cone-mode: false
-      - name: Start the merge run of each armed PR on this head
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          SM_TRUNK: ${{ vars.SM_TRUNK || 'main' }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          RESULTS: ${{ needs.web.result }}
-        run: |
-          if [ ! -f scripts/lane_rearm.py ]; then
-            echo "::notice::scripts/lane_rearm.py is not on the trunk; nothing started."
-            exit 0
-          fi
-          python3 scripts/lane_rearm.py --head "$HEAD_SHA" --results "$RESULTS"

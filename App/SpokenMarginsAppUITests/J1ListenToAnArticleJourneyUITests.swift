@@ -59,12 +59,9 @@ final class J1ListenToAnArticleJourneyUITests: XCTestCase {
 
             let playPause = app.buttons["playback.play.button"]
             XCTAssertTrue(playPause.waitForExistence(timeout: 5), "Playback control is missing")
-            let playing = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "label == %@ AND enabled == true", "Pause"),
-                object: playPause
-            )
-            XCTAssertEqual(XCTWaiter().wait(for: [playing], timeout: 10), .completed,
-                           "Article never reached the visible playing state")
+            if let stalled = app.waitForPlaybackStart(timeout: 10, requireEnabled: true) {
+                XCTFail("Article never reached the visible playing state: \(stalled)")
+            }
 
             let current = currentSentence
             XCTAssertTrue(current.waitForExistence(timeout: 5), "The article's live passage is missing")

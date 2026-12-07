@@ -146,8 +146,7 @@ class HostedPortableWorkflowTests(unittest.TestCase):
         return [name for name in needs if name not in ('scope', 'guards')]
 
     def test_no_workflow_job_runs_on_the_vps(self):
-        # #2442, #2383: CI left the owner's VPS. linux-t1.yml is gone, and the lane-open pings keep their 10-minute
-        # limit on a data branch (a compare-and-swap in ops/lane/sm_lane_open.py), not on the VPS runner's disk.
+        # #2442, #2383: CI left the owner's VPS. linux-t1.yml is gone.
         workflows = ROOT / '.github/workflows'
         self.assertFalse((workflows / 'linux-t1.yml').exists())
         on_vps = {}

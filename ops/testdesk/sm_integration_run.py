@@ -46,7 +46,6 @@ HOSTED_WORKFLOW = 'hosted-integration.yml'
 MAIN_T3_WORKFLOW = 'main-t3.yml'      # the trunk's one scheduled simulator run since #4573
 JOURNEY_TARGET = 'SpokenMarginsAppUITests'  # scripted journeys; the Mac's confirm run re-runs app tests only
 HOSTED_GRACE_SECONDS = 5 * 60        # how long a new tip waits for its hosted run to appear before the Mac tests it
-LANE_YIELD_SECONDS = 3 * 60 * 60     # lane app tests go first, unless the trunk has gone this long untested
 MIN_FREE_GB = 10
 PER_BUILD_GB = 4
 RERUNS = 2
@@ -81,8 +80,6 @@ JOURNEYS_REPORT_RE = re.compile(rf'^Lane report {JOURNEYS_KIND}-([0-9a-f]{{7,40}
 JOURNEYS_NOT_ON_TIP = ('scripted journeys: not run on a tip; they run when a phone build is cut and before an upload '
                        f'(Lane report {JOURNEYS_KIND}-<sha7>, #3669)')
 REQUEST_MAX_AGE_SECONDS = 3 * 24 * 60 * 60   # a journeys request nobody could take in this long is stale
-LANE_REQUEST_RE = re.compile(r'^\s*/lane\s+T(\d)\b', re.M)  # as scripts/lane-runner.py reads requests
-WAITING_STATUSES = {'queued', 'waiting', 'pending', 'requested'}
 
 
 # Pure decisions and text: no simulator, GitHub or Claude needed in host tests.
@@ -110,13 +107,6 @@ def journey_reported(bodies: list[str]) -> list[tuple[str, str]]:
 
 def last_green(reports: list[tuple[str, str]]) -> Optional[str]:
     return next((sha7 for sha7, verdict in reversed(reports) if verdict == 'PASS'), None)
-
-
-def report_time(comments: list[dict]) -> Optional[float]:
-    """When the newest integration report on #184 was posted, whoever ran it."""
-    times = [dt.datetime.fromisoformat(c['created_at'].replace('Z', '+00:00')).timestamp()
-             for c in comments if reported([c['body']])]
-    return max(times, default=None)
 
 
 def hosted_fail_to_handle(comments: list[dict], handled: dict) -> Optional[dict]:
@@ -165,39 +155,20 @@ def split_journeys(failed: list[str]) -> tuple[list[str], list[str]]:
     return [t for t in failed if t not in journeys], journeys
 
 
-def lane_requests_waiting(runs: list[dict]) -> list[int]:
-    """PRs with a /lane request waiting for a lane runner, from lane.yml's run names (#860 format)."""
-    prs = []
-    for r in runs:
-        match = re.search(r'\bpr=(\d+)\b.*\blane=true\b', r.get('displayTitle') or '')
-        if r.get('status') in WAITING_STATUSES and match and int(match.group(1)) not in prs:
-            prs.append(int(match.group(1)))
-    return prs
-
-
-def needs_simulator(comment_bodies: list[str]) -> bool:
-    """Whether a PR's newest /lane request is T3 or above (app tests on a simulator), not a T2 build."""
-    tiers = [int(m) for body in comment_bodies for m in LANE_REQUEST_RE.findall(body or '')]
-    return bool(tiers) and tiers[-1] >= 3
-
-
-def hold_reason(sha: str, state: dict, reports: list[tuple[str, str]], now: float,
-                pressure: Optional[int], free_bytes: int, builds: int, slot_busy: bool,
-                lane_waiting: list[int] = (), last_tested: Optional[float] = None) -> Optional[str]:
+def hold_reason(sha: str, state: dict, reports: list[tuple[str, str]],
+                pressure: Optional[int], free_bytes: int, builds: int, slot_busy: bool) -> Optional[str]:
     """Why this tick tests nothing, or None. Cheapest and most final reasons first.
 
-    There is no fixed spacing: a new tip is tested as soon as the Mac has room. Lane app tests
-    waiting for the simulator go first, because they decide what merges, unless the trunk has gone
-    LANE_YIELD_SECONDS without an integration run (a busy lane must not starve it)."""
+    There is no fixed spacing: a new tip is tested as soon as the Mac has room. (Until #4769 it also
+    yielded to per-PR lane app tests waiting for the simulator; lane.yml is gone.)"""
     if sha in state.get('results', {}):
         return 'already tested ' + sha[:7]
     if any(sha7 == sha[:7] for sha7, _ in reports):
         return f'#{REPORT_ISSUE} already has an integration report for {sha[:7]}'
-    return room_reason(now, pressure, free_bytes, builds, slot_busy, lane_waiting, last_tested)
+    return room_reason(pressure, free_bytes, builds, slot_busy)
 
 
-def room_reason(now: float, pressure: Optional[int], free_bytes: int, builds: int, slot_busy: bool,
-                lane_waiting: list[int] = (), last_tested: Optional[float] = None) -> Optional[str]:
+def room_reason(pressure: Optional[int], free_bytes: int, builds: int, slot_busy: bool) -> Optional[str]:
     """Why the Mac has no room for a simulator run now, or None."""
     if pressure != 1:
         return f"memory pressure is {lane_slots.PRESSURE_NAMES.get(pressure, 'unreadable')}, not normal"
@@ -206,9 +177,6 @@ def room_reason(now: float, pressure: Optional[int], free_bytes: int, builds: in
         return f'{free_bytes / 10**9:.0f} GB free, needs {need} GB ({builds} build(s) running)'
     if slot_busy:
         return 'Mac-wide simulator slot is busy'
-    if lane_waiting and last_tested is not None and now - last_tested < LANE_YIELD_SECONDS:
-        return ('lane app tests are waiting (' + ', '.join(f'#{n}' for n in lane_waiting)
-                + '); they go first')
     return None
 
 
@@ -780,20 +748,6 @@ class Ops:
 
     def commit_time(self, sha: str) -> float:
         return float(self.must(['git', 'log', '-1', '--format=%ct', sha]).stdout.strip())
-
-    def lane_waiting(self) -> list[int]:
-        """PRs whose waiting /lane request needs the simulator. A GitHub error counts as none
-        waiting: the simulator slot itself is still taken exclusively, so the lane can't be hurt."""
-        try:
-            runs = self.gh_json(['run', 'list', '-R', REPO, '--workflow', 'lane.yml', '--limit', '50',
-                                 '--json', 'status,displayTitle'])
-            return [n for n in lane_requests_waiting(runs or [])
-                    if needs_simulator([c.get('body') or '' for c in comment_trust.trusted_only(json.loads(self.must(
-                        ['gh', 'api', '--paginate', f'repos/{REPO}/issues/{n}/comments',
-                         '--jq', '[.[] | {body, author_association, user: {login: .user.login}}]']).stdout or '[]'))])]
-        except (RuntimeError, ValueError) as error:
-            self.log('lane queue unreadable, not waiting for it: ' + str(error)[:200])
-            return []
 
     def free_bytes(self) -> int:
         return shutil.disk_usage(self.repo_root).free
@@ -1554,9 +1508,8 @@ def take_journeys_request(ops: Ops, now: float, comments: list[dict]) -> Optiona
         if sha[:7] in settled:
             path.unlink(missing_ok=True)
             continue
-        # Lane app tests that decide merges go first, as for a tip; a request waits at most LANE_YIELD_SECONDS for them.
-        why = room_reason(now, lane_slots.memory_pressure_level(), ops.free_bytes(), ops.builds_running(),
-                          lane_slots.simulator_job_running(), ops.lane_waiting(), request['requested']) \
+        why = room_reason(lane_slots.memory_pressure_level(), ops.free_bytes(), ops.builds_running(),
+                          lane_slots.simulator_job_running()) \
             or ops.simctl_problem()
         if why:
             ops.log(f'hold: the scripted journeys for {sha[:7]} wait: {why}')
@@ -1610,10 +1563,8 @@ def tick(ops: Ops, dry_run: bool = False) -> str:
         outcome = defer_to_hosted(ops, state, path, comments, reports, now, dry_run, sha)
         if outcome:
             return outcome
-    tested = [t for t in (report_time(comments), state.get('last_started')) if t is not None]
-    why = hold_reason(sha, state, reports, now, lane_slots.memory_pressure_level(), ops.free_bytes(),
-                      ops.builds_running(), lane_slots.simulator_job_running(),
-                      ops.lane_waiting(), max(tested, default=None))
+    why = hold_reason(sha, state, reports, lane_slots.memory_pressure_level(), ops.free_bytes(),
+                      ops.builds_running(), lane_slots.simulator_job_running())
     if why:
         say('hold: ' + why)
         return 'held'
@@ -1762,8 +1713,8 @@ def defer_to_hosted(ops: Ops, state: dict, path: Path, comments: list[dict], rep
             return None
         say(f'hold: hosted integration is on ({HOSTED_VARIABLE}); {why}')
         return 'deferred'
-    # A confirmed failure on the trunk goes ahead of waiting lane requests ("revert first", #1180).
-    why = room_reason(now, lane_slots.memory_pressure_level(), ops.free_bytes(), ops.builds_running(),
+    # A confirmed failure on the trunk goes ahead of everything else ("revert first", #1180).
+    why = room_reason(lane_slots.memory_pressure_level(), ops.free_bytes(), ops.builds_running(),
                       lane_slots.simulator_job_running())
     if why:
         say('hold: ' + why)

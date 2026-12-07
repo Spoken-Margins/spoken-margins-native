@@ -453,7 +453,7 @@ final class J9HearNewMarginsJourneyUITests: XCTestCase {
 
     private func waitUntilPlaying(_ message: String) throws {
         XCTAssertTrue(playPause.waitForExistence(timeout: 5), "Playback control is missing")
-        waitUntil(message, timeout: 10) { self.playPause.isEnabled && self.playPause.label == "Pause" }
+        if let stalled = app.waitForPlaybackStart(timeout: 10, requireEnabled: true) { XCTFail("\(message): \(stalled)") }
     }
 
     /// Taps the position slider at a fraction of its width, as a listener would.

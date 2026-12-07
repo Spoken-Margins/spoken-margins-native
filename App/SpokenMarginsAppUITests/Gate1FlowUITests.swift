@@ -58,7 +58,7 @@ final class Gate1FlowUITests: XCTestCase {
         editor.typeText(#"{"schemaVersion":"spoken-margins.listening-edition.v1","title":"Portable test article","text":"A short source.","generator":"Fixture author","overview":"An overview","scenes":[{"title":"A scene","description":"Orientation text","summary":"Summary text","startBlock":1,"endBlock":1}]}"#)
         scrollToButton(containingLabel: "Preview").tap()
         let keyboardDismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
-        XCTAssertEqual(XCTWaiter().wait(for: [keyboardDismissed], timeout: 3), .completed)
+        XCTAssertEqual(XCTWaiter().wait(for: [keyboardDismissed], timeout: 3), .completed, "Preview left the keyboard up")
         XCTAssertTrue(app.staticTexts["Portable test article"].waitForExistence(timeout: 5))
         // The Import button is pinned to the bottom of the screen, so it is hittable without scrolling (#1472).
         let importButton = app.buttons["listeningEdition.import"]
@@ -104,8 +104,7 @@ final class Gate1FlowUITests: XCTestCase {
         captureScreen(named: "long-response-action-and-editor")
         action.tap()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
-        let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Pause"), object: app.buttons["playback.play.button"])
-        XCTAssertEqual(XCTWaiter().wait(for: [playing], timeout: 15), .completed)
+        if let stalled = app.waitForPlaybackStart(timeout: 15) { XCTFail("The response never played: \(stalled)") }
     }
 
     func testPlaybackScrubberAcceptsPhysicalDrag() throws {
@@ -124,8 +123,10 @@ final class Gate1FlowUITests: XCTestCase {
         start.tap()
         let slider = app.sliders["playback.scrubber"]
         XCTAssertTrue(slider.waitForExistence(timeout: 8), app.debugDescription)
-        let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Pause"), object: app.buttons["playback.play.button"])
-        XCTAssertEqual(XCTWaiter().wait(for: [playing], timeout: 60), .completed)
+        if let stalled = app.waitForPlaybackStart(timeout: 60) {
+            XCTFail("The article never played: \(stalled)")
+            return
+        }
         func percent() -> Double {
             Double((slider.value as? String ?? "").components(separatedBy: " ").first ?? "") ?? -1
         }
@@ -196,7 +197,10 @@ final class Gate1FlowUITests: XCTestCase {
         XCTAssertTrue(element("export.screen").waitForExistence(timeout: 4))
         XCTAssertTrue(element("export.preview").waitForExistence(timeout: 4))
 
+        // Opened from the player, Export's Back returns to the player (#5601); Library then shows the mini-player.
         app.buttons["export.home.button"].tap()
+        XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 4))
+        app.buttons["playback.home.button"].tap()
         XCTAssertTrue(element("home.screen").waitForExistence(timeout: 4))
         XCTAssertTrue(element("miniPlayer.bar").waitForExistence(timeout: 4))
         XCTAssertTrue(element("miniPlayer.close.button").exists)
@@ -386,10 +390,9 @@ final class Gate1FlowUITests: XCTestCase {
         let timelineButton = scrollToElement("playback.timeline.button")
         XCTAssertEqual(timelineButton.label, "Timeline")
         XCTAssertFalse(timelineButton.label.contains("\n"))
-        app.buttons["playback.options.button"].tap()
-        // Listening options opens at a medium height, so Export can sit below the fold; scroll to it (#2717).
+        // Export is on the player's own row, beside Share, since #5601 (it was inside Listening options, #2717).
         XCTAssertTrue(scrollToButtonIdentified("playback.export.button").isHittable)
-        app.buttons["Done"].tap()
+        XCTAssertEqual(app.buttons.matching(identifier: "playback.shareMargins.button").count, 1, "One Share on the player")
 
         let playbackScroll = app.scrollViews.firstMatch
         let playbackControls = element("playback.controls")
@@ -652,7 +655,9 @@ final class Gate1FlowUITests: XCTestCase {
         seededStart.tap()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
         let playPause = element("playback.play.button")
-        XCTAssertTrue(waitUntil(playPause, "label == %@ AND enabled == true", "Pause", timeout: 20), "The episode never reached the playing state")
+        if let stalled = app.waitForPlaybackStart(timeout: 20, requireEnabled: true) {
+            XCTFail("The episode never reached the playing state: \(stalled)")
+        }
         scrollToElement("playback.interject.button").tap()
 
         XCTAssertTrue(element("recording.screen").waitForExistence(timeout: 4))
@@ -737,8 +742,7 @@ final class Gate1FlowUITests: XCTestCase {
     /// #3547: on the Live session setup form, Done closes the keyboard, and Start Session is tappable with the
     /// keyboard still up (no scroll first).
     func testLiveSessionSetupDoneClosesTheKeyboardAndStartIsReachableWithItUp() throws {
-        app.buttons["home.addSource.button"].tap()
-        scrollToElement("addSource.route.liveSession").tap()
+        openLiveSessionMeetingSetup()
         let title = element("liveSession.setup.title")
         XCTAssertTrue(title.waitForExistence(timeout: 6))
         title.tap()
@@ -830,9 +834,18 @@ final class Gate1FlowUITests: XCTestCase {
         return parts.compactMap { $0 }.reduce(0) { $0 * 60 + $1 }
     }
 
-    private func startLiveSession() {
+    /// Add Source's Live session opens on the start screen's kind tiles (#1989); Meeting, the kind the old one-page setup
+    /// started on, opens the setup form in a sheet with Start Session pinned at its foot.
+    private func openLiveSessionMeetingSetup() {
         app.buttons["home.addSource.button"].tap()
         scrollToElement("addSource.route.liveSession").tap()
+        let meeting = app.buttons["liveSession.kind.meeting"]
+        XCTAssertTrue(meeting.waitForExistence(timeout: 6), "The Live session start screen has no Meeting tile")
+        meeting.tap()
+    }
+
+    private func startLiveSession() {
+        openLiveSessionMeetingSetup()
         let start = app.buttons["liveSession.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 6))
         start.tap()
@@ -1055,8 +1068,7 @@ final class Gate1FlowUITests: XCTestCase {
     }
 
     private func openPlaybackExport() {
-        element("playback.options.button").tap()
-        let export = scrollToElement("playback.export.button")
+        let export = scrollToElement("playback.export.button") // on the player's row since #5601
         XCTAssertTrue(export.isHittable)
         export.tap()
     }

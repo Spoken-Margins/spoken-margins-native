@@ -35,7 +35,7 @@ final class ListeningOptionsLayoutTests: XCTestCase {
                 .font(.footnote)
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.caption = $0 }
-            ListeningOptionsActionDock(exportDisabled: false, showDetails: {}, showTimeline: {}, showExport: {})
+            ListeningOptionsActionDock(showDetails: {}, showTimeline: {})
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.dock = $0 }
         }
         .environment(\.dynamicTypeSize, size)
@@ -79,7 +79,7 @@ final class ListeningOptionsLayoutTests: XCTestCase {
     func testEveryRowStaysInsideTheSheetAtTheLargestTextSize() async throws {
         for width in Self.widths {
             let frames = try await frames(width: width, size: .accessibility5)
-            assertInside(frames.dock, width: width, "The Details, Timeline and Export row")
+            assertInside(frames.dock, width: width, "The Details and Timeline row")
             assertInside(frames.caption, width: width, "The caption")
         }
     }
@@ -88,7 +88,7 @@ final class ListeningOptionsLayoutTests: XCTestCase {
     func testTheBottomRowIsOneRowAtTheDefaultSize() async throws {
         for width in Self.widths {
             let frames = try await frames(width: width, size: .large)
-            assertInside(frames.dock, width: width, "The Details, Timeline and Export row")
+            assertInside(frames.dock, width: width, "The Details and Timeline row")
             // One row is about 76 pt (48 pt buttons, their bordered padding, 8 pt either side); stacked is over 120.
             XCTAssertLessThan(frames.dock.height, 100, "one row of 48 pt buttons, not two: \(frames.dock)")
         }

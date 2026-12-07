@@ -26,8 +26,8 @@ test('follow a show, play, write a Margin, find it in Margins, and resume after 
 
   // Follow the fixture feed by its address.
   await page.getByRole('button', { name: 'Find a show to follow' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Follow a show' });
-  await sheet.getByLabel('Show name, or a feed or Substack address').fill(FEED);
+  const sheet = page.getByRole('dialog', { name: 'Find a show or episode' });
+  await sheet.getByLabel('Name of a show or episode, or a feed link').fill(FEED);
   await shot(page, info, '02-follow-sheet');
   await sheet.getByRole('button', { name: 'Follow' }).click();
   await expect(page.getByText('Following Spoken Margins Test Show. Open it to pick episodes for your Library.')).toBeVisible();
@@ -176,8 +176,8 @@ test('follow a show, play, write a Margin, find it in Margins, and resume after 
 test('record a voice Margin with the microphone', async ({ page }, info) => {
   await page.goto('./#following');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  await page.getByLabel('Show name, or a feed or Substack address').fill(FEED);
-  await page.getByRole('dialog', { name: 'Follow a show' }).getByRole('button', { name: 'Follow' }).click();
+  await page.getByLabel('Name of a show or episode, or a feed link').fill(FEED);
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
   await page.getByRole('button', { name: /Play the newest episode/ }).click();
   const nowPlaying = page.getByRole('dialog', { name: /Episode 3/ });
   await expect.poll(() => elapsed(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
@@ -248,8 +248,8 @@ test('record a voice Margin with the microphone', async ({ page }, info) => {
 test('a feed the browser cannot read asks once before using the server', async ({ page }, info) => {
   await page.goto('./#following');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  await page.getByLabel('Show name, or a feed or Substack address').fill('https://blocked.test/feed.rss');
-  await page.getByRole('dialog', { name: 'Follow a show' }).getByRole('button', { name: 'Follow' }).click();
+  await page.getByLabel('Name of a show or episode, or a feed link').fill('https://blocked.test/feed.rss');
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
   const ask = page.getByRole('dialog', { name: 'Read this feed through our server?' });
   await expect(ask).toBeVisible();
   await expect(ask).toContainText('keeps nothing');
@@ -258,11 +258,11 @@ test('a feed the browser cannot read asks once before using the server', async (
   await expect(page.getByRole('alert')).toContainText('can only be read through our server');
 
   // Asked once: trying again doesn't ask a second time, and says where to turn it on.
-  await page.getByRole('dialog', { name: 'Follow a show' }).getByRole('button', { name: 'Follow' }).click();
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
   await expect(page.getByRole('alert')).toContainText('off in Settings');
   await expect(ask).toHaveCount(0);
 
-  await page.getByRole('dialog', { name: 'Follow a show' }).getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Close' }).click();
   await tab(page, 'Settings');
   const relaySwitch = page.getByRole('switch', { name: /Use the server for feeds that need it/ });
   await expect(relaySwitch).not.toBeChecked();
@@ -317,8 +317,8 @@ test('every control has a name and a target of at least 44 px, in every state', 
   await page.goto('./#following');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
   expect(await checkControls(page), 'Follow sheet').toEqual([]);
-  await page.getByLabel('Show name, or a feed or Substack address').fill(FEED);
-  await page.getByRole('dialog', { name: 'Follow a show' }).getByRole('button', { name: 'Follow' }).click();
+  await page.getByLabel('Name of a show or episode, or a feed link').fill(FEED);
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
   await expect(page.getByRole('heading', { name: 'Following' })).toBeVisible();
   await page.getByRole('button', { name: /^Open Spoken Margins Test Show/ }).click();
   expect(await checkControls(page), 'Show screen').toEqual([]);
@@ -353,8 +353,8 @@ test('every control has a name and a target of at least 44 px, in every state', 
 
   await tab(page, 'Following');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  await page.getByLabel('Show name, or a feed or Substack address').fill('https://blocked.test/feed.rss');
-  await page.getByRole('dialog', { name: 'Follow a show' }).getByRole('button', { name: 'Follow' }).click();
+  await page.getByLabel('Name of a show or episode, or a feed link').fill('https://blocked.test/feed.rss');
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
   await expect(page.getByRole('dialog', { name: 'Read this feed through our server?' })).toBeVisible();
   expect(await checkControls(page), 'Relay question').toEqual([]);
 });
@@ -369,9 +369,9 @@ test('nothing scrolls sideways at 320 px wide, even with text at 200%', async ({
     );
   await page.goto('./#following');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  await page.getByLabel('Show name, or a feed or Substack address').fill(FEED);
+  await page.getByLabel('Name of a show or episode, or a feed link').fill(FEED);
   expect(await overflow(), 'Follow sheet').toEqual([]);
-  await page.getByRole('dialog', { name: 'Follow a show' }).getByRole('button', { name: 'Follow' }).click();
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
   await page.getByRole('button', { name: /Play the newest episode/ }).click();
   await page.getByRole('button', { name: 'Write a Margin' }).click();
   await page.getByLabel(/Your Margin at/).fill('A note.');
@@ -404,8 +404,8 @@ test('lock-screen and notification controls drive the player', async ({ page }) 
   });
   await page.goto('./#following');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  await page.getByLabel('Show name, or a feed or Substack address').fill(FEED);
-  await page.getByRole('dialog', { name: 'Follow a show' }).getByRole('button', { name: 'Follow' }).click();
+  await page.getByLabel('Name of a show or episode, or a feed link').fill(FEED);
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
   await page.getByRole('button', { name: /Play the newest episode/ }).click();
   await expect.poll(() => elapsed(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
   expect(await page.evaluate(() => navigator.mediaSession.metadata?.title)).toBe('Episode 3: No link, GUID and audio');
@@ -438,8 +438,8 @@ test('closing a layer puts focus back where the listener was', async ({ page }) 
   await page.keyboard.press('Escape');
   await expect.poll(focused).toBe('Follow a show');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  await page.getByLabel('Show name, or a feed or Substack address').fill(FEED);
-  await page.getByRole('dialog', { name: 'Follow a show' }).getByRole('button', { name: 'Follow' }).click();
+  await page.getByLabel('Name of a show or episode, or a feed link').fill(FEED);
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
 
   // A show's screen and back again.
   await page.getByRole('button', { name: /^Open Spoken Margins Test Show/ }).click();

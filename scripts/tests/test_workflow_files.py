@@ -356,8 +356,10 @@ class GuardsRunBeforeTheMacs(unittest.TestCase):
         self.assertEqual(' '.join(stop['if'].split()), "always() && needs.guards.outputs.red == 'true'")
         self.assertIn('gh run cancel', stop['steps'][0]['run'])
 
-    def test_rearm_still_waits_for_every_other_job(self):
-        self.assertEqual(sorted(self.needs(self.jobs['rearm'])), sorted(name for name in self.jobs if name != 'rearm'))
+    def test_no_job_dispatches_the_retired_lane(self):
+        # #4769: the `rearm` jobs dispatched lane.yml through scripts/lane_rearm.py; both are gone.
+        self.assertNotIn('rearm', self.jobs)
+        self.assertNotIn('lane_rearm', (ROOT / '.github/workflows/hosted-portable.yml').read_text())
 
     def test_the_required_check_names_are_all_still_here_and_guards_is_not_one(self):
         names = {job.get('name') for job in self.jobs.values()}

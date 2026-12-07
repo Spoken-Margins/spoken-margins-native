@@ -106,6 +106,56 @@ public enum ListeningMapSummaryValidator {
         )
     }
 
+    /// A chapter summary is one plain sentence under this many characters (#2060, Defaults taken 7); the limit is
+    /// checked at 120 so a slightly long sentence still passes.
+    public static let maximumChapterSummaryCharacters = 120
+
+    /// Checks the on-device model's sentence for one publisher chapter (#2060). The title rules are skipped: the chapter
+    /// keeps the publisher's title, given here as `publisherTitle`, and a bad or missing model title never rejects the
+    /// sentence. It keeps the 28-word limit, the 10-word copy run and the grounding checks, and adds a 120-character limit.
+    /// An `unknown` eligibility is kept as eligible, since a publisher's chapter is editorial unless the model says it is
+    /// an ad; `excluded` stays excluded.
+    public static func validateChapterSummary(
+        description rawDescription: String,
+        eligibility: PortableSceneEligibility?,
+        eligibilityReason rawReason: String?,
+        publisherTitle: String,
+        sourceText: String,
+        language: String? = nil
+    ) throws -> SceneLabel {
+        let description = rawDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !description.isEmpty else { throw Rejection.empty }
+        guard description.count <= maximumChapterSummaryCharacters,
+              words(description).count <= maximumDescriptionWords else { throw Rejection.tooLong }
+        let reason = rawReason?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard reason.map({ $0.count <= maximumEligibilityReasonCharacters }) ?? true else { throw Rejection.tooLong }
+        guard !containsSharedRun(lhs: words(description), rhs: words(sourceText), length: maximumQuotedRunWords) else {
+            throw Rejection.excessiveSourceQuotation
+        }
+        let lowered = " \(words(description).joined(separator: " ")) "
+        if let phrase = instructionPhrases.first(where: { lowered.contains(" \($0) ") }) {
+            throw Rejection.instructionLikeText(phrase)
+        }
+        // The publisher's title is part of what the listener sees with the sentence, so a name or number from it is grounded.
+        let grounding = "\(publisherTitle) \(sourceText)"
+        let sourceNumbers = numbers(in: grounding)
+        if let number = numbers(in: description).first(where: { !sourceNumbers.contains($0) }) {
+            throw Rejection.ungroundedNumber(number)
+        }
+        let sourceWordSet = Set(words(grounding))
+        let names = capitalisedNames(in: description, nounsCapitalised: capitalisesNouns(language))
+        if let name = names.first(where: { !sourceWordSet.contains($0.lowercased()) }) {
+            throw Rejection.ungroundedName(name)
+        }
+        let kept: PortableSceneEligibility = eligibility == .excluded ? .excluded : .eligible
+        return SceneLabel(
+            title: publisherTitle,
+            description: description,
+            eligibility: kept,
+            eligibilityReason: reason?.isEmpty == true ? nil : reason
+        )
+    }
+
     /// What a scene stores as its spoken summary. Only a scene the model positively called editorial keeps
     /// one; an ad, music or an unknown span keeps its title and stays playable, and Skim skips its summary.
     public static func storedSummary(

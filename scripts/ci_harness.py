@@ -807,7 +807,7 @@ def simulate(case: Case, tree) -> dict:
 
 KINDS = {
     'docs': ['docs/contributing/example.md'],
-    'lane-script': ['scripts/lane_dedupe.py'],
+    'lane-script': ['scripts/lane_conflicts.py'],
     'sessionkit': ['Packages/SessionKit/Sources/SessionKit/Example.swift'],
     'app-audio': ['App/SpokenMarginsApp/Sources/SpokenMarginsApp/PlaybackExample.swift'],
     'web': ['Web/src/example.ts'],

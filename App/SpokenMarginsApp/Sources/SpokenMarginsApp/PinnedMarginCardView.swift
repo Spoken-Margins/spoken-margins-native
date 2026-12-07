@@ -322,7 +322,8 @@ struct PinnedMarginCardBody: View {
         case .playMomentNow, .listen: "play.fill"
         case .keepListening, .stopReview, .stopPlayingMine, .dismiss, .dismissSilentMargin, .dismissCaughtUp: "xmark"
         case .startEarlier: "gobackward.60"
-        case .letFriendKnow: "square.and.arrow.up"
+        // A message, not Margins: the share arrow means only Share Margins on the player (#5601).
+        case .letFriendKnow: "paperplane"
         }
     }
 }

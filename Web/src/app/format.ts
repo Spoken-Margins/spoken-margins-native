@@ -11,7 +11,7 @@ export function minutes(seconds: number | undefined): string {
   if (!seconds || !Number.isFinite(seconds)) return '';
   const m = Math.round(seconds / 60);
   if (m < 60) return `${Math.max(1, m)} min`;
-  return `${Math.floor(m / 60)} h ${m % 60} min`;
+  return m % 60 === 0 ? `${m / 60} h` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
 export function errorText(error: unknown): string {

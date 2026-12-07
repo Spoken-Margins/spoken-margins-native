@@ -85,6 +85,14 @@ struct LiveSessionStartSheet: View {
                         .accessibilityLabel("Close")
                         .accessibilityIdentifier("liveSession.book.close")
                 }
+                // As on the other start sheet: a sheet doesn't get the Live screen's keyboard Done (#3547).
+                ToolbarItemGroup(placement: .keyboard) {
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                    .accessibilityIdentifier("liveSession.keyboard.done")
+                    Spacer()
+                }
             }
         }
         .presentationDetents(pickedUp == nil ? [.large] : [.medium, .large])

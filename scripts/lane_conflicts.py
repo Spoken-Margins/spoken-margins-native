@@ -16,8 +16,7 @@ in a throwaway worktree. A clean merge changes nothing. A conflict
    `scripts/conflict_resolver.py` then merges the base in when the conflict is small, or hands the PR to the Mac
    finisher (`needs-mac`). A `conflict-resolver` PR the resolver has not acted on for STALE_HOURS goes to the
    finisher from here (`promote_stale`), so a broken resolver never strands it;
-3. cancels the PR's lane.yml runs whose Mac job has not started, so the queued slot is freed too;
-4. takes it out of GitHub's merge queue (#5302). A queued PR can't be pushed to ("Branches that are queued for
+3. takes it out of GitHub's merge queue (#5302). A queued PR can't be pushed to ("Branches that are queued for
    merging cannot be updated"), so the finisher could not push the fix, and a label removed with this job's
    GITHUB_TOKEN wakes no merge-queue-label-bridge run to dequeue it (#5276 sat queued 5 hours). So when GitHub says
    the PR is queued or set to auto-merge, this dispatches merge-queue-label-bridge.yml for that one PR; the bridge
@@ -27,7 +26,7 @@ A second case (#4538): git merges the PR cleanly but GitHub reports it as not me
 `dirty`; seen with a history that has more than one merge base). GitHub builds no merge ref for such a PR and so
 starts no `pull_request` workflow for it: removing and re-adding `automerge` does nothing, and the PR sits armed
 and silent. The sweep treats it as a hand-off of its own, with a comment that says to merge the base into the
-branch, unless a lane run for that head, its own or one dispatched for it, is already waiting or running.
+branch.
 
 The no-merge-ref case still goes to the Mac finisher (`needs-mac`): nothing in it is for a merge tool to resolve.
 
@@ -188,8 +187,8 @@ def comment_body(pr_base, base_sha, head, files):
             f'resolve the conflicts, push, and add `automerge` again; the resolver then leaves it alone. Otherwise '
             f'the conflict resolver (#5320) merges `{pr_base}` in when the conflict is small and re-arms the PR, or '
             f'hands it to the Mac finisher.\n\n'
-            f'Hosted conflict check (#683): `lane:queued` and `automerge` were removed and this PR\'s queued lane '
-            f'runs cancelled, so the Mac spends no slot on it. Nothing was pushed to the branch.\n'
+            f'Hosted conflict check (#683): `lane:queued` and `automerge` were removed, so '
+            f'nothing re-queues it. Nothing was pushed to the branch.\n'
             f'{marker(head, base_sha)}')
 
 
@@ -202,8 +201,8 @@ def finisher_body(pr_base, base_sha, head, files):
             f'Done when: `{pr_base}` is merged into the branch (no force-push), the conflicts are resolved, '
             f'the checks that covered the change pass, and the branch is pushed. Then arm it as before (`automerge`, '
             f'or a `/lane` request with `lane:queued`).\n\n'
-            f'Hosted conflict check (#683): `lane:queued` was removed and this PR\'s queued lane runs cancelled, so '
-            f'the Mac spends no slot on it. It had no `automerge`, so the conflict resolver, which re-arms what it '
+            f'Hosted conflict check (#683): `lane:queued` was removed, so nothing re-queues '
+            f'it. It had no `automerge`, so the conflict resolver, which re-arms what it '
             f'merges, leaves it alone. Nothing was pushed to the branch.\n'
             f'{marker(head, base_sha)}')
 
@@ -220,54 +219,14 @@ def no_merge_ref_body(pr_base, base_sha, head):
             f'{marker(head, base_sha, "no-merge-ref")}')
 
 
-def live_lane_runs(api):
-    """Queued or running lane.yml runs of both kinds: a PR's own, and the ones dispatched for it (release hand-off, audit).
-
-    `lane_dedupe.active_runs` sees only `pull_request` runs, on purpose; a PR GitHub can't merge gets its run by
-    `workflow_dispatch`, and that run must not lose its label under it. More than a page, or an API error, raises.
-    """
-    import lane_dedupe
-    runs = dict(lane_dedupe.active_runs(api))
-    for status in lane_dedupe.ACTIVE:
-        page = api.get(f'actions/workflows/lane.yml/runs?event=workflow_dispatch&status={status}&per_page=100')
-        if page['total_count'] > len(page['workflow_runs']):
-            raise ValueError(f'more than one page of dispatched {status} runs')
-        for found in page['workflow_runs']:
-            runs[found['id']] = found
-    return runs
-
-
 def github_cannot_merge(api, pr, head):
-    """True when GitHub says the PR can't be merged (`mergeable: false`) and no lane run for this head is live.
+    """True when GitHub says the PR can't be merged (`mergeable: false`) at this head.
 
-    `mergeable` is null while GitHub works it out; null, and any doubt, is not a yes. A live run for the head
-    means the PR got its run before GitHub's state changed, so it is left to finish.
+    `mergeable` is null while GitHub works it out; null, and any doubt, is not a yes.
     """
-    import lane_dedupe
     current = api.get(f'pulls/{pr}')
-    if (current.get('state') != 'open' or current['head']['sha'] != head or current.get('mergeable') is not False
-            or current.get('mergeable_state') not in (None, 'dirty')):
-        return False
-    for found in live_lane_runs(api).values():
-        info = lane_dedupe.parse_run_name(found.get('display_title'))
-        if info and info['pr'] == pr and info['head'] == head:
-            return False
-    return True
-
-
-def cancel_queued_runs(api, pr, head):
-    """Cancel the lane.yml runs for this PR head whose Mac jobs have not started. Returns the cancelled run ids."""
-    import lane_dedupe
-    cancelled = []
-    for run_id, run in sorted(lane_dedupe.active_runs(api).items()):
-        info = lane_dedupe.parse_run_name(run.get('display_title'))
-        if not info or info['pr'] != pr or info['head'] != head:
-            continue
-        if lane_dedupe.mac_job_started(lane_dedupe.mac_jobs(api, run_id)):
-            continue
-        api.post(f'actions/runs/{run_id}/cancel')
-        cancelled.append(run_id)
-    return cancelled
+    return (current.get('state') == 'open' and current['head']['sha'] == head and current.get('mergeable') is False
+            and current.get('mergeable_state') in (None, 'dirty'))
 
 
 QUEUE_STATE = '''query($owner: String!, $name: String!, $number: Int!) {
@@ -311,10 +270,9 @@ def remove_label(api, pr, name):
 
 
 def act_on_conflict(api, pr, base, base_sha, head, files, log=print, kind='conflict'):
-    """Comment once, move the labels, then cancel queued runs. Returns what was done.
+    """Comment once, move the labels, then take the PR out of the merge queue. Returns what was done.
 
-    The queued runs are cancelled only after both lane labels are off the PR: a PR that kept its labels but lost
-    its runs would wait with nothing to queue it again. Any failure stops the hand-off and leaves the rest alone.
+    Any failure stops the hand-off and leaves the rest alone.
     """
     done = []
     try:
@@ -357,12 +315,9 @@ def act_on_conflict(api, pr, base, base_sha, head, files, log=print, kind='confl
         if add not in labels:
             api.post(f'issues/{pr}/labels', {'labels[]': add})
             done.append(f'+{add}')
-        cancelled = cancel_queued_runs(api, pr, head)
-        if cancelled:
-            done.append('cancelled ' + ', '.join(str(run) for run in cancelled))
         # Last: the bridge takes out only a PR that already carries a hand-off label and no arming label.
         done += release_queue(api, pr, ((current.get('base') or {}).get('repo') or {}).get('default_branch') or 'main', log)
-    except (ImportError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         log(f'::warning::#{pr}: the conflict hand-off stopped ({describe(error)}); the Mac check still catches it.')
     return done
 
@@ -451,7 +406,7 @@ def sweep(api, remote, base, workdir, token=None, only=None, log=print):
         if not files:
             try:
                 blind = github_cannot_merge(api, pr, head)
-            except (ImportError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                 log(f'::warning::#{pr}: could not read GitHub\'s mergeable state ({describe(error)}); left as is.')
                 blind = False
             if not blind:

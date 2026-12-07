@@ -508,6 +508,13 @@ struct LiveSessionView: View, Equatable {
                             .tint(AppColors.evergreen)
                             .accessibilityLabel("Close")
                     }
+                    // A sheet is its own navigation stack, so the screen's keyboard Done never reaches it: the setup
+                    // form moved into this sheet with #1989 and lost the Done that #3547 gave it.
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Button("Done") { dismissKeyboard() }
+                            .accessibilityIdentifier("liveSession.keyboard.done")
+                        Spacer()
+                    }
                 }
             }
             .presentationDetents([.large])

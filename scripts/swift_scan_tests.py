@@ -43,7 +43,7 @@ SCANS = (
     'test_listener_tap_opens_off_main', 'test_listener_words', 'test_live_activity_colors', 'test_main_thread_labels',
     'test_map_text_gate', 'test_microphone_wording', 'test_mini_player_keep_out', 'test_opml_import_done_closes_host',
     'test_ordered_store_requests', 'test_outer_tap_frame', 'test_overview_docs', 'test_package_resolved',
-    'test_package_watch', 'test_phone_build_gate', 'test_playback_clock_followers', 'test_podcast_anchor_benchmark', 'test_publisher_audio_admission_gate',
+    'test_package_watch', 'test_phone_build_gate', 'test_playback_one_share', 'test_playback_clock_followers', 'test_podcast_anchor_benchmark', 'test_publisher_audio_admission_gate',
     'test_public_source_check_callers', 'test_recorder_failed_start', 'test_reduce_motion', 'test_release_gate',
     'test_repeat_trigger_scan', 'test_resume_owners', 'test_retired_names', 'test_row_accessibility_actions',
     'test_screen_change_cue', 'test_screen_title_heading', 'test_search_field_keyboard', 'test_segmented_picker_guard',
@@ -52,7 +52,7 @@ SCANS = (
     'test_sharing_kit', 'test_shipped_compat_filter', 'test_siri_phrases', 'test_smallest_type_guard',
     'test_system_callback_isolation', 'test_tap_target_styles', 'test_task_cost_map', 'test_test_clock_ceilings',
     'test_third_party_notices', 'test_tracked_presentations', 'test_type3_lookup_gate', 'test_ui_test_guided_tour_fetch',
-    'test_ui_test_hooks_debug_only', 'test_ui_test_scroll_view_lookups', 'test_voiceover_label_nits',
+    'test_ui_test_hooks_debug_only', 'test_ui_test_scroll_view_lookups', 'test_ui_test_waiter_messages', 'test_voiceover_label_nits',
     # This list's own guard, so a PR that adds a test reading App/ learns on its own check that it must list it.
     'test_swift_scan_tests',
 )

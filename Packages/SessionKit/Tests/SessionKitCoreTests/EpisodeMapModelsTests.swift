@@ -162,7 +162,7 @@ final class EpisodeMapModelsTests: XCTestCase {
         XCTAssertTrue(schedule.isSeekStable(at: origin.addingTimeInterval(5)))
     }
 
-    func testSceneSegmentationPreservesPublisherBoundsAndSplitsOnlyLongChapters() {
+    func testSceneSegmentationPreservesPublisherBoundsAndNeverSplitsAPublishersChapter() {
         let segments = stride(from: 0, to: 1_020_000, by: 30_000).enumerated().map { index, start in
             MediaTimelineSegment(
                 id: "s\(index)",
@@ -181,14 +181,12 @@ final class EpisodeMapModelsTests: XCTestCase {
         )
         let drafts = EpisodeSceneSegmenter.makeDrafts(timeline: timeline)
 
-        XCTAssertEqual(drafts.first?.startMs, 0)
-        XCTAssertEqual(drafts.first?.endMs, 60_000)
-        XCTAssertEqual(drafts.first?.publisherTitle, "Short")
-        let longDrafts = drafts.filter { $0.publisherTitle == "Long" }
-        XCTAssertFalse(longDrafts.isEmpty)
-        XCTAssertTrue(longDrafts.allSatisfy {
-            $0.startMs >= 60_000 && $0.endMs <= 1_020_000 && $0.endMs - $0.startMs <= 480_000
-        })
+        // Chapter summaries (#2060): one scene per publisher chapter, even a 16-minute one, so the map follows the
+        // publisher's chapters; scenes inside a long chapter are #2040. Before, the long chapter was split into scenes.
+        XCTAssertEqual(drafts.map(\.startMs), [0, 60_000])
+        XCTAssertEqual(drafts.map(\.endMs), [60_000, 1_020_000])
+        XCTAssertEqual(drafts.map(\.publisherTitle), ["Short", "Long"])
+        XCTAssertEqual(drafts.map(\.id), ["short-scene-1", "long-scene-1"])
     }
 
     func testSceneSegmentationUsesDeterministicTranscriptChangePointNearTarget() {

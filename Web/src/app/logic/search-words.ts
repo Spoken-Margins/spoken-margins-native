@@ -53,5 +53,5 @@ export function groupCountLine(shown: number, total: number): string {
 
 /** The button on a Following search that finds nothing: it opens the Follow sheet with the query filled in. */
 export function lookToFollowLabel(query: string): string {
-  return `Look for “${query.trim()}” to follow`;
+  return `Search all podcasts for “${query.trim()}”`;
 }
