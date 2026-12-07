@@ -578,7 +578,8 @@ struct PlaybackScreen: View {
                     if let queuedNext { model.playNextQueuedItem(expectedId: queuedNext) }
                 }
             )
-            playbackPosition
+            // At accessibility sizes the progress bar and times are pinned with the pane switch instead (below).
+            if !dynamicTypeSize.isAccessibilitySize { playbackPosition }
             // At large text in a short landscape window, the transport and every row under it stay in view (#5458).
             playbackTransport.dockKeepsInView()
             playbackDockBottomRow
@@ -611,7 +612,8 @@ struct PlaybackScreen: View {
             }
         }
         // The pane switch is the dock's first row. At accessibility sizes it is pinned outside the dock's scroll, so a
-        // listener with large text can always reach Timeline and Margins (#5458); at other sizes it is stacked as before.
+        // listener with large text can always reach Timeline and Margins (#5458), with the progress bar under it (#5898);
+        // at other sizes it is stacked as before.
         .boundedScrollDock(
             dynamicTypeSize.isAccessibilitySize, spacing: PlaybackPositionSlider.rowGapOverlap,
             outsideHeight: Self.dockTopPadding + Self.dockBottomPadding,
@@ -620,8 +622,16 @@ struct PlaybackScreen: View {
             cardShowing: pinnedTopHeight > 0.5, reserve: CGFloat(BoundedDockHeight.nowPaneReserve),
             availableHeight: paneAreaHeight
         ) {
-            PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)
-                .id("playback.timeline")
+            // One view, so the dock measures the pinned header's whole height.
+            VStack(spacing: PlaybackPositionSlider.rowGapOverlap) {
+                PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)
+                    .id("playback.timeline")
+                // The progress bar and both times are pinned under the switch at accessibility sizes, so they never
+                // scroll under it (#5898). In the scrolling rows, Mark complete arriving at three quarters of an item
+                // made them taller than the dock, and resting at the bottom put the bar under the switch on an iPhone SE
+                // at accessibility3 and 5. The chapter row stays a scroll up, as #1933 chose.
+                if dynamicTypeSize.isAccessibilitySize { playbackPosition }
+            }
         }
         .padding(.horizontal, 22)
         .padding(.top, Self.dockTopPadding)
@@ -1143,6 +1153,7 @@ struct PlaybackScreen: View {
                 .disabled(model.snapshot.isRecording)
                 Text("−\(formatPlaybackTime(displayMediaRemainingMs))")
                     .frame(minWidth: 42, alignment: .leading)
+                    .accessibilityIdentifier("playback.timeLeft.label")
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(AppColors.watchSecondary)

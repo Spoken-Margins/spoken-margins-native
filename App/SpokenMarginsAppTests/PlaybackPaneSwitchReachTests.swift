@@ -87,6 +87,100 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
+    /// #5898: on an iPhone SE at accessibility3 and 5 the progress bar and both times were scrolled under the switch
+    /// partway through an item (Test Desk, 2026-12-06, at 86% and at the end). Mark complete arrives at three quarters
+    /// of an item and made the dock's scrolling rows taller than the dock, which rests them at the bottom. The bar and
+    /// times are now pinned under the switch, so at the start, at 86% (Mark complete showing) and at the end each starts
+    /// at or below the switch's bottom and ends inside the window.
+    func testProgressBarAndTimesStayInViewAtTheStartAt86PercentAndAtTheEnd() async throws {
+        let window = Self.windows[0]
+        let kinds: [(name: String, build: () -> Gate1AppModel)] = [("podcast", makePodcastModel), ("article", makeArticleModel)]
+        for size in [DynamicTypeSize.accessibility3, .accessibility5] {
+            for kind in kinds {
+                for point in [ProgressPoint.start, .eightySixPercent, .end] {
+                    let place = "\(kind.name) at \(point), \(window.name), \(size)"
+                    let model = kind.build()
+                    Self.move(model, to: point)
+                    let mounted = try mount(model, size: window.size, textSize: size)
+                    defer { mounted.close() }
+                    let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                    _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
+                    if kind.name == "podcast", point == .eightySixPercent {
+                        // The row whose arrival pushed the bar under the switch must be there, or this proves nothing.
+                        _ = try await tree.waitForNode("Mark complete in \(place)") { $0.identifier == "playback.markComplete.button" }
+                    }
+                    var problems: [String] = []
+                    let pollDeadline = ContinuousClock.now + .seconds(10)
+                    repeat {
+                        problems = Self.progressProblems(in: tree.nodes(), window: window.size)
+                        if problems.isEmpty { break }
+                        try await Task.sleep(for: .milliseconds(50))
+                    } while ContinuousClock.now < pollDeadline
+                    for problem in problems { XCTFail("\(place): \(problem)") }
+                }
+            }
+        }
+    }
+
+    private enum ProgressPoint: CustomStringConvertible {
+        case start, eightySixPercent, end
+
+        var description: String {
+            switch self {
+            case .start: "the start"
+            case .eightySixPercent: "86%"
+            case .end: "the end"
+            }
+        }
+    }
+
+    /// Puts the playhead of a model from `makePodcastModel` or `makeArticleModel` at `point`, the end as playback leaves it.
+    private static func move(_ model: Gate1AppModel, to point: ProgressPoint) {
+        var snapshot = model.snapshot
+        let fraction: Double = switch point {
+        case .start: 0.02
+        case .eightySixPercent: 0.86
+        case .end: 1
+        }
+        if let duration = snapshot.currentPlaybackDurationMs {
+            snapshot.currentMediaTimeMs = Int(Double(duration) * fraction)
+        } else {
+            snapshot.currentTextStart = Int(Double(model.selectedItem.text.count) * fraction)
+        }
+        if point == .end { snapshot.phase = .finished }
+        model.snapshot = snapshot
+        // A Library row that isn't complete, so Mark complete is offered past three quarters as for a real item.
+        model.libraryItems = [LibraryItemRow(id: model.selectedItem.id, title: model.selectedItem.title, status: "Ready",
+                                             canDelete: true, mediaType: model.selectedItem.isNativeAudio ? "podcast" : "text",
+                                             hasNativeAudio: model.selectedItem.isNativeAudio)]
+    }
+
+    private static let progressIdentifiers = ["playback.progress.label", "playback.scrubber", "playback.timeLeft.label"]
+
+    private static func progressFrames(in nodes: [AccessibilityNode]) -> [CGRect] {
+        progressIdentifiers.compactMap { id in nodes.first(where: { $0.identifier == id })?.frame }
+    }
+
+    private static func progressProblems(in nodes: [AccessibilityNode], window: CGSize) -> [String] {
+        let switchFrames = slots.compactMap { slot in nodes.first(where: { $0.identifier == slot })?.frame }
+        guard switchFrames.count == slots.count, let switchBottom = switchFrames.map(\.maxY).max() else {
+            return ["the pane switch is not in the accessibility tree"]
+        }
+        var problems: [String] = []
+        // The elapsed time (or percent) and the time left are in every kind of progress row; the scrubber in most.
+        for id in ["playback.progress.label", "playback.timeLeft.label"] where !nodes.contains(where: { $0.identifier == id }) {
+            problems.append("\(id) is not in the accessibility tree")
+        }
+        for id in progressIdentifiers {
+            guard let frame = nodes.first(where: { $0.identifier == id })?.frame else { continue }
+            if frame.minY < switchBottom - 0.5 {
+                problems.append("\(id) starts at y \(frame.minY), above the switch's bottom at \(switchBottom): it is under the switch")
+            }
+            if frame.maxY > window.height + 0.5 { problems.append("\(id) ends at y \(frame.maxY), below the window") }
+        }
+        return problems
+    }
+
     // MARK: - Assertion
 
     private func assertSwitchReachable(kind: String, build: () -> Gate1AppModel) async throws {
@@ -116,8 +210,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
-    /// The most a dock past its cap may show between the pinned switch and play/pause: the gap under the switch and
-    /// the transport's own top inset. The chapter row and scrubber (about 90 pt at accessibility sizes) never fit in it.
+    /// The most a dock past its cap may show between the pinned header (the switch, and the progress bar and times
+    /// pinned under it, #5898) and play/pause: the gap under the header and the transport's own top inset. The chapter
+    /// row (about 50 pt at accessibility sizes) never fits in it.
     private static let switchToPlayWhenPastCap: CGFloat = 40
 
     private static func problems(in nodes: [AccessibilityNode], window: CGSize, size: DynamicTypeSize,
@@ -141,7 +236,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
         if !bounds.contains(play) { problems.append("the play button at \(play) is not fully in the window") }
         guard size.isAccessibilitySize, let switchTop = slotFrames.map(\.minY).min(),
-              let switchBottom = slotFrames.map(\.maxY).max() else { return problems }
+              let slotsBottom = slotFrames.map(\.maxY).max() else { return problems }
+        // At accessibility sizes the progress bar and times are pinned under the switch (#5898), so the pinned header
+        // ends at the lowest of the two.
+        let switchBottom = max(slotsBottom, progressFrames(in: nodes).map(\.maxY).max() ?? slotsBottom)
 
         let capTop = window.height - window.height * CGFloat(BoundedDockHeight.maxFraction)
         let pastCapForTheTransport = play.minY - switchBottom <= switchToPlayWhenPastCap
