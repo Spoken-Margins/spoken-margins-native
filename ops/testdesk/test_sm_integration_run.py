@@ -1110,12 +1110,38 @@ class ScriptedJourneyOutcomeTests(unittest.TestCase):
         groups = run.journey_fail_groups([JOURNEY, self.OTHER, third], ['#1170 Add a thing'], OLD[:7], said)
         self.assertEqual([g['tests'] for g in groups], [[third], [JOURNEY, self.OTHER]])
         stalled = groups[1]
-        self.assertEqual(stalled['title'], f'Playback never starts in 2 scripted journeys on {run.BASE_BRANCH}')
+        self.assertEqual(stalled['title'], f'2 scripted journeys stalled on {run.BASE_BRANCH}')
         self.assertIn(f'--plan journeys --only-testing {JOURNEY}', stalled['steps'])
         self.assertIn('#1170 Add a thing', stalled['suspect'])
         self.assertTrue(all(stalled[k].strip() for k in run.GROUP_KEYS))
         text = run.issue_text(stalled, SHA, 'https://x/report', Path('/e'), None)
         self.assertIn(f'Failing tests: `{JOURNEY}`, `{self.OTHER}`', text)   # a repeat of either test comments here
+
+    def test_journeys_where_xctest_timed_out_on_a_frozen_app_join_the_stalled_issue(self):
+        # #5869: at 1377fe8 J14 sat 21 minutes on one UI query; its failures carried XCTest's own timeout, not the
+        # start-wait marker, so it was filed alone and a session spent a run finding the stall. Messages as recorded.
+        j14 = 'SpokenMarginsAppUITests/J14ComeBackToAFriendsMarginsJourneyUITests'
+        chapters = 'SpokenMarginsAppUITests/J1TextChaptersJourneyUITests'
+        j9 = 'SpokenMarginsAppUITests/J9HearNewMarginsJourneyUITests'
+        waited = 'XCTAssertEqual failed: ("XCTWaiterResult(rawValue: 2)") is not equal to ("XCTWaiterResult(rawValue: 1)")'
+        said = {
+            j14 + '/testSavedPlaceAtTheEndOffersTheFriendsMarginsOnTheItemScreen': [
+                f"{waited} - The episode did not go to the friend's Margin; clock shows 4:40",
+                'Failed to get matching snapshots: Timed out while evaluating UI query.'],
+            chapters + '/testStepToAnotherChapterAndBackInTheTextReader': [
+                'Failed to tap "queue.start.item-pill" Button: Timed out while synthesizing event.',
+                f'{waited} - Stepping back did not return to the first chapter'],
+            j9 + '/testHearAFriendsNewMarginThenCarryOnWhereYouWere': [
+                'Failed to get matching snapshots: Timed out while fetching snapshot from testmanagerd..'],
+            self.OTHER: [self.STALL],
+            JOURNEY + '/testListen': [f'{waited} - Missing button containing Assistant response']}
+        groups = run.journey_fail_groups([JOURNEY, j14, chapters, j9, self.OTHER], [], OLD[:7], said)
+        self.assertEqual([g['tests'] for g in groups], [[JOURNEY], [j14, chapters, j9, self.OTHER]])
+        self.assertEqual(groups[1]['title'], f'4 scripted journeys stalled on {run.BASE_BRANCH}')
+        self.assertIn('Timed out while evaluating UI query', groups[1]['actual'])
+        # A launch timeout is the launch retry's (Gate1FlowUITests.swift), not a frozen app: it keeps its own issue.
+        launch = {j14 + '/t': ['Timed out while launching application via Xcode'], self.OTHER: [self.STALL]}
+        self.assertEqual(len(run.journey_fail_groups([j14, self.OTHER], [], None, launch)), 2)
 
     def test_one_journey_at_the_start_wait_and_a_lookalike_test_name_keep_their_own_issues(self):
         said = {self.OTHER: [self.STALL], JOURNEY + 'Extra/testListen': [self.STALL]}
