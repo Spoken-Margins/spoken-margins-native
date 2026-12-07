@@ -45,6 +45,7 @@ struct PlaybackScreen: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.firstRunGuide) private var firstRunGuide
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var selectedPane: PlaybackPane = .now
     @State private var timelineDock = TimelineEditingDock()
     /// The height of the cards pinned over the panes (a friend's Margin, a footnote, the speech ask, the failure tag). The
@@ -578,8 +579,9 @@ struct PlaybackScreen: View {
                     if let queuedNext { model.playNextQueuedItem(expectedId: queuedNext) }
                 }
             )
-            // At accessibility sizes the progress bar and times are pinned with the pane switch instead (below).
-            if !dynamicTypeSize.isAccessibilitySize { playbackPosition }
+            // At accessibility sizes outside a short landscape window the progress bar and times are pinned with the pane
+            // switch instead (below).
+            if !pinsProgressUnderSwitch { playbackPosition }
             // At large text in a short landscape window, the transport and every row under it stay in view (#5458).
             playbackTransport.dockKeepsInView()
             playbackDockBottomRow
@@ -630,7 +632,7 @@ struct PlaybackScreen: View {
                 // scroll under it (#5898). In the scrolling rows, Mark complete arriving at three quarters of an item
                 // made them taller than the dock, and resting at the bottom put the bar under the switch on an iPhone SE
                 // at accessibility3 and 5. The chapter row stays a scroll up, as #1933 chose.
-                if dynamicTypeSize.isAccessibilitySize { playbackPosition.dockPinnedUnderHeader() }
+                if pinsProgressUnderSwitch { playbackPosition.dockPinnedUnderHeader() }
             }
         }
         .padding(.horizontal, 22)
@@ -642,6 +644,13 @@ struct PlaybackScreen: View {
         .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.18)).frame(height: 1) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.controls")
+    }
+
+    /// Whether the progress bar and times are pinned under the pane switch (#5898): at accessibility sizes, but not in a
+    /// short landscape window. There a header taller by the bar comes out of the Now pane's reserve once the rows are at
+    /// their floor, and Back to playing covered the page again on an iPhone SE (#5483, #5514; audit on 0639335).
+    private var pinsProgressUnderSwitch: Bool {
+        dynamicTypeSize.isAccessibilitySize && verticalSizeClass != .compact
     }
 
     private static let dockTopPadding: CGFloat = 6

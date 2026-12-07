@@ -360,8 +360,13 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     private func mount(_ model: Gate1AppModel, size: CGSize, textSize: DynamicTypeSize) throws -> Mounted {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        // A landscape phone window is compact in height, as on a real iPhone SE: the screen keeps the progress bar in the
+        // scrolling rows there (#5898, audit on 0639335).
+        let sizeClass: UserInterfaceSizeClass = size.width > size.height ? .compact : .regular
         let host = UIHostingController(rootView: AnyView(
-            PlaybackScreen().environmentObject(model).environment(\.dynamicTypeSize, textSize)))
+            PlaybackScreen().environmentObject(model).environment(\.dynamicTypeSize, textSize)
+                .environment(\.verticalSizeClass, sizeClass)))
+        host.traitOverrides.verticalSizeClass = sizeClass == .compact ? UIUserInterfaceSizeClass.compact : .regular
         // Measure the screen itself, without the test device's own safe areas.
         host.safeAreaRegions = []
         let window = UIWindow(windowScene: scene)
