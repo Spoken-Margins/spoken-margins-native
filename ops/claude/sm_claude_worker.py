@@ -71,6 +71,7 @@ from ledger import usage  # noqa: E402
 import sm_paths  # noqa: E402
 import comment_trust  # noqa: E402  (#1822: whose comments the worker believes)
 import design_queue  # noqa: E402  (#3866: which needs-design batch the design pass takes)
+import design_context  # noqa: E402  (#5933: the ask family and map records a design pass is handed)
 from trunk import trunk_branch  # noqa: E402  (#1492: the branch its PRs go into)
 
 # ---------------------------------------------------------------------------
@@ -916,6 +917,13 @@ class Ops:
         except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
             return issues   # events unreadable: every Design comment counts, as before
 
+    def design_context(self, numbers: list) -> str:
+        """scripts/design_context.py's file for a design batch (#5933): its ask family and the map records it
+        touches, read through this worker's own gh."""
+        gh = design_context.GitHub(REPO, one=lambda path: self.gh_json(['api', path]),
+                                   lines=lambda path: self.gh_lines([path]))
+        return design_context.build(list(numbers), gh, self.now())
+
     def capture_dirs(self) -> list:
         """The screen tour's screenshot folders on this Mac (sm_integration_run.py), newest first."""
         roots = {self.own_root / 'artifacts' / 'integration-run', self.repo_root / 'artifacts' / 'integration-run'}
@@ -1741,7 +1749,17 @@ def previous_notes(rows: list) -> str:
             f'that pass\'s handoff file:\n\n{body[:3000]}')
 
 
-def build_design_prompt(name: str, rows: list, out_dir: Path, captures: str, previous: str) -> str:
+def context_text(numbers: list, text: Optional[str], error: str = '') -> str:
+    """The brief's {{CONTEXT}}: the design context file, or what to run when it could not be built."""
+    if text:
+        return text.strip()
+    rerun = 'python3 scripts/design_context.py ' + ' '.join(str(n) for n in numbers) + ' --out {{OUT_DIR}}/context.md'
+    return (f'The design context could not be built ({error or "empty"}). Run `{rerun}` yourself before reading '
+            'further; it lists the ask family and the map features this batch touches.')
+
+
+def build_design_prompt(name: str, rows: list, out_dir: Path, captures: str, previous: str,
+                        context: str = '') -> str:
     brief = DESIGN_BRIEF.read_text()
     brief = brief.split('\n---\n', 1)[1] if '\n---\n' in brief else brief   # drop the file's note to maintainers
     brief = brief.split(CLOUD_SECTION, 1)[0].rstrip() + '\n'   # 2026-11-29: the cloud thread's changes are not ours
@@ -1752,7 +1770,9 @@ def build_design_prompt(name: str, rows: list, out_dir: Path, captures: str, pre
              'decide reversible things yourself and list them as numbered **Defaults taken**.',
              BULK_RULE,
              '- Set no timers or check-ins.']
-    for token, value in (('{{BATCH_NAME}}', name), ('{{ISSUES}}', listing), ('{{OUT_DIR}}', str(out_dir)),
+    # {{CONTEXT}} goes first, so the --out path in its fallback text gets {{OUT_DIR}} filled in too.
+    for token, value in (('{{CONTEXT}}', context or context_text([row['number'] for row in rows], None)),
+                         ('{{BATCH_NAME}}', name), ('{{ISSUES}}', listing), ('{{OUT_DIR}}', str(out_dir)),
                          ('{{CAPTURES}}', captures), ('{{PREVIOUS}}', previous)):
         brief = brief.replace(token, value)
     return '\n'.join(rules) + '\n\n' + brief.strip() + '\n'
@@ -1816,8 +1836,14 @@ def run_design(ops: Ops, slot: int, numbers: list) -> str:
         source = next(iter(ops.capture_dirs()), None)
         if source is not None:
             shutil.copytree(source, copy)
+        try:   # #5933: the whole ask family and its map records; a failure never stops the pass
+            context, context_error = ops.design_context(members), ''
+            (out_dir / 'context.md').write_text(context)
+        except Exception as exc:
+            context, context_error = None, one_line(exc)
+            ops.log(f'design #{anchor}: design context not built: {context_error}')
         prompt = build_design_prompt(name, rows, out_dir, captures_text(source, copy if source else None),
-                                     previous_notes(rows))
+                                     previous_notes(rows), context_text(members, context, context_error))
         (run_dir / 'prompt.md').write_text(prompt)
         transcript = run_dir / 'transcript.json'
         usage_run = usage.Run(ops.ledger_dir, 'design', MODEL, EFFORT, transcript,

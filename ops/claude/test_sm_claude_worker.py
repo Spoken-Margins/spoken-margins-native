@@ -1327,6 +1327,33 @@ class DesignRunTests(unittest.TestCase):
         self.assertEqual(call['argv'][call['argv'].index('--model') + 1], w.MODEL)
         self.assertEqual(call['argv'][call['argv'].index('--permission-mode') + 1], 'dontAsk')
 
+    def test_the_prompt_carries_the_ask_family(self):
+        # #5933: the session is handed the batch's ask family and map records, not told to search for them.
+        self.h.plan({'handoff': 'x'})
+        ops = self.ops()
+        asked = []
+        ops.design_context = lambda numbers: asked.append(list(numbers)) or '# Design context\n\n- #5474 sibling\n'
+        w.run_design(ops, 1, [41, 42, 43])
+        [call] = self.h.calls()
+        self.assertEqual(asked, [[41, 42, 43]])
+        self.assertIn('- #5474 sibling', call['prompt'])
+        self.assertLess(call['prompt'].index('- #5474 sibling'), call['prompt'].index('## 1. Read'))
+        [context] = list((self.h.tmp / 'home').glob('runs/design-41-*/out/context.md'))
+        self.assertEqual(context.read_text(), '# Design context\n\n- #5474 sibling\n')
+
+    def test_a_context_that_cannot_be_built_says_what_to_run(self):
+        self.h.plan({'handoff': 'x'})
+        ops = self.ops()
+
+        def broken(numbers):
+            raise RuntimeError('gh api: rate limited')
+        ops.design_context = broken
+        w.run_design(ops, 1, [41, 42, 43])
+        [call] = self.h.calls()
+        self.assertIn('could not be built (gh api: rate limited)', call['prompt'])
+        self.assertRegex(call['prompt'], r'python3 scripts/design_context.py 41 42 43 --out /\S+/out/context.md')
+        self.assertNotIn('{{', call['prompt'])
+
     def test_a_pass_that_never_ran_is_a_fault_and_only_cools_the_anchor(self):
         self.h.plan({'no_json': True, 'exit': 1})
         self.assertEqual(w.run_design(self.ops(), 1, [41, 42, 43]), 'fault')
