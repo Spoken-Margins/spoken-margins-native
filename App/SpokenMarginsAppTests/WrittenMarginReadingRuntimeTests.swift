@@ -7,6 +7,7 @@ import XCTest
 /// `AVAudioPlayer`, leveled the way a recording is, and played for a couple of seconds. On a runtime whose speech
 /// service doesn't answer it skips, as the other system-voice tests do (#768). What it sounds like is the owner's phone.
 final class WrittenMarginReadingRuntimeTests: XCTestCase {
+    @MainActor
     func testARenderedReadingOpensLevelsAndPlays() async throws {
         executionTimeAllowance = 180 // the first write in a fresh simulator can take minutes (#1230)
         try await SystemVoiceRuntime.requireAnsweringVoice()
@@ -23,16 +24,32 @@ final class WrittenMarginReadingRuntimeTests: XCTestCase {
         let player = try AVAudioPlayer(contentsOf: file)
         XCTAssertGreaterThan(player.duration, 1, "a sentence is more than a second of speech")
 
+        // #5907: the cache's answer says why a reading was not leveled. Thrown away, a red run said only "nil", twice in
+        // one process on main-t3 at 183dd48, and passed in the class alone, so nobody could tell a silent render (the voice
+        // wrote a file of the right length with no speech in it, which a listener would hear as nothing) from a leveler
+        // fault. The rendered file's own loudness goes in the message, so the next red run names which it was.
         let cache = LeveledMarginCache(directory: directory.appending(path: "leveled", directoryHint: .isDirectory))
-        _ = await cache.level(file)
-        let leveled = try XCTUnwrap(cache.readyCopy(for: file), "the reading levels like a recording")
+        let outcome = await cache.level(file)
+        guard case .leveled(let leveled) = outcome else {
+            return XCTFail("the reading levels like a recording, but the cache answered \(outcome.diagnosticValue); the rendered reading measured \(Self.loudness(of: file))")
+        }
+        XCTAssertEqual(cache.readyCopy(for: file), leveled, "the leveled copy is the one the next play finds")
         let leveledPlayer = try AVAudioPlayer(contentsOf: leveled)
         XCTAssertGreaterThan(leveledPlayer.duration, 1)
 
+        // Wait for the player to reach a second, not a fixed two seconds then a look (#5907: a loaded runner read 0.0 after
+        // the sleep twice, then passed on retry). The 10 s ceiling is only a guard; a player that never advances still fails.
         XCTAssertTrue(leveledPlayer.play())
-        try await Task.sleep(for: .seconds(2))
+        try await pollUntil(timeout: .seconds(10)) { leveledPlayer.currentTime > 1 }
         XCTAssertGreaterThan(leveledPlayer.currentTime, 1, "the reading advanced while it played")
         leveledPlayer.stop()
+    }
+
+    /// The rendered file's integrated loudness and peak, for a failure message: "silent" when nothing passes the -70 LUFS gate.
+    private static func loudness(of file: URL) -> String {
+        guard let measured = try? MarginLoudnessLeveler.measure(fileAt: file) else { return "unreadable" }
+        let integrated = measured.integratedLUFS.map { String(format: "%.1f LUFS", $0) } ?? "silent (below -70 LUFS)"
+        return "\(integrated), peak \(String(format: "%.1f", measured.truePeakDBTP)) dBTP"
     }
 
     /// #3391: an on-device voice that can't render (removed, hot, out of time) must leave a real iPhone-voice reading the
