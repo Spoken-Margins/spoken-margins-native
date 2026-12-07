@@ -1,0 +1,15 @@
+{
+  "originHash" : "60de57f34de5139168de69c162c9da842add6d7ac606927ff6ae07b533a18653",
+  "pins" : [
+    {
+      "identity" : "xn-ptts",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/gradium-ai/xn-ptts",
+      "state" : {
+        "revision" : "cc0c32bcad4e79121e98cb16d9a1b19f87772e82",
+        "version" : "0.4.2"
+      }
+    }
+  ],
+  "version" : 3
+}

@@ -108,6 +108,11 @@ targets:
       - path: App/SpokenMarginsApp/Resources/VoiceCatalog
         type: folder
         buildPhase: resources
+      # The welcome piece (#4712): recorded audio rendered on the Mac with Phonon, its text and chapter marks, so a
+      # cold install hears it with no network and no Terms. Under 1 MB together (Cole, 2026-10-05).
+      - path: App/SpokenMarginsApp/Resources/Welcome
+        type: folder
+        buildPhase: resources
       - path: Contracts/voice-models/licenses
         type: folder
         buildPhase: resources
