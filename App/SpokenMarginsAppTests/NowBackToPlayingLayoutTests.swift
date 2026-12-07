@@ -47,12 +47,14 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         let mounted = try mount(model, scene: scene, size: layout.size, textSize: textSize, landscape: layout.landscape)
         defer { mounted.close() }
         if layout.landscape {
-            // The screen has no safe area of its own: only its navigation bar sits over its top.
+            // The screen has no safe area of its own. On a phone the player splits in landscape and hides its
+            // navigation bar, drawing Back in the controls column (#5490); elsewhere only the bar sits over its top.
             try await pollUntil("\(place): the screen is laid out as a landscape phone's",
                                 detail: { "screen \(Self.screenFrame(of: mounted)), its safe area "
                                     + "\(Self.screenSafeArea(of: mounted)), bar bottom \(Self.navigationBarBottom(in: mounted.window))" }) {
-                Self.screenSafeArea(of: mounted) == .zero
-                    && Self.navigationBarBottom(in: mounted.window) > Self.screenFrame(of: mounted).minY
+                let splits = mounted.windowNodes().contains { $0.identifier == "playback.splitColumn" }
+                return Self.screenSafeArea(of: mounted) == .zero
+                    && (splits || Self.navigationBarBottom(in: mounted.window) > Self.screenFrame(of: mounted).minY)
             }
         }
 

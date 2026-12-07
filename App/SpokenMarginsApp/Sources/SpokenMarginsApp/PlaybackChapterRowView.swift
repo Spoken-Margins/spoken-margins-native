@@ -26,6 +26,9 @@ struct PlaybackChapterRowView: View {
     var skimForward: () -> Void = {}
     /// Starts the queued item the forward slot offers (#3914), when it is `.playNextItem`.
     var playNextItem: () -> Void = {}
+    /// The item's title shows right above this row (the landscape split's column, #5490): a chapterless item's row then
+    /// leaves it out rather than repeat it (`PlaybackSourceLabels.chapterRowTitle`).
+    var sourceTitleShownAbove = false
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -85,15 +88,24 @@ struct PlaybackChapterRowView: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(AppColors.watchSecondary)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        } else {
+        } else if let rowTitle = PlaybackSourceLabels.chapterRowTitle(
+            title, sourceTitle: sourceTitle, sourceTitleShownAbove: sourceTitleShownAbove) {
             Button(action: showItem) {
-                Text(PlaybackSourceLabels.chapterTitle(title, sourceTitle: sourceTitle))
+                Text(rowTitle)
                     .lineLimit(titleLineLimit, reservesSpace: reservesTitleSpace)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     // A plain button takes taps only on what it draws: a short title left most of the row dead (#430).
                     .contentShape(Rectangle())
             }
             .accessibilityIdentifier("playback.dock.chapter.button")
+        } else {
+            // The title above already names the item. The row keeps the height a title would take, so leaving it out
+            // never changes the rows' height, which decides whether the title fits above them (#5490).
+            Text(" ")
+                .lineLimit(titleLineLimit, reservesSpace: reservesTitleSpace)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .hidden()
+                .accessibilityHidden(true)
         }
     }
 

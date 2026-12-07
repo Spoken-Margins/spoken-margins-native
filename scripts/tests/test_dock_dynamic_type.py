@@ -52,6 +52,63 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertIn("cardShowing: pinnedTopHeight > 0.5, reserve: CGFloat(BoundedDockHeight.nowPaneReserve)", controls)
         self.assertIn("pinnedTopHeight = $0", playback)
 
+    def test_a_phone_on_its_side_splits_with_the_same_rows(self):
+        # #5490: in iPhone landscape the stacked dock left the pane about 130 pt at accessibility-large. The player splits
+        # there: the dock's own rows in a column, the switch on top of the pane, from the host-tested rule.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        split = playback[playback.index("private var activeSplit"):playback.index("private var playbackHeader")]
+        self.assertIn("PlayerSplitLayout.decide(", split)
+        self.assertIn("isPhone: UIDevice.current.userInterfaceIdiom == .phone", split)
+        column = split[split.index("private func splitColumn"):split.index("private func splitSwitchRow")]
+        self.assertIn("dockRows", column)
+        # The audit on 545e869: resting at the bottom alone left play/pause above the scroll's top (#5480); the column
+        # keeps the transport in view by the bounded dock's own rule.
+        self.assertIn(".splitColumnScroll(", column)
+        dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())
+        scroll = dock[dock.index("struct SplitColumnScroll"):dock.index("func dockKeepsInView")]
+        self.assertIn("BoundedDockHeight.scrollAnchorY(", scroll)
+        self.assertIn("scroller.scrollTo(DockKeepInView.keepID, anchor: .top)", scroll)
+        # The title goes in the column only when it fits whole (never cut off).
+        self.assertIn("splitTitleFit.fits(", split)
+        self.assertIn("PlaybackPaneSwitchView(", split[split.index("private func splitSwitchRow"):])
+        # The stacked dock is drawn only when the screen does not split, and the pane is the same view either way.
+        self.assertIn("if activeSplit == nil, !timelineDock.hidesDock { playbackControls }", playback)
+        self.assertEqual(playback.count("paneStack(proxy: proxy)"), 1)
+
+    def test_the_split_keeps_timelines_find_and_export_beside_the_switch(self):
+        # Audit on 3de0bed and b226fde: hiding the bar in the split also hid the Timeline's own Export, and the switch
+        # row put back only Find. The Design keeps both at the pane's top right, as portrait has them; the Timeline and
+        # the switch row draw the one TimelineExportButton.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        row = playback[playback.index("private func splitSwitchRow"):playback.index("private var playbackHeader")]
+        timeline_row = row[row.index("if selectedPane == .timeline"):]
+        self.assertIn("FindInTextPresentation.buttonLabel", timeline_row)
+        self.assertIn("TimelineExportButton(", timeline_row)
+        rail = _strip((APP / "ExperienceTimelineRailScreen.swift").read_text())
+        self.assertIn("struct TimelineExportButton: View", rail)
+        toolbar = rail[rail.index("ToolbarItem(placement: .topBarTrailing)"):]
+        self.assertIn("TimelineExportButton(", toolbar[:toolbar.index("ToolbarItemGroup(placement: .keyboard)")])
+
+    def test_the_column_title_counts_the_skim_row_it_does_not_drop(self):
+        # Audit on b226fde (not established): while a card is pinned and the compact line is the show, the Skim row
+        # stays, yet its height was taken off the room the title needs. Only a row the column really drops comes off.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        fit = playback[playback.index("private var titleInSplitColumn"):playback.index("private var chapterRowIsOptionalInSplit")]
+        optional_row = fit[fit.index("let optionalRow"):fit.index("return splitTitleFit.fits(")]
+        self.assertIn("columnTitleNamesItem", optional_row)
+        shows = playback[playback.index("private var columnShowsItemTitle"):playback.index("private var dropsChapterRowInSplit")]
+        self.assertIn("titleInSplitColumn && columnTitleNamesItem", re.sub(r"\s+", " ", shows))
+
+    def test_the_split_keeps_the_skim_row_while_it_holds_waiting_text(self):
+        # Merging #5905: the row's waiting text also says why a start gave up, after the status has left `.starting`.
+        # The column must keep the row whenever the row draws that text, so it reads the same value the row is given.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        optional = playback[playback.index("private var chapterRowIsOptionalInSplit"):playback.index("private var columnShowsItemTitle")]
+        self.assertIn("model.playbackStartSlotText == nil", optional)
+        self.assertNotIn(".starting", optional)
+        row = playback[playback.index("PlaybackChapterRowView("):playback.index("playbackPosition", playback.index("PlaybackChapterRowView("))]
+        self.assertIn("waitingText: model.playbackStartSlotText", row)
+
     def test_the_bound_comes_from_the_tested_rule(self):
         dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())
         self.assertIn("BoundedDockHeight.height(", dock)
@@ -71,7 +128,8 @@ class DockDynamicTypeTests(unittest.TestCase):
     def test_the_chapter_row_keeps_one_height_whatever_it_shows(self):
         # The dock never changes height while the listener scrubs or starts a source (#357, #430).
         row = _strip((APP / "PlaybackChapterRowView.swift").read_text())
-        self.assertEqual(row.count("reservesSpace: reservesTitleSpace"), 2, "title and waiting text reserve alike")
+        # The title, the waiting text, and the blank a title shown right above leaves in the split (#5490) reserve alike.
+        self.assertEqual(row.count("reservesSpace: reservesTitleSpace"), 3, "title, waiting text and blank reserve alike")
         accessibility = row[row.index("if dynamicTypeSize.isAccessibilitySize {"):row.index("} else {")]
         self.assertNotIn("if backward", accessibility, "the control line is not removed when both sides are hidden")
         self.assertIn(".frame(minHeight: 44)", accessibility)
