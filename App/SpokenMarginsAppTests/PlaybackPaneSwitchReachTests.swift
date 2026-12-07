@@ -198,7 +198,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
     /// The least height the pane's content gets under its switch in the split (`PlayerSplitLayoutTests.paneContentMinimum`
     /// in SessionKit): three lines of passage at accessibility-large and a drag (#5490 Done when 1 and 2).
-    private static let splitPaneContentMinimum: CGFloat = 280
+    /// 280 pt is the figure for a 52 pt switch row (`PlayerSplitLayoutTests`). At accessibility sizes the switch's slots
+    /// are taller (branch-t3 on 9b38435: 70 pt at accessibility3 on an SE), so the pane's content is a little less, still
+    /// three lines of passage and Back to playing's band. The shortfall allowed is that extra row height and no more.
+    private static let splitPaneContentMinimum: CGFloat = 280 - 24
 
     /// #5490: a phone held on its side splits the player. Before, an iPhone in landscape at accessibility-large left the
     /// pane about 130 pt under a stacked dock, and the stacked rows here (the switch under the dock's cap) still passed.
@@ -210,6 +213,14 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         var problems: [String] = []
         if nodes.contains(where: { $0.identifier == "playback.controls" }) {
             problems.append("the stacked dock is drawn beside the split's column")
+        }
+        // Back stays reachable while the bar is hidden: it heads the column.
+        if let back = nodes.first(where: { $0.identifier == PlaybackLeadingControl.libraryExitIdentifier })?.frame {
+            if !column.insetBy(dx: -0.5, dy: -0.5).contains(back) || !bounds.contains(back) {
+                problems.append("Back at \(back) is not whole at the top of the column \(column)")
+            }
+        } else {
+            problems.append("Back (\(PlaybackLeadingControl.libraryExitIdentifier)) is not in the accessibility tree")
         }
         var slotFrames: [CGRect] = []
         for slot in slots {
@@ -231,8 +242,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         if !column.insetBy(dx: -0.5, dy: -0.5).contains(play) {
             problems.append("the play button at \(play) is not whole inside the column \(column)")
         }
-        // The switch sits level with the bar's Back button, the bar's background hidden behind it (#5490 Design). A tap
-        // near the top of each slot, inside the bar's row, must reach the switch, not the navigation bar.
+        // The switch sits level with Back at the top of the window (#5490 Design). A tap near the top of each slot must
+        // reach the switch, not a navigation bar: a bar only made clear took those taps (branch-t3 on 9b38435), so the
+        // split hides it.
         if let keyWindow = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first?.keyWindow {
             for (slot, frame) in zip(slots, slotFrames) {
                 for point in [CGPoint(x: frame.midX, y: frame.minY + 6), CGPoint(x: frame.midX, y: frame.midY)] {

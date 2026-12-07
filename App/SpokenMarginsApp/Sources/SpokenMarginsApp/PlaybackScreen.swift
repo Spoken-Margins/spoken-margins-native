@@ -61,6 +61,7 @@ struct PlaybackScreen: View {
     @State private var splitEyebrowHeight: CGFloat = 0
     @State private var splitChapterRowHeight: CGFloat = 0
     @State private var splitChapterRowVisible = false
+    @State private var splitBackRowHeight: CGFloat = 0
     @State private var splitTitleFit = PlayerSplitColumnTitleFitCache()
     @State private var selectedInterjection: Interjection?
     @State private var isPastingAssistantResponse = false
@@ -440,10 +441,6 @@ struct PlaybackScreen: View {
                     .padding(.leading, activeSplit.map { CGFloat(max($0.leadingInset - splitWindow.leading, 0)) } ?? 0)
                     .padding(.trailing, activeSplit.map { CGFloat(max($0.trailingInset - splitWindow.trailing, 0)) } ?? 0)
                     .padding(.bottom, activeSplit.map { CGFloat($0.extraBottom) } ?? 0)
-                    // In the split the arrangement runs up under the navigation bar, whose background is hidden there, so
-                    // the switch sits level with Back and the column starts under it (#5490 Design). The stacked layout
-                    // keeps the bar's safe area as before.
-                    .ignoresSafeArea(.container, edges: activeSplit == nil ? [] : .top)
                     .motionAnimation(.smooth(duration: 0.45), value: activeSplit != nil)
                 }
                 // The window around the screen: its size and safe areas decide the split (#5490). The navigation bar is
@@ -522,10 +519,13 @@ struct PlaybackScreen: View {
             // A bar that is only visible once content scrolls under it hands the status bar its style back to the
             // system, so in light mode the clock and battery were dark on this dark green screen (#4607). Same colour
             // as the screen, so nothing changes to the eye; the colour scheme below now reaches the status bar.
-            // In the landscape split the bar's background is hidden, so the pane switch can sit level with Back (#5490).
-            // There is no status bar on an iPhone held on its side, so #4607 doesn't arise there.
-            .toolbarBackground(activeSplit == nil ? .visible : .hidden, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
+            // In the landscape split the bar is hidden and its buttons are drawn in the split itself: Back at the top of the
+            // column, Find and Export beside the switch, all level with it (#5490 Design). With the bar only made clear,
+            // it still took the taps in its row: at accessibility5 on an iPhone SE a tap on the top of the Now slot
+            // landed on the bar (branch-t3 on 9b38435, PlaybackPaneSwitchReachTests). Hidden, nothing covers the switch.
+            .toolbar(activeSplit == nil ? .automatic : .hidden, for: .navigationBar)
             .toolbar {
                 PlaybackLeadingToolbar(
                     pane: leadingControlPane, timelineEditorHasFocus: timelineDock.hidesDock,
@@ -1125,6 +1125,14 @@ struct PlaybackScreen: View {
     /// (`splitColumnScroll`). The title stays outside that scroll: a spacer inside a scroll view has no height to take.
     private func splitColumn(_ split: PlayerSplitLayout.Split) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            // Back, top left, level with the switch: the bar's own Library arrow, drawn here while the bar is hidden.
+            HStack(spacing: 0) {
+                libraryExitButton()
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: CGFloat(PlayerSplitLayout.switchRowHeight), alignment: .leading)
+            .padding(.bottom, CGFloat(PlayerSplitLayout.columnGapUnderBack))
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { splitBackRowHeight = $0 }
             if let firstRunGuide {
                 // "Guided start · 2 of 3", above the title (#5602, #5490 Design).
                 FirstRunGuideEyebrow(guide: firstRunGuide)
@@ -1138,7 +1146,7 @@ struct PlaybackScreen: View {
             dockRows
                 .splitColumnScroll(rowsHeight: $splitRowsHeight)
         }
-        .padding(.top, CGFloat(PlayerSplitLayout.columnTop(barBottom: Double(splitWindow.top))))
+        .padding(.top, CGFloat(PlayerSplitLayout.switchTop(barBottom: Double(splitWindow.top))))
         // The column's transport and Margin buttons are a size smaller than portrait's (`playerSplitColumn`).
         .environment(\.playerSplitColumn, true)
         .frame(width: CGFloat(split.columnWidth))
@@ -1146,7 +1154,8 @@ struct PlaybackScreen: View {
         // The whole column under Back, measured without the title: the room the title and the rows share.
         .background {
             Color.clear.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                splitColumnHeight = max(height - CGFloat(PlayerSplitLayout.columnTop(barBottom: Double(splitWindow.top))), 0)
+                splitColumnHeight = max(height - CGFloat(PlayerSplitLayout.switchTop(barBottom: Double(splitWindow.top)))
+                                        - splitBackRowHeight, 0)
             }
         }
         .accessibilityElement(children: .contain)
@@ -1161,6 +1170,22 @@ struct PlaybackScreen: View {
                 .frame(width: CGFloat(split.switchWidth))
                 .id("playback.timeline")
             Spacer(minLength: 0)
+            // Timeline's two bar buttons, drawn here while the bar is hidden, in the room the switch leaves them.
+            if selectedPane == .timeline {
+                if FindInTextPresentation.buttonState(isRecordedAudio: model.selectedItem.isNativeAudio, text: model.selectedItem.text) != .hidden {
+                    Button { isFindInTextPresented = true } label: {
+                        Image(systemName: "magnifyingglass").frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .tint(AppColors.listeningAccent)
+                    .accessibilityLabel(FindInTextPresentation.buttonLabel)
+                    .accessibilityIdentifier("playback.findInText.button")
+                }
+                Button(action: model.openExport) {
+                    Image(systemName: "doc.text").frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .tint(AppColors.listeningAccent)
+                .accessibilityLabel("Export session")
+            }
         }
         // Level with the bar's Back button, the bar's background hidden behind it (#5490 Design).
         .padding(.top, CGFloat(PlayerSplitLayout.switchTop(barBottom: Double(splitWindow.top))))

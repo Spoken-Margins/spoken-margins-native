@@ -137,17 +137,17 @@ final class PlayerSplitLayoutTests: XCTestCase {
                        "before the column is measured")
     }
 
-    /// The audit on 545e869: the switch sat under the bar, which cost the pane the bar's height. It is level with the
-    /// bar's Back button now, and the column's first row starts under Back.
+    /// The audit on 545e869: the switch sat under the bar, which cost the pane the bar's height. It is level with Back
+    /// now, at the top of the window.
     func testTheSwitchIsLevelWithTheBarAndTheColumnStartsUnderIt() {
         for barBottom in Self.barBottoms {
             let top = PlayerSplitLayout.switchTop(barBottom: barBottom)
             XCTAssertLessThan(top, barBottom, "the switch row starts within the bar's row (bar to \(barBottom))")
             XCTAssertGreaterThanOrEqual(top, PlayerSplitLayout.topPadding)
-            XCTAssertGreaterThanOrEqual(PlayerSplitLayout.columnTop(barBottom: barBottom), barBottom)
         }
-        // A tall bar centres the switch on its row.
+        // A tall inset centres the switch on its row; with the bar hidden (no inset) it sits `topPadding` from the top.
         XCTAssertEqual(PlayerSplitLayout.switchTop(barBottom: 96), 22)
+        XCTAssertEqual(PlayerSplitLayout.switchTop(barBottom: 0), PlayerSplitLayout.topPadding)
     }
 
     /// The audit on 7ba8957: in the split a friend's card could take the whole pane (its only cap was 380 pt). It takes

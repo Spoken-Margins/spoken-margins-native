@@ -77,25 +77,17 @@ public enum PlayerSplitLayout {
             extraBottom: max(minimumBottom - max(safeBottom, 0), 0))
     }
 
-    /// Where the pane switch's row starts, from the top of the window, given `barBottom`, the bottom of the navigation
-    /// bar (the status bar is hidden in landscape, so the bar is the whole top inset). The switch is level with the
-    /// bar's Back button, centred on the bar's row, and never closer than `topPadding` to the top edge (#5490 Design).
+    /// Where the pane switch's row starts, from the top of the window. `barBottom` is the window's top inset: in the split
+    /// the navigation bar is hidden and its Back, Find and Export are drawn level with the switch (#5490 Design), so on
+    /// an iPhone held on its side, which has no status bar, it is 0 and the switch is `topPadding` from the top. A bar
+    /// left in place, only made clear, took the taps in its row (branch-t3 on 9b38435). With an inset, the row is
+    /// centred on it and never closer than `topPadding` to the top edge.
     public static func switchTop(barBottom: Double) -> Double {
         max(topPadding, max(barBottom, 0) / 2 - switchRowHeight / 2)
     }
 
-    /// Where the column's first row (the guided-start line or the title) starts: under the bar's Back button.
-    public static func columnTop(barBottom: Double) -> Double {
-        max(barBottom, 0) + columnGapUnderBack
-    }
-
-    /// The gap between the bar's bottom (Back) and the column's first row.
+    /// The gap between the column's Back row and its next row.
     public static let columnGapUnderBack: Double = 6
-
-    /// The column's height from its first row to the bottom of the window less its safe area and `extraBottom`.
-    public static func columnHeight(_ split: Split, height: Double, barBottom: Double, safeBottom: Double) -> Double {
-        max(height - columnTop(barBottom: barBottom) - max(safeBottom, 0) - split.extraBottom, 0)
-    }
 
     /// The height the pane's content gets under its switch row: what Now, Timeline and Margins scroll in.
     public static func paneContentHeight(_ split: Split, height: Double, barBottom: Double, safeBottom: Double) -> Double {
