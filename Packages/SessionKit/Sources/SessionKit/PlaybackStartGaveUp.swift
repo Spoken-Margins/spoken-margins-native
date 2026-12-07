@@ -12,7 +12,7 @@ import Foundation
 ///
 /// The on-device voice can also give up after it started: its player stops making sound, nothing can read on in its
 /// place, and it pauses itself for a tap (#5926). The engine then reads `.paused` with `lastFailure` =
-/// `playback_stalled:…` (`SessionEngine.reconcileStalledPause`), and the same slots, banner and Retry say so in their
+/// `playback_stalled:…` (`SessionEngine.markStalledPause`), and the same slots, banner and Retry say so in their
 /// own words. Play is the retry: it plays from the place the voice stopped.
 public enum PlaybackStartGaveUp {
     /// The part of a player snapshot that says how a start went.
@@ -31,7 +31,7 @@ public enum PlaybackStartGaveUp {
     /// The prefix the engine gives a start it ended without sound (`SessionEngine.publishPlaybackStart` and its sync).
     static let failurePrefix = "playback_start_failed:"
 
-    /// The prefix the engine gives the voice's own stall pause (`SessionEngine.reconcileStalledPause`, #5926).
+    /// The prefix the engine gives the voice's own stall pause (`SessionEngine.markStalledPause`, #5926).
     public static let stallPrefix = "playback_stalled:"
 
     /// The key of the banner's Retry, so a start that later plays can take the offer away.
@@ -60,7 +60,7 @@ public enum PlaybackStartGaveUp {
     }
 
     /// This change is the moment a start was given up: the same item was starting and now isn't, with the failure, or
-    /// the voice's stall pause has just been reconciled. Only `SessionEngine.reconcileStalledPause` writes the stall's
+    /// the voice's stall pause has just been reconciled. Only `SessionEngine.markStalledPause` writes the stall's
     /// reason, so its arrival is the moment, whether the snapshot was still playing or a progress tick had already shown
     /// the client's pause. The banner is shown once, here, not on every later snapshot.
     public static func justGaveUp(from old: Start, to new: Start) -> Bool {

@@ -122,23 +122,44 @@ extension Gate1AppModel {
     }
 
     func handleSpeechPlaybackInterruption(_ event: AudioPlaybackInterruptionEvent) {
+        let stalled = event == .stalled
         switch event {
-        case .began:
-            // Counted so a device report can show whether chunk-boundary pauses (#183) come
-            // from audio interruptions.
-            diagnostics["speechPlaybackInterruptionCount"] = "\(Int(diagnostics["speechPlaybackInterruptionCount"] ?? "0").map { $0 + 1 } ?? 1)"
+        case .began, .stalled:
+            // `.stalled`: the on-device voice paused itself on a silent player (#5926). The engine pauses at the kept
+            // place exactly as for an interruption (the same save it had before #5926), then `markStalledPause` says why
+            // and drops the resume point: the Now pane, the mini player and one banner with Retry tell the listener
+            // (`noteStartGaveUp`, run on the snapshot change). No music-takeover watch: nothing will end a stall.
+            // A progress tick may already have read the client's pause (the event hops to the main actor). That pause
+            // carries no reason, so it is still this stall: it only needs the reason, or the listener gets no word.
+            if stalled, snapshot.status == .paused, snapshot.lastFailure == nil, let engine {
+                snapshot = engine.markStalledPause(reason: Self.stallPauseReason)
+                diagnostics["speechPlaybackInterruption"] = "stall_paused_after_tick"
+                return
+            }
+            if !stalled {
+                // Counted so a device report can show whether chunk-boundary pauses (#183) come
+                // from audio interruptions.
+                diagnostics["speechPlaybackInterruptionCount"] = "\(Int(diagnostics["speechPlaybackInterruptionCount"] ?? "0").map { $0 + 1 } ?? 1)"
+            }
             guard snapshot.status.isPlaybackActive, let engine else {
-                diagnostics["speechPlaybackInterruption"] = "pause_skipped"
+                diagnostics["speechPlaybackInterruption"] = stalled ? "stall_pause_skipped" : "pause_skipped"
                 return
             }
             do {
                 snapshot = try engine.reconcileSystemInitiatedPause()
                 refreshSelectedItemInBackground()
-                diagnostics["speechPlaybackInterruption"] = "paused"
-                watchForMusicTakeover { try $0.resumePlayback() } // music started over the item (#4677)
+                if stalled {
+                    snapshot = engine.markStalledPause(reason: Self.stallPauseReason)
+                    diagnostics["speechPlaybackInterruption"] = "stall_paused"
+                } else {
+                    diagnostics["speechPlaybackInterruption"] = "paused"
+                    watchForMusicTakeover { try $0.resumePlayback() } // music started over the item (#4677)
+                }
             } catch {
-                diagnostics["speechPlaybackInterruption"] = "pause_failed:\(SafeErrorText.describe(error))"
-                reportWarning("Playback could not be paused cleanly after the audio route changed.")
+                diagnostics["speechPlaybackInterruption"] = "\(stalled ? "stall_" : "")pause_failed:\(SafeErrorText.describe(error))"
+                reportWarning(stalled
+                    ? "Playback could not be paused cleanly after the voice went silent."
+                    : "Playback could not be paused cleanly after the audio route changed.")
             }
         case .endedResumeRequested:
             endMusicTakeoverWatch()
@@ -159,32 +180,9 @@ extension Gate1AppModel {
                 noteSpeechInterruptionResume(.failed(reason: SafeErrorText.describe(error)))
                 reportWarning("Playback paused after the interruption. Tap Play to resume.")
             }
-        case .stalled:
-            handleSpeechStallPause()
         }
     }
 
-    /// The on-device voice paused itself: its player made no sound and nothing could read on in its place (#5926). The
-    /// engine pauses at the kept place with the reason on its snapshot, so the Now pane, the mini player and one banner
-    /// with Retry say so (`noteStartGaveUp`, run on the snapshot change). Not an interruption: no music-takeover watch
-    /// and no automatic resume, since nothing will end it.
-    ///
-    /// A progress tick may already have read the client's pause and shown `.paused` before this event lands (the event
-    /// hops to the main actor). That pause carries no reason, so it is still this stall: it is reconciled too, or the
-    /// listener would get no word of it.
-    private func handleSpeechStallPause() {
-        let stillThisStall = snapshot.status.isPlaybackActive || (snapshot.status == .paused && snapshot.lastFailure == nil)
-        guard stillThisStall, snapshot.itemId != nil, let engine else {
-            diagnostics["speechPlaybackInterruption"] = "stall_pause_skipped"
-            return
-        }
-        do {
-            snapshot = try engine.reconcileStalledPause(reason: "on_device_voice_silent")
-            refreshSelectedItemInBackground()
-            diagnostics["speechPlaybackInterruption"] = "stall_paused"
-        } catch {
-            diagnostics["speechPlaybackInterruption"] = "stall_pause_failed:\(SafeErrorText.describe(error))"
-            reportWarning("Playback could not be paused cleanly after the voice went silent.")
-        }
-    }
+    /// The reason the engine keeps for the on-device voice's stall pause (#5926).
+    static let stallPauseReason = "on_device_voice_silent"
 }

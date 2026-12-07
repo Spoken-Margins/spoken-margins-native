@@ -100,10 +100,16 @@ final class PlaybackStartGaveUpTests: XCTestCase {
         let playing = Self.start(try engine.startSession(itemId: "article"))
         XCTAssertTrue(playing.status.isPlaybackActive)
 
-        let stalled = Self.start(try engine.reconcileStalledPause(reason: "on_device_voice_silent"))
+        // Only a paused session takes the reason: the app pauses first, as for an interruption, then says why.
+        XCTAssertEqual(Self.start(engine.markStalledPause(reason: "on_device_voice_silent")), playing, "nothing while playing")
+        let paused = Self.start(try engine.reconcileSystemInitiatedPause())
+        XCTAssertTrue(engine.isPausedBySystemInterruption)
+        XCTAssertFalse(PlaybackStartGaveUp.justGaveUp(from: playing, to: paused), "a plain pause says nothing")
+        let stalled = Self.start(engine.markStalledPause(reason: "on_device_voice_silent"))
+        XCTAssertFalse(engine.isPausedBySystemInterruption, "no interruption resume waits for a stall")
         XCTAssertEqual(stalled.status, .paused, "the control shows Play, not Pause")
         XCTAssertEqual(stalled.lastFailure, "playback_stalled:on_device_voice_silent")
-        XCTAssertTrue(PlaybackStartGaveUp.justGaveUp(from: playing, to: stalled), "the banner is announced on the change")
+        XCTAssertTrue(PlaybackStartGaveUp.justGaveUp(from: paused, to: stalled), "the banner is announced on the change")
         XCTAssertTrue(PlaybackStartGaveUp.isStalled(stalled))
         XCTAssertEqual(PlaybackStartGaveUp.slotText(stalled, isMedia: false), "Voice stopped making sound. Tap Play to try again.")
         XCTAssertEqual(PlaybackStartGaveUp.slotText(stalled, isMedia: false, short: true), "Voice stopped")
@@ -135,7 +141,8 @@ final class PlaybackStartGaveUpTests: XCTestCase {
             audio.startStatus = .confirmed
             let engine = makeEngine(audio: audio)
             _ = try engine.startSession(itemId: "article")
-            _ = try engine.reconcileStalledPause(reason: "on_device_voice_silent")
+            _ = try engine.reconcileSystemInitiatedPause()
+            XCTAssertTrue(PlaybackStartGaveUp.isStalled(Self.start(engine.markStalledPause(reason: "on_device_voice_silent"))))
             let after = Self.start(command == "pause" ? try engine.pause() : try engine.stopPlayback())
             XCTAssertFalse(PlaybackStartGaveUp.isStalled(after), "\(command): \(after)")
             XCTAssertNil(PlaybackStartGaveUp.slotText(after, isMedia: false), command)
@@ -151,7 +158,7 @@ final class PlaybackStartGaveUpTests: XCTestCase {
         _ = try engine.startSession(itemId: "article")
         let alreadyPaused = Self.start(try engine.pause())
         XCTAssertEqual(alreadyPaused.status, .paused)
-        let stalled = Self.start(try engine.reconcileStalledPause(reason: "on_device_voice_silent"))
+        let stalled = Self.start(engine.markStalledPause(reason: "on_device_voice_silent"))
         XCTAssertTrue(PlaybackStartGaveUp.isStalled(stalled))
         XCTAssertTrue(PlaybackStartGaveUp.justGaveUp(from: alreadyPaused, to: stalled))
     }

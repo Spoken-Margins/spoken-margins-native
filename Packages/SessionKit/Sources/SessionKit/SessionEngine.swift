@@ -419,20 +419,18 @@ public final class SessionEngine {
     }
 
     /// The audio client paused itself because its player made no sound and nothing could read on in its place (the
-    /// on-device voice's stall pause, #5926). The place is kept as for a system pause, but this is no interruption: no
-    /// automatic resume waits for it, so no resume point is armed. The snapshot keeps why (`lastFailure` =
-    /// `playback_stalled:<reason>`) while it stays paused on this session, so the listener can be told and offered a
-    /// Retry (`PlaybackStartGaveUp`); any later status, or another session, forgets it (`publish`).
-    public func reconcileStalledPause(reason: String) throws -> SessionSnapshot {
-        try requirePlayback("reconcileStalledPause")
-        guard var session = currentSession else {
-            throw SessionKitError.invalidCommandForState("reconcileStalledPause")
-        }
-        session = try syncCurrentPositionFromAudio(session)
-        currentSession = session
-        try persistSession(session)
+    /// on-device voice's stall pause, #5926). The caller has already shown the pause (`reconcileSystemInitiatedPause`,
+    /// which saves the place, or a progress tick that read the client's pause), so this touches no store: it only says
+    /// why. This is no interruption, so the resume point that pause armed is dropped: nothing will end it. The snapshot
+    /// keeps why (`lastFailure` = `playback_stalled:<reason>`) while it stays paused on this session, so the listener can
+    /// be told and offered a Retry (`PlaybackStartGaveUp`); any later status, another session, the listener's pause or
+    /// stop forgets it. Nothing happens unless the session is paused.
+    @discardableResult
+    public func markStalledPause(reason: String) -> SessionSnapshot {
+        // The pause is already published, so only the reason changes; no publish, which reads the item again.
+        guard let session = currentSession, snapshot.status == .paused, snapshot.sessionId == session.id else { return snapshot }
+        interruptionResumePoint.forget()
         snapshot.lastFailure = "\(PlaybackStartGaveUp.stallPrefix)\(reason)"
-        publish(status: .paused, phase: session.phase)
         return snapshot
     }
 
