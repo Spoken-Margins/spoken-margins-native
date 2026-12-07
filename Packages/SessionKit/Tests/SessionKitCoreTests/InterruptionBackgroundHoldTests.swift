@@ -456,6 +456,82 @@ final class InterruptionBackgroundHoldTests: XCTestCase {
         XCTAssertEqual(rig.activations, 1)
     }
 
+    // MARK: - #4412 regression (owner's phone, build 39): dictation shows a sound first, then records in silence
+
+    func testDictationThatPlaysAStartToneAndThenRecordsIsNeverInterrupted() async {
+        // The owner's export: the silence hint was on as the interruption began, the route turned to Bluetooth
+        // HFP, and the watch resumed 2.1 s in, stopping his dictation. Twice.
+        let rig = OtherAudioRig()
+        let hold = rig.hold(now: { [unowned self] in self.now })
+        var resumes = 0
+
+        hold.interruptionBegan(resumeWhenOtherAudioStops: { resumes += 1 })
+        rig.audio = .init(isPlaying: true, secondaryShouldBeSilenced: true, otherAppHoldsMicrophone: true)
+        advance(rig, by: 0.5) // the start tone, as the other app's microphone opens
+        rig.audio = .init(isPlaying: false, secondaryShouldBeSilenced: false, otherAppHoldsMicrophone: true)
+        for _ in 0..<40 { advance(rig, by: 0.5) } // the listener dictates for 20 s
+
+        XCTAssertEqual(rig.activations, 0, "taking the session back would stop the other app's dictation")
+        XCTAssertEqual(resumes, 0)
+        XCTAssertTrue(hold.isHolding, "a real end can still arrive")
+        XCTAssertEqual(hold.outcome, .otherAudioStillPlaying, "the window ends the watch")
+        XCTAssertEqual(rig.ledger.events.last?.fields["otherMicrophone"], "seen", "the export says dictation was seen")
+        hold.interruptionEnded()
+        XCTAssertEqual(hold.outcome, .ended)
+    }
+
+    func testAToneThenSilenceWithoutAnyMicrophoneStillResumesAsBefore() async {
+        // The same sounds with no microphone in the route is an announcement (#1434): it still resumes.
+        let rig = OtherAudioRig()
+        let hold = rig.hold(now: { [unowned self] in self.now })
+        var resumes = 0
+
+        hold.interruptionBegan(resumeWhenOtherAudioStops: { resumes += 1 })
+        rig.audio = .init(isPlaying: true, secondaryShouldBeSilenced: true)
+        advance(rig, by: 0.5)
+        rig.audio = .init(isPlaying: false, secondaryShouldBeSilenced: false)
+        for _ in 0..<3 { advance(rig, by: 0.5) }
+
+        XCTAssertEqual(resumes, 1)
+        XCTAssertNil(rig.ledger.events.last?.fields["otherMicrophone"])
+    }
+
+    func testAnAnnouncementThatListensForAReplyResumesOnceTheMicrophoneCloses() async {
+        let rig = OtherAudioRig()
+        let hold = rig.hold(now: { [unowned self] in self.now })
+        var resumes = 0
+
+        hold.interruptionBegan(resumeWhenOtherAudioStops: { resumes += 1 })
+        rig.audio = .init(isPlaying: true, secondaryShouldBeSilenced: true)
+        for _ in 0..<4 { advance(rig, by: 0.5) } // the message is read out
+        rig.audio = .init(isPlaying: false, secondaryShouldBeSilenced: false, otherAppHoldsMicrophone: true)
+        for _ in 0..<6 { advance(rig, by: 0.5) } // Siri listens for a reply
+        XCTAssertEqual(resumes, 0, "never while the reply's microphone is open")
+        XCTAssertEqual(rig.activations, 0)
+
+        rig.audio = .init(isPlaying: false, secondaryShouldBeSilenced: false)
+        advance(rig, by: 0.5)
+        XCTAssertEqual(resumes, 0, "the settle time starts when the microphone closes")
+        advance(rig, by: 0.5)
+        advance(rig, by: 0.5)
+        XCTAssertEqual(resumes, 1)
+        XCTAssertEqual(rig.activations, 1)
+    }
+
+    func testTheMicrophoneOpeningDuringTheSettleTimeRestartsIt() async {
+        let rig = OtherAudioRig()
+        let hold = rig.hold(now: { [unowned self] in self.now })
+        var resumes = 0
+
+        hold.interruptionBegan(resumeWhenOtherAudioStops: { resumes += 1 })
+        rig.otherAudioPlaysThenStops(advancing: { advance(rig, by: 0.5) })
+        advance(rig, by: 0.5) // clear for the first time
+        rig.audio = .init(isPlaying: false, secondaryShouldBeSilenced: false, otherAppHoldsMicrophone: true)
+        for _ in 0..<4 { advance(rig, by: 0.5) }
+        XCTAssertEqual(resumes, 0)
+        XCTAssertEqual(rig.activations, 0)
+    }
+
     /// Moves the clock on and runs every check that has come due.
     private func advance(_ rig: OtherAudioRig, by seconds: TimeInterval) {
         now = now.addingTimeInterval(seconds)
