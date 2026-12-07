@@ -22,6 +22,7 @@ struct LiveSessionStartSheet: View {
     @State private var showsChapter = false
     @State private var prefilled = ""
     @FocusState private var focus: Field?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private enum Field { case title, place }
 
@@ -130,12 +131,19 @@ struct LiveSessionStartSheet: View {
         }
     }
 
+    private var stacksPlaceRow: Bool { dynamicTypeSize.isAccessibilitySize }
+
     private var placeField: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(kind == .paper ? "Which page are you on?" : "Where are you in it?")
                 .font(.headline)
                 .foregroundStyle(AppColors.text)
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            // At accessibility text sizes the row stacks: the 34 pt field keeps its line, and the tags and "+ Chapter"
+            // go below it instead of wrapping or being squeezed out (#5882).
+            let layout = stacksPlaceRow
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+            layout {
                 AppTextField(kind == .paper ? "Page" : "0:00", text: $place)
                     .font(.system(size: 34, weight: .semibold))
                     .keyboardType(.numbersAndPunctuation)
@@ -146,12 +154,16 @@ struct LiveSessionStartSheet: View {
                 if pickedUp?.stop != nil, place == prefilled {
                     Text("where you stopped").font(.footnote).foregroundStyle(AppColors.secondaryText)
                 }
-                Spacer(minLength: 0)
+                if !stacksPlaceRow { Spacer(minLength: 0) }
                 if kind == .audiobook && !showsChapter {
-                    Button("+ Chapter") { showsChapter = true }
-                        .font(.subheadline.weight(.semibold))
-                        .tint(AppColors.evergreen)
-                        .accessibilityIdentifier("liveSession.book.addChapter")
+                    Button { showsChapter = true } label: {
+                        // At least 44 pt to tap, even at the smallest text size, around the unchanged text, so the row keeps its
+                        // default-size look (#5882).
+                        Text("+ Chapter").expandedHitArea(horizontal: 8, vertical: 14)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .tint(AppColors.evergreen)
+                    .accessibilityIdentifier("liveSession.book.addChapter")
                 }
             }
             .padding(.horizontal, 14)
@@ -205,12 +217,13 @@ struct LiveSessionBookEndSheet: View {
 
     private var isEstimate: Bool { !place.isEmpty && place == prefilled }
 
-    private var bookLabel: String {
+    /// What the Book menu shows as chosen; nil until the listener picks.
+    private var chosenBook: String? {
         switch book {
-        case .keep: "Choose"
+        case .keep: nil
         case let .existing(entry): entry.title
         case let .new(title): title
-        case .notABook: "Not a book"
+        case .notABook: OutsideBookMenuWords.notABook
         }
     }
 
@@ -258,10 +271,13 @@ struct LiveSessionBookEndSheet: View {
                             Menu {
                                 ForEach(pickUp) { entry in Button(entry.title) { book = .existing(entry) } }
                                 Button("New Book…") { asksNewBook = true }
-                                Button("Not a book") { book = .notABook }
+                                Button(OutsideBookMenuWords.notABook) { book = .notABook }
                             } label: {
-                                Text(bookLabel + " ⌄").foregroundStyle(AppColors.evergreen)
+                                Text(OutsideBookMenuWords.visibleLabel(chosen: chosenBook)).foregroundStyle(AppColors.evergreen)
                             }
+                            // VoiceOver hears "Book" and the choice, never the "⌄" (#5882).
+                            .accessibilityLabel(OutsideBookMenuWords.accessibilityLabel)
+                            .accessibilityValue(OutsideBookMenuWords.accessibilityValue(chosen: chosenBook))
                             .accessibilityIdentifier("liveSession.book.choose")
                         }
                     }
@@ -320,7 +336,8 @@ struct LiveSessionBookEndSheet: View {
 
     private func row<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         HStack {
-            Text(label).font(.body).foregroundStyle(AppColors.text)
+            // The control carries this word as its own accessibility label, so VoiceOver doesn't say it twice (#5882).
+            Text(label).font(.body).foregroundStyle(AppColors.text).accessibilityHidden(true)
             Spacer(minLength: 8)
             content()
         }
