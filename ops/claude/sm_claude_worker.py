@@ -1749,11 +1749,11 @@ def previous_notes(rows: list) -> str:
             f'that pass\'s handoff file:\n\n{body[:3000]}')
 
 
-def context_text(numbers: list, text: Optional[str], error: str = '') -> str:
+def context_text(numbers: list, text: Optional[str], error: str = '', out_dir: Optional[Path] = None) -> str:
     """The brief's {{CONTEXT}}: the design context file, or what to run when it could not be built."""
     if text:
         return text.strip()
-    rerun = 'python3 scripts/design_context.py ' + ' '.join(str(n) for n in numbers) + ' --out {{OUT_DIR}}/context.md'
+    rerun = 'python3 scripts/design_context.py ' + ' '.join(str(n) for n in numbers) + f' --out {out_dir or "<your scratchpad>"}/context.md'
     return (f'The design context could not be built ({error or "empty"}). Run `{rerun}` yourself before reading '
             'further; it lists the ask family and the map features this batch touches.')
 
@@ -1770,10 +1770,10 @@ def build_design_prompt(name: str, rows: list, out_dir: Path, captures: str, pre
              'decide reversible things yourself and list them as numbered **Defaults taken**.',
              BULK_RULE,
              '- Set no timers or check-ins.']
-    # {{CONTEXT}} goes first, so the --out path in its fallback text gets {{OUT_DIR}} filled in too.
-    for token, value in (('{{CONTEXT}}', context or context_text([row['number'] for row in rows], None)),
-                         ('{{BATCH_NAME}}', name), ('{{ISSUES}}', listing), ('{{OUT_DIR}}', str(out_dir)),
-                         ('{{CAPTURES}}', captures), ('{{PREVIOUS}}', previous)):
+    # {{CONTEXT}} goes last: it holds GitHub text, which no later replacement may rewrite.
+    for token, value in (('{{BATCH_NAME}}', name), ('{{ISSUES}}', listing), ('{{OUT_DIR}}', str(out_dir)),
+                         ('{{CAPTURES}}', captures), ('{{PREVIOUS}}', previous),
+                         ('{{CONTEXT}}', context or context_text([row['number'] for row in rows], None, '', out_dir))):
         brief = brief.replace(token, value)
     return '\n'.join(rules) + '\n\n' + brief.strip() + '\n'
 
@@ -1843,7 +1843,7 @@ def run_design(ops: Ops, slot: int, numbers: list) -> str:
             context, context_error = None, one_line(exc)
             ops.log(f'design #{anchor}: design context not built: {context_error}')
         prompt = build_design_prompt(name, rows, out_dir, captures_text(source, copy if source else None),
-                                     previous_notes(rows), context_text(members, context, context_error))
+                                     previous_notes(rows), context_text(members, context, context_error, out_dir))
         (run_dir / 'prompt.md').write_text(prompt)
         transcript = run_dir / 'transcript.json'
         usage_run = usage.Run(ops.ledger_dir, 'design', MODEL, EFFORT, transcript,

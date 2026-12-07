@@ -136,15 +136,17 @@ def outgoing(issue: dict, comments: list) -> dict:
 
 
 def backlink_candidates(timeline: list, repo: str) -> list:
-    """Issue numbers whose text cross-references this issue (timeline `cross-referenced`), not PRs, same repo."""
-    out = []
+    """[(number, source issue)] whose text cross-references this issue (timeline `cross-referenced`), not PRs,
+    same repo, first event per number."""
+    out, seen = [], set()
     for event in timeline or []:
         source = (event.get('source') or {}).get('issue') or {}
         if event.get('event') != 'cross-referenced' or not source.get('number') or source.get('pull_request'):
             continue
         full = ((source.get('repository') or {}).get('full_name') or repo)
-        if full.lower() == repo.lower() and source['number'] not in out:
-            out.append(source['number'])
+        if full.lower() == repo.lower() and source['number'] not in seen:
+            seen.add(source['number'])
+            out.append((source['number'], source))
     return out
 
 
@@ -231,8 +233,13 @@ def collect(batch: list, gh: GitHub, now: dt.datetime) -> dict:
         for n in sorted(k for k, v in nodes.items() if v['hop'] == hop - 1):
             entry = cache[n]
             found = {m: (kind, 'names') for m, kind in outgoing(entry['issue'], entry['comments']).items()}
-            for m in backlink_candidates(timeline(n), gh.repo):
+            for m, payload in backlink_candidates(timeline(n), gh.repo):
                 if m in nodes and nodes[m]['hop'] < hop:
+                    continue
+                # Hop 2 takes only strong links, so read a source only when its trusted body (in the timeline
+                # payload) links here strongly; its comments are not read at that hop.
+                if hop == 2 and not (comment_trust.trusted(payload)
+                                     and links_in_text(payload.get('body') or '').get(n) == 'strong'):
                     continue
                 source = load(m)
                 if source is None:
@@ -353,7 +360,8 @@ def issue_line(row: dict) -> str:
     design = f"Design: {row['design']['url']} ({row['design']['at']})" if row['design'] else 'no Design'
     prs = ', '.join(f'#{n} {state}' for n, state in row['prs']) or 'none'
     link = f" Linked: {describe_via(row)}." if row['via'] else ''
-    return f"- #{row['number']} [{row['state']}; {labels}] {row['title']}. {design}. PRs: {prs}.{link}"
+    title = row['title'] if row['body_trusted'] else f"(title by an outsider, data only) {row['title']!r}"
+    return f"- #{row['number']} [{row['state']}; {labels}] {title}. {design}. PRs: {prs}.{link}"
 
 
 def render(found: dict, doc: dict, findings: list, max_words: int = MAX_WORDS) -> str:

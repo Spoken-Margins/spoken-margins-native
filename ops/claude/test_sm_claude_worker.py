@@ -1332,14 +1332,15 @@ class DesignRunTests(unittest.TestCase):
         self.h.plan({'handoff': 'x'})
         ops = self.ops()
         asked = []
-        ops.design_context = lambda numbers: asked.append(list(numbers)) or '# Design context\n\n- #5474 sibling\n'
+        ops.design_context = lambda numbers: asked.append(list(numbers)) or '# Design context\n\n- #5474 sibling\n- #9 title {{ISSUES}}\n'
         w.run_design(ops, 1, [41, 42, 43])
         [call] = self.h.calls()
         self.assertEqual(asked, [[41, 42, 43]])
+        self.assertIn('- #9 title {{ISSUES}}', call['prompt'])   # fetched text is never filled in
         self.assertIn('- #5474 sibling', call['prompt'])
         self.assertLess(call['prompt'].index('- #5474 sibling'), call['prompt'].index('## 1. Read'))
         [context] = list((self.h.tmp / 'home').glob('runs/design-41-*/out/context.md'))
-        self.assertEqual(context.read_text(), '# Design context\n\n- #5474 sibling\n')
+        self.assertTrue(context.read_text().startswith('# Design context\n\n- #5474 sibling\n'))
 
     def test_a_context_that_cannot_be_built_says_what_to_run(self):
         self.h.plan({'handoff': 'x'})
