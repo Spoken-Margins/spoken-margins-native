@@ -27,6 +27,15 @@ final class SpokenNoteCleanCoordinator: ObservableObject {
     /// A move of the open note onto the chosen version, held until nothing blocks it.
     private var pendingMoveNoteId: String?
     private var moveRetry: Task<Void, Never>?
+    /// When the running job's render started or last moved; nil until its render starts (#5879).
+    private var renderAdvancedAt: Date?
+    /// The running job's own last report, which the stall clock follows. After a fresh start the percent shown is the
+    /// old job's, so the new job can move for a while below it without the line changing.
+    private var lastReportedFraction = 0.0
+    /// Looks every few seconds for a render that stopped moving while the note plays (`SpokenNoteCleanStall`).
+    private var stallWatch: Task<Void, Never>?
+    /// Fresh starts each version of each note (`key`) has had for a stall, until its job ends.
+    private var stallRestarts: [String: Int] = [:]
     private var observers: [NSObjectProtocol] = []
     private weak var app: Gate1AppModel?
     /// Names the step for the hang probe when one of this coordinator's tasks holds the main thread (#2255).
@@ -73,11 +82,11 @@ final class SpokenNoteCleanCoordinator: ObservableObject {
         pendingMoveNoteId = nil
         switch chosen {
         case .asRecorded:
-            cancelJob() // the job stops; what it made so far stays for next time
+            cancelJobForChoice() // the job stops; what it made so far stays for next time
             waitingNoteId = nil
             if let playingNoteId { requestMove(noteId: playingNoteId) }
         case .shorterPauses, .withoutUms:
-            if let job, job.version != chosen { cancelJob() } // the other made version's job; what it made stays
+            if let job, job.version != chosen { cancelJobForChoice() } // the other made version's job; what it made stays
             if let playingNoteId {
                 // Off the other made version at once: the note plays as recorded until this one is ready, as the
                 // caption says, and moves onto it when it is (`finished`). From the recording this changes nothing.
@@ -96,6 +105,7 @@ final class SpokenNoteCleanCoordinator: ObservableObject {
 
     func tryAgain(noteId: String) {
         states[Self.key(noteId, version)] = nil
+        stallRestarts[Self.key(noteId, version)] = nil
         makeVersion(noteId: noteId)
     }
 
@@ -183,18 +193,31 @@ final class SpokenNoteCleanCoordinator: ObservableObject {
         if let job {
             job.work.cancel()
             // A cancelled job's progress isn't this version's state any more; it is asked again at the next play.
-            if case .making = states[Self.key(job.noteId, job.version)] { states[Self.key(job.noteId, job.version)] = nil }
+            switch states[Self.key(job.noteId, job.version)] {
+            case .making, .needsPause: states[Self.key(job.noteId, job.version)] = nil
+            default: break
+            }
         }
         job = nil
+        endStallWatch()
     }
 
-    private func makeVersion(noteId: String) {
+    /// A job the listener's choice cancelled starts its stall count afresh next time; a fresh start after a stall
+    /// keeps it (`checkStall`).
+    private func cancelJobForChoice() {
+        if let job { stallRestarts[Self.key(job.noteId, job.version)] = nil }
+        cancelJob()
+    }
+
+    /// - Parameter keepingShown: a fresh start after a stall (#5879) keeps the percent the listener already saw; the
+    ///   job's progress shows again once it passes it (it reuses the saved cuts, so it gets there quickly).
+    private func makeVersion(noteId: String, keepingShown: Double = 0) {
         let version = version
         guard version.isMade else { return }
         let key = Self.key(noteId, version)
         if let running = job {
             if running.noteId == noteId, running.version == version { return }
-            cancelJob() // newest first; the cancelled job stops at its next step and removes its half-made file
+            cancelJobForChoice() // newest first; the cancelled job stops at its next step and removes its half-made file
         }
         if Self.isHot {
             states[key] = .hot
@@ -207,10 +230,13 @@ final class SpokenNoteCleanCoordinator: ObservableObject {
             return
         }
         let folder = noteStore.folderURL
-        states[key] = .making(fraction: 0)
+        states[key] = .making(fraction: keepingShown)
         let id = UUID()
-        // Held here so a cancel reaches the pipeline itself, not a task that only waits on it.
-        let work = Task.detached(priority: .utility) { () -> Result<(SpokenNoteCleanLayout, Int), Error> in
+        // Held here so a cancel reaches the pipeline itself, not a task that only waits on it. Every job is one the
+        // listener asked for and is waiting on, mostly with the note playing, so it runs at their priority: at
+        // `.utility` a render could sit still under playback until the note was paused (#5879). The heat check above
+        // still holds it on a hot phone.
+        let work = Task.detached(priority: .userInitiated) { () -> Result<(SpokenNoteCleanLayout, Int), Error> in
             do {
                 guard let recorded = SpokenNoteWholePlayback.recordedLayout(inFolder: folder) else {
                     throw SpokenNoteWholePlayback.PrepareError.noAudio
@@ -219,6 +245,8 @@ final class SpokenNoteCleanCoordinator: ObservableObject {
                     requested: recorded.requested, noteFolder: folder, version: version
                 ) { fraction in
                     Task { @MainActor in self.progress(jobId: id, key: key, fraction: fraction) }
+                } renderStarted: {
+                    Task { @MainActor in self.renderStarted(jobId: id) }
                 }
                 return .success((layout, recorded.durationMs))
             } catch {
@@ -226,6 +254,7 @@ final class SpokenNoteCleanCoordinator: ObservableObject {
             }
         }
         job = (id, noteId, version, work)
+        startStallWatch(jobId: id)
         // The coordinator lives as long as the app model, and is main-actor isolated, so the wait holds it plainly.
         Task {
             let outcome = await work.value
@@ -236,8 +265,70 @@ final class SpokenNoteCleanCoordinator: ObservableObject {
     }
 
     private func progress(jobId: UUID, key: String, fraction: Double) {
-        guard job?.id == jobId, case .making(let shown) = states[key], fraction > shown else { return }
+        guard job?.id == jobId else { return }
+        if fraction > lastReportedFraction {
+            lastReportedFraction = fraction
+            if renderAdvancedAt != nil { renderAdvancedAt = Date() }
+        }
+        let shown: Double
+        switch states[key] {
+        case .making(let current), .needsPause(let current): shown = current
+        default: return
+        }
+        guard fraction > shown else { return }
+        // A job that moves again, paused or not, is no longer stuck.
         states[key] = .making(fraction: fraction)
+    }
+
+    // MARK: Stalls (#5879)
+
+    private func renderStarted(jobId: UUID) {
+        guard job?.id == jobId else { return }
+        renderAdvancedAt = Date()
+    }
+
+    private func startStallWatch(jobId: UUID) {
+        endStallWatch()
+        stallWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                guard let self, !Task.isCancelled else { return }
+                Self.labels.scoped("spokenNoteClean.stallWatch") { self.checkStall(jobId: jobId) }
+            }
+        }
+    }
+
+    private func endStallWatch() {
+        stallWatch?.cancel()
+        stallWatch = nil
+        renderAdvancedAt = nil
+        lastReportedFraction = 0
+    }
+
+    private func checkStall(jobId: UUID) {
+        guard let job, job.id == jobId else { return }
+        let key = Self.key(job.noteId, job.version)
+        let restarts = stallRestarts[key] ?? 0
+        let isPlaying = app?.snapshot.status.isPlaybackActive == true
+        // Paused, the ask is done: the line goes back to the percent, and the job is left to finish.
+        if !isPlaying, case .needsPause(let shown) = states[key] { states[key] = .making(fraction: shown) }
+        let verdict = SpokenNoteCleanStall.verdict(
+            secondsSinceAdvance: renderAdvancedAt.map { Date().timeIntervalSince($0) },
+            isPlaying: isPlaying, restarts: restarts
+        )
+        switch verdict {
+        case .moving:
+            return
+        case .restart:
+            guard case .making(let shown) = states[key] else { return }
+            stallRestarts[key] = restarts + 1
+            let noteId = job.noteId
+            cancelJob()
+            makeVersion(noteId: noteId, keepingShown: shown)
+        case .askToPause:
+            // The job goes on: a pause lets it finish, and it moves the note onto the version when it does.
+            if case .making(let shown) = states[key] { states[key] = .needsPause(fraction: shown) }
+        }
     }
 
     private func finished(
@@ -246,6 +337,8 @@ final class SpokenNoteCleanCoordinator: ObservableObject {
         let key = Self.key(noteId, version)
         guard job?.id == jobId else { return } // a cancelled job's late answer is not this note's state
         job = nil
+        endStallWatch()
+        stallRestarts[key] = nil
         switch outcome {
         case .success(let (layout, recordedMs)):
             if layout.result == .interrupted {

@@ -36,10 +36,13 @@ public struct SpokenNoteCleanPipeline: Sendable {
 
     /// Progress (Design, "How the percent is counted"): reading a take's quiet stretches counts as a tenth of its
     /// length when its cut isn't saved, and for Without ums its transcript as half its length more; the render counts as
-    /// a quarter of the note's length.
+    /// a quarter of the note's length. `renderStarted` is called once, as the render begins: from then on progress moves
+    /// every few tenths of a second, so a long gap in it is a stall (`SpokenNoteCleanStall`, #5879), while a take's
+    /// transcript reports only when the whole take is read.
     public func run(
         requested: [SpokenNoteWholeAudioLayout.Requested], noteFolder: URL, version: SpokenNoteAudioVersion = .shorterPauses,
-        progress: @escaping @Sendable (Double) -> Void = { _ in }
+        progress: @escaping @Sendable (Double) -> Void = { _ in },
+        renderStarted: @escaping @Sendable () -> Void = {}
     ) async throws -> SpokenNoteCleanLayout {
         let report: @Sendable (Double) -> Void = { progress(min(1, max(0, $0))) }
         let readShare = version == .withoutUms ? 0.6 : 0.1
@@ -101,6 +104,7 @@ public struct SpokenNoteCleanPipeline: Sendable {
         if let lastTranscriptError, transcriptFailures == requested.count { throw lastTranscriptError }
         try Task.checkCancellation()
         let renderBase = doneUnits
+        renderStarted()
         return try await renderer.render(takes: takes, noteFolder: noteFolder, version: version) { fraction in
             report((renderBase + fraction * renderUnits) / totalUnits)
         }
