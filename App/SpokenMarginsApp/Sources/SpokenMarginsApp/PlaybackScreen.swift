@@ -62,6 +62,7 @@ struct PlaybackScreen: View {
     @State private var splitChapterRowHeight: CGFloat = 0
     @State private var splitChapterRowVisible = false
     @State private var splitBackRowHeight: CGFloat = 0
+    @State private var splitSwitchRowHeight: CGFloat = 0
     @State private var splitTitleFit = PlayerSplitColumnTitleFitCache()
     @State private var selectedInterjection: Interjection?
     @State private var isPastingAssistantResponse = false
@@ -421,12 +422,10 @@ struct PlaybackScreen: View {
                             // The stacked layout keeps the system's own choice.
                             .scrollEdgeEffectStyle(activeSplit == nil ? .automatic : .soft, for: .top)
                             // A friend's card takes at most 75% of the split's pane (#5490 Design); nil elsewhere.
-                            .environment(\.pinnedCardSplitCap, activeSplit.map { split in
-                                CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(
-                                    paneContent: PlayerSplitLayout.paneContentHeight(
-                                        split, height: Double(splitWindow.height), barBottom: Double(splitWindow.top),
-                                        safeBottom: Double(splitWindow.bottom))))
-                            })
+                            // Measured from the pane as drawn: its height less the switch row's.
+                            .environment(\.pinnedCardSplitCap, activeSplit == nil || paneAreaHeight <= 0 ? nil
+                                : CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(
+                                    paneContent: Double(paneAreaHeight - splitSwitchRowHeight))))
                             .safeAreaInset(edge: .top, spacing: 0) {
                                 if let split = activeSplit { splitSwitchRow(split) }
                             }
@@ -441,6 +440,10 @@ struct PlaybackScreen: View {
                     .padding(.leading, activeSplit.map { CGFloat(max($0.leadingInset - splitWindow.leading, 0)) } ?? 0)
                     .padding(.trailing, activeSplit.map { CGFloat(max($0.trailingInset - splitWindow.trailing, 0)) } ?? 0)
                     .padding(.bottom, activeSplit.map { CGFloat($0.extraBottom) } ?? 0)
+                    // The split's bar is hidden and an iPhone on its side has no status bar, so the split starts at the top
+                    // of the window, the switch and Back `topPadding` below it. Read from the safe area, a hidden bar still
+                    // left 40 to 50 pt there (branch-t3 on d659280: the switch's bottom at y 120 instead of 80).
+                    .ignoresSafeArea(.container, edges: activeSplit == nil ? [] : .top)
                     .motionAnimation(.smooth(duration: 0.45), value: activeSplit != nil)
                 }
                 // The window around the screen: its size and safe areas decide the split (#5490). The navigation bar is
@@ -1146,7 +1149,7 @@ struct PlaybackScreen: View {
             dockRows
                 .splitColumnScroll(rowsHeight: $splitRowsHeight)
         }
-        .padding(.top, CGFloat(PlayerSplitLayout.switchTop(barBottom: Double(splitWindow.top))))
+        .padding(.top, CGFloat(PlayerSplitLayout.switchTop(barBottom: 0)))
         // The column's transport and Margin buttons are a size smaller than portrait's (`playerSplitColumn`).
         .environment(\.playerSplitColumn, true)
         .frame(width: CGFloat(split.columnWidth))
@@ -1154,8 +1157,7 @@ struct PlaybackScreen: View {
         // The whole column under Back, measured without the title: the room the title and the rows share.
         .background {
             Color.clear.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                splitColumnHeight = max(height - CGFloat(PlayerSplitLayout.switchTop(barBottom: Double(splitWindow.top)))
-                                        - splitBackRowHeight, 0)
+                splitColumnHeight = max(height - CGFloat(PlayerSplitLayout.switchTop(barBottom: 0)) - splitBackRowHeight, 0)
             }
         }
         .accessibilityElement(children: .contain)
@@ -1187,10 +1189,12 @@ struct PlaybackScreen: View {
                 .accessibilityLabel("Export session")
             }
         }
-        // Level with the bar's Back button, the bar's background hidden behind it (#5490 Design).
-        .padding(.top, CGFloat(PlayerSplitLayout.switchTop(barBottom: Double(splitWindow.top))))
+        // Level with Back at the top of the column (#5490 Design).
+        .padding(.top, CGFloat(PlayerSplitLayout.switchTop(barBottom: 0)))
         .padding(.bottom, CGFloat(PlayerSplitLayout.switchToContent))
         .background(AppColors.listeningBackground)
+        // Its drawn height, which is more than the host figure at accessibility sizes: what the card's cap leaves out.
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { splitSwitchRowHeight = $0 }
     }
 
     private var playbackHeader: some View {
