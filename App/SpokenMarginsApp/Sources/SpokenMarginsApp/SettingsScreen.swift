@@ -592,7 +592,7 @@ struct SettingsScreen: View, Equatable {
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Label("Your AI", systemImage: "text.bubble")
-                    Text("Let Claude, ChatGPT or another AI make your daily brief and suggest shows.")
+                    Text("Ask your own AI for shows, a crash course or something for a friend.")
                         .font(.footnote)
                         .foregroundStyle(AppColors.secondaryText)
                 }

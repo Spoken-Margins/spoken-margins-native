@@ -25,6 +25,8 @@ extension Gate1AppModel {
         /// A list of follows only that left a named collection waiting (#5474): a foreground paste opens its preview at
         /// once instead of a banner. Nil for every other list, and for a list that also added items.
         var aiListKey: String? = nil
+        /// The Library collection a titled list made or added to (#5604), so Your AI's brief can show "In your Library".
+        var collectionID: String? = nil
 
         enum NotTried { case offline, busy }
 
@@ -97,9 +99,12 @@ extension Gate1AppModel {
     /// - A titled list is one collection, named by its key, so the same list by two routes, or twice, is one collection
     ///   (the second arrival is a re-pick: it adds only what failed before).
     /// - An untitled list is loose items.
+    /// - Parameter showsOwnArrival: the surface that pasted the list shows "In your Library" itself (Your AI's brief,
+    ///   #5604), so a list that only filled a Library collection shows no banner (#5402).
     @discardableResult
     func runLinkListArrival(
-        _ list: LinkListFile, route: LinkListArrivalPlan.Route, quickFolderFileID: String? = nil, handoffEntry: LinkListHandoffFolder.Entry? = nil
+        _ list: LinkListFile, route: LinkListArrivalPlan.Route, quickFolderFileID: String? = nil, handoffEntry: LinkListHandoffFolder.Entry? = nil,
+        showsOwnArrival: Bool = false
     ) async -> LinkListArrivalResult {
         // A reply for one item that came back the long way (iOS ended the app during the chat, #5475): Find the good parts
         // opens on Preview for its item. An item not in the Library yet goes through the arrival, and its stops wait.
@@ -195,9 +200,13 @@ extension Gate1AppModel {
         LinkListArrivalRecord(title: plan.title, date: Date(), summary: banner.message).save()
         let result = LinkListArrivalResult(
             attempted: true, notTried: nil, allLanded: failed == 0, changedAnything: madeItems || suggested > 0,
-            message: banner.message, kind: banner.kind, aiListKey: opensPreview ? plan.followList?.key : nil)
+            message: banner.message, kind: banner.kind, aiListKey: opensPreview ? plan.followList?.key : nil,
+            collectionID: collectionID)
+        // Your AI's brief shows a filled Library collection on its own page, so no banner says it twice (#5604).
+        let briefShowsIt = showsOwnArrival && route == .pasteAndGo && collectionID != nil && plan.followList == nil
+            && suggestedURLs.isEmpty && banner.kind != .failure
         // Paste & go says a failure under its own bar; every other route, and every success, is a banner.
-        if !opensPreview, banner.kind != .failure || route != .pasteAndGo {
+        if !opensPreview, !briefShowsIt, banner.kind != .failure || route != .pasteAndGo {
             let undo = banner.offersUndo
                 ? LinkListArrivalUndo(key: plan.key, title: plan.title, quickFolderFileID: quickFolderFileID, handoffEntry: handoffEntry, suggestedURLs: suggestedURLs, collectionID: collectionID,
                                       addedItemIDs: addedItemIDs, libraryBefore: libraryBefore)
@@ -291,8 +300,8 @@ extension Gate1AppModel {
 
     /// Runs a pasted list through the arrival and ends read `readID` with its result, for the surface that started it.
     /// The caller holds `sourceImportTask`; this releases it.
-    func runPastedLinkList(_ list: LinkListFile, readID: Int) async {
-        let result = await runLinkListArrival(list, route: .pasteAndGo)
+    func runPastedLinkList(_ list: LinkListFile, readID: Int, showsOwnArrival: Bool = false) async {
+        let result = await runLinkListArrival(list, route: .pasteAndGo, showsOwnArrival: showsOwnArrival)
         sourceImportTask = nil
         let outcome: LinkListArrivalState.Phase
         // Ask the surface to open the collection only while it still waits; opening it warns if another preview is following.
@@ -307,7 +316,8 @@ extension Gate1AppModel {
         } else {
             outcome = .added
         }
-        linkListArrival.finishRead(readID, outcome, aiListKey: outcome == .added ? aiListKey : nil)
+        linkListArrival.finishRead(readID, outcome, aiListKey: outcome == .added ? aiListKey : nil,
+                                   collectionID: outcome == .added ? result.collectionID : nil)
     }
 
     static let nothingAddedFromListMessage = LinkListArrivalPlan.nothingAddedMessage
@@ -318,12 +328,14 @@ extension Gate1AppModel {
     /// Both decide through `ClipboardLinkOffer.pasteResult(for:surface:)`: a list goes to the arrival, a single link is
     /// added only from the card, and text is never added from either. The surface follows its own read in
     /// `linkListArrival.read`, as Paste & go's bar does.
-    func pasteAIReply(_ content: String?, surface: ClipboardLinkOffer.Surface) -> PasteAndGoOutcome {
+    /// - Parameter showsOwnArrival: Your AI's brief shows "In your Library" itself (#5604), so a list that only fills a
+    ///   Library collection shows no banner.
+    func pasteAIReply(_ content: String?, surface: ClipboardLinkOffer.Surface, showsOwnArrival: Bool = false) -> PasteAndGoOutcome {
         let result = ClipboardLinkOffer.pasteResult(for: content, surface: surface)
         switch result {
         case .linkList(let text), .maybeUnmarkedList(let text):
             guard !linkListArrivalIsBusy else { return .notAdded(Self.collectionImportBusyMessage) }
-            beginAIReply(text, surface: surface)
+            beginAIReply(text, surface: surface, showsOwnArrival: showsOwnArrival)
             return .readingLinkList
         case .aiRules(let text):
             guard !linkListArrivalIsBusy else { return .notAdded(Self.collectionImportBusyMessage) }
@@ -338,14 +350,14 @@ extension Gate1AppModel {
 
     /// Reads a reply off the main actor (it can be up to 1 MB) and runs its list. Text that holds no list is refused with
     /// the surface's words; only the card adds a single link found that way.
-    private func beginAIReply(_ text: String, surface: ClipboardLinkOffer.Surface) {
+    private func beginAIReply(_ text: String, surface: ClipboardLinkOffer.Surface, showsOwnArrival: Bool) {
         let readID = linkListArrival.beginRead(LinkListPasteRead.Surface(surface))
         sourceImportTask = Task { [weak self] in
             let reading = await Task.detached(priority: .userInitiated) { ClipboardLinkOffer.readReply(text, surface: surface) }.value
             guard let self else { return }
             switch reading {
             case .list(let list):
-                await self.runPastedLinkList(list, readID: readID)
+                await self.runPastedLinkList(list, readID: readID, showsOwnArrival: showsOwnArrival)
             case .refused(let message):
                 self.sourceImportTask = nil
                 self.linkListArrival.finishRead(readID, .refused(message))

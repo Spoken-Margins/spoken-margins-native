@@ -298,10 +298,11 @@ final class YourAIRoundTripTests: XCTestCase {
                        "Nothing was added from that list. 3 shows to review in Following.")
     }
 
-    func testCopyConfirmationSaysWhereTheSignalsGo() {
-        XCTAssertEqual(YourAIWords.copiedConfirmation(signalsOn: false), "Copied. Paste it into a chat with your AI.")
-        XCTAssertEqual(YourAIWords.copiedConfirmation(signalsOn: true),
-                       "Copied the prompt. Your listening signals go only with Share with Your AI.")
+    /// #5604: the old "Last list" row merged into the Paste row's detail.
+    func testThePasteRowSaysWhatCameLast() {
+        XCTAssertEqual(YourAIWords.lastDetail(title: "Space news", when: "today"), "Last: Space news · today")
+        XCTAssertEqual(YourAIWords.lastDetail(title: "  ", when: "Dec 3"), "Last: your list · Dec 3")
+        XCTAssertEqual(YourAIWords.lastDetail(title: nil, when: "yesterday"), "Last: your list · yesterday")
     }
 
     /// #5608: "Bring the list back" is the Paste row, Choose a File… and one short Quick Folder line, not three paragraphs.

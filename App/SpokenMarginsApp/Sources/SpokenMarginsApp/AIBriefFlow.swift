@@ -4,10 +4,11 @@ import SessionKit
 import UIKit
 #endif
 
-/// Your AI's "New shows" (#5474, Design 2026-12-03): three tap questions, then the brief the listener copies into their
-/// own AI, and on the same screen the Paste that brings the AI's reply back. A reply that names a collection opens its
-/// follow preview, pushed in this sheet; the result's collection row closes the sheet and shows the collection on
-/// Following.
+/// One of Your AI's four jobs (#5474 New shows; #5604 Crash course, For a friend, Tidy my shows; Design 2026-12-03): two
+/// or three tap questions, then the brief the listener copies into their own AI, and on the same screen the Paste that
+/// brings the AI's reply back. Which arrival shows depends on what the reply made, not on the job: a reply that names a
+/// collection opens its follow preview, pushed in this sheet; one that filled a Library collection shows "In your
+/// Library" with Play All; loose items show the neutral result box.
 ///
 /// The words, choices and rules are `AIBriefJob` and `AIBriefAnswers` in SessionKit; the prompt is
 /// `AssistantSetupPrompt.make(job:)`; a paste goes through the same `pasteAIReply(_:surface: .yourAI)` path as Your AI's
@@ -15,6 +16,8 @@ import UIKit
 /// step after the listener's AI app and a suspend. Spoken Margins runs no AI here and sends nothing to one.
 struct AIBriefFlow: View {
     let model: Gate1AppModel
+    /// The tile the listener tapped. A stored flow for another job starts this one fresh.
+    let tile: AIBriefJob.Tile
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -26,6 +29,12 @@ struct AIBriefFlow: View {
     @State private var copiedAgain = false
     @State private var isPreparingShare = false
     @State private var sharedWithoutSignals = false
+    @State private var pendingNewMarginsOffer: NewMarginsOfferRequest?
+    /// Tidy's brief draws four of the listener's own show covers, from the artwork Following already keeps.
+    @State private var artwork = FollowingArtworkCache()
+    /// The notes a listener wrote on the Your AI screen before #5604 prefill the Crash course topic once (Default taken 10).
+    @AppStorage(AssistantSetupPrompt.notesDefaultsKey) private var oldNotes = ""
+    @AppStorage("aiBriefOldNotesUsedV1") private var oldNotesUsed = false
     @FocusState private var topicFocused: Bool
 
     /// What the brief's Paste shows.
@@ -36,6 +45,8 @@ struct AIBriefFlow: View {
         case refused(String)
         /// A reply with no collection arrived as it would through Your AI's Paste row; the box says how it went.
         case arrived(String)
+        /// The reply filled the Library collection with this ID: "In your Library" with Play All (#5604).
+        case inLibrary(String)
     }
 
     var body: some View {
@@ -57,7 +68,13 @@ struct AIBriefFlow: View {
         .onAppear {
             guard !didRestore else { return }
             didRestore = true
-            answers = AIBriefAnswers(stored: stored)
+            let restored = AIBriefAnswers(stored: stored)
+            answers = restored.tile == tile && !stored.isEmpty ? restored : AIBriefAnswers(tile: tile)
+            if answers.tile == .crashCourse,
+               let topic = AIBriefAnswers.courseTopicFromOldNotes(oldNotes, alreadyUsed: oldNotesUsed, currentTopic: answers.courseTopic) {
+                answers.courseTopic = topic
+                oldNotesUsed = true
+            }
         }
         .onChange(of: answers) { _, newValue in stored = newValue.stored }
         .background {
@@ -73,6 +90,10 @@ struct AIBriefFlow: View {
                             model.showFollowingCollection(listID)
                         }
                         preview = importer
+                    } else if let collectionID = model.linkListArrival.read?.collectionID,
+                              model.libraryCollectionRows.contains(where: { $0.collectionID == collectionID }) {
+                        paste = .inLibrary(collectionID)
+                        AccessibilityNotification.Announcement(AIBriefJob.arrivedTitle).post()
                     } else {
                         paste = .arrived(LinkListArrivalRecord.load()?.summary ?? "Added.")
                     }
@@ -97,7 +118,7 @@ struct AIBriefFlow: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            if answers.hasBack {
+            if answers.hasBack, !isInLibrary {
                 Button {
                     paste = .idle
                     answers.goBack()
@@ -114,12 +135,17 @@ struct AIBriefFlow: View {
         }
         ToolbarItem(placement: .principal) {
             if let number = answers.questionNumber {
-                ProgressDots(current: number)
+                ProgressDots(current: number, total: answers.questions.count)
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button(AIBriefJob.cancel) { finish() }
-                .accessibilityIdentifier("aiBrief.cancel")
+            if isInLibrary {
+                Button(AIBriefJob.done) { finish() }
+                    .accessibilityIdentifier("aiBrief.libraryDone")
+            } else {
+                Button(AIBriefJob.cancel) { finish() }
+                    .accessibilityIdentifier("aiBrief.cancel")
+            }
         }
     }
 
@@ -131,13 +157,19 @@ struct AIBriefFlow: View {
 
     // MARK: Steps
 
+    private var isInLibrary: Bool {
+        if case .inLibrary = paste { return true }
+        return false
+    }
+
     @ViewBuilder
     private var content: some View {
-        switch answers.step {
-        case .topic, .kinds, .count:
-            questionPage
-        case .brief, .paste:
+        if case .inLibrary(let collectionID) = paste {
+            libraryPage(collectionID)
+        } else if answers.step == .brief || answers.step == .paste {
             briefPage
+        } else {
+            questionPage
         }
     }
 
@@ -149,11 +181,7 @@ struct AIBriefFlow: View {
                     .foregroundStyle(AppColors.text)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                switch answers.step {
-                case .topic: topicQuestion
-                case .kinds: kindsQuestion
-                default: countQuestion
-                }
+                questionBody
             }
             .padding(.horizontal, 20)
             .padding(.top, 22)
@@ -173,15 +201,61 @@ struct AIBriefFlow: View {
         switch answers.step {
         case .topic: AIBriefJob.topicQuestion
         case .kinds: AIBriefJob.kindsQuestion
-        default: AIBriefJob.countQuestion
+        case .count: AIBriefJob.countQuestion
+        case .courseTopic: AIBriefJob.courseTopicQuestion
+        case .level: AIBriefJob.levelQuestion
+        case .pace: AIBriefJob.paceQuestion
+        case .friendName: AIBriefJob.friendNameQuestion
+        case .interests: AIBriefJob.interestsQuestion
+        case .friendTime: AIBriefJob.friendTimeQuestion
+        case .theme: AIBriefJob.themeQuestion
+        case .tidyCount: AIBriefJob.tidyCountQuestion
+        case .brief, .paste: ""
         }
     }
 
-    private var topicQuestion: some View {
+    @ViewBuilder
+    private var questionBody: some View {
+        switch answers.step {
+        case .topic:
+            textQuestion(AIBriefJob.topicPlaceholder, text: $answers.topic, limit: AIBriefAnswers.limitedTopic,
+                         examples: AIBriefJob.topicExamples, id: "aiBrief.topic")
+        case .kinds: kindsQuestion
+        case .count:
+            sizeQuestion($answers.size)
+        case .courseTopic:
+            textQuestion(AIBriefJob.courseTopicPlaceholder, text: $answers.courseTopic, limit: AIBriefAnswers.limitedTopic,
+                         examples: AIBriefJob.courseTopicExamples, id: "aiBrief.courseTopic")
+        case .level:
+            choices(AIBriefJob.Level.allCases, selection: answers.level, id: "aiBrief.level") { answers.level = $0 }
+        case .pace:
+            choices(AIBriefJob.Pace.allCases, selection: answers.pace, id: "aiBrief.pace") { answers.pace = $0 }
+        case .friendName:
+            textQuestion(AIBriefJob.friendNamePlaceholder, text: $answers.friendName, limit: AIBriefAnswers.limitedFriendName,
+                         examples: [], id: "aiBrief.friendName")
+        case .interests:
+            textQuestion(AIBriefJob.interestsPlaceholder, text: $answers.interests, limit: AIBriefAnswers.limitedTopic,
+                         examples: AIBriefJob.interestsExamples, id: "aiBrief.interests")
+        case .friendTime:
+            choices(AIBriefJob.FriendTime.allCases, selection: answers.friendTime, id: "aiBrief.friendTime") { answers.friendTime = $0 }
+        case .theme:
+            textQuestion(AIBriefJob.themePlaceholder, text: $answers.theme, limit: AIBriefAnswers.limitedTopic,
+                         examples: AIBriefJob.themeExamples, id: "aiBrief.theme")
+        case .tidyCount:
+            sizeQuestion($answers.tidySize)
+        case .brief, .paste:
+            EmptyView()
+        }
+    }
+
+    /// A typed answer with example chips under it. A chip fills the field; the field keeps its limit.
+    private func textQuestion(
+        _ placeholder: String, text: Binding<String>, limit: @escaping (String) -> String, examples: [String], id: String
+    ) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            AppTextField(AIBriefJob.topicPlaceholder, text: Binding(
-                get: { answers.topic },
-                set: { answers.topic = AIBriefAnswers.limitedTopic($0) }
+            AppTextField(placeholder, text: Binding(
+                get: { text.wrappedValue },
+                set: { text.wrappedValue = limit($0) }
             ))
             .focused($topicFocused)
             .submitLabel(.next)
@@ -189,13 +263,13 @@ struct AIBriefFlow: View {
             .padding(12)
             .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppColors.border, lineWidth: 1))
-            .accessibilityLabel(AIBriefJob.topicQuestion)
-            .accessibilityIdentifier("aiBrief.topic")
+            .accessibilityLabel(questionTitle)
+            .accessibilityIdentifier(id)
             ChipFlow(spacing: 8) {
-                ForEach(AIBriefJob.topicExamples, id: \.self) { example in
-                    let isPicked = answers.trimmedTopic == example
+                ForEach(examples, id: \.self) { example in
+                    let isPicked = text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines) == example
                     Button {
-                        answers.topic = example
+                        text.wrappedValue = example
                     } label: {
                         Text(example)
                             .font(.subheadline)
@@ -225,12 +299,24 @@ struct AIBriefFlow: View {
         }
     }
 
-    private var countQuestion: some View {
+    private func sizeQuestion(_ size: Binding<AIBriefJob.Size>) -> some View {
         VStack(spacing: 10) {
-            ForEach(AIBriefJob.Size.allCases, id: \.self) { size in
-                choiceRow(size.title, detail: size.detail, isOn: answers.size == size, round: true,
-                          id: "aiBrief.size.\(size.rawValue)") {
-                    answers.size = size
+            ForEach(AIBriefJob.Size.allCases, id: \.self) { option in
+                choiceRow(option.title, detail: option.detail, isOn: size.wrappedValue == option, round: true,
+                          id: "aiBrief.size.\(option.rawValue)") {
+                    size.wrappedValue = option
+                }
+            }
+        }
+    }
+
+    /// One answer from a list (round checks).
+    private func choices<Choice: AIBriefChoice>(_ all: [Choice], selection: Choice?, id: String, pick: @escaping (Choice) -> Void) -> some View {
+        VStack(spacing: 10) {
+            ForEach(all, id: \.self) { choice in
+                choiceRow(choice.title, detail: choice.detail, isOn: selection == choice, round: true,
+                          id: "\(id).\(choice.rawValue)") {
+                    pick(choice)
                 }
             }
         }
@@ -290,16 +376,26 @@ struct AIBriefFlow: View {
                     Text(AIBriefJob.briefEyebrow)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(AppColors.secondaryText)
-                    Text(answers.trimmedTopic)
+                    briefPicture
+                    Text(AIBriefJob.briefTitle(answers, date: Date()))
                         .font(.system(.largeTitle, design: .serif).weight(.bold))
                         .foregroundStyle(AppColors.text)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
-                    Text(AIBriefJob.briefFootnote(answers.size))
+                    Text(AIBriefJob.briefFootnote(answers))
                         .font(.footnote)
                         .foregroundStyle(AppColors.secondaryText)
                         .multilineTextAlignment(.center)
+                    if answers.tile == .tidy {
+                        // The only brief that carries the listener's own data says so.
+                        Label(AIBriefJob.tidyPrivacyLine(followCount: model.feedSubscriptions.count), systemImage: "lock")
+                            .font(.footnote)
+                            .foregroundStyle(AppColors.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 6)
+                            .accessibilityIdentifier("aiBrief.tidyPrivacy")
+                    }
                 }
                 RoundTripStrip(stage: answers.step == .paste ? (answers.shared ? .shared : .copied) : .ready,
                                animates: answers.step == .brief && !reduceMotion)
@@ -321,7 +417,7 @@ struct AIBriefFlow: View {
             noteBox(message, symbol: "exclamationmark.triangle", color: AppColors.ochreText, border: AppColors.ochreText, id: "aiBrief.refused")
         case .arrived(let line):
             noteBox(line, symbol: "checkmark.circle", color: AppColors.text, border: AppColors.border, id: "aiBrief.arrived")
-        case .idle, .reading:
+        case .idle, .reading, .inLibrary:
             if sharedWithoutSignals {
                 Text(YourAIWords.noSignalsYet)
                     .font(.footnote)
@@ -342,9 +438,59 @@ struct AIBriefFlow: View {
             .accessibilityIdentifier(id)
     }
 
+    /// What comes back, drawn before it exists: three numbered lines for a Library job, four of the listener's own show
+    /// covers for Tidy, nothing for New shows (#5474 drew none).
+    @ViewBuilder
+    private var briefPicture: some View {
+        switch answers.tile {
+        case .crashCourse, .friend:
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(1...3, id: \.self) { number in
+                    HStack(spacing: 8) {
+                        Text("\(number)")
+                            .font(.footnote.weight(.bold))
+                            .foregroundStyle(AppColors.evergreen)
+                        Capsule()
+                            .fill(AppColors.softGreen)
+                            .frame(height: 8)
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 16)
+            .frame(width: 112, height: 112)
+            .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(AppColors.border, lineWidth: 0.75))
+            .padding(.vertical, 6)
+            .accessibilityHidden(true)
+        case .tidy:
+            let recent = Array(model.feedSubscriptions.sorted { $0.createdAt > $1.createdAt }.prefix(4))
+            LazyVGrid(columns: [GridItem(.fixed(55), spacing: 2), GridItem(.fixed(55), spacing: 2)], spacing: 2) {
+                ForEach(recent) { subscription in
+                    ShowArtworkView(url: artwork.artworkURL(for: subscription.id), title: FollowingShowRows.displayTitle(of: subscription),
+                                    size: 55, cornerRadius: 0)
+                }
+            }
+            .frame(width: 112, height: 112)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.vertical, 6)
+            .accessibilityHidden(true)
+        case .newShows:
+            EmptyView()
+        }
+    }
+
     private var briefButtons: some View {
         VStack(spacing: 8) {
             if case .arrived = paste {
+                primaryButton(AIBriefJob.done, symbol: nil, id: "aiBrief.done", isEnabled: true) { finish() }
+            } else if answers.step == .paste, answers.expectsQuickFolder(hasQuickFolder: hasQuickFolder) {
+                // Every morning with a Quick Folder: the AI saves each day's file there, so no paste is expected.
+                Label(AIBriefJob.quickFolderSaves, systemImage: "folder")
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("aiBrief.quickFolderSaves")
                 primaryButton(AIBriefJob.done, symbol: nil, id: "aiBrief.done", isEnabled: true) { finish() }
             } else if answers.step == .paste {
                 primaryButton(paste == .reading ? AIBriefJob.readingReply : AIBriefJob.pasteReply, symbol: "doc.on.clipboard",
@@ -366,8 +512,11 @@ struct AIBriefFlow: View {
                     answers.step = .paste
                     AccessibilityNotification.Announcement(AIBriefJob.copiedAnnouncement).post()
                 }
-                secondaryButton(AIBriefJob.shareBrief, id: "aiBrief.share") { shareBrief() }
-                    .disabled(isPreparingShare)
+                // The listening history is about shows the listener follows, so only the Following jobs offer it.
+                if !answers.tile.landsInLibrary {
+                    secondaryButton(AIBriefJob.shareBrief, id: "aiBrief.share") { shareBrief() }
+                        .disabled(isPreparingShare)
+                }
             }
         }
         .padding(.horizontal, 16)
@@ -375,8 +524,18 @@ struct AIBriefFlow: View {
         .background(.bar)
     }
 
+    private var hasQuickFolder: Bool {
+        let status = model.quickAccess.status()
+        return status.hasFolder && !status.cantOpen
+    }
+
+    /// The brief as of now: today's date, the Quick Folder's name (Every morning), the followed shows (Tidy), and the
+    /// Labs stops paragraph for the Library jobs when that switch is on (#5475).
     private func promptText() -> String {
-        AssistantSetupPrompt.make(job: answers.job, date: Date())
+        let status = model.quickAccess.status()
+        let shows = answers.tile == .tidy ? AIBriefJob.tidyShows(from: model.feedSubscriptions) : []
+        let job = answers.job(quickFolderName: hasQuickFolder ? status.name : nil, shows: shows)
+        return AssistantSetupPrompt.make(job: job, date: Date(), offersStops: answers.tile.landsInLibrary && GoodPartsLabs.isOn())
     }
 
     /// Copies the brief and starts expecting the AI's reply, so the brief itself never reads as the reply.
@@ -421,7 +580,7 @@ struct AIBriefFlow: View {
         let content: String? = nil
         #endif
         let outcome = model.hangTelemetry.labels.scoped("aiBriefPaste") {
-            model.pasteAIReply(content, surface: .yourAI)
+            model.pasteAIReply(content, surface: .yourAI, showsOwnArrival: true)
         }
         switch outcome {
         case .readingLinkList:
@@ -434,6 +593,124 @@ struct AIBriefFlow: View {
             // Not reachable: the Your AI surface takes lists only.
             paste = .idle
         }
+    }
+
+    // MARK: In your Library (#5604)
+
+    /// After a paste that filled a Library collection: a check that rises in, "In your Library", the collection row (it
+    /// opens the collection in the Library), its first three entries, and a pinned Play All that plays it as the
+    /// collection row's own Play All does, then closes the sheet.
+    private func libraryPage(_ collectionID: String) -> some View {
+        let row = model.libraryCollectionRows.first { $0.collectionID == collectionID }
+        let titles = (row?.progress.itemIDs ?? []).prefix(3).compactMap { id in model.libraryItems.first { $0.id == id }?.title }
+        return ScrollView {
+            VStack(spacing: 22) {
+                VStack(spacing: 14) {
+                    Circle()
+                        .fill(AppColors.evergreen)
+                        .frame(width: 64, height: 64)
+                        .overlay {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 28, weight: .bold))
+                                .foregroundStyle(AppColors.onEvergreen)
+                                .accessibilityHidden(true)
+                        }
+                        .riseIn()
+                        .accessibilityHidden(true)
+                    Text(AIBriefJob.arrivedTitle)
+                        .font(.system(.title2, design: .serif).weight(.bold))
+                        .foregroundStyle(AppColors.text)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                .padding(.top, 30)
+                if let row {
+                    Button {
+                        finish()
+                        CollectionLinkRouter.shared.open(.library(collectionID), model: model)
+                    } label: {
+                        HStack(spacing: 12) {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(AppColors.softGreen)
+                                .frame(width: 56, height: 56)
+                                .overlay {
+                                    Image(systemName: "square.stack")
+                                        .font(.title3)
+                                        .foregroundStyle(AppColors.evergreen)
+                                }
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.name)
+                                    .font(.headline)
+                                    .foregroundStyle(AppColors.text)
+                                Text(row.progress.detailLine)
+                                    .font(.footnote)
+                                    .foregroundStyle(AppColors.secondaryText)
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(AppColors.secondaryText)
+                                .accessibilityHidden(true)
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(row.progress.accessibilityLabel)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityIdentifier("aiBrief.libraryCollection")
+                }
+                if !titles.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Text("\(index + 1)")
+                                    .font(.footnote)
+                                    .foregroundStyle(AppColors.secondaryText)
+                                    .frame(minWidth: 14)
+                                Text(title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(AppColors.text)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.vertical, 10)
+                            .padding(.horizontal, 14)
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                    .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("aiBrief.libraryEntries")
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack {
+                primaryButton(AIBriefJob.playAll, symbol: "play.fill", id: "aiBrief.playAll", isEnabled: row?.playPlan != nil) {
+                    guard let row, let plan = row.playPlan else { return }
+                    var askedFirst = false
+                    model.playCollection(plan, name: row.name) { request in
+                        pendingNewMarginsOffer = request
+                        askedFirst = true
+                    }
+                    // A friend's new Margins asked first stay on this sheet; otherwise it closes as the collection plays.
+                    if !askedFirst { finish() }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(.bar)
+        }
+        .newMarginsOffer($pendingNewMarginsOffer)
     }
 
     // MARK: Buttons
@@ -466,20 +743,22 @@ struct AIBriefFlow: View {
     }
 }
 
-/// The question's progress: three 8 pt dots, the current one 22 pt wide, evergreen. VoiceOver reads "Question 1 of 3".
+/// The question's progress: one 8 pt dot per question, the current one 22 pt wide, evergreen. VoiceOver reads
+/// "Question 1 of 3".
 private struct ProgressDots: View {
     let current: Int
+    let total: Int
 
     var body: some View {
         HStack(spacing: 6) {
-            ForEach(1...3, id: \.self) { step in
+            ForEach(1...max(total, 1), id: \.self) { step in
                 Capsule()
                     .fill(step == current ? AppColors.evergreen : AppColors.border)
                     .frame(width: step == current ? 22 : 8, height: 8)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(AIBriefJob.progressLabel(current))
+        .accessibilityLabel(AIBriefJob.progressLabel(current, of: total))
     }
 }
 
@@ -601,3 +880,13 @@ private struct ChipFlow: Layout {
         return rows
     }
 }
+
+/// A one-answer question's choice: its title and the example line under it.
+private protocol AIBriefChoice: Hashable, RawRepresentable where RawValue == String {
+    var title: String { get }
+    var detail: String { get }
+}
+
+extension AIBriefJob.Level: AIBriefChoice {}
+extension AIBriefJob.Pace: AIBriefChoice {}
+extension AIBriefJob.FriendTime: AIBriefChoice {}

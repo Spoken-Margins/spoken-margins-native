@@ -4,37 +4,31 @@ import Foundation
 /// reply from the listener's AI is expected (#5472, Design 2a, 2c and 2d). Written once here so the screen, the card and
 /// the host tests can't drift apart.
 public enum YourAIWords {
-    // MARK: Screen
+    // MARK: Screen (#5604: four job tiles, then one group to bring the reply back)
 
-    public static let intro = "Talk with your own AI, such as Claude or ChatGPT, to build a short list, then bring the list back here. Spoken Margins doesn't run an AI and sends nothing to one. Your AI sees only what you copy or share."
-
-    public static let startHeader = "1 · Start a chat"
-    public static let notesLabel = "What your brief is for"
-    public static let includeSignals = "Include my listening signals"
-    public static let includeSignalsCaption = "A log of your listening for shows you follow: when you listened and for how long, what you finished, shared and left Margins on, with titles. Never your Margins' words. It goes as a file with the prompt when you use Share with Your AI."
-    public static let share = "Share with Your AI"
-    public static let copyPrompt = "Copy Prompt"
+    /// Said when Share found no listening signals to send, so only the brief went.
     public static let noSignalsYet = "No listening signals yet, so only the prompt was shared."
-    public static let copiedPrompt = "Copied. Paste it into a chat with your AI."
-    public static let copiedPromptSignalsOn = "Copied the prompt. Your listening signals go only with Share with Your AI."
-    public static let startFooter = "Your AI asks a few questions first. When it gives you the list, copy it and come back here."
 
-    /// The Copy Prompt confirmation, which says where the signals go when the switch is on.
-    public static func copiedConfirmation(signalsOn: Bool) -> String {
-        signalsOn ? copiedPromptSignalsOn : copiedPrompt
-    }
-
-    public static let bringBackHeader = "2 · Bring the list back"
+    public static let bringBackHeader = "Bring it back"
     public static let pasteReply = "Paste your AI's reply"
     public static let readingList = "Reading your AI's list…"
     public static let readingListSpoken = "Reading your AI's list"
-    public static let chooseFile = "Choose a File…"
+    public static let chooseFile = "Choose a file"
+    public static let quickFolder = "Quick Folder"
     /// The one line under the Quick Folder row. The other routes in (Paste & go, Shortcuts) are no longer spelled out
     /// here (#5608): the Paste row above is the way back, and fewer text blocks was the owner's call (2026-12-01).
     public static let quickFolderCaption = "If your AI can save files, it can save the list here."
+    /// The screen's one privacy line, above the mini-player. Spoken Margins runs no AI and sends nothing to one.
+    public static let privacyFootnote = "Nothing goes to an AI unless you copy or share it."
 
-    public static let marginsHeader = "Your Margins' words"
-    public static let marginsWords = "To let your AI read your Margins' words, export them yourself from the Margins tab as Markdown. Nothing goes on its own."
+    /// The Paste row's detail once a list has arrived (the old "Last list" row merged into it): "Last: Space news · today".
+    /// - Parameters:
+    ///   - title: the last list's title; an untitled list reads "your list".
+    ///   - when: the day, already written for the phone ("today", "yesterday", "Dec 3").
+    public static func lastDetail(title: String?, when: String) -> String {
+        let name = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return "Last: \(name.isEmpty ? "your list" : name) · \(when)"
+    }
 
     // MARK: Refusals (Design 2d)
 
