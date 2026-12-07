@@ -121,7 +121,8 @@ final class ListeningSignalCollectorTests: XCTestCase {
             collector.playbackProgress(itemId: "plain", status: .playing, repository: store, at: epoch.addingTimeInterval(Double(second)))
         }
         collector.flush()
-        XCTAssertTrue(recorder.signals().isEmpty, "no followed source yet, so nothing to credit")
+        XCTAssertEqual(recorder.signals().map { $0.source.id }, ["none-article"],
+                       "no followed source yet, so the listening is the item's own (#5870), crediting no feed")
 
         var item = try store.loadItem(id: "plain")
         item.sourceURL = "https://example.com/feed"
@@ -133,8 +134,8 @@ final class ListeningSignalCollectorTests: XCTestCase {
         collector.endListening()
         collector.flush()
 
-        XCTAssertEqual(recorder.signals().map(\.event), [.listened(seconds: 2)])
-        XCTAssertEqual(recorder.signals().map { $0.source.id }, ["source"])
+        XCTAssertEqual(recorder.signals().map(\.event), [.listened(seconds: 2), .listened(seconds: 2)])
+        XCTAssertEqual(recorder.signals().map { $0.source.id }, ["none-article", "source"])
     }
 
     /// #1353: the check for #1340 read the whole item, text and document structure included, on
@@ -240,8 +241,9 @@ final class ListeningSignalCollectorTests: XCTestCase {
         XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("https://"))
     }
 
-    /// #867: an export from an item with no followed source logs no row, so after the listener
-    /// followed that source (and the app relaunched) their own packet read as from someone else.
+    /// #867: an export from an item with no followed source once logged no row, so after the listener
+    /// followed that source (and the app relaunched) their own packet read as from someone else. Since
+    /// #5870 the export logs an unfollowed row, and the packet id is noted beside the log as well.
     func testAnExportFromAnUnfollowedItemStillMarksItsPacketAsOurs() throws {
         let library = try SQLiteSessionStore(path: root.appendingPathComponent("unfollowed.sqlite").path)
         try library.saveItem(Item(id: "item", title: "One", mediaType: "article", text: "Words",
@@ -251,7 +253,8 @@ final class ListeningSignalCollectorTests: XCTestCase {
         let first = ListeningSignalCollector(recorder: ListeningSignalRecorder(fileURL: log, flushDelay: 60))
         first.record(.export(packetId: "ours", marginCount: 2), itemId: "item", repository: library, at: epoch)
         first.flush()
-        XCTAssertTrue(ListeningSignalRecorder.read(log).isEmpty, "an item without a followed source still logs no row")
+        XCTAssertEqual(ListeningSignalRecorder.read(log).map { $0.source.subscriptionKind }, ["none"],
+                       "an item without a followed source logs an unfollowed row (#5870)")
 
         try library.saveFeedSubscription(FeedSubscription(id: "subscription", source: SourceIdentity(
             id: "source", kind: .articleFeed, canonicalURL: "https://example.com/feed", host: "example.com", title: "Notes")))
@@ -263,6 +266,7 @@ final class ListeningSignalCollectorTests: XCTestCase {
         relaunched.packetImport(itemId: "item", packetId: "theirs", marginCount: 1, repository: library, at: epoch)
         relaunched.flush()
         XCTAssertEqual(ListeningSignalRecorder.read(log).map(\.event), [
+            .export(packetId: "ours", marginCount: 2),
             .packetImport(packetId: "ours", fromOther: false, marginCount: 2),
             .packetImport(packetId: "theirs", fromOther: true, marginCount: 1),
         ])

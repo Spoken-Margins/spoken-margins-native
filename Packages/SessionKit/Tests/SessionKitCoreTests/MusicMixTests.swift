@@ -35,6 +35,14 @@ final class MusicMixDecisionTests: XCTestCase {
         XCTAssertEqual(decide(audio: .init(isPlaying: false, secondaryShouldBeSilenced: true)), .alone)
     }
 
+    func testAudioWhileAnotherAppRecordsIsNotMusic() {
+        // #4412: never play over another app's microphone.
+        XCTAssertFalse(InterruptionBackgroundHold.OtherAudio(
+            isPlaying: true, secondaryShouldBeSilenced: true, otherAppHoldsMicrophone: true
+        ).isMusic)
+        XCTAssertTrue(music.isMusic)
+    }
+
     func testWithPlayOverMusicOffEveryPlayStartIsExclusiveAsBefore() {
         XCTAssertEqual(decide(keeps: false, audio: music), .alone)
         XCTAssertEqual(decide(keeps: false, lowers: true, audio: music), .alone)

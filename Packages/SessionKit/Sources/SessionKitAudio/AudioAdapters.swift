@@ -476,6 +476,11 @@ public final class SystemTextAudioPreparationClient: NSObject, TextAudioPreparat
             try fileManager.removeItem(at: outputURL)
         }
         let accumulator = AudioFileAccumulator(outputURL: outputURL)
+        // Closed before this render returns (#5923). The synthesizer's write callback holds the accumulator, and the
+        // callback is still running when it signals the last buffer, so left to `deinit` the file closed whenever
+        // TextToSpeech let go of it: a caller could move, hash, level or play a file whose header and last frames were
+        // not written yet.
+        defer { accumulator.finish() }
         let synthesizer = AVSpeechSynthesizer()
         // A precaution, not a proven fix (#3365): rendering to a file needs no audio output, so this write stays off the
         // app's audio session while an episode may be playing, as `SystemVoiceChunkRenderer` does. #288 listed a session
@@ -737,18 +742,29 @@ public final class SystemTextAudioPreparationClient: NSObject, TextAudioPreparat
         var file: AVAudioFile?
         var sampleRate: Double?
         var totalFrames: AVAudioFramePosition = 0
+        private var finished = false
 
         init(outputURL: URL) {
             self.outputURL = outputURL
         }
 
         func write(_ buffer: AVAudioPCMBuffer) throws {
+            guard !finished else { return } // never reopen (and truncate) a finished file
             if file == nil {
                 file = try AVAudioFile(forWriting: outputURL, settings: buffer.format.settings)
                 sampleRate = buffer.format.sampleRate
             }
             try file?.write(from: buffer)
             totalFrames += AVAudioFramePosition(buffer.frameLength)
+        }
+
+        /// Closes the file now, so it is complete when read, whatever the synthesizer does next (as
+        /// `SystemVoiceChunkRenderer`'s writer does).
+        func finish() {
+            guard !finished else { return }
+            finished = true
+            file?.close()
+            file = nil
         }
 
         func milliseconds(forFrameCount frameCount: AVAudioFramePosition) -> Int {

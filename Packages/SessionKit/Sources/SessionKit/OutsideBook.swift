@@ -105,6 +105,23 @@ public struct OutsideBookStop: Codable, Equatable, Sendable {
     }
 }
 
+/// The End sheet's Book menu, for a session that has no book yet (#1989, #5882). It shows the choice and a "⌄";
+/// VoiceOver hears "Book" as the label and the choice as the value, never the "⌄".
+public enum OutsideBookMenuWords {
+    public static let accessibilityLabel = "Book"
+    public static let notABook = "Not a book"
+
+    /// "Choose ⌄" until the listener picks, then "The Tide Clock ⌄".
+    public static func visibleLabel(chosen: String?) -> String {
+        "\(chosen?.nonEmpty ?? "Choose") ⌄"
+    }
+
+    /// "Not chosen" until the listener picks, then the book's title (or "Not a book").
+    public static func accessibilityValue(chosen: String?) -> String {
+        chosen?.nonEmpty ?? "Not chosen"
+    }
+}
+
 /// The words around an outside book (#1989), in one place so the start screen, the sheets, the book page, the Library
 /// row and the Markdown say the same thing. Anything the listener didn't say reads "about"; a paper book never shows a
 /// clock.

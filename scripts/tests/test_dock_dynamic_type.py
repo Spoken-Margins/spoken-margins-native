@@ -99,6 +99,16 @@ class DockDynamicTypeTests(unittest.TestCase):
         shows = playback[playback.index("private var columnShowsItemTitle"):playback.index("private var dropsChapterRowInSplit")]
         self.assertIn("titleInSplitColumn && columnTitleNamesItem", re.sub(r"\s+", " ", shows))
 
+    def test_the_split_keeps_the_skim_row_while_it_holds_waiting_text(self):
+        # Merging #5905: the row's waiting text also says why a start gave up, after the status has left `.starting`.
+        # The column must keep the row whenever the row draws that text, so it reads the same value the row is given.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        optional = playback[playback.index("private var chapterRowIsOptionalInSplit"):playback.index("private var columnShowsItemTitle")]
+        self.assertIn("model.playbackStartSlotText == nil", optional)
+        self.assertNotIn(".starting", optional)
+        row = playback[playback.index("PlaybackChapterRowView("):playback.index("playbackPosition", playback.index("PlaybackChapterRowView("))]
+        self.assertIn("waitingText: model.playbackStartSlotText", row)
+
     def test_the_bound_comes_from_the_tested_rule(self):
         dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())
         self.assertIn("BoundedDockHeight.height(", dock)

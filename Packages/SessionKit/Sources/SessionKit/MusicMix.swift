@@ -33,8 +33,9 @@ public enum MusicMixPreferences {
 
 extension InterruptionBackgroundHold.OtherAudio {
     /// Another app's music: audio playing that iOS also asks a secondary app to silence. Requiring the silence hint
-    /// leaves out a Maps prompt and other mixable sounds, which play but never ask to be talked over.
-    public var isMusic: Bool { isPlaying && secondaryShouldBeSilenced }
+    /// leaves out a Maps prompt and other mixable sounds, which play but never ask to be talked over. Never while
+    /// another app records: playing over its microphone would put the item into its recording (#4412).
+    public var isMusic: Bool { isPlaying && secondaryShouldBeSilenced && !otherAppHoldsMicrophone }
 }
 
 /// How a play start should treat other apps' audio (#4677). Runs before the audio starts for a new item, and when the

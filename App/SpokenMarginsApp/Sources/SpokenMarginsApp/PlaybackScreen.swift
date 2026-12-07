@@ -666,8 +666,8 @@ struct PlaybackScreen: View {
                     backwardSpeech: model.chapterRowBackwardSpeech,
                     forwardSpeech: model.chapterRowForwardSpeech,
                     skimLocked: model.snapshot.isRecording,
-                    waitingText: model.snapshot.status == .starting
-                        ? PlaybackStartWatch.waitingText(isMedia: model.isMediaPlaybackSnapshot) : nil,
+                    waitingText: model.playbackStartSlotText, // "Preparing voice…", or why a start ended without sound (#5905)
+                    startGaveUp: model.playbackStartGaveUp,
                     showItem: model.openCurrentPlaybackItem,
                     nextChapter: model.nextChapterFromChapterRow,
                     skimBackward: model.skimBackward,
@@ -1154,11 +1154,12 @@ struct PlaybackScreen: View {
     }
 
     /// The Skim row when it carries nothing but a title: no Skim arrows (`showsSkimRow`, #1666), no Next chapter or
-    /// queued-item button in its forward slot, and no waiting text. Today it names the item; in the split, with the
-    /// title right above it, it would only repeat it, so the column leaves it out (#5490 Design, "dropped only when
-    /// today would not show it"). A row that holds Next chapter stays, so the split never loses a control.
+    /// queued-item button in its forward slot, and no waiting text ("Preparing voice…", or why a start gave up, #5905).
+    /// Today it names the item; in the split, with the title right above it, it would only repeat it, so the column
+    /// leaves it out (#5490 Design, "dropped only when today would not show it"). A row that holds Next chapter or
+    /// waiting text stays, so the split never loses a control or a message.
     private var chapterRowIsOptionalInSplit: Bool {
-        !model.showsSkimRow && model.chapterRowForwardControl == .hidden && model.snapshot.status != .starting
+        !model.showsSkimRow && model.chapterRowForwardControl == .hidden && model.playbackStartSlotText == nil
     }
 
     /// Whether the column's title names the item itself. While a friend's card is pinned it draws one compact line,

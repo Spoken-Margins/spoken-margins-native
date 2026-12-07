@@ -1099,6 +1099,96 @@ class ScriptedJourneyOutcomeTests(unittest.TestCase):
         text = run.issue_text(groups[0], SHA, 'https://x/report', Path('/e'), None)
         self.assertIn(f'Failing tests: `{JOURNEY}`', text)   # the line find_duplicate reads, so a repeat comments
 
+    STALL = f'Episode never reached the playing state: {run.START_WAIT_MARKER} the start was still silent after 10 s'
+    OTHER = 'SpokenMarginsAppUITests/Gate1FlowUITests/testRecordingExclusivelyOwnsTheAccessibleExperience'
+
+    def test_journeys_that_stopped_at_the_start_wait_file_one_issue_and_the_rest_their_own(self):
+        # #5849: one stalled simulator filed nine issues, one per script, each claimed by its own session.
+        third = 'SpokenMarginsAppUITests/J3RecordAndRejoinJourneyUITests'
+        said = {JOURNEY + '/testListen': ['XCTAssertTrue failed - Playback control is missing', self.STALL],
+                self.OTHER: [self.STALL], third + '/testRecord': ['XCTAssertTrue failed - The sheet did not open']}
+        groups = run.journey_fail_groups([JOURNEY, self.OTHER, third], ['#1170 Add a thing'], OLD[:7], said)
+        self.assertEqual([g['tests'] for g in groups], [[third], [JOURNEY, self.OTHER]])
+        stalled = groups[1]
+        self.assertEqual(stalled['title'], f'2 scripted journeys stalled on {run.BASE_BRANCH}')
+        self.assertIn(f'--plan journeys --only-testing {JOURNEY}', stalled['steps'])
+        self.assertIn('#1170 Add a thing', stalled['suspect'])
+        self.assertTrue(all(stalled[k].strip() for k in run.GROUP_KEYS))
+        text = run.issue_text(stalled, SHA, 'https://x/report', Path('/e'), None)
+        self.assertIn(f'Failing tests: `{JOURNEY}`, `{self.OTHER}`', text)   # a repeat of either test comments here
+
+    def test_journeys_where_xctest_timed_out_on_a_frozen_app_join_the_stalled_issue(self):
+        # #5869: at 1377fe8 J14 sat 21 minutes on one UI query; its failures carried XCTest's own timeout, not the
+        # start-wait marker, so it was filed alone and a session spent a run finding the stall. Messages as recorded.
+        j14 = 'SpokenMarginsAppUITests/J14ComeBackToAFriendsMarginsJourneyUITests'
+        chapters = 'SpokenMarginsAppUITests/J1TextChaptersJourneyUITests'
+        j9 = 'SpokenMarginsAppUITests/J9HearNewMarginsJourneyUITests'
+        waited = 'XCTAssertEqual failed: ("XCTWaiterResult(rawValue: 2)") is not equal to ("XCTWaiterResult(rawValue: 1)")'
+        said = {
+            j14 + '/testSavedPlaceAtTheEndOffersTheFriendsMarginsOnTheItemScreen': [
+                f"{waited} - The episode did not go to the friend's Margin; clock shows 4:40",
+                'Failed to get matching snapshots: Timed out while evaluating UI query.'],
+            chapters + '/testStepToAnotherChapterAndBackInTheTextReader': [
+                'Failed to tap "queue.start.item-pill" Button: Timed out while synthesizing event.',
+                f'{waited} - Stepping back did not return to the first chapter'],
+            j9 + '/testHearAFriendsNewMarginThenCarryOnWhereYouWere': [
+                'Failed to get matching snapshots: Timed out while fetching snapshot from testmanagerd..'],
+            self.OTHER: [self.STALL],
+            JOURNEY + '/testListen': [f'{waited} - Missing button containing Assistant response']}
+        groups = run.journey_fail_groups([JOURNEY, j14, chapters, j9, self.OTHER], [], OLD[:7], said)
+        self.assertEqual([g['tests'] for g in groups], [[JOURNEY], [j14, chapters, j9, self.OTHER]])
+        self.assertEqual(groups[1]['title'], f'4 scripted journeys stalled on {run.BASE_BRANCH}')
+        self.assertIn('Timed out while evaluating UI query', groups[1]['actual'])
+        # A launch timeout is the launch retry's (Gate1FlowUITests.swift), not a frozen app: it keeps its own issue.
+        launch = {j14 + '/t': ['Timed out while launching application via Xcode'], self.OTHER: [self.STALL]}
+        self.assertEqual(len(run.journey_fail_groups([j14, self.OTHER], [], None, launch)), 2)
+
+    def test_one_journey_at_the_start_wait_and_a_lookalike_test_name_keep_their_own_issues(self):
+        said = {self.OTHER: [self.STALL], JOURNEY + 'Extra/testListen': [self.STALL]}
+        groups = run.journey_fail_groups([JOURNEY, self.OTHER], [], OLD[:7], said)
+        self.assertEqual([g['tests'] for g in groups], [[JOURNEY], [self.OTHER]])
+        self.assertEqual([g['tests'] for g in run.journey_fail_groups([JOURNEY, self.OTHER], [], None)],
+                         [[JOURNEY], [self.OTHER]])
+
+    def test_a_journey_whose_other_test_failed_for_another_reason_keeps_its_own_issue(self):
+        # The grouped issue says to re-run first; a second test's real failure must not be filed under that.
+        third = 'SpokenMarginsAppUITests/J3RecordAndRejoinJourneyUITests'
+        said = {JOURNEY + '/testListen': [self.STALL], JOURNEY + '/testShare': ['XCTAssertTrue failed - No link'],
+                self.OTHER: [self.STALL], third + '/testRecord': [self.STALL]}
+        groups = run.journey_fail_groups([JOURNEY, self.OTHER, third], [], OLD[:7], said)
+        self.assertEqual([g['tests'] for g in groups], [[JOURNEY], [self.OTHER, third]])
+
+    def test_the_marker_survives_the_message_cleaning_of_the_longest_caller(self):
+        # verify-tests.py keeps 240 characters of a failure; J9's message is the longest that leads into the report.
+        path = run.REPO_ROOT / 'scripts' / 'verify-tests.py'
+        loader = importlib.machinery.SourceFileLoader('verify_tests_for_marker', str(path))
+        verify = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(verify)
+        line = ('/Users/x/wt/App/SpokenMarginsAppUITests/J9HearNewMarginsJourneyUITests.swift:456: error: '
+                '-[SpokenMarginsAppUITests.J9HearNewMarginsJourneyUITests testItemScreenOffersTwoChoices] : failed - '
+                'Start from the beginning opened the episode but it never reached the playing state: '
+                f'{run.START_WAIT_MARKER} the start was still silent after 10 s: the player shows "Preparing voice…" '
+                'and the play button reads "Play" and is disabled')
+        said = {self.OTHER: [verify.clean_failure_message(line)], JOURNEY + '/t': [verify.clean_failure_message(line)]}
+        self.assertEqual(len(run.journey_fail_groups([JOURNEY, self.OTHER], [], None, said)), 1)
+
+    def test_a_failing_run_files_the_start_wait_journeys_it_read_from_the_manifest_as_one(self):
+        self.LISTING = {'gating': [{'test': JOURNEY, 'journey': 'J1'}, {'test': self.OTHER, 'journey': 'Recording'}],
+                        'probation': []}
+        tests = {self.GATING: {'status': 'failed'}, self.OTHER: {'status': 'failed'}}
+        step = {'name': 'xcode-tests', 'errors': [], 'exit_code': 0, 'passed_on_retry': [], 'tests': tests,
+                'gating': {name: 'failed' for name in tests}, 'probation': {},
+                'retry_failures': {name: [self.STALL] for name in tests}}
+        ops, verdict = self.journeys_run([{'status': 'verified', 'steps': [step]}])
+        self.assertEqual(verdict, 'FAIL')
+        self.assertEqual([[sorted(tests) for tests in groups] for groups in ops.filed], [[sorted([JOURNEY, self.OTHER])]])
+
+    def test_the_start_wait_marker_is_the_one_the_ui_tests_print(self):
+        swift = Path(__file__).resolve().parents[2] / 'App/SpokenMarginsAppUITests/PlaybackStartWait.swift'
+        text = swift.read_text()
+        self.assertIn(f'static let playbackStartMarker = "{run.START_WAIT_MARKER}"', text)
+        self.assertIn('return "\\(Self.playbackStartMarker) \\(playbackStartReport(after: timeout))"', text)
+
     def boot_failed(self):
         """What verify-tests.py writes when the simulator boot stops on a crash report: no journey ran (#3519)."""
         boot = {'name': 'simulator-boot', 'exit_code': 1, 'errors': ['assetsd-x.ips while booting']}

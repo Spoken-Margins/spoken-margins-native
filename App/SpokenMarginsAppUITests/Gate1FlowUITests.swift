@@ -1010,6 +1010,10 @@ final class Gate1FlowUITests: XCTestCase {
         XCTAssertTrue(element("library.screen").waitForExistence(timeout: 8))
         app.buttons["queue.start.item-pill"].tap()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
+        // The start makes the session to export; pause it there. Left playing, the seeded article ran out while the
+        // Export menu was open at d7c160a, the mini player went, and the "One file per session" tap opened nothing
+        // in both tries (#5884).
+        pausePlaybackIfNeeded()
         app.buttons["playback.home.button"].tap()
         XCTAssertTrue(element("library.screen").waitForExistence(timeout: 4))
 
@@ -1047,6 +1051,7 @@ final class Gate1FlowUITests: XCTestCase {
         launchAllowingOneStall()
         scrollToElement("queue.start.item-pill").tap()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
+        pausePlaybackIfNeeded()  // so the article can't run out while the Export menu is open (#5884)
         scrollToElement("playback.home.button").tap()
         XCTAssertTrue(element("library.screen").waitForExistence(timeout: 4))
         tapRoot("Margins")
@@ -1378,13 +1383,20 @@ final class Gate1FlowUITests: XCTestCase {
         return candidate
     }
 
-    /// Taps each folded chapter's "Expand chapter" chevron on screen until a button containing `text` exists, then
+    /// The fold control's VoiceOver labels, `TimelineRowLines.foldLabel` in SessionKit. This script once looked for
+    /// "Expand chapter", which the control never said after #4778, so it failed whenever the seeded turn's chapter was
+    /// folded (#5850). `test_ui_test_fold_labels` keeps these in step with the app.
+    private static let chapterFoldExpandLabel = "Expand"
+    private static let chapterFoldCollapseLabel = "Collapse"
+
+    /// Taps each folded chapter's "Expand" chevron on screen until a button containing `text` exists, then
     /// scrolls it into reach, up or down. The Timeline folds chapters away from the playhead (#3895), so a row inside
-    /// one only appears once its chapter is opened (#5007).
+    /// one only appears once its chapter is opened (#5007). Whether it starts folded depends on load timing: a chapter
+    /// whose first row arrives after the Timeline's starting fold stays open (#5850).
     private func openFoldedChapters(untilButtonContaining text: String) -> XCUIElement {
         let target = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
         let folded = app.buttons.matching(NSPredicate(
-            format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "timeline.chapter.fold.", "Expand chapter"))
+            format: "identifier BEGINSWITH %@ AND label == %@", "timeline.chapter.fold.", Self.chapterFoldExpandLabel))
         for _ in 0..<12 where !target.exists {
             // The topmost folded chevron may sit above the screen, so take the first one that can be tapped now.
             guard let chevron = folded.allElementsBoundByIndex.first(where: isReadyToTap) else {
@@ -1393,7 +1405,7 @@ final class Gate1FlowUITests: XCTestCase {
             }
             let identifier = chevron.identifier
             chevron.tap()
-            XCTAssertTrue(waitUntil(app.buttons[identifier], "label BEGINSWITH %@", "Collapse chapter"),
+            XCTAssertTrue(waitUntil(app.buttons[identifier], "label == %@", Self.chapterFoldCollapseLabel),
                           "Chapter \(identifier) did not open")
         }
         XCTAssertTrue(target.waitForExistence(timeout: 4),

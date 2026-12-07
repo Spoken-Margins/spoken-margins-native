@@ -50,8 +50,9 @@ final class ListeningSignalSubscriptionChangeTests: XCTestCase {
     }
     private func afterFollow(reset: Bool = false, replaceRepository: Bool = false) throws {
         let collector = ListeningSignalCollector(recorder: recorder)
-        XCTAssertNil(ListeningSignalContext.load(forItemId: "item", from: store))
-        ticks([0, 1], collector); collector.flush() // Cache nil before the mutation has happened.
+        // Before the follow the item is logged as unfollowed (#5870), crediting no feed.
+        XCTAssertEqual(ListeningSignalContext.load(forItemId: "item", from: store)?.source.id, "none-notes")
+        ticks([0, 1], collector); collector.flush() // Unfollowed context cached before the mutation has happened.
         try follow()
         XCTAssertEqual(ListeningSignalContext.load(forItemId: "item", from: store)?.source.id, "source")
         let reopened = try SQLiteSessionStore(path: root.appendingPathComponent("library.sqlite").path)
@@ -64,9 +65,12 @@ final class ListeningSignalSubscriptionChangeTests: XCTestCase {
         collector.record(.margin(kind: .written, length: 12), itemId: "item", repository: store, at: epoch.addingTimeInterval(4))
         let rows = try export(collector, phase: "export-after-follow")
         try evidence(reset ? "follow-with-reset" : replaceRepository ? "follow-replacement-store" : "follow-same-store", rows)
-        XCTAssertEqual(rows.filter { $0.event == .margin(kind: .written, length: 12) }.count, 1)
-        XCTAssertEqual(rows.filter { $0.event.name == "listened" }.map(\.event), [.listened(seconds: 2)], "Confirmed playing after a persisted follow must count even when the repository object stays the same")
-        XCTAssertTrue(rows.allSatisfy { $0.source.id == "source" && $0.item?.id == "entry" })
+        let followed = rows.filter { $0.source.isFollowed }
+        XCTAssertEqual(followed.filter { $0.event == .margin(kind: .written, length: 12) }.count, 1)
+        XCTAssertEqual(followed.filter { $0.event.name == "listened" }.map(\.event), [.listened(seconds: 2)], "Confirmed playing after a persisted follow must count even when the repository object stays the same")
+        XCTAssertTrue(followed.allSatisfy { $0.source.id == "source" && $0.item?.id == "entry" })
+        XCTAssertEqual(rows.filter { !$0.source.isFollowed }.map(\.event), [.listened(seconds: 1)], "Listening before the follow stays the item's own")
+        XCTAssertTrue(rows.filter { !$0.source.isFollowed }.allSatisfy { $0.source.id == "none-notes" && $0.item?.id == ListeningSignalContext.unfollowedItemId("item") })
     }
     private func afterUnfollow(reset: Bool = false) throws {
         try follow()
@@ -76,7 +80,7 @@ final class ListeningSignalSubscriptionChangeTests: XCTestCase {
         try store.deleteFeedSubscription(id: "subscription")
         XCTAssertTrue(try store.loadFeedSubscriptions().isEmpty)
         XCTAssertEqual(try store.loadFeedEntries(subscriptionId: nil).map(\.id), ["entry"], "Imported tombstone remains; subscription eligibility alone changed")
-        XCTAssertNil(ListeningSignalContext.load(forItemId: "item", from: store))
+        XCTAssertEqual(ListeningSignalContext.load(forItemId: "item", from: store)?.source.subscriptionKind, "none")
         let reopened = try SQLiteSessionStore(path: root.appendingPathComponent("library.sqlite").path)
         XCTAssertTrue(try reopened.loadFeedSubscriptions().isEmpty)
         if reset { collector.endListening() }
@@ -84,8 +88,10 @@ final class ListeningSignalSubscriptionChangeTests: XCTestCase {
         collector.record(.margin(kind: .written, length: 12), itemId: "item", repository: store, at: epoch.addingTimeInterval(4))
         let rows = try export(collector, phase: "export-after-unfollow")
         try evidence(reset ? "unfollow-with-reset" : "unfollow-same-store", rows)
-        XCTAssertFalse(rows.contains { $0.event.name == "margin" }, "Fresh action context should recognize the unfollow")
-        XCTAssertEqual(rows.map(\.event), [.listened(seconds: 1)], "The exported log must not add post-unfollow listening to a source that is no longer followed")
+        XCTAssertFalse(rows.contains { $0.event.name == "margin" && $0.source.id == "source" }, "Fresh action context should recognize the unfollow")
+        XCTAssertEqual(rows.filter { $0.source.id == "source" }.map(\.event), [.listened(seconds: 1)], "The exported log must not add post-unfollow listening to a source that is no longer followed")
+        XCTAssertEqual(rows.filter { !$0.source.isFollowed }.map(\.event), [.listened(seconds: 2), .margin(kind: .written, length: 12)],
+                       "After the unfollow the item is still logged, as unfollowed (#5870)")
     }
     func testFollowDuringContinuousPlaybackRecognizesSameStoreMutation() throws { try afterFollow() }
     func testUnfollowDuringContinuousPlaybackStopsSameStoreAttribution() throws { try afterUnfollow() }

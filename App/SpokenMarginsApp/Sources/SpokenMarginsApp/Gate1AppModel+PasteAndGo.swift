@@ -89,6 +89,21 @@ extension Gate1AppModel {
         }
     }
 
+    /// A share that added something while the Open in Safari offer is still up answers it (#5892): the import counts as
+    /// done, so the Add sheet (and the first-run pick) close on "success" and the Library's Added banner is seen, instead
+    /// of the old "couldn't read this page" covering it. The link field is cleared only when it still holds that link.
+    func settleSafariOfferAfterShare(addedItemCount: Int) {
+        guard let offer = sourceLinkSafariOffer, OpenInSafariOffer.isAnsweredByShare(
+            importState: sourceLinkImportState, offerShown: true, sharedItemsAdded: addedItemCount
+        ) else { return }
+        let typed = sourceLinkURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if PasteIntake.webLink(in: typed) == offer.url || URL(string: typed) == offer.url { sourceLinkURL = "" }
+        sourceLinkSafariOffer = nil
+        sourceLinkImportMessage = "Source added."
+        sourceLinkImportState = "success"
+        diagnostics["lastSafariOfferShareBack"] = "settled:\(addedItemCount)"
+    }
+
     /// Offers Safari when an https page refused the app or couldn't be read as an article. Offline and
     /// timeout failures don't get the offer: Safari wouldn't do better, and the retry banner covers them.
     func offerSafariIfUnreadable(_ url: URL, error: Error) {

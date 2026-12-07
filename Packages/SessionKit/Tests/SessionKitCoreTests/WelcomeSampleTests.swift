@@ -29,7 +29,7 @@ final class WelcomeSampleTests: XCTestCase {
 
         ## Load your own sources
 
-        Return to Library and tap Add. Choose Paste Text or Link or Podcast, then Add to Library. You can also choose a document, PDF, DRM-free EPUB, or an MP3, M4A, M4B, or audio-bearing MP4 audiobook. Adding a source keeps your current listening session in place; choose the new item when you are ready to listen. In Safari, enable Spoken Margins Text under Manage Extensions to capture selected text or a readable article, or run the Add Article to Spoken Margins Shortcut from Safari’s Share menu. You can also share a PDF, Markdown file, or text file directly to Spoken Margins.
+        Return to Library and tap Add. Choose Paste Text or Link or Podcast, then Add to Library. You can also choose a document, PDF, DRM-free EPUB, or an MP3, M4A, M4B, or audio-bearing MP4 audiobook. Adding a source keeps your current listening session in place; choose the new item when you are ready to listen. In Safari, tap Share, then Spoken Margins, to add the page you are reading. Or turn on Spoken Margins Text under Manage Extensions and tap it to send the readable page. You can also share a PDF, Markdown file, or text file directly to Spoken Margins.
 
         ## Keep what matters
 
@@ -50,7 +50,7 @@ final class WelcomeSampleTests: XCTestCase {
         XCTAssertTrue(text.contains(aiParagraph))
         // The curly apostrophes are part of the text.
         XCTAssertTrue(text.contains("Apple\u{2019}s on-device model"))
-        XCTAssertTrue(text.contains("Safari\u{2019}s Share menu"))
+        XCTAssertTrue(text.contains("tap Share, then Spoken Margins"))
     }
 
     func testTheSampleItemKeepsItsStoredFields() throws {
@@ -63,7 +63,7 @@ final class WelcomeSampleTests: XCTestCase {
         XCTAssertNil(item.externalReferenceType)
         XCTAssertNil(item.createdAt)
         XCTAssertTrue(try XCTUnwrap(item.text).hasPrefix("Welcome to Spoken Margins\n\nSpoken Margins reads to you, and lets you talk back."))
-        XCTAssertEqual(item.text?.count, 2075)
+        XCTAssertEqual(item.text?.count, 2058)
     }
 
     func testTheSampleMapIsTheDeterministicMapWithTheTourOverview() throws {
@@ -84,9 +84,9 @@ final class WelcomeSampleTests: XCTestCase {
             "ch-markdown-03-move-forward-and-backward", "ch-markdown-04-interject-while-you-listen",
             "ch-markdown-05-load-your-own-sources", "ch-markdown-06-keep-what-matters"
         ])
-        XCTAssertEqual(map.chapters.map(\.percent), [0, 7, 17, 27, 47, 76])
-        XCTAssertEqual(map.chapters.map(\.startChar), [0, 153, 368, 577, 979, 1579])
-        XCTAssertEqual(map.chapters.last?.endChar, 2075)
+        XCTAssertEqual(map.chapters.map(\.percent), [0, 7, 17, 28, 47, 75])
+        XCTAssertEqual(map.chapters.map(\.startChar), [0, 153, 368, 577, 979, 1562])
+        XCTAssertEqual(map.chapters.last?.endChar, 2058)
     }
 
     func testATextWithNoChaptersThrowsTheStoredErrorCode() {

@@ -228,6 +228,21 @@ final class OutsideBookTests: XCTestCase {
         XCTAssertEqual(OutsideBookPlaces.label(for: photo, in: paper), "page 131")
     }
 
+    /// #5882: the End sheet's Book menu is "Book" to VoiceOver, with the choice as its value and no "⌄".
+    func testBookMenuSpeaksBookAndTheChoice() {
+        XCTAssertEqual(OutsideBookMenuWords.accessibilityLabel, "Book")
+        XCTAssertEqual(OutsideBookMenuWords.visibleLabel(chosen: nil), "Choose ⌄")
+        XCTAssertEqual(OutsideBookMenuWords.accessibilityValue(chosen: nil), "Not chosen")
+        XCTAssertEqual(OutsideBookMenuWords.visibleLabel(chosen: "The Tide Clock"), "The Tide Clock ⌄")
+        XCTAssertEqual(OutsideBookMenuWords.accessibilityValue(chosen: "The Tide Clock"), "The Tide Clock")
+        XCTAssertEqual(OutsideBookMenuWords.accessibilityValue(chosen: OutsideBookMenuWords.notABook), "Not a book")
+        for blank in ["", "  ", "\n"] {
+            XCTAssertEqual(OutsideBookMenuWords.accessibilityValue(chosen: blank), "Not chosen")
+            XCTAssertEqual(OutsideBookMenuWords.visibleLabel(chosen: blank), "Choose ⌄")
+        }
+        XCTAssertFalse(OutsideBookMenuWords.accessibilityValue(chosen: "Dune").contains("⌄"))
+    }
+
     func testTheStopAndTheWordsAroundIt() {
         let said = audiobookSession(id: "s", at: day1, from: 2_480_000, minutes: 50, endMs: 5_500_000)
         XCTAssertEqual(OutsideBookStop.from(said)?.label, "1:31:40")

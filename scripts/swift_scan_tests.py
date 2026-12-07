@@ -35,7 +35,7 @@ LOADED = re.compile(r'''^\s*(?:import|from)\s+([A-Za-z_]\w*)|["']([\w-]+)\.py["'
 SCANS = (
     'test_accent_color_wiring', 'test_adaptive_stack_fit', 'test_app_test_negative_sleeps', 'test_app_test_poll_loops',
     'test_article_entry_followups', 'test_baseline_build_34', 'test_beat_kindle_job_table', 'test_building_md',
-    'test_camera_wording', 'test_collection_word', 'test_container_identifiers', 'test_dark_environment_sheets', 'test_dark_toolbar_background_visible', 'test_designated_agent_links',
+    'test_book_session_sheets_a11y', 'test_camera_wording', 'test_collection_word', 'test_container_identifiers', 'test_dark_environment_sheets', 'test_dark_toolbar_background_visible', 'test_designated_agent_links',
     'test_dock_dynamic_type', 'test_dynamic_type_add_and_browse', 'test_dynamic_type_clock_and_titles', 'test_dynamic_type_following_rows',
     'test_dynamic_type_library_rows', 'test_dynamic_type_live_activity', 'test_dynamic_type_your_ai', 'test_filled_button_contrast', 'test_filled_button_labels', 'test_flow_map',
     'test_following_row_more_menu', 'test_friend_help', 'test_friend_path_words', 'test_hosted_app_paths', 'test_import_navigation_gate',
@@ -44,15 +44,15 @@ SCANS = (
     'test_map_text_gate', 'test_microphone_wording', 'test_mini_player_keep_out', 'test_opml_import_done_closes_host',
     'test_ordered_store_requests', 'test_outer_tap_frame', 'test_overview_docs', 'test_package_resolved',
     'test_package_watch', 'test_phone_build_gate', 'test_playback_one_share', 'test_playback_clock_followers', 'test_podcast_anchor_benchmark', 'test_publisher_audio_admission_gate',
-    'test_public_source_check_callers', 'test_recorder_failed_start', 'test_reduce_motion', 'test_release_gate',
+    'test_public_source_check_callers', 'test_recorder_failed_start', 'test_redraw_guarded_screen_dismiss', 'test_reduce_motion', 'test_release_gate',
     'test_repeat_trigger_scan', 'test_resume_owners', 'test_retired_names', 'test_row_accessibility_actions',
     'test_screen_change_cue', 'test_screen_title_heading', 'test_search_field_keyboard', 'test_segmented_picker_guard',
     'test_selected_checkmarks_hidden', 'test_selected_trait', 'test_settings_info', 'test_settings_form_observation', 'test_server_contact_consent', 'test_sessionkit_test_inputs',
     'test_share_cleanup_words', 'test_share_export_glyphs', 'test_share_sheet_observation', 'test_share_link_policy_pages', 'test_share_preview_no_packet_codes', 'test_share_review_card_words',
     'test_sharing_kit', 'test_shipped_compat_filter', 'test_siri_phrases', 'test_smallest_type_guard',
     'test_system_callback_isolation', 'test_tap_target_styles', 'test_task_cost_map', 'test_test_clock_ceilings',
-    'test_third_party_notices', 'test_tracked_presentations', 'test_type3_lookup_gate', 'test_ui_test_guided_tour_fetch',
-    'test_ui_test_hooks_debug_only', 'test_ui_test_scroll_view_lookups', 'test_ui_test_waiter_messages', 'test_voiceover_label_nits',
+    'test_third_party_notices', 'test_tracked_presentations', 'test_type3_lookup_gate', 'test_ui_test_fold_labels', 'test_ui_test_guided_tour_fetch',
+    'test_ui_test_hooks_debug_only', 'test_ui_test_pause_before_menu', 'test_ui_test_scroll_view_lookups', 'test_ui_test_waiter_messages', 'test_voiceover_label_nits',
     # This list's own guard, so a PR that adds a test reading App/ learns on its own check that it must list it.
     'test_swift_scan_tests',
 )
