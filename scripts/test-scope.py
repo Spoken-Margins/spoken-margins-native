@@ -593,6 +593,9 @@ MAC_APP_READS = (
     'App/SpokenMarginsApp/Resources/Supertonic/',
     # The same, and VoiceCatalogCoordinatorTests, which is compiled out on Linux (canImport(CryptoKit)).
     'App/SpokenMarginsApp/Resources/VoiceCatalog/',
+    # WelcomePieceBundleTests: the welcome audio's chapters and duration through AVFoundation, and its packet through
+    # SessionKitSharing (#4712).
+    'App/SpokenMarginsApp/Resources/Welcome/',
 )
 # Swift inputs and the machinery of the Mac jobs.
 MAC_PREFIXES = MAC_READS + ('Packages/', 'Config/', 'TestPlans/', 'SpokenMarginsNative.xcodeproj/',
