@@ -6,7 +6,7 @@ import SessionKit
 /// are `PlaybackStartGaveUp` (SessionKit, host-tested); this file only reads the snapshot into it, puts the line in the
 /// Now pane's title slot and the mini player's percentage slot, and shows one banner with a Retry.
 extension Gate1AppModel {
-    private var playbackStartForGiveUp: PlaybackStartGaveUp.Start {
+    var playbackStartForGiveUp: PlaybackStartGaveUp.Start {
         .init(itemId: snapshot.itemId, status: snapshot.status, lastFailure: snapshot.lastFailure)
     }
 
@@ -47,7 +47,7 @@ extension Gate1AppModel {
         guard PlaybackStartGaveUp.justGaveUp(from: before, to: playbackStartForGiveUp), !friendMarginsTookIt, !anotherVoiceHasTransport else { return }
         let itemId = snapshot.itemId
         reportFailure(
-            PlaybackStartGaveUp.bannerMessage(isMedia: isMediaPlaybackSnapshot),
+            PlaybackStartGaveUp.bannerMessage(playbackStartForGiveUp, isMedia: isMediaPlaybackSnapshot), // a start, or the voice's stall pause (#5926)
             itemId: itemId,
             retry: UserFeedbackEvent.Retry(key: PlaybackStartGaveUp.retryKey, action: { [weak self] in
                 self?.retryGivenUpStart(itemId: itemId)

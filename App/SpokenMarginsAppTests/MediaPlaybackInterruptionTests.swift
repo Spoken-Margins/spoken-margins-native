@@ -123,6 +123,8 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
                     began.fulfill()
                 case .endedResumeRequested:
                     ended.fulfill()
+                case .stalled:
+                    XCTFail("a recording's player never pauses itself on a stall (#5926)")
                 }
             }
         )
