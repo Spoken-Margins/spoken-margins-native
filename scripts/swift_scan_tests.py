@@ -52,7 +52,7 @@ SCANS = (
     'test_sharing_kit', 'test_shipped_compat_filter', 'test_siri_phrases', 'test_smallest_type_guard',
     'test_system_callback_isolation', 'test_tap_target_styles', 'test_task_cost_map', 'test_test_clock_ceilings',
     'test_third_party_notices', 'test_tracked_presentations', 'test_type3_lookup_gate', 'test_ui_test_fold_labels', 'test_ui_test_guided_tour_fetch',
-    'test_ui_test_hooks_debug_only', 'test_ui_test_scroll_view_lookups', 'test_ui_test_waiter_messages', 'test_voiceover_label_nits',
+    'test_ui_test_hooks_debug_only', 'test_ui_test_pause_before_menu', 'test_ui_test_scroll_view_lookups', 'test_ui_test_waiter_messages', 'test_voiceover_label_nits',
     # This list's own guard, so a PR that adds a test reading App/ learns on its own check that it must list it.
     'test_swift_scan_tests',
 )

@@ -1010,6 +1010,10 @@ final class Gate1FlowUITests: XCTestCase {
         XCTAssertTrue(element("library.screen").waitForExistence(timeout: 8))
         app.buttons["queue.start.item-pill"].tap()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
+        // The start makes the session to export; pause it there. Left playing, the seeded article ran out while the
+        // Export menu was open at d7c160a, the mini player went, and the "One file per session" tap opened nothing
+        // in both tries (#5884).
+        pausePlaybackIfNeeded()
         app.buttons["playback.home.button"].tap()
         XCTAssertTrue(element("library.screen").waitForExistence(timeout: 4))
 
@@ -1047,6 +1051,7 @@ final class Gate1FlowUITests: XCTestCase {
         launchAllowingOneStall()
         scrollToElement("queue.start.item-pill").tap()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
+        pausePlaybackIfNeeded()  // so the article can't run out while the Export menu is open (#5884)
         scrollToElement("playback.home.button").tap()
         XCTAssertTrue(element("library.screen").waitForExistence(timeout: 4))
         tapRoot("Margins")
