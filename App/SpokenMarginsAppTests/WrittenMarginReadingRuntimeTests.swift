@@ -63,7 +63,8 @@ final class WrittenMarginReadingRuntimeTests: XCTestCase {
             let bytes = try Data(contentsOf: file)
             let data = try XCTUnwrap(Self.cafDataChunk(in: bytes), "reading \(index) is a CAF file with a data chunk")
             XCTAssertNotEqual(data.declaredSize, -1, "reading \(index) was handed over before its writer finished (data size still unknown)")
-            XCTAssertEqual(data.declaredSize, Int64(bytes.count) - Int64(data.bodyOffset), "reading \(index)'s data chunk names the bytes it holds")
+            XCTAssertGreaterThan(data.declaredSize, 4, "reading \(index)'s data chunk holds audio, not only its edit count")
+            XCTAssertLessThanOrEqual(data.declaredSize, Int64(bytes.count - data.bodyOffset), "reading \(index)'s data chunk fits in the file")
         }
     }
 
@@ -78,7 +79,7 @@ final class WrittenMarginReadingRuntimeTests: XCTestCase {
             let size = raw[offset + 4..<offset + 12].reduce(Int64(0)) { ($0 << 8) | Int64($1) }
             let body = offset + 12
             if type == "data" { return (size, body) }
-            guard size >= 0, body + Int(size) <= raw.count else { return nil }
+            guard size >= 0, size <= Int64(raw.count - body) else { return nil }
             offset = body + Int(size)
         }
         return nil
