@@ -1240,7 +1240,8 @@ struct PlaybackScreen: View {
                 .frame(width: CGFloat(split.switchWidth))
                 .id("playback.timeline")
             Spacer(minLength: 0)
-            // Timeline's two bar buttons, drawn here while the bar is hidden, in the room the switch leaves them.
+            // Timeline's Find, drawn here while the bar is hidden. Export is not repeated: the player's one Export is the
+            // dock row's, which the column draws (#5601, `test_playback_one_share.py`).
             if selectedPane == .timeline {
                 if FindInTextPresentation.buttonState(isRecordedAudio: model.selectedItem.isNativeAudio, text: model.selectedItem.text) != .hidden {
                     Button { isFindInTextPresented = true } label: {
@@ -1250,11 +1251,6 @@ struct PlaybackScreen: View {
                     .accessibilityLabel(FindInTextPresentation.buttonLabel)
                     .accessibilityIdentifier("playback.findInText.button")
                 }
-                Button(action: model.openExport) {
-                    Image(systemName: "doc.text").frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .tint(AppColors.listeningAccent)
-                .accessibilityLabel("Export session")
             }
         }
         // Level with Back at the top of the column (#5490 Design).
