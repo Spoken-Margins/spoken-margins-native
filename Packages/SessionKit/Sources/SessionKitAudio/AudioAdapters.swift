@@ -1740,6 +1740,10 @@ public enum AudioPlaybackInterruptionEvent: Equatable, Sendable {
     case began
     /// The interruption ended and `SystemInterruptionResume` says the source resumes now.
     case endedResumeRequested
+    /// No interruption: the client paused itself because its player made no sound and nothing could read on in its
+    /// place (the on-device voice's stall pause, #5926). The app pauses as for `began`, with no automatic resume
+    /// waiting, and tells the listener why; their tap plays from the same place.
+    case stalled
 }
 
 struct MediaSeekLifecycle: Equatable {

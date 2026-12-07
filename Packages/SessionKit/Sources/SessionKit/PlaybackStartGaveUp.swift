@@ -9,6 +9,11 @@ import Foundation
 /// are, so the Now pane, the mini player and the banner say the same thing and a host test can check them.
 ///
 /// A start that is only slow keeps "Preparing voice…": nothing here applies while the status is `.starting`.
+///
+/// The on-device voice can also give up after it started: its player stops making sound, nothing can read on in its
+/// place, and it pauses itself for a tap (#5926). The engine then reads `.paused` with `lastFailure` =
+/// `playback_stalled:…` (`SessionEngine.reconcileStalledPause`), and the same slots, banner and Retry say so in their
+/// own words. Play is the retry: it plays from the place the voice stopped.
 public enum PlaybackStartGaveUp {
     /// The part of a player snapshot that says how a start went.
     public struct Start: Equatable, Sendable {
@@ -26,22 +31,42 @@ public enum PlaybackStartGaveUp {
     /// The prefix the engine gives a start it ended without sound (`SessionEngine.publishPlaybackStart` and its sync).
     static let failurePrefix = "playback_start_failed:"
 
+    /// The prefix the engine gives the voice's own stall pause (`SessionEngine.reconcileStalledPause`, #5926).
+    public static let stallPrefix = "playback_stalled:"
+
     /// The key of the banner's Retry, so a start that later plays can take the offer away.
     public static let retryKey = "playback.startGaveUp"
 
-    /// The player's last start ended without sound and it has not moved since. Only `.failed` counts: anything that
-    /// later pauses the failed player (a review giving its place back, a recording) leaves the failure string kept
+    /// The player's last start ended without sound and it has not moved since. For a start, only `.failed` counts: anything
+    /// that later pauses the failed player (a review giving its place back, a recording) leaves the failure string kept
     /// but is something else happening, so the words don't claim it. A new attempt is `.starting` and shows
     /// "Preparing voice…" instead.
+    /// The voice's stall pause (#5926) counts too: `.paused` with its own reason, which the engine keeps only while that
+    /// pause lasts.
     public static func isGivenUp(_ start: Start) -> Bool {
+        isStartGivenUp(start) || isStalled(start)
+    }
+
+    /// The start ended at the engine's cap without sound.
+    static func isStartGivenUp(_ start: Start) -> Bool {
         guard start.itemId != nil else { return false }
         return start.status == .failed && start.lastFailure?.hasPrefix(failurePrefix) == true
     }
 
-    /// This change is the moment a start was given up: the same item was starting and now isn't, with the failure. The
-    /// banner is shown once, here, not on every later snapshot of the failed player.
+    /// The voice stopped making sound after it started and paused itself for a tap (#5926).
+    public static func isStalled(_ start: Start) -> Bool {
+        guard start.itemId != nil else { return false }
+        return start.status == .paused && start.lastFailure?.hasPrefix(stallPrefix) == true
+    }
+
+    /// This change is the moment a start was given up: the same item was starting and now isn't, with the failure, or
+    /// the voice's stall pause has just been reconciled. Only `SessionEngine.reconcileStalledPause` writes the stall's
+    /// reason, so its arrival is the moment, whether the snapshot was still playing or a progress tick had already shown
+    /// the client's pause. The banner is shown once, here, not on every later snapshot.
     public static func justGaveUp(from old: Start, to new: Start) -> Bool {
-        old.status == .starting && old.itemId == new.itemId && new.status == .failed && isGivenUp(new)
+        guard old.itemId == new.itemId else { return false }
+        if old.status == .starting, isStartGivenUp(new) { return true }
+        return !isStalled(old) && isStalled(new)
     }
 
     /// The short line in place of the title on the Now pane and the percentage on the mini player. Play is the retry
@@ -60,6 +85,19 @@ public enum PlaybackStartGaveUp {
         isMedia ? "The audio didn't load, so nothing is playing." : "The voice didn't start, so nothing is playing."
     }
 
+    /// The banner's words for this give-up: the start's, or the voice's stall pause's (#5926).
+    public static func bannerMessage(_ start: Start, isMedia: Bool) -> String {
+        isStalled(start) ? stallBannerMessage : bannerMessage(isMedia: isMedia)
+    }
+
+    /// The Now pane's line after the voice's stall pause (#5926). Only the on-device voice pauses itself this way, so
+    /// there is no podcast form.
+    public static let stallStatusLine = "Voice stopped making sound. Tap Play to try again."
+    /// The mini player's shorter form.
+    public static let stallShortLine = "Voice stopped"
+    /// The banner's words; Retry plays from the place the voice stopped.
+    public static let stallBannerMessage = "The voice stopped making sound, so playback paused."
+
     /// What the Now pane's title slot and the mini player's percentage slot show while playback is not under way: the
     /// waiting words while a start is silent, the give-up line after one ended without sound, otherwise nil (the
     /// title or the percentage).
@@ -69,6 +107,7 @@ public enum PlaybackStartGaveUp {
     public static func slotText(_ start: Start, isMedia: Bool, short: Bool = false, anotherVoiceHasTransport: Bool = false) -> String? {
         if start.status == .starting { return PlaybackStartWatch.waitingText(isMedia: isMedia) }
         guard isGivenUp(start, anotherVoiceHasTransport: anotherVoiceHasTransport) else { return nil }
+        if isStalled(start) { return short ? stallShortLine : stallStatusLine }
         return short ? shortLine(isMedia: isMedia) : statusLine(isMedia: isMedia)
     }
 

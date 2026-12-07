@@ -91,6 +91,105 @@ final class PlaybackStartGaveUpTests: XCTestCase {
         XCTAssertTrue(PlaybackStartGaveUp.isGivenUp(failed, anotherVoiceHasTransport: false))
     }
 
+    // #5926: the on-device voice pauses itself when its player makes no sound and nothing can read on. The engine
+    // reads paused, with the reason kept only while that pause lasts, and the words are the stall's own.
+    func testTheVoicesStallPauseReadsPausedAndIsToldOnceUntilPlayAgain() throws {
+        let audio = NeverRendersAudioClient()
+        audio.startStatus = .confirmed
+        let engine = makeEngine(audio: audio)
+        let playing = Self.start(try engine.startSession(itemId: "article"))
+        XCTAssertTrue(playing.status.isPlaybackActive)
+
+        let stalled = Self.start(try engine.reconcileStalledPause(reason: "on_device_voice_silent"))
+        XCTAssertEqual(stalled.status, .paused, "the control shows Play, not Pause")
+        XCTAssertEqual(stalled.lastFailure, "playback_stalled:on_device_voice_silent")
+        XCTAssertTrue(PlaybackStartGaveUp.justGaveUp(from: playing, to: stalled), "the banner is announced on the change")
+        XCTAssertTrue(PlaybackStartGaveUp.isStalled(stalled))
+        XCTAssertEqual(PlaybackStartGaveUp.slotText(stalled, isMedia: false), "Voice stopped making sound. Tap Play to try again.")
+        XCTAssertEqual(PlaybackStartGaveUp.slotText(stalled, isMedia: false, short: true), "Voice stopped")
+        XCTAssertEqual(PlaybackStartGaveUp.bannerMessage(stalled, isMedia: false), "The voice stopped making sound, so playback paused.")
+        XCTAssertNil(PlaybackStartGaveUp.slotText(stalled, isMedia: false, anotherVoiceHasTransport: true), "a Margin's voice has Play")
+
+        // Later snapshots of the same pause keep the words and don't announce again.
+        let later = Self.start(try engine.syncPlaybackProgress())
+        XCTAssertEqual(later.status, .paused)
+        XCTAssertTrue(PlaybackStartGaveUp.isStalled(later), "the reason holds while the pause lasts")
+        XCTAssertFalse(PlaybackStartGaveUp.justGaveUp(from: stalled, to: later))
+
+        // Play (the Retry) plays from the kept place and forgets the stall.
+        let resumed = Self.start(try engine.resumePlayback())
+        XCTAssertTrue(resumed.status.isPlaybackActive)
+        XCTAssertNil(resumed.lastFailure, "a play is something else happening")
+        XCTAssertNotEqual(PlaybackStartGaveUp.slotText(resumed, isMedia: false), "Voice stopped making sound. Tap Play to try again.")
+
+        // The listener's own pause afterwards says nothing.
+        let listenerPause = Self.start(try engine.pause())
+        XCTAssertEqual(listenerPause.status, .paused)
+        XCTAssertNil(PlaybackStartGaveUp.slotText(listenerPause, isMedia: false))
+        XCTAssertFalse(PlaybackStartGaveUp.justGaveUp(from: resumed, to: listenerPause))
+    }
+
+    func testAStallPauseIsForgottenWhenTheListenerPausesOrStops() throws {
+        for command in ["pause", "stop"] {
+            let audio = NeverRendersAudioClient()
+            audio.startStatus = .confirmed
+            let engine = makeEngine(audio: audio)
+            _ = try engine.startSession(itemId: "article")
+            _ = try engine.reconcileStalledPause(reason: "on_device_voice_silent")
+            let after = Self.start(command == "pause" ? try engine.pause() : try engine.stopPlayback())
+            XCTAssertFalse(PlaybackStartGaveUp.isStalled(after), "\(command): \(after)")
+            XCTAssertNil(PlaybackStartGaveUp.slotText(after, isMedia: false), command)
+        }
+    }
+
+    // The stall event hops to the main actor; a progress tick can show the client's pause first. The engine still takes
+    // the stall's reason from a paused snapshot, and that is the moment it is told.
+    func testAStallReconciledAfterTheSnapshotAlreadyReadPausedIsStillTold() throws {
+        let audio = NeverRendersAudioClient()
+        audio.startStatus = .confirmed
+        let engine = makeEngine(audio: audio)
+        _ = try engine.startSession(itemId: "article")
+        let alreadyPaused = Self.start(try engine.pause())
+        XCTAssertEqual(alreadyPaused.status, .paused)
+        let stalled = Self.start(try engine.reconcileStalledPause(reason: "on_device_voice_silent"))
+        XCTAssertTrue(PlaybackStartGaveUp.isStalled(stalled))
+        XCTAssertTrue(PlaybackStartGaveUp.justGaveUp(from: alreadyPaused, to: stalled))
+    }
+
+    func testTheStallRuleTable() {
+        typealias S = PlaybackStartGaveUp.Start
+        let stall = "playback_stalled:on_device_voice_silent"
+        let paused = S(itemId: "a", status: .paused, lastFailure: stall)
+        // From playing or a silent start, on the same item: told once.
+        XCTAssertTrue(PlaybackStartGaveUp.justGaveUp(from: S(itemId: "a", status: .playing, lastFailure: nil), to: paused))
+        XCTAssertTrue(PlaybackStartGaveUp.justGaveUp(from: S(itemId: "a", status: .starting, lastFailure: nil), to: paused))
+        // A progress tick showed the client's pause first (no reason yet): the reason's arrival is still the moment.
+        XCTAssertTrue(PlaybackStartGaveUp.justGaveUp(from: S(itemId: "a", status: .paused, lastFailure: nil), to: paused))
+        // Another item, the same stall again, or no item: not a new stall.
+        XCTAssertFalse(PlaybackStartGaveUp.justGaveUp(from: S(itemId: "b", status: .playing, lastFailure: nil), to: paused))
+        XCTAssertFalse(PlaybackStartGaveUp.justGaveUp(from: paused, to: paused))
+        XCTAssertFalse(PlaybackStartGaveUp.isGivenUp(S(itemId: nil, status: .paused, lastFailure: stall)))
+        // The stall reason only counts on a pause; a start's failure prefix on a pause still says nothing.
+        XCTAssertFalse(PlaybackStartGaveUp.isStalled(S(itemId: "a", status: .failed, lastFailure: stall)))
+        XCTAssertFalse(PlaybackStartGaveUp.isStalled(S(itemId: "a", status: .playing, lastFailure: stall)))
+        XCTAssertNil(PlaybackStartGaveUp.slotText(S(itemId: "a", status: .paused, lastFailure: "playback_start_failed:x"), isMedia: false))
+        // A start's give-up keeps its own words and banner.
+        let failed = S(itemId: "a", status: .failed, lastFailure: "playback_start_failed:playback_start_timeout")
+        XCTAssertEqual(PlaybackStartGaveUp.bannerMessage(failed, isMedia: false), "The voice didn't start, so nothing is playing.")
+        XCTAssertEqual(PlaybackStartGaveUp.bannerMessage(failed, isMedia: true), "The audio didn't load, so nothing is playing.")
+    }
+
+    private func makeEngine(audio: NeverRendersAudioClient) -> SessionEngine {
+        SessionEngine(
+            profile: phonePlaybackProfile(),
+            repository: InMemorySessionRepository(items: [
+                "article": Item(id: "article", title: "Article", mediaType: "text", text: "One. Two.", externalReference: nil, status: "ready")
+            ]),
+            audio: audio,
+            playbackStartTimeout: 10
+        )
+    }
+
     private static func start(_ snapshot: SessionSnapshot) -> PlaybackStartGaveUp.Start {
         .init(itemId: snapshot.itemId, status: snapshot.status, lastFailure: snapshot.lastFailure)
     }

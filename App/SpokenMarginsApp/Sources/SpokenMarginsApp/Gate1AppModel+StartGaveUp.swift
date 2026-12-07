@@ -47,7 +47,7 @@ extension Gate1AppModel {
         guard PlaybackStartGaveUp.justGaveUp(from: before, to: playbackStartForGiveUp), !friendMarginsTookIt, !anotherVoiceHasTransport else { return }
         let itemId = snapshot.itemId
         reportFailure(
-            PlaybackStartGaveUp.bannerMessage(isMedia: isMediaPlaybackSnapshot),
+            PlaybackStartGaveUp.bannerMessage(playbackStartForGiveUp, isMedia: isMediaPlaybackSnapshot), // a start, or the voice's stall pause (#5926)
             itemId: itemId,
             retry: UserFeedbackEvent.Retry(key: PlaybackStartGaveUp.retryKey, action: { [weak self] in
                 self?.retryGivenUpStart(itemId: itemId)
