@@ -130,8 +130,9 @@ extension Gate1AppModel {
             // and drops the resume point: the Now pane, the mini player and one banner with Retry tell the listener
             // (`noteStartGaveUp`, run on the snapshot change). No music-takeover watch: nothing will end a stall.
             // A progress tick may already have read the client's pause (the event hops to the main actor). That pause
-            // carries no reason, so it is still this stall: it only needs the reason, or the listener gets no word.
-            if stalled, snapshot.status == .paused, snapshot.lastFailure == nil, let engine {
+            // is still this stall: it only needs the reason, or the listener gets no word. A leftover unrelated failure
+            // string doesn't make it something else (`PlaybackStartGaveUp.stallPauseNeedsReason`).
+            if stalled, PlaybackStartGaveUp.stallPauseNeedsReason(playbackStartForGiveUp), let engine {
                 snapshot = engine.markStalledPause(reason: Self.stallPauseReason)
                 diagnostics["speechPlaybackInterruption"] = "stall_paused_after_tick"
                 return

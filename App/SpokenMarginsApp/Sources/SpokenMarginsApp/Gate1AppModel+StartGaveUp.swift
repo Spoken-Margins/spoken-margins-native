@@ -6,7 +6,7 @@ import SessionKit
 /// are `PlaybackStartGaveUp` (SessionKit, host-tested); this file only reads the snapshot into it, puts the line in the
 /// Now pane's title slot and the mini player's percentage slot, and shows one banner with a Retry.
 extension Gate1AppModel {
-    private var playbackStartForGiveUp: PlaybackStartGaveUp.Start {
+    var playbackStartForGiveUp: PlaybackStartGaveUp.Start {
         .init(itemId: snapshot.itemId, status: snapshot.status, lastFailure: snapshot.lastFailure)
     }
 

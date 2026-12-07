@@ -59,6 +59,14 @@ public enum PlaybackStartGaveUp {
         return start.status == .paused && start.lastFailure?.hasPrefix(stallPrefix) == true
     }
 
+    /// The voice's stall event arrived after a progress tick had already shown the client's pause: the pause still needs
+    /// the stall's reason, or the listener gets no word. Any reason but the stall's own is a leftover from something
+    /// unrelated (a failed transcription, an unreachable provider), which `lastFailure` keeps through later play, so it
+    /// doesn't make this pause something else (audit of 15ee310).
+    public static func stallPauseNeedsReason(_ start: Start) -> Bool {
+        start.status == .paused && start.lastFailure?.hasPrefix(stallPrefix) != true
+    }
+
     /// This change is the moment a start was given up: the same item was starting and now isn't, with the failure, or
     /// the voice's stall pause has just been reconciled. Only `SessionEngine.markStalledPause` writes the stall's
     /// reason, so its arrival is the moment, whether the snapshot was still playing or a progress tick had already shown

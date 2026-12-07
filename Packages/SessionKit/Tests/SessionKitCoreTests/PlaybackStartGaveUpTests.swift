@@ -163,6 +163,42 @@ final class PlaybackStartGaveUpTests: XCTestCase {
         XCTAssertTrue(PlaybackStartGaveUp.justGaveUp(from: alreadyPaused, to: stalled))
     }
 
+    // `lastFailure` keeps unrelated failures through later play (a Margin's failed transcription, an unreachable
+    // provider). A pause a tick already showed with one of those is still the stall's, so it still takes the reason and
+    // is told (audit of 15ee310).
+    func testAStallAfterAnUnrelatedFailureIsStillTold() throws {
+        typealias S = PlaybackStartGaveUp.Start
+        for leftover in [nil, "transcription_failed:x", "ai_provider_unreachable", "playback_anchor_rollback_failed"] {
+            let paused = S(itemId: "a", status: .paused, lastFailure: leftover)
+            XCTAssertTrue(PlaybackStartGaveUp.stallPauseNeedsReason(paused), "\(leftover ?? "nil")")
+            let stalled = S(itemId: "a", status: .paused, lastFailure: "playback_stalled:on_device_voice_silent")
+            XCTAssertTrue(PlaybackStartGaveUp.justGaveUp(from: paused, to: stalled), "\(leftover ?? "nil")")
+        }
+        // Already told, or not paused: nothing to add.
+        XCTAssertFalse(PlaybackStartGaveUp.stallPauseNeedsReason(S(itemId: "a", status: .paused, lastFailure: "playback_stalled:on_device_voice_silent")))
+        XCTAssertFalse(PlaybackStartGaveUp.stallPauseNeedsReason(S(itemId: "a", status: .playing, lastFailure: nil)))
+        XCTAssertFalse(PlaybackStartGaveUp.stallPauseNeedsReason(S(itemId: "a", status: .failed, lastFailure: "playback_start_failed:x")))
+
+        // The engine replaces the leftover with the stall's reason.
+        let audio = NeverRendersAudioClient()
+        audio.startStatus = .confirmed
+        let repository = InMemorySessionRepository(items: [
+            "article": Item(id: "article", title: "Article", mediaType: "text", text: "One. Two.", externalReference: nil, status: "ready")
+        ])
+        let engine = SessionEngine(profile: phonePlaybackProfile(), repository: repository, audio: audio, playbackStartTimeout: 10)
+        let sessionId = try XCTUnwrap(try engine.startSession(itemId: "article").sessionId)
+        let margin = Interjection(id: "margin-offline", itemId: "article", sessionId: sessionId, targetType: .item, targetId: "article", createdAt: Date(), roughPercent: 10, anchor: Anchor(anchorType: .text, startChar: 0, endChar: 1, anchorBefore: "", anchorAfter: "One."), audioPath: "margin.m4a", audioStatus: "saved", transcriptionStatus: "pending", transcript: nil, cleanedTranscript: nil, displayText: nil, status: "active")
+        try repository.saveInterjection(margin)
+        _ = try engine.transcriptionFailed(interjectionId: margin.id, sessionId: sessionId, error: "offline")
+        let paused = Self.start(try engine.reconcileSystemInitiatedPause())
+        XCTAssertEqual(paused.status, .paused)
+        XCTAssertNotNil(paused.lastFailure)
+        XCTAssertTrue(PlaybackStartGaveUp.stallPauseNeedsReason(paused))
+        let stalled = Self.start(engine.markStalledPause(reason: "on_device_voice_silent"))
+        XCTAssertTrue(PlaybackStartGaveUp.isStalled(stalled))
+        XCTAssertTrue(PlaybackStartGaveUp.justGaveUp(from: paused, to: stalled))
+    }
+
     func testTheStallRuleTable() {
         typealias S = PlaybackStartGaveUp.Start
         let stall = "playback_stalled:on_device_voice_silent"
