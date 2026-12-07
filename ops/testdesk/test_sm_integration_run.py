@@ -1124,6 +1124,28 @@ class ScriptedJourneyOutcomeTests(unittest.TestCase):
         self.assertEqual([g['tests'] for g in run.journey_fail_groups([JOURNEY, self.OTHER], [], None)],
                          [[JOURNEY], [self.OTHER]])
 
+    def test_a_journey_whose_other_test_failed_for_another_reason_keeps_its_own_issue(self):
+        # The grouped issue says to re-run first; a second test's real failure must not be filed under that.
+        third = 'SpokenMarginsAppUITests/J3RecordAndRejoinJourneyUITests'
+        said = {JOURNEY + '/testListen': [self.STALL], JOURNEY + '/testShare': ['XCTAssertTrue failed - No link'],
+                self.OTHER: [self.STALL], third + '/testRecord': [self.STALL]}
+        groups = run.journey_fail_groups([JOURNEY, self.OTHER, third], [], OLD[:7], said)
+        self.assertEqual([g['tests'] for g in groups], [[JOURNEY], [self.OTHER, third]])
+
+    def test_the_marker_survives_the_message_cleaning_of_the_longest_caller(self):
+        # verify-tests.py keeps 240 characters of a failure; J9's message is the longest that leads into the report.
+        path = run.REPO_ROOT / 'scripts' / 'verify-tests.py'
+        loader = importlib.machinery.SourceFileLoader('verify_tests_for_marker', str(path))
+        verify = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(verify)
+        line = ('/Users/x/wt/App/SpokenMarginsAppUITests/J9HearNewMarginsJourneyUITests.swift:456: error: '
+                '-[SpokenMarginsAppUITests.J9HearNewMarginsJourneyUITests testItemScreenOffersTwoChoices] : failed - '
+                'Start from the beginning opened the episode but it never reached the playing state: '
+                f'{run.START_WAIT_MARKER} the start was still silent after 10 s: the player shows "Preparing voice…" '
+                'and the play button reads "Play" and is disabled')
+        said = {self.OTHER: [verify.clean_failure_message(line)], JOURNEY + '/t': [verify.clean_failure_message(line)]}
+        self.assertEqual(len(run.journey_fail_groups([JOURNEY, self.OTHER], [], None, said)), 1)
+
     def test_a_failing_run_files_the_start_wait_journeys_it_read_from_the_manifest_as_one(self):
         self.LISTING = {'gating': [{'test': JOURNEY, 'journey': 'J1'}, {'test': self.OTHER, 'journey': 'Recording'}],
                         'probation': []}

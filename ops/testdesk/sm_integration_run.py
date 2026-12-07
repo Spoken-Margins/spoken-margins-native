@@ -1349,10 +1349,13 @@ def journeys_report_text(sha: str, result: dict, *, started: float, finished: fl
 
 
 def stopped_at_start_wait(journey: str, said: dict) -> bool:
-    """Whether a failed journey (a class or one test) said START_WAIT_MARKER in a failed attempt. `said` is the run's
-    retry_failures, keyed by test, which is under the journey's class when the listing names the class."""
-    return any(START_WAIT_MARKER in message for test, messages in (said or {}).items()
-               if test == journey or test.startswith(journey + '/') for message in messages)
+    """Whether a failed journey (a class or one test) stopped at the playback start wait: one of its tests said
+    START_WAIT_MARKER in a failed attempt, and none failed only for another reason, which needs its own issue rather
+    than a re-run. `said` is the run's retry_failures, keyed by test, under the journey's class when the listing names
+    the class."""
+    tests = [messages for test, messages in (said or {}).items() if test == journey or test.startswith(journey + '/')]
+    marked = [any(START_WAIT_MARKER in message for message in messages) for messages in tests if messages]
+    return any(marked) and all(marked)
 
 
 def journey_fail_groups(failed: list[str], suspects: list[str], previous: Optional[str],
