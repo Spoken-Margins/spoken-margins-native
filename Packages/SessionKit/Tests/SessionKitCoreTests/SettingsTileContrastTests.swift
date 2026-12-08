@@ -36,7 +36,10 @@ final class SettingsTileContrastTests: XCTestCase {
 
     func testEverySettingsTileUsesATintTheAuditMeasuresUnderWhite() throws {
         let text = try TestInputs.code(.appSources, "SettingsScreen.swift")
-        XCTAssertGreaterThanOrEqual(Self.tileTints(in: text).count, 6, "the scan must see the Settings list's rows")
+        let rows = text.replacingOccurrences(of: #"//[^\n]*"#, with: "", options: .regularExpression)
+            .components(separatedBy: "SettingsGroupRow(").count - 1
+        XCTAssertGreaterThanOrEqual(rows, 6)
+        XCTAssertEqual(Self.tileTints(in: text).count, rows, "the scan must read the tint of every row, or a row hides from it")
         XCTAssertEqual(Self.unauditedTileTints(in: text), [], "a Settings tile's white glyph needs a tint in AppColorContrastAudit.settingsTileTokens (#5883)")
     }
 
