@@ -71,12 +71,6 @@ struct SpokenMarginsApp: App {
     #endif
 
     init() {
-        #if targetEnvironment(simulator)
-        // A simulator's main thread has 8 MB of stack and an iPhone's has 1 MB, so the player that crashed Build 39 on
-        // the phone passed every test (#5993). First, before any screen is built: every simulator run, app-hosted tests,
-        // UI tests, journeys and the Test Desk, now faults past the iPhone's limit (#5995). Device builds never compile it.
-        IPhoneStackLimit.installOnMainThreadIfSimulator()
-        #endif
         // How long each launch takes to reach a usable screen, kept across launches (#3752). First, so the
         // time before the model exists counts. Unit tests have no launch to time.
         let runningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
