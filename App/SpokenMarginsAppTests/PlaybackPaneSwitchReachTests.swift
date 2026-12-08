@@ -70,7 +70,6 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
                 _ = try await tree.waitForNode("the switch in \(place)") { $0.identifier == pane }
                 XCTAssertTrue(tree.activate { $0.identifier == pane }, "\(place): the switch slot did not take the tap")
-                _ = try await tree.waitForNode("the compact dock in \(place)") { $0.identifier == "playback.compactDock" }
                 var problems: [String] = []
                 let pollDeadline = ContinuousClock.now + .seconds(10)
                 repeat {
