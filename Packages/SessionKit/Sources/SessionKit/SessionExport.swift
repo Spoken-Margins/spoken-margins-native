@@ -201,11 +201,36 @@ public enum SessionExportMarkdownRenderer {
         return transcriptNotAvailableYet
     }
 
+    static let legacyHeadingPrefix = "Spoken Margins AI Handoff: "
+
+    /// `markdown` as builds before #6003 wrote it: each heading `render` writes (a `# ` line after a blank line, the
+    /// start of the text or the end of the front matter, and before a blank line) carries the old prefix. The notes
+    /// folder writer uses it to recognise a note it wrote under the old heading as its own and as current, so a
+    /// heading change alone never rewrites it or reads as the listener's edit.
+    public static func withLegacyHeadings(_ markdown: String) -> String {
+        let lines = markdown.components(separatedBy: "\n")
+        var out: [String] = []
+        var frontMatter = lines.first == "---"
+        for (index, line) in lines.enumerated() {
+            if frontMatter, index > 0, line == "---" { frontMatter = false; out.append(line); continue }
+            let before = index == 0 ? "" : lines[index - 1]
+            let after = index + 1 < lines.count ? lines[index + 1] : nil
+            if !frontMatter, line.hasPrefix("# "), after == "", before.isEmpty || before == "---" {
+                out.append("# " + legacyHeadingPrefix + line.dropFirst(2))
+            } else {
+                out.append(line)
+            }
+        }
+        return out.joined(separator: "\n")
+    }
+
     /// `includesSessionProgress: false` leaves out the session's status and completion, for a note that must not
     /// change while the listener plays the item again (#587).
     public static func render(_ export: SessionExport, includesSessionProgress: Bool = true) -> String {
         var lines: [String] = []
-        lines.append("# Spoken Margins AI Handoff: \(export.item.title)")
+        // The heading is the item's title, as the listener's own notes read (#6003). Builds before this wrote
+        // "Spoken Margins AI Handoff: " in front of it; `withLegacyHeadings` rebuilds that text for the notes folder.
+        lines.append("# \(export.item.title)")
         lines.append("")
         if let reference = export.item.externalReference, !reference.isEmpty {
             lines.append("Reference: \(reference)")
