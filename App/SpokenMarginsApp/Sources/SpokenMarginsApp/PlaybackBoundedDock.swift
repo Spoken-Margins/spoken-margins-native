@@ -22,17 +22,20 @@ extension View {
     /// gives up to the screen above it only down to the play/pause floor (`BoundedDockHeight.scrollingHeight`), within
     /// `availableHeight`, the measured height the dock and the screen above it share (0 when unknown). `cardShowing`
     /// says a card is pinned over the panes: in a short window the dock then gives way to it (`yieldsToCard`). At other
-    /// sizes this is the header stacked over the rows, with nothing bounded.
-    func boundedScrollDock<Pinned: View>(
+    /// sizes this is the header stacked over the rows, with nothing bounded. `footer` is pinned under the rows the same
+    /// way (the pane switch, the dock's bottom row since #5803), and joins the scroll as its last row when the dock gives
+    /// way to a card.
+    func boundedScrollDock<Pinned: View, Footer: View>(
         _ isActive: Bool, spacing: CGFloat, outsideHeight: CGFloat = 0, cardShowing: Bool = false, reserve: CGFloat = 0,
-        availableHeight: CGFloat = 0, @ViewBuilder pinned: () -> Pinned
+        availableHeight: CGFloat = 0, @ViewBuilder pinned: () -> Pinned, @ViewBuilder footer: () -> Footer
     ) -> some View {
         PinnedHeaderBoundedDock(isActive: isActive, spacing: spacing, outsideHeight: outsideHeight, cardShowing: cardShowing,
-                                reserve: reserve, availableHeight: availableHeight, pinned: pinned(), rows: self)
+                                reserve: reserve, availableHeight: availableHeight, pinned: pinned(), rows: self,
+                                footer: footer())
     }
 }
 
-private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
+private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View, Footer: View>: View {
     let isActive: Bool
     let spacing: CGFloat
     let outsideHeight: CGFloat
@@ -41,9 +44,11 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
     let availableHeight: CGFloat
     let pinned: Pinned
     let rows: Rows
+    let footer: Footer
 
     @State private var rowsHeight: CGFloat = 0
     @State private var pinnedHeight: CGFloat = 0
+    @State private var footerHeight: CGFloat = 0
     @State private var pinnedUnderHeaderHeight: CGFloat = 0
     @State private var keepInViewTop: CGFloat?
     @State private var visibleHeight: CGFloat = 0
@@ -53,12 +58,14 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
     /// card's words and its Listen and Dismiss get the rest. The card's height is elastic (its words scroll), so it is
     /// never measured into the dock's height; only whether one is showing. A row pinned under the header
     /// (`dockPinnedUnderHeader()`, the progress bar, #5898) scrolls with the switch when the dock gives way, so it never
-    /// decides whether it does: the dock gives way to a card exactly where it did before that row was pinned.
+    /// decides whether it does: the dock gives way to a card exactly where it did before that row was pinned. The footer
+    /// (the switch, moved from the header to the dock's bottom in #5803) counts as the switch did as the header, so the
+    /// dock gives way in the same windows, and it then joins the scroll as its last row.
     private var yieldsToCard: Bool {
         BoundedDockHeight.yieldsToCard(
             cardShowing: cardShowing, rowsFromKeep: Double(rowsHeight - (keepInViewTop ?? rowsHeight)),
             available: Double(availableHeight),
-            pinned: Double(max(pinnedHeight - pinnedUnderHeaderHeight, 0) + spacing + outsideHeight))
+            pinned: Double(max(pinnedHeight - pinnedUnderHeaderHeight, 0) + spacing + outsideHeight + footerHeight))
     }
 
     /// Where the transport's top sits in the scroll's content: under the switch too while the switch scrolls.
@@ -72,7 +79,7 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
     /// place comes from the transport's own frame. A scroll to a measured offset left play/pause 47 pt under the switch
     /// for the podcast at accessibility5 on branch-t3 (cdc3dc4, 7c32c41), while it reached the article and accessibility3.
     private func rest(_ scroller: ScrollViewProxy) {
-        let rowsContent = yieldsToCard ? pinnedHeight + spacing + rowsHeight : rowsHeight
+        let rowsContent = yieldsToCard ? pinnedHeight + spacing + rowsHeight + footerHeight : rowsHeight
         let y = BoundedDockHeight.scrollAnchorY(
             content: Double(rowsContent), visible: Double(visibleHeight), keepFrom: keepFromInContent.map { Double($0) })
         if y < 1 {
@@ -88,6 +95,10 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
                 Color.clear.preference(key: PinnedDockHeaderHeightPreferenceKey.self, value: proxy.size.height)
             }
         )
+    }
+
+    private var measuredFooter: some View {
+        footer.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footerHeight = $0 }
     }
 
     private var measuredRows: some View {
@@ -120,13 +131,27 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            dock
+            // One place for the footer whether or not the dock is bounded, so folding the dock between Now and the
+            // compact panes never rebuilds the switch (a VoiceOver listener keeps focus on it, #5803). It leaves only
+            // while the dock gives way to a card, as the scroll's last row.
+            if !(isActive && yieldsToCard) { measuredFooter }
+        }
+    }
+
+    @ViewBuilder
+    private var dock: some View {
         if isActive {
             Group {
                 if yieldsToCard {
                     scrolling {
                         VStack(spacing: spacing) {
                             measuredPinned
-                            measuredRows
+                            VStack(spacing: 0) {
+                                measuredRows
+                                measuredFooter
+                            }
                         }
                     }
                     .frame(height: CGFloat(BoundedDockHeight.scrollingFloor))
@@ -145,7 +170,7 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
                                     content: Double(rowsHeight), keepFrom: keepInViewTop.map { Double($0) })
                                 return CGFloat(BoundedDockHeight.scrollingHeight(
                                     content: Double(rowsHeight), container: Double(container),
-                                    pinned: Double(pinnedHeight + spacing + outsideHeight), floor: floor,
+                                    pinned: Double(pinnedHeight + spacing + outsideHeight + footerHeight), floor: floor,
                                     reserve: Double(reserve),
                                     keepClear: availableHeight > 0 ? max(Double(container - availableHeight), 0) : 0))
                             }

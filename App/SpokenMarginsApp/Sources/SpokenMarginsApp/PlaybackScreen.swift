@@ -64,8 +64,8 @@ struct PlaybackScreen: View {
     @State private var splitChapterRowVisible = false
     @State private var splitBackRowHeight: CGFloat = 0
     @State private var splitSwitchRowHeight: CGFloat = 0
-    /// The pane switch row under the dock, with its gap: outside the full dock's cap at accessibility sizes (#5803).
-    @State private var dockSwitchRowHeight: CGFloat = 0
+    /// Ties the full and compact docks' back, play and forward together, so the transport moves between them (#5803).
+    @Namespace private var transportNamespace
     @State private var splitTitleFit = PlayerSplitColumnTitleFitCache()
     @State private var selectedInterjection: Interjection?
     @State private var isPastingAssistantResponse = false
@@ -660,36 +660,30 @@ struct PlaybackScreen: View {
     /// dock it has its own lane (`NextMarginPillLane`, #5803).
     private var pillFloatsOverPane: Bool { activeSplit != nil || !dockIsCompact }
 
-    /// The pane switch, the dock's bottom row on every pane, so it never jumps when the dock folds (#5803). It is outside
-    /// the full dock's scroll at accessibility sizes, so a listener with large text can always reach Timeline and Margins
-    /// (#5458).
+    /// The pane switch, the dock's bottom row on every pane, so it never jumps when the dock folds (#5803). It is pinned
+    /// under the full dock's scroll at accessibility sizes, so a listener with large text can always reach Timeline and
+    /// Margins (#5458), and joins the scroll as its last row only while the dock gives way to a card (#5483).
     private var dockPaneSwitch: some View {
         PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)
             .id("playback.timeline")
-            .padding(.horizontal, 22)
             .padding(.top, CGFloat(PlayerDockLayout.marginRowToSwitch))
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockSwitchRowHeight = $0 }
     }
 
     /// Spacing only is tightened (owner, 2026-10-13): the rows, their order and their controls stay as approved, so
     /// the dock is about 40% of a 6.1-inch phone and still leaves the Now pane half of an iPhone SE (#1475). On Timeline
-    /// and Margins it folds to the compact dock (#5803).
+    /// and Margins it folds to the compact dock (#5803): one dock whose rows change, with the switch at its bottom
+    /// throughout, and the transport moving and shrinking between the two (`transportNamespace`).
     private var playbackControls: some View {
         VStack(spacing: 0) {
-            if dockIsCompact {
-                if NextMarginPill.isShowing(model: model) { NextMarginPillLane() }
-                compactDock
-                    .background(AppColors.listeningBackground)
-            } else {
-                fullDock
-                    .padding(.horizontal, 22)
-                    .padding(.top, Self.dockTopPadding)
-                    .background(AppColors.listeningBackground)
-                    .overlay(alignment: .top) { Rectangle().fill(Self.dockHairline).frame(height: 1) }
-            }
-            dockPaneSwitch
+            if dockIsCompact, NextMarginPill.isShowing(model: model) { NextMarginPillLane() }
+            dockBody
+                // The compact dock's progress line spans the whole width, so its rows keep their own sides.
+                .padding(.horizontal, dockIsCompact ? 0 : 22)
+                .padding(.top, dockIsCompact ? 0 : Self.dockTopPadding)
                 .padding(.bottom, Self.dockBottomPadding)
-                .background(AppColors.listeningBackground)
+                .overlay(alignment: .top) {
+                    if !dockIsCompact { Rectangle().fill(Self.dockHairline).frame(height: 1) }
+                }
         }
         .frame(maxWidth: 620)
         .frame(maxWidth: .infinity)
@@ -701,12 +695,20 @@ struct PlaybackScreen: View {
         .accessibilityIdentifier("playback.controls")
     }
 
-    /// Now's dock: every row, bounded at accessibility sizes (#1933). The switch under it comes out of the cap.
-    private var fullDock: some View {
-        dockRows
+    /// Now's rows or the compact rows, bounded at accessibility sizes on Now only (#1933): the compact rows are short
+    /// enough at every size. The switch under them comes out of the cap.
+    private var dockBody: some View {
+        Group {
+            if dockIsCompact {
+                compactDock.transition(.opacity)
+            } else {
+                dockRows.transition(.opacity)
+            }
+        }
         .boundedScrollDock(
-            dynamicTypeSize.isAccessibilitySize, spacing: pinsProgressAtDockTop ? PlaybackPositionSlider.rowGapOverlap : 0,
-            outsideHeight: Self.dockTopPadding + Self.dockBottomPadding + dockSwitchRowHeight,
+            dynamicTypeSize.isAccessibilitySize && !dockIsCompact,
+            spacing: pinsProgressAtDockTop && !dockIsCompact ? PlaybackPositionSlider.rowGapOverlap : 0,
+            outsideHeight: Self.dockTopPadding + Self.dockBottomPadding,
             // In a short window a card pinned at the top (a friend's Margin with Listen and Dismiss) gets the room and
             // the dock shrinks to play/pause; without one a little of the Now pane stays, down to play/pause (#5483).
             cardShowing: pinnedTopHeight > 0.5, reserve: CGFloat(BoundedDockHeight.nowPaneReserve),
@@ -716,9 +718,10 @@ struct PlaybackScreen: View {
             // away (#5898). In the scrolling rows, Mark complete arriving at three quarters of an item made them taller
             // than the dock, and resting at the bottom hid the bar on an iPhone SE at accessibility3 and 5. The chapter
             // row stays a scroll up, as #1933 chose.
-            if pinsProgressAtDockTop { playbackPosition.dockPinnedUnderHeader() }
+            if pinsProgressAtDockTop && !dockIsCompact { playbackPosition.dockPinnedUnderHeader() }
+        } footer: {
+            dockPaneSwitch.padding(.horizontal, dockIsCompact ? 22 : 0)
         }
-        .transition(.opacity.combined(with: .move(edge: .top)))
     }
 
     /// Timeline's and Margins' dock (#5803): the progress line, the time with the transport, and Add a Margin.
@@ -788,7 +791,7 @@ struct PlaybackScreen: View {
                 .onDisappear { splitChapterRowVisible = false }
             }
             // At accessibility sizes in the stacked dock the progress bar and times are pinned at the dock's top
-            // instead (`fullDock`, #5898).
+            // instead (`dockBody`, #5898).
             if !pinsProgressAtDockTop { playbackPosition }
             // At large text in a short landscape window, the transport and every row under it stay in view (#5458).
             playbackTransport().dockKeepsInView()
@@ -1670,9 +1673,14 @@ struct PlaybackScreen: View {
         }
     }
 
-    /// Back, play and forward: 22 pt apart in the full dock, 16 in the compact one (`PlayerDockLayout`, #5803).
+    /// Back, play and forward: 22 pt apart in the full dock, 16 in the compact one (`PlayerDockLayout`, #5803). Each button
+    /// is matched across the two docks, so when Now folds to the compact dock the transport moves and shrinks to its
+    /// place instead of one set fading out and another in (the #5803 Design's motion); instant under Reduce Motion.
+    /// The landscape split's column is matched apart from the stacked dock, so turning the phone keeps the column's own
+    /// glide (#5490) instead of flying the buttons across.
     private func playbackTransport(spacing: CGFloat = 22) -> some View {
-        VStack(spacing: 12) {
+        let matchGroup = activeSplit == nil ? "playback.dock" : "playback.split"
+        return VStack(spacing: 12) {
             HStack(spacing: spacing) {
                 Button {
                     if model.isMediaPlaybackSnapshot {
@@ -1691,6 +1699,7 @@ struct PlaybackScreen: View {
                 .disabled(!model.hasActiveSession)
                 .accessibilityLabel(model.isMediaPlaybackSnapshot ? "Back \(model.mediaSkipBackSeconds) seconds" : "Previous \(model.skipUnit)")
                 .accessibilityIdentifier("playback.back.button")
+                .matchedGeometryEffect(id: "\(matchGroup).back", in: transportNamespace)
 
                 Button(action: model.playPauseTapped) {
                     Group {
@@ -1712,6 +1721,7 @@ struct PlaybackScreen: View {
                     || model.activePlaybackIsPlaying ? "Pause" : "Play"))
                 .accessibilityHint(model.playPauseFace.accessibilityHint ?? "")
                 .accessibilityIdentifier("playback.play.button")
+                .matchedGeometryEffect(id: "\(matchGroup).play", in: transportNamespace)
 
                 Button {
                     if model.isMediaPlaybackSnapshot {
@@ -1730,6 +1740,7 @@ struct PlaybackScreen: View {
                 .disabled(!model.hasActiveSession)
                 .accessibilityLabel(model.isMediaPlaybackSnapshot ? "Forward \(model.mediaSkipForwardSeconds) seconds" : "Next \(model.skipUnit)")
                 .accessibilityIdentifier("playback.forward.button")
+                .matchedGeometryEffect(id: "\(matchGroup).forward", in: transportNamespace)
             }
         }
         .disabled(model.snapshot.isRecording)

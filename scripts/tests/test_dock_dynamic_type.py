@@ -21,24 +21,29 @@ class DockDynamicTypeTests(unittest.TestCase):
         start = playback.index("private var playbackControls")
         end = playback.index("private var marginRow")
         controls = re.sub(r"\s+", " ", playback[start:end])
-        self.assertIn(".boundedScrollDock( dynamicTypeSize.isAccessibilitySize,", controls)
+        # Bounded on Now only; the compact dock on Timeline and Margins is short enough at every size (#5803).
+        self.assertIn(".boundedScrollDock( dynamicTypeSize.isAccessibilitySize && !dockIsCompact,", controls)
 
     def test_the_pane_switch_is_pinned_outside_the_dock_scroll(self):
         # #5458: the whole dock scrolled, so the Now / Timeline / Margins switch at its top sat off screen at
-        # accessibility sizes. Since #5803 it is the dock's bottom row on every pane, outside the full dock's bounded
-        # scroll and under the compact dock, and its height comes out of the cap.
+        # accessibility sizes. Since #5803 it is the dock's bottom row on every pane: the bounded dock's footer, pinned
+        # under the scrolling rows, its height out of the cap, and in the scroll as its last row only while the dock
+        # gives way to a card (#5483).
         playback = _strip((APP / "PlaybackScreen.swift").read_text())
         switch = playback[playback.index("private var dockPaneSwitch"):playback.index("private var playbackControls")]
         self.assertIn("PlaybackPaneSwitchView(", switch)
-        controls = playback[playback.index("private var playbackControls"):playback.index("private var fullDock")]
-        self.assertGreater(controls.index("dockPaneSwitch"), controls.index("fullDock"))
-        self.assertGreater(controls.index("dockPaneSwitch"), controls.index("compactDock"))
-        full = playback[playback.index("private var fullDock"):playback.index("private var compactDock")]
-        self.assertNotIn("PlaybackPaneSwitchView(", full)
-        self.assertIn("outsideHeight: Self.dockTopPadding + Self.dockBottomPadding + dockSwitchRowHeight", full)
+        body = playback[playback.index("private var dockBody"):playback.index("private var compactDock")]
+        self.assertIn("} footer: {", body)
+        self.assertGreater(body.index("dockPaneSwitch"), body.index("} footer: {"))
+        self.assertIn("outsideHeight: Self.dockTopPadding + Self.dockBottomPadding,", body)
         self.assertEqual(playback.count("PlaybackPaneSwitchView("), 2, "the dock's switch and the split's")
         dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())
         self.assertIn("BoundedDockHeight.scrollingHeight(", dock)
+        self.assertIn("pinned: Double(pinnedHeight + spacing + outsideHeight + footerHeight), floor: floor,", dock)
+        yielding = dock[dock.index("if yieldsToCard {"):dock.index("} else {", dock.index("if yieldsToCard {"))]
+        self.assertIn("measuredFooter", yielding, "the switch joins the scroll while the dock gives way to a card")
+        # Otherwise one footer outside the bounded/unbounded branches, so folding the dock never rebuilds the switch.
+        self.assertIn("if !(isActive && yieldsToCard) { measuredFooter }", dock)
 
     def test_the_transport_and_the_rows_under_it_stay_in_view(self):
         # #5458 follow-up: in landscape at large text a fixed floor left play/pause above the scroll's visible top.
