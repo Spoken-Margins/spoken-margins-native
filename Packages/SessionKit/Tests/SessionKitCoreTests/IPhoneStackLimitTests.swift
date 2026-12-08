@@ -8,24 +8,24 @@ final class IPhoneStackLimitTests: XCTestCase {
     private let page: UInt = 16 * 1024
     private let top: UInt = 0x1_6F00_0000
 
-    func testTheGuardEndsWhereTheIPhoneLimitIsOnASimulatorsEightMegabyteStack() throws {
-        let range = try XCTUnwrap(IPhoneStackLimit.guardRange(stackTop: top, stackSize: 8 * 1024 * 1024, pageSize: page))
+    func testTheGuardRunsFromTheIPhoneLimitToTheBottomOfASimulatorsEightMegabyteStack() throws {
+        let size: UInt = 8 * 1024 * 1024
+        let range = try XCTUnwrap(IPhoneStackLimit.guardRange(stackTop: top, stackSize: size, pageSize: page))
         XCTAssertEqual(top - range.upper, 1_008 * 1024, "the first unwritable byte is 1,008 KB below the top, as the Test Desk's repro on #5993")
-        XCTAssertEqual(range.upper - range.lower, 64 * 1024)
-        XCTAssertEqual(range.lower % page, 0)
+        XCTAssertEqual(range.lower, top - size + page, "everything below the limit down to the kernel's guard page, so no frame can step over it")
     }
 
-    func testAnUnalignedTopRoundsTheGuardTowardTheTopSoTheLimitIsNeverLooser() throws {
+    func testAnUnalignedTopNeverMakesTheLimitLooser() throws {
         let unaligned = top + 1_000
         let range = try XCTUnwrap(IPhoneStackLimit.guardRange(stackTop: unaligned, stackSize: 8 * 1024 * 1024, pageSize: page))
         XCTAssertEqual(range.upper % page, 0)
-        XCTAssertLessThanOrEqual(unaligned - range.upper, UInt(1_008 * 1024 + 1_000 + Int(page)))
         XCTAssertGreaterThanOrEqual(unaligned - range.upper, UInt(1_008 * 1024))
+        XCTAssertLessThan(unaligned - range.upper, UInt(1_008 * 1024) + page)
     }
 
-    func testAGuardSmallerThanAPageGrowsToAWholePage() throws {
-        let range = try XCTUnwrap(IPhoneStackLimit.guardRange(stackTop: top, stackSize: 8 * 1024 * 1024, pageSize: page, guardSize: 100))
-        XCTAssertEqual(range.upper - range.lower, page)
+    func testALimitThatIsNotAWholeNumberOfPagesRoundsUp() throws {
+        let range = try XCTUnwrap(IPhoneStackLimit.guardRange(stackTop: top, stackSize: 8 * 1024 * 1024, pageSize: page, usable: 1_000 * 1024))
+        XCTAssertEqual(top - range.upper, 1_008 * 1024)
     }
 
     func testNoGuardOnAStackAlreadyNoBiggerThanAnIPhones() {
@@ -73,6 +73,7 @@ final class IPhoneStackLimitTests: XCTestCase {
         if let range {
             XCTAssertGreaterThanOrEqual(box.top - range.upper, UInt(IPhoneStackLimit.usableBytes))
             XCTAssertLessThan(box.top - range.upper, UInt(IPhoneStackLimit.usableBytes) + UInt(getpagesize()))
+            XCTAssertLessThan(range.lower, box.top - 3 * 1024 * 1024, "the guard reaches down toward the thread's 4 MB bottom")
         }
     }
     #endif
