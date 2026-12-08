@@ -63,6 +63,15 @@ public struct PreparedObsidianImport: Sendable {
 /// Gate1AppModel so the rules run on Linux. The result is saved to the listener's Library, so a
 /// changed field is changed owner data: the tests pin every stored field.
 public enum SourceFileItemBuilder {
+    /// A new item's id for a file from Files, Quick Folder or a shared Word document. Every file added gets its own: the
+    /// name and the second alone gave two files named "essay.docx", shared together, one id and one row (#6001).
+    public static func newItemId(fileName: String, now: Date = Date()) -> String {
+        let base = (fileName as NSString).deletingPathExtension.lowercased()
+            .replacingOccurrences(of: #"[^a-z0-9]+"#, with: "-", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        return "item-obsidian-\(Int(now.timeIntervalSince1970))-\(UUID().uuidString.lowercased())-\(base.isEmpty ? "clip" : base)"
+    }
+
     /// A PDF with an extraction v2 document takes its chapters from the document; any other file is
     /// parsed as Markdown, with section chapters for text and canonical headings for a PDF's plain
     /// text. `createdAt` is the caller's clock, read once per file. A file with no text throws.

@@ -130,7 +130,8 @@ final class BrowserTextImportOffMainTests: XCTestCase {
         let source = BrowserTextSource(url: "shared-file://Paper.pdf", title: "Paper")
         func make(_ text: String) -> (BrowserTextHandoff, StructuredDocument) {
             let document = StructuredDocumentBuilder.build(
-                lines: [.init(text: text, role: .body, pageIndex: 0)], engine: "pdfkit_baseline", version: 2, pageCount: 1
+                lines: [.init(text: text, role: .body, pageIndex: 0)], engine: "pdfkit_baseline", version: 2, pageCount: 1,
+                sourceSHA256: "the-one-file" // one PDF read twice; two files would stay two items (#6001)
             )
             return (BrowserTextHandoff(captureMode: .markdownFile, source: source, text: document.text, contentFormat: .plainText), document)
         }
@@ -147,6 +148,7 @@ final class BrowserTextImportOffMainTests: XCTestCase {
         _ = try await first.value
         _ = try await second.value
 
+        XCTAssertEqual(try sequentialStore.listItems().count, 1)
         XCTAssertEqual(try store.listItems().count, try sequentialStore.listItems().count)
         XCTAssertEqual(try store.listItems().map(\.id), try sequentialStore.listItems().map(\.id))
     }
