@@ -72,8 +72,8 @@ final class ActivePlaybackProtectionTests: XCTestCase {
             ActivePlaybackProtection.move(in: store, toItem: itemId, activePath: activePath)
             try wholeLedgerLoop(twin, itemId: itemId, activePath: activePath)
 
-            // Keyed by id, not in load order: the ledger reads back by `updated_at`, which is whole seconds, so
-            // twins written a moment apart can order rows that were saved across a second boundary differently (#3981).
+            // Keyed by id, not in load order: the ledger read back by `updated_at` (whole seconds) until #4389, when
+            // twins written a moment apart could order rows saved across a second boundary differently (#3981).
             // The test is about what each row holds, not where it sits in the list.
             let mine = try store.loadOwnedOfflineAssets()
             let reference = try twin.loadOwnedOfflineAssets()

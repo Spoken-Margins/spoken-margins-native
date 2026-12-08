@@ -6,8 +6,9 @@ import XCTest
 
 /// #4389: iOS flagged the app for 17 GB of disk writes in a day, and the heaviest stack was a read: the whole offline
 /// ledger, sorted by `updated_at`, from `OfflineStorageLedger.presentationSnapshot`. SQLite sorted it in a temporary
-/// B-tree that spilled to a temporary file, so every run wrote about 1.2 times the ledger. The ledger reads now walk
-/// the primary key, and every connection keeps whatever it still sorts in memory. Real temporary SQLite throughout.
+/// B-tree that spilled to a temporary file, so every run wrote about 1.2 times the ledger. The whole-ledger reads now
+/// walk the primary key, one item's read keeps its index, and every connection keeps whatever it still sorts in memory.
+/// Real temporary SQLite throughout.
 final class SQLiteTempStoreTests: XCTestCase {
     private func temporaryStorePath() -> String {
         FileManager.default.temporaryDirectory.appendingPathComponent("temp-store-\(UUID().uuidString).sqlite").path
@@ -35,19 +36,26 @@ final class SQLiteTempStoreTests: XCTestCase {
         return sqlite3_step(statement) == SQLITE_ROW ? sqlite3_column_int(statement, 0) : -1
     }
 
-    /// The whole-ledger read's order is the primary key's, so SQLite builds no temporary B-tree for it.
-    func testLedgerReadsSortNothing() throws {
+    /// The SQL the store runs: the two whole-ledger reads build no temporary B-tree, and one item's read still goes
+    /// through the `item_id` index (#2507) rather than walking every row on the key to skip its small sort.
+    func testLedgerReadsSortNothingAndTheItemReadKeepsItsIndex() throws {
         let path = temporaryStorePath()
         defer { removeStore(at: path) }
         let store = try SQLiteSessionStore(path: path)
-        let whole = plan("SELECT kind, id, payload FROM records WHERE kind = 'owned_offline_asset' ORDER BY id;", in: store)
-        XCTAssertFalse(whole.isEmpty)
-        XCTAssertFalse(whole.contains { $0.contains("TEMP B-TREE") }, "the whole-ledger read walks the key: \(whole)")
+        for (name, sql) in [
+            ("whole", SQLiteSessionStore.ownedOfflineAssetsSQL), ("matching", SQLiteSessionStore.ownedOfflineAssetsMatchingSQL),
+        ] {
+            let steps = plan(sql, in: store)
+            XCTAssertFalse(steps.isEmpty, name)
+            XCTAssertFalse(steps.contains { $0.contains("TEMP B-TREE") }, "\(name) read sorts: \(steps)")
+        }
         XCTAssertTrue(
-            plan("SELECT kind, id, payload FROM records WHERE kind = 'owned_offline_asset' ORDER BY updated_at, id;", in: store)
+            plan("SELECT kind, id, payload FROM records WHERE kind = ? ORDER BY updated_at, id;", in: store)
                 .contains { $0.contains("TEMP B-TREE") },
             "the old order needs a temporary B-tree, so the check above can fail"
         )
+        let byItem = plan(SQLiteSessionStore.ownedOfflineAssetsByItemSQL, in: store)
+        XCTAssertTrue(byItem.contains { $0.contains("records_item_idx") }, "one item's read: \(byItem)")
     }
 
     func testEveryConnectionKeepsTemporaryDataInMemory() throws {
@@ -60,16 +68,18 @@ final class SQLiteTempStoreTests: XCTestCase {
     }
 
     #if canImport(Darwin)
-    /// The bytes this process has written to storage, as iOS counts them for its disk-write flag.
-    private func bytesWritten() -> UInt64 {
+    /// The bytes this process has written to files, counted as they are written rather than when the system flushes
+    /// them, so the fixture's own writes don't land in a later window.
+    private func bytesWritten() throws -> UInt64 {
         var info = rusage_info_v4()
         let result = withUnsafeMutablePointer(to: &info) { pointer in
             pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
         }
-        return result == 0 ? info.ri_diskio_byteswritten : 0
+        guard result == 0 else { throw NSError(domain: "proc_pid_rusage", code: Int(result)) }
+        return info.ri_logical_writes
     }
 
-    /// 50,000 ledger rows, about 25 MB: before the fix the snapshot's read wrote 27 MB to a temporary file on every
+    /// 50,000 ledger rows, 25 MB with these paths: before the fix the snapshot's read wrote 27 MB to a temporary file on every
     /// run, and a sorted read on any connection did the same.
     func testReadingALargeLedgerWritesNothing() async throws {
         let path = temporaryStorePath()
@@ -88,13 +98,13 @@ final class SQLiteTempStoreTests: XCTestCase {
         }
         let ledger = OfflineStorageLedger(repository: store, rootDirectory: FileManager.default.temporaryDirectory)
 
-        let beforeSnapshot = bytesWritten()
+        let beforeSnapshot = try bytesWritten()
         let snapshot = try await ledger.presentationSnapshot()
-        let snapshotWrote = bytesWritten() - beforeSnapshot
+        let snapshotWrote = try bytesWritten() - beforeSnapshot
         XCTAssertEqual(snapshot.usedBytes, 50_000 * 30_000)
         XCTAssertLessThan(snapshotWrote, 1_000_000, "the snapshot's ledger read wrote \(snapshotWrote) bytes")
 
-        let beforeSort = bytesWritten()
+        let beforeSort = try bytesWritten()
         let sortedRows: Int = store.withReadConnection { connection in
             var statement: OpaquePointer?
             let sql = "SELECT payload FROM records WHERE kind = 'owned_offline_asset' ORDER BY updated_at, id;"
@@ -104,7 +114,7 @@ final class SQLiteTempStoreTests: XCTestCase {
             while sqlite3_step(statement) == SQLITE_ROW { rows += 1 }
             return rows
         }
-        let sortWrote = bytesWritten() - beforeSort
+        let sortWrote = try bytesWritten() - beforeSort
         XCTAssertEqual(sortedRows, 50_000)
         XCTAssertLessThan(sortWrote, 1_000_000, "a sorted read on a pooled reader wrote \(sortWrote) bytes")
     }
