@@ -694,9 +694,12 @@ struct PlaybackScreen: View {
             }
             // At accessibility sizes in the stacked dock the progress bar and times are pinned with the pane switch
             // instead (`playbackControls`, #5898).
-            if !pinsProgressUnderSwitch { playbackPosition }
+            // In the landscape split's column the bar, its times and every row under it stay in view when they fit, and
+            // otherwise the bar rests at the column's top: keeping only the transport left the bar and times above the
+            // scroll's top once Mark complete showed (#5968).
+            if !pinsProgressUnderSwitch { playbackPosition.dockKeepsInView(activeSplit != nil) }
             // At large text in a short landscape window, the transport and every row under it stay in view (#5458).
-            playbackTransport.dockKeepsInView()
+            playbackTransport.dockKeepsInView(activeSplit == nil)
             playbackDockBottomRow
                 .foregroundStyle(.white)
                 .buttonStyle(.plain)
