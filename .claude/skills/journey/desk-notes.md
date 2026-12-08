@@ -166,6 +166,17 @@ to the requested names before uploading.
   without it. Debug can compile while Release crashes the compiler (#5996).
 - 2026-12-08, #5993: `ax-look` came back empty after a UI-test turn and a relaunch; the next UI-test turn brought it back.
 - 2026-12-08, #5993: a slow drag on the player's bar moved nothing; Forward 15 seconds taps did.
+- 2026-12-08, #5993: from 6d42bcb on, every simulator launch sets the iPhone's 1,008 KB stack limit itself (#5995), so the
+  `lldb` step above is only for older builds. `vmmap` shows the stack's size as 1008K when it is on. Launch with
+  `SIMCTL_CHILD_SPOKEN_MARGINS_IPHONE_STACK_LIMIT=off` to turn it off and measure how far over a screen goes.
+- 2026-12-08, #5993: a stack check that only resumes playback misses the item page. Tap a Library row too, with another
+  item playing and with nothing playing; the phone crashed there.
+- 2026-12-08, #6015: when `ax-look` is empty after a test run, do a UI-test turn and don't relaunch the app after it.
+- 2026-12-08, #6015: Back, Share and the player's options menu can share an id with a second copy, so a tap by id fails.
+  Take the tap point from `ax-look`.
+- 2026-12-08, #6015: an image left by a stopped script is the previous one. Check the script finished before judging it.
+- 2026-12-08, #6015: `--done` a device only after reading new notes from the coordinator. One more check on the same
+  screens cost a fresh device and its items.
 - 2026-12-08, #5989: to tell article order from newest-listen-first, put a newer listen's Margin between two older ones.
   One at the lowest place looks the same either way.
 - Never tap `playback.interject.button` or a Record button without a fresh `sim_input_guard.py` pass chained in the
