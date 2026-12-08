@@ -35,6 +35,30 @@ final class ITunesSearchSourceResolverTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(50 - misses.count, 45, "misses: \(misses)")
     }
 
+    /// #5880: a possessive matches the bare word, as on the web; other apostrophes only fold.
+    func testWordsDropAPossessiveButKeepOtherApostropheWords() {
+        let rows: [(String, [String])] = [
+            ("Huang's", ["huang"]),
+            ("Huang’s", ["huang"]),
+            ("HUANG'S", ["huang"]),
+            ("Jensen Huang's chips", ["jensen", "huang", "chips"]),
+            ("Huang's, then", ["huang", "then"]),
+            ("Don't", ["dont"]),
+            ("Don’t", ["dont"]),
+            ("it's", ["it"]),
+            ("its", ["its"]),
+            ("'sup", ["sup"]),
+            ("O'Shea", ["oshea"]),
+            ("Café", ["cafe"]),
+            ("50%", ["50", "percent"]),
+            ("The Show", []),
+            ("", []),
+        ]
+        for (input, expected) in rows {
+            XCTAssertEqual(ITunesSearchSourceResolver.words(input), expected, "words(\(input.debugDescription))")
+        }
+    }
+
     func testANameIsNeverCertainAndOnlyAnExactTitleIsLikely() throws {
         let body = try Data(contentsOf: Self.recordedResponse(for: "radiolab"))
         let candidates = try ITunesSearchSourceResolver.candidates(query: "radiolab", responseBody: body)
