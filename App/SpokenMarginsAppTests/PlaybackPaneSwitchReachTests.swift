@@ -6,22 +6,22 @@ import XCTest
 
 /// #5458: at accessibility text sizes the playback dock scrolled as one piece, anchored at the bottom (#1933), so the
 /// Now / Timeline / Margins switch at its top sat above the dock's visible area. The Test Desk found it in the
-/// accessibility tree but not on screen and not tappable at accessibility-large. The switch was then pinned above the
-/// dock's scroll, and since #5803 it is pinned as the dock's bottom row on every pane. This mounts the real playback
-/// screen at three text sizes, two item kinds and three window shapes, and reads each slot's frame from the
-/// accessibility tree.
+/// accessibility tree but not on screen and not tappable at accessibility-large. The switch is now pinned above the
+/// dock's scroll. This mounts the real playback screen at three text sizes, two item kinds and three window shapes, and
+/// reads each slot's frame from the accessibility tree.
 ///
 /// A frame scrolled out of the dock's view is still inside the window, so "on screen" at accessibility sizes means:
-/// 1. The dock is within its cap (the bottom `BoundedDockHeight.maxFraction` of the window), or past the cap only
-///    because the rows from the transport down need the room. Before #5480 the whole dock scrolled and the switch sat
-///    above the cap with the chapter row and scrubber between it and play/pause.
-/// 2. Play/pause starts below the progress bar pinned at the dock's top and ends above the switch. In landscape at
-///    accessibility-large the first fix left only the rows under the transport in view and play/pause sat above the
-///    scroll's visible top (Test Desk on #5480, da72529).
+/// 1. The switch is within the dock's cap (the bottom `BoundedDockHeight.maxFraction` of the window), or the dock is
+///    past the cap only because the rows from the transport down need the room, so nothing between the switch and
+///    play/pause is in view. Before #5480 the whole dock scrolled and the switch sat above the cap with the chapter
+///    row and scrubber between it and play/pause.
+/// 2. Play/pause starts below the pinned switch and its gap. In landscape at accessibility-large the first fix left
+///    only the rows under the transport in view and play/pause sat above the scroll's visible top, under the switch
+///    (Test Desk on #5480, da72529).
 /// 3. The dock leaves the screen above it a reserve (#5483).
 ///
 /// A phone held on its side no longer stacks the dock under the pane (#5490): the controls are a column on the left and
-/// the pane, with the switch at its bottom (#5803), takes the whole height on the right. Where the screen splits, these tests check the
+/// the pane, with the switch on top, takes the whole height on the right. Where the screen splits, these tests check the
 /// split instead (`splitProblems`): every switch slot whole, 44 pt tall and in the pane; play/pause whole in the column;
 /// the two apart; and the pane's content tall enough for three lines of passage and a drag.
 @MainActor
@@ -56,77 +56,6 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         try await assertSwitchReachable(kind: "podcast", build: makePodcastModel)
     }
 
-    /// #5803, Done when 3: on Timeline and Margins at accessibility5 the player drew Now's whole dock (about half the
-    /// screen, with the pill laid over the list), so on an iPhone SE not one whole Margin showed. Those panes now draw the
-    /// compact dock: no scrubber and no row under play, the pill in a lane of its own, and the list keeps at least 240 pt
-    /// between the navigation bar and the dock. Fails on the full dock, which leaves about 180 pt there.
-    func testTimelineAndMarginsKeepTheListAboveTheCompactDockAtAccessibility5() async throws {
-        let window = Self.windows[0]
-        for pane in ["playback.margins.button", "playback.timeline.button"] {
-            for kind in [("podcast", makePodcastModel), ("article", makeArticleModel)] {
-                let place = "\(kind.0) on \(pane), \(window.name), accessibility5"
-                let mounted = try mount(kind.1(), size: window.size, textSize: .accessibility5)
-                defer { mounted.close() }
-                let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
-                _ = try await tree.waitForNode("the switch in \(place)") { $0.identifier == pane }
-                XCTAssertTrue(tree.activate { $0.identifier == pane }, "\(place): the switch slot did not take the tap")
-                var problems: [String] = []
-                let pollDeadline = ContinuousClock.now + .seconds(10)
-                repeat {
-                    problems = Self.compactDockProblems(
-                        in: tree.nodes(), window: window.size, navigationBarBottom: Self.navigationBarBottom(in: mounted.window))
-                    if problems.isEmpty { break }
-                    try await Task.sleep(for: .milliseconds(50))
-                } while ContinuousClock.now < pollDeadline
-                for problem in problems { XCTFail("\(place): \(problem)") }
-            }
-        }
-    }
-
-    /// The least list the compact dock leaves on an iPhone SE at accessibility5 (`CompactDockLayoutTests`).
-    private static let compactListMinimum: CGFloat = 240
-
-    private static func compactDockProblems(in nodes: [AccessibilityNode], window: CGSize, navigationBarBottom: CGFloat) -> [String] {
-        var problems: [String] = []
-        guard let dock = nodes.first(where: { $0.identifier == "playback.controls" })?.frame else {
-            return ["the dock is not in the accessibility tree"]
-        }
-        // The pill's lane, when it shows, is part of the dock's inset, so the dock's top is where the list ends.
-        let list = dock.minY - navigationBarBottom
-        if list < compactListMinimum - 0.5 {
-            problems.append("the list keeps \(list) pt between the bar's bottom at \(navigationBarBottom) and the dock's top at "
-                            + "\(dock.minY), under \(compactListMinimum)")
-        }
-        for id in ["playback.progress.label", "playback.timeLeft.label", "playback.shareMargins.button", "playback.export.button",
-                   "playback.home.button", "playback.rate.button"] {
-            if let frame = nodes.first(where: { $0.identifier == id })?.frame, frame.intersects(dock) {
-                problems.append("\(id) is drawn in the compact dock at \(frame): Now's full dock is showing")
-            }
-        }
-        // A showing pill sits in its lane inside the dock, never over the list (#5775).
-        for id in ["playback.nextMargin.pill", "playback.marginsOff.pill", "playback.secondListen.pill"] {
-            if let frame = nodes.first(where: { $0.identifier == id })?.frame, frame.minY < dock.minY - 0.5 {
-                problems.append("\(id) at \(frame) floats over the list above the dock's top at \(dock.minY)")
-            }
-        }
-        let bounds = CGRect(origin: .zero, size: window).insetBy(dx: -0.5, dy: -0.5)
-        // The time, or a start's status in its place ("Preparing voice…").
-        if !nodes.contains(where: { $0.identifier == "playback.compact.time.button" || $0.identifier == "playback.compact.status" }) {
-            problems.append("neither the compact time nor a status is in the accessibility tree")
-        }
-        for id in ["playback.play.button", "playback.interject.button"] + slots {
-            guard let frame = nodes.first(where: { $0.identifier == id })?.frame else {
-                problems.append("\(id) is not in the accessibility tree")
-                continue
-            }
-            if !bounds.contains(frame) { problems.append("\(id) at \(frame) is not fully in the window") }
-        }
-        if nodes.first(where: { $0.identifier == "playback.paneMenu.button" }) == nil {
-            problems.append("the ⋯ at the top right is not in the accessibility tree")
-        }
-        return problems
-    }
-
     /// #5483 (audit on cdc3dc4): a friend's card pinned over the panes keeps all of its height above the dock, so its
     /// Listen and Dismiss are never drawn under it, even where play/pause then needs a scroll.
     func testAFriendsCardStaysAboveTheDockAtEveryTextSize() async throws {
@@ -145,11 +74,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                        let column = nodes.first(where: { $0.identifier == "playback.splitColumn" })?.frame,
                        let play = nodes.first(where: { $0.identifier == "playback.play.button" })?.frame {
                         // The landscape split (#5490): the card is in the pane, play/pause whole in the column beside it.
-                        // The card starts at the top of the pane's content, level with Back; the content ends the
-                        // switch's gap above the switch row at the pane's bottom (#5803).
-                        let switchTop = Self.slots.compactMap { id in nodes.first(where: { $0.identifier == id })?.frame.minY }
-                            .min() ?? window.size.height - CGFloat(PlayerSplitLayout.minimumBottom)
-                        let paneContent = switchTop - CGFloat(PlayerSplitLayout.switchToContent) - card.minY
+                        // The card starts at the top of the pane's content, under the switch; the window has no
+                        // bottom safe area here, so the pane's content ends `minimumBottom` above the window's bottom.
+                        let paneContent = window.size.height - CGFloat(PlayerSplitLayout.minimumBottom) - card.minY
                         if card.intersects(column) {
                             problem = "the card at \(card) overlaps the controls column at \(column)"
                         } else if card.height > paneContent * CGFloat(PlayerSplitLayout.pinnedCardShare) + 1 {
@@ -317,45 +244,39 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
-    /// How far below the dock's top a pinned progress label may start: the dock's padding and the label centred in the
-    /// slider's 36 pt row. The chapter row (about 50 pt at accessibility sizes) never fits in it.
-    private static let pinnedProgressLabelMostBelowDockTop: CGFloat = 24
+    /// How far below the switch a pinned progress label may start: the gap and the label centred in the slider's
+    /// 36 pt row. The chapter row (about 50 pt at accessibility sizes) never fits in it.
+    private static let pinnedProgressLabelMostBelowSwitch: CGFloat = 24
 
     /// How far below the bar's accessibility frame a label under the bar may start: the 6 pt gap, less the 4 pt the
     /// slider reaches past its row, with room to spare (#5957).
     private static let pinnedProgressLabelMostBelowBar: CGFloat = 12
 
-    /// Where the pinned header ends: the progress bar and times pinned at the dock's top (#5898; the switch is the
-    /// dock's bottom row since #5803). The times sit beside the bar, starting within
-    /// `pinnedProgressLabelMostBelowDockTop` of the dock's top; or, where they don't fit beside it, under a bar that
-    /// starts right at the dock's top, one line or a line each (#5957). Only labels reached that way count: a bar and
-    /// times that scrolled with the rows again sit under the chapter row, past both limits, and must not move the
-    /// header down and hide the fault.
-    private static func pinnedHeaderBottom(in nodes: [AccessibilityNode], dockTop: CGFloat) -> CGFloat {
-        var limit = dockTop + pinnedProgressLabelMostBelowDockTop
+    /// Where the pinned header ends: the switch, and the progress bar and times pinned under it (#5898). The times sit
+    /// beside the bar, starting within `pinnedProgressLabelMostBelowSwitch` of the switch; or, where they don't fit
+    /// beside it, under a bar that starts right under the switch, one line or a line each (#5957). Only labels reached
+    /// that way count: a bar and times that scrolled with the rows again sit under the chapter row, past both limits,
+    /// and must not move the header down and hide the fault.
+    private static func pinnedHeaderBottom(in nodes: [AccessibilityNode], slotsBottom: CGFloat) -> CGFloat {
+        var limit = slotsBottom + pinnedProgressLabelMostBelowSwitch
         if let bar = nodes.first(where: { $0.identifier == "playback.scrubber" })?.frame,
-           bar.minY >= dockTop - PlaybackPositionSlider.rowGapOverlap - 0.5,
-           bar.minY <= dockTop + pinnedProgressLabelMostBelowDockTop {
+           bar.minY >= slotsBottom - PlaybackPositionSlider.rowGapOverlap - 0.5,
+           bar.minY <= slotsBottom + pinnedProgressLabelMostBelowSwitch {
             limit = max(limit, bar.maxY + pinnedProgressLabelMostBelowBar)
         }
-        var bottom = dockTop
+        var bottom = slotsBottom
         for label in progressLabelFrames(in: nodes).sorted(by: { $0.minY < $1.minY })
-        where label.minY >= dockTop - 0.5 && label.minY <= limit {
+        where label.minY >= slotsBottom - 0.5 && label.minY <= limit {
             bottom = max(bottom, label.maxY)
             limit = max(limit, label.maxY + 0.5) // the time left on a line of its own, under the elapsed time
         }
         return bottom
     }
 
-    /// Since #5803 the switch is the dock's bottom row and the progress bar is pinned at the dock's top, so each progress
-    /// element starts at or below the dock's top and ends above the switch.
     private static func progressProblems(in nodes: [AccessibilityNode], window: CGSize) -> [String] {
         let switchFrames = slots.compactMap { slot in nodes.first(where: { $0.identifier == slot })?.frame }
-        guard switchFrames.count == slots.count, let switchTop = switchFrames.map(\.minY).min() else {
+        guard switchFrames.count == slots.count, let switchBottom = switchFrames.map(\.maxY).max() else {
             return ["the pane switch is not in the accessibility tree"]
-        }
-        guard let dockTop = nodes.first(where: { $0.identifier == "playback.controls" })?.frame.minY else {
-            return ["the dock is not in the accessibility tree"]
         }
         var problems: [String] = []
         // The elapsed time (or percent) and the time left are in every kind of progress row; the scrubber in most.
@@ -364,11 +285,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
         for id in progressIdentifiers {
             guard let frame = nodes.first(where: { $0.identifier == id })?.frame else { continue }
-            if frame.minY < dockTop - 0.5 {
-                problems.append("\(id) starts at y \(frame.minY), above the dock's top at \(dockTop): it is scrolled out of view")
-            }
-            if frame.maxY > switchTop + 0.5 {
-                problems.append("\(id) ends at y \(frame.maxY), below the switch's top at \(switchTop): it is under the switch")
+            if frame.minY < switchBottom - 0.5 {
+                problems.append("\(id) starts at y \(frame.minY), above the switch's bottom at \(switchBottom): it is under the switch")
             }
             if frame.maxY > window.height + 0.5 { problems.append("\(id) ends at y \(frame.maxY), below the window") }
         }
@@ -433,34 +351,29 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             return problems + ["the play button is not in the accessibility tree"]
         }
         if !bounds.contains(play) { problems.append("the play button at \(play) is not fully in the window") }
-        guard size.isAccessibilitySize, let switchTop = slotFrames.map(\.minY).min() else { return problems }
-        // The switch is the dock's bottom row (#5803): play/pause and every row above it end above the switch.
-        if play.maxY > switchTop + 0.5 {
-            problems.append("play/pause ends at y \(play.maxY), below the switch's top at \(switchTop): it is under the switch")
-        }
-        guard let dockTop = nodes.first(where: { $0.identifier == "playback.controls" })?.frame.minY else {
-            return problems + ["the dock is not in the accessibility tree"]
-        }
-        // At accessibility sizes the progress bar and times are pinned at the dock's top (#5898), so the pinned header
-        // ends at the bottom of their labels. Only labels starting right at the dock's top count: a bar that scrolled
+        guard size.isAccessibilitySize, let switchTop = slotFrames.map(\.minY).min(),
+              let slotsBottom = slotFrames.map(\.maxY).max() else { return problems }
+        // At accessibility sizes the progress bar and times are pinned under the switch (#5898), so the pinned header
+        // ends at the bottom of their labels. Only labels starting right under the switch count: a bar that scrolled
         // with the rows again, just above play/pause, must not move the header down to it and hide the fault.
-        let headerBottom = pinnedHeaderBottom(in: nodes, dockTop: dockTop)
+        let switchBottom = pinnedHeaderBottom(in: nodes, slotsBottom: slotsBottom)
 
         let capTop = window.height - window.height * CGFloat(BoundedDockHeight.maxFraction)
-        let pastCapForTheTransport = play.minY - headerBottom <= switchToPlayWhenPastCap
-        if dockTop < capTop - 0.5, !pastCapForTheTransport {
-            problems.append("the dock starts at y \(dockTop), above its cap at \(capTop), with \(play.minY - headerBottom) pt "
-                            + "of rows between its pinned top and play/pause: the dock is taller than its cap")
+        let pastCapForTheTransport = play.minY - switchBottom <= switchToPlayWhenPastCap
+        if switchTop < capTop - 0.5, !pastCapForTheTransport {
+            problems.append("the switch starts at y \(switchTop), above the dock's cap at \(capTop), with \(play.minY - switchBottom) pt "
+                            + "of rows between it and play/pause: the switch is scrolled out of view")
         }
-        if play.minY < headerBottom + PlaybackPositionSlider.rowGapOverlap - 0.5 {
+        if play.minY < switchBottom + PlaybackPositionSlider.rowGapOverlap - 0.5 {
             problems.append("play/pause starts at y \(play.minY), above the scrolling rows' top at "
-                            + "\(headerBottom + PlaybackPositionSlider.rowGapOverlap): it is scrolled out of view under the pinned bar")
+                            + "\(switchBottom + PlaybackPositionSlider.rowGapOverlap): it is scrolled out of view under the switch")
         }
         // 3. The dock leaves the screen above it (the Now pane and the cards pinned over it) its reserve, unless the
         //    scrolling rows are already down to the fixed floor that keeps play/pause whole (#5483). Before, on an iPhone
         //    SE in landscape at accessibility5, the dock took the whole height under the navigation bar.
-        let scrollingRows = switchTop - CGFloat(PlayerDockLayout.marginRowToSwitch)
-            - (headerBottom + PlaybackPositionSlider.rowGapOverlap)
+        // The dock's own frame when the tree has it; the switch's top less the dock's padding otherwise.
+        let dockTop = nodes.first(where: { $0.identifier == "playback.controls" })?.frame.minY ?? switchTop - dockTopPadding
+        let scrollingRows = window.height - dockBottomPadding - (switchBottom + PlaybackPositionSlider.rowGapOverlap)
         let above = dockTop - navigationBarBottom
         if above < Self.nowPaneSeenMinimum - 0.5,
            scrollingRows > CGFloat(BoundedDockHeight.scrollingFloor) + 0.5 {
@@ -517,9 +430,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         if !column.insetBy(dx: -0.5, dy: -0.5).contains(play) {
             problems.append("the play button at \(play) is not whole inside the column \(column)")
         }
-        // A tap near the top of each slot must reach the switch, not a navigation bar: a bar only made clear took those
-        // taps when the switch sat at the top (branch-t3 on 9b38435), so the split hides it; since #5803 the switch is at
-        // the pane's bottom, and the check still holds.
+        // The switch sits level with Back at the top of the window (#5490 Design). A tap near the top of each slot must
+        // reach the switch, not a navigation bar: a bar only made clear took those taps (branch-t3 on 9b38435), so the
+        // split hides it.
         if let keyWindow = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first?.keyWindow {
             for (slot, frame) in zip(slots, slotFrames) {
                 for point in [CGPoint(x: frame.midX, y: frame.minY + 6), CGPoint(x: frame.midX, y: frame.midY)] {
@@ -529,18 +442,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 }
             }
         }
-        // The pane's content runs from level with Back down to the switch row at the pane's bottom (#5803).
-        if let switchTop = slotFrames.map(\.minY).min() {
-            let content = switchTop - CGFloat(PlayerSplitLayout.switchToContent) - CGFloat(PlayerSplitLayout.switchTop(barBottom: 0))
+        if let switchBottom = slotFrames.map(\.maxY).max() {
+            let content = window.height - CGFloat(PlayerSplitLayout.minimumBottom) - switchBottom
+                - CGFloat(PlayerSplitLayout.switchToContent)
             if content < splitPaneContentMinimum - 0.5 {
-                problems.append("the pane's content above the switch (top at y \(switchTop)) is about \(content) pt, "
+                problems.append("the pane's content under the switch (bottom at y \(switchBottom)) is about \(content) pt, "
                                 + "under \(splitPaneContentMinimum)")
-            }
-            // In the bottom fifth, not pinned to the window's last points: the hosted window keeps about 34 pt at its bottom
-            // (branch-t3 on a6a692d: the slots end at y 337 of 375 at every size, level with the column's Add a Margin).
-            // Before #5803 the switch was at the pane's top, about y 10 to 62.
-            if let bottom = slotFrames.map(\.maxY).max(), bottom < window.height * 0.8 {
-                problems.append("the switch ends at y \(bottom), not at the pane's bottom")
             }
         }
         return problems
@@ -559,6 +466,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// from UIKit's navigation bar it kept 49 to 65 pt on an iPhone SE in landscape at accessibility sizes (branch-t3 on
     /// cdc3dc4), where before #5483 it kept about none. A dock that fills the screen still fails here.
     private static let nowPaneSeenMinimum: CGFloat = 40
+
+    /// `PlaybackScreen.playbackControls`' vertical padding around the dock.
+    private static let dockTopPadding: CGFloat = 6
+    private static let dockBottomPadding: CGFloat = 2
 
     /// The bottom of the playback screen's navigation bar in window points, or 0 when it has none.
     private static func navigationBarBottom(in window: UIWindow) -> CGFloat {
@@ -636,9 +547,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         // scrolling rows there (#5898, audit on 0639335).
         let sizeClass: UserInterfaceSizeClass = size.width > size.height ? .compact : .regular
         let host = UIHostingController(rootView: AnyView(
-            // The Timeline pane reads the sharing coordinator, as the app's root provides it (#5803).
-            PlaybackScreen().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
-                .environment(\.dynamicTypeSize, textSize)
+            PlaybackScreen().environmentObject(model).environment(\.dynamicTypeSize, textSize)
                 .environment(\.verticalSizeClass, sizeClass)))
         host.traitOverrides.verticalSizeClass = sizeClass == .compact ? UIUserInterfaceSizeClass.compact : .regular
         // Measure the screen itself, without the test device's own safe areas.

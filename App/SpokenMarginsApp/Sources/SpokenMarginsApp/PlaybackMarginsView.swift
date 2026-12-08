@@ -17,15 +17,11 @@ struct PlaybackMarginsView: View {
         let shown = MarginsTabList.filter(threads, filter)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 8) {
-                // Not at accessibility sizes: there the title took three lines and pushed the first Margin off the
-                // screen, and Now already names the item (#5803, #5775).
-                if !dynamicTypeSize.isAccessibilitySize {
-                    Text(model.selectedItem.title)
-                        .font(.subheadline)
-                        .foregroundStyle(AppColors.watchSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
+                Text(model.selectedItem.title)
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.watchSecondary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                    .truncationMode(.tail)
                 MarginsFilterControls(filter: $filter, hasFriendsMargins: source.rows.contains { !$0.isYours }) {
                     Text("Margins: \(shown.reduce(0) { $0 + $1.entries.count })")
                         .font(.caption)

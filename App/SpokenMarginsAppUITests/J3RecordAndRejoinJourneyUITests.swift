@@ -203,17 +203,16 @@ final class J3RecordAndRejoinJourneyUITests: XCTestCase {
         tap("playback.now.button")
     }
 
-    /// Since #5803 the dock folds to its compact form on Timeline and Margins, so its top moves by design; the pane switch,
-    /// its bottom row on every pane, is what must not move, and play and the Margin buttons stay in reach.
     private func assertDockStaysFixedWhileSwitching() {
-        let paneSwitch = element("playback.now.button")
-        let original = paneSwitch.frame
+        let controls = element("playback.controls")
+        let original = controls.frame
         for (button, content) in [("playback.timeline.button", "timeline.screen"),
                                   ("playback.margins.button", "margins.screen"),
                                   ("playback.now.button", "playback.now.margins")] {
             tap(button)
             XCTAssertTrue(element(content).waitForExistence(timeout: 5), "Playback pane did not appear")
-            XCTAssertEqual(paneSwitch.frame.minY, original.minY, accuracy: 1, "The pane switch moved when switching panes")
+            XCTAssertEqual(controls.frame.minY, original.minY, accuracy: 1, "Dock moved when switching panes")
+            XCTAssertEqual(controls.frame.height, original.height, accuracy: 1, "Dock changed height")
             for control in ["playback.play.button", "playback.interject.button", "playback.write.button"] {
                 XCTAssertTrue(app.buttons[control].isHittable, "Dock control disappeared: \(control)")
             }

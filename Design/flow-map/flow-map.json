@@ -2851,7 +2851,7 @@
    "anchor": "Button(action: model.openPlaybackShare) {",
    "present_line": null,
    "condition": "Always, at every point in the item (#5601)",
-   "notes": "Retargeted 2026-11-24 (#5280): Dock Share calls openPlaybackShare -> openMarginItemExport/openReplyBackExport, the Share Margins sheet (#1507, #147), not ExportScreen. Since #5601 it is the player's only Share: the word \"Share\" in the words row, the arrow in the icons row, a labelled button on the ways-out line at accessibility sizes. The late Share beside Mark complete and the finished-state Share (s001) were removed. The same playbackShareButton is at the top right of Timeline and Margins, which draw the compact dock (#5803).",
+   "notes": "Retargeted 2026-11-24 (#5280): Dock Share calls openPlaybackShare -> openMarginItemExport/openReplyBackExport, the Share Margins sheet (#1507, #147), not ExportScreen. Since #5601 it is the player's only Share: the word \"Share\" in the words row, the arrow in the icons row, a labelled button on the ways-out line at accessibility sizes. The late Share beside Mark complete and the finished-state Share (s001) were removed.",
    "sharing": true,
    "rulings": [
     "r14",
@@ -2940,7 +2940,7 @@
    "anchor": "Button { model.openExport(returningToPlayback: true) } label: {",
    "present_line": null,
    "condition": "Disabled without active session",
-   "notes": "Moved out of the 'Listening options' sheet onto the player's row beside Share (#5601). openExport(returningToPlayback:) -> screen = .export (ExportScreen), whose leading button then reads Back and returns to the player. Now's full dock only; Timeline and Margins reach Export from the top right ⋯ (#5803)."
+   "notes": "Moved out of the 'Listening options' sheet onto the player's row beside Share (#5601). openExport(returningToPlayback:) -> screen = .export (ExportScreen), whose leading button then reads Back and returns to the player."
   },
   {
    "id": "e126b",
@@ -3139,8 +3139,8 @@
    "line": 208,
    "anchor": "Button(action: model.openExport)",
    "present_line": null,
-   "condition": "onReturnToPlayback == nil",
-   "notes": "screen = .export (ExportScreen). Standalone Timeline only: inside the player Export is the player's own, in the top right ⋯ (#5803)."
+   "condition": "",
+   "notes": "screen = .export (ExportScreen). Shown both standalone and in the playback pane."
   },
   {
    "id": "e141",
@@ -5144,34 +5144,6 @@
    "condition": "One .spokenmargins file opened on its own (not a backup, not several at once) whose Margins sit on a text the web app can't play (#5265)",
    "notes": "Nothing is written; the card says \"file\" for \"link\".",
    "sharing": true
-  },
-  {
-   "id": "e191",
-   "from": "PlaybackScreen",
-   "to": "ExportScreen",
-   "control": "⋯ › Export (doc.text), top right of Timeline and Margins",
-   "control_kind": "menu",
-   "presentation": "screen swap",
-   "file": "PlaybackScreen.swift",
-   "line": 1025,
-   "anchor": "private func playbackExportMenuItem()",
-   "present_line": null,
-   "condition": "Timeline or Margins pane (compact dock)",
-   "notes": "#5803: the compact dock has no row under play, so the row's Export moved into the ⋯ beside Share. One Export per pane (#5601)."
-  },
-  {
-   "id": "e192",
-   "from": "PlaybackScreen",
-   "to": "PlaybackScreen.listeningOptions",
-   "control": "⋯ › Listening options (slider.horizontal.3), top right of Timeline and Margins",
-   "control_kind": "menu",
-   "presentation": "sheet",
-   "file": "PlaybackPaneMenu.swift",
-   "line": 61,
-   "anchor": "Button(action: openListeningOptions)",
-   "present_line": null,
-   "condition": "Timeline or Margins pane (compact dock)",
-   "notes": "#5803: opens the same sheet as Now's More."
   }
  ],
  "retired_edges": {

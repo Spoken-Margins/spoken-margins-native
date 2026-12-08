@@ -1254,10 +1254,10 @@ final class Gate1FlowUITests: XCTestCase {
         XCTAssertTrue(element("timeline.screen").waitForExistence(timeout: 4))
     }
 
-    /// At accessibility sizes the playback dock scrolls inside a capped height and opens scrolled to its bottom. The pane
-    /// switch was its top row and started out of view (#3921); since #5803 it is pinned as the dock's bottom row, so the
-    /// loop below normally finds it at once. It is kept for a target scrolled above the dock's view: this drags the dock's
-    /// content down from its right margin beside the transport row, clear of the scrubber and the buttons.
+    /// At accessibility sizes the playback dock scrolls inside a capped height and opens scrolled to its bottom, so the
+    /// pane switch at its top (Timeline, Margins, Now) starts out of view (`PlaybackBoundedDock`). Swiping up only moves
+    /// it further off, which failed the AX5 layout test at the cut of 72ae8c3 (#3921). This drags the dock's content
+    /// down from its right margin beside the transport row, clear of the scrubber and the buttons.
     private func pullPlaybackDockDown(toReveal target: XCUIElement) {
         let play = element("playback.play.button")
         guard play.exists else { return }
