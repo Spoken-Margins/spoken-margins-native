@@ -357,8 +357,8 @@ final class PlaybackDockLayoutTests: XCTestCase {
                        "\(phone): the playback bar must stay one touch target tall; it was \(frame.height) points")
         // Measure the dock's own top, not a guess from the bar. Until #5803 the test took the dock's top to be 106 pt
         // above the bar (the pane switch, the chapter row, a gap and the top padding). #5803 moved the switch to the
-        // dock's bottom by design, so the bar sits higher inside the dock, and that guess failed the
-        // integration run at 80f2049 on an iPhone SE although the Now pane kept its room (#5987).
+        // dock's bottom by design, so the bar is nearer the dock's top and `barTop - 106` overstated how high the dock
+        // reached: the integration run at 80f2049 failed on an iPhone SE (#5987).
         // The bound is the old one restated for the dock's top: 0.4 of the screen plus 140, less those 106 points.
         // The build 32 fault put the bar's top near 130 on any phone.
         let dock = try dockFrame(in: mounted)
