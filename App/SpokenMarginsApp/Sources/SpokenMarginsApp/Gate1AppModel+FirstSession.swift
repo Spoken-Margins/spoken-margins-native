@@ -1,5 +1,6 @@
 import Foundation
 import SessionKit
+import SessionKitPersistence
 
 /// The first session and the Library's Getting started rows (#5873, #5836). The rules are `FirstSession` and
 /// `GettingStarted` in SessionKit; this reads and writes the UserDefaults facts they take.
@@ -101,25 +102,42 @@ extension Gate1AppModel {
         UserDefaults.standard.set(tile.rawValue, forKey: GettingStarted.pickedTileKey)
     }
 
-    /// "Try it" and Help's How it works: the welcome from 0:00, re-seeded first if it was deleted.
+    /// "Try it" and Help's How it works: the welcome from 0:00, re-seeded first if it was deleted. The store check and
+    /// the seed run off the main thread (`StoreReader`); the play comes back here.
     func playWelcomeFromStart() {
+        isHelpPresented = false
+        let store: SQLiteSessionStore
+        let item: Item
+        let map: ListeningMap
         do {
-            let store = try requireStore()
-            if !(try store.hasLiveItem(id: Self.welcomeSampleItemId)) {
-                let (item, map) = try makeAppOverviewSample()
-                try store.saveItem(item)
-                try store.saveListeningMap(map)
-                try refreshLibraryRows(store: store)
-            }
-            if engine == nil { installEngine(try makeEngine(store: store)) }
-            isHelpPresented = false
-            startItem(id: Self.welcomeSampleItemId)
-            // From 0:00 even when it was left part-way: this is a fresh try, not a resume.
-            if snapshot.itemId == Self.welcomeSampleItemId, snapshot.currentPlaybackProgressPercent > 0 {
-                playSourceFromBeginning()
-            }
+            store = try requireStore()
+            (item, map) = try makeAppOverviewSample()
         } catch {
             reportFailure(error, context: "Welcome setup failed")
+            return
+        }
+        let itemId = Self.welcomeSampleItemId
+        Task { [weak self] in
+            do {
+                let seeded = try await StoreReader(store).read(priority: .userInitiated) { reader -> Bool in
+                    guard !(try reader.hasLiveItem(id: itemId)) else { return false }
+                    try reader.saveItem(item)
+                    try reader.saveListeningMap(map)
+                    return true
+                }
+                guard let self else { return }
+                try self.hangTelemetry.labels.scoped("welcomeFromStart") {
+                    if seeded { try self.refreshLibraryRows(store: store) }
+                    if self.engine == nil { self.installEngine(try self.makeEngine(store: store)) }
+                    self.startItem(id: itemId)
+                    // From 0:00 even when it was left part-way: this is a fresh try, not a resume.
+                    if self.snapshot.itemId == itemId, self.snapshot.currentPlaybackProgressPercent > 0 {
+                        self.playSourceFromBeginning()
+                    }
+                }
+            } catch {
+                self?.reportFailure(error, context: "Welcome setup failed")
+            }
         }
     }
 }
