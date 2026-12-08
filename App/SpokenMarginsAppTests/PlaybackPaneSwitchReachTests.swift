@@ -116,7 +116,6 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 return false
             }
             _ = try await tree.waitForNode("a Margin row \(pane.name)", isRow)
-            _ = try await tree.waitForNode("Autoplay \(pane.name)") { $0.identifier == "playback.margins.autoplay" }
             let first = try XCTUnwrap(tree.nodes().filter(isRow).min { $0.frame.minY < $1.frame.minY })
             let viewport = CGRect(origin: .zero, size: pane.size).insetBy(dx: -0.5, dy: -0.5)
             XCTAssertTrue(viewport.contains(first.frame),

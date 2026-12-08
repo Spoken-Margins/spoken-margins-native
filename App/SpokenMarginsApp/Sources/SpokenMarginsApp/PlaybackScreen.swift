@@ -70,9 +70,10 @@ struct PlaybackScreen: View {
     /// title's place nor the lane's room ever depends on whether the lane shows.
     @State private var splitDockHeight: CGFloat = 0
     @State private var splitTitleHeight: CGFloat = 0
-    /// Where the pill sits on its side, held while only the pill changes (`PlayerPillPlacement.Hold`, #5623).
+    /// Where the pill sits on its side, held while only the pill changes (`PlayerPillPlacement.Hold`, #5623); nil while
+    /// a new pane, text size or title waits for the column's new heights, when no pill is drawn.
     @State private var pillHold = PlayerPillPlacement.Hold()
-    @State private var heldPillPlacement: PlayerPillPlacement = .overPane
+    @State private var heldPillPlacement: PlayerPillPlacement?
     /// Ties the full and compact docks' back, play and forward together, so the transport moves between them (#5803).
     @Namespace private var transportNamespace
     @State private var splitTitleFit = PlayerSplitColumnTitleFitCache()
@@ -654,10 +655,12 @@ struct PlaybackScreen: View {
                 firstMarginPromptAnnounced = true
             }
         }
-        .onChange(of: pillPlacementInputs, initial: true) { _, inputs in
-            heldPillPlacement = pillHold.resolve(
-                key: inputs.key, columnHeight: Double(inputs.columnHeight), rowsHeight: Double(inputs.dockHeight),
-                columnRoom: Double(inputs.room))
+        .onChange(of: pillPlacementKey, initial: true) { _, key in
+            heldPillPlacement = pillHold.begin(key: key)
+            if heldPillPlacement == nil { settlePillPlacementSoon() }
+        }
+        .onChange(of: pillPlacementHeights) {
+            if heldPillPlacement == nil { settlePillPlacementSoon() }
         }
         .onChange(of: selectedPane) { _, pane in
             // Now's scroll view is built fresh each time, so a drag or overscroll from the last one is stale (#4816).
@@ -683,8 +686,9 @@ struct PlaybackScreen: View {
 
     /// Where the Next Margin pill sits (`PlayerPillPlacement`, #5623): in its lane over the compact dock upright
     /// (`NextMarginPillLane`, #5803), in a lane in the split's column on Timeline and Margins when one fits there, and
-    /// otherwise floating over the pane's bottom right. Upright needs no measuring; on its side the decision is held.
-    private var pillPlacement: PlayerPillPlacement {
+    /// otherwise floating over the pane's bottom right. Upright needs no measuring; on its side the decision is held,
+    /// and nil (no pill) for the main-loop turn a new key waits for the column's heights.
+    private var pillPlacement: PlayerPillPlacement? {
         guard activeSplit != nil else {
             return PlayerPillPlacement.decide(pane: dockPane, isSplit: false, dockIsCompact: dockIsCompact, columnRoom: 0)
         }
@@ -695,14 +699,29 @@ struct PlaybackScreen: View {
 
     private var pillInColumnLane: Bool { pillPlacement == .columnLane && NextMarginPill.isShowing(model: model) }
 
-    /// What the held placement decides from. A pill appearing, changing state or wrapping is none of it.
-    private var pillPlacementInputs: PillPlacementInputs {
-        PillPlacementInputs(
-            key: PlayerPillPlacement.Key(
-                pane: dockPane, isSplit: activeSplit != nil, dockIsCompact: dockIsCompact,
-                textSize: DynamicTypeSize.allCases.firstIndex(of: dynamicTypeSize) ?? 0, columnShowsTitle: titleInSplitColumn),
+    /// What the held placement is held for. A pill appearing, changing state or wrapping is none of it.
+    private var pillPlacementKey: PlayerPillPlacement.Key {
+        PlayerPillPlacement.Key(
+            pane: dockPane, isSplit: activeSplit != nil, dockIsCompact: dockIsCompact,
+            textSize: DynamicTypeSize.allCases.firstIndex(of: dynamicTypeSize) ?? 0, columnShowsTitle: titleInSplitColumn)
+    }
+
+    /// The column's heights the placement settles from, with the room they leave the lane.
+    private var pillPlacementHeights: PillPlacementHeights {
+        PillPlacementHeights(
             columnHeight: splitColumnHeight, dockHeight: splitDockHeight,
             room: splitColumnHeight - splitDockHeight - splitEyebrowHeight - (titleInSplitColumn ? splitTitleHeight : 0))
+    }
+
+    /// Settles a key `begin` left open, on the next turn of the main loop: the column's heights for it arrive in the
+    /// layout that follows the key's change, not in the update that changed it.
+    private func settlePillPlacementSoon() {
+        Task { @MainActor in
+            let heights = pillPlacementHeights
+            heldPillPlacement = pillHold.settle(
+                key: pillPlacementKey, columnHeight: Double(heights.columnHeight), rowsHeight: Double(heights.dockHeight),
+                columnRoom: Double(heights.room))
+        }
     }
 
     /// The pane switch, the dock's bottom row on every pane, so it never jumps when the dock folds (#5803). It is pinned

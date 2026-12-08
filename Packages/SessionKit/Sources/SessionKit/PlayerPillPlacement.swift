@@ -48,33 +48,42 @@ public enum PlayerPillPlacement: Equatable, Sendable {
         }
     }
 
-    /// The held decision. It decides again only when the key changes, and while the column is still unmeasured (its
-    /// height or its rows' height 0, the first layout pass), when it floats the pill and holds nothing, so a decision
-    /// made from a column not yet laid out is never kept.
+    /// The held decision. A new key holds nothing at first (`begin`): the column is still laid out for the old one, so
+    /// its heights would decide for the wrong pane, text size or title (review on 6706318: from Now to Timeline the full
+    /// dock's height left no room, and the pill stayed over the pane after every visit to Now). The app then calls
+    /// `settle` a main-loop turn later, once the column has its new heights, and that decision is kept for the key. A
+    /// placement that needs no room (upright, Now, the full dock) is decided at once.
     public struct Hold: Equatable, Sendable {
         public private(set) var key: Key?
         public private(set) var placement: PlayerPillPlacement?
 
         public init() {}
 
-        /// The placement to draw for `key`, holding it once the column is measured.
-        public mutating func resolve(
+        /// The key changed, or is new: the held placement when it is the same key, the placement at once when it needs
+        /// no room, and otherwise nil (draw no pill) until `settle`.
+        public mutating func begin(key: Key) -> PlayerPillPlacement? {
+            if key == self.key, let placement { return placement }
+            self.key = key
+            let needsRoom = key.isSplit && key.pane != .now && key.dockIsCompact
+            placement = needsRoom ? nil : PlayerPillPlacement.decide(
+                pane: key.pane, isSplit: key.isSplit, dockIsCompact: key.dockIsCompact, columnRoom: 0)
+            return placement
+        }
+
+        /// Decides for the key `begin` last saw, from heights laid out for it, and holds that. A settle for an older key,
+        /// or one with the column still unmeasured (its height or its rows' height 0), changes nothing.
+        public mutating func settle(
             key: Key, columnHeight: Double, rowsHeight: Double, columnRoom: Double,
             laneHeight: Double = PlayerDockLayout.laneHeight
-        ) -> PlayerPillPlacement {
-            if key == self.key, let placement { return placement }
-            let fresh = PlayerPillPlacement.decide(
+        ) -> PlayerPillPlacement? {
+            guard key == self.key else { return placement }
+            if let placement { return placement }
+            guard columnHeight > 0, rowsHeight > 0 else { return nil }
+            let decided = PlayerPillPlacement.decide(
                 pane: key.pane, isSplit: key.isSplit, dockIsCompact: key.dockIsCompact, columnRoom: columnRoom,
                 laneHeight: laneHeight)
-            let measured = !key.isSplit || (columnHeight > 0 && rowsHeight > 0)
-            if measured {
-                self.key = key
-                placement = fresh
-                return fresh
-            }
-            self.key = nil
-            placement = nil
-            return .overPane
+            placement = decided
+            return decided
         }
     }
 }

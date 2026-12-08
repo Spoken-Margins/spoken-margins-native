@@ -180,10 +180,9 @@ struct NextMarginPillColumnLane: View {
     }
 }
 
-/// What the player's held pill placement decides from (`PlayerPillPlacement.Hold`, #5623): the key, and the split
-/// column's measured heights with the room they leave for the lane.
-struct PillPlacementInputs: Equatable {
-    var key: PlayerPillPlacement.Key
+/// The split column's measured heights the player's pill placement settles from (`PlayerPillPlacement.Hold`, #5623),
+/// with the room they leave for the lane.
+struct PillPlacementHeights: Equatable {
     var columnHeight: CGFloat
     var dockHeight: CGFloat
     var room: CGFloat

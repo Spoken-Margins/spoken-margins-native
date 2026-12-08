@@ -40,32 +40,52 @@ final class PlayerPillPlacementTests: XCTestCase {
 
     func testTheDecisionIsHeldWhileOnlyTheRoomChanges() {
         var hold = PlayerPillPlacement.Hold()
-        XCTAssertEqual(hold.resolve(key: key(), columnHeight: 300, rowsHeight: 190, columnRoom: 110), .columnLane)
+        XCTAssertNil(hold.begin(key: key()))
+        XCTAssertEqual(hold.settle(key: key(), columnHeight: 300, rowsHeight: 190, columnRoom: 110), .columnLane)
         // A pill wrapping in the lane, or a status line in the rows, leaves less room; the pill stays where it is.
-        XCTAssertEqual(hold.resolve(key: key(), columnHeight: 300, rowsHeight: 260, columnRoom: 10), .columnLane)
+        XCTAssertEqual(hold.settle(key: key(), columnHeight: 300, rowsHeight: 260, columnRoom: 10), .columnLane)
+        XCTAssertEqual(hold.begin(key: key()), .columnLane, "the same key keeps its decision")
         var floating = PlayerPillPlacement.Hold()
-        XCTAssertEqual(floating.resolve(key: key(), columnHeight: 300, rowsHeight: 290, columnRoom: 10), .overPane)
-        XCTAssertEqual(floating.resolve(key: key(), columnHeight: 300, rowsHeight: 190, columnRoom: 110), .overPane)
+        _ = floating.begin(key: key())
+        XCTAssertEqual(floating.settle(key: key(), columnHeight: 300, rowsHeight: 290, columnRoom: 10), .overPane)
+        XCTAssertEqual(floating.settle(key: key(), columnHeight: 300, rowsHeight: 190, columnRoom: 110), .overPane)
+    }
+
+    /// Review on 6706318: the key changed in the same update that redrew the column, so the old pane's heights decided and
+    /// were kept. Now to Timeline held "no room" from Now's full dock. A new key holds nothing until it is settled.
+    func testANewKeyWaitsForItsOwnHeights() {
+        var hold = PlayerPillPlacement.Hold()
+        XCTAssertEqual(hold.begin(key: key(.now)), .overPane, "Now needs no room, so it is decided at once")
+        XCTAssertNil(hold.begin(key: key(.timeline)), "no pill while the column is still laid out for Now")
+        XCTAssertEqual(hold.settle(key: key(.timeline), columnHeight: 300, rowsHeight: 190, columnRoom: 110), .columnLane)
+        XCTAssertEqual(hold.begin(key: key(.now)), .overPane)
+        XCTAssertEqual(hold.settle(key: key(.timeline), columnHeight: 300, rowsHeight: 290, columnRoom: 10), .overPane,
+                       "a settle for an older key changes nothing")
     }
 
     func testThePaneTheOrientationTheTextSizeAndTheTitleEachDecideAgain() {
         let changes: [(String, PlayerPillPlacement.Key)] = [
-            ("pane", key(.margins)), ("orientation", key(split: false)), ("text size", key(size: 11)), ("title", key(title: false)),
+            ("pane", key(.margins)), ("text size", key(size: 11)), ("title", key(title: false)),
         ]
         for (name, changed) in changes {
             var hold = PlayerPillPlacement.Hold()
-            XCTAssertEqual(hold.resolve(key: key(), columnHeight: 300, rowsHeight: 290, columnRoom: 10), .overPane)
-            let expected: PlayerPillPlacement = changed.isSplit ? .columnLane : .dockLane
-            XCTAssertEqual(hold.resolve(key: changed, columnHeight: 300, rowsHeight: 190, columnRoom: 110), expected, name)
+            _ = hold.begin(key: key())
+            XCTAssertEqual(hold.settle(key: key(), columnHeight: 300, rowsHeight: 290, columnRoom: 10), .overPane)
+            XCTAssertNil(hold.begin(key: changed), name)
+            XCTAssertEqual(hold.settle(key: changed, columnHeight: 300, rowsHeight: 190, columnRoom: 110), .columnLane, name)
         }
+        var upright = PlayerPillPlacement.Hold()
+        _ = upright.begin(key: key())
+        _ = upright.settle(key: key(), columnHeight: 300, rowsHeight: 290, columnRoom: 10)
+        XCTAssertEqual(upright.begin(key: key(split: false)), .dockLane, "upright needs no room")
     }
 
-    func testAnUnmeasuredColumnFloatsThePillAndHoldsNothing() {
+    func testAnUnmeasuredColumnHoldsNothing() {
         var hold = PlayerPillPlacement.Hold()
-        XCTAssertEqual(hold.resolve(key: key(), columnHeight: 0, rowsHeight: 0, columnRoom: 0), .overPane)
-        XCTAssertEqual(hold.resolve(key: key(), columnHeight: 300, rowsHeight: 0, columnRoom: 300), .overPane,
-                       "rows not laid out yet would read as a whole column of room")
-        XCTAssertNil(hold.placement)
-        XCTAssertEqual(hold.resolve(key: key(), columnHeight: 300, rowsHeight: 190, columnRoom: 110), .columnLane)
+        XCTAssertNil(hold.begin(key: key()))
+        XCTAssertNil(hold.settle(key: key(), columnHeight: 0, rowsHeight: 0, columnRoom: 0))
+        XCTAssertNil(hold.settle(key: key(), columnHeight: 300, rowsHeight: 0, columnRoom: 300),
+                     "rows not laid out yet would read as a whole column of room")
+        XCTAssertEqual(hold.settle(key: key(), columnHeight: 300, rowsHeight: 190, columnRoom: 110), .columnLane)
     }
 }
