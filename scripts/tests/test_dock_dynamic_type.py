@@ -75,7 +75,7 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertIn("splitTitleFit.fits(", split)
         self.assertIn("PlaybackPaneSwitchView(", split[split.index("private func splitSwitchRow"):])
         # The stacked dock is drawn only when the screen does not split, and the pane is the same view either way.
-        self.assertIn("if activeSplit == nil, !timelineDock.hidesDock { playbackControls }", playback)
+        self.assertIn("if activeSplit == nil, !timelineDock.hidesDock { AnyView(playbackControls) }", playback)
         self.assertEqual(playback.count("paneStack(proxy: proxy)"), 1)
 
     def test_the_split_keeps_timelines_find_and_export_beside_the_switch(self):
