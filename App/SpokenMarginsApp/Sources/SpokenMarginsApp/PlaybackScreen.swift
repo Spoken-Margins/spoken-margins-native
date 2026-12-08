@@ -1439,7 +1439,8 @@ struct PlaybackScreen: View {
         } else if !model.isMediaPlaybackSnapshot,
                   textLength > 0,
                   model.canShowFullPlaybackScrubber {
-            PlaybackScrubberRow(labelsUnderBar: scrubberLabelsUnderBar, widestLeading: "100%") {
+            PlaybackScrubberRow(labelsUnderBar: scrubberLabelsUnderBar, widestLeading: "100%",
+                                widestTrailing: textTimeEstimate?.compactRemainingTextWidest) {
                 Text("\(textScrubberPercent)%")
                     .frame(minWidth: 34, alignment: scrubberLabelsUnderBar ? .leading : .trailing)
                     .accessibilityIdentifier("playback.progress.label")
@@ -1498,7 +1499,8 @@ struct PlaybackScreen: View {
                 percent: model.displayPlaybackProgressPercent,
                 estimate: model.isMediaPlaybackSnapshot ? nil : textTimeEstimate // starter audio still shows time left
             )
-            PlaybackScrubberRow(labelsUnderBar: scrubberLabelsUnderBar, widestLeading: "100%") {
+            PlaybackScrubberRow(labelsUnderBar: scrubberLabelsUnderBar, widestLeading: "100%",
+                                widestTrailing: model.isMediaPlaybackSnapshot ? nil : textTimeEstimate?.compactRemainingTextWidest) {
                 Text("\(model.displayPlaybackProgressPercent)%")
                     .frame(minWidth: 34, alignment: scrubberLabelsUnderBar ? .leading : .trailing)
                     .accessibilityIdentifier("playback.progress.label")

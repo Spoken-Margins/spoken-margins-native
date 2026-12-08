@@ -61,8 +61,18 @@ final class PlaybackScrubberRowFitTests: XCTestCase {
         }
     }
 
+    /// A narrow iPad window (320 pt less the sides) at accessibility5: even under the bar one line can't hold both
+    /// hour-long times, so they take a line each and never overlap.
+    func testInANarrowWindowTheTimesNeverOverlap() {
+        let record = render(Self.items[0], size: .accessibility5, width: 276)
+        guard let elapsed = record.placements["elapsed"], let left = record.placements["left"] else { return XCTFail("not placed") }
+        XCTAssertFalse(elapsed.frame.intersects(left.frame), "\(elapsed.frame) overlaps \(left.frame)")
+        XCTAssertLessThanOrEqual(left.frame.height, left.oneLine.height + 0.5)
+        XCTAssertGreaterThanOrEqual(left.frame.width, left.oneLine.width - 0.5)
+    }
+
     private func render(_ item: (name: String, elapsed: String, left: String, duration: String),
-                        size: DynamicTypeSize) -> ScrubberPlacementRecord {
+                        size: DynamicTypeSize, width: CGFloat = PlaybackScrubberRowFitTests.width) -> ScrubberPlacementRecord {
         let record = ScrubberPlacementRecord()
         // The labels as `PlaybackScreen.playbackPosition` builds them for a podcast.
         let row = PlaybackScrubberRow(labelsUnderBar: false, widestLeading: item.duration, widestTrailing: "−\(item.duration)") {
@@ -80,7 +90,7 @@ final class PlaybackScrubberRowFitTests: XCTestCase {
         }
         .font(.caption.monospacedDigit())
         let renderer = ImageRenderer(content: row.environment(\.dynamicTypeSize, size))
-        renderer.proposedSize = ProposedViewSize(width: Self.width, height: nil)
+        renderer.proposedSize = ProposedViewSize(width: width, height: nil)
         renderer.scale = 2
         _ = renderer.uiImage
         return record

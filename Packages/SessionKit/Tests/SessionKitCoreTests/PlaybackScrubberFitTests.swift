@@ -26,4 +26,19 @@ final class PlaybackScrubberFitTests: XCTestCase {
         XCTAssertFalse(PlaybackScrubberFit.labelsGoUnderBar(rowWidth: nil, leadingWidth: 500, trailingWidth: 500))
         XCTAssertFalse(PlaybackScrubberFit.labelsGoUnderBar(rowWidth: .infinity, leadingWidth: 500, trailingWidth: 500))
     }
+
+    func testTheWidestTimeLeftIsAtLeastAsLongAsAnyItCountsDownThrough() {
+        let totals: [Double] = [30, 300, 564, 1_500, 3_600, 3_900, 14_400]
+        for total in totals {
+            let widest = ListeningTimeEstimate(totalSeconds: total, remainingSeconds: total,
+                                               charactersPerSecondAtNormalSpeed: 15, basis: .measured).compactRemainingTextWidest
+            var remaining = total
+            while remaining >= 0 {
+                let shown = ListeningTimeEstimate(totalSeconds: total, remainingSeconds: remaining,
+                                                  charactersPerSecondAtNormalSpeed: 15, basis: .measured).compactRemainingText
+                XCTAssertGreaterThanOrEqual(widest.count, shown.count, "total \(total), remaining \(remaining): \(shown) vs \(widest)")
+                remaining -= 30
+            }
+        }
+    }
 }
