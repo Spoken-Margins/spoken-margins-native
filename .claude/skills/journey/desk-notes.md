@@ -149,6 +149,9 @@ to the requested names before uploading.
   `BUILD SUCCEEDED` in the log before installing.
 - 2026-12-08, #5978: to tell a new fault from an old one, install the kept `main` build (`scripts/sim-build-latest`) on
   the same device and look at the same screen. It showed one fault was already on `main` and the other was the PR's.
+- 2026-12-08, #5978: to judge a fade, record with `simctl io recordVideo`, pull every frame (`ffmpeg -fps_mode
+  passthrough`, without `-frame_pts`, which overwrote frames) and measure the spot's brightness per frame. Check coming
+  and going apart, several times each: a pill that faded in vanished in one frame going out.
 - Never tap `playback.interject.button` or a Record button without a fresh `sim_input_guard.py` pass chained in the
   same command (SKILL.md step 3a).
 
