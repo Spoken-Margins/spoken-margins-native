@@ -44,13 +44,62 @@ final class RelandShareLookTests: XCTestCase {
                     tree.window.layoutIfNeeded()
                     dumpNodes(name, tree)
                     shot(name, tree.window)
-                    if !sideways, sizeName == "std", pane == "margins" {
-                        let tapped = tree.activate { $0.identifier == "playback.shareMargins.button" }
-                        try await Task.sleep(for: .milliseconds(600))
-                        print("SMNODE \(name) share tapped=\(tapped) sheetPresented=\(model.isSharingInterjectionsPresented)")
+                    if !sideways, pane == "margins" || sizeName == "std" {
+                        // A toolbar button refuses accessibilityActivate in a hosted test: press falls back to a tap.
+                        let tapped = tree.press { $0.identifier == "playback.shareMargins.button" }
+                        try await Task.sleep(for: .milliseconds(1_500))
+                        tree.window.layoutIfNeeded()
+                        let presented = tree.window.rootViewController?.presentedViewController
+                        print("SMNODE \(name) share tapped=\(tapped) sheetPresented=\(model.isSharingInterjectionsPresented) "
+                            + "presented=\(presented.map { String(describing: type(of: $0)) } ?? "none") "
+                            + "failure=\(model.diagnostics["recentFailure"] ?? "none")")
+                        shot("\(name)-aftershare", tree.window)
                     }
                 }
             }
+        }
+    }
+
+    /// The audit's second point: the player opened from the app's own root (`Gate1RootView`, the type Build 39 crashed
+    /// in), on Timeline and on Margins, where the toolbar's Share and ⋯ and the compact dock are built. The host app
+    /// installs the iPhone stack limit at launch (#5995), so building past 1,008 KB of main stack faults here.
+    func testRootPlayerOnTimelineAndMarginsUnderTheIPhoneStackLimit() async throws {
+        print("SMNODE root stackGuard=\(IPhoneStackLimit.installedMainThreadGuard.map { "\($0.lower)..<\($0.upper)" } ?? "none")")
+        for (sizeName, size) in [("std", UIContentSizeCategory.large), ("ax5", .accessibilityExtraExtraExtraLarge)] {
+            let model = makePodcastModel(withMargins: true)
+            model.screen = .playback
+            let suite = "RelandShareLookTests-\(UUID().uuidString)"
+            let guide = FirstRunGuideModel(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+            let drawer = CatalogDrawerModel(store: nil, subscriptions: { [] }, follow: { _ in "" })
+            let tree = try mount(AnyView(Gate1RootView()
+                .tint(AppColors.evergreen)
+                .environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
+                .environmentObject(drawer).environmentObject(guide).environment(\.firstRunGuide, guide)),
+                size: size, sideways: false)
+            defer { tree.close() }
+            for pane in ["timeline", "margins"] {
+                let name = "root-\(pane)-\(sizeName)"
+                _ = try await tree.waitForNode("the switch in \(name)") { $0.identifier == "playback.margins.button" }
+                XCTAssertTrue(tree.activate { $0.identifier == "playback.\(pane).button" }, "\(name): no tap")
+                try await Task.sleep(for: .milliseconds(1_200))
+                tree.window.layoutIfNeeded()
+                print("SMNODE \(name) screen=\(model.screen)")
+                dumpNodes(name, tree)
+                shot(name, tree.window)
+            }
+            if sizeName == "std" {
+                let tapped = tree.press { $0.identifier == "playback.shareMargins.button" }
+                try await Task.sleep(for: .milliseconds(1_500))
+                tree.window.layoutIfNeeded()
+                let presented = tree.window.rootViewController?.presentedViewController
+                print("SMNODE root-margins-std share tapped=\(tapped) sheetPresented=\(model.isSharingInterjectionsPresented) "
+                    + "presented=\(presented.map { String(describing: type(of: $0)) } ?? "none") "
+                    + "failure=\(model.diagnostics["recentFailure"] ?? "none")")
+                shot("root-margins-std-aftershare", tree.window)
+                model.isSharingInterjectionsPresented = false
+                try await Task.sleep(for: .milliseconds(600))
+            }
+            UserDefaults.standard.removePersistentDomain(forName: suite)
         }
     }
 
@@ -59,6 +108,24 @@ final class RelandShareLookTests: XCTestCase {
     private func makePodcastModel(withMargins: Bool) -> Gate1AppModel {
         let database = FileManager.default.temporaryDirectory.appendingPathComponent("margins-look-\(UUID().uuidString).sqlite")
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: database)
+        // The item, a session and the own Margin are in the store too, so Share's item read finds them and opens the sheet.
+        model.resetAndSeed()
+        if let store = model.store {
+            let when = Date(timeIntervalSince1970: 100)
+            try? store.saveItem(Item(id: "look-podcast", title: "The long road to a chapter that names itself", mediaType: "text",
+                                     text: "Words.", externalReference: nil, status: "ready"))
+            try? store.saveSession(Session(
+                id: "look-session", itemId: "look-podcast", createdAt: when, updatedAt: when, status: "in_progress",
+                phase: .itemPlayback, currentTargetType: .itemTextTTS, currentTargetId: "look-podcast", position: Position(),
+                completionPercent: 0, playbackRate: 1))
+            try? store.saveInterjection(Interjection(
+                id: "look-own", itemId: "look-podcast", sessionId: "look-session", targetType: .item, targetId: "look-podcast",
+                createdAt: when, roughPercent: 3,
+                anchor: Anchor(anchorType: .text, startChar: 0, endChar: 5, anchorBefore: "", anchorAfter: ""),
+                audioPath: nil, audioStatus: "none", transcriptionStatus: "transcribed",
+                transcript: "This is where the argument turns, and I want to hear it again.",
+                cleanedTranscript: nil, displayText: nil, status: "active", captureKind: .written))
+        }
         var item = ItemDetailState(id: "look-podcast", title: "The long road to a chapter that names itself", text: "")
         item.isNativeAudio = true
         item.mediaDurationMs = 3_600_000
