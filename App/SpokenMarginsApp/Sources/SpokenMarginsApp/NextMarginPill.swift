@@ -12,6 +12,16 @@ import SwiftUI
 struct NextMarginPill: View {
     @EnvironmentObject private var model: Gate1AppModel
     @State private var playbackTick = 0 // the countdown follows the playhead (#2074)
+    /// In the compact dock's lane (#5803) the pill keeps its last shape while the lane fades out. The pill follows the
+    /// playback clock itself, so it turned empty a frame before the lane's fade began and the pill vanished in one frame
+    /// (Test Desk on f6c8651, 4 of 4). The held pill takes no taps and VoiceOver skips it.
+    let holdsLastShapeWhileHidden: Bool
+    @State private var lastShown: NextMarginPillState = .hidden
+
+    /// Spelled out: the private state above would make the memberwise initializer private.
+    init(holdsLastShapeWhileHidden: Bool = false) {
+        self.holdsLastShapeWhileHidden = holdsLastShapeWhileHidden
+    }
 
     /// The morph between the shapes: 0.25 s, instant under Reduce Motion (`withMotion`, `motionAnimation`).
     private static let morph = Animation.easeInOut(duration: 0.25)
@@ -19,7 +29,8 @@ struct NextMarginPill: View {
     var body: some View {
         let _ = playbackTick
         let source = MarginsTabSource(model: model)
-        let state: NextMarginPillState = model.recordingNavigationIsLocked ? .hidden : source.pillState(model: model)
+        let live: NextMarginPillState = model.recordingNavigationIsLocked ? .hidden : source.pillState(model: model)
+        let state: NextMarginPillState = live == .hidden && holdsLastShapeWhileHidden ? lastShown : live
         Group {
             switch state {
             case .off: offPill(source)
@@ -29,9 +40,23 @@ struct NextMarginPill: View {
             }
         }
         .motionAnimation(Self.morph, value: Self.shape(state))
+        .allowsHitTesting(state == live)
+        .accessibilityHidden(state != live)
         .modifier(NextMarginPillFrame())
         .padding(.bottom, 6)
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
+        .onChange(of: live, initial: true) { _, shown in
+            if holdsLastShapeWhileHidden, shown != .hidden { lastShown = shown }
+        }
+    }
+
+    /// Whether the pill draws anything. On Timeline and Margins it sits in a lane of its own above the compact dock,
+    /// which is there only while this is true, so the list ends above the pill instead of under it (#5803, #5775).
+    @MainActor
+    static func isShowing(model: Gate1AppModel) -> Bool {
+        guard !model.recordingNavigationIsLocked else { return false }
+        if case .hidden = MarginsTabSource(model: model).pillState(model: model) { return false }
+        return true
     }
 
     /// Which shape, for the morph: the countdown ticking is not a change of shape.
