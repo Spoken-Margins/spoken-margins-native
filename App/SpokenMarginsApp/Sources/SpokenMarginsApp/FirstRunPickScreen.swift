@@ -665,9 +665,9 @@ private struct FirstRunPickHost: ViewModifier {
             .onChange(of: guide.guide.showsOnNowPlaying && model.isOnboardingStepComplete(.heardFirstMargin), initial: true) { _, heard in
                 if heard { guide.marginHeard() }
             }
-            // Saved but never heard (playback stopped early, another item started): the guide ends quietly, with no
-            // done line, rather than sit at "3 of 3". The wait is a ceiling well past hear it land's 5 s lead-in and a
-            // long Margin's voice; hearing it first ends the guide with the line and cancels this.
+            // Saved but never heard: a stop, a cut or a playback that never started ends the guide quietly at once
+            // (`firstMarginLeftUnheard`). This wait is only the ceiling for a save with no playback at all (the app
+            // in the background); it is well past hear it land's 5 s lead-in and a long Margin's voice.
             .task(id: savedButNotHeard) {
                 guard savedButNotHeard else { return }
                 do { try await Task.sleep(for: .seconds(120)) } catch { return }

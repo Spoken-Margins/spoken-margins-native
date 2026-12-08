@@ -35,6 +35,22 @@ final class FirstRunGuideTests: XCTestCase {
         XCTAssertFalse(guide.soundStarted(), "a play after Skip is no step of the guide")
     }
 
+    /// #5873 Screen 6: the listener's own first Margin stopped early or couldn't play, so the guide ends quietly at
+    /// once instead of sitting at "3 of 3" until the 120 s ceiling. Nobody else's Margin and a reached end never do,
+    /// and a hear-it-land playback that replaced the stopped one keeps the guide waiting for its own end.
+    func testAnOwnMarginLeftUnheardEndsTheGuideQuietly() {
+        func ends(_ own: Bool, _ kind: MarginHearing.Kind, _ outcome: MarginHearing.Outcome, running: Bool = false) -> Bool {
+            FirstRunGuide.endsQuietly(after: MarginHearing(isListenersOwn: own, kind: kind, outcome: outcome), playbackStillRunning: running)
+        }
+        XCTAssertTrue(ends(true, .spoken, .stoppedEarly))
+        XCTAssertTrue(ends(true, .spoken, .couldNotPlay))
+        XCTAssertFalse(ends(true, .spoken, .reachedEnd), "heard back: the done line ends it")
+        XCTAssertFalse(ends(true, .written, .savedAndShown), "a written Margin shown is heard")
+        XCTAssertFalse(ends(false, .spoken, .stoppedEarly), "a friend's Margin stopped is no step of the guide")
+        XCTAssertFalse(ends(false, .spoken, .couldNotPlay))
+        XCTAssertFalse(ends(true, .spoken, .stoppedEarly, running: true), "a second save's playback is still on its way")
+    }
+
     func testTheStoredValueRoundTrips() {
         var guide = FirstRunGuide.started
         guide.soundStarted()

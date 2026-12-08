@@ -12,6 +12,8 @@ final class HearItLandState {
     var aftermath = HearItLandAftermath()
     /// The save's playback start, which reads the Margins off the main thread first. Tests wait on it.
     var pendingStart: Task<Void, Never>?
+    /// The guided start's quiet end (#5873 Screen 6), set by the app: the first Margin was saved but won't be heard.
+    var onFirstMarginLeftUnheard: (@MainActor () -> Void)?
 
     /// Back to nothing, for tests that share `shared`.
     func reset() { aftermath = HearItLandAftermath(); pendingStart?.cancel(); pendingStart = nil }
@@ -97,6 +99,7 @@ extension Gate1AppModel {
         diagnostics["hearItLand"] = "playBackFailedToStart"
         guard !HearItLandState.shared.aftermath.isPlaying else { return }
         SpeechAskController.shared.hearItLandEnded()
+        firstMarginLeftUnheard()
     }
 
     /// Called when a written Margin is saved: the card shows, and the event "first Margin heard" fires (#4711, rule 2).
@@ -121,7 +124,16 @@ extension Gate1AppModel {
     /// The moment ended before its voice did (another item, a recording, leaving playback). Forgets the playback, so a later
     /// "Play this moment" of the Margin keeps the ordinary card, and lets the speech card show.
     func hearItLandPlaybackCancelled() {
-        if HearItLandState.shared.aftermath.cancelled() { SpeechAskController.shared.hearItLandEnded() }
+        guard HearItLandState.shared.aftermath.cancelled() else { return }
+        SpeechAskController.shared.hearItLandEnded()
+        firstMarginLeftUnheard()
+    }
+
+    /// The first Margin was saved but won't be heard (its voice stopped early, or hear it land's playback was cut or never
+    /// started): the guided start ends at once, with no done line (#5873 Screen 6), not at its 120 s ceiling.
+    func firstMarginLeftUnheard() {
+        guard !isOnboardingStepComplete(.heardFirstMargin) else { return }
+        HearItLandState.shared.onFirstMarginLeftUnheard?()
     }
 
     /// The card's run for the open moment: `.hearItLand` while hear it land's own Margin plays.

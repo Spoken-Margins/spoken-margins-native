@@ -76,7 +76,11 @@ extension Gate1AppModel {
         guard let store else { return }
         Task { [weak self] in
             let heard = try? await Self.offMain { MarginHearing.spokenVoiceEnded(marginIdentity: margin.marginId, itemId: itemId, reachedEnd: reachedEnd, repository: store) }
-            if let heard { self?.noteMarginHeard(heard) }
+            guard let heard else { return }
+            self?.noteMarginHeard(heard)
+            if FirstRunGuide.endsQuietly(after: heard, playbackStillRunning: HearItLandState.shared.aftermath.isPlaying) {
+                self?.firstMarginLeftUnheard()
+            }
         }
     }
 }
