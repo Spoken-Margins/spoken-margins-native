@@ -1033,9 +1033,11 @@ struct ExperienceItemDetailScreen: View {
                     .accessibilityIdentifier("item.margins.heading")
                 ExperienceSurface(tint: AppColors.coral.opacity(0.34)) {
                     VStack(spacing: 0) {
-                        // A passage no longer in a written-over text sorts after the rest (#5523).
-                        let rows = model.selectedItem.drafts.missingLast(source.rows) { source.ownRow($0)?.interjection.id }
-                        ForEach(Array(rows.prefix(MarginsReadingSections.itemScreenRowCount).enumerated()), id: \.element.id) { index, row in
+                        // The first rows of the reading view's page, in its order across listens (#5989); a passage
+                        // no longer in a written-over text sorts after the rest there (#5523).
+                        let rows = MarginsReadingSections.itemScreenRows(
+                            MarginsReadingView.sections(source: source, model: model, drafts: model.selectedItem.drafts))
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                             if index > 0 { Divider() }
                             if row.isYours, let own = source.ownRow(row) ?? ownFallback[Self.localId(row)] {
                                 ownMarginRow(own)

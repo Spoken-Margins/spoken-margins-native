@@ -275,3 +275,33 @@ extension MarginsReadingSections {
         return sections
     }
 }
+
+extension MarginsReadingSections {
+    /// The open item's reading page (#5685): its own chapters, scenes or spans, holding the Margins list's `rows`.
+    /// `ownMargins` are every listen's own Margins as the rows hold them; nil before the Margins list has read a
+    /// just-opened item, when the item's own Margins stand. The reading view and the item screen's preview both read
+    /// the page from here, so the preview's rows are the page's first rows (#5989).
+    public static func openItemPage(
+        _ item: ItemDetailState, rows: [MarginsControlCenter.Row], ownMargins: [Interjection]?,
+        hiddenSenders: HiddenSenders = HiddenSenders(), drafts: DraftDetail = DraftDetail()
+    ) -> [Section] {
+        let unit = ItemNotebook.readingUnit(item)
+        return build(
+            notebook: ItemNotebook.build(item: item, hiddenSenders: hiddenSenders, ownMargins: ownMargins, drafts: drafts),
+            threads: MarginsTabList.threads(rows), unit: unit,
+            end: unit == .media ? item.mediaDurationMs : Optional(item.text.count),
+            paragraphStarts: unit == .text ? ItemNotebook.paragraphStarts(item.text) : [],
+            drafts: drafts)
+    }
+
+    /// Every Margin on the page, top to bottom: each thread's first Margin, then its replies.
+    public static func rows(of sections: [Section]) -> [MarginsControlCenter.Row] {
+        sections.flatMap { $0.threads.flatMap { $0.entries.map(\.row) } }
+    }
+
+    /// The item screen's preview rows (#5989): the first `itemScreenRowCount` Margins of the reading page, so the
+    /// preview and "Read all" start with the same Margins whichever listen made them.
+    public static func itemScreenRows(_ sections: [Section]) -> [MarginsControlCenter.Row] {
+        Array(rows(of: sections).prefix(itemScreenRowCount))
+    }
+}
