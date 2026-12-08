@@ -125,4 +125,21 @@ final class CompactDockLayoutTests: XCTestCase {
                              "uncapped, the largest glyph is wider than its circle")
         XCTAssertGreaterThanOrEqual(cap, .large, "the default size keeps its glyphs")
     }
+
+    func testTheTextSkipIconFitsNowsCircleAtItsCap() {
+        // #5979: at accessibility5 on Now the chevron beside the lines outgrew the 62 pt circle and lost its arrowheads.
+        // The icon is drawn at no more than its cap, so the size it draws at accessibility5 is the cap's.
+        let drawn = min(PlayerDockLayout.TextSize.accessibility5, PlayerDockLayout.textSkipIconCap)
+        let width = PlayerDockLayout.textSkipIconWidth(size: drawn, glyphPoints: drawn.title2)
+        XCTAssertTrue(PlayerDockLayout.glyphFits(width: width, diameter: PlayerDockLayout.fullSkipDiameter), "\(width) pt")
+        let uncapped = PlayerDockLayout.textSkipIconWidth(size: .accessibility5, glyphPoints: PlayerDockLayout.TextSize.accessibility5.title2)
+        XCTAssertFalse(PlayerDockLayout.glyphFits(width: uncapped, diameter: PlayerDockLayout.fullSkipDiameter),
+                       "uncapped, the icon is wider than Now's circle")
+    }
+
+    func testTheTextSkipIconFitsTheCompactCircleAtTheCompactCap() {
+        let drawn = min(PlayerDockLayout.TextSize.accessibility5, PlayerDockLayout.compactGlyphCap, PlayerDockLayout.textSkipIconCap)
+        let width = PlayerDockLayout.textSkipIconWidth(size: drawn, glyphPoints: drawn.title3)
+        XCTAssertTrue(PlayerDockLayout.glyphFits(width: width, diameter: PlayerDockLayout.compactSkipDiameter), "\(width) pt")
+    }
 }

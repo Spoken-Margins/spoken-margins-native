@@ -77,7 +77,15 @@ class DockDynamicTypeTests(unittest.TestCase):
         # #5979: at accessibility5 on Now the sentence buttons lost their arrowheads to the 62 pt circle.
         icon = _strip((APP / "PlaybackTextSkipIcon.swift").read_text())
         self.assertIn(".dynamicTypeSize(...Self.cap)", icon)
-        self.assertIn("static let cap: DynamicTypeSize = .xxxLarge", icon)
+        cap = re.search(r"static let cap: DynamicTypeSize = \.(\w+)", icon).group(1)
+        layout = (ROOT / "Packages/SessionKit/Sources/SessionKit/PlayerDockLayout.swift").read_text()
+        self.assertIn(f"public static let textSkipIconCap: TextSize = .{cap}", layout, "the app's cap is the tested one")
+        # The tested width model assumes Now's transport draws at .title2 in a 62 pt circle.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        style = playback[playback.index("private struct RoundPlaybackButtonStyle"):]
+        style = style[:style.index("\n}\n")]
+        self.assertIn(": 62", style)
+        self.assertIn(".font(compactTransport ? .title3 : .title2)", style)
 
     def test_the_transport_and_the_rows_under_it_stay_in_view(self):
         # #5458 follow-up: in landscape at large text a fixed floor left play/pause above the scroll's visible top.

@@ -697,6 +697,9 @@ struct PlaybackScreen: View {
                 .accessibilityHidden(true)
         }
         .motionAnimation(.spring(duration: 0.3, bounce: 0), value: dockIsCompact)
+        // The Next Margin pill's lane fades in and out with no slide (#5803 Design); without an animation of its own the
+        // lane and the list's bottom snapped in one step whenever the pill came or went.
+        .motionAnimation(.easeInOut(duration: 0.2), value: dockIsCompact && NextMarginPill.isShowing(model: model))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.controls")
     }

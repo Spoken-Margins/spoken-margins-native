@@ -102,6 +102,23 @@ public enum PlayerDockLayout {
     /// circle's width is clipped: at accessibility5 "gobackward.15" lost its arrow and back read the same as forward
     /// (Test Desk on 8de22e4). Past the cap a long press shows the button full size (the Large Content Viewer).
     public static let compactGlyphCap: TextSize = .xLarge
+    /// Now's skip circles (the full dock's transport).
+    public static let fullSkipDiameter: Double = 62
+    /// The largest size a text item's skip icon (a chevron beside the lines) grows to on Now. Past it the icon outgrew
+    /// the 62 pt circle and lost its arrowheads at accessibility5 (#5979).
+    public static let textSkipIconCap: TextSize = .xxxLarge
+
+    /// An estimate of the text skip icon's width (`PlaybackTextSkipIcon`): a bold `.caption` chevron (about 0.6 of its
+    /// point size), a 3 pt gap, and the lines or "¶" at the button's style (about 1.2 of its point size). The ratios are
+    /// estimates from the SF Symbols' proportions, not measured on a device.
+    public static func textSkipIconWidth(size: TextSize, glyphPoints: Double) -> Double {
+        size.caption * 0.6 + 3 + glyphPoints * 1.2
+    }
+
+    /// Whether a glyph `width` wide sits inside a circle with 3 pt to spare on each side.
+    public static func glyphFits(width: Double, diameter: Double) -> Bool {
+        width <= diameter - 6
+    }
 
     /// Whether the time sits beside the transport. It never does at accessibility sizes; otherwise it does when it fits,
     /// and on its own line above the centred transport when it doesn't (never cut off).
@@ -124,6 +141,16 @@ public enum PlayerDockLayout {
         /// `.subheadline`, the time's style.
         public var subheadline: Double {
             [12, 13, 14, 15, 17, 19, 21, 25, 30, 36, 42, 49][rawValue]
+        }
+
+        /// `.caption`, the text skip icon's chevron.
+        public var caption: Double {
+            [11, 11, 11, 12, 13, 15, 17, 20, 24, 29, 34, 40][rawValue]
+        }
+
+        /// `.title2`, Now's transport glyphs.
+        public var title2: Double {
+            [19, 20, 21, 22, 24, 26, 28, 34, 39, 44, 50, 56][rawValue]
         }
 
         /// `.title3`, the compact transport's glyphs.

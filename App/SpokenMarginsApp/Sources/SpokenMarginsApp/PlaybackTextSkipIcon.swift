@@ -6,7 +6,7 @@ struct PlaybackTextSkipIcon: View {
     let direction: Direction
     let unit: String
 
-    /// The largest size the icon grows to.
+    /// The largest size the icon grows to: `PlayerDockLayout.textSkipIconCap`, where its tested width still fits Now's circle.
     static let cap: DynamicTypeSize = .xxxLarge
 
     var body: some View {
