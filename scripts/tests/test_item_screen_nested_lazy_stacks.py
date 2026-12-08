@@ -37,7 +37,8 @@ class ItemScreenNestedLazyStackTests(unittest.TestCase):
     def test_the_screen_body_is_still_a_stack_inside_the_scroll_view(self):
         screen = _code("ExperienceItemDetailScreen.swift")
         body = screen[screen.index("ScrollView {"):screen.index("var hero")]
-        self.assertRegex(body, r"ScrollView \{\s+VStack\(alignment: \.leading, spacing: 22\) \{")
+        # Behind its own AnyView since #5993, so the page fits an iPhone's stack.
+        self.assertRegex(body, r"ScrollView \{\s+AnyView\(\s+VStack\(alignment: \.leading, spacing: 22\) \{")
 
     def test_a_friends_layer_list_is_not_lazy(self):
         presentation = _code("Build23ImportedMarginPresentation.swift")
