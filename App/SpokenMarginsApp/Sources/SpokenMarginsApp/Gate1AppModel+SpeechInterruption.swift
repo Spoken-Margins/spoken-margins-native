@@ -36,12 +36,12 @@ extension Gate1AppModel {
         // `ended` after it is that case.
         defer {
             recordDeveloperDiagnostic(
-                event == .began ? "media.interruption_began" : "media.interruption_ended",
+                event == .endedResumeRequested ? "media.interruption_ended" : "media.interruption_began",
                 ["outcome": diagnostics["mediaPlaybackInterruption"] ?? "none"]
             )
         }
         switch event {
-        case .began:
+        case .began, .stalled: // `.stalled` comes only from the on-device voice (#5926); a recording never sends it
             Self.mediaInterruptionResumeRetrier.cancel()
             guard snapshot.status.isPlaybackActive, let engine else {
                 diagnostics["mediaPlaybackInterruption"] = "pause_skipped"
@@ -122,23 +122,45 @@ extension Gate1AppModel {
     }
 
     func handleSpeechPlaybackInterruption(_ event: AudioPlaybackInterruptionEvent) {
+        let stalled = event == .stalled
         switch event {
-        case .began:
-            // Counted so a device report can show whether chunk-boundary pauses (#183) come
-            // from audio interruptions.
-            diagnostics["speechPlaybackInterruptionCount"] = "\(Int(diagnostics["speechPlaybackInterruptionCount"] ?? "0").map { $0 + 1 } ?? 1)"
+        case .began, .stalled:
+            // `.stalled`: the on-device voice paused itself on a silent player (#5926). The engine pauses at the kept
+            // place exactly as for an interruption (the same save it had before #5926), then `markStalledPause` says why
+            // and drops the resume point: the Now pane, the mini player and one banner with Retry tell the listener
+            // (`noteStartGaveUp`, run on the snapshot change). No music-takeover watch: nothing will end a stall.
+            // A progress tick may already have read the client's pause (the event hops to the main actor). That pause
+            // is still this stall: it only needs the reason, or the listener gets no word. A leftover unrelated failure
+            // string doesn't make it something else (`PlaybackStartGaveUp.stallPauseNeedsReason`).
+            if stalled, PlaybackStartGaveUp.stallPauseNeedsReason(playbackStartForGiveUp), let engine {
+                snapshot = engine.markStalledPause(reason: Self.stallPauseReason)
+                diagnostics["speechPlaybackInterruption"] = "stall_paused_after_tick"
+                return
+            }
+            if !stalled {
+                // Counted so a device report can show whether chunk-boundary pauses (#183) come
+                // from audio interruptions.
+                diagnostics["speechPlaybackInterruptionCount"] = "\(Int(diagnostics["speechPlaybackInterruptionCount"] ?? "0").map { $0 + 1 } ?? 1)"
+            }
             guard snapshot.status.isPlaybackActive, let engine else {
-                diagnostics["speechPlaybackInterruption"] = "pause_skipped"
+                diagnostics["speechPlaybackInterruption"] = stalled ? "stall_pause_skipped" : "pause_skipped"
                 return
             }
             do {
                 snapshot = try engine.reconcileSystemInitiatedPause()
                 refreshSelectedItemInBackground()
-                diagnostics["speechPlaybackInterruption"] = "paused"
-                watchForMusicTakeover { try $0.resumePlayback() } // music started over the item (#4677)
+                if stalled {
+                    snapshot = engine.markStalledPause(reason: Self.stallPauseReason)
+                    diagnostics["speechPlaybackInterruption"] = "stall_paused"
+                } else {
+                    diagnostics["speechPlaybackInterruption"] = "paused"
+                    watchForMusicTakeover { try $0.resumePlayback() } // music started over the item (#4677)
+                }
             } catch {
-                diagnostics["speechPlaybackInterruption"] = "pause_failed:\(SafeErrorText.describe(error))"
-                reportWarning("Playback could not be paused cleanly after the audio route changed.")
+                diagnostics["speechPlaybackInterruption"] = "\(stalled ? "stall_" : "")pause_failed:\(SafeErrorText.describe(error))"
+                reportWarning(stalled
+                    ? "Playback could not be paused cleanly after the voice went silent."
+                    : "Playback could not be paused cleanly after the audio route changed.")
             }
         case .endedResumeRequested:
             endMusicTakeoverWatch()
@@ -161,4 +183,7 @@ extension Gate1AppModel {
             }
         }
     }
+
+    /// The reason the engine keeps for the on-device voice's stall pause (#5926).
+    static let stallPauseReason = "on_device_voice_silent"
 }

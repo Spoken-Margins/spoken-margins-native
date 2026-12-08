@@ -48,6 +48,8 @@ READS = (
     # Supertonic's pinned hashes (asset-manifest.json) and the catalog snapshot the download card reads (#1820).
     'App/SpokenMarginsApp/Resources/Supertonic/',
     'App/SpokenMarginsApp/Resources/VoiceCatalog/',
+    # The bundled welcome piece (the welcomePiece input): its audio, text and chapter marks agree (#4712).
+    'App/SpokenMarginsApp/Resources/Welcome/',
     'research/C2/frontend/',
     'research/B2/',
     'research/B4/',

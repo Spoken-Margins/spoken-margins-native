@@ -11,14 +11,26 @@ struct PlaybackSourceTitleView: View {
     let sleepTimerState: SleepTimerState
     let sleepTimerRemainingSeconds: Int?
     let showItem: () -> Void
+    /// At the top of the landscape split's column (#5490): `.title3` serif bold in up to two lines, with the sleep tag
+    /// under it so the title has the column's whole width. The screen puts it there only when it fits whole
+    /// (`PlayerSplitColumnTitle`), so it is never cut off. While a friend's card is pinned it is today's compact line.
+    var inSplitColumn = false
 
     var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+        let layout = dynamicTypeSize.isAccessibilitySize || inSplitColumn
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: inSplitColumn ? 4 : 8))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         layout {
             Button(action: showItem) {
                 switch mode {
+                case .full where inSplitColumn:
+                    Text(title)
+                        .font(PlayerSplitColumnTitle.titleFont)
+                        .lineLimit(PlayerSplitColumnTitle.maxLines)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .foregroundStyle(.white)
                 case .full:
                     PlaybackHeaderTitle(title: title)
                         .foregroundStyle(.white)

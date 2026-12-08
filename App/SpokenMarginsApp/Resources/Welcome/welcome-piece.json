@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "title": "Welcome to Spoken Margins",
+  "audioFile": "welcome-piece.m4a",
+  "textFile": "welcome-piece.md",
+  "audioSHA256": "29017f4018ba4525ccc43cf0594b1c31ecb04caad1a9d917ee17dd2370764306",
+  "audioByteCount": 385199,
+  "durationMs": 130216,
+  "voice": {
+    "catalogId": "phonon-31m-en",
+    "runtime": "xn-ptts 0.4.2",
+    "name": "Alfie"
+  },
+  "chapters": [
+    {
+      "startMs": 0,
+      "title": "What this is"
+    },
+    {
+      "startMs": 50358,
+      "title": "Talking back"
+    },
+    {
+      "startMs": 85038,
+      "title": "Bringing your own"
+    },
+    {
+      "startMs": 104638,
+      "title": "Sharing"
+    }
+  ],
+  "paragraphs": [
+    {
+      "chapter": 0,
+      "endMs": 2808,
+      "startMs": 88,
+      "text": "Hello, and welcome to Spoken Margins."
+    },
+    {
+      "chapter": 0,
+      "endMs": 9828,
+      "startMs": 3408,
+      "text": "This is a short piece, about two minutes long. You don't need to do anything. Just listen."
+    },
+    {
+      "chapter": 0,
+      "endMs": 24388,
+      "startMs": 10428,
+      "text": "Spoken Margins is for the things you mean to read and never get to. Articles. Long reads. Podcasts. The app reads them to you, or plays them, while you walk, or cook, or drive."
+    },
+    {
+      "chapter": 0,
+      "endMs": 31728,
+      "startMs": 24988,
+      "text": "Most listening goes one way. Someone talks, and you take it in. Here, you get to answer back."
+    },
+    {
+      "chapter": 0,
+      "endMs": 37738,
+      "startMs": 32328,
+      "text": "And when something you hear makes you think, you can say so. Right there, at that moment."
+    },
+    {
+      "chapter": 0,
+      "endMs": 46758,
+      "startMs": 38338,
+      "text": "What you say stays pinned to the spot that sparked it. We call that a Margin. It's like a note in the margin of a book, only spoken."
+    },
+    {
+      "chapter": 0,
+      "endMs": 48958,
+      "startMs": 47358,
+      "text": "Here's one now."
+    },
+    {
+      "chapter": 1,
+      "endMs": 65728,
+      "startMs": 50358,
+      "text": "To add a Margin, tap Add a Margin and say what's on your mind. A thought. A question. Something you disagree with. Say as much, or as little, as you like. If you'd rather not speak, you can write it instead."
+    },
+    {
+      "chapter": 1,
+      "endMs": 72458,
+      "startMs": 66328,
+      "text": "You don't have to stop and find your place. The app keeps your spot, and saves your Margin right there."
+    },
+    {
+      "chapter": 1,
+      "endMs": 83638,
+      "startMs": 73058,
+      "text": "Later, when you come back to this spot, your Margin is waiting. You hear the piece, then your own voice, right where you left it. Your thoughts stay with the things that sparked them."
+    },
+    {
+      "chapter": 2,
+      "endMs": 89488,
+      "startMs": 85038,
+      "text": "This welcome is only a start. Bring your own things to listen to."
+    },
+    {
+      "chapter": 2,
+      "endMs": 96988,
+      "startMs": 90088,
+      "text": "Share an article from Safari. Open a PDF from Files. Or follow a podcast you love."
+    },
+    {
+      "chapter": 2,
+      "endMs": 103238,
+      "startMs": 97588,
+      "text": "Whatever you bring, it works the same way. Listen, and talk back whenever you like."
+    },
+    {
+      "chapter": 3,
+      "endMs": 120358,
+      "startMs": 104638,
+      "text": "Margins are better with a friend. Send yours, and your friend hears your voice at the right moment, in their own copy. Then they can answer you, with a Margin of their own. And you hear their answer at the same spot. It's like listening together, even when you're apart."
+    },
+    {
+      "chapter": 3,
+      "endMs": 127428,
+      "startMs": 120958,
+      "text": "That's all there is to it. Listen. Talk back. Share what you said."
+    },
+    {
+      "chapter": 3,
+      "endMs": 129628,
+      "startMs": 128028,
+      "text": "Thanks for listening."
+    }
+  ]
+}

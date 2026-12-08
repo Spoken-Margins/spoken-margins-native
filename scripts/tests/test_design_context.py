@@ -254,5 +254,74 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(dc.cap_words('short', 100, []), 'short')
 
 
+class FlowTests(unittest.TestCase):
+    """--use-case (#5935): a flow review starts from the map's features, not from a batch of issues."""
+
+    def doc(self):
+        doc = dc.flow_audit.load()
+        your_ai = [f for f in doc['features'] if 'your_ai' in f['use_cases']]
+        other = next(f for f in doc['features'] if 'your_ai' not in f['use_cases'])
+        # Point one Your AI feature at the fixture's #5475, and a feature outside the flow at #5872.
+        marked = {your_ai[0]['id']: ' #5475', other['id']: ' #5872'}
+        features = [dict(f, notes=(f.get('notes') or '') + marked[f['id']]) if f['id'] in marked else f
+                    for f in doc['features']]
+        return dict(doc, features=features), your_ai[0]['id'], other['id']
+
+    def test_seeds_are_the_flows_features_issues_only(self):
+        doc, mine, other = self.doc()
+        seeds = dc.flow_seeds(doc, 'your_ai')
+        self.assertIn(mine, seeds[5475])
+        self.assertNotIn(5872, [n for n, ids in seeds.items() if other in ids])
+        self.assertTrue(all(any(i in {f['id'] for f in dc.flow_features(doc, 'your_ai')} for i in ids)
+                            for ids in seeds.values()))
+
+    def test_an_unknown_flow_is_refused(self):
+        with self.assertRaises(ValueError):
+            dc.flow_features(dc.flow_audit.load(), 'nope')
+
+    def test_findings_cover_the_flows_features_jobs_and_states(self):
+        doc = {'use_cases': {'a': {'name': 'A', 'states': ['a.0', 'a.1']}, 'b': {'name': 'B', 'states': ['b.0']}},
+               'features': [{'id': 'x', 'job': 'j', 'use_cases': ['a']}, {'id': 'y', 'job': 'k', 'use_cases': ['b']}]}
+        findings = [{'rule': 'F6', 'feature': 'x', 'job': None, 'why': 'lonely', 'severity': 'warn'},
+                    {'rule': 'F6', 'feature': 'y', 'job': None, 'why': 'lonely', 'severity': 'warn'},
+                    {'rule': 'F4w', 'feature': None, 'job': 'j', 'why': '2 doors', 'severity': 'warn'},
+                    {'rule': 'F8', 'feature': None, 'job': None, 'why': 'A: nothing carries into a.1', 'severity': 'fail'},
+                    {'rule': 'F8', 'feature': None, 'job': None, 'why': 'B: nothing carries into b.0', 'severity': 'fail'}]
+        got = dc.flow_findings(doc, 'a', findings)
+        self.assertEqual([(f['rule'], f['feature'] or f['job'] or f['why'][:1]) for f in got],
+                         [('F6', 'x'), ('F4w', 'j'), ('F8', 'A')])
+
+    def test_the_flow_file_lists_open_issues_first_with_their_features(self):
+        doc, mine, _ = self.doc()
+        seeds = dc.flow_seeds(doc, 'your_ai')
+        issues, comments = research_fixture()
+        gh = FakeGitHub(issues, comments)
+        found = dc.collect([5475], gh, NOW, hops=dc.FLOW_HOPS)
+        text = dc.render_flow('your_ai', found, doc, dc.flow_audit.audit(doc), seeds)
+        self.assertLess(text.index('## Open issues'), text.index('## Closed'))
+        self.assertLess(text.index('## Closed'), text.index("## The owner's words"))
+        self.assertLess(text.index('## Audit findings'), text.index('## Features'))
+        self.assertIn(f'Map: {mine}', text)
+        self.assertIn('- #5872 [open;', text)                     # one hop out from the seed
+        self.assertNotIn('#5604 [open', text)                     # two hops: a flow stops at one
+        self.assertIn('Left out: 1 closed over 90 days ago', text.split('## Closed')[1])   # counted, not listed
+        self.assertIn(f'- {mine}: ', text.split('## Features')[1])
+
+    def test_a_flow_cap_drops_closed_issues_before_open_ones(self):
+        issues = {1: issue(1, 'seed', 'Part of #9. Same ask: #8, #3, #4'),
+                  8: issue(8, 'closed sibling', state='closed', closed_at='2026-12-01T00:00:00Z'),
+                  3: issue(3, 'open sibling'), 4: issue(4, 'another open sibling'), 9: issue(9, 'parent')}
+        comments = {n: [] for n in issues}
+        batch_mode = dc.collect([1], FakeGitHub(issues, comments), NOW, hops=1, max_family=3)
+        self.assertEqual(family_numbers(batch_mode), [9, 8, 4])        # batch mode: newest first, as before
+        found = dc.collect([1], FakeGitHub(issues, comments), NOW, hops=1, max_family=3, open_first=True)
+        self.assertEqual(family_numbers(found), [9, 4, 3])
+        self.assertEqual(found['skipped']['cut'], [8])
+
+    def test_the_flow_cap_names_the_flow_command(self):
+        out = dc.cap_flow('# head\n' + 'word ' * 500, 100, 'podcasts')
+        self.assertIn('python3 scripts/design_context.py --use-case podcasts', out)
+
+
 if __name__ == '__main__':
     unittest.main()

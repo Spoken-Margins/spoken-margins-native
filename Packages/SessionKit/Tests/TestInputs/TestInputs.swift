@@ -47,6 +47,8 @@ public enum TestInputs {
         case supertonicResources = "App/SpokenMarginsApp/Resources/Supertonic"
         /// The voice catalog snapshot the app ships, which Settings › Voices and the download card read.
         case voiceCatalogSnapshot = "App/SpokenMarginsApp/Resources/VoiceCatalog"
+        /// The bundled welcome piece: its audio, text and chapter marks, and later Cole's welcome Margin (#4712).
+        case welcomePiece = "App/SpokenMarginsApp/Resources/Welcome"
         /// The bundled Kitten voice: its model, pronunciation lexicon and g2p weights (the voice that stays in the app).
         case voiceAssets = "App/SpokenMarginsApp/Resources/Kitten"
         /// Supertonic's model: the four ONNX graphs, `tts.json`, `unicode_indexer.json` and the voice styles. Neither

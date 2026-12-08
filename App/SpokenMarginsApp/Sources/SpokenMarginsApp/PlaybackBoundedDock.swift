@@ -168,6 +168,70 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
 }
 
 extension View {
+    /// The landscape split's controls column (#5490): the dock's rows in a scroll as tall as the column, resting at its
+    /// bottom while the rows from the one marked `dockKeepsInView()` (the transport) down fit, and otherwise with that row
+    /// at the top, so play/pause is always whole and the rows under it are a short scroll down. The same rule as the
+    /// bounded dock (`BoundedDockHeight.scrollAnchorY`), with the column as the container: no cap, no pinned header, no
+    /// card and no Now reserve. Resting at the bottom alone is what left play/pause above the scroll's top in #5480.
+    /// `rowsHeight` reports the rows' own height, which the column uses to decide whether the title fits above them.
+    func splitColumnScroll(rowsHeight: Binding<CGFloat>) -> some View {
+        SplitColumnScroll(rows: self, reportedRowsHeight: rowsHeight)
+    }
+}
+
+private struct SplitColumnScroll<Rows: View>: View {
+    let rows: Rows
+    @Binding var reportedRowsHeight: CGFloat
+
+    @State private var rowsHeight: CGFloat = 0
+    @State private var keepInViewTop: CGFloat?
+    @State private var visibleHeight: CGFloat = 0
+
+    private func rest(_ scroller: ScrollViewProxy) {
+        let y = BoundedDockHeight.scrollAnchorY(
+            content: Double(rowsHeight), visible: Double(visibleHeight), keepFrom: keepInViewTop.map { Double($0) })
+        if y < 1 {
+            scroller.scrollTo(DockKeepInView.keepID, anchor: .top)
+        } else {
+            scroller.scrollTo(DockKeepInView.bottomID, anchor: .bottom)
+        }
+    }
+
+    var body: some View {
+        ScrollViewReader { scroller in
+            ScrollView(.vertical, showsIndicators: false) {
+                rows
+                    .scrollTargetLayout()
+                    .background(
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: PlaybackDockHeightPreferenceKey.self, value: proxy.size.height)
+                        }
+                    )
+                    .coordinateSpace(.named(DockKeepInView.space))
+                    // As tall as the column at the least, with the rows at its bottom.
+                    .frame(maxWidth: .infinity, minHeight: visibleHeight, alignment: .bottom)
+                    .id(DockKeepInView.bottomID)
+            }
+            .defaultScrollAnchor(.bottom)
+            .scrollBounceBehavior(.basedOnSize)
+            // Whole rows only: no half row shows at the column's top (#5490 Design).
+            .scrollTargetBehavior(.viewAligned)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
+            // On the next turn of the main loop, as the bounded dock does: a scroll asked for during the update was
+            // dropped (branch-t3 on 822d041). A listener's own scroll changes none of these, so it isn't undone.
+            .onChange(of: [rowsHeight, visibleHeight, keepInViewTop ?? -1], initial: true) {
+                Task { @MainActor in rest(scroller) }
+            }
+        }
+        .onPreferenceChange(PlaybackDockHeightPreferenceKey.self) { height in
+            rowsHeight = height
+            reportedRowsHeight = height
+        }
+        .onPreferenceChange(DockKeepInViewTopPreferenceKey.self) { keepInViewTop = $0 }
+    }
+}
+
+extension View {
     /// Marks the row of a pinned-header bounded dock that must stay in view, with every row under it, however short
     /// the window (#5458 follow-up). Outside such a dock it does nothing.
     func dockKeepsInView() -> some View {

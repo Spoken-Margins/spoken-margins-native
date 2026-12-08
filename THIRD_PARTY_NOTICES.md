@@ -167,10 +167,20 @@ SupertonicRuntime.swift is adapted from Supertone's Swift example; its header sa
 - Licence: MIT OR Apache-2.0 (used under Apache-2.0)
 - From: Gradium
 - Source: <https://github.com/gradium-ai/xn-ptts>
-- Where: `project.yml`, `scripts/phonon-core-source-check.sh`
+- Where: `project.yml`, `scripts/phonon-core-source-check.sh`, `scripts/welcome-render`
 - Licence text: [xn-ptts-apache-2-0.txt](Contracts/voice-models/licenses/xn-ptts-apache-2-0.txt)
 
 Runs the downloadable Phonon voice (#2704). Swift Package Manager fetches tag v0.4.2 (cc0c32bc), whose manifest pins Gradium's compiled PhononCore.xcframework.zip by SHA-256. The Rust core links about 150 crates on iOS, all MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, Unlicense or BSL-1.0 (dual with Apache); none is GPL-family or MPL. scripts/phonon-core-source-check.sh builds the core from the tagged source and checks the release library links the same crates.
+
+### The welcome piece, read by Phonon's Alfie voice
+
+- Licence: Apache-2.0 (Phonon 31M model and voices); Mimi codec credited under CC-BY-4.0
+- From: Gradium; Mimi codec by Kyutai
+- Source: <https://github.com/gradium-ai/xn-ptts/releases/tag/v0.4.2>
+- Where: `App/SpokenMarginsApp/Resources/Welcome`
+- Licence text: [xn-ptts-apache-2-0.txt](Contracts/voice-models/licenses/xn-ptts-apache-2-0.txt), [cc-by-4-0.txt](Contracts/voice-models/licenses/cc-by-4-0.txt), [NOTICE.txt](Contracts/voice-models/content/phonon-31m-en/licenses/NOTICE.txt)
+
+Audio only, no model file: scripts/render-welcome-piece.sh speaks our own script (welcome-piece.md) with the Phonon 31M bundle above and its Alfie voice on the Mac, and the app ships the result as welcome-piece.m4a (#4712). The text, chapter marks and manifest beside it are ours.
 
 ### kokoro-coreml (its KokoroPipeline Swift library) e8bf3d4e80d7dd30ed58e343c1527fad09cc9d1f
 

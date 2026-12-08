@@ -617,6 +617,7 @@ final class SupertonicSpeechPlaybackClientTests: XCTestCase {
         XCTAssertEqual(log.lastFields["recovery"], "hand_over_to_system_voice")
         XCTAssertFalse(log.values.contains("supertonic.stall_paused"), "no pause for a tap: \(log.values)")
         XCTAssertFalse(log.values.contains("interruption.began"), "nobody is asked to tap")
+        XCTAssertFalse(log.values.contains("interruption.stalled"), "nobody is asked to tap")
         XCTAssertEqual(fallback.playedOffsets, [0], "the iOS voice reads on from the listener's place")
         XCTAssertEqual(log.fallbackReasons, ["supertonic_player_stalled"], "the app is told the voice changed")
         XCTAssertTrue(client.isSystemVoiceActive)
@@ -654,7 +655,8 @@ final class SupertonicSpeechPlaybackClientTests: XCTestCase {
             ["supertonic.stall", "supertonic.stall_handover", "supertonic.stall_handover_failed", "supertonic.stall_paused"],
             "\(log.values)"
         )
-        XCTAssertTrue(log.values.contains("interruption.began"), "the app is told playback paused")
+        XCTAssertTrue(log.values.contains("interruption.stalled"), "the app is told the voice paused itself (#5926)")
+        XCTAssertFalse(log.values.contains("interruption.began"), "a stall pause is not told as an interruption: \(log.values)")
         XCTAssertEqual(client.playbackTransportState(targetId: "tap"), .paused, "the control shows Play, not Pause")
         XCTAssertEqual(log.startCount, 2, "one re-seat, then a pause")
         XCTAssertGreaterThanOrEqual(client.debugBackgroundAudioReleaseCount, 1, "other apps' audio is no longer lowered")
@@ -702,7 +704,8 @@ final class SupertonicSpeechPlaybackClientTests: XCTestCase {
         XCTAssertTrue(log.fallbackReasons.isEmpty, "the app was never told the voice changed: \(log.fallbackReasons)")
         XCTAssertFalse(client.isSystemVoiceActive)
         XCTAssertEqual(client.playbackTransportState(targetId: "mute"), .paused, "the control shows Play, not Pause")
-        XCTAssertTrue(log.values.contains("interruption.began"), "the app is told playback paused")
+        XCTAssertTrue(log.values.contains("interruption.stalled"), "the app is told the voice paused itself (#5926)")
+        XCTAssertFalse(log.values.contains("interruption.began"), "a stall pause is not told as an interruption: \(log.values)")
 
         // One tap plays the kept chunk in a new player; nothing is rendered again.
         let rendersBeforeTap = await renderer.renderCount
@@ -1257,7 +1260,8 @@ final class SupertonicSpeechPlaybackClientTests: XCTestCase {
 
         try await pollUntil { log.values.contains("supertonic.stall_paused") }
         XCTAssertTrue(log.values.contains("supertonic.stall_paused"), "\(log.values)")
-        XCTAssertTrue(log.values.contains("interruption.began"), "the app is told playback paused")
+        XCTAssertTrue(log.values.contains("interruption.stalled"), "the app is told the voice paused itself (#5926)")
+        XCTAssertFalse(log.values.contains("interruption.began"), "a stall pause is not told as an interruption: \(log.values)")
         XCTAssertEqual(client.playbackTransportState(targetId: "silent"), .paused, "the control shows Play, not Pause")
 
         fallback.advancesPerRead = 3
