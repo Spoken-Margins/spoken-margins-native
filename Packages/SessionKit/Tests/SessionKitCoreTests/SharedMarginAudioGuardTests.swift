@@ -119,6 +119,7 @@ final class SharedMarginAudioGuardTests: XCTestCase {
         ("GoogleDocSteps", .appGoogleDocSteps),
         ("SpokenMarginsBrowserTextExtension", .appBrowserTextExtension), ("SpokenMarginsShareExtension", .appShareExtension),
         ("SpokenMarginsGate2Widget", .appGate2Widget), ("SpokenMarginsWatch", .appWatch), ("SpokenMarginsWatchApp", .appWatchApp),
+        ("SpokenMarginsWatchWidget", .appWatchWidget),
     ]
     private static let notShippingSource: Set<String> = [
         "SpokenMarginsAppTests", "SpokenMarginsAppUITests", "TestFixtures", "SharedResources",

@@ -359,7 +359,15 @@ PY
   if [[ -z "$seen" ]]; then
     print -r -- "Apple Watch: $wname took the install, but I couldn't read its build back. Expected build $build."
   elif [[ "$seen" == "$build" ]]; then
-    print -r -- "Apple Watch: $wname now runs the Watch app from this build (build $build)."
+    # The watch-face complication is an extension inside the Watch app, so it came with it (#5621).
+    local -a complications
+    complications=("$watch_app"/PlugIns/*.appex(N))
+    if (( ${#complications} )); then
+      print -r -- "Apple Watch: $wname now runs the Watch app from this build (build $build) with its watch-face complication."
+    else
+      print -r -- "Apple Watch: $wname now runs the Watch app from this build (build $build)."
+      print -r -- "Apple Watch: the Watch app has no complication inside it."
+    fi
   else
     print -r -- "Apple Watch: $wname says it runs build $seen, but this build's Watch app is build $build. Wake the Watch and run this again."
   fi

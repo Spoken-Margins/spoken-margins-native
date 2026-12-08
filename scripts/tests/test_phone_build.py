@@ -348,6 +348,23 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse(any('uninstall' in c for c in calls))
         self.assertIn('Cole Watch now runs the Watch app from this build (build 36)', done.stdout)
 
+    def test_the_watch_line_says_the_complication_came_with_the_watch_app(self):
+        folder = self.make_build()
+        bundle = self.add_watch_app(folder, '36')
+        (bundle / 'PlugIns' / 'SpokenMarginsWatchWidget.appex').mkdir(parents=True)
+        done, _ = self.run_installer([iphone('PHONE-1'), watch()], FAKE_WATCH_APPS=self.watch_apps('36'))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn('now runs the Watch app from this build (build 36) with its watch-face complication.', done.stdout)
+        self.assertNotIn('has no complication inside it', done.stdout)
+
+    def test_a_watch_app_without_its_complication_says_so(self):
+        folder = self.make_build()
+        self.add_watch_app(folder, '36')
+        done, _ = self.run_installer([iphone('PHONE-1'), watch()], FAKE_WATCH_APPS=self.watch_apps('36'))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn('Apple Watch: the Watch app has no complication inside it.', done.stdout)
+        self.assertNotIn('with its watch-face complication', done.stdout)
+
     def test_a_watch_that_reports_an_older_build_is_named_not_hidden(self):
         folder = self.make_build()
         self.add_watch_app(folder, '36')

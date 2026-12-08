@@ -36,6 +36,8 @@ public enum WatchPlatePalette {
     public static let pressedMultiplier = 0.8
 
     public static let watchBlack = WatchPlateColor(red: 0, green: 0, blue: 0)
+    /// The app mark's coral, for the level bars beside the recording clock (#5621). On the Watch's black, not a plate.
+    public static let markCoral = WatchPlateColor(red: 1, green: 0.569, blue: 0.478)
 
     /// A deep blue (white on it is 5.76:1) in place of the system blue (3.65:1).
     private static let deepBlue = WatchPlateColor(red: 0, green: 0.376, blue: 0.839)

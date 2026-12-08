@@ -350,6 +350,18 @@ public struct WatchSessionModel: Codable, Equatable, Sendable {
         return now.timeIntervalSince(received) <= WatchContract.nowPlayingStaleAfter ? playing : nil
     }
 
+    /// The item the phone has loaded, for the complication's one tap (#5621). Like `nowPlaying(now:phoneReachable:)`, but
+    /// with the phone out of reach the board's age is judged by when the phone made it (`WatchBoard.phoneTime`, on the
+    /// Watch's clock when a clock offset was measured), not when the Watch applied it: WatchConnectivity re-delivers an
+    /// old application context at every activation, which would otherwise look a moment old. Nil when the board names
+    /// no item, or is stale and the phone can't be asked.
+    public func nowPlayingForOneTap(now: Date, phoneReachable: Bool) -> WatchNowPlaying? {
+        guard let board, let playing = board.nowPlaying else { return nil }
+        if phoneReachable { return playing }
+        let made = watchTime(board.phoneTime)
+        return now.timeIntervalSince(made) <= WatchContract.nowPlayingStaleAfter ? playing : nil
+    }
+
     /// Where the item is now, by the phone's clock as the Watch works it out. Nil when the board names no item.
     public func nowPlayingPosition(now: Date) -> Int? {
         board?.nowPlaying?.position(at: phoneTime(of: now))
@@ -498,6 +510,27 @@ public enum WatchRecordingTarget: Equatable, Sendable {
         case .session: "On the session"
         }
     }
+
+    /// Where the complication's one tap records (#5621): on what the listener is hearing now. A playing item wins; a
+    /// running session wins over a paused item (the listener paused it for the meeting); a paused item with no session is
+    /// the episode; with nothing loaded it is the session target, which the phone files into the running session or a
+    /// quick session. Home's own buttons don't use this.
+    public static func forOneTap(nowPlaying: WatchNowPlaying?, sessionRuns: Bool) -> WatchRecordingTarget {
+        if nowPlaying?.isPlaying == true { return .episode }
+        if sessionRuns { return .session }
+        return nowPlaying != nil ? .episode : .session
+    }
+}
+
+/// What a complication tap does when the Watch app opens (#5621): start a recording, or only show the one already
+/// running or starting. A second tap never stops a recording or starts a second one.
+public enum WatchOneTapAction: Equatable, Sendable {
+    case start
+    case showOnly
+
+    public static func decide(isRecording: Bool, isSwitching: Bool) -> WatchOneTapAction {
+        isRecording || isSwitching ? .showOnly : .start
+    }
 }
 
 /// What the Watch decides when a recording starts and ends: whether to pause the phone's item, which item the Margin
@@ -621,5 +654,33 @@ public struct WatchHomeLayout: Equatable, Sendable {
     /// The width of one of the three transport buttons on a screen `contentWidth` points wide.
     public static func transportButtonWidth(contentWidth: Double) -> Double {
         (contentWidth - 2 * sidePadding - 2 * transportSpacing) / 3
+    }
+}
+
+/// The level bars beside "Recording 0:04" on the Watch (#5621): the microphone's average power, mapped to how tall the
+/// mark's four bars stand. Pure, so the mapping is tested on the host.
+public enum WatchLevelMeter {
+    /// At or below this the room counts as silent.
+    public static let silenceDecibels = -50.0
+    /// At or above this the voice counts as loud speech.
+    public static let loudDecibels = -12.0
+    /// A bar's height in silence, as a share of its full height. Loud speech is 1.
+    public static let restingHeight = 0.3
+    /// The mark's four bars, tallest 1: their heights 4.8, 12, 19 and 10 in the app icon's 32-unit frame.
+    public static let barProportions: [Double] = [4.8 / 19, 12 / 19, 1, 10 / 19]
+
+    /// 0 for silence, 1 for loud speech, straight in decibels between. A missing or not-a-number reading is silence.
+    public static func fraction(averagePower decibels: Double) -> Double {
+        guard decibels.isFinite else { return 0 }
+        let share = (decibels - silenceDecibels) / (loudDecibels - silenceDecibels)
+        return min(1, max(0, share))
+    }
+
+    /// How tall one bar stands, as a share of the meter's height: its proportion, scaled from the resting 30% at
+    /// silence to 100% at loud speech.
+    public static func height(bar index: Int, fraction: Double) -> Double {
+        guard barProportions.indices.contains(index) else { return 0 }
+        let clamped = min(1, max(0, fraction))
+        return barProportions[index] * (restingHeight + (1 - restingHeight) * clamped)
     }
 }

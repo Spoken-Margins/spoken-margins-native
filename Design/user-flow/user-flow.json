@@ -5166,6 +5166,53 @@
    "distinct_because": "works from the watch"
   },
   {
+   "id": "watch-complication",
+   "name": "Apple Watch: a watch-face complication that opens straight into recording",
+   "job": "make a margin without the screen",
+   "use_cases": [
+    "meetings",
+    "books_elsewhere",
+    "podcasts"
+   ],
+   "stage": "familiar",
+   "shown_from": "expert",
+   "needs": [
+    "pod.listening"
+   ],
+   "before": "pod.listening",
+   "after": "pod.answered",
+   "entry": {
+    "screen": "OUTSIDE_APP",
+    "taps_from_launch": null,
+    "cite": "RecordMarginWidget.swift:7"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "a spoken Margin, filed as watch-margin files it",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "watch-margin",
+    "margins-tab",
+    "move-misfiled-margin"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "watch-margin"
+   ],
+   "origin": {
+    "issue": "#5621",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5621"
+   },
+   "status": "armed",
+   "notes": "One tap from the face; the Watch app records on what the listener is hearing now (WatchRecordingTarget.forOneTap). Not seen on a Watch yet.",
+   "role": "step",
+   "distinct_because": "one tap from the watch face into the Watch's own recorder"
+  },
+  {
    "id": "watch-tip",
    "name": "Keep Spoken Margins on Your Watch",
    "job": "keep the app on my watch",

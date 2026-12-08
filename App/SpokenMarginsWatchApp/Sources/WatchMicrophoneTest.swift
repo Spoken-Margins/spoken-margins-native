@@ -24,6 +24,17 @@ final class WatchMicrophoneTest: ObservableObject {
     @Published private(set) var hasRecording = false
 
     private let rig = WatchMicrophoneTestRig()
+    /// The record or play under way, so a complication tap can end it before its own recording starts (#5621).
+    private var work: Task<Void, Never>?
+    private static weak var running: WatchMicrophoneTest?
+
+    /// Ends a test recording or playback under way and waits until it has closed the shared audio session, so a spoken
+    /// Margin started next gets the microphone (#5621). Nothing happens when no test is running.
+    static func cancelRunning() async {
+        guard let test = running, let work = test.work else { return }
+        work.cancel()
+        await work.value
+    }
 
     func refreshInputs(for mode: Mode = .watch) {
         Task {
@@ -37,7 +48,8 @@ final class WatchMicrophoneTest: ObservableObject {
         isBusy = true
         self.mode = mode
         status = "Recording 10 seconds…"
-        Task {
+        Self.running = self
+        work = Task {
             guard await AVAudioApplication.requestRecordPermission() else {
                 status = "Microphone not allowed. Turn it on in the Watch app on your iPhone."
                 isBusy = false
@@ -45,6 +57,11 @@ final class WatchMicrophoneTest: ObservableObject {
             }
             do {
                 let result = try await rig.record(mode: mode, seconds: 10)
+                guard !Task.isCancelled else {
+                    status = "Stopped for a Margin"
+                    isBusy = false
+                    return
+                }
                 inputs = result.inputs
                 usedInput = result.used
                 hasRecording = true
@@ -60,7 +77,8 @@ final class WatchMicrophoneTest: ObservableObject {
         guard !isBusy, hasRecording else { return }
         isBusy = true
         status = "Playing…"
-        Task {
+        Self.running = self
+        work = Task {
             do {
                 try await rig.play()
                 status = "Played back"

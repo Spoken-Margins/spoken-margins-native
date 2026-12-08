@@ -38,6 +38,7 @@ READS = (
     'App/SpokenMarginsGate2Widget/',
     'App/SpokenMarginsWatch/',
     'App/SpokenMarginsWatchApp/',
+    'App/SpokenMarginsWatchWidget/',
     # The screen tour's checked-in packets from Sam (the appTestFixtures input), which a package test checks against the seeded episode (#3237).
     'App/TestFixtures/',
     # Supertonic's narration tests read its model from artifacts/voice-catalog/files/ (the supertonicModel input),

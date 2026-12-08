@@ -1,6 +1,7 @@
 import AVFoundation
 import CryptoKit
 import Foundation
+import WatchKit
 
 /// Records a spoken Margin on the Watch (#2487). During a phone call the call holds the iPhone's microphone, but the
 /// Watch's microphone still records. A finished recording is handed to `WatchLink`, which keeps it until the phone
@@ -19,11 +20,16 @@ final class WatchMarginRecorder: ObservableObject {
     /// An item was loaded when this recording began, so the listener chose a target and the screen names it.
     @Published private(set) var choiceWasShown = false
 
+    /// The microphone level while recording, for the level bars beside the clock (#5621). Not published: the bars read it
+    /// on their own fast timeline, so Home's once-a-second redraw is not touched.
+    let level = WatchRecordingLevel()
+
     private let capture = WatchMarginCapture()
     private let link: WatchLink
     private var currentId: String?
     /// True while a start or stop is still with the capture actor, so a second tap waits its turn.
     private var isSwitching = false
+    private var levelPoll: Task<Void, Never>?
 
     init(link: WatchLink = .shared) {
         self.link = link
@@ -54,7 +60,25 @@ final class WatchMarginRecorder: ObservableObject {
         }
     }
 
-    func start(target: WatchRecordingTarget = .session) async {
+    /// A tap on the watch-face complication (#5621): start a Margin on what the listener is hearing now, or, when one is
+    /// already recording or a start or stop is in flight, only show it. It waits (at most 1.5 s) until the Watch knows
+    /// what the phone is doing, holding the switching gate the whole time so a second tap can't start another.
+    func startFromOneTap() {
+        guard WatchOneTapAction.decide(isRecording: isRecording, isSwitching: isSwitching) == .start else { return }
+        isSwitching = true
+        Task {
+            await link.whenReady(ceiling: 1.5)
+            let now = Date()
+            let playing = link.nowPlayingForOneTap(now: now)
+            let target = WatchRecordingTarget.forOneTap(nowPlaying: playing, sessionRuns: link.home(now: now).session != nil)
+            await start(target: target, oneTapNowPlaying: playing)
+            isSwitching = false
+        }
+    }
+
+    /// `oneTapNowPlaying` is the item a complication tap judged by (#5621), so a stale board it ignored is not paused or
+    /// named either. Home's buttons leave it out and use the board as Home shows it.
+    func start(target: WatchRecordingTarget = .session, oneTapNowPlaying: WatchNowPlaying?? = nil) async {
         guard !isRecording else { return }
         guard await AVAudioApplication.requestRecordPermission() else {
             state = .failed("Spoken Margins can't use the microphone. Turn it on in the Watch app on your iPhone.")
@@ -62,16 +86,20 @@ final class WatchMarginRecorder: ObservableObject {
         }
         let id = UUID().uuidString.lowercased()
         do {
+            // The "speak now" cue, before the record category is set, so a recording can't mute it or catch its tone (#5621).
+            WKInterfaceDevice.current().play(.start)
             try await capture.start(id: id)
             currentId = id
             let now = Date()
+            let nowPlaying = oneTapNowPlaying ?? link.nowPlaying(now: now)
             // Record pauses the phone's item, as a Margin on the phone does (#3494).
-            var plan = WatchRecordingPlan.begin(target: target, nowPlaying: link.nowPlaying(now: now), phoneNow: link.phoneTime(of: now))
+            var plan = WatchRecordingPlan.begin(target: target, nowPlaying: nowPlaying, phoneNow: link.phoneTime(of: now))
             // A pause that never left the Watch (the phone out of reach) is not ours to undo later with a Play.
             if let pause = plan.pauseOnStart, !link.sendTransport(pause) { plan.pausedPhone = false }
             self.plan = plan
-            choiceWasShown = link.nowPlaying(now: now) != nil
+            choiceWasShown = nowPlaying != nil
             state = .recording(since: now)
+            pollLevel()
         } catch {
             WatchDiagnostics.failed("recordingStartFailed", error: error)
             state = .failed(ListenerErrorText.line(prefix: "Couldn't start recording:", error: error))
@@ -84,7 +112,9 @@ final class WatchMarginRecorder: ObservableObject {
         currentId = nil
         state = .idle
         self.plan = nil
+        stopPollingLevel()
         let finished = await capture.stop()
+        playStopHaptics()
         resumePhone(after: plan)
         guard let finished else {
             WatchDiagnostics.failed("recordingNotSaved")
@@ -100,8 +130,35 @@ final class WatchMarginRecorder: ObservableObject {
         currentId = nil
         state = .idle
         self.plan = nil
+        stopPollingLevel()
         await capture.discard()
         resumePhone(after: plan)
+    }
+
+    /// Two clicks, a quarter second apart: the recording stopped (#5621). Discard plays none.
+    private func playStopHaptics() {
+        WKInterfaceDevice.current().play(.click)
+        Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            WKInterfaceDevice.current().play(.click)
+        }
+    }
+
+    /// Reads the microphone level about eight times a second while recording.
+    private func pollLevel() {
+        levelPoll?.cancel()
+        levelPoll = Task { [capture, level] in
+            while !Task.isCancelled {
+                if let power = await capture.averagePower(), !Task.isCancelled { level.fraction = WatchLevelMeter.fraction(averagePower: Double(power)) }
+                try? await Task.sleep(for: .milliseconds(125))
+            }
+        }
+    }
+
+    private func stopPollingLevel() {
+        levelPoll?.cancel()
+        levelPoll = nil
+        level.fraction = 0
     }
 
     /// Plays the phone's item again, but only if this recording paused it (#3494).
@@ -137,6 +194,7 @@ actor WatchMarginCapture {
             AVNumberOfChannelsKey: 1,
             AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue
         ])
+        recorder.isMeteringEnabled = true // the level bars beside the clock (#5621)
         guard recorder.record() else {
             recorder.stop() // its audio queue may be running; freed unstopped, it crashes (#3633)
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
@@ -144,6 +202,13 @@ actor WatchMarginCapture {
         }
         self.recorder = recorder
         self.url = url
+    }
+
+    /// The microphone's average power in decibels just now, for the level bars. Nil when nothing is recording.
+    func averagePower() -> Float? {
+        guard let recorder, recorder.isRecording else { return nil }
+        recorder.updateMeters()
+        return recorder.averagePower(forChannel: 0)
     }
 
     /// Stops the recorder, releases the microphone and checksums the closed file. Nil when nothing was recording or
@@ -189,4 +254,11 @@ actor WatchMarginCapture {
             }
         }
     }
+}
+
+/// The latest microphone level, 0 (silence) to 1 (loud speech), as `WatchLevelMeter` maps it (#5621). A plain holder,
+/// not observable: the level bars read it on their own timeline.
+@MainActor
+final class WatchRecordingLevel {
+    var fraction: Double = 0
 }
