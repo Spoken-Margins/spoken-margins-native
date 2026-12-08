@@ -2797,10 +2797,33 @@ private struct RoundPlaybackButtonStyle: ButtonStyle {
         let side: CGFloat = compactTransport ? PlayerSplitControlSize.skipDiameter : 62
         configuration.label
             .font(compactTransport ? .title3 : .title2)
+            .modifier(CompactTransportGlyph(isOn: compactTransport))
             .foregroundStyle(.white)
             .frame(width: side, height: side)
             .background(AppColors.watchControl.opacity(configuration.isPressed ? 0.72 : 1))
             .clipShape(Circle())
+    }
+}
+
+/// The compact transport's glyphs stop growing at `cap` (#5803): its circles stay 44 / 56 pt at every text size, and at
+/// accessibility5 a `.title3` "gobackward.15" outgrew its 44 pt circle and was clipped to just "15", so back and forward
+/// looked the same (Test Desk on 8de22e4). Past the cap a long press shows the button full size (the Large Content
+/// Viewer), as the compact time does. Now's larger circles keep their growing glyphs.
+private struct CompactTransportGlyph: ViewModifier {
+    /// `PlayerDockLayout.compactGlyphCap`.
+    static let cap: DynamicTypeSize = .xLarge
+
+    let isOn: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isOn {
+            content
+                .dynamicTypeSize(...Self.cap)
+                .accessibilityShowsLargeContentViewer()
+        } else {
+            content
+        }
     }
 }
 
@@ -2836,6 +2859,7 @@ private struct MainPlaybackButtonStyle: ButtonStyle {
         let side: CGFloat = compactTransport ? PlayerSplitControlSize.playDiameter : 76
         configuration.label
             .font(compactTransport ? .title3 : .title2)
+            .modifier(CompactTransportGlyph(isOn: compactTransport))
             .foregroundStyle(AppColors.interjectText)
             .frame(width: side, height: side)
             .background(AppColors.listeningAccent.opacity(configuration.isPressed ? 0.75 : 1))

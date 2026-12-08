@@ -45,6 +45,27 @@ class DockDynamicTypeTests(unittest.TestCase):
         # Otherwise one footer outside the bounded/unbounded branches, so folding the dock never rebuilds the switch.
         self.assertIn("if !(isActive && yieldsToCard) { measuredFooter }", dock)
 
+    def test_the_compact_transport_glyphs_stop_growing_inside_their_circles(self):
+        # #5803, Test Desk on 8de22e4: the compact dock's 44 pt circles stay that size at every text size, and at
+        # accessibility5 the growing glyph was clipped to "15", so back and forward looked the same.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        for style in ("private struct RoundPlaybackButtonStyle", "private struct MainPlaybackButtonStyle"):
+            body = playback[playback.index(style):playback.index("\n}\n", playback.index(style))]
+            self.assertIn(".modifier(CompactTransportGlyph(isOn: compactTransport))", body, style)
+        glyph = playback[playback.index("private struct CompactTransportGlyph"):]
+        glyph = glyph[:glyph.index("\n}\n")]
+        self.assertIn(".dynamicTypeSize(...Self.cap)", glyph)
+        self.assertIn(".accessibilityShowsLargeContentViewer()", glyph)
+        cap = re.search(r"static let cap: DynamicTypeSize = \.(\w+)", glyph).group(1)
+        layout = (ROOT / "Packages/SessionKit/Sources/SessionKit/PlayerDockLayout.swift").read_text()
+        self.assertIn(f"public static let compactGlyphCap: TextSize = .{cap}", layout, "the app's cap is the tested one")
+
+    def test_the_compact_dock_rows_keep_their_full_height(self):
+        # Test Desk on 8de22e4: at accessibility5 Record's microphone was cut at its top and bottom in the compact dock.
+        dock = _strip((APP / "PlaybackCompactDock.swift").read_text())
+        body = dock[dock.index("var body: some View"):dock.index("private var progressBand")]
+        self.assertIn(".fixedSize(horizontal: false, vertical: true)", body)
+
     def test_the_transport_and_the_rows_under_it_stay_in_view(self):
         # #5458 follow-up: in landscape at large text a fixed floor left play/pause above the scroll's visible top.
         playback = _strip((APP / "PlaybackScreen.swift").read_text())

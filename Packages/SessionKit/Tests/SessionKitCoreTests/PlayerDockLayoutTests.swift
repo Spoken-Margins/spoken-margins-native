@@ -113,4 +113,16 @@ final class CompactDockLayoutTests: XCTestCase {
         let dock = PlayerDockLayout.compactHeight(size: .large, timeBeside: true, bottomSafeArea: 0, laneShowing: false)
         XCTAssertLessThanOrEqual(dock, 200)
     }
+
+    func testTheTransportGlyphsStopGrowingWhileTheyFitTheirCircles() {
+        // #5803, Test Desk on 8de22e4: at accessibility5 a `.title3` glyph (55 pt) in the 44 pt skip circle lost its
+        // arrow, so back and forward both read "15". Past the cap the glyph stays at the cap's size; at the cap it is no
+        // wider than half the skip circle, which leaves the text skip icon (chevron, gap, lines) inside it too.
+        let cap = PlayerDockLayout.compactGlyphCap
+        XCTAssertFalse(cap.isAccessibilitySize)
+        XCTAssertLessThanOrEqual(cap.title3, PlayerDockLayout.compactSkipDiameter / 2)
+        XCTAssertGreaterThan(PlayerDockLayout.TextSize.accessibility5.title3, PlayerDockLayout.compactSkipDiameter,
+                             "uncapped, the largest glyph is wider than its circle")
+        XCTAssertGreaterThanOrEqual(cap, .large, "the default size keeps its glyphs")
+    }
 }

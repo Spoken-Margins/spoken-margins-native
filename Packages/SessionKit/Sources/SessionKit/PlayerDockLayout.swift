@@ -98,6 +98,10 @@ public enum PlayerDockLayout {
     /// The largest size the compact time's words grow to. Past it a long press shows them full size (the Large Content
     /// Viewer), as the pill and the bar labels do: at accessibility5 the time alone took 64 pt of the list's room.
     public static let timeTextCap: TextSize = .accessibility2
+    /// The largest size the compact transport's glyphs grow to. The circles never grow, so a glyph past half a skip
+    /// circle's width is clipped: at accessibility5 "gobackward.15" lost its arrow and back read the same as forward
+    /// (Test Desk on 8de22e4). Past the cap a long press shows the button full size (the Large Content Viewer).
+    public static let compactGlyphCap: TextSize = .xLarge
 
     /// Whether the time sits beside the transport. It never does at accessibility sizes; otherwise it does when it fits,
     /// and on its own line above the centred transport when it doesn't (never cut off).
@@ -120,6 +124,11 @@ public enum PlayerDockLayout {
         /// `.subheadline`, the time's style.
         public var subheadline: Double {
             [12, 13, 14, 15, 17, 19, 21, 25, 30, 36, 42, 49][rawValue]
+        }
+
+        /// `.title3`, the compact transport's glyphs.
+        public var title3: Double {
+            [17, 18, 19, 20, 22, 24, 26, 31, 37, 43, 49, 55][rawValue]
         }
 
         /// `.headline`, Add a Margin's style.

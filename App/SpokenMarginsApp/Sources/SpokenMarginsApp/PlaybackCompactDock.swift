@@ -46,6 +46,9 @@ struct PlaybackCompactDock<Transport: View, MarginRow: View>: View {
                 marginRow
                     .padding(.top, CGFloat(PlayerDockLayout.transportToMarginRow))
             }
+            // Each row at its full height: at accessibility5 Record's microphone was cut at its top and bottom here
+            // while the same button on Now, in a scroll, grew to fit it (Test Desk on 8de22e4).
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, sidePadding)
         }
         .accessibilityElement(children: .contain)
