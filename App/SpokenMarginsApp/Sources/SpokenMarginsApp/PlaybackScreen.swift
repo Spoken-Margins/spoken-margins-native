@@ -45,6 +45,7 @@ struct PlaybackScreen: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.firstRunGuide) private var firstRunGuide
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var selectedPane: PlaybackPane = .now
     @State private var timelineDock = TimelineEditingDock()
     /// The height of the cards pinned over the panes (a friend's Margin, a footnote, the speech ask, the failure tag). The
@@ -629,7 +630,8 @@ struct PlaybackScreen: View {
     private var playbackControls: some View {
         dockRows
         // The pane switch is the dock's first row. At accessibility sizes it is pinned outside the dock's scroll, so a
-        // listener with large text can always reach Timeline and Margins (#5458); at other sizes it is stacked as before.
+        // listener with large text can always reach Timeline and Margins (#5458), with the progress bar under it (#5898);
+        // at other sizes it is stacked as before.
         .boundedScrollDock(
             dynamicTypeSize.isAccessibilitySize, spacing: PlaybackPositionSlider.rowGapOverlap,
             outsideHeight: Self.dockTopPadding + Self.dockBottomPadding,
@@ -638,8 +640,16 @@ struct PlaybackScreen: View {
             cardShowing: pinnedTopHeight > 0.5, reserve: CGFloat(BoundedDockHeight.nowPaneReserve),
             availableHeight: paneAreaHeight
         ) {
-            PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)
-                .id("playback.timeline")
+            // One view, so the dock measures the pinned header's whole height.
+            VStack(spacing: PlaybackPositionSlider.rowGapOverlap) {
+                PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)
+                    .id("playback.timeline")
+                // The progress bar and both times are pinned under the switch at accessibility sizes, so they never
+                // scroll under it (#5898). In the scrolling rows, Mark complete arriving at three quarters of an item
+                // made them taller than the dock, and resting at the bottom put the bar under the switch on an iPhone SE
+                // at accessibility3 and 5. The chapter row stays a scroll up, as #1933 chose.
+                if pinsProgressUnderSwitch { playbackPosition.dockPinnedUnderHeader() }
+            }
         }
         .padding(.horizontal, 22)
         .padding(.top, Self.dockTopPadding)
@@ -682,7 +692,9 @@ struct PlaybackScreen: View {
                 .onAppear { splitChapterRowVisible = true }
                 .onDisappear { splitChapterRowVisible = false }
             }
-            playbackPosition
+            // At accessibility sizes in the stacked dock the progress bar and times are pinned with the pane switch
+            // instead (`playbackControls`, #5898).
+            if !pinsProgressUnderSwitch { playbackPosition }
             // At large text in a short landscape window, the transport and every row under it stay in view (#5458).
             playbackTransport.dockKeepsInView()
             playbackDockBottomRow
@@ -718,6 +730,14 @@ struct PlaybackScreen: View {
 
     /// The line along the dock's top, and between the landscape split's column and pane (#5490): one colour, one use.
     private static let dockHairline = Color.white.opacity(0.18)
+
+    /// Whether the progress bar and times are pinned under the pane switch (#5898): in the stacked dock at accessibility
+    /// sizes, but not in a short landscape window. There a header taller by the bar comes out of the Now pane's reserve
+    /// once the rows are at their floor, and Back to playing covered the page again on an iPhone SE (#5483, #5514; audit
+    /// on 0639335). The landscape split's column (#5490) has no pinned header, so the bar stays in its rows.
+    private var pinsProgressUnderSwitch: Bool {
+        activeSplit == nil && dynamicTypeSize.isAccessibilitySize && verticalSizeClass != .compact
+    }
     private static let dockTopPadding: CGFloat = 6
     private static let dockBottomPadding: CGFloat = 2
 
@@ -1319,8 +1339,8 @@ struct PlaybackScreen: View {
                 ))
             }
 
-            // The chapter title is not repeated here: the dock's chapter row, right above the bar, already shows it
-            // and opens the same item details (#1475).
+            // The chapter title is not repeated here: the dock's chapter row, right above the bar (just under it at
+            // accessibility sizes, #5898), already shows it and opens the same item details (#1475).
         }
         // A container, so the title button and the lines below keep their own identifiers: an identifier on a plain
         // stack is copied onto every child, which made the old Library chevron the first "playback.title" button (#2894).
@@ -1409,6 +1429,7 @@ struct PlaybackScreen: View {
             } trailing: {
                 Text("−\(formatPlaybackTime(displayMediaRemainingMs))")
                     .frame(minWidth: 42, alignment: scrubberLabelsUnderBar ? .trailing : .leading)
+                    .accessibilityIdentifier("playback.timeLeft.label")
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(AppColors.watchSecondary)
