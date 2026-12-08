@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from sm_paths import owner_overlay  # noqa: E402
 
-PHONE_BUILDS = {'scripts/phone-build', '.github/workflows/phone-build.yml'}
+# testflight-owner.yml is the phone build sent to the owner alone, exported internal-only (#6036).
+PHONE_BUILDS = {'scripts/phone-build', '.github/workflows/phone-build.yml', '.github/workflows/testflight-owner.yml'}
 XCCONFIG = 'Config/PhoneBuild.xcconfig'
 _spec = importlib.util.spec_from_file_location('phone_build_settings', ROOT / 'scripts/phone_build_settings.py')
 phone_build_settings = importlib.util.module_from_spec(_spec)
