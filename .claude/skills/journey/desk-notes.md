@@ -135,6 +135,15 @@ to the requested names before uploading.
   still pass. Look at a new section on a fresh install.
 - 2026-12-07, #5967: Settings rows drop their icon tiles at accessibility sizes, by design. Check tiles at
   `extra-extra-extra-large`, the largest size that shows them.
+- 2026-12-08, #5971: an erased device's microphone follows the Mac's default input, which is the owner's real one. Right
+  after every `--pool`, before installing the app, run `python3 ops/audio-loopback/sim_input_guard.py --pin "$UDID"`.
+- 2026-12-08, #5971: `ax-look` also lists controls behind a sheet, so an id tap can land on the sheet. A script that kept
+  tapping after a miss under "Where should this go?" started a recording from the real microphone. Stop at the first
+  missed tap, and check that the sheet is gone before the next one.
+- 2026-12-08, #5971: a hand-made device (the iPhone SE line above) booted by UDID gets no first-boot allowance, so one
+  early SpringBoard restart stops it. Three in a row stopped that way. Use `--pool` or `--fresh`.
+- 2026-12-08, #5971: at AX5, compare icons with the same ones at AX3. A fixed-size, clipped button cut the arrows off
+  back and forward while the ids, labels and frames all read fine.
 - Never tap `playback.interject.button` or a Record button without a fresh `sim_input_guard.py` pass chained in the
   same command (SKILL.md step 3a).
 
