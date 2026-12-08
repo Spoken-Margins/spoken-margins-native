@@ -541,6 +541,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     // MARK: - Mounting
 
     private func mount(_ model: Gate1AppModel, size: CGSize, textSize: DynamicTypeSize) throws -> Mounted {
+        // The host app holds its main thread to an iPhone's 1 MB stack (#5995), so mounting a player deeper than the
+        // phone allows crashes here as it did on the owner's phone (#5993). Without the limit this test can't see that.
+        _ = try XCTUnwrap(IPhoneStackLimit.installedMainThreadGuard, "the iPhone stack limit is not installed in the test host (#5995)")
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
         // A landscape phone window is compact in height, as on a real iPhone SE: the screen keeps the progress bar in the
