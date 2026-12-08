@@ -56,6 +56,9 @@ struct ExperienceLibraryScreen: View {
     /// A spoken note opened from its row, here or on a pushed collection's screen: it has its own screen, not the text
     /// item screen (#3108).
     @State private var openedNote: SpokenNoteOpening?
+    /// This appearance's Getting started rows (#5873): worked out once as the Library appears, so a row ticked now shows
+    /// ticked until the next appearance.
+    @State private var gettingStartedRows: [GettingStarted.Row] = []
     /// How item rows are built and what their actions open: a note's export, rename and play, Add to Collection (#5473).
     @StateObject private var rowFlows = LibraryItemRowFlows()
     @Environment(\.scenePhase) private var scenePhase
@@ -166,9 +169,10 @@ struct ExperienceLibraryScreen: View {
                 items
 
                 if model.isFirstSessionEligible {
-                    // A new install (#5873, #5836): Getting started rows replace the tour strip.
-                    if !model.isGettingStartedDismissed, screenState.allowsAddingContent {
-                        GettingStartedSection()
+                    // A new install (#5873, #5836): Getting started rows replace the tour strip. Placed only while this
+                    // appearance has a row, so the last row's leaving leaves no blank cell; the ✕ hides it at once.
+                    if !gettingStartedRows.isEmpty, !model.isGettingStartedDismissed {
+                        GettingStartedSection(rows: gettingStartedRows)
                             .experienceListBlock(horizontalSizeClass: horizontalSizeClass)
                     }
                 } else if model.shouldShowOnboardingCard, screenState.allowsAddingContent {
@@ -210,7 +214,14 @@ struct ExperienceLibraryScreen: View {
                 .environmentObject(model)
         }
         .playQueueSheet(isPresented: $isPlayQueuePresented, model: model)
-        .onAppear { model.loadPlayQueue() }
+        .onAppear {
+            model.loadPlayQueue()
+            gettingStartedRows = model.gettingStartedRowsForAppearance(allowsAddingContent: screenState.allowsAddingContent)
+        }
+        // A fresh install's launch can draw the Library before its first read marks it eligible.
+        .onChange(of: model.isFirstSessionEligible && screenState.allowsAddingContent) { _, draws in
+            if draws { gettingStartedRows = model.gettingStartedRowsForAppearance(allowsAddingContent: true) }
+        }
         .trackedFullScreenCover(item: $openedNote) { opening in
             SpokenNoteRecordingView(opening: opening).environmentObject(model)
         }

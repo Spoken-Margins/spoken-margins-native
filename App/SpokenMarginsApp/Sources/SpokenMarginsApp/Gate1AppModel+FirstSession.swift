@@ -81,15 +81,18 @@ extension Gate1AppModel {
         UserDefaults.standard.bool(forKey: GettingStarted.dismissedKey)
     }
 
-    /// The rows one Library appearance draws, and stores what it showed ticked so those are gone from the next.
-    func gettingStartedRowsForAppearance() -> [GettingStarted.Row] {
+    /// The rows one Library appearance draws, and stores what it showed ticked so those are gone from the next. None,
+    /// and nothing stored, when the section isn't drawn; the Library then places no section at all.
+    func gettingStartedRowsForAppearance(allowsAddingContent: Bool) -> [GettingStarted.Row] {
         let defaults = UserDefaults.standard
         let shown = GettingStarted.rows(stored: defaults.stringArray(forKey: GettingStarted.shownTickedKey))
-        let ticks = gettingStartedTicks
-        let rows = GettingStarted.visibleRows(order: gettingStartedOrder, ticks: ticks, shownTickedOnce: shown)
-        let next = GettingStarted.shownTickedAfterAppearance(previous: shown, ticks: ticks)
-        if next != shown { defaults.set(next.map(\.rawValue).sorted(), forKey: GettingStarted.shownTickedKey) }
-        return rows
+        let appearance = GettingStarted.appearance(
+            eligible: isFirstSessionEligible && allowsAddingContent, dismissed: isGettingStartedDismissed,
+            order: gettingStartedOrder, ticks: gettingStartedTicks, shownTickedOnce: shown)
+        if appearance.shownTicked != shown {
+            defaults.set(appearance.shownTicked.map(\.rawValue).sorted(), forKey: GettingStarted.shownTickedKey)
+        }
+        return appearance.rows
     }
 
     func dismissGettingStarted() {

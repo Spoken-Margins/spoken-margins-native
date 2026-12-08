@@ -78,6 +78,28 @@ public enum GettingStarted {
         previous.union(ticks)
     }
 
+    /// What one Library appearance draws, and the shown-ticked set it stores so its ticked rows are gone from the next.
+    public struct Appearance: Equatable, Sendable {
+        public let rows: [Row]
+        public let shownTicked: Set<Row>
+
+        /// Whether the Library places the section at all. With no row left it doesn't, so no blank List cell is left
+        /// behind (the audit on PR #5962).
+        public var drawsSection: Bool { !rows.isEmpty }
+    }
+
+    /// One Library appearance. A section that isn't drawn (an existing install, the ✕, no row left) draws no rows and
+    /// marks nothing shown.
+    public static func appearance(
+        eligible: Bool, dismissed: Bool, order: [Row], ticks: Set<Row>, shownTickedOnce: Set<Row>
+    ) -> Appearance {
+        let rows = visibleRows(order: order, ticks: ticks, shownTickedOnce: shownTickedOnce)
+        guard isVisible(eligible: eligible, dismissed: dismissed, visibleRows: rows) else {
+            return Appearance(rows: [], shownTicked: shownTickedOnce)
+        }
+        return Appearance(rows: rows, shownTicked: shownTickedAfterAppearance(previous: shownTickedOnce, ticks: ticks))
+    }
+
     /// The header's VoiceOver label: "Getting started, 2 left".
     public static func headerAccessibilityLabel(openCount: Int) -> String {
         openCount == 0 ? "Getting started, all done" : "Getting started, \(openCount) left"

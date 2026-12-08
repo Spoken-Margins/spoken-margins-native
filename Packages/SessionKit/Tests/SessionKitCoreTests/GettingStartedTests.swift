@@ -45,6 +45,28 @@ final class GettingStartedTests: XCTestCase {
         XCTAssertFalse(GettingStarted.isVisible(eligible: false, dismissed: false, visibleRows: [.margin]), "existing installs keep the strip")
     }
 
+    /// The audit on PR #5962: once every row had shown ticked, the Library still placed the section, an empty List cell.
+    /// An appearance with no row to draw draws no section, and one that draws nothing marks nothing shown.
+    func testAnAppearanceWithNoRowLeftDrawsNoSection() {
+        let order = GettingStarted.rows(pickedTile: nil)
+        let all = Set(GettingStarted.Row.allCases)
+        let lastTicks = GettingStarted.appearance(eligible: true, dismissed: false, order: order, ticks: all, shownTickedOnce: [.margin, .follow])
+        XCTAssertEqual(lastTicks.rows, [.safari], "the last row shows ticked once")
+        XCTAssertTrue(lastTicks.drawsSection)
+        XCTAssertEqual(lastTicks.shownTicked, all)
+
+        let afterLast = GettingStarted.appearance(eligible: true, dismissed: false, order: order, ticks: all, shownTickedOnce: lastTicks.shownTicked)
+        XCTAssertEqual(afterLast.rows, [])
+        XCTAssertFalse(afterLast.drawsSection, "the last row took the section, so no blank cell is placed")
+
+        let dismissed = GettingStarted.appearance(eligible: true, dismissed: true, order: order, ticks: [.margin], shownTickedOnce: [])
+        XCTAssertFalse(dismissed.drawsSection)
+        XCTAssertEqual(dismissed.shownTicked, [], "a hidden section marks no tick as shown")
+        let existingInstall = GettingStarted.appearance(eligible: false, dismissed: false, order: order, ticks: [.margin], shownTickedOnce: [])
+        XCTAssertFalse(existingInstall.drawsSection)
+        XCTAssertEqual(existingInstall.shownTicked, [])
+    }
+
     func testWordsAndStoredNames() {
         XCTAssertEqual(GettingStarted.Row.allCases.map(\.title), ["Make your first Margin", "Follow a show you like", "Save pages from Safari"])
         XCTAssertEqual(GettingStarted.Row.allCases.map(\.buttonTitle), ["Try it", "Browse", "Set up"])

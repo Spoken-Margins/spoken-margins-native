@@ -43,65 +43,57 @@ enum GettingStartedActions {
 
 /// #5873, #5836: the Library's Getting started rows for a new install. Up to three rows, each one tap to its action;
 /// a row ticks when done, shows ticked on the next Library appearance, then leaves. The section goes with its last row,
-/// or with the ✕ (Help keeps the open rows).
+/// or with the ✕ (Help keeps the open rows). The Library works out the appearance's `rows` and places this only when
+/// there is one, so no empty List cell is left behind.
 struct GettingStartedSection: View {
     @EnvironmentObject private var model: Gate1AppModel
     @EnvironmentObject private var drawer: CatalogDrawerModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var rows: [GettingStarted.Row] = []
+    let rows: [GettingStarted.Row]
     @State private var appeared = false
 
     var body: some View {
         let ticks = model.gettingStartedTicks
-        // A VStack, not a Group: with no rows yet a Group has no child, so its onAppear never ran and the section never
-        // drew (Test Desk on b8a24e4e).
-        VStack(spacing: 0) {
-            if !rows.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("Getting started")
-                            .font(.title3.bold())
-                            .fontDesign(.serif)
-                            .foregroundStyle(AppColors.text)
-                            .accessibilityAddTraits(.isHeader)
-                            .accessibilityLabel(GettingStarted.headerAccessibilityLabel(
-                                openCount: rows.filter { !ticks.contains($0) }.count))
-                        Spacer(minLength: 8)
-                        Button(action: model.dismissGettingStarted) {
-                            Image(systemName: "xmark")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(AppColors.secondaryText)
-                                .frame(width: 44, height: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Hide Getting started")
-                        .accessibilityIdentifier("library.gettingStarted.dismiss")
-                    }
-                    VStack(spacing: 0) {
-                        ForEach(Array(rows.enumerated()), id: \.element) { index, row in
-                            if index > 0 { Divider().padding(.leading, 52) }
-                            GettingStartedRowView(
-                                row: row, isDone: ticks.contains(row),
-                                needsInternet: row == .follow && model.connectivity.isOffline
-                            ) {
-                                GettingStartedActions.perform(row, model: model, drawer: drawer, inHelp: false)
-                            }
-                        }
-                    }
-                    .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(AppColors.border) }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Getting started")
+                    .font(.title3.bold())
+                    .fontDesign(.serif)
+                    .foregroundStyle(AppColors.text)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityLabel(GettingStarted.headerAccessibilityLabel(
+                        openCount: rows.filter { !ticks.contains($0) }.count))
+                Spacer(minLength: 8)
+                Button(action: model.dismissGettingStarted) {
+                    Image(systemName: "xmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(AppColors.secondaryText)
+                        .frame(width: 44, height: 44)
                 }
-                .opacity(appeared || reduceMotion ? 1 : 0)
-                .offset(y: appeared || reduceMotion ? 0 : 12)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("library.gettingStarted")
+                .buttonStyle(.plain)
+                .accessibilityLabel("Hide Getting started")
+                .accessibilityIdentifier("library.gettingStarted.dismiss")
             }
+            VStack(spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.element) { index, row in
+                    if index > 0 { Divider().padding(.leading, 52) }
+                    GettingStartedRowView(
+                        row: row, isDone: ticks.contains(row),
+                        needsInternet: row == .follow && model.connectivity.isOffline
+                    ) {
+                        GettingStartedActions.perform(row, model: model, drawer: drawer, inHelp: false)
+                    }
+                }
+            }
+            .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(AppColors.border) }
         }
-        .onAppear {
-            rows = model.gettingStartedRowsForAppearance()
-            withMotion(.easeOut(duration: 0.3)) { appeared = true }
-        }
+        .opacity(appeared || reduceMotion ? 1 : 0)
+        .offset(y: appeared || reduceMotion ? 0 : 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("library.gettingStarted")
+        .onAppear { withMotion(.easeOut(duration: 0.3)) { appeared = true } }
     }
 }
 
