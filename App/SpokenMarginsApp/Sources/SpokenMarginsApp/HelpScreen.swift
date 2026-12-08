@@ -186,7 +186,7 @@ extension HelpScreen {
                         .font(.system(size: 18, weight: .semibold)) // fixed: the glyph stays inside its 44 pt circle at AX5
                         .foregroundStyle(AppColors.onEvergreen)
                         .frame(width: 44, height: 44)
-                        .background(AppColors.primaryAction, in: Circle())
+                        .background(AppColors.evergreen, in: Circle()) // the audited "label on evergreen" pair
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("How it works")

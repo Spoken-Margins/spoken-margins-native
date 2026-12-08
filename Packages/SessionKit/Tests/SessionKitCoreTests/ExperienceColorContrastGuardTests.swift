@@ -316,6 +316,8 @@ final class AppColorUsageGuardTests: XCTestCase {
         // #5584: a Library collection row's stack. The two card edges behind the next entry's picture (light, dark) and an
         // empty collection's dashed front card; no text on any of them.
         "secondaryText@0.28": .noText, "secondaryText@0.5": .noText, "secondaryText@0.62": .noText, "secondaryText@0.6": .noText,
+        // #5873: a Getting started row's open circle, a 2 pt outline with no text in it.
+        "secondaryText@0.65": .noText,
         // #1799: the club picture's travelling Margin, a small card with no text on it.
         "ochre@0.3": .noText,
         // #5475: Find the good parts. The refused Paste's box has its message on ochre at 0.14 (`tintedFillPairs`); the
