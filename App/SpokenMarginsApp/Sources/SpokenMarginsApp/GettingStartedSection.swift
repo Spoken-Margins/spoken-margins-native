@@ -54,7 +54,9 @@ struct GettingStartedSection: View {
 
     var body: some View {
         let ticks = model.gettingStartedTicks
-        Group {
+        // A VStack, not a Group: with no rows yet a Group has no child, so its onAppear never ran and the section never
+        // drew (Test Desk on b8a24e4e).
+        VStack(spacing: 0) {
             if !rows.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .firstTextBaseline) {
@@ -108,6 +110,8 @@ struct GettingStartedRowView: View {
     let row: GettingStarted.Row
     let isDone: Bool
     var needsInternet = false
+    /// Help's List already insets its rows, so it passes 0; the Library's grouped panel uses 12.
+    var horizontalPadding: CGFloat = 12
     let action: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -120,6 +124,8 @@ struct GettingStartedRowView: View {
                     HStack(alignment: .top, spacing: 14) { tick; label }
                     if !isDone { button.padding(.leading, 40) }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 10)
             } else {
                 HStack(spacing: 14) {
                     tick
@@ -129,7 +135,7 @@ struct GettingStartedRowView: View {
                 }
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, horizontalPadding)
         .frame(minHeight: 58)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(isDone ? "\(row.title), done" : row.title)

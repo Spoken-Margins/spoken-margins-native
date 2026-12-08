@@ -18,7 +18,8 @@ struct HelpScreen: View {
                         Section("Getting started") {
                             ForEach(open) { row in
                                 GettingStartedRowView(row: row, isDone: false,
-                                                      needsInternet: row == .follow && model.connectivity.isOffline) {
+                                                      needsInternet: row == .follow && model.connectivity.isOffline,
+                                                      horizontalPadding: 0) {
                                     GettingStartedActions.perform(row, model: model, drawer: drawer, inHelp: true)
                                 }
                             }
@@ -182,7 +183,7 @@ extension HelpScreen {
             Button(action: model.playWelcomeFromStart) {
                 HStack(spacing: 14) {
                     Image(systemName: "play.fill")
-                        .font(.body.weight(.semibold))
+                        .font(.system(size: 18, weight: .semibold)) // fixed: the glyph stays inside its 44 pt circle at AX5
                         .foregroundStyle(AppColors.onEvergreen)
                         .frame(width: 44, height: 44)
                         .background(AppColors.primaryAction, in: Circle())
