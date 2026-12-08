@@ -386,21 +386,23 @@ The script for this journey is not written: scripts follow breaks found on the p
 
 ## J17 — Your AI round trip
 
-A listener asks their own AI (Claude, ChatGPT or another) for a short brief and brings the list back (#5472, Design 2a). Spoken Margins runs no AI; the listener copies or shares the prompt and pastes the reply.
+A listener asks their own AI (Claude, ChatGPT or another) for a crash course and brings the list back (#5472; four job tiles since #5604, Design 2026-12-03). Spoken Margins runs no AI; the listener copies the brief and pastes the reply.
 
-**Starting state:** a fresh install (Last list "None yet"), online. For step 2, either no listening signals recorded or some (a followed show played).
+**Starting state:** a fresh install (nothing followed, no list yet), online.
 
 1. Open Settings › Connected Apps › Your AI.
-   - Pass: sections "1 · Start a chat" and "2 · Bring the list back" are on screen, and Last list reads "None yet" on a fresh install.
-2. Turn on **Include my listening signals**, then tap **Share with Your AI** (`yourAI.share`).
-   - Pass: one share sheet holds the prompt and "Spoken Margins listening signals.jsonl" (or, with nothing recorded, the prompt alone, with the "No listening signals yet" line under the button).
-3. Put a valid reply on the pasteboard (typed into Notes, then Select All and Copy; simulator `pbcopy` doesn't reach the app), and return to the app.
-   - Pass: Your AI's Paste row (`yourAI.pasteReply`) is there. If the Library card shows, its label reads "Your AI's reply" (`library.clipboardLink.aiReply`). Record whether it showed.
-4. Tap **Paste your AI's reply** on Your AI (one full-width row, #5608), and Allow Paste if iOS asks.
-   - Pass: "Reading your AI's list…", then the banner; the collection is in the Library; Last list shows the title, the time and the banner's line.
-5. Copy the prompt itself (Copy Prompt) and tap **Paste your AI's reply** on Your AI.
+   - Pass: "What should your AI help with?" over four tiles: New shows, Crash course, For a friend (plum), and Tidy my shows dimmed with "Follow a few shows first" (`yourAI.job.tidy`, not a button). Under them, "Bring it back": **Paste your AI's reply** with no "Last" line, **Choose a file**, and Quick Folder reading "Not chosen". The footnote reads "Nothing goes to an AI unless you copy or share it."
+2. Tap **Crash course** (`yourAI.job.crashCourse`).
+   - Pass: a sheet on "What do you want to learn?" with example chips; Next (`aiBrief.next`) is off while the field is blank; three progress dots.
+3. Tap the "Soil" chip, Next. On "Where are you starting?" Next stays off until a pick; tap **Know the basics**, Next, keep **All at once**, Next.
+   - Pass: the brief reads "You'll get back", a panel of three numbered lines, "Crash course: Soil", "About an hour, in order · a collection in your Library". There is no listening-history Share.
+4. Tap **Copy brief to my AI** (`aiBrief.copy`).
+   - Pass: the first circle reads "Copied", and the button becomes **Paste your AI's reply** (`aiBrief.paste`).
+5. Put a valid titled reply on the pasteboard (typed into Notes, then Select All and Copy; simulator `pbcopy` doesn't reach the app), and tap **Paste your AI's reply**. Allow Paste if iOS asks.
+   - Pass: "Reading your AI's reply…", then "In your Library" with the collection row, its first three entries numbered, and a pinned **Play All** (`aiBrief.playAll`); no banner shows behind the sheet. **Play All** starts the first item and closes the sheet; back on Your AI, the Paste row reads "Last: <title> · today".
+6. Copy the brief itself (Copy brief again) and tap **Paste your AI's reply** on Your AI.
    - Pass: the prompt message shows, and nothing is added.
-6. Copy a reply without its `schemaVersion` line and use + › Paste & go.
+7. Copy a reply without its `schemaVersion` line and use + › Paste & go.
    - Pass: "Your AI's list is missing its format line. Ask it for the JSON block again, in the format from the prompt." shows, and no text item is added.
 
 7. With Settings › About › Labs › **Find the good parts with your AI** on (`labs.goodParts`), open a text item of 20 minutes or more (`Contracts/fixtures/link-list/long-essay-with-appendices.txt` brought in as text) and tap ⋯ › **Find the good parts** (`item.menu.findGoodParts`). Tap **Ask your AI** and close the share sheet, then copy `Contracts/fixtures/link-list/brief-with-stops.json` (its one entry with stops applies to the open item) and **Paste your AI's reply** (`goodParts.paste`) (#5475).
@@ -412,7 +414,7 @@ The script for this journey is not written: scripts follow breaks found on the p
 
 **Variant: New shows** (#5474). A listener asks their AI for a named collection of shows and follows it.
 
-1. On Your AI, tap **New shows** (`yourAI.newShows`).
+1. On Your AI, tap **New shows** (`yourAI.job.newShows`).
    - Pass: a sheet opens on "What should the collection be about?" with the example chips; Next (`aiBrief.next`) is off while the field is blank.
 2. Tap the "Space news" chip, Next, tick **Podcasts**, Next, keep **A handful**, Next.
    - Pass: the brief reads "You'll get back", "Space news", "Up to 5 shows · a collection on Following".
@@ -424,6 +426,17 @@ The script for this journey is not written: scripts follow breaks found on the p
    - Pass: "Following 2 new shows"; the row closes the sheet and shows the "Space news" collection on Following.
 6. Copy plain chat text and tap Paste on a fresh brief.
    - Pass: "That's the chat, not the collection yet. …" in the ochre box; nothing is added.
+
+**Variant: Tidy my shows** (#5604). A listener with followed shows asks their AI to group some of them.
+
+1. With at least two shows followed, open Your AI and tap **Tidy my shows** (`yourAI.job.tidy`).
+   - Pass: "Which of your shows go together?" with example chips and two progress dots.
+2. Tap "Science", Next, keep **A full shelf**, Next.
+   - Pass: the brief shows four of the listener's own show covers, "Science", "Shows you already follow · a collection on Following", and the lock line "The brief lists the <n> shows you follow."
+3. Tap **Copy brief to my AI**, paste the brief into Notes.
+   - Pass: it lists each followed show as "name — link", with the links the app follows.
+
+**Variant: For a friend** (#5604). Name left blank: the brief reads "For a friend", "About an hour · a collection in your Library"; a pasted titled reply shows "In your Library" as in step 5.
 
 ## J18 — Rules from your AI round trip
 

@@ -35,6 +35,8 @@ public struct LinkListPasteRead: Equatable, Sendable {
     public private(set) var phase: Phase = .reading
     /// The named collection an added list left waiting (#5474), so the surface that pasted it can open its preview.
     public private(set) var aiListKey: String?
+    /// The Library collection an added list made or added to (#5604), so Your AI's brief can show "In your Library".
+    public private(set) var collectionID: String?
 
     public init(id: Int, surface: Surface) {
         self.id = id
@@ -42,10 +44,11 @@ public struct LinkListPasteRead: Equatable, Sendable {
     }
 
     /// Ends the read. Only the first outcome counts.
-    public mutating func finish(_ outcome: Phase, aiListKey: String? = nil) {
+    public mutating func finish(_ outcome: Phase, aiListKey: String? = nil, collectionID: String? = nil) {
         guard phase == .reading, outcome != .reading else { return }
         phase = outcome
         self.aiListKey = outcome == .added ? aiListKey : nil
+        self.collectionID = outcome == .added ? collectionID : nil
     }
 
     /// The read's outcome for `surface`: nil while it is still reading, and nil for every other surface.

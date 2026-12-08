@@ -230,8 +230,12 @@ public final class MarginDestinationQuestion {
 
     private func isVisible(_ destination: MarginDestination, context: Context) -> Bool {
         switch destination {
-        case .keepHere, .notes, .ai:
+        case .keepHere, .notes:
             return true
+        case .ai:
+            // #5604: "An AI" is no longer offered to new answers (Your AI is reached from Settings › Connected Apps).
+            // A listener who chose it still sees it, ticked, and can still open Your AI from it.
+            return current == .ai
         case .person:
             return Self.offersSend(context)
                 || context.quizAvailable
