@@ -160,10 +160,6 @@ extension Gate1AppModel {
         setGuidedOnboardingStage(.inactive)
     }
 
-    func continueGuidedOnboardingPastAI() {
-        changeOnboardingProgress { $0.continuePastAI() }
-    }
-
     func finishGuidedOnboarding() {
         setGuidedOnboardingStage(.inactive)
     }

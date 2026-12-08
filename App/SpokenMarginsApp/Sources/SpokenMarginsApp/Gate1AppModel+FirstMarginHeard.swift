@@ -31,6 +31,7 @@ extension Gate1AppModel {
             diagnostics["firstRunMigration"] = "mark_heard"
         case .freshInstall:
             defaults.set(FirstRunEntry.coldInstall.rawValue, forKey: Self.firstRunEntryKey)
+            markFirstSessionEligible(libraryWasEmptyAtLaunch: libraryWasEmptyAtLaunch, hasRunBefore: ranBefore) // #5873
             diagnostics["firstRunMigration"] = "fresh_install"
         }
         defaults.set(true, forKey: Self.heardFirstMarginMigrationKey)

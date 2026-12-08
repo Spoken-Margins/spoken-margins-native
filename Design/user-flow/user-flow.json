@@ -209,7 +209,7 @@
     "your_ai"
    ],
    "stage": "familiar",
-   "shown_from": "new",
+   "shown_from": "familiar",
    "needs": [
     "c.cold"
    ],
@@ -241,7 +241,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "'Paste & Add' (ExperienceAddSourceFlow.swift:362). The share extension takes shared text such as a ChatGPT reply as its own item too (#662), overlapping this and Paste Assistant Response.",
+   "notes": "'Paste & Add' (ExperienceAddSourceFlow.swift:362). The share extension takes shared text such as a ChatGPT reply as its own item too (#662), overlapping this and Paste Assistant Response. Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift).",
    "role": "step"
   },
   {
@@ -591,7 +591,9 @@
     "following-new-episodes",
     "not-for-me"
    ],
-   "fed_by": [],
+   "fed_by": [
+    "getting-started-rows"
+   ],
    "siblings": [
     "follow-sheet-paste"
    ],
@@ -1426,14 +1428,12 @@
     "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/ExperienceLibraryScreen.swift:321"
    },
    "output": {
-    "kind": "leaves_app",
-    "what": "tour ends at Open Session Export (export file via share sheet)",
+    "kind": "in_app",
+    "what": "Finish Tour (the AI and Export stages are gone, #5873)",
     "returns_via": null,
     "terminal": null
    },
-   "feeds": [
-    "share-margins-sender"
-   ],
+   "feeds": [],
    "fed_by": [],
    "siblings": [
     "first-run-pick",
@@ -1446,7 +1446,51 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Card shows on a fresh install until core steps are done (OnboardingProgress.swift:107-108), under the pick screen. Core steps include 'Export or copy your Margins' (OnboardingProgress.swift:22-26, HelpScreen.swift:36) and the tour's last stage is Open Session Export (PlaybackScreen.swift:1954): an expert job taught to a new listener. #4679 demotes the tour. No real end outside the app: none: the export step exists to tick a checklist box",
+   "notes": "Card shows on a fresh install until core steps are done (OnboardingProgress.swift:107-108), under the pick screen. Core steps include 'Export or copy your Margins' (OnboardingProgress.swift:22-26, HelpScreen.swift:36) and the tour's last stage is Open Session Export (PlaybackScreen.swift:1954): an expert job taught to a new listener. #4679 demotes the tour. No real end outside the app: none: the export step exists to tick a checklist box #5873: the tour ends at Finish Tour after the timeline step; a new install never seeds it or fetches its manifest (Gate1AppModel+LibrarySeeding.swift, +OfflineServicesStartup.swift).",
+   "role": "step",
+   "distinct_because": "existing installs only; new installs never get the tour item"
+  },
+  {
+   "id": "getting-started-rows",
+   "name": "Getting started rows (Library, Help)",
+   "job": "set up how I'll bring things in",
+   "use_cases": [
+    "all"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [],
+   "before": "c.cold",
+   "after": "c.first_margin",
+   "entry": {
+    "screen": "ExperienceLibraryScreen",
+    "taps_from_launch": 1,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/GettingStartedSection.swift"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "one tap to the welcome, the catalog drawer, or Help's Safari steps; each row ticks and leaves",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "welcome-how-it-works",
+    "catalog-drawer",
+    "share-extension-and-safari"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "guided-tour",
+    "help-screen"
+   ],
+   "origin": {
+    "issue": "#5873 / #5836",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5873 Design 2026-12-08"
+   },
+   "status": "merged-unproven",
+   "notes": "Replaces the tour strip on a new install only (`firstSessionEligibleV1`). Ticks are derived (`GettingStarted.ticks`), so Help and the Library never disagree.",
    "role": "step"
   },
   {
@@ -1622,8 +1666,9 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Settings › Help & Diagnostics; also a root sheet (Gate1RootView.swift:87). Its 'Learn the core loop' checklist counts exporting as onboarding (HelpScreen.swift:36). Support link opens Safari (flow-map e024).",
-   "role": "control"
+   "notes": "Settings › Help & Diagnostics; also a root sheet (Gate1RootView.swift:87). Its 'Learn the core loop' checklist counts exporting as onboarding (HelpScreen.swift:36). Support link opens Safari (flow-map e024). #5873: for a new install Help opens on How it works and the Getting started rows; the export row is gone for every install.",
+   "role": "control",
+   "distinct_because": "reference for a stuck listener, reached from Settings; never on the first session's path"
   },
   {
    "id": "hidden-senders",
@@ -2141,7 +2186,7 @@
     "your_ai"
    ],
    "stage": "expert",
-   "shown_from": "new",
+   "shown_from": "familiar",
    "needs": [
     "c.first_margin",
     "ai.handed"
@@ -2176,7 +2221,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Drawn in every Listening options sheet with 'paste a response from another chatbot' (PlaybackScreen.swift:1833) for a first-day listener. Copy notes leaves by pasteboard; the reply returns by paste. A parallel AI door to Settings › Your AI.",
+   "notes": "Drawn in every Listening options sheet with 'paste a response from another chatbot' (PlaybackScreen.swift:1833) for a first-day listener. Copy notes leaves by pasteboard; the reply returns by paste. A parallel AI door to Settings › Your AI. Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift).",
    "role": "step"
   },
   {
@@ -2235,7 +2280,7 @@
     "books_elsewhere"
    ],
    "stage": "familiar",
-   "shown_from": "new",
+   "shown_from": "familiar",
    "needs": [],
    "before": "mt.none",
    "after": "mt.captured",
@@ -2267,7 +2312,7 @@
     "design_ref": "#1989 Design 2026-12-03"
    },
    "status": "merged-unproven",
-   "notes": "A tile in the Add sheet on a fresh install ('Margins on a meeting or book', ExperiencePresentation.swift:128). Also offered by the destination sheet's More to try 'meetings' row (MarginDestinationMoreToTry.swift:25).",
+   "notes": "A tile in the Add sheet on a fresh install ('Margins on a meeting or book', ExperiencePresentation.swift:128). Also offered by the destination sheet's More to try 'meetings' row (MarginDestinationMoreToTry.swift:25). Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift).",
    "role": "step",
    "distinct_because": "captures while the meeting happens; the others import afterward"
   },
@@ -2554,7 +2599,7 @@
     "all"
    ],
    "stage": "expert",
-   "shown_from": "new",
+   "shown_from": "familiar",
    "needs": [
     "c.first_margin"
    ],
@@ -2590,7 +2635,7 @@
     "design_ref": "#3211 Design 2026-11-10"
    },
    "status": "shipped",
-   "notes": "The toolbar Export menu is drawn with no condition (ExperienceMarginsScreen.swift:162-193), so it shows on a fresh install with no Margins. Same menu holds 'Paper notes table' (line 179).",
+   "notes": "The toolbar Export menu is drawn with no condition (ExperienceMarginsScreen.swift:162-193), so it shows on a fresh install with no Margins. Same menu holds 'Paper notes table' (line 179). Hidden until the store holds a Margin of the listener's own, on every install (#5873, ExperienceMarginsScreen.swift toolbar, `FirstSession.shows(.marginsExportMenu)`).",
    "role": "step"
   },
   {
@@ -2703,7 +2748,7 @@
     "meetings"
    ],
    "stage": "familiar",
-   "shown_from": "new",
+   "shown_from": "familiar",
    "needs": [],
    "before": "mt.none",
    "after": "mt.captured",
@@ -2733,7 +2778,7 @@
     "design_ref": "#2997 Design 2026-11-13"
    },
    "status": "merged-unproven",
-   "notes": "J15. Also via share extension handoffs (Gate1AppModel+TranscriptHandoffs.swift:6) and the Quick Folder. #2997 open, agent-verify.",
+   "notes": "J15. Also via share extension handoffs (Gate1AppModel+TranscriptHandoffs.swift:6) and the Quick Folder. #2997 open, agent-verify. the Files picker accepts transcripts silently in the first session; the tile and the Add sheet's meeting door appear after it (#5873, `AddSourcePresentation.firstSessionTiles`).",
    "role": "step"
   },
   {
@@ -3339,7 +3384,7 @@
     "papers"
    ],
    "stage": "expert",
-   "shown_from": "new",
+   "shown_from": "familiar",
    "needs": [
     "pap.answered"
    ],
@@ -3371,7 +3416,7 @@
     "design_ref": "#4340 Design 2026-11-15"
    },
    "status": "merged-unproven",
-   "notes": "Menu row shown disabled on a fresh install until a Paper note exists (ExperienceMarginsScreen.swift:180).",
+   "notes": "Menu row shown disabled on a fresh install until a Paper note exists (ExperienceMarginsScreen.swift:180). Hidden until the store holds a Margin of the listener's own, on every install (#5873, ExperienceMarginsScreen.swift toolbar, `FirstSession.shows(.marginsExportMenu)`).",
    "role": "step"
   },
   {
@@ -3694,7 +3739,7 @@
     "pkm"
    ],
    "stage": "expert",
-   "shown_from": "new",
+   "shown_from": "familiar",
    "needs": [
     "art.added"
    ],
@@ -3728,7 +3773,7 @@
     "design_ref": "#3770 Design 2026-11-13"
    },
    "status": "merged-unproven",
-   "notes": "Three homes: Add sheet tile, Following row per folder (ExperienceSourcesScreen.swift:215), and Settings › Notes & Files rows (SettingsScreen.swift:572). Picked folder becomes a collection per #3769 (ExperienceAddSourceFlow.swift:589). #3770 open.",
+   "notes": "Three homes: Add sheet tile, Following row per folder (ExperienceSourcesScreen.swift:215), and Settings › Notes & Files rows (SettingsScreen.swift:572). Picked folder becomes a collection per #3769 (ExperienceAddSourceFlow.swift:589). #3770 open. Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift).",
    "role": "step"
   },
   {
@@ -4342,7 +4387,9 @@
    "feeds": [
     "item-details"
    ],
-   "fed_by": [],
+   "fed_by": [
+    "getting-started-rows"
+   ],
    "siblings": [
     "add-paste-text",
     "add-source-link"
@@ -4772,7 +4819,7 @@
     "pkm"
    ],
    "stage": "familiar",
-   "shown_from": "new",
+   "shown_from": "familiar",
    "needs": [],
    "before": "c.cold",
    "after": "pkm.note_written",
@@ -4802,7 +4849,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Add sheet tile on a fresh install (ExperiencePresentation.swift:129). Export choice dialog at ExportScreen.swift:431.",
+   "notes": "Add sheet tile on a fresh install (ExperiencePresentation.swift:129). Export choice dialog at ExportScreen.swift:431. Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift).",
    "role": "step"
   },
   {
@@ -5413,7 +5460,8 @@
     "first-margin-prompt"
    ],
    "fed_by": [
-    "terms-before-you-listen"
+    "terms-before-you-listen",
+    "getting-started-rows"
    ],
    "siblings": [
     "guided-tour",
@@ -5426,7 +5474,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Seeded when the Library is empty (Gate1AppModel+LibrarySeeding.swift:60-69). Cole's recorded welcome Margin (#4712) is not built, so the core idea is still told, not shown (docs/design/first-run.md short version 2).",
+   "notes": "Seeded when the Library is empty (Gate1AppModel+LibrarySeeding.swift:60-69). Cole's recorded welcome Margin (#4712) is not built, so the core idea is still told, not shown (docs/design/first-run.md short version 2). #5873: also started by the Library's Getting started \"Try it\" and Help's How it works row (`playWelcomeFromStart`): the one door for a new listener.",
    "role": "step"
   },
   {

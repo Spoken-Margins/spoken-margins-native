@@ -63,16 +63,18 @@ final class FirstRunVoiceDefaultTests: XCTestCase {
 
     func testThePlainLineSaysPhononIsDownloadingAndWhoReadsMeanwhile() {
         let line = FirstRunVoiceDefault.statusLine(choice: .phonon, state: .notInstalled, progress: .downloading(fraction: 0.456))
-        XCTAssertEqual(line, "Phonon is downloading (45%). Until it finishes, the app’s backup voice reads to you.")
+        XCTAssertEqual(line, "The on-device voice is downloading (45%). Until it finishes, the app’s backup voice reads to you.")
         XCTAssertEqual(
             FirstRunVoiceDefault.statusLine(choice: .phonon, state: .notInstalled, progress: .downloading(fraction: nil)),
-            "Phonon is downloading. Until it finishes, the app’s backup voice reads to you.")
+            "The on-device voice is downloading. Until it finishes, the app’s backup voice reads to you.")
     }
 
     func testThePlainLineCoversWaitingFailingAndNotStarting() {
         for progress in [FirstRunVoiceDefault.Progress.waitingForWiFi, .failed, .notDownloaded] {
             let line = FirstRunVoiceDefault.statusLine(choice: .phonon, state: .notInstalled, progress: progress)
             XCTAssertTrue(line?.contains("backup voice reads to you") == true, "\(progress)")
+            XCTAssertTrue(line?.hasPrefix("The on-device voice") == true, "one name for the voice (#5836): \(progress)")
+            XCTAssertFalse(line?.contains("Phonon") == true, "the Terms screen never says Phonon (#5836): \(progress)")
         }
     }
 

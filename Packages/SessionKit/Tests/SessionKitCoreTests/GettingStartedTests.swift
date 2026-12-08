@@ -1,0 +1,56 @@
+import XCTest
+@testable import SessionKit
+
+/// #5836, #5873: the Getting started rows. Each test fails if a done action leaves its row open, a row lingers after
+/// it was shown ticked, or a dismissed section returns.
+final class GettingStartedTests: XCTestCase {
+    func testOrderFollowsPick() {
+        XCTAssertEqual(GettingStarted.rows(pickedTile: .article), [.margin, .safari, .follow])
+        XCTAssertEqual(GettingStarted.rows(pickedTile: .podcast), [.margin, .follow, .safari])
+        XCTAssertEqual(GettingStarted.rows(pickedTile: .document), [.margin, .follow, .safari])
+        XCTAssertEqual(GettingStarted.rows(pickedTile: .howItWorks), [.margin, .follow, .safari])
+        XCTAssertEqual(GettingStarted.rows(pickedTile: nil), [.margin, .follow, .safari], "Skip or a friend's file")
+    }
+
+    func testTicks() {
+        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: false, ownMarginCount: 0, followCount: 0, savedFromShareSheet: false), [])
+        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: true, ownMarginCount: 0, followCount: 0, savedFromShareSheet: false), [.margin])
+        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: false, ownMarginCount: 1, followCount: 0, savedFromShareSheet: false), [.margin],
+                       "a saved Margin ticks the row even before it is heard")
+        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: false, ownMarginCount: 0, followCount: 1, savedFromShareSheet: false), [.follow],
+                       "a podcast pick already followed its show")
+        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: false, ownMarginCount: 0, followCount: 0, savedFromShareSheet: true), [.safari])
+        XCTAssertEqual(GettingStarted.ticks(heardFirstMargin: true, ownMarginCount: 2, followCount: 3, savedFromShareSheet: true), Set(GettingStarted.Row.allCases))
+    }
+
+    /// A row shows ticked on the first appearance after it ticked, and is gone from the next.
+    func testATickedRowShowsOnceThenLeaves() {
+        let order = GettingStarted.rows(pickedTile: .podcast)
+        var shown: Set<GettingStarted.Row> = []
+        // Appearance 1: nothing done.
+        XCTAssertEqual(GettingStarted.visibleRows(order: order, ticks: [], shownTickedOnce: shown), [.margin, .follow, .safari])
+        shown = GettingStarted.shownTickedAfterAppearance(previous: shown, ticks: [])
+        // Appearance 2: the Margin is heard: it shows, ticked.
+        XCTAssertEqual(GettingStarted.visibleRows(order: order, ticks: [.margin], shownTickedOnce: shown), [.margin, .follow, .safari])
+        shown = GettingStarted.shownTickedAfterAppearance(previous: shown, ticks: [.margin])
+        // Appearance 3: gone.
+        XCTAssertEqual(GettingStarted.visibleRows(order: order, ticks: [.margin], shownTickedOnce: shown), [.follow, .safari])
+        XCTAssertEqual(GettingStarted.openRows(order: order, ticks: [.margin]), [.follow, .safari])
+    }
+
+    func testIsVisible() {
+        XCTAssertTrue(GettingStarted.isVisible(eligible: true, dismissed: false, visibleRows: [.margin]))
+        XCTAssertFalse(GettingStarted.isVisible(eligible: true, dismissed: true, visibleRows: [.margin]), "a dismissed section stays dismissed")
+        XCTAssertFalse(GettingStarted.isVisible(eligible: true, dismissed: false, visibleRows: []), "the last row took the section")
+        XCTAssertFalse(GettingStarted.isVisible(eligible: false, dismissed: false, visibleRows: [.margin]), "existing installs keep the strip")
+    }
+
+    func testWordsAndStoredNames() {
+        XCTAssertEqual(GettingStarted.Row.allCases.map(\.title), ["Make your first Margin", "Follow a show you like", "Save pages from Safari"])
+        XCTAssertEqual(GettingStarted.Row.allCases.map(\.buttonTitle), ["Try it", "Browse", "Set up"])
+        XCTAssertEqual(GettingStarted.Row.allCases.map(\.accessibilityIdentifier),
+                       ["library.gettingStarted.margin", "library.gettingStarted.follow", "library.gettingStarted.safari"])
+        XCTAssertEqual(GettingStarted.rows(stored: ["follow", "nope", "margin"]), [.follow, .margin])
+        XCTAssertEqual(GettingStarted.headerAccessibilityLabel(openCount: 2), "Getting started, 2 left")
+    }
+}

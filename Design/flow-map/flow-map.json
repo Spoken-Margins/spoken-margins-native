@@ -2986,20 +2986,6 @@
    "notes": "showTimeline is PlaybackScreen.openTimeline() (line 96): selectedPane = .timeline."
   },
   {
-   "id": "e130",
-   "from": "PlaybackScreen",
-   "to": "ExportScreen",
-   "control": "Open Session Export",
-   "control_kind": "button",
-   "presentation": "screen swap",
-   "file": "PlaybackScreen.swift",
-   "line": 1954,
-   "anchor": "Button(\"Open Session Export\", action: model.openExport)",
-   "present_line": null,
-   "condition": "Guided tour stage exportSession",
-   "notes": "screen = .export (ExportScreen)."
-  },
-  {
    "id": "e131",
    "from": "PlaybackScreen",
    "to": "ExperienceMarginDetailView",

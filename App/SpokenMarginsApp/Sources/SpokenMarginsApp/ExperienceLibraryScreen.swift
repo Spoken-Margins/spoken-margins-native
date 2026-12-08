@@ -165,7 +165,13 @@ struct ExperienceLibraryScreen: View {
 
                 items
 
-                if model.shouldShowOnboardingCard, screenState.allowsAddingContent {
+                if model.isFirstSessionEligible {
+                    // A new install (#5873, #5836): Getting started rows replace the tour strip.
+                    if !model.isGettingStartedDismissed, screenState.allowsAddingContent {
+                        GettingStartedSection()
+                            .experienceListBlock(horizontalSizeClass: horizontalSizeClass)
+                    }
+                } else if model.shouldShowOnboardingCard, screenState.allowsAddingContent {
                     onboardingStrip
                         .experienceListBlock(horizontalSizeClass: horizontalSizeClass)
                 }

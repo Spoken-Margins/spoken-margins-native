@@ -586,7 +586,8 @@ struct PlaybackScreen: View {
                         if GoodPartsLabs.offers(labsOn: goodPartsLabsOn, item: model.selectedItem) {
                             FindGoodPartsOptionsRow { closeOptions(to: .findGoodParts) }
                         }
-                        conversation
+                        // The chatbot paste panel waits for the first session to end (#5873).
+                        if model.firstSessionShows(.conversationPanel) { conversation }
                         sessionActionDock
                     }
                     .background(AppColors.listeningBackground)
@@ -2301,27 +2302,9 @@ private struct GuidedOnboardingPlaybackCard: View {
             Button("Show Timeline", action: showTimeline)
                 .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("onboarding.timeline.show.button")
-        case .optionalAI:
-            Text("AI is optional")
-                .font(.title3.bold())
-                .screenTitle()
-            Text("Summarize Notes uses Apple’s on-device model when it is available. Nothing is sent to a third-party AI service. You can also copy notes to another chatbot and paste its response back here.")
-                .foregroundStyle(AppColors.secondaryText)
-            Text(model.localFoundationModelAvailabilityDescription)
-                .font(.caption)
-                .foregroundStyle(AppColors.secondaryText)
-            Button("Continue", action: model.continueGuidedOnboardingPastAI)
-                .buttonStyle(PrimaryButtonStyle())
-        case .exportSession:
-            Text("Keep the useful context")
-                .font(.title3.bold())
-                .screenTitle()
-            Text("Open the session export, then share it or copy its Markdown or JSON. Completion is recorded only after a share succeeds or the export is copied.")
-                .foregroundStyle(AppColors.secondaryText)
-            Button("Open Session Export", action: model.openExport)
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(!model.hasActiveSession)
-                .accessibilityIdentifier("onboarding.export.open.button")
+        case .optionalAI, .exportSession:
+            // Retired stages (#5873): OnboardingProgress reads them as complete, so they never show.
+            EmptyView()
         case .complete:
             Text("You know the core loop")
                 .font(.title3.bold())

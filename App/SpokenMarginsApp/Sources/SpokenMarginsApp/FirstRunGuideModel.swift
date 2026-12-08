@@ -78,11 +78,13 @@ final class FirstRunGuideModel: ObservableObject {
         if guide.finish() { store() }
     }
 
-    /// The listener's first Margin was saved: the guide ends and says so for two seconds.
-    func marginSaved() {
+    /// The listener's first Margin was heard back (#5873, was the save): the guide ends and says so for two seconds,
+    /// and VoiceOver hears it too, after hear it land's own voice.
+    func marginHeard() {
         guard guide.showsOnNowPlaying, guide.finish() else { return }
         store()
         showsDoneLine = true
+        AccessibilityNotification.Announcement(FirstRunGuide.doneLine).post()
         doneLineTask?.cancel()
         doneLineTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))

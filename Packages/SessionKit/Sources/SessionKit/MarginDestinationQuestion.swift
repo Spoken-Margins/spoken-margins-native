@@ -241,7 +241,9 @@ public final class MarginDestinationQuestion {
                 || context.quizAvailable
                 || (context.fromSettings && current == .person)
         case .club:
-            return context.clubScreenExists
+            // #5873: a book club is not a first-session job, so the first-run presentation doesn't offer it. Settings
+            // › Where your Margins go always does, and a listener who chose it still sees it, ticked.
+            return context.clubScreenExists && (context.fromSettings || current == .club)
         }
     }
 }

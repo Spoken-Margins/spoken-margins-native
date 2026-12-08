@@ -95,7 +95,7 @@ public struct FirstRunGuide: Equatable, Sendable {
         number.map { "Guided start, step \($0) of \(Self.stepCount)" }
     }
 
-    /// The words shown for a moment when a saved Margin ends the guide.
+    /// The words shown for a moment when the first Margin heard back ends the guide (#5873; it was the save).
     public static let doneLine = "Guided start done"
 
     // MARK: Transitions. Each returns whether the step changed, so the app writes the key only then.
