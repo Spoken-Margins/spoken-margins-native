@@ -26,6 +26,7 @@ final class RelandShareLookTests: XCTestCase {
         "playback.secondListen.pill", "playback.splitColumn", "playback.splitColumn.title", "playback.margins.count",
         "playback.margins.empty", "playback.margins.filter", "playback.margins.autoplay", "playback.margins.collection.button",
         "playback.play.button", "playback.shareMargins.button", "playback.paneMenu.button", "playback.interject.button", "playback.controls", "margins.screen", "arrival.welcome",
+        "playback.now.button", "playback.timeline.button", "playback.margins.button",
     ]
 
     func testLookAtShareAndMoreOnTimelineAndMargins() async throws {
@@ -40,20 +41,12 @@ final class RelandShareLookTests: XCTestCase {
                     defer { tree.close() }
                     _ = try await tree.waitForNode("the switch in \(name)") { $0.identifier == "playback.margins.button" }
                     XCTAssertTrue(tree.activate { $0.identifier == "playback.\(pane).button" }, "\(name): no tap")
-                    try await Task.sleep(for: .milliseconds(1_200))
+                    try await Task.sleep(for: .milliseconds(2_500))
                     tree.window.layoutIfNeeded()
                     dumpNodes(name, tree)
                     shot(name, tree.window)
-                    if !sideways, pane == "margins" || sizeName == "std" {
-                        // A toolbar button refuses accessibilityActivate in a hosted test: press falls back to a tap.
-                        let tapped = tree.press { $0.identifier == "playback.shareMargins.button" }
-                        try await Task.sleep(for: .milliseconds(1_500))
-                        tree.window.layoutIfNeeded()
-                        let presented = tree.window.rootViewController?.presentedViewController
-                        print("SMNODE \(name) share tapped=\(tapped) sheetPresented=\(model.isSharingInterjectionsPresented) "
-                            + "presented=\(presented.map { String(describing: type(of: $0)) } ?? "none") "
-                            + "failure=\(model.diagnostics["recentFailure"] ?? "none")")
-                        shot("\(name)-aftershare", tree.window)
+                    if pane == "margins" && sizeName == "std" || !sideways && sizeName == "std" {
+                        try await tapShare(name, tree, model)
                     }
                 }
             }
@@ -81,26 +74,53 @@ final class RelandShareLookTests: XCTestCase {
                 let name = "root-\(pane)-\(sizeName)"
                 _ = try await tree.waitForNode("the switch in \(name)") { $0.identifier == "playback.margins.button" }
                 XCTAssertTrue(tree.activate { $0.identifier == "playback.\(pane).button" }, "\(name): no tap")
-                try await Task.sleep(for: .milliseconds(1_200))
+                try await Task.sleep(for: .milliseconds(2_500))
                 tree.window.layoutIfNeeded()
                 print("SMNODE \(name) screen=\(model.screen)")
                 dumpNodes(name, tree)
                 shot(name, tree.window)
             }
             if sizeName == "std" {
-                let tapped = tree.press { $0.identifier == "playback.shareMargins.button" }
-                try await Task.sleep(for: .milliseconds(1_500))
-                tree.window.layoutIfNeeded()
-                let presented = tree.window.rootViewController?.presentedViewController
-                print("SMNODE root-margins-std share tapped=\(tapped) sheetPresented=\(model.isSharingInterjectionsPresented) "
-                    + "presented=\(presented.map { String(describing: type(of: $0)) } ?? "none") "
-                    + "failure=\(model.diagnostics["recentFailure"] ?? "none")")
-                shot("root-margins-std-aftershare", tree.window)
+                try await tapShare("root-margins-std", tree, model)
                 model.isSharingInterjectionsPresented = false
                 try await Task.sleep(for: .milliseconds(600))
             }
             UserDefaults.standard.removePersistentDomain(forName: suite)
         }
+    }
+
+    /// Taps Share and reports whether the Share Margins sheet opened. The split's Share is a plain button, which takes
+    /// accessibilityActivate. The toolbar's refuses it hosted, and in v2 no UIControl sat in the hit-test chain at its
+    /// centre, so this prints that chain and, failing a press, sends touchUpInside to any control whose frame holds the centre.
+    private func tapShare(_ name: String, _ tree: MountedTree, _ model: Gate1AppModel) async throws {
+        let isShare: (AccessibilityNode) -> Bool = { $0.identifier == "playback.shareMargins.button" }
+        let node = try await tree.waitForNode("Share in \(name)", isShare)
+        let centre = CGPoint(x: node.frame.midX, y: node.frame.midY)
+        var chain: [String] = []
+        var view = tree.window.hitTest(centre, with: nil)
+        while let current = view, chain.count < 14 { chain.append(String(describing: type(of: current))); view = current.superview }
+        print("SMNODE \(name) share hitchain=\(chain.joined(separator: ">"))")
+        var how = tree.activate(isShare) ? "activate" : (tree.tap(isShare) ? "tap" : "none")
+        if how == "none" {
+            var controls: [UIControl] = []
+            func walk(_ view: UIView) {
+                if let control = view as? UIControl, !view.isHidden,
+                   view.convert(view.bounds, to: tree.window).contains(centre) { controls.append(control) }
+                view.subviews.forEach(walk)
+            }
+            walk(tree.window)
+            print("SMNODE \(name) share controls=\(controls.map { String(describing: type(of: $0)) })")
+            if let control = controls.last { control.sendActions(for: .touchUpInside); how = "deep:\(type(of: control))" }
+        }
+        var waited = 0
+        while !model.isSharingInterjectionsPresented && waited < 30 { try await Task.sleep(for: .milliseconds(100)); waited += 1 }
+        try await Task.sleep(for: .milliseconds(1_500))
+        tree.window.layoutIfNeeded()
+        let presented = tree.window.rootViewController?.presentedViewController
+        print("SMNODE \(name) share how=\(how) sheetPresented=\(model.isSharingInterjectionsPresented) "
+            + "presented=\(presented.map { String(describing: type(of: $0)) } ?? "none") "
+            + "failure=\(model.diagnostics["recentFailure"] ?? "none")")
+        shot("\(name)-aftershare", tree.window)
     }
 
     // MARK: - Model
