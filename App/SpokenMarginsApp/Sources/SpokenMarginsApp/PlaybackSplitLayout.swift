@@ -181,11 +181,17 @@ struct PlaybackScrubberRowLayout: Layout {
     private struct Parts {
         let leading: CGSize
         let trailing: CGSize
+        /// The labels' widest widths for the item, which decide the row's shape so it holds while the times tick.
+        let leadingWidest: CGFloat
+        let trailingWidest: CGFloat
         let under: Bool
 
-        /// Under the bar, whether the two labels need a line each: only where even one line of the row can't hold both
-        /// whole (a narrow iPad window at accessibility5), so they never overlap.
-        func labelsStack(in width: CGFloat) -> Bool { leading.width + PlaybackScrubberRowLayout.sideSpacing + trailing.width > width }
+        /// Under the bar, whether the two labels need a line each: where one line of the row can't hold both at their
+        /// widest (a 4-hour episode at accessibility5 on an iPhone SE, a narrow iPad window), so they never overlap and
+        /// the row doesn't grow a line partway through a listen.
+        func labelsStack(in width: CGFloat) -> Bool {
+            leadingWidest + PlaybackScrubberRowLayout.sideSpacing + trailingWidest > width
+        }
 
         func underLabelsHeight(in width: CGFloat) -> CGFloat {
             labelsStack(in: width) ? leading.height + trailing.height : max(leading.height, trailing.height)
@@ -195,11 +201,12 @@ struct PlaybackScrubberRowLayout: Layout {
     private func parts(width: CGFloat?, subviews: Subviews) -> Parts {
         let leading = subviews[0].sizeThatFits(.unspecified)
         let trailing = subviews[2].sizeThatFits(.unspecified)
+        let leadingWidest = max(leading.width, subviews.count > 3 ? subviews[3].sizeThatFits(.unspecified).width : 0)
+        let trailingWidest = max(trailing.width, subviews.count > 4 ? subviews[4].sizeThatFits(.unspecified).width : 0)
         let under = labelsUnderBar || PlaybackScrubberFit.labelsGoUnderBar(
-            rowWidth: width.map { Double($0) },
-            leadingWidth: Double(max(leading.width, subviews.count > 3 ? subviews[3].sizeThatFits(.unspecified).width : 0)),
-            trailingWidth: Double(max(trailing.width, subviews.count > 4 ? subviews[4].sizeThatFits(.unspecified).width : 0)))
-        return Parts(leading: leading, trailing: trailing, under: under)
+            rowWidth: width.map { Double($0) }, leadingWidth: Double(leadingWidest), trailingWidth: Double(trailingWidest))
+        return Parts(leading: leading, trailing: trailing, leadingWidest: leadingWidest, trailingWidest: trailingWidest,
+                     under: under)
     }
 
     private func sideBarWidth(_ width: CGFloat, _ parts: Parts) -> CGFloat {

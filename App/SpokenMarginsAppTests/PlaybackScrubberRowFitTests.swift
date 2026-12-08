@@ -71,6 +71,27 @@ final class PlaybackScrubberRowFitTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(left.frame.width, left.oneLine.width - 0.5)
     }
 
+    /// Test Desk on 5e883be5b: at accessibility5 a 4-hour episode's times shared one line under the bar at the start
+    /// ("0:00", "−3:48:01") and took a line each by the middle, so the pinned header grew a line partway through a
+    /// listen. The row's shape now comes from the times at their widest, so it is the same at every position.
+    func testTheRowKeepsItsHeightThroughALongListen() {
+        let positions = [("0:00", "−3:48:01"), ("1:21:50", "−2:26:10"), ("3:25:13", "−0:22:48")]
+        for size in [DynamicTypeSize.large, .accessibility3, .accessibility5] {
+            let heights = positions.map { elapsed, left in
+                rowHeight((name: "4-hour episode", elapsed: elapsed, left: left, duration: "3:48:01"), size: size)
+            }
+            XCTAssertEqual(heights.max()! - heights.min()!, 0, accuracy: 0.5, "\(size): \(heights)")
+        }
+    }
+
+    private func rowHeight(_ item: (name: String, elapsed: String, left: String, duration: String),
+                           size: DynamicTypeSize) -> CGFloat {
+        let record = render(item, size: size)
+        let frames = ["elapsed", "bar", "left"].compactMap { record.placements[$0]?.frame }
+        guard let top = frames.map(\.minY).min(), let bottom = frames.map(\.maxY).max() else { return 0 }
+        return bottom - top
+    }
+
     private func render(_ item: (name: String, elapsed: String, left: String, duration: String),
                         size: DynamicTypeSize, width: CGFloat = PlaybackScrubberRowFitTests.width) -> ScrubberPlacementRecord {
         let record = ScrubberPlacementRecord()
