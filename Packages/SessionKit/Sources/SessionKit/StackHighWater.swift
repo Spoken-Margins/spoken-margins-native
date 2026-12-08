@@ -23,7 +23,7 @@ public enum StackHighWater {
 
     /// The deepest index in `words` (0 is the lowest address) that no longer holds `pattern`, counted from the bottom:
     /// the number of untouched words below the deepest write. Pure, so the scan is host-tested on any platform.
-    static func untouchedWordsFromBottom(_ words: UnsafeBufferPointer<UInt64>, pattern: UInt64 = pattern) -> Int {
+    static func untouchedWordsFromBottom(_ words: UnsafeBufferPointer<UInt64>, pattern: UInt64 = Self.pattern) -> Int {
         var index = 0
         while index < words.count, words[index] == pattern { index += 1 }
         return index

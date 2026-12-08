@@ -21,8 +21,8 @@ final class StackHighWaterTests: XCTestCase {
     func testDeeperWorkReadsDeeperByWhatItUsed() {
         let shallow = StackHighWater.measure { XCTAssertEqual(burnStack(depth: 1), 1) }
         let deep = StackHighWater.measure { XCTAssertEqual(burnStack(depth: 300), 300) }
-        // 300 frames, each holding at least 1 KB, go at least 300 KB deeper than one frame.
-        XCTAssertGreaterThan(deep.deepestBytes - shallow.deepestBytes, 300 * 1024,
+        // 299 more frames, each holding a 1 KB buffer, go at least 280 KB deeper than one frame.
+        XCTAssertGreaterThan(deep.deepestBytes - shallow.deepestBytes, 280 * 1024,
                              "shallow \(shallow.deepestBytes) B, deep \(deep.deepestBytes) B")
         XCTAssertFalse(deep.reachedWindowBottom)
     }

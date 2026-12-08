@@ -1,4 +1,5 @@
 @testable import SessionKit
+import SessionKitPersistence
 import SwiftUI
 import UIKit
 import XCTest
@@ -40,6 +41,10 @@ final class ScreenStackBudgetTests: XCTestCase {
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
         model.resetAndSeed()
         let first = "item-pill"
+        // The seed holds one item outside UI tests; a filler row is the second, for opening one item while another plays.
+        let store = try XCTUnwrap(model.store)
+        for filler in UITestingLaunchSeed.libraryFillerItems(count: 1, fixtureAddedAt: Date()) { try store.seed(item: filler) }
+        try model.refreshLibraryRows(store: store)
         let second = try XCTUnwrap(model.libraryItems.first { $0.id != first }?.id, "the seeded Library has a second item")
         let root = try RootMount(model: model)
         defer { root.close() }
