@@ -13,6 +13,11 @@ import XCTest
 /// from the app's root, so the second screen shipped. This mounts the app's real root, `Gate1RootView`, opens each screen and
 /// transition the way the app does, measures the deepest main-thread stack each one touched (``StackHighWater``), and holds
 /// every one to ``budgetBytes``, well under the limit, so the next screen that grows fails here and not on a phone.
+/// With the item page as it was in Build 39, this test crashes at the Library row step under the limit, as the phone did.
+///
+/// It covers only the screens it opens. A new screen, or one reached another way, needs a step here. Measuring every
+/// view type's metadata cost in the binary was tried and did not catch the old item page (63 KB, against 1,328 KB to
+/// open it), so a source scan or a type measurement is no stand-in for opening the screen.
 ///
 /// Debug simulator builds use more stack than the phone's Release build (1,424 KB against 1,200 KB for the player before
 /// #5994), and this test starts from XCTest's own frames, so the numbers here run high, which is the safe direction.

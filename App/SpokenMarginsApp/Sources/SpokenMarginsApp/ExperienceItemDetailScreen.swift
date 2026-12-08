@@ -122,8 +122,8 @@ struct ExperienceItemDetailScreen: View {
     // every stack, modifier and `some View` helper it uses, and SwiftUI and the Swift runtime build a newly shown screen by
     // recursing through that whole type in one call stack. As one type this page took 1,328 KB of main-thread stack to open
     // from a Library row, and an iPhone has 1 MB, so Build 39 crashed there (a simulator has 8 MB). `AnyView` ends the
-    // recursion: what it holds is built later, from a shallow stack. `ScreenStackBudgetTests` and
-    // `ViewBodyTypeStackCostTests` hold this page and every other view to a budget well under the phone's limit.
+    // recursion: what it holds is built later, from a shallow stack. `ScreenStackBudgetTests` opens this page from the
+    // app's root and holds it to a budget well under the phone's limit.
     var body: some View {
         NavigationStack {
             AnyView(presentations(AnyView(lifecycle(AnyView(chrome)))))
