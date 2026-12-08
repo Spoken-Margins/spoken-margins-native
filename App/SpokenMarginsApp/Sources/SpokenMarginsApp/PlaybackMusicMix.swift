@@ -68,7 +68,8 @@ struct PlaybackMusicLine: ViewModifier {
     /// With Play over music on, the line is the per-item control that starts mixing, so it shows at every collision;
     /// off, it shows once ever (#6018).
     private func checkHint() {
-        guard !showsHint, model.showsMixWithOtherAudioOption || !hintSeen else { return }
+        // Already mixing: the chip is the line, and the offer would only log a "shown" nobody saw.
+        guard !showsHint, !model.mixesWithOtherAudio, model.showsMixWithOtherAudioOption || !hintSeen else { return }
         let guide = firstRunGuide?.guide
             ?? FirstRunGuide(stored: UserDefaults.standard.string(forKey: FirstRunGuideModel.guideStepKey))
         let shows = MusicMixHintPolicy.shows(.init(
