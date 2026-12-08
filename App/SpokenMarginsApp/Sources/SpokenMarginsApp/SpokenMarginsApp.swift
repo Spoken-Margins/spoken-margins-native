@@ -147,6 +147,7 @@ struct SpokenMarginsApp: App {
         )
         let guide = FirstRunGuideModel()
         _firstRunGuide = StateObject(wrappedValue: guide)
+        HearItLandState.shared.onFirstMarginLeftUnheard = { [weak guide] in guide?.promptDismissed() }
         let drawer = CatalogDrawerModel(
             store: CatalogDrawerModel.makeStore(),
             subscriptions: { [weak model] in model?.feedSubscriptions ?? [] },

@@ -66,18 +66,21 @@ public enum FirstRunVoiceDefault {
         case notDownloaded
     }
 
+    /// One name for Phonon wherever a new listener meets it (#5836): the Terms screen calls it the "on-device voice",
+    /// so this line and the Terms banner do too. The fallback stays "the app's backup voice": it is Kitten, bundled
+    /// with the app (`OnDeviceVoiceEngines`), not the iPhone's own voice.
     public static func statusLine(choice: ReadingVoiceChoice, state: VoiceCatalogRowState?, progress: Progress) -> String? {
         guard choice == .phonon, case .notInstalled? = state else { return nil }
         switch progress {
         case .downloading(let fraction):
             let percent = fraction.map { " (\(Int(max(0, min(1, $0)) * 100))%)" } ?? ""
-            return "Phonon is downloading\(percent). Until it finishes, the app’s backup voice reads to you."
+            return "The on-device voice is downloading\(percent). Until it finishes, the app’s backup voice reads to you."
         case .waitingForWiFi:
-            return "Phonon will download when you’re on Wi‑Fi. Until then, the app’s backup voice reads to you."
+            return "The on-device voice will download when you’re on Wi‑Fi. Until then, the app’s backup voice reads to you."
         case .failed:
-            return "Phonon didn’t finish downloading. The app’s backup voice reads to you. Try again in Settings › Voices."
+            return "The on-device voice didn’t finish downloading. The app’s backup voice reads to you. Try again in Settings › Voices."
         case .notDownloaded:
-            return "Phonon isn’t downloaded yet. The app’s backup voice reads to you. Get Phonon in Settings › Voices."
+            return "The on-device voice isn’t downloaded yet. The app’s backup voice reads to you. Get it in Settings › Voices."
         }
     }
 }

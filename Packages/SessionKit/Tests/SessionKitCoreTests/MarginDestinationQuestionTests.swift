@@ -158,8 +158,8 @@ final class MarginDestinationQuestionTests: XCTestCase {
             XCTAssertEqual(q.current, .notes)
             XCTAssertEqual(q.answer(.keepHere, context: context), .none, "one answer per visit to the list")
         }
-        // First run: My notes, Back, then A book club replaces it.
-        let context = Context(clubScreenExists: true)
+        // From Settings: My notes, Back, then A book club replaces it (#5873: the first run doesn't offer a club).
+        let context = Context(fromSettings: true, clubScreenExists: true)
         let q = MarginDestinationQuestion(defaults: makeDefaults())
         XCTAssertEqual(q.answer(.notes, context: context), .notesStep)
         XCTAssertEqual(q.answer(.club, context: context), .none, "still the burst before Back")
@@ -275,13 +275,27 @@ final class MarginDestinationQuestionTests: XCTestCase {
 
     func testClubIsHiddenUntilItHasAScreen() {
         let q = MarginDestinationQuestion(defaults: makeDefaults())
-        XCTAssertEqual(q.visibleAnswers(context: Context()), [.keepHere, .notes])
-        XCTAssertEqual(q.visibleAnswers(context: Context(clubScreenExists: true)), [.keepHere, .notes, .club])
+        XCTAssertEqual(q.visibleAnswers(context: Context(fromSettings: true)), [.keepHere, .notes])
+        XCTAssertEqual(q.visibleAnswers(context: Context(fromSettings: true, clubScreenExists: true)), [.keepHere, .notes, .club])
+    }
+
+    /// #5873: a book club is not a first-session job. The first-run sheet never offers it to a new answer; Settings
+    /// always does, and a listener who already chose it still sees it, ticked, on either.
+    func testFirstRunSheetDoesNotOfferAClub() {
+        let defaults = makeDefaults()
+        let q = MarginDestinationQuestion(defaults: defaults)
+        let firstRun = Context(clubScreenExists: true)
+        XCTAssertEqual(q.visibleAnswers(context: firstRun), [.keepHere, .notes])
+        XCTAssertEqual(q.answer(.club, context: firstRun), .none, "a hidden club cannot be answered")
+        XCTAssertNil(defaults.string(forKey: "marginDestinationV1"))
+        XCTAssertEqual(q.answer(.club, context: Context(fromSettings: true, clubScreenExists: true)), .clubStep)
+        let returning = MarginDestinationQuestion(defaults: defaults)
+        XCTAssertEqual(returning.visibleAnswers(context: firstRun), [.keepHere, .notes, .club], "a stored club still shows")
     }
 
     func testAnswersKeepTheirOrder() {
         let q = MarginDestinationQuestion(defaults: makeDefaults())
-        let context = Context(marginOffersShare: true, quizAvailable: true, clubScreenExists: true)
+        let context = Context(marginOffersShare: true, quizAvailable: true, fromSettings: true, clubScreenExists: true)
         XCTAssertEqual(q.visibleAnswers(context: context), [.keepHere, .notes, .person, .club])
         XCTAssertEqual(MarginDestinationQuestion(defaults: choseAI()).visibleAnswers(context: context), [.keepHere, .notes, .person, .ai, .club])
     }

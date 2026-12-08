@@ -57,7 +57,10 @@ extension Gate1AppModel {
     /// What the Terms confirmation says. A listener who just accepted with Phonon chosen and not on the phone is told
     /// it is coming and who reads until then (#2858).
     func termsAcceptedMessage() -> String {
-        let message = "Terms accepted. \(ttsVoiceSelection.displayName) is enabled."
+        // #5836: Phonon goes by the name the Terms screen gives it, "on-device voice".
+        let message = ttsVoiceSelection == .phonon
+            ? "Terms accepted. On-device voice is on."
+            : "Terms accepted. \(ttsVoiceSelection.displayName) is on."
         guard ttsVoiceSelection == .phonon, let support = try? applicationSupportDirectory(),
               VoiceCatalogCoordinator.installedFolder(voiceId: ReadingVoiceChoice.phononVoiceId, supportDirectory: support) == nil,
               let line = FirstRunVoiceDefault.statusLine(

@@ -68,7 +68,9 @@ extension Gate1AppModel {
                 rows = try loadLibraryRows(store: store)
                 diagnostics["welcomeSample"] = "seeded:v\(Self.welcomeSampleSeedVersion)"
             }
+            // A new install never gets the tour item (#5873): its one way to learn the app is the welcome.
             if !UITestingHooks.suppressesFirstRun,
+               !isFirstSessionEligible,
                !UserDefaults.standard.bool(forKey: Self.guidedOnboardingTombstoneKey),
                UserDefaults.standard.integer(forKey: Self.guidedOnboardingSeedVersionKey) < 1,
                !(try store.hasLiveItem(id: Self.guidedOnboardingItemId)) {
@@ -100,6 +102,7 @@ extension Gate1AppModel {
             rows = LibraryRowBuilder.rows(from: launchData, context: startupAudioContext)
             let deletedRows = Self.recentlyDeletedRows(from: launchData)
             let hadMargin = try reconcileOnboardingEvidence(items: launchData.liveItems, store: store)
+            settleFirstSessionAtLaunch(ownMarginAtLaunch: hadMargin) // #5873
             WatchReturnToAppTipNotice.shared.noteLibraryLoaded(hadMargin: hadMargin)
             try recoverInterruptedAIJobs(store: store); settleOrphanedTranscriptions(store: store)
             placePendingStopsInBackground() // stop sets still waiting for their text, off the main thread (#5475)

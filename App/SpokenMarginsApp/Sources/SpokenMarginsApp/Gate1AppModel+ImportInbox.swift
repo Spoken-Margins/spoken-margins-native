@@ -150,6 +150,7 @@ extension Gate1AppModel {
                 let hadSession = hasActiveSession
                 let imported = hangTelemetry.labels.scoped("browserTextPayload.import") { importClippedPage(handoff) }
                 if imported {
+                    markOnboardingSteps([.savedFromShareSheet]) // the "Save pages from Safari" row ticks (#5836)
                     try? await Self.offMain { try handoffStore.deletePayload(payloadID: payloadID) }
                     if hadSession { diagnostics["lastBrowserTextPayloadCleanup"] = "imported_without_session_replacement" }
                 }
@@ -196,9 +197,12 @@ extension Gate1AppModel {
         var audioRefusals: [(fileName: String, error: Error)] = []
         // A private Google Doc shared from another app (#2998): dropped, not kept, with Show how for the copy steps.
         var privateGoogleDoc: URL?
+        // A page or link saved through the share extension ticks the "Save pages from Safari" row (#5836).
+        var savedPage = false
         // The failure goes last, so a success banner for another share in the same drain can't cover it.
         defer {
             reportPendingHandoffsAdded(itemIds: addedItemIds, outcomes: importOutcomes)
+            if savedPage { markOnboardingSteps([.savedFromShareSheet]) }
             announceFailedSharedArticles(count: failedSharedArticles)
             reportTranscriptHandoffRefusals(transcriptRefusals)
             reportSharedAudioRefusals(audioRefusals)
@@ -221,7 +225,7 @@ extension Gate1AppModel {
                 payloadIDs: payloadIDs,
                 importPayload: { payloadID in
                     let handoff = try await Self.offMain { try handoffStore.handoff(payloadID: payloadID) }
-                    if let itemId = try await self.importSourceLinkInBackground(handoff) { addedItemIds.append(itemId) }
+                    if let itemId = try await self.importSourceLinkInBackground(handoff) { addedItemIds.append(itemId); savedPage = true }
                 },
                 deletePayload: { id in try await Self.offMain { try handoffStore.deletePayload(payloadID: id) } },
                 quarantine: { id, reason in try await Self.offMain { try handoffStore.quarantine(payloadID: id, reason: reason) } },
@@ -263,6 +267,7 @@ extension Gate1AppModel {
                         // The same file shared twice in one drain was added by its first share: the second is not "already here".
                         if imported.outcome != .added, !addedItemIds.contains(addedId) { importOutcomes[addedId] = imported.outcome }
                         addedItemIds.append(addedId)
+                        savedPage = true
                     }
                     try await Self.offMain { try handoffStore.deletePayload(payloadID: payloadID) }
                     diagnostics["pendingBrowserTextPayload:\(payloadID)"] = "imported"

@@ -2147,14 +2147,7 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         model.recordTimelineInterjectionViewed(interjectionId: interjection.id)
 
         XCTAssertTrue(model.isOnboardingStepComplete(.reviewedTimeline))
-        XCTAssertEqual(model.guidedOnboardingStage, .optionalAI)
-
-        model.continueGuidedOnboardingPastAI()
-        XCTAssertEqual(model.guidedOnboardingStage, .exportSession)
-        model.openExport()
-        model.recordSessionExported()
-
-        XCTAssertTrue(model.isOnboardingStepComplete(.exportedSession))
+        // #5873: reviewing the timeline finishes the tour; the AI and Export stages are gone.
         XCTAssertTrue(model.hasCompletedCoreOnboarding)
         XCTAssertEqual(model.guidedOnboardingStage, .complete)
     }
@@ -2559,7 +2552,7 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         model.jumpToChapter(chapter, fromTimeline: true)
 
         XCTAssertTrue(model.isOnboardingStepComplete(.reviewedTimeline))
-        XCTAssertEqual(model.guidedOnboardingStage, .optionalAI)
+        XCTAssertEqual(model.guidedOnboardingStage, .complete)
     }
 
     func testManualImportCountsAsOwnSourceButNotAsSafariFileOrPodcast() {

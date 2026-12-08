@@ -1014,6 +1014,8 @@ final class Gate1FlowUITests: XCTestCase {
         // Export menu was open at d7c160a, the mini player went, and the "One file per session" tap opened nothing
         // in both tries (#5884).
         pausePlaybackIfNeeded()
+        // The Export menu shows once a Margin of the listener's own exists (#5873); the fixture holds none.
+        saveWrittenMarginOnPlayback("A Margin to export.")
         app.buttons["playback.home.button"].tap()
         XCTAssertTrue(element("library.screen").waitForExistence(timeout: 4))
 
@@ -1052,6 +1054,7 @@ final class Gate1FlowUITests: XCTestCase {
         scrollToElement("queue.start.item-pill").tap()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
         pausePlaybackIfNeeded()  // so the article can't run out while the Export menu is open (#5884)
+        saveWrittenMarginOnPlayback("A Margin to export.") // the Export menu needs one of your own (#5873)
         scrollToElement("playback.home.button").tap()
         XCTAssertTrue(element("library.screen").waitForExistence(timeout: 4))
         tapRoot("Margins")
@@ -1218,6 +1221,17 @@ final class Gate1FlowUITests: XCTestCase {
     /// field, scope row or per-item heading since the playback shell redesign (#1475). Tests that look at the Margins
     /// page, with those parts, leave playback by its Home button and open the Margins root; the mini-player keeps the
     /// source playing. Repaired for #2717.
+    /// Writes and saves one Margin from Now Playing, so screens that need a Margin of the listener's own show (#5873).
+    private func saveWrittenMarginOnPlayback(_ text: String) {
+        scrollToElement("playback.write.button").tap()
+        let editor = app.textViews["writtenMargin.text"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 4))
+        editor.tap()
+        editor.typeText(text)
+        element("writtenMargin.save.button").tap()
+        XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 5))
+    }
+
     private func openRootMarginsFromPlayback() {
         // Home sits in the secondary controls row, which can be below the fold at AX5.
         scrollToButtonIdentified("playback.home.button").tap()

@@ -84,9 +84,12 @@ struct Gate1RootView: View {
                 .environmentObject(catalogDrawer)
         }
         .modifier(SupertonicDownloadNoticePresentation(notice: supertonicNotice)).modifier(WatchReturnToAppTipPresentation(supertonicNotice: supertonicNotice, keyboardIsPresented: keyboardIsPresented))
-        .trackedSheet(isPresented: $model.isHelpPresented) {
+        .trackedSheet(isPresented: $model.isHelpPresented, onDismiss: {
+            HelpScrollRequest.shared.runAfterHelpDismiss() // Help's Browse opens the drawer once Help has gone (#5836)
+        }) {
             HelpScreen()
                 .environmentObject(model)
+                .environmentObject(catalogDrawer)
         }
         .trackedSheet(isPresented: $model.isSharingInterjectionsPresented) {
             Build23SenderSharingHost(coordinator: sharingCoordinator)
