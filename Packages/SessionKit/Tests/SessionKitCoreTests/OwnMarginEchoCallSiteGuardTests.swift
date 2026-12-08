@@ -15,7 +15,7 @@ final class OwnMarginEchoCallSiteGuardTests: XCTestCase {
     /// caught too (#5410).
     private static let inputs: [TestInputs.Input] = [
         .appSources, .appSharedSources, .appGate2Shared, .appGoogleDocSteps, .appBrowserTextExtension, .appShareExtension, .appGate2Widget,
-        .appWatch, .appWatchApp,
+        .appWatch, .appWatchApp, .appWatchWidget,
     ]
 
     private enum Kind {

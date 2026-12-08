@@ -39,6 +39,8 @@ public enum TestInputs {
         case appGate2Widget = "App/SpokenMarginsGate2Widget"
         case appWatch = "App/SpokenMarginsWatch"
         case appWatchApp = "App/SpokenMarginsWatchApp"
+        /// The Watch's widget extension: the watch-face complication (#5621).
+        case appWatchWidget = "App/SpokenMarginsWatchWidget"
         /// Packets and other files the app's UI tests launch with, checked in as bytes (#3237).
         case appTestFixtures = "App/TestFixtures"
         /// The app's test sources, for the shipped-reader gate's scan.

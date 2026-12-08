@@ -256,7 +256,7 @@ final class AppColorUsageGuardTests: XCTestCase {
     private func appSwiftFiles() throws -> [URL] {
         let inputs: [TestInputs.Input] = [
             .appSources, .appSharedSources, .appGate2Shared, .appGoogleDocSteps, .appBrowserTextExtension, .appShareExtension,
-            .appGate2Widget, .appWatch, .appWatchApp
+            .appGate2Widget, .appWatch, .appWatchApp, .appWatchWidget
         ]
         var files: [URL] = []
         for input in inputs {

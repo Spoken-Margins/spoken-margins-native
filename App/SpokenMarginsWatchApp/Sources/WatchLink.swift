@@ -35,6 +35,10 @@ final class WatchLink: NSObject, ObservableObject {
     /// decided on an empty ledger and then overwritten.
     private var isLoaded = false
     private var waitingForLoad: [@MainActor () -> Void] = []
+    /// WatchConnectivity finished activating (or failed to) and the phone's last application context was applied.
+    private var activationApplied = false
+    /// When the phone last answered a hello with a fresh board, by the Watch's clock.
+    private var lastHelloReplyAt: Date?
 
     private override init() {
         super.init()
@@ -125,6 +129,31 @@ final class WatchLink: NSObject, ObservableObject {
     /// The item the phone is playing, when the board names one (#3494).
     func nowPlaying(now: Date) -> WatchNowPlaying? {
         model.nowPlaying(now: now, phoneReachable: isReachable)
+    }
+
+    /// The item the phone has loaded, for the complication's one tap: with the phone out of reach, a board older than a
+    /// minute by when the phone made it counts as nothing loaded (#5621).
+    func nowPlayingForOneTap(now: Date) -> WatchNowPlaying? {
+        model.nowPlayingForOneTap(now: now, phoneReachable: isReachable)
+    }
+
+    /// Returns once the Watch knows what the phone is doing, so a cold launch from the watch face never picks a target
+    /// from an empty board (#5621). At once on a warm start. On a cold one, once the saved state is loaded and activation
+    /// has applied the phone's last context, plus the answer to the opening hello when the phone is in reach. At once when
+    /// WatchConnectivity is unsupported or failed, and never later than `ceiling` seconds.
+    func whenReady(ceiling: TimeInterval) async {
+        let asked = Date()
+        if isLoaded, activationApplied || !WCSession.isSupported() { return } // a warm start
+        let deadline = asked.addingTimeInterval(ceiling)
+        while Date() < deadline {
+            if isLoaded, !WCSession.isSupported() { return }
+            if isLoaded, activationApplied {
+                let session = WCSession.default
+                if session.activationState != .activated || !isReachable { return }
+                if let reply = lastHelloReplyAt, reply >= asked { return }
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     func phoneTime(of watchTime: Date) -> Date {
@@ -303,6 +332,7 @@ final class WatchLink: NSObject, ObservableObject {
         model.apply(reply.board, receivedAt: receivedAt, keepingNowPlaying: isTransport)
         for answer in reply.answers { apply(answer) }
         if let helloHolding {
+            lastHelloReplyAt = receivedAt
             let answered = Set(reply.answers.map(\.receipt.captureId))
             let inFlight = Set(WCSession.default.outstandingFileTransfers.compactMap { $0.file.metadata?[WatchMarginTransfer.Key.id] as? String })
             ledger.unansweredAfterHello(answered: answered.intersection(helloHolding), inFlight: inFlight)
@@ -373,6 +403,7 @@ extension WatchLink: WCSessionDelegate {
         Task { @MainActor in
             if let board { self.apply(board: board) }
             self.isReachable = reachable
+            self.activationApplied = true
             let waiting = self.beforeActivation
             self.beforeActivation = []
             for wrapped in waiting {
