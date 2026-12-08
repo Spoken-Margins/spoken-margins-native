@@ -39,6 +39,9 @@ extension EnvironmentValues {
     /// smaller there, every target still 44 pt or more: in a 300 pt column portrait's 62 / 76 pt buttons and 52 pt
     /// Margin row took room the pane needs, and the owner calls the portrait controls "far too bulky" (Design/brief.md).
     @Entry var playerSplitColumn = false
+    /// True where the transport draws the split column's smaller 44 / 56 pt buttons: the split's column, and the compact
+    /// dock on Timeline and Margins (#5803). The Margin row keeps its own size in the compact dock.
+    @Entry var playerCompactTransport = false
     /// In the landscape split, the tallest a friend's card's words and buttons may be: 75% of the pane, padding included
     /// (`PlayerSplitLayout.pinnedCardMaxContentHeight`, #5490 Design). Nil elsewhere, where the card keeps its own cap.
     @Entry var pinnedCardSplitCap: CGFloat?
