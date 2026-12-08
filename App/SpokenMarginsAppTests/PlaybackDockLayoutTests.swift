@@ -355,14 +355,18 @@ final class PlaybackDockLayoutTests: XCTestCase {
         let frame = bar.convert(bar.bounds, to: mounted.window)
         XCTAssertEqual(frame.height, Self.barHeight, accuracy: 0.5,
                        "\(phone): the playback bar must stay one touch target tall; it was \(frame.height) points")
-        // The dock above the bar is the pane switch (52), the chapter row (44), one 4-point gap and 6 points of top
-        // padding: 106 points at default text size, because the bar reaches into the gap under the chapter row (#430).
-        // Allowing 140 keeps slack and still asks for a Now pane over 40% of the screen. The build 32 fault put the
-        // bar's top near 130 on any phone.
-        let dockAboveBar: CGFloat = 106
-        let estimatedDockShare = (size.height - (frame.minY - dockAboveBar)) / size.height
+        // The dock above the bar is the chapter row (44), one 4-point gap and 6 points of top padding: 54 points at
+        // default text size, because the bar reaches into the gap under the chapter row (#430). The pane switch is the
+        // dock's bottom row since #5803, under the bar; counting it here (106) put the bar 52 points "too high" on an
+        // iPhone SE at integration-80f2049 while the Now pane still had 48% of the screen (#5987).
+        // `test_dock_dynamic_type.py` checks this figure against where PlaybackScreen draws the switch.
+        // Allowing 34 points more keeps slack and still asks for a Now pane over 40% of the screen. The build 32 fault
+        // put the bar's top near 130 on any phone.
+        let dockAboveBar: CGFloat = 54
+        let dockTop = frame.minY - dockAboveBar
+        let estimatedDockShare = (size.height - dockTop) / size.height
         print("PlaybackDockLayout \(phone) \(Int(size.width))x\(Int(size.height)): bar top \(frame.minY), bar height \(frame.height), estimated dock share \(Int((estimatedDockShare * 100).rounded()))%")
-        XCTAssertGreaterThan(frame.minY, size.height * 0.4 + 140,
+        XCTAssertGreaterThan(dockTop, size.height * 0.4 + 34,
                              "\(phone): the dock reaches too far up the screen; the bar starts at \(frame.minY) of \(size.height)")
         XCTAssertLessThanOrEqual(frame.maxY, size.height, "\(phone): the bar must stay on screen")
     }

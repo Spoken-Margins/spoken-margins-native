@@ -45,6 +45,25 @@ class DockDynamicTypeTests(unittest.TestCase):
         # Otherwise one footer outside the bounded/unbounded branches, so folding the dock never rebuilds the switch.
         self.assertIn("if !(isActive && yieldsToCard) { measuredFooter }", dock)
 
+    def test_the_hosted_dock_test_counts_only_the_rows_drawn_above_the_bar(self):
+        # #5987: PlaybackDockLayoutTests finds the dock's top from the progress bar, adding the rows it believes sit
+        # above the bar. #5803 moved the switch to the dock's bottom and the figure still counted it, so the hosted test
+        # failed at integration (bar "52 points too high") while every PR check passed. The figure must match the dock.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        body = playback[playback.index("private var dockBody"):playback.index("private var compactDock")]
+        switch_under_bar = body.index("dockPaneSwitch") > body.index("} footer: {")
+        top_padding = float(re.search(r"static let dockTopPadding: CGFloat = ([\d.]+)", playback).group(1))
+        slider = (APP / "PlaybackPositionSlider.swift").read_text()
+        gap = float(re.search(r"static let rowGapOverlap: CGFloat = ([\d.]+)", slider).group(1))
+        layout = (ROOT / "Packages/SessionKit/Sources/SessionKit/PlayerDockLayout.swift").read_text()
+        switch_height = float(re.search(r"static let switchHeight: Double = ([\d.]+)", layout).group(1))
+        chapter_row = 44  # TapTarget.minimum; PlaybackDockLayoutTests pins the row's one height
+        expected = chapter_row + gap + top_padding + (0 if switch_under_bar else switch_height)
+        hosted = (ROOT / "App/SpokenMarginsAppTests/PlaybackDockLayoutTests.swift").read_text()
+        figure = float(re.search(r"let dockAboveBar: CGFloat = ([\d.]+)", hosted).group(1))
+        self.assertEqual(figure, expected, "PlaybackDockLayoutTests' dockAboveBar no longer matches the rows "
+                         "PlaybackScreen draws above the progress bar")
+
     def test_the_compact_transport_glyphs_stop_growing_inside_their_circles(self):
         # #5803, Test Desk on 8de22e4: the compact dock's 44 pt circles stay that size at every text size, and at
         # accessibility5 the growing glyph was clipped to "15", so back and forward looked the same.
