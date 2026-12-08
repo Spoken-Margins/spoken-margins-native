@@ -102,6 +102,17 @@ public enum PlayerSplitLayout {
         titleLines > 0 && titleLines <= maxLines && blockHeight <= room
     }
 
+    /// Whether the controls column's rows rest with the kept row (the progress bar) at the scroll's top rather than at
+    /// the column's bottom (#5968). They rest at the bottom, where the thumb finds Add a Margin, while every row from the
+    /// kept one down fits in `visible`; otherwise the kept row's top sits at the top, so the bar, both times and
+    /// play/pause are whole and the rows under them (Mark complete) are a short scroll down. Unlike the bounded dock's
+    /// `BoundedDockHeight.scrollAnchorY`, a `keepFrom` of 0 is a real place: the bar is the column's first row whenever
+    /// the title above it stands in for the Skim row. With no measure yet it rests at the bottom.
+    public static func columnRestsOnKeptRow(content: Double, visible: Double, keepFrom: Double?) -> Bool {
+        guard let keepFrom, visible > 0, keepFrom >= 0, keepFrom < content else { return false }
+        return content - keepFrom > visible + 0.5
+    }
+
     /// The most of the pane a card pinned over it (a friend's Margin with Listen and Dismiss) may take in the split: 75% of
     /// the pane's content height, so the passage keeps a quarter (#5490 Design, "Friend's card (J9)").
     public static let pinnedCardShare: Double = 0.75

@@ -166,4 +166,24 @@ final class PlayerSplitLayoutTests: XCTestCase {
         }
         XCTAssertEqual(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: 100), PlayerSplitLayout.pinnedCardFloor)
     }
+
+    /// #5968: on an iPhone SE on its side at accessibility5, Mark complete (from 75%) made the column's rows taller, and
+    /// they rested at the bottom while the rows from play/pause down still fit, so the bar and times sat above the
+    /// scroll's top. The column now keeps the bar's row in view; a bar that is the column's first row (top 0) counts.
+    func testTheColumnRestsOnTheBarWhenTheRowsFromItDownDoNotFit() {
+        // Everything from the bar down fits: rest at the bottom, Add a Margin under the thumb.
+        XCTAssertFalse(PlayerSplitLayout.columnRestsOnKeptRow(content: 300, visible: 260, keepFrom: 50))
+        XCTAssertFalse(PlayerSplitLayout.columnRestsOnKeptRow(content: 260, visible: 260, keepFrom: 0))
+        // Mark complete makes them taller than the column: the bar at the top.
+        XCTAssertTrue(PlayerSplitLayout.columnRestsOnKeptRow(content: 360, visible: 260, keepFrom: 50))
+        // The bar as the first row (the title stands in for the Skim row): the bounded dock's rule reads 0 as unmeasured
+        // and rested at the bottom, which is the fault again.
+        XCTAssertTrue(PlayerSplitLayout.columnRestsOnKeptRow(content: 320, visible: 260, keepFrom: 0))
+        // Half a point of rounding is not a scroll.
+        XCTAssertFalse(PlayerSplitLayout.columnRestsOnKeptRow(content: 310.4, visible: 260, keepFrom: 50))
+        // Not measured yet: the bottom, as before.
+        XCTAssertFalse(PlayerSplitLayout.columnRestsOnKeptRow(content: 360, visible: 260, keepFrom: nil))
+        XCTAssertFalse(PlayerSplitLayout.columnRestsOnKeptRow(content: 360, visible: 0, keepFrom: 50))
+        XCTAssertFalse(PlayerSplitLayout.columnRestsOnKeptRow(content: 360, visible: 260, keepFrom: 400))
+    }
 }
