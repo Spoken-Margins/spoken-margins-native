@@ -8,7 +8,7 @@ final class PDFReimportAuditTests: XCTestCase {
         StructuredDocumentBuilder.build(lines: [
             .init(text: "Paper", role: .title, pageIndex: 0),
             .init(text: "New header", role: .pageHeader, pageIndex: 0),
-            .init(text: "Revised method. We measured sleep in adults.", role: .body, pageIndex: 0)
+            .init(text: "We measured sleep in adults.", role: .body, pageIndex: 0)
         ], engine: "pdfkit_baseline", version: 2, pageCount: 1)
     }
     private func handoff(_ text: String) -> BrowserTextHandoff {
@@ -28,7 +28,7 @@ final class PDFReimportAuditTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: path) }
         let store = try SQLiteSessionStore(path: path.path)
         let engine = engine(store)
-        let old = try engine.importBrowserTextInBackground(handoff("Paper\nWe measured sleep in adults."))
+        let old = try engine.importBrowserTextInBackground(handoff("Paper\nNew header\nWe measured sleep in adults."))
         let upgraded = try engine.importBrowserTextInBackground(handoff(document.text), structuredDocument: document)
         XCTAssertEqual(upgraded.id, old.id)
         func enqueue(_ text: String) throws {

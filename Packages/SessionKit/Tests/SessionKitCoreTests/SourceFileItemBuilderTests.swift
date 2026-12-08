@@ -42,6 +42,18 @@ final class SourceFileItemBuilderTests: XCTestCase {
 
     // MARK: A PDF with an extraction
 
+    /// #6001: two files with one name, added in the same second, were one item.
+    func testTwoFilesWithOneNameAddedInTheSameSecondGetTheirOwnIds() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let ids = (0..<2).map { _ in SourceFileItemBuilder.newItemId(fileName: "My Essay (1).docx", now: now) }
+        XCTAssertNotEqual(ids[0], ids[1])
+        for id in ids {
+            XCTAssertTrue(id.hasPrefix("item-obsidian-1700000000-"), id)
+            XCTAssertTrue(id.hasSuffix("-my-essay-1"), id)
+        }
+        XCTAssertTrue(SourceFileItemBuilder.newItemId(fileName: "論文.pdf", now: now).hasSuffix("-clip"))
+    }
+
     func testAPDFWithAnExtractionBecomesAReadyPDFItemCarryingItsDocument() throws {
         let document = paper
         let prepared = try prepare(

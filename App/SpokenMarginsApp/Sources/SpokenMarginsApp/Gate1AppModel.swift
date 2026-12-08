@@ -2841,14 +2841,6 @@ final class Gate1AppModel: ObservableObject {
         }
     }
 
-    func obsidianItemId(fileName: String, index: Int) -> String {
-        let base = (fileName as NSString).deletingPathExtension
-            .lowercased()
-            .replacingOccurrences(of: #"[^a-z0-9]+"#, with: "-", options: .regularExpression)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-        return "item-obsidian-\(Int(Date().timeIntervalSince1970))-\(index)-\(base.isEmpty ? "clip" : base)"
-    }
-
     func requireStore() throws -> SQLiteSessionStore {
         if let store { return store }
         let url = try databaseURL()
