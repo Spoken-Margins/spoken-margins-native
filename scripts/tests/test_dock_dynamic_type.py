@@ -87,6 +87,15 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertIn(": 62", style)
         self.assertIn(".font(compactTransport ? .title3 : .title2)", style)
 
+    def test_the_pill_fades_out_with_its_lane(self):
+        # Test Desk on f6c8651 (#5803): the pill follows the clock itself and turned empty before the lane's fade-out.
+        dock = _strip((APP / "PlaybackCompactDock.swift").read_text())
+        lane = dock[dock.index("struct NextMarginPillLane"):]
+        self.assertIn("NextMarginPill(holdsLastShapeWhileHidden: true)", lane)
+        pill = _strip((APP / "NextMarginPill.swift").read_text())
+        self.assertIn("live == .hidden && holdsLastShapeWhileHidden ? lastShown : live", pill)
+        self.assertIn(".allowsHitTesting(state == live)", pill)
+
     def test_the_transport_and_the_rows_under_it_stay_in_view(self):
         # #5458 follow-up: in landscape at large text a fixed floor left play/pause above the scroll's visible top.
         playback = _strip((APP / "PlaybackScreen.swift").read_text())

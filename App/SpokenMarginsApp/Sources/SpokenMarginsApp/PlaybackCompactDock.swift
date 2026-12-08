@@ -151,7 +151,8 @@ struct NextMarginPillLane: View {
     var body: some View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
-            NextMarginPill()
+            // Keeps its last shape while the lane fades out, so the pill fades with it.
+            NextMarginPill(holdsLastShapeWhileHidden: true)
         }
         .padding(.top, 6)
         // Opaque, so a row scrolling under the lane never shows behind the pill (#5775).
