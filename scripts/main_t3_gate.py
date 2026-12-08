@@ -157,14 +157,17 @@ def refusal(sha: str, state: Optional[str], read: bool = True, check: str = '') 
     return f'refused {sha}: {said}, and a release needs main-t3 and release-launch green on it (#4575, #6028)'
 
 
-def request(gh: Gh, repo: str, sha: str) -> bool:
-    """Starts main-t3 on `sha` (workflow_dispatch with `force`), which runs both checks. True when GitHub took it.
+def request(gh: Gh, repo: str, sha: str, launch_only: bool = False) -> bool:
+    """Starts main-t3.yml on `sha` (workflow_dispatch with `force`), which runs both checks, or with `launch_only` just
+    the Release launch check (#6028), so a commit main-t3 already passed is not run through the whole suite again.
+    True when GitHub took it.
 
     The workflow tests only a full SHA on main and ends at once otherwise, so callers pass a full SHA they know is on
     main; a short one is refused here rather than "started"."""
     if not FULL_SHA.fullmatch(sha):
         return False
-    return gh('workflow', 'run', WORKFLOW, '--repo', repo, '-f', f'sha={sha}', '-f', 'force=true') is not None
+    extra = ['-f', 'launch_only=true'] if launch_only else []
+    return gh('workflow', 'run', WORKFLOW, '--repo', repo, '-f', f'sha={sha}', '-f', 'force=true', *extra) is not None
 
 
 def full_sha(value: str) -> str:
@@ -206,7 +209,8 @@ def main(argv=None, gh: Gh = default_gh) -> int:
     if not read:
         return 2
     if args.request and state in WORTH_A_RUN:
-        print(('started' if request(gh, repo, args.sha) else 'could not start') + f' a main-t3 run on {args.sha}',
+        print(('started' if request(gh, repo, args.sha, launch_only=check == LAUNCH_CONTEXT) else 'could not start')
+              + f' a {check or CONTEXT} run on {args.sha}',
               file=sys.stderr)
     elif args.request and state == 'failure':
         print(f'started no run: {check} failed on {args.sha} and would fail again; '

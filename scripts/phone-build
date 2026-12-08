@@ -2300,7 +2300,7 @@ def take_hosted(commit: str | None, if_changed: bool, tip: str = '') -> int:
     if state != 'success':
         line = f'refused the hosted build: {main_t3_gate.refusal(sha, state, read, check)}'
         if commit:
-            line += t3_run_note(sha, state, read, tip)
+            line += t3_run_note(sha, state, read, tip, check)
         say(line)
         return 0 if if_changed else 1
     hosted = {**hosted, 't3_note': 'main-t3 (every app test) passed on this exact commit'}
@@ -2386,7 +2386,7 @@ def is_ancestor(older: str, newer: str) -> bool:
                           capture_output=True).returncode == 0
 
 
-def t3_run_note(sha: str, state, read: bool, tip: str) -> str:
+def t3_run_note(sha: str, state, read: bool, tip: str, check: str = '') -> str:
     """#4575: starts a main-t3 run on a refused commit when one could turn it green, and says what it did.
 
     None while one is going or GitHub can't be read; none for a real failure (main_t3.py already retried it, so another
@@ -2397,15 +2397,18 @@ def t3_run_note(sha: str, state, read: bool, tip: str) -> str:
         return '; started no new run, since it would fail the same way'
     if not (tip and is_ancestor(sha, tip)):
         return f'; started no main-t3 run, since main-t3 tests only commits on {BRANCH}'
-    return ('; started a main-t3 run on it, so a build can follow once it passes'
-            if main_t3_gate.request(gh, REPO, sha) else '; could not start a main-t3 run on it')
+    # #6028: only the Release launch when that is all the commit lacks, never the whole suite again.
+    launch_only = check == main_t3_gate.LAUNCH_CONTEXT
+    name = check if launch_only else 'main-t3'
+    return (f'; started a {name} run on it, so a build can follow once it passes'
+            if main_t3_gate.request(gh, REPO, sha, launch_only=launch_only) else f'; could not start a {name} run on it')
 
 
 def launch_run_note(sha: str, tip: str) -> str:
     """#6028: the button built an older commit because the tip has not passed both checks; start them on the tip (unless
     a run is going or one already failed there), so a press after they pass builds it."""
-    state, _, _, read = main_t3_gate.state_and_check(gh, REPO, sha)
-    return t3_run_note(sha, state, read, tip) if state != 'success' else ''
+    state, _, check, read = main_t3_gate.state_and_check(gh, REPO, sha)
+    return t3_run_note(sha, state, read, tip, check) if state != 'success' else ''
 
 
 def t3_pick(sha: str, explicit: bool, tip: str = '') -> tuple[str | None, str]:
@@ -2419,7 +2422,7 @@ def t3_pick(sha: str, explicit: bool, tip: str = '') -> tuple[str | None, str]:
         state, _, check, read = main_t3_gate.state_and_check(gh, REPO, sha)
         if state == 'success':
             return sha, ''
-        return None, main_t3_gate.refusal(sha, state, read, check) + t3_run_note(sha, state, read, tip)
+        return None, main_t3_gate.refusal(sha, state, read, check) + t3_run_note(sha, state, read, tip, check)
     green, read = main_t3_gate.green_in_history(gh, REPO, sha)
     if not read:
         return None, main_t3_gate.refusal(sha, None, read=False)

@@ -578,6 +578,9 @@ def command_decide(args) -> int:
     found = statuses(args.sha)
     run, why = should_run(found, now, args.force)
     why += retry_note(args.retry_of)
+    if args.launch_only:
+        # #6028: a dispatch for a commit whose release-launch is missing or faulted re-runs only that check.
+        run, why = False, f'only {LAUNCH_CONTEXT} was asked for'
     # A retry dispatch re-tests main-t3's fault; a Release launch already green on the commit is not run again.
     launch, launch_why = should_run(found, now, args.force and not args.retry_of, context=LAUNCH_CONTEXT)
     print(f'{CONTEXT} on {args.sha[:7]}: {"run" if run else "skip"} ({why})')
@@ -669,6 +672,7 @@ def main(argv=None) -> int:
     decide = sub.add_parser('decide')
     decide.add_argument('--sha', required=True)
     decide.add_argument('--force', action='store_true')
+    decide.add_argument('--launch-only', action='store_true', help='decide release-launch alone (#6028)')
     decide.add_argument('--retry-of', default='')
     kick = sub.add_parser('kick')
     kick.add_argument('--floor-minutes', type=int, default=FLOOR_MINUTES)

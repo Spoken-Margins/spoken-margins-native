@@ -529,6 +529,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(sorted(data['jobs']), ['bisect', 'decide', 'release-launch', 'retry', 't3'])  # release-launch: #6028
         self.assertEqual(data['jobs']['release-launch']['if'], "needs.decide.outputs.launch == 'true'")
         self.assertIn('launch', data['jobs']['decide']['outputs'])
+        self.assertIn('launch_only', self.load('main-t3.yml')['workflow_dispatch']['inputs'])  # #6028
+        self.assertIn('$LAUNCH_ONLY', (self.ROOT / '.github/workflows/main-t3.yml').read_text())
         self.assertEqual([name for name, job in data['jobs'].items() if 'concurrency' in job], [])
         self.assertEqual(data['jobs']['decide']['permissions'], {'contents': 'read', 'statuses': 'read'})
 

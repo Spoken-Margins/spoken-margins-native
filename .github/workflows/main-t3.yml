@@ -44,6 +44,11 @@ on:
         description: 'Set only by the retry job below: the run whose runner fault this run retries (#5671)'
         required: false
         default: ''
+      launch_only:
+        description: 'Run only the Release launch check (#6028), for a commit main-t3 already passed'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -115,7 +120,8 @@ jobs:
           SHA: ${{ steps.sha.outputs.sha }}
           FORCE: ${{ inputs.force && '--force' || '' }}
           RETRY_OF: ${{ inputs.retry_of }}
-        run: python3 scripts/main_t3.py decide --sha "$SHA" $FORCE ${RETRY_OF:+--retry-of "$RETRY_OF"}
+          LAUNCH_ONLY: ${{ inputs.launch_only && '--launch-only' || '' }}
+        run: python3 scripts/main_t3.py decide --sha "$SHA" $FORCE $LAUNCH_ONLY ${RETRY_OF:+--retry-of "$RETRY_OF"}
 
   t3:
     name: 'main-t3: the whole app suite on main'

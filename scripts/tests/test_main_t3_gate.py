@@ -140,6 +140,18 @@ class CheckCommandTests(unittest.TestCase):
             self.assertEqual(code, 1, launch_statuses)
             self.assertIn(words, err)
 
+    def test_a_missing_release_launch_requests_only_that_check(self):
+        """#6028 audit on 8e15b82: main-t3 already green is not run through the whole suite again."""
+        gh = FakeGh([st('success'), launch('error')])
+        code, _, err = run(['check', '--sha', SHA, '--request'], gh)
+        self.assertEqual(code, 1)
+        self.assertEqual(len(gh.dispatched()), 1)
+        self.assertIn('launch_only=true', gh.dispatched()[0])
+        self.assertIn('started a release-launch run', err)
+        gh = FakeGh([st('error'), launch('success')])
+        run(['check', '--sha', SHA, '--request'], gh)
+        self.assertNotIn('launch_only=true', gh.dispatched()[0])
+
     def test_a_real_failure_of_either_check_speaks_first(self):
         self.assertEqual(G.combine({G.CONTEXT: 'error', G.LAUNCH_CONTEXT: 'failure'}), ('failure', G.LAUNCH_CONTEXT))
         self.assertEqual(G.combine({G.CONTEXT: 'success', G.LAUNCH_CONTEXT: 'error'}), ('error', G.LAUNCH_CONTEXT))
