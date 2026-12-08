@@ -103,6 +103,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 problems.append("\(id) is drawn in the compact dock at \(frame): Now's full dock is showing")
             }
         }
+        // A showing pill sits in its lane inside the dock, never over the list (#5775).
+        for id in ["playback.nextMargin.pill", "playback.marginsOff.pill", "playback.secondListen.pill"] {
+            if let frame = nodes.first(where: { $0.identifier == id })?.frame, frame.minY < dock.minY - 0.5 {
+                problems.append("\(id) at \(frame) floats over the list above the dock's top at \(dock.minY)")
+            }
+        }
         let bounds = CGRect(origin: .zero, size: window).insetBy(dx: -0.5, dy: -0.5)
         // The time, or a start's status in its place ("Preparing voice…").
         if !nodes.contains(where: { $0.identifier == "playback.compact.time.button" || $0.identifier == "playback.compact.status" }) {
