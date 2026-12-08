@@ -371,7 +371,8 @@ struct SettingsScreen: View, Equatable {
         }
     }
 
-    /// Play over music (#4677): one remembered switch, first on the Listening page. Off while mixing stops mixing at once.
+    /// Play over music (#4677): one remembered switch, first on the Listening page. On, the player offers mixing for each
+    /// item; mixing starts only on the listener's tap (#6018). Off while mixing stops mixing at once.
     private var musicSection: some View {
         Section {
             Toggle(
@@ -388,7 +389,7 @@ struct SettingsScreen: View, Equatable {
         } header: {
             Text("Music")
         } footer: {
-            Text("Headphone buttons and the Lock Screen player then control the music.")
+            Text("When music is playing, the player asks each time before it plays over it. Headphone buttons and the Lock Screen player then control the music.")
         }
     }
 

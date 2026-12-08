@@ -1,4 +1,4 @@
-"""Mixing with other apps' audio starts only from a play start, never by itself (#6018).
+"""Mixing with other apps' audio starts only from the listener's tap for an item, never by itself (#6018).
 
 PR #5762 (#4677) added `MusicTakeoverWatch`: 15 s after another app's audio paused an item, if that audio still
 played, the app switched itself to `.mixWithOthers` and resumed. iOS can't tell music from speech, so on the owner's
@@ -7,7 +7,7 @@ the Lock Screen and Control Center controls away. Its call was `self.setMixesWit
 `watchForMusicTakeover`; this guard fails on that tree.
 
 The rule the scan holds: the model turns mixing on (`setMixesWithOtherAudio(true)` with no receiver, or on `self`) only
-inside a function the listener's own play start runs (ALLOWED_MODEL_CALLERS), and an audio client is told to mix
+inside the function the listener's Play over music tap runs (ALLOWED_MODEL_CALLERS), and an audio client is told to mix
 (`<client>.setMixesWithOtherAudio(true)`) only inside the model's `setMixesWithOtherAudio` itself, which applies that
 choice or rolls a failed change back. A new caller needs a listener's tap behind it; add it here with the reason.
 """
@@ -19,9 +19,10 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE_DIRS = ('App', 'Packages')
 
 # Function -> why a listener's action is behind it.
+# A play start (`applyMusicMixDecision`) is not one: the owner's rule is a positive control per item, and #5762 mixed every
+# play start while music played once the switch was on.
 ALLOWED_MODEL_CALLERS = {
-    'applyMusicMixDecision': 'a play start: a new item, or the listener pressing Play after a pause',
-    'playOverMusic': 'the listener tapping Play over music in the Show me sheet',
+    'playOverMusic': 'the listener tapping Play over music in the Show me sheet, for this item',
 }
 ALLOWED_CLIENT_CALLERS = {
     'setMixesWithOtherAudio': 'the model applying a mixing change it was asked for, or undoing a failed one',
@@ -72,9 +73,14 @@ def swift_sources():
 
 
 class WhatTheScanCounts(unittest.TestCase):
-    def test_a_play_start_may_turn_mixing_on(self):
-        source = 'func applyMusicMixDecision() {\n    setMixesWithOtherAudio(true)\n}\n'
+    def test_the_listeners_tap_may_turn_mixing_on(self):
+        source = 'func playOverMusic() {\n    setMixesWithOtherAudio(true)\n}\n'
         self.assertEqual(violations('X.swift', source), [])
+
+    def test_a_play_start_may_not(self):
+        # #5762's remember-and-apply: every play start mixed while music played once the switch was on.
+        source = 'func applyMusicMixDecision() {\n    case .overMusic:\n        setMixesWithOtherAudio(true)\n}\n'
+        self.assertEqual(violations('X.swift', source), [('X.swift', 3, 'applyMusicMixDecision', 'model')])
 
     def test_the_takeover_shape_from_5762_is_caught(self):
         source = (
@@ -111,11 +117,11 @@ class WhatTheScanCounts(unittest.TestCase):
 
 
 class TheAppNeverMixesByItself(unittest.TestCase):
-    def test_only_play_starts_turn_mixing_on(self):
+    def test_only_the_listeners_tap_turns_mixing_on(self):
         found = []
         for path in swift_sources():
             found += violations(str(path.relative_to(ROOT)), path.read_text(encoding='utf-8'))
-        self.assertEqual(found, [], 'mixing turned on outside a play start (#6018): ' + repr(found))
+        self.assertEqual(found, [], 'mixing turned on outside the listener\'s tap (#6018): ' + repr(found))
 
     def test_the_allowed_callers_still_exist(self):
         model = (ROOT / 'App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+MixWithOtherAudio.swift')

@@ -1,10 +1,10 @@
 import Foundation
 
-/// #4677: Play over music. One remembered switch replaces Settings' "Show Mix", the per-item Mix toggle and the
-/// per-item reset. Once a listener turns it on, every play start while another app's music plays keeps that music
-/// going, lowered or not as they chose; with no music playing, the item plays alone and keeps the Lock Screen
-/// controls. iOS requires none of the old per-episode reset: that was the app's own 2026-09-04 rule
-/// (`docs/archive/release-lanes.md:157-159`), which this changes for listeners who opt in.
+/// #4677: Play over music. One remembered switch replaces Settings' "Show Mix". It lets the player offer "Play over
+/// your music?" whenever an item is paused on Now Playing while another app's music plays; mixing itself starts only
+/// when the listener taps Play over music for that item (the owner's rule since 2026-09-04, restated 2026-12-08: "mixing
+/// only happens when there is a positive control done by the user per item"). Every new item starts alone, with the
+/// Lock Screen controls; the listener's choice holds for the item they made it on, across its pauses (#6018).
 ///
 /// Stored in `UserDefaults` only. `showsMixWithOtherAudioOption` keeps its name, so a listener who had "Show Mix" on
 /// has Play over music on, and the previous build still reads it and shows its Mix option.
@@ -38,37 +38,42 @@ extension InterruptionBackgroundHold.OtherAudio {
     public var isMusic: Bool { isPlaying && secondaryShouldBeSilenced && !otherAppHoldsMicrophone }
 }
 
-/// How a play start should treat other apps' audio (#4677). Runs before the audio starts for a new item, and when the
+/// How a play start treats other apps' audio (#4677, #6018). Runs before the audio starts for a new item, and when the
 /// listener presses Play after any pause. It does not run on the resume after a Margin is recorded or a Margin's voice
 /// plays: that restores the mode the item had.
 ///
-/// Mixing starts only from a play start like these, never by itself after an interruption (#6018). #5762 added a
-/// watch that, 15 s after another app's audio paused the item, switched to mixing and resumed if that audio still
-/// played. iOS can't tell music from speech, so on the owner's phone (build 39, `35abf02`) the item came back over
-/// the Claude app reading aloud, twice in one day, and mixing took the Lock Screen and Control Center controls away.
-/// `scripts/tests/test_no_automatic_mixing.py` fails if any path other than a play start turns mixing on.
+/// A play start never turns mixing on: the owner's rule is a positive control by the listener, per item (2026-09-04,
+/// restated 2026-12-08). #5762 mixed every play start while music played once the switch was on, and added a watch that
+/// switched to mixing 15 s after an interruption; on the owner's phone (build 39, `35abf02`) the item came back over the
+/// Claude app reading aloud, and mixing took the Lock Screen and Control Center controls away. Now a new item starts
+/// alone, Play on an item the listener chose to mix keeps it mixed, and only `Gate1AppModel.playOverMusic` (their tap)
+/// starts mixing. `scripts/tests/test_no_automatic_mixing.py` fails if anything else turns mixing on.
 public enum MusicMixDecision: Equatable, Sendable {
     /// The diagnostics event for a play start's decision.
     public static let eventKind = "music.mix"
 
     /// Play alone: exclusive, with Now Playing and the remote commands.
     case alone
-    /// Mix with the music that is playing, lowering it when the listener chose *Music lowered*.
+    /// Mixing with the music, lowering it when the listener chose *Music lowered*. Only the listener's tap on Play over
+    /// music records this; `decide` never returns it.
     case overMusic(lowers: Bool)
-    /// Leave the mode as it is: a Margin is recording (exclusive by rule) or a friend's Margin is playing (its own
-    /// guard keeps the mode until Return to Source).
+    /// Leave the mode as it is: a Margin is recording (exclusive by rule), a friend's Margin is playing (its own guard
+    /// keeps the mode until Return to Source), the listener's Play over music tap is starting the item, or they
+    /// pressed Play on the item they chose to mix.
     case unchanged
 
+    /// `listenerJustChoseMixing`: this start runs inside the listener's Play over music tap, which has set mixing.
     public static func decide(
-        keepsMusicPlaying: Bool,
-        lowersMusic: Bool,
-        otherAudio: InterruptionBackgroundHold.OtherAudio,
+        isNewItem: Bool,
+        alreadyMixing: Bool,
+        listenerJustChoseMixing: Bool,
         isRecording: Bool,
         isFriendMarginPlaying: Bool
     ) -> MusicMixDecision {
         if isRecording || isFriendMarginPlaying { return .unchanged }
-        guard keepsMusicPlaying, otherAudio.isMusic else { return .alone }
-        return .overMusic(lowers: lowersMusic)
+        if listenerJustChoseMixing { return .unchanged }
+        if !isNewItem, alreadyMixing { return .unchanged }
+        return .alone
     }
 
     /// The `music.mix` diagnostics value.
@@ -81,9 +86,10 @@ public enum MusicMixDecision: Equatable, Sendable {
     }
 }
 
-/// When "Play over your music?" shows on Now Playing (#4677): once ever, at a collision. The item is paused on Now
-/// Playing while another app's music plays, either because the listener opened it with music on or because they
-/// started music while it played. Never during the guided start.
+/// When "Play over your music?" shows on Now Playing (#4677, #6018): the item is paused on Now Playing while another
+/// app's music plays, either because the listener opened it with music on or because they started music while it
+/// played. With Play over music off it shows once ever, as the way to find it; with it on it shows at every such pause,
+/// because it is the per-item control that starts mixing. Never during the guided start.
 public enum MusicMixHintPolicy {
     public struct Conditions: Equatable, Sendable {
         public var nowPaneOnScreen: Bool
@@ -117,8 +123,7 @@ public enum MusicMixHintPolicy {
         conditions.nowPaneOnScreen
             && !conditions.itemIsPlaying
             && conditions.musicIsPlaying
-            && !conditions.keepsMusicPlaying
-            && !conditions.hintSeen
+            && (conditions.keepsMusicPlaying || !conditions.hintSeen)
             && !conditions.isRecording
             && conditions.firstRunGatePasses
     }
