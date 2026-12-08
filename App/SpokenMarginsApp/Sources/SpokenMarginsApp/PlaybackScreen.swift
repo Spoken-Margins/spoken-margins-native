@@ -345,7 +345,7 @@ struct PlaybackScreen: View {
         Group {
             switch selectedPane {
             case .now:
-                nowPane(proxy: proxy)
+                AnyView(nowPane(proxy: proxy))
 
             case .timeline:
                 ExperienceTimelineRailScreen(
@@ -395,11 +395,16 @@ struct PlaybackScreen: View {
         }
     }
 
+    // Each deep subtree is drawn behind its own `AnyView` (#5993): SwiftUI builds a view's graph by recursing through its
+    // whole static type, and with the pane, the dock and the split column's copy of the dock's rows in one type, opening the
+    // player took over 1,200 KB of main-thread stack. An iPhone's main thread has 1 MB, so Build 39 crashed on open (a
+    // simulator has 8 MB and never showed it). `AnyView` builds its content later, from a shallow stack.
+    // `scripts/tests/test_playback_stack_boundaries.py` keeps the boundaries.
     var body: some View {
         let _ = playbackTick
         NavigationStack {
             ScrollViewReader { proxy in
-                ZStack {
+                AnyView(ZStack {
                     AppColors.listeningBackground.ignoresSafeArea()
                     // One arrangement for both shapes, so the pane keeps its place, and its state, when the phone turns.
                     // Held on its side, a phone puts the controls in a column on the left and gives the pane the whole
@@ -407,7 +412,7 @@ struct PlaybackScreen: View {
                     // the dock under the pane, as before.
                     HStack(spacing: 0) {
                         if let split = activeSplit {
-                            splitColumn(split)
+                            AnyView(splitColumn(split))
                                 // On rotation the column's rows glide up into place (#5490 Design); in one step under
                                 // Reduce Motion.
                                 .motionTransition(.move(edge: .bottom).combined(with: .opacity))
@@ -418,7 +423,7 @@ struct PlaybackScreen: View {
                                 .padding(.vertical, 8)
                                 .accessibilityHidden(true)
                         }
-                        paneStack(proxy: proxy)
+                        AnyView(paneStack(proxy: proxy))
                             // The pane's content fades as it scrolls under the switch row in the split (#5490 Design).
                             // The stacked layout keeps the system's own choice.
                             .scrollEdgeEffectStyle(activeSplit == nil ? .automatic : .soft, for: .top)
@@ -428,10 +433,10 @@ struct PlaybackScreen: View {
                                 : CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(
                                     paneContent: Double(paneAreaHeight - splitSwitchRowHeight))))
                             .safeAreaInset(edge: .top, spacing: 0) {
-                                if let split = activeSplit { splitSwitchRow(split) }
+                                if let split = activeSplit { AnyView(splitSwitchRow(split)) }
                             }
                             .safeAreaInset(edge: .bottom, spacing: 0) {
-                                if activeSplit == nil, !timelineDock.hidesDock { playbackControls }
+                                if activeSplit == nil, !timelineDock.hidesDock { AnyView(playbackControls) }
                             }
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paneAreaHeight = $0 }
                             .frame(width: activeSplit.map { CGFloat($0.paneWidth) })
@@ -517,7 +522,7 @@ struct PlaybackScreen: View {
                             proxy.scrollTo("playback.timeline", anchor: .top)
                         }
                     }
-                }
+                })
             }
             .toolbarBackground(AppColors.listeningBackground, for: .navigationBar)
             // A bar that is only visible once content scrolls under it hands the status bar its style back to the
@@ -569,7 +574,7 @@ struct PlaybackScreen: View {
                 )
             }
             .trackedSheet(isPresented: $isPlaybackOptionsPresented, onDismiss: performPendingOptionsNavigation) {
-                NavigationStack {
+                AnyView(NavigationStack {
                     ListeningOptionsColumn {
                         if let noteId = playingSpokenNoteId {
                             SpokenNoteAudioVersionControl(clean: model.spokenNoteClean, noteId: noteId, placement: .listeningOptions)
@@ -600,7 +605,7 @@ struct PlaybackScreen: View {
                     }
                 }
                 .preferredColorScheme(.dark)
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.medium, .large]))
             }
         }
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
@@ -629,7 +634,7 @@ struct PlaybackScreen: View {
     /// Spacing only is tightened (owner, 2026-10-13): the rows, their order and their controls stay as approved, so
     /// the dock is about 40% of a 6.1-inch phone and still leaves the Now pane half of an iPhone SE (#1475).
     private var playbackControls: some View {
-        dockRows
+        AnyView(dockRows)
         // The pane switch is the dock's first row. At accessibility sizes it is pinned outside the dock's scroll, so a
         // listener with large text can always reach Timeline and Margins (#5458), with the progress bar under it (#5898);
         // at other sizes it is stacked as before.
@@ -1259,7 +1264,7 @@ struct PlaybackScreen: View {
             if titleInSplitColumn {
                 splitColumnTitle
             }
-            dockRows
+            AnyView(dockRows)
                 .splitColumnScroll(rowsHeight: $splitRowsHeight)
         }
         .padding(.top, CGFloat(PlayerSplitLayout.switchTop(barBottom: 0)))
