@@ -68,13 +68,17 @@ extension Gate1AppModel {
     var gettingStartedTicks: Set<GettingStarted.Row> {
         GettingStarted.ticks(
             heardFirstMargin: onboardingProgress.isComplete(.heardFirstMargin),
-            ownMarginCount: marginRows.count,
+            // The stored `firstInterjection` step (marked at the save and from the store at launch) holds before the
+            // Margin rows' first read lands; the live count covers the moment between.
+            ownMarginCount: onboardingProgress.isComplete(.firstInterjection) ? max(1, marginRows.count) : marginRows.count,
             followCount: feedSubscriptions.count,
             savedFromShareSheet: onboardingProgress.isComplete(.savedFromShareSheet))
     }
 
     var gettingStartedOpenRows: [GettingStarted.Row] {
-        GettingStarted.openRows(order: gettingStartedOrder, ticks: gettingStartedTicks)
+        GettingStarted.openRows(
+            order: gettingStartedOrder, ticks: gettingStartedTicks,
+            shownTickedOnce: GettingStarted.rows(stored: UserDefaults.standard.stringArray(forKey: GettingStarted.shownTickedKey)))
     }
 
     var isGettingStartedDismissed: Bool {

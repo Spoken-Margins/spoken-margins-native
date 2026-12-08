@@ -59,13 +59,17 @@ public enum GettingStarted {
     }
 
     /// The rows a Library appearance shows: every open row, and each done row not yet shown ticked once.
+    ///
+    /// A row already shown ticked never comes back, whatever the ticks say now: on a cold launch the Margin and follow
+    /// counts are read after the first draw, and an untick read too early must not bring a done row back (audit on
+    /// 4a0580f).
     public static func visibleRows(order: [Row], ticks: Set<Row>, shownTickedOnce: Set<Row>) -> [Row] {
-        order.filter { !ticks.contains($0) || !shownTickedOnce.contains($0) }
+        order.filter { !shownTickedOnce.contains($0) }
     }
 
-    /// The rows still to do, for Help's group and the header's count.
-    public static func openRows(order: [Row], ticks: Set<Row>) -> [Row] {
-        order.filter { !ticks.contains($0) }
+    /// The rows still to do, for Help's group and the header's count. A row the Library already showed ticked is done.
+    public static func openRows(order: [Row], ticks: Set<Row>, shownTickedOnce: Set<Row> = []) -> [Row] {
+        order.filter { !ticks.contains($0) && !shownTickedOnce.contains($0) }
     }
 
     /// Whether the Library draws the section: only on an eligible install, not dismissed, with a row to show.

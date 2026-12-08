@@ -38,6 +38,18 @@ final class GettingStartedTests: XCTestCase {
         XCTAssertEqual(GettingStarted.openRows(order: order, ticks: [.margin]), [.follow, .safari])
     }
 
+    /// Audit on 4a0580f: on a cold launch the counts are read after the first draw, so a done row reads unticked for a
+    /// moment. A row already shown ticked must stay gone, in the Library and in Help.
+    func testARowThatLeftNeverComesBackWhenItsTickReadsLate() {
+        let order = GettingStarted.rows(pickedTile: nil)
+        let shown: Set<GettingStarted.Row> = [.margin]
+        XCTAssertEqual(GettingStarted.visibleRows(order: order, ticks: [], shownTickedOnce: shown), [.follow, .safari])
+        XCTAssertEqual(GettingStarted.openRows(order: order, ticks: [], shownTickedOnce: shown), [.follow, .safari])
+        let appearance = GettingStarted.appearance(eligible: true, dismissed: false, order: order, ticks: [], shownTickedOnce: shown)
+        XCTAssertEqual(appearance.rows, [.follow, .safari])
+        XCTAssertEqual(appearance.shownTicked, shown, "an untick never removes a row from the shown set")
+    }
+
     func testIsVisible() {
         XCTAssertTrue(GettingStarted.isVisible(eligible: true, dismissed: false, visibleRows: [.margin]))
         XCTAssertFalse(GettingStarted.isVisible(eligible: true, dismissed: true, visibleRows: [.margin]), "a dismissed section stays dismissed")
