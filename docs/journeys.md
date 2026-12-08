@@ -483,12 +483,12 @@ A listener who likes music under their listening keeps it playing without settin
    - Pass: the next episode plays over the music with nothing asked; the chip is still there.
 4. Pause, stop the music app, then Play.
    - Pass: the episode plays alone, the chip is gone and the Lock Screen controls are Spoken Margins'.
-5. While the episode plays alone, start the music app with Spoken Margins in the background.
-   - Pass: the episode pauses, then about 15 s later comes back over the music.
+5. While the episode plays alone, start the music app with Spoken Margins in the background, and wait 30 s.
+   - Pass: the episode pauses and stays paused; it never comes back over the music by itself (#6018). Play in Spoken Margins then resumes it.
 6. Tap the chip, choose *Music lowered*, then **Stop the music**.
    - Pass: the music lowers at once; Stop the music stops it and the episode plays on alone. Settings still shows Play over music on.
 
-Not testable in a simulator: what is audible (the balance and the duck) and the background takeover in step 5; those are the owner's ears and a device.
+Not testable in a simulator: what is audible (the balance and the duck) and the background interruption in step 5; those are the owner's ears and a device.
 
 The script for this journey is not written: scripts follow breaks found on the phone.
 

@@ -51,13 +51,11 @@ extension Gate1AppModel {
                 snapshot = try engine.reconcileSystemInitiatedPause()
                 refreshSelectedItemInBackground()
                 diagnostics["mediaPlaybackInterruption"] = "paused"
-                watchForMusicTakeover { try $0.resumePlaybackAfterInterruption() } // music started over the item (#4677)
             } catch {
                 diagnostics["mediaPlaybackInterruption"] = "pause_failed:\(SafeErrorText.describe(error))"
                 reportWarning("Playback could not be paused cleanly after the audio route changed.")
             }
         case .endedResumeRequested:
-            endMusicTakeoverWatch()
             guard snapshot.status == .paused, let engine else {
                 diagnostics["mediaPlaybackInterruption"] = "resume_skipped"
                 return
@@ -128,7 +126,7 @@ extension Gate1AppModel {
             // `.stalled`: the on-device voice paused itself on a silent player (#5926). The engine pauses at the kept
             // place exactly as for an interruption (the same save it had before #5926), then `markStalledPause` says why
             // and drops the resume point: the Now pane, the mini player and one banner with Retry tell the listener
-            // (`noteStartGaveUp`, run on the snapshot change). No music-takeover watch: nothing will end a stall.
+            // (`noteStartGaveUp`, run on the snapshot change).
             // A progress tick may already have read the client's pause (the event hops to the main actor). That pause
             // is still this stall: it only needs the reason, or the listener gets no word. A leftover unrelated failure
             // string doesn't make it something else (`PlaybackStartGaveUp.stallPauseNeedsReason`).
@@ -154,7 +152,6 @@ extension Gate1AppModel {
                     diagnostics["speechPlaybackInterruption"] = "stall_paused"
                 } else {
                     diagnostics["speechPlaybackInterruption"] = "paused"
-                    watchForMusicTakeover { try $0.resumePlayback() } // music started over the item (#4677)
                 }
             } catch {
                 diagnostics["speechPlaybackInterruption"] = "\(stalled ? "stall_" : "")pause_failed:\(SafeErrorText.describe(error))"
@@ -163,7 +160,6 @@ extension Gate1AppModel {
                     : "Playback could not be paused cleanly after the audio route changed.")
             }
         case .endedResumeRequested:
-            endMusicTakeoverWatch()
             guard snapshot.status == .paused, let engine else {
                 noteSpeechInterruptionResume(.skipped)
                 return
