@@ -1,6 +1,7 @@
 """#4575: the release gate on main's scheduled app tests (scripts/main_t3_gate.py).
 
-It reads the `main-t3` status scripts/main_t3.py writes, so the context and the states are shared contract.
+It reads the `main-t3` status scripts/main_t3.py writes and the `release-launch` status scripts/release_launch.py
+writes (#6028), so the contexts and the states are shared contract.
 """
 from __future__ import annotations
 
@@ -21,6 +22,16 @@ OLD = 'b' * 40
 
 def st(state, when='2026-11-23T10:00:00Z', context=G.CONTEXT, url=None):
     return {'context': context, 'state': state, 'created_at': when, 'target_url': url}
+
+
+def launch(state, when='2026-11-23T10:00:00Z', url=None):
+    return st(state, when, context=G.LAUNCH_CONTEXT, url=url)
+
+
+def node(oid, t3=None, launch_state=None):
+    """A history node as HISTORY_QUERY returns it, with each check under its alias."""
+    status = {G.ALIASES[G.CONTEXT]: t3 and {'state': t3}, G.ALIASES[G.LAUNCH_CONTEXT]: launch_state and {'state': launch_state}}
+    return {'oid': oid, 'status': status}
 
 
 class FakeGh:
@@ -73,20 +84,29 @@ class NewestStateTests(unittest.TestCase):
 
 class NewestGreenTests(unittest.TestCase):
     def test_first_green_in_history_order(self):
-        nodes = [{'oid': SHA, 'status': None}, {'oid': OLD, 'status': {'context': {'state': 'SUCCESS'}}},
-                 {'oid': 'c' * 40, 'status': {'context': {'state': 'SUCCESS'}}}]
+        nodes = [{'oid': SHA, 'status': None}, node(OLD, 'SUCCESS', 'SUCCESS'), node('c' * 40, 'SUCCESS', 'SUCCESS')]
         self.assertEqual(G.newest_green(nodes), OLD)
 
+    def test_main_t3_green_alone_is_not_green(self):
+        """#6028: 89e4337 had main-t3 green and still crashed on the phone; the Release launch must pass too."""
+        nodes = [node(SHA, 'SUCCESS', None), node('c' * 40, 'SUCCESS', 'FAILURE'), node('d' * 40, None, 'SUCCESS'),
+                 node(OLD, 'SUCCESS', 'SUCCESS')]
+        self.assertEqual(G.newest_green(nodes), OLD)
+
+    def test_the_query_asks_for_both_checks_under_their_aliases(self):
+        for context, alias in G.ALIASES.items():
+            self.assertIn(f'{alias}: context(name: "{context}")', G.HISTORY_QUERY)
+
     def test_failure_pending_error_and_missing_are_not_green(self):
-        nodes = [{'oid': SHA, 'status': {'context': {'state': s}}} for s in ('FAILURE', 'PENDING', 'ERROR')]
-        nodes += [{'oid': OLD, 'status': {'context': None}}, None, {'status': {'context': {'state': 'SUCCESS'}}}]
+        nodes = [node(SHA, s, s) for s in ('FAILURE', 'PENDING', 'ERROR')]
+        nodes += [node(OLD), None, {'status': node('', 'SUCCESS', 'SUCCESS')['status']}]
         self.assertIsNone(G.newest_green(nodes))
         self.assertIsNone(G.newest_green(None))
 
 
 class GreenInHistoryTests(unittest.TestCase):
     def test_reads_the_history_and_reports_github_down(self):
-        gh = FakeGh(nodes=[{'oid': OLD, 'status': {'context': {'state': 'SUCCESS'}}}])
+        gh = FakeGh(nodes=[node(OLD, 'SUCCESS', 'SUCCESS')])
         self.assertEqual(G.green_in_history(gh, 'o/r', SHA), (OLD, True))
         self.assertEqual(G.green_in_history(FakeGh(down=True), 'o/r', SHA), (None, False))
 
@@ -107,10 +127,24 @@ class RefusalTests(unittest.TestCase):
 
 class CheckCommandTests(unittest.TestCase):
     def test_green_is_allowed(self):
-        code, out, _ = run(['check', '--sha', SHA], FakeGh([st('success', url='https://x/run')]))
+        code, out, _ = run(['check', '--sha', SHA], FakeGh([st('success', url='https://x/run'), launch('success')]))
         self.assertEqual(code, 0)
         self.assertIn(f'allowed {SHA}', out)
         self.assertIn('https://x/run', out)
+
+    def test_main_t3_green_without_a_green_release_launch_is_refused(self):
+        """#6028: the gate fails without the Release launch, naming that check."""
+        for launch_statuses, words in (([], 'no release-launch run'), ([launch('failure')], 'release-launch failed'),
+                                       ([launch('pending')], 'release-launch run is still going')):
+            code, _, err = run(['check', '--sha', SHA], FakeGh([st('success')] + launch_statuses))
+            self.assertEqual(code, 1, launch_statuses)
+            self.assertIn(words, err)
+
+    def test_a_real_failure_of_either_check_speaks_first(self):
+        self.assertEqual(G.combine({G.CONTEXT: 'error', G.LAUNCH_CONTEXT: 'failure'}), ('failure', G.LAUNCH_CONTEXT))
+        self.assertEqual(G.combine({G.CONTEXT: 'success', G.LAUNCH_CONTEXT: 'error'}), ('error', G.LAUNCH_CONTEXT))
+        self.assertEqual(G.combine({G.CONTEXT: None, G.LAUNCH_CONTEXT: 'success'}), (None, G.CONTEXT))
+        self.assertEqual(G.combine({G.CONTEXT: 'success', G.LAUNCH_CONTEXT: 'success'}), ('success', ''))
 
     def test_not_green_is_refused_with_the_sha(self):
         for statuses in ([], [st('failure')], [st('error')], [st('pending')]):

@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """The release gate on main's scheduled app tests (#4575, plan on #2048): no phone build or App Store Connect upload of
-a commit without a green `main-t3` status on that exact SHA.
+a commit without a green `main-t3` status and a green `release-launch` status on that exact SHA.
+
+`release-launch` (#6028, scripts/release_launch.py) is the Release half: main-t3.yml compiles the commit in Release,
+runs the screen-opening app tests in Release under the iPhone's 1 MB main-stack limit, and opens the plain Release app
+on a fresh simulator. Owner, 2026-12-08, after two crashes reached his phone on commits main-t3 had passed or never
+finished: "we should just compile before it hits my device or is sent to appstoreconnect."
 
 Owner decision 2026-11-18: no per-PR simulator runs; main is tested on a schedule (scripts/main_t3.py,
 .github/workflows/main-t3.yml), and a release takes only a commit that run passed. main_t3.py writes the contract this
@@ -19,7 +24,7 @@ Usage:
   scripts/main_t3_gate.py check --sha SHA [--request]
   scripts/main_t3_gate.py request --sha SHA
 
-`check` exits 0 when main-t3 passed on SHA, 1 when it did not (the line says what it found: no run, in progress,
+`check` exits 0 when main-t3 and release-launch passed on SHA, 1 when either did not (the line says what it found: no run, in progress,
 failed, a runner fault), 2 when GitHub could not be read. `--request` starts a run only for no result or a runner
 fault, not for a real failure. `request` dispatches main-t3.yml for SHA with `force` (a run starts even if the commit
 has a status already) and exits 0 when GitHub took it; main-t3 tests only a commit on main. SHA is the full 40
@@ -38,6 +43,8 @@ import sys
 from typing import Callable, Optional
 
 CONTEXT = 'main-t3'
+LAUNCH_CONTEXT = 'release-launch'
+CONTEXTS = (CONTEXT, LAUNCH_CONTEXT)
 WORKFLOW = 'main-t3.yml'
 DEFAULT_REPO = 'Spoken-Margins/spoken-margins-native'
 # How far back in the tip's history a trunk build looks for a commit main-t3 passed. main-t3 runs every 3 hours and on
@@ -48,7 +55,10 @@ Gh = Callable[..., Optional[str]]
 
 HISTORY_QUERY = '''query($owner: String!, $name: String!, $expr: String!) {
   repository(owner: $owner, name: $name) { object(expression: $expr) { ... on Commit {
-    history(first: %d) { nodes { oid status { context(name: "%s") { state } } } } } } } }''' % (HISTORY_DEPTH, CONTEXT)
+    history(first: %d) { nodes { oid status { t3: context(name: "%s") { state } launch: context(name: "%s") { state } }
+    } } } } } }''' % (HISTORY_DEPTH, CONTEXT, LAUNCH_CONTEXT)
+# The GraphQL alias each context is read under in HISTORY_QUERY.
+ALIASES = {CONTEXT: 't3', LAUNCH_CONTEXT: 'launch'}
 
 FULL_SHA = re.compile(r'[0-9a-f]{40}')
 # A run is worth starting only when the commit has no result or a runner fault: a `failure` is a real test failure
@@ -56,16 +66,28 @@ FULL_SHA = re.compile(r'[0-9a-f]{40}')
 WORTH_A_RUN = (None, 'error')
 
 WORDS = {
-    None: 'no main-t3 run on it yet',
-    'pending': 'its main-t3 run is still going',
-    'failure': 'main-t3 failed on it',
-    'error': 'its main-t3 run hit a runner fault, which proves nothing',
+    None: 'no {check} run on it yet',
+    'pending': 'its {check} run is still going',
+    'failure': '{check} failed on it',
+    'error': 'its {check} run hit a runner fault, which proves nothing',
 }
+# Which state speaks for the pair: a real failure of either check first (no rerun would help), then a fault (worth a
+# run), then a run still going, then a check that never ran. Green only when both are green.
+PRECEDENCE = ('failure', 'error', 'pending', None)
 
 
-def newest_state(statuses) -> tuple[Optional[str], Optional[str]]:
-    """(state, target_url) of the newest main-t3 status in a commit's statuses list; (None, None) with none."""
-    ours = sorted((s for s in statuses or [] if isinstance(s, dict) and s.get('context') == CONTEXT),
+def combine(states: dict) -> tuple[Optional[str], str]:
+    """(the pair's state, the check that decided it) from {context: state}; ('success', '') when every check passed."""
+    for state in PRECEDENCE:
+        for context in CONTEXTS:
+            if states.get(context) == state:
+                return state, context
+    return 'success', ''
+
+
+def newest_state(statuses, context: str = CONTEXT) -> tuple[Optional[str], Optional[str]]:
+    """(state, target_url) of the newest `context` status in a commit's statuses list; (None, None) with none."""
+    ours = sorted((s for s in statuses or [] if isinstance(s, dict) and s.get('context') == context),
                   key=lambda s: s.get('created_at') or '', reverse=True)
     if not ours:
         return None, None
@@ -73,31 +95,46 @@ def newest_state(statuses) -> tuple[Optional[str], Optional[str]]:
 
 
 def newest_green(nodes) -> Optional[str]:
-    """The oid of the first commit in a history (the commit itself first) that main-t3 passed, or None."""
+    """The oid of the first commit in a history (the commit itself first) that both checks passed, or None."""
     for node in nodes or []:
-        state = (((node or {}).get('status') or {}).get('context') or {}).get('state') or ''
-        if state.lower() == 'success' and node.get('oid'):
+        status = (node or {}).get('status') or {}
+        states = [((status.get(ALIASES[c]) or {}).get('state') or '').lower() for c in CONTEXTS]
+        if all(state == 'success' for state in states) and node.get('oid'):
             return node['oid']
     return None
 
 
+def pair_state(statuses) -> tuple[Optional[str], Optional[str], str]:
+    """(the pair's state, the deciding check's target_url, the deciding check) from a commit's statuses list."""
+    found = {context: newest_state(statuses, context) for context in CONTEXTS}
+    state, context = combine({c: s for c, (s, _) in found.items()})
+    return state, (found[context][1] if context else found[CONTEXT][1]), context
+
+
 def state_of(gh: Gh, repo: str, sha: str) -> tuple[Optional[str], Optional[str], bool]:
-    """(state, target_url, read): `read` is False when GitHub could not be read, so nothing is known."""
+    """(state, target_url, read) of the pair (`main-t3` and `release-launch`): `success` only when both passed.
+    `read` is False when GitHub could not be read, so nothing is known."""
+    state, url, _, read = state_and_check(gh, repo, sha)
+    return state, url, read
+
+
+def state_and_check(gh: Gh, repo: str, sha: str) -> tuple[Optional[str], Optional[str], str, bool]:
+    """state_of plus the check that decided the state ('' when green or unread)."""
     raw = gh('api', f'repos/{repo}/commits/{sha}/statuses?per_page=100')
     if raw is None:
-        return None, None, False
+        return None, None, '', False
     try:
         statuses = json.loads(raw)
     except ValueError:
-        return None, None, False
+        return None, None, '', False
     if not isinstance(statuses, list):
-        return None, None, False
-    state, url = newest_state(statuses)
-    return state, url, True
+        return None, None, '', False
+    state, url, check = pair_state(statuses)
+    return state, url, check, True
 
 
 def green_in_history(gh: Gh, repo: str, sha: str) -> tuple[Optional[str], bool]:
-    """(the newest commit main-t3 passed in `sha`'s history, read). `read` is False when GitHub could not be read."""
+    """(the newest commit both checks passed in `sha`'s history, read). `read` is False when GitHub could not be read."""
     owner, name = repo.split('/', 1)
     raw = gh('api', 'graphql', '-f', f'query={HISTORY_QUERY}', '-f', f'owner={owner}', '-f', f'name={name}',
              '-f', f'expr={sha}')
@@ -110,15 +147,18 @@ def green_in_history(gh: Gh, repo: str, sha: str) -> tuple[Optional[str], bool]:
     return newest_green(nodes), True
 
 
-def refusal(sha: str, state: Optional[str], read: bool = True) -> str:
-    """The plain line for a commit the gate refuses."""
+def refusal(sha: str, state: Optional[str], read: bool = True, check: str = '') -> str:
+    """The plain line for a commit the gate refuses. `check` names the check that decided it; without it the line
+    names both."""
     if not read:
-        return f'refused {sha}: GitHub could not be read, so whether main-t3 passed on it is unknown'
-    return f'refused {sha}: {WORDS.get(state, f"its main-t3 status is {state}")}, and a release needs a green one (#4575)'
+        return f'refused {sha}: GitHub could not be read, so whether main-t3 and release-launch passed on it is unknown'
+    name = check or 'main-t3 or release-launch'
+    said = WORDS[state].format(check=name) if state in WORDS else f'its {name} status is {state}'
+    return f'refused {sha}: {said}, and a release needs main-t3 and release-launch green on it (#4575, #6028)'
 
 
 def request(gh: Gh, repo: str, sha: str) -> bool:
-    """Starts main-t3 on `sha` (workflow_dispatch with `force`). True when GitHub took it.
+    """Starts main-t3 on `sha` (workflow_dispatch with `force`), which runs both checks. True when GitHub took it.
 
     The workflow tests only a full SHA on main and ends at once otherwise, so callers pass a full SHA they know is on
     main; a short one is refused here rather than "started"."""
@@ -158,18 +198,18 @@ def main(argv=None, gh: Gh = default_gh) -> int:
             return 0
         print(f'could not start a main-t3 run on {args.sha}', file=sys.stderr)
         return 2
-    state, url, read = state_of(gh, repo, args.sha)
+    state, url, check, read = state_and_check(gh, repo, args.sha)
     if state == 'success':
-        print(f'allowed {args.sha}: main-t3 passed on it' + (f' ({url})' if url else ''))
+        print(f'allowed {args.sha}: main-t3 and release-launch passed on it' + (f' ({url})' if url else ''))
         return 0
-    print(refusal(args.sha, state, read), file=sys.stderr)
+    print(refusal(args.sha, state, read, check), file=sys.stderr)
     if not read:
         return 2
     if args.request and state in WORTH_A_RUN:
         print(('started' if request(gh, repo, args.sha) else 'could not start') + f' a main-t3 run on {args.sha}',
               file=sys.stderr)
     elif args.request and state == 'failure':
-        print(f'started no run: main-t3 failed on {args.sha} and would fail again; '
+        print(f'started no run: {check} failed on {args.sha} and would fail again; '
               f'`{sys.argv[0]} request --sha {args.sha}` forces one', file=sys.stderr)
     return 1
 
