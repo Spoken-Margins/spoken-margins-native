@@ -145,12 +145,18 @@ final class WatchLink: NSObject, ObservableObject {
         let asked = Date()
         if isLoaded, activationApplied || !WCSession.isSupported() { return } // a warm start
         let deadline = asked.addingTimeInterval(ceiling)
+        var saidHello = false
         while Date() < deadline {
             if isLoaded, !WCSession.isSupported() { return }
             if isLoaded, activationApplied {
                 let session = WCSession.default
                 if session.activationState != .activated || !isReachable { return }
                 if let reply = lastHelloReplyAt, reply >= asked { return }
+                // Activation may have finished before the app was in front, when no hello went out: ask for a board once.
+                if !saidHello {
+                    saidHello = true
+                    sayHello()
+                }
             }
             try? await Task.sleep(for: .milliseconds(50))
         }

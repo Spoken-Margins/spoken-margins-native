@@ -149,7 +149,7 @@ final class WatchMarginRecorder: ObservableObject {
         levelPoll?.cancel()
         levelPoll = Task { [capture, level] in
             while !Task.isCancelled {
-                if let power = await capture.averagePower() { level.fraction = WatchLevelMeter.fraction(averagePower: Double(power)) }
+                if let power = await capture.averagePower(), !Task.isCancelled { level.fraction = WatchLevelMeter.fraction(averagePower: Double(power)) }
                 try? await Task.sleep(for: .milliseconds(125))
             }
         }
