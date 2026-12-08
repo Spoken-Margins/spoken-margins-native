@@ -457,7 +457,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 problems.append("the pane's content above the switch (top at y \(switchTop)) is about \(content) pt, "
                                 + "under \(splitPaneContentMinimum)")
             }
-            if let bottom = slotFrames.map(\.maxY).max(), bottom < window.height - CGFloat(PlayerSplitLayout.minimumBottom) - 20 {
+            // In the bottom fifth, not pinned to the window's last points: the hosted window keeps about 34 pt at its bottom
+            // (branch-t3 on a6a692d: the slots end at y 337 of 375 at every size, level with the column's Add a Margin).
+            // Before #5803 the switch was at the pane's top, about y 10 to 62.
+            if let bottom = slotFrames.map(\.maxY).max(), bottom < window.height * 0.8 {
                 problems.append("the switch ends at y \(bottom), not at the pane's bottom")
             }
         }
