@@ -23,7 +23,7 @@
 #      internal-only, as testflight-upload.yml does it.
 #   4. `wait` (environment `phone-build`): until App Store Connect has processed it; adds it to the group of one if
 #      automatic distribution did not, and fails if it is in any other group.
-#   5. `tag` (environment `agent-identity`): owner-testflight/<version>-build-<n> as the App. Not testflight/, so
+#   5. `tag` (environment `agent-identity`, beside `wait`): owner-testflight/<version>-build-<n> as the App. Not testflight/, so
 #      testflight-testers-request never asks the owner to give an owner build to other testers.
 #
 # Trust: schedule (main) and workflow_dispatch only; every job refuses any other ref, and both environments admit main
@@ -284,9 +284,11 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: python3 scripts/testflight_owner.py wait --build "$BUILD" --group "$GROUP" --timeout 2700
 
+  # Right after the upload, beside `wait`: the tag is what the next plan reads as the last owner upload, so a wait
+  # that times out must not lead the next run to upload the same commit again.
   tag:
-    needs: [plan, upload, wait]
-    if: ${{ !cancelled() && needs.wait.result == 'success' && github.ref == 'refs/heads/main' }}
+    needs: [plan, upload]
+    if: ${{ !cancelled() && needs.upload.result == 'success' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     environment: agent-identity
     timeout-minutes: 5

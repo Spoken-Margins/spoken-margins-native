@@ -51,14 +51,18 @@ GROUP_NAME = 'Owner builds'
 TAG_PREFIX = 'owner-testflight/'
 TAG_RE = re.compile(r'^owner-testflight/(\d+(?:\.\d+)*)-build-(\d+(?:\.\d+)?)$')
 BUILD_RE = re.compile(r'^(\d+)(?:\.(\d+))?$')
-# What counts as app code, as scripts/phone-build's LISTENER_PATHS (a test keeps them alike), plus the project files a
-# build reads.
-APP_PATHS = ('App/', 'Packages/SessionKit/Sources/', 'project.yml', 'SpokenMarginsNative.xcodeproj/')
+# What counts as app code: scripts/phone-build's LISTENER_PATHS (a test keeps them alike), plus what the archive also
+# reads (the bundled Contracts/, the build settings in Config/, the project).
+APP_PATHS = ('App/', 'Packages/SessionKit/Sources/', 'Contracts/', 'Config/', 'project.yml', 'SpokenMarginsNative.xcodeproj/')
 NOT_APP_PATHS = ('App/SpokenMarginsAppTests/', 'App/SpokenMarginsAppUITests/', 'App/TestFixtures/')
 
 
 class Failure(Exception):
     """A reason to upload nothing; printed as an error and the step fails."""
+
+
+class GateNotReady(Exception):
+    """The release gate does not check release-launch yet (#6034): skip quietly rather than fail twice a day."""
 
 
 def git(*args):
@@ -95,11 +99,11 @@ def gated_commit(tip, gh=None, repo=None, gate=None):
     """The newest commit in TIP's history that the release gate passed, or None. The gate must be the pair
     (main-t3 and release-launch, #6034): an upload with no tap must not rest on main-t3 alone."""
     gate = gate or main_t3_gate
-    gh = gh or main_t3_gate.default_gh
-    repo = repo or os.environ.get('GH_REPO') or main_t3_gate.DEFAULT_REPO
     if not hasattr(gate, 'LAUNCH_CONTEXT'):
-        raise Failure('scripts/main_t3_gate.py does not check release-launch yet (#6028, PR #6034); '
-                      'no upload without it')
+        raise GateNotReady('scripts/main_t3_gate.py does not check release-launch yet (#6028, PR #6034); '
+                           'no owner upload until it does')
+    gh = gh or gate.default_gh
+    repo = repo or os.environ.get('GH_REPO') or gate.DEFAULT_REPO
     sha, read = gate.green_in_history(gh, repo, tip)
     if not read:
         raise Failure('GitHub could not be read, so which commit the release gate passed is unknown')
@@ -251,7 +255,13 @@ def create_group(asc, app, holder, first, last):
 # ---- Commands ---------------------------------------------------------------------------------------------------
 
 def plan(args, asc=None, run=git, gate_gh=None, ancestor=is_ancestor):
-    sha = gated_commit(args.tip, gh=gate_gh)
+    try:
+        sha = gated_commit(args.tip, gh=gate_gh)
+    except GateNotReady as reason:
+        print(f'::warning::{reason}')
+        summary(f'Nothing to upload: {reason}.')
+        write_outputs(needed='false')
+        return 0
     if sha is None:
         summary(f'No commit in reach of {args.tip[:9]} has main-t3 and release-launch green; nothing to upload.')
         write_outputs(needed='false')

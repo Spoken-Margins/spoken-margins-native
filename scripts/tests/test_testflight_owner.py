@@ -136,7 +136,7 @@ def quiet(fn, *args, **kwargs):
 
 class GateTests(unittest.TestCase):
     def test_refuses_while_the_gate_checks_main_t3_alone(self):
-        with self.assertRaisesRegex(to.Failure, 'release-launch'):
+        with self.assertRaisesRegex(to.GateNotReady, 'release-launch'):
             to.gated_commit(TIP, gh=None, gate=OldGate())
 
     def test_takes_the_newest_commit_both_checks_passed(self):
@@ -158,6 +158,8 @@ class SkipTests(unittest.TestCase):
         self.assertTrue(to.touches_app(['project.yml']))
         self.assertFalse(to.touches_app(['App/SpokenMarginsAppTests/T.swift', 'docs/x.md', 'scripts/a.py']))
         self.assertFalse(to.touches_app(['Packages/SessionKit/Tests/X.swift']))
+        self.assertTrue(to.touches_app(['Config/PhoneBuild.xcconfig']))
+        self.assertTrue(to.touches_app(['Contracts/docs/recovery-mvp.md']))
         self.assertFalse(to.touches_app([]))
 
     def test_matches_phone_builds_listener_paths(self):
@@ -270,6 +272,11 @@ class PlanTests(unittest.TestCase):
         with self.assertRaises(to.Failure):
             self.run_plan(asc)
         self.assertEqual(asc.sent, [])
+
+    def test_an_old_gate_skips_without_failing_or_reading_app_store_connect(self):
+        result, out = self.run_plan(asc=None, gate=OldGate())
+        self.assertEqual(result, 0)
+        self.assertIn('needed=false', out)
 
     def test_no_app_change_skips_unless_forced(self):
         asc = FakeAsc([FRIENDS, INTERNAL, OURS], testers={'O': [HOLDER]})
