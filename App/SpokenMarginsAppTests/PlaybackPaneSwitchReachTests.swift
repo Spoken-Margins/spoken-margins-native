@@ -218,6 +218,62 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
+    /// #5968: on an iPhone SE on its side at accessibility5 the controls column rested scrolled down once Mark complete
+    /// showed (Test Desk, 2026-12-07, a long episode at 90%): the bar was above the column's visible top and the times
+    /// under Back's row. The column kept play/pause and the rows under it in view, and Mark complete made those taller.
+    /// It now keeps the bar, so at 86% with Mark complete there, the bar and both times sit under Back (and the title,
+    /// when the column has it) and end inside the window, and play/pause stays whole (`splitProblems`).
+    func testTheSplitColumnKeepsTheBarAndTimesInViewWhenMarkCompleteShows() async throws {
+        let window = Self.windows[1]
+        XCTAssertGreaterThan(window.size.width, window.size.height, "this test needs the landscape window")
+        for size in [DynamicTypeSize.accessibility3, .accessibility5] {
+            let place = "podcast at 86%, \(window.name), \(size)"
+            let model = makePodcastModel()
+            Self.move(model, to: .eightySixPercent)
+            let mounted = try mount(model, size: window.size, textSize: size)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
+            // The row whose arrival scrolled the bar away must be there, or this proves nothing.
+            _ = try await tree.waitForNode("Mark complete in \(place)") { $0.identifier == "playback.markComplete.button" }
+            var problems: [String] = []
+            let pollDeadline = ContinuousClock.now + .seconds(10)
+            repeat {
+                let nodes = tree.nodes()
+                problems = Self.splitProblems(in: nodes, window: window.size)
+                    + Self.splitProgressProblems(in: nodes, window: window.size)
+                if problems.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < pollDeadline
+            for problem in problems { XCTFail("\(place): \(problem)") }
+        }
+    }
+
+    /// Where the bar and the times must be in the split's column at rest: below Back and the column's title (outside the
+    /// scroll, so the scroll's visible top is under them) and above the window's bottom. The scrubber's 44 pt bar reaches
+    /// `PlaybackPositionSlider.rowGapOverlap` past its row, so its frame may start that much higher.
+    private static func splitProgressProblems(in nodes: [AccessibilityNode], window: CGSize) -> [String] {
+        guard let back = nodes.first(where: { $0.identifier == PlaybackLeadingControl.libraryExitIdentifier })?.frame else {
+            return ["Back is not in the accessibility tree"]
+        }
+        var top = back.maxY
+        if let title = nodes.first(where: { $0.identifier == "playback.splitColumn.title" })?.frame { top = max(top, title.maxY) }
+        var problems: [String] = []
+        for id in progressIdentifiers {
+            guard let frame = nodes.first(where: { $0.identifier == id })?.frame else {
+                // The elapsed time and the time left are in every kind of progress row; the scrubber in most.
+                if id != "playback.scrubber" { problems.append("\(id) is not in the accessibility tree") }
+                continue
+            }
+            let reach: CGFloat = id == "playback.scrubber" ? PlaybackPositionSlider.rowGapOverlap : 0
+            if frame.minY < top - reach - 0.5 {
+                problems.append("\(id) starts at y \(frame.minY), above the column's scroll top at \(top): out of view at rest")
+            }
+            if frame.maxY > window.height + 0.5 { problems.append("\(id) ends at y \(frame.maxY), below the window") }
+        }
+        return problems
+    }
+
     private enum ProgressPoint: CustomStringConvertible {
         case start, eightySixPercent, end
 

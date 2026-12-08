@@ -70,7 +70,7 @@ class DockDynamicTypeTests(unittest.TestCase):
         # #5458 follow-up: in landscape at large text a fixed floor left play/pause above the scroll's visible top.
         playback = _strip((APP / "PlaybackScreen.swift").read_text())
         controls = playback[playback.index("private var playbackControls"):playback.index("private var marginRow")]
-        self.assertIn("playbackTransport().dockKeepsInView()", controls)
+        self.assertIn("playbackTransport().dockKeepsInView(activeSplit == nil)", controls)
         dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())
         self.assertIn("BoundedDockHeight.keepInViewFloor(", dock)
         # #5483: on an iPhone SE in landscape at accessibility3 and 5 those rows don't fit under the pinned switch. The
@@ -98,8 +98,11 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertIn(".splitColumnScroll(", column)
         dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())
         scroll = dock[dock.index("struct SplitColumnScroll"):dock.index("func dockKeepsInView")]
-        self.assertIn("BoundedDockHeight.scrollAnchorY(", scroll)
+        # #5968: the column keeps the progress bar, not the transport, so Mark complete can't push the bar and times
+        # above its top; the bar's top of 0 (the column's first row) is a real place there.
+        self.assertIn("PlayerSplitLayout.columnRestsOnKeptRow(", scroll)
         self.assertIn("scroller.scrollTo(DockKeepInView.keepID, anchor: .top)", scroll)
+        self.assertIn("playbackPosition.dockKeepsInView(activeSplit != nil)", playback)
         # The title goes in the column only when it fits whole (never cut off).
         self.assertIn("splitTitleFit.fits(", split)
         self.assertIn("PlaybackPaneSwitchView(", split[split.index("private func splitSwitchRow"):])

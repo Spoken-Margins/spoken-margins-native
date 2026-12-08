@@ -194,10 +194,11 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View, Footer: View>: 
 
 extension View {
     /// The landscape split's controls column (#5490): the dock's rows in a scroll as tall as the column, resting at its
-    /// bottom while the rows from the one marked `dockKeepsInView()` (the transport) down fit, and otherwise with that row
-    /// at the top, so play/pause is always whole and the rows under it are a short scroll down. The same rule as the
-    /// bounded dock (`BoundedDockHeight.scrollAnchorY`), with the column as the container: no cap, no pinned header, no
-    /// card and no Now reserve. Resting at the bottom alone is what left play/pause above the scroll's top in #5480.
+    /// bottom while the rows from the one marked `dockKeepsInView()` (the progress bar, #5968) down fit, and otherwise
+    /// with that row at the top, so the bar, both times and play/pause under them are whole and the rows under those are
+    /// a short scroll down (`PlayerSplitLayout.columnRestsOnKeptRow`). The column has no cap, no pinned header, no card and
+    /// no Now reserve. Resting at the bottom alone is what left play/pause above the scroll's top in #5480; keeping the
+    /// transport rather than the bar left the bar and times there once Mark complete showed (#5968).
     /// `rowsHeight` reports the rows' own height, which the column uses to decide whether the title fits above them.
     func splitColumnScroll(rowsHeight: Binding<CGFloat>) -> some View {
         SplitColumnScroll(rows: self, reportedRowsHeight: rowsHeight)
@@ -213,9 +214,10 @@ private struct SplitColumnScroll<Rows: View>: View {
     @State private var visibleHeight: CGFloat = 0
 
     private func rest(_ scroller: ScrollViewProxy) {
-        let y = BoundedDockHeight.scrollAnchorY(
-            content: Double(rowsHeight), visible: Double(visibleHeight), keepFrom: keepInViewTop.map { Double($0) })
-        if y < 1 {
+        // The kept row here is the progress bar (#5968), which is the first row when the title stands in for the Skim
+        // row, so its top of 0 is a real place, not a missing measure as in the bounded dock.
+        if PlayerSplitLayout.columnRestsOnKeptRow(
+            content: Double(rowsHeight), visible: Double(visibleHeight), keepFrom: keepInViewTop.map { Double($0) }) {
             scroller.scrollTo(DockKeepInView.keepID, anchor: .top)
         } else {
             scroller.scrollTo(DockKeepInView.bottomID, anchor: .bottom)
@@ -258,12 +260,14 @@ private struct SplitColumnScroll<Rows: View>: View {
 
 extension View {
     /// Marks the row of a pinned-header bounded dock that must stay in view, with every row under it, however short
-    /// the window (#5458 follow-up). Outside such a dock it does nothing.
-    func dockKeepsInView() -> some View {
-        id(DockKeepInView.keepID).background(
+    /// the window (#5458 follow-up): the transport in the stacked dock, the progress bar in the landscape split's column
+    /// (#5968). Exactly one row is marked at a time; `active` false leaves a row unmarked. Outside such a dock it does
+    /// nothing.
+    func dockKeepsInView(_ active: Bool = true) -> some View {
+        id(active ? DockKeepInView.keepID : DockKeepInView.unkeptID).background(
             GeometryReader { proxy in
                 Color.clear.preference(key: DockKeepInViewTopPreferenceKey.self,
-                                       value: proxy.frame(in: .named(DockKeepInView.space)).minY)
+                                       value: active ? proxy.frame(in: .named(DockKeepInView.space)).minY : nil)
             }
         )
     }
@@ -294,6 +298,8 @@ private struct DockPinnedUnderHeaderHeightPreferenceKey: PreferenceKey {
 private enum DockKeepInView {
     static let space = "boundedDock.rows"
     static let keepID = "boundedDock.keep"
+    /// A row that could be the kept one but isn't in this layout, so no two rows share `keepID`.
+    static let unkeptID = "boundedDock.unkept"
     static let bottomID = "boundedDock.bottom"
 }
 
