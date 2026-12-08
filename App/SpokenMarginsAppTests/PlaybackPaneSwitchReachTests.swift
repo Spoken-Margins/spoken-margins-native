@@ -83,6 +83,46 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
+    /// #5623, #5775: at accessibility5 the Margins pane showed no whole Margin, on its side or upright. The filter stacked
+    /// into three 44 pt rows, Autoplay sat under the count, and a row's top line split words into letters. Mounted at the
+    /// pane's size on its side (395 × 260, the column naming the item) and upright on an iPhone SE (375 × 240, the least
+    /// list the compact dock leaves there), with one own Margin and two friends' so the filter and Autoplay both show, the
+    /// first Margin's row must be wholly in view. Fails on the stacked filter, which alone takes 148 pt.
+    func testTheMarginsPaneShowsAWholeMarginAtAccessibility5() async throws {
+        let panes: [(name: String, size: CGSize, columnNamesItem: Bool)] = [
+            ("on its side", CGSize(width: 395, height: 260), true),
+            ("upright on an iPhone SE", CGSize(width: 375, height: Self.compactListMinimum), false),
+        ]
+        for pane in panes {
+            let model = makePodcastModelWithMargins()
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+            let host = UIHostingController(rootView: AnyView(
+                PlaybackMarginsView().environmentObject(model)
+                    .environment(\.dynamicTypeSize, .accessibility5)
+            host.safeAreaRegions = []
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(origin: .zero, size: pane.size)
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            let tree = MountedTree(window: window, previousKeyWindow: previousKeyWindow)
+            defer { tree.close() }
+            func isRow(_ node: AccessibilityNode) -> Bool {
+                guard let id = node.identifier else { return false }
+                for prefix in ["margins.row.", "margins.shared.row."] where id.hasPrefix(prefix) {
+                    return !id.dropFirst(prefix.count).contains(".") // the row itself, not its Play or star
+                }
+                return false
+            }
+            _ = try await tree.waitForNode("a Margin row \(pane.name)", isRow)
+            _ = try await tree.waitForNode("Autoplay \(pane.name)") { $0.identifier == "playback.margins.autoplay" }
+            let first = try XCTUnwrap(tree.nodes().filter(isRow).min { $0.frame.minY < $1.frame.minY })
+            let viewport = CGRect(origin: .zero, size: pane.size).insetBy(dx: -0.5, dy: -0.5)
+            XCTAssertTrue(viewport.contains(first.frame),
+                          "\(pane.name), accessibility5: the first Margin at \(first.frame) is not wholly in the \(pane.size) pane")
+        }
+    }
+
     /// The least list the compact dock leaves on an iPhone SE at accessibility5 (`CompactDockLayoutTests`).
     private static let compactListMinimum: CGFloat = 240
 
@@ -624,6 +664,31 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         model.selectedItem.importedCommentaryLayers = [layer]
         model.selectedItem.importedCommentaryInterjections = [layer.id: [record]]
         model.pendingImportedCommentary = ImportedCommentaryPrompt(layer: layer, interjection: record, index: 1, count: 1)
+        return model
+    }
+
+    /// The podcast with #5775's Margins: one of the listener's own and two of a friend's, short enough for one line each.
+    private func makePodcastModelWithMargins() -> Gate1AppModel {
+        let model = makePodcastModel()
+        let itemID = model.selectedItem.id
+        model.selectedItem.interjections = [Interjection(
+            id: "reach-own", itemId: itemID, sessionId: "reach-session", targetType: .item, targetId: itemID,
+            createdAt: Date(timeIntervalSince1970: 100), roughPercent: 3,
+            anchor: Anchor(anchorType: .media, startChar: 0, endChar: 0, anchorBefore: "", anchorAfter: "", mediaTimeMs: 109_000),
+            audioPath: nil, audioStatus: "none", transcriptionStatus: "transcribed", transcript: "Good point.",
+            cleanedTranscript: nil, displayText: nil, status: "active", captureKind: .written)]
+        let layer = ImportedCommentaryLayer(id: "reach-friend", itemId: itemID, packageDigest: "digest-\(UUID().uuidString)",
+            packageId: "package", itemIdentity: SharedItemIdentity(itemType: .podcast, title: "An episode"),
+            displayLabel: "Sam", importedAt: Date(), sourceResolutionStatus: .resolved,
+            isEnabled: true, isMuted: false, revealMode: .companion)
+        let records = [(1, 1_300_000), (2, 1_900_000)].map { index, ms in
+            ImportedCommentaryInterjection(id: "reach-friend-\(index)", layerId: layer.id, packageScopedId: "reach-friend-\(index)",
+                createdAt: Date(), anchorEvidence: PortableAnchorEvidence(anchorType: .media),
+                approvedTranscript: "So true.", audioPath: nil, audioDurationMs: 2_000,
+                resolution: ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: ms, confidence: 1))
+        }
+        model.selectedItem.importedCommentaryLayers = [layer]
+        model.selectedItem.importedCommentaryInterjections = [layer.id: records]
         return model
     }
 
