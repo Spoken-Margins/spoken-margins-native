@@ -157,21 +157,13 @@ struct PlaybackScrubberRow<Leading: View, Bar: View, Trailing: View>: View {
     }
 
     var body: some View {
-        if labelsUnderBar {
-            VStack(spacing: 6) {
-                bar
-                HStack(spacing: 8) {
-                    leading
-                    Spacer(minLength: 8)
-                    trailing
-                }
-            }
-        } else {
-            HStack(spacing: 8) {
-                leading
-                bar
-                trailing
-            }
+        PlaybackScrubberRowLayout(labelsUnderBar: labelsUnderBar) {
+            leading
+            bar
+            trailing
+            // Measured only, never drawn or spoken: the labels' widest, in the row's own font.
+            Text(widestLeading).hidden().accessibilityHidden(true)
+            Text(widestTrailing).hidden().accessibilityHidden(true)
         }
     }
 }
