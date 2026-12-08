@@ -41,7 +41,16 @@ class ContractTests(unittest.TestCase):
         tests = SCRIPTS.parent / 'App/SpokenMarginsAppTests'
         for name in ('PlaybackPaneSwitchReachTests', 'PlaybackDockLayoutTests'):
             self.assertTrue((tests / f'{name}.swift').is_file(), name)
-        self.assertEqual(R.RELEASE_LAUNCH_TESTS[0], 'ScreenStackBudgetTests')
+        self.assertNotIn(R.SCREEN_WALK_TEST, R.RELEASE_LAUNCH_TESTS)
+
+    def test_the_screen_walk_joins_once_the_commit_has_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.assertEqual(R.default_tests(root), list(R.RELEASE_LAUNCH_TESTS))
+            tests = root / 'App/SpokenMarginsAppTests'
+            tests.mkdir(parents=True)
+            (tests / 'ScreenStackBudgetTests.swift').write_text('')
+            self.assertEqual(R.default_tests(root)[0], 'ScreenStackBudgetTests')
 
 
 class LaunchVerdictTests(unittest.TestCase):

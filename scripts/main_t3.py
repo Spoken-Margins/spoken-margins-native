@@ -580,7 +580,8 @@ def command_decide(args) -> int:
     why += retry_note(args.retry_of)
     if args.launch_only:
         # #6028: a dispatch for a commit whose release-launch is missing or faulted re-runs only that check.
-        run, why = False, f'only {LAUNCH_CONTEXT} was asked for'
+        # main-t3 itself still runs when it has no result or a fault, just not forced again (audit on a1695ca).
+        run, why = should_run(found, now)
     # A retry dispatch re-tests main-t3's fault; a Release launch already green on the commit is not run again.
     launch, launch_why = should_run(found, now, args.force and not args.retry_of, context=LAUNCH_CONTEXT)
     print(f'{CONTEXT} on {args.sha[:7]}: {"run" if run else "skip"} ({why})')

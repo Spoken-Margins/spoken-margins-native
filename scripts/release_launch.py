@@ -56,7 +56,16 @@ BUNDLE_ID = 'com.spokenmargins.native'
 # The app tests that open real screens in the full app: ScreenStackBudgetTests (#6021) walks every screen transition of
 # the real Gate1RootView; PlaybackPaneSwitchReachTests and PlaybackDockLayoutTests mount the whole player and switch its
 # panes and items.
-RELEASE_LAUNCH_TESTS = ('ScreenStackBudgetTests', 'PlaybackPaneSwitchReachTests', 'PlaybackDockLayoutTests')
+RELEASE_LAUNCH_TESTS = ('PlaybackPaneSwitchReachTests', 'PlaybackDockLayoutTests')
+# Joins the run on any commit that has it. It arrives with #6021; required from the start, a merge of this check before
+# #6021 would have failed every commit and paused every phone build (Claude audit on a1695ca, Default taken on #6028).
+SCREEN_WALK_TEST = 'ScreenStackBudgetTests'
+
+
+def default_tests(root: Path) -> list:
+    """RELEASE_LAUNCH_TESTS, plus the every-screen walk when the commit has it."""
+    walk = root / 'App/SpokenMarginsAppTests' / f'{SCREEN_WALK_TEST}.swift'
+    return ([SCREEN_WALK_TEST] if walk.is_file() else []) + list(RELEASE_LAUNCH_TESTS)
 LAUNCH_SECONDS = 30
 # IPhoneStackLimit's fault line (Packages/SessionKit/Sources/SessionKit/IPhoneStackLimit.swift).
 STACK_LINE = re.compile(r'iPhone stack limit \(#5995\): the main thread used more than')
@@ -218,7 +227,7 @@ def command_run(args) -> int:
     evidence = Path(args.evidence)
     evidence.mkdir(parents=True, exist_ok=True)
     started = time.time()
-    names = B.parse_tests(args.tests) if args.tests else list(RELEASE_LAUNCH_TESTS)
+    names = B.parse_tests(args.tests) if args.tests else default_tests(ROOT)
     details, results, verdict = [], {'passed': 0, 'failed': [], 'retried': []}, 'INCONCLUSIVE'
     build_state, build_line, build_seconds = release_build(evidence)
     if build_state != 'success':

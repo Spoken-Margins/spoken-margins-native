@@ -33,6 +33,17 @@ def manifest(passed=(), failed=None, retried=()):
 
 
 class ShouldRunTests(unittest.TestCase):
+    def test_launch_only_still_runs_a_main_t3_that_never_ran_but_never_forces_a_green_one(self):
+        """#6028, audit on a1695ca."""
+        import unittest.mock as mock
+        args = mock.Mock(sha='a' * 40, force=True, retry_of='', launch_only=True)
+        for found, expected in (([status('success'), status('error', context=M.LAUNCH_CONTEXT)], 'false'),
+                                ([status('error', context=M.LAUNCH_CONTEXT)], 'true')):
+            with mock.patch.object(M, 'statuses', return_value=found), \
+                    mock.patch.object(M, 'write_outputs') as out, mock.patch.object(M, 'write_summary'):
+                M.command_decide(args)
+            self.assertEqual(out.call_args.kwargs, {'run': expected, 'launch': 'true'}, found)
+
     def test_the_release_launch_decides_on_its_own_status(self):
         """#6028: main-t3 green does not stop a missing, faulted or lost Release launch from running at the next tick."""
         launch = M.LAUNCH_CONTEXT

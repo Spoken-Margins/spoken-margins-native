@@ -170,6 +170,13 @@ def request(gh: Gh, repo: str, sha: str, launch_only: bool = False) -> bool:
     return gh('workflow', 'run', WORKFLOW, '--repo', repo, '-f', f'sha={sha}', '-f', 'force=true', *extra) is not None
 
 
+def launch_only_wanted(check: str) -> bool:
+    """Whether a request should re-run only the Release launch: when that is the check refusing the commit. Under
+    launch_only the workflow's decide still runs a main-t3 that has no result or a fault, just unforced, so a commit
+    missing both is not left half tested (Claude audit on a1695ca)."""
+    return check == LAUNCH_CONTEXT
+
+
 def full_sha(value: str) -> str:
     """argparse type: the full 40-character SHA main-t3's status and dispatch are keyed by."""
     value = value.strip().lower()
@@ -209,7 +216,7 @@ def main(argv=None, gh: Gh = default_gh) -> int:
     if not read:
         return 2
     if args.request and state in WORTH_A_RUN:
-        print(('started' if request(gh, repo, args.sha, launch_only=check == LAUNCH_CONTEXT) else 'could not start')
+        print(('started' if request(gh, repo, args.sha, launch_only=launch_only_wanted(check)) else 'could not start')
               + f' a {check or CONTEXT} run on {args.sha}',
               file=sys.stderr)
     elif args.request and state == 'failure':
