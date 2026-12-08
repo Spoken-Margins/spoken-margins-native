@@ -1375,14 +1375,17 @@ struct PlaybackScreen: View {
     }
 
     /// In the landscape split's column at accessibility sizes the scrubber's labels go under the bar, so the bar keeps
-    /// the column's width (#5490 Design). The labels' own sizes decide nothing here: a slider has no fixed width, so a
-    /// side-by-side row always "fits" and a fit test would never move them.
+    /// the column's width (#5490 Design). Elsewhere the row moves them under the bar itself when, at their widest, they
+    /// would leave it narrower than `PlaybackScrubberFit.minimumBarWidth` (#5957).
     private var scrubberLabelsUnderBar: Bool { activeSplit != nil && dynamicTypeSize.isAccessibilitySize }
 
     @ViewBuilder
     private var playbackPosition: some View {
         if model.isMediaPlaybackSnapshot, mediaDurationMs > 0 {
-            PlaybackScrubberRow(labelsUnderBar: scrubberLabelsUnderBar) {
+            // The duration is each time's widest, so whether they fit beside the bar holds for the whole item (#5957).
+            PlaybackScrubberRow(labelsUnderBar: scrubberLabelsUnderBar,
+                                widestLeading: formatPlaybackTime(mediaDurationMs),
+                                widestTrailing: "−\(formatPlaybackTime(mediaDurationMs))") {
                 Text(formatPlaybackTime(Int(scrubberDisplaySeconds * 1_000)))
                     .frame(minWidth: 36, alignment: scrubberLabelsUnderBar ? .leading : .trailing)
                     .accessibilityIdentifier("playback.progress.label")
@@ -1436,7 +1439,8 @@ struct PlaybackScreen: View {
         } else if !model.isMediaPlaybackSnapshot,
                   textLength > 0,
                   model.canShowFullPlaybackScrubber {
-            PlaybackScrubberRow(labelsUnderBar: scrubberLabelsUnderBar) {
+            PlaybackScrubberRow(labelsUnderBar: scrubberLabelsUnderBar, widestLeading: "100%",
+                                widestTrailing: textTimeEstimate?.compactRemainingTextWidest) {
                 Text("\(textScrubberPercent)%")
                     .frame(minWidth: 34, alignment: scrubberLabelsUnderBar ? .leading : .trailing)
                     .accessibilityIdentifier("playback.progress.label")
@@ -1495,7 +1499,8 @@ struct PlaybackScreen: View {
                 percent: model.displayPlaybackProgressPercent,
                 estimate: model.isMediaPlaybackSnapshot ? nil : textTimeEstimate // starter audio still shows time left
             )
-            PlaybackScrubberRow(labelsUnderBar: scrubberLabelsUnderBar) {
+            PlaybackScrubberRow(labelsUnderBar: scrubberLabelsUnderBar, widestLeading: "100%",
+                                widestTrailing: model.isMediaPlaybackSnapshot ? nil : textTimeEstimate?.compactRemainingTextWidest) {
                 Text("\(model.displayPlaybackProgressPercent)%")
                     .frame(minWidth: 34, alignment: scrubberLabelsUnderBar ? .leading : .trailing)
                     .accessibilityIdentifier("playback.progress.label")

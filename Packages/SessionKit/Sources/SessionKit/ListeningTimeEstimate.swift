@@ -44,6 +44,14 @@ public struct ListeningTimeEstimate: Equatable, Sendable {
         return "~\(time) left"
     }
 
+    /// The widest `compactRemainingText` this item can show, from the whole length down: the player's row decides from
+    /// it whether the label fits beside the bar, so the row keeps its shape while the label counts down (#5957).
+    public var compactRemainingTextWidest: String {
+        let (hours, minutes) = Self.hoursAndMinutes(max(totalSeconds, remainingSeconds))
+        if hours > 0 { return "~\(hours)h 59m left" }
+        return minutes >= 10 ? "~59m left" : "~9m left"
+    }
+
     /// Short text for a Library row: "about 25 min", "about 1 h 5 min".
     public var totalText: String {
         guard totalSeconds >= 60 else { return "under 1 min" }

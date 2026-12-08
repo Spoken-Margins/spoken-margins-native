@@ -130,40 +130,128 @@ final class PlayerSplitColumnTitleFitCache {
     }
 }
 
-/// The scrubber's row: the position label, the bar and the time-left label side by side, as always; or, in the
-/// landscape split's column at accessibility sizes, the bar on its own line with the two labels under it, one at each
-/// end, so the bar keeps the column's width (#5490 Design). The labels never shrink or truncate either way.
+/// The scrubber's row: the position label, the bar and the time-left label side by side; or the bar on its own line
+/// with the two labels under it, one at each end. They go under it in the landscape split's column at accessibility
+/// sizes, so the bar keeps the column's width (#5490 Design), and anywhere the labels at their widest would leave the
+/// bar narrower than `PlaybackScrubberFit.minimumBarWidth` (#5957: upright on an iPhone SE at accessibility3 and 5 the
+/// times broke mid-number, "−5:1" over "9"). The labels never shrink, wrap or truncate either way.
+///
+/// `widestLeading` and `widestTrailing` are the labels' widest text for the item (the duration on each side), so the
+/// choice holds while the item plays; left out, the labels as shown decide.
 struct PlaybackScrubberRow<Leading: View, Bar: View, Trailing: View>: View {
     let labelsUnderBar: Bool
+    let widestLeading: String
+    let widestTrailing: String
     let leading: Leading
     let bar: Bar
     let trailing: Trailing
 
-    init(labelsUnderBar: Bool, @ViewBuilder leading: () -> Leading, @ViewBuilder bar: () -> Bar,
-         @ViewBuilder trailing: () -> Trailing) {
+    init(labelsUnderBar: Bool, widestLeading: String? = nil, widestTrailing: String? = nil,
+         @ViewBuilder leading: () -> Leading, @ViewBuilder bar: () -> Bar, @ViewBuilder trailing: () -> Trailing) {
         self.labelsUnderBar = labelsUnderBar
+        self.widestLeading = widestLeading ?? ""
+        self.widestTrailing = widestTrailing ?? ""
         self.leading = leading()
         self.bar = bar()
         self.trailing = trailing()
     }
 
     var body: some View {
-        if labelsUnderBar {
-            // The slider's touch area reaches 4 pt past its row (`PlaybackPositionSlider.rowGapOverlap`): clear of the labels.
-            VStack(spacing: 6) {
-                bar
-                HStack(spacing: 8) {
-                    leading
-                    Spacer(minLength: 8)
-                    trailing
-                }
-            }
-        } else {
-            HStack(spacing: 8) {
-                leading
-                bar
-                trailing
-            }
+        PlaybackScrubberRowLayout(labelsUnderBar: labelsUnderBar) {
+            leading
+            bar
+            trailing
+            // Measured only, never drawn or spoken: the labels' widest, in the row's own font.
+            Text(widestLeading).hidden().accessibilityHidden(true)
+            Text(widestTrailing).hidden().accessibilityHidden(true)
         }
+    }
+}
+
+/// Lays out `PlaybackScrubberRow`: subviews are the leading label, the bar, the trailing label, then the two widest
+/// texts, which are measured and never seen. The labels always get their one-line width. Each of the row's three
+/// closures must give one view (a Text, the bar, a Text): an `if` or a `Group` in one would shift these places.
+struct PlaybackScrubberRowLayout: Layout {
+    let labelsUnderBar: Bool
+
+    fileprivate static let sideSpacing = CGFloat(PlaybackScrubberFit.spacing)
+    /// The slider's touch area reaches 4 pt past its row (`PlaybackPositionSlider.rowGapOverlap`): clear of the labels.
+    private static let underSpacing: CGFloat = 6
+
+    private struct Parts {
+        let leading: CGSize
+        let trailing: CGSize
+        /// The labels' widest widths for the item, which decide the row's shape so it holds while the times tick.
+        let leadingWidest: CGFloat
+        let trailingWidest: CGFloat
+        let under: Bool
+
+        /// Under the bar, whether the two labels need a line each: where one line of the row can't hold both at their
+        /// widest (a 4-hour episode at accessibility5 on an iPhone SE, a narrow iPad window), so they never overlap and
+        /// the row doesn't grow a line partway through a listen.
+        func labelsStack(in width: CGFloat) -> Bool {
+            leadingWidest + PlaybackScrubberRowLayout.sideSpacing + trailingWidest > width
+        }
+
+        func underLabelsHeight(in width: CGFloat) -> CGFloat {
+            labelsStack(in: width) ? leading.height + trailing.height : max(leading.height, trailing.height)
+        }
+    }
+
+    private func parts(width: CGFloat?, subviews: Subviews) -> Parts {
+        let leading = subviews[0].sizeThatFits(.unspecified)
+        let trailing = subviews[2].sizeThatFits(.unspecified)
+        let leadingWidest = max(leading.width, subviews.count > 3 ? subviews[3].sizeThatFits(.unspecified).width : 0)
+        let trailingWidest = max(trailing.width, subviews.count > 4 ? subviews[4].sizeThatFits(.unspecified).width : 0)
+        let under = labelsUnderBar || PlaybackScrubberFit.labelsGoUnderBar(
+            rowWidth: width.map { Double($0) }, leadingWidth: Double(leadingWidest), trailingWidth: Double(trailingWidest))
+        return Parts(leading: leading, trailing: trailing, leadingWidest: leadingWidest, trailingWidest: trailingWidest,
+                     under: under)
+    }
+
+    private func sideBarWidth(_ width: CGFloat, _ parts: Parts) -> CGFloat {
+        max(0, width - parts.leading.width - parts.trailing.width - 2 * Self.sideSpacing)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count >= 3 else { return .zero }
+        let parts = parts(width: proposal.width, subviews: subviews)
+        let labelsHeight = max(parts.leading.height, parts.trailing.height)
+        if parts.under {
+            let width = proposal.width
+                ?? max(subviews[1].sizeThatFits(.unspecified).width, parts.leading.width + Self.sideSpacing + parts.trailing.width)
+            let bar = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            return CGSize(width: width, height: bar.height + Self.underSpacing + parts.underLabelsHeight(in: width))
+        }
+        let bar = subviews[1].sizeThatFits(ProposedViewSize(width: proposal.width.map { sideBarWidth($0, parts) }, height: nil))
+        let width = proposal.width ?? parts.leading.width + bar.width + parts.trailing.width + 2 * Self.sideSpacing
+        return CGSize(width: width, height: max(labelsHeight, bar.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count >= 3 else { return }
+        let parts = parts(width: bounds.width, subviews: subviews)
+        for hidden in subviews.dropFirst(3) { hidden.place(at: bounds.origin, proposal: .zero) }
+        if parts.under {
+            let bar = subviews[1].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY),
+                              proposal: ProposedViewSize(width: bounds.width, height: bar.height))
+            let top = bounds.minY + bar.height + Self.underSpacing
+            if parts.labelsStack(in: bounds.width) {
+                subviews[0].place(at: CGPoint(x: bounds.minX, y: top), anchor: .topLeading, proposal: ProposedViewSize(parts.leading))
+                subviews[2].place(at: CGPoint(x: bounds.maxX, y: top + parts.leading.height), anchor: .topTrailing,
+                                  proposal: ProposedViewSize(parts.trailing))
+                return
+            }
+            let lineMidY = top + max(parts.leading.height, parts.trailing.height) / 2
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: lineMidY), anchor: .leading, proposal: ProposedViewSize(parts.leading))
+            subviews[2].place(at: CGPoint(x: bounds.maxX, y: lineMidY), anchor: .trailing, proposal: ProposedViewSize(parts.trailing))
+            return
+        }
+        let barWidth = sideBarWidth(bounds.width, parts)
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(parts.leading))
+        subviews[1].place(at: CGPoint(x: bounds.minX + parts.leading.width + Self.sideSpacing, y: bounds.midY), anchor: .leading,
+                          proposal: ProposedViewSize(width: barWidth, height: nil))
+        subviews[2].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: ProposedViewSize(parts.trailing))
     }
 }
