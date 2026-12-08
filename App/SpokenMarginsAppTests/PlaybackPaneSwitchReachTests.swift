@@ -265,6 +265,32 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// slider's 36 pt row. The chapter row (about 50 pt at accessibility sizes) never fits in it.
     private static let pinnedProgressLabelMostBelowDockTop: CGFloat = 24
 
+    /// How far below the bar's accessibility frame a label under the bar may start: the 6 pt gap, less the 4 pt the
+    /// slider reaches past its row, with room to spare (#5957).
+    private static let pinnedProgressLabelMostBelowBar: CGFloat = 12
+
+    /// Where the pinned header ends: the progress bar and times pinned at the dock's top (#5898; the switch is the
+    /// dock's bottom row since #5803). The times sit beside the bar, starting within
+    /// `pinnedProgressLabelMostBelowDockTop` of the dock's top; or, where they don't fit beside it, under a bar that
+    /// starts right at the dock's top, one line or a line each (#5957). Only labels reached that way count: a bar and
+    /// times that scrolled with the rows again sit under the chapter row, past both limits, and must not move the
+    /// header down and hide the fault.
+    private static func pinnedHeaderBottom(in nodes: [AccessibilityNode], dockTop: CGFloat) -> CGFloat {
+        var limit = dockTop + pinnedProgressLabelMostBelowDockTop
+        if let bar = nodes.first(where: { $0.identifier == "playback.scrubber" })?.frame,
+           bar.minY >= dockTop - PlaybackPositionSlider.rowGapOverlap - 0.5,
+           bar.minY <= dockTop + pinnedProgressLabelMostBelowDockTop {
+            limit = max(limit, bar.maxY + pinnedProgressLabelMostBelowBar)
+        }
+        var bottom = dockTop
+        for label in progressLabelFrames(in: nodes).sorted(by: { $0.minY < $1.minY })
+        where label.minY >= dockTop - 0.5 && label.minY <= limit {
+            bottom = max(bottom, label.maxY)
+            limit = max(limit, label.maxY + 0.5) // the time left on a line of its own, under the elapsed time
+        }
+        return bottom
+    }
+
     /// Since #5803 the switch is the dock's bottom row and the progress bar is pinned at the dock's top, so each progress
     /// element starts at or below the dock's top and ends above the switch.
     private static func progressProblems(in nodes: [AccessibilityNode], window: CGSize) -> [String] {
@@ -362,10 +388,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         // At accessibility sizes the progress bar and times are pinned at the dock's top (#5898), so the pinned header
         // ends at the bottom of their labels. Only labels starting right at the dock's top count: a bar that scrolled
         // with the rows again, just above play/pause, must not move the header down to it and hide the fault.
-        let pinnedLabels = progressLabelFrames(in: nodes).filter {
-            $0.minY >= dockTop - 0.5 && $0.minY <= dockTop + Self.pinnedProgressLabelMostBelowDockTop
-        }
-        let headerBottom = pinnedLabels.map(\.maxY).max() ?? dockTop
+        let headerBottom = pinnedHeaderBottom(in: nodes, dockTop: dockTop)
 
         let capTop = window.height - window.height * CGFloat(BoundedDockHeight.maxFraction)
         let pastCapForTheTransport = play.minY - headerBottom <= switchToPlayWhenPastCap

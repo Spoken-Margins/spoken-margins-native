@@ -259,6 +259,11 @@ public enum AppSemanticColorRGB {
     public static let swipeOchre = fixed(0.55, 0.33, 0.0)
     public static let swipePlum = fixed(0.39, 0.24, 0.48)
     public static let swipeSlate = fixed(0.37, 0.43, 0.40)
+    /// The Settings list's icon tiles (#5883) also carry a white glyph in both appearances, so they use the swipe tints
+    /// above and these two: the light-mode values of `green` (Privacy, where `accent` was 1.8:1 under white) and `coral`
+    /// (Help, 2.2:1 in dark mode), fixed in both appearances like the swipe tints.
+    public static let tileGreen = fixed(0.13, 0.43, 0.30)
+    public static let tileCoral = fixed(0.70, 0.27, 0.20)
 
     /// Every token above, by name. `AppColors` in the app builds its colours from these and nowhere else, so
     /// the audit sees every colour the app draws with. A test fails when a token is missing from this list or
@@ -274,7 +279,8 @@ public enum AppSemanticColorRGB {
         ("watchBackground", watchBackground), ("watchControl", watchControl), ("ochre", ochre), ("ochreText", ochreText),
         ("warningText", warningText), ("coral", coral),
         ("star", star), ("watchStar", watchStar), ("watchDanger", watchDanger), ("unheard", unheard),
-        ("swipeEvergreen", swipeEvergreen), ("swipeOchre", swipeOchre), ("swipePlum", swipePlum), ("swipeSlate", swipeSlate)
+        ("swipeEvergreen", swipeEvergreen), ("swipeOchre", swipeOchre), ("swipePlum", swipePlum), ("swipeSlate", swipeSlate),
+        ("tileGreen", tileGreen), ("tileCoral", tileCoral)
     ]
 }
 
@@ -356,6 +362,19 @@ public enum AppColorContrastAudit {
         .init(name: "swipe label on swipePlum", foreground: AppSemanticColorRGB.white, background: AppSemanticColorRGB.swipePlum, minimumRatio: 4.5),
         .init(name: "swipe label on swipeSlate", foreground: AppSemanticColorRGB.white, background: AppSemanticColorRGB.swipeSlate, minimumRatio: 4.5)
     ]
+
+    /// The Settings list's icon tiles (#5883): the white glyph on each tile, by the `AppColors` token `SettingsScreen.swift`
+    /// passes as the row's tint. A guard test reads that file and fails on a tile whose token is not listed here.
+    public static let settingsTileTokens: [(name: String, color: AppDynamicRGB)] = [
+        ("swipeEvergreen", AppSemanticColorRGB.swipeEvergreen), ("swipePlum", AppSemanticColorRGB.swipePlum),
+        ("swipeOchre", AppSemanticColorRGB.swipeOchre), ("swipeSlate", AppSemanticColorRGB.swipeSlate),
+        ("tileGreen", AppSemanticColorRGB.tileGreen), ("tileCoral", AppSemanticColorRGB.tileCoral)
+    ]
+
+    /// A tile's glyph is an icon, so it needs 3:1 (WCAG 1.4.11); the row's name beside it carries the meaning.
+    public static let settingsTilePairs: [Pair] = settingsTileTokens.map {
+        .init(name: "settings tile glyph on \($0.name)", foreground: AppSemanticColorRGB.white, background: $0.color, minimumRatio: 3)
+    }
 
     /// Icons, borders, fills and state marks need 3:1 against what they sit on (WCAG 1.4.11).
     public static let nonTextPairs: [Pair] = [
@@ -657,7 +676,7 @@ public enum AppColorContrastAudit {
 
     public static var allPairs: [Pair] {
         textBackgroundPairs + nonTextPairs + increasedContrastEdgePairs + timelineRowPairs + watchPlatePairs + tintedFillPairs + accentPairs + readerHighlightPairs + pressedFillPairs + liveActivityPairs
-            + shareExtensionPairs + safariPopupPairs + playbackSegmentPairs
+            + shareExtensionPairs + safariPopupPairs + playbackSegmentPairs + settingsTilePairs
     }
 
     /// A pair that fails today, in an appearance, with the issue that fixes it. The audit prints these
