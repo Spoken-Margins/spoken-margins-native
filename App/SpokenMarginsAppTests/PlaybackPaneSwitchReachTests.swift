@@ -100,6 +100,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             let host = UIHostingController(rootView: AnyView(
                 PlaybackMarginsView().environmentObject(model)
                     .environment(\.dynamicTypeSize, .accessibility5)
+                    .environment(\.colorScheme, .dark)))
             host.safeAreaRegions = []
             let window = UIWindow(windowScene: scene)
             window.frame = CGRect(origin: .zero, size: pane.size)
