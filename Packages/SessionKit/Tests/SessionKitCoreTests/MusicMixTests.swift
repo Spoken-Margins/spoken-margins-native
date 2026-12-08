@@ -2,37 +2,51 @@ import Foundation
 import XCTest
 @testable import SessionKit
 
-/// #4677: Play over music, one remembered switch. The decision at a play start, the one-time hint, the stored keys,
-/// and the watch that brings an item back over music started while it played.
+/// #4677, #6018: Play over music. A play start never turns mixing on; only the listener's tap does, per item. The
+/// decision at a play start, the hint that offers it, and the stored keys.
 final class MusicMixDecisionTests: XCTestCase {
     private let music = InterruptionBackgroundHold.OtherAudio(isPlaying: true, secondaryShouldBeSilenced: true)
-    private let silence = InterruptionBackgroundHold.OtherAudio(isPlaying: false, secondaryShouldBeSilenced: false)
     /// A Maps prompt or another mixable sound: playing, but iOS doesn't ask a secondary app to silence itself.
     private let mapsPrompt = InterruptionBackgroundHold.OtherAudio(isPlaying: true, secondaryShouldBeSilenced: false)
 
     private func decide(
-        keeps: Bool = true, lowers: Bool = false, audio: InterruptionBackgroundHold.OtherAudio,
-        recording: Bool = false, friend: Bool = false
+        newItem: Bool = true, mixing: Bool = false, tapped: Bool = false, recording: Bool = false, friend: Bool = false
     ) -> MusicMixDecision {
-        MusicMixDecision.decide(keepsMusicPlaying: keeps, lowersMusic: lowers, otherAudio: audio,
+        MusicMixDecision.decide(isNewItem: newItem, alreadyMixing: mixing, listenerJustChoseMixing: tapped,
                                 isRecording: recording, isFriendMarginPlaying: friend)
     }
 
-    func testWithPlayOverMusicOnAPlayStartKeepsTheMusicWithTheListenersTile() {
-        XCTAssertEqual(decide(audio: music), .overMusic(lowers: false))
-        XCTAssertEqual(decide(lowers: true, audio: music), .overMusic(lowers: true))
+    /// #6018: on build 39 a play start mixed by itself whenever the switch was on and any non-mixable audio played,
+    /// which the owner's rule forbids ("mixing only happens when there is a positive control done by the user per item").
+    func testAPlayStartNeverTurnsMixingOnByItself() {
+        XCTAssertEqual(decide(), .alone)
+        XCTAssertEqual(decide(newItem: false), .alone)
+        for newItem in [true, false] {
+            for mixing in [true, false] {
+                for tapped in [true, false] {
+                    XCTAssertNotEqual(decide(newItem: newItem, mixing: mixing, tapped: tapped), .overMusic(lowers: false))
+                    XCTAssertNotEqual(decide(newItem: newItem, mixing: mixing, tapped: tapped), .overMusic(lowers: true))
+                }
+            }
+        }
     }
 
-    func testWithNoMusicPlayingTheItemPlaysAloneAndKeepsTheLockScreen() {
-        XCTAssertEqual(decide(audio: silence), .alone)
-        XCTAssertEqual(decide(lowers: true, audio: silence), .alone)
+    func testANewItemStartsAloneEvenAfterTheLastItemMixed() {
+        XCTAssertEqual(decide(newItem: true, mixing: true), .alone)
+    }
+
+    func testPlayOnTheItemTheListenerChoseToMixKeepsItMixed() {
+        XCTAssertEqual(decide(newItem: false, mixing: true), .unchanged)
+    }
+
+    func testTheStartInsideTheListenersTapKeepsTheMixingTheyChose() {
+        XCTAssertEqual(decide(newItem: true, mixing: true, tapped: true), .unchanged)
     }
 
     func testAMapsPromptIsNotMusic() {
         XCTAssertFalse(mapsPrompt.isMusic)
-        XCTAssertEqual(decide(audio: mapsPrompt), .alone)
         // The silence hint alone, with nothing playing, isn't music either.
-        XCTAssertEqual(decide(audio: .init(isPlaying: false, secondaryShouldBeSilenced: true)), .alone)
+        XCTAssertFalse(InterruptionBackgroundHold.OtherAudio(isPlaying: false, secondaryShouldBeSilenced: true).isMusic)
     }
 
     func testAudioWhileAnotherAppRecordsIsNotMusic() {
@@ -43,16 +57,10 @@ final class MusicMixDecisionTests: XCTestCase {
         XCTAssertTrue(music.isMusic)
     }
 
-    func testWithPlayOverMusicOffEveryPlayStartIsExclusiveAsBefore() {
-        XCTAssertEqual(decide(keeps: false, audio: music), .alone)
-        XCTAssertEqual(decide(keeps: false, lowers: true, audio: music), .alone)
-    }
-
     func testRecordingAndAFriendsMarginLeaveTheModeAlone() {
-        for audio in [music, silence] {
-            XCTAssertEqual(decide(audio: audio, recording: true), .unchanged)
-            XCTAssertEqual(decide(audio: audio, friend: true), .unchanged)
-            XCTAssertEqual(decide(keeps: false, audio: audio, friend: true), .unchanged)
+        for mixing in [true, false] {
+            XCTAssertEqual(decide(mixing: mixing, recording: true), .unchanged)
+            XCTAssertEqual(decide(mixing: mixing, friend: true), .unchanged)
         }
     }
 
@@ -122,10 +130,25 @@ final class MusicMixHintPolicyTests: XCTestCase {
         XCTAssertTrue(MusicMixHintPolicy.shows(showing))
     }
 
+    /// #6018: with Play over music on, the line is the per-item control that starts mixing, so it shows at every
+    /// collision, seen or not; with it off, once ever.
+    func testWithTheSwitchOnItShowsAtEveryCollision() {
+        var on = showing
+        on.keepsMusicPlaying = true
+        XCTAssertTrue(MusicMixHintPolicy.shows(on))
+        on.hintSeen = true
+        XCTAssertTrue(MusicMixHintPolicy.shows(on))
+        on.itemIsPlaying = true
+        XCTAssertFalse(MusicMixHintPolicy.shows(on), "never over an item that is already playing")
+        var off = showing
+        off.hintSeen = true
+        XCTAssertFalse(MusicMixHintPolicy.shows(off))
+    }
+
     func testEachConditionTurnedTheOtherWayHidesIt() {
         let flips: [(String, WritableKeyPath<MusicMixHintPolicy.Conditions, Bool>)] = [
             ("Now pane off screen", \.nowPaneOnScreen), ("item playing", \.itemIsPlaying),
-            ("no music", \.musicIsPlaying), ("already on", \.keepsMusicPlaying), ("seen", \.hintSeen),
+            ("no music", \.musicIsPlaying), ("seen", \.hintSeen),
             ("recording", \.isRecording), ("first run", \.firstRunGatePasses),
         ]
         for (name, path) in flips {

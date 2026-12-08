@@ -17,7 +17,8 @@ import AVFoundation
 import PDFKit
 #endif
 
-/// Mixing Spoken Margins with other apps' audio (#1022), as one remembered switch, Play over music (#4677).
+/// Mixing Spoken Margins with other apps' audio (#1022), offered by one remembered switch, Play over music (#4677), and
+/// started only by the listener's tap for each item (#6018).
 /// `showsMixWithOtherAudioOption` is that switch (its key is kept so the previous build still reads it);
 /// `mixesWithOtherAudio` and `lowersBackgroundAudio` are what the playing item does now.
 extension Gate1AppModel {
@@ -122,10 +123,9 @@ final class MusicMixRuntime {
     /// Other apps' audio now. Tests set it; the app reads the shared audio session.
     var otherAudio: @MainActor () -> InterruptionBackgroundHold.OtherAudio = MusicMixRuntime.audioSessionProbe
     var defaults: UserDefaults = .standard
-    /// Set while the Show me sheet's "Play over music" starts playback, so a second tap starts nothing more.
+    /// Set while the Show me sheet's "Play over music" starts playback, so a second tap starts nothing more, and so the
+    /// play start it runs keeps the mixing the listener just chose.
     var isStartingOverMusic = false
-    /// The item the listener tapped "Stop the music" on: it plays alone until another item starts.
-    var aloneItemId: String?
 
     static let audioSessionProbe: @MainActor () -> InterruptionBackgroundHold.OtherAudio = {
         #if canImport(AVFoundation) && os(iOS)
@@ -151,25 +151,22 @@ extension Gate1AppModel {
     /// Decides how a play start treats other apps' audio, and sets the model's flags before the audio client is built
     /// or plays (`configureAudioPlaybackPolicy` copies them in). Runs before a new item's audio starts, from every entry
     /// point, and when the listener presses Play after a pause. Not on the resume after a Margin: that keeps the mode
-    /// the item had. `newItem` is false for Play on the item already open.
+    /// the item had. `newItem` is false for Play on the item already open. It never turns mixing on (#6018): a new item
+    /// plays alone unless this start comes from the listener's own Play over music tap, and Play keeps an item the
+    /// listener chose to mix mixed.
     @discardableResult
     func applyMusicMixDecision(at moment: String, newItem: Bool = true) -> MusicMixDecision {
-        if newItem { musicMix.aloneItemId = nil }
-        let stoppedHere = musicMix.aloneItemId != nil && musicMix.aloneItemId == snapshot.itemId
         let decision = MusicMixDecision.decide(
-            keepsMusicPlaying: showsMixWithOtherAudioOption && !stoppedHere,
-            lowersMusic: lowersMusicChoice,
-            otherAudio: otherAudio(),
+            isNewItem: newItem,
+            alreadyMixing: mixesWithOtherAudio,
+            listenerJustChoseMixing: musicMix.isStartingOverMusic,
             isRecording: snapshot.isRecording,
             isFriendMarginPlaying: playingImportedCommentary != nil
         )
         switch decision {
         case .alone:
             resetMixWithOtherAudioForNewSession()
-        case .overMusic(let lowers):
-            setMixesWithOtherAudio(true)
-            if mixesWithOtherAudio { setLowersBackgroundAudio(lowers) }
-        case .unchanged:
+        case .overMusic, .unchanged:
             break
         }
         // Only for a listener who turned the switch on, so everyone else's event log doesn't fill with "alone".
@@ -179,14 +176,15 @@ extension Gate1AppModel {
         return decision
     }
 
-    /// The Show me sheet's "Play over music": turn the switch on, keep the tile, and play the item over the music,
-    /// which was never stopped. A failed mixed activation leaves the item paused and the music untouched.
+    /// The Show me sheet's "Play over music": the listener's positive control for this item, and the only call that turns
+    /// mixing on (#6018). Turn the switch on, keep the tile, and play the item over the music, which was never stopped.
+    /// The choice holds for this item until another item starts. A failed mixed activation leaves the item paused and
+    /// the music untouched.
     func playOverMusic(lowers: Bool) {
         guard !musicMix.isStartingOverMusic else { return }
         musicMix.isStartingOverMusic = true
         defer { musicMix.isStartingOverMusic = false }
         musicMix.defaults.set(lowers, forKey: MusicMixPreferences.lowersMusicKey)
-        musicMix.aloneItemId = nil
         if !showsMixWithOtherAudioOption {
             showsMixWithOtherAudioOption = true
             mixWithOtherAudioAvailabilityChanged()
@@ -213,12 +211,11 @@ extension Gate1AppModel {
 
     /// "Stop the music": this item plays alone now. A playing client re-activates its session without
     /// `.mixWithOthers`, which interrupts the other app as an exclusive start does; a paused one plays alone at the
-    /// next Play. The Settings switch stays on.
+    /// next Play, since a play start never mixes again by itself. The Settings switch stays on.
     func stopTheMusic() {
         guard mixesWithOtherAudio else { return }
         setMixesWithOtherAudio(false)
         guard !mixesWithOtherAudio else { return }
-        musicMix.aloneItemId = snapshot.itemId
         recordDeveloperDiagnostic(MusicMixDecision.eventKind, ["decision": "alone", "at": "stop_the_music"])
     }
 

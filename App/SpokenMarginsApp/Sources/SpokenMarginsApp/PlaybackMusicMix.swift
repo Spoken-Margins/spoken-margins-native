@@ -47,7 +47,7 @@ struct PlaybackMusicLine: ViewModifier {
         .onChange(of: model.selectedItem.id) { _, _ in hide() }
         // iOS can report the other app's music a moment after it paused the item, so look once more shortly after.
         .task(id: model.snapshot.status) {
-            guard !model.snapshot.status.isPlaybackActive, !hintSeen else { return }
+            guard !model.snapshot.status.isPlaybackActive, model.showsMixWithOtherAudioOption || !hintSeen else { return }
             try? await Task.sleep(for: .seconds(1.5))
             if !Task.isCancelled { checkHint() }
         }
@@ -65,8 +65,10 @@ struct PlaybackMusicLine: ViewModifier {
     }
 
     /// Checked when the Now pane appears, when the app comes to the front with it up, and when playback pauses.
+    /// With Play over music on, the line is the per-item control that starts mixing, so it shows at every collision;
+    /// off, it shows once ever (#6018).
     private func checkHint() {
-        guard !showsHint, !hintSeen else { return }
+        guard !showsHint, model.showsMixWithOtherAudioOption || !hintSeen else { return }
         let guide = firstRunGuide?.guide
             ?? FirstRunGuide(stored: UserDefaults.standard.string(forKey: FirstRunGuideModel.guideStepKey))
         let shows = MusicMixHintPolicy.shows(.init(
@@ -80,7 +82,7 @@ struct PlaybackMusicLine: ViewModifier {
                 guide: guide, hasEarlierLaunch: (LaunchRecorder.shared?.history.launches.count ?? 0) > 1)
         ))
         guard shows else { return }
-        hintSeen = true // written when the line first draws: it never shows again
+        hintSeen = true // written when the line first draws: with the switch off it never shows again
         model.recordMusicHint("shown")
         withMotion(.easeOut(duration: 0.45)) { showsHint = true }
     }
