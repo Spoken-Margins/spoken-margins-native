@@ -77,6 +77,8 @@ A step that is true for "whatever state" (or "any", "every") must have a test fo
    - Pass: it still plays. It must not say the recording is unavailable.
 5. On the same podcast, go back a minute before the spoken Margin and write a Margin (the pencil). Go back before both and press Skim forward twice.
    - Pass: the first press lands at the written Margin with no lead-in and no voice, plays on, and the card says "Your Margin is here" with its words. The second press starts the spoken Margin's moment. A burst of written Margins a few seconds apart takes one press, and the card shows each one's words as the episode reaches it (#4938).
+6. Open the episode's item screen, tap Start over, play, and record one more Margin. Then go back to the item screen (#5533).
+   - Pass: the item screen's Margins pill shows the same number as the Library row and Share ("N of N selected"), after the second listen and just after Start over; the Listening sessions rows add up to it, and Review Margins stays. While a friend's new Margins are introduced at the top, the pill stays hidden.
 
 ## J4 — Old Margins still play after an update
 
