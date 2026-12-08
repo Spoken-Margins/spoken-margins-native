@@ -361,12 +361,15 @@ final class PlaybackDockLayoutTests: XCTestCase {
         // reached: the integration run at 80f2049 failed on an iPhone SE (#5987).
         // The bound is the old one restated for the dock's top: 0.4 of the screen plus 140, less those 106 points.
         // The build 32 fault put the bar's top near 130 on any phone.
-        let dock = try dockFrame(in: mounted)
-        let dockShare = (size.height - dock.minY) / size.height
-        print("PlaybackDockLayout \(phone) \(Int(size.width))x\(Int(size.height)): dock top \(dock.minY), bar top \(frame.minY), bar height \(frame.height), dock share \(Int((dockShare * 100).rounded()))%")
-        XCTAssertGreaterThan(dock.minY, size.height * 0.4 + 34,
-                             "\(phone): the dock reaches too far up the screen; it starts at \(dock.minY) of \(size.height)")
-        XCTAssertGreaterThanOrEqual(frame.minY, dock.minY, "\(phone): the bar is inside the dock")
+        let top = try dockTop(in: mounted, phone: phone)
+        let dockShare = (size.height - top) / size.height
+        print("PlaybackDockLayout \(phone) \(Int(size.width))x\(Int(size.height)): dock top \(top), bar top \(frame.minY), bar height \(frame.height), dock share \(Int((dockShare * 100).rounded()))%")
+        XCTAssertGreaterThan(top, size.height * 0.4 + 34,
+                             "\(phone): the dock reaches too far up the screen; it starts at \(top) of \(size.height)")
+        // A check that the measurement found the dock: the bar is inside it, under at most the chapter row and the
+        // switch (the 106 points above it before #5803).
+        XCTAssertGreaterThanOrEqual(frame.minY, top - 0.5, "\(phone): the bar is inside the dock")
+        XCTAssertLessThanOrEqual(frame.minY - top, 106, "\(phone): the measured dock top is far above the bar")
         XCTAssertLessThanOrEqual(frame.maxY, size.height, "\(phone): the bar must stay on screen")
     }
 
@@ -453,35 +456,30 @@ final class PlaybackDockLayoutTests: XCTestCase {
         throw BarNotFound()
     }
 
-    /// The dock's frame in the window: the `playback.controls` container, found through views and accessibility
-    /// containers the way a UI test does (as `PlayQueueLayoutTests` finds its list).
-    private func dockFrame(in mounted: Mounted) throws -> CGRect {
-        var visited = Set<ObjectIdentifier>()
-        let element = try XCTUnwrap(
-            Self.accessibilityElement(withIdentifier: "playback.controls", in: mounted.window, visited: &visited),
-            "The mounted playback screen has no playback.controls element to measure the dock by")
-        let frame = (element as? UIView).map { $0.convert($0.bounds, to: mounted.window) }
-            ?? mounted.window.convert(element.accessibilityFrame, from: nil)
-        XCTAssertGreaterThan(frame.height, 0, "the dock's accessibility frame is empty")
-        return frame
+    /// The dock's top in the window, read from the pane it sits under: the dock is the pane's bottom safe-area inset, so
+    /// the pane's scroll view reserves exactly the dock's height at its bottom (`adjustedContentInset.bottom`). The
+    /// pane is the widest, tallest scroll view that reserves room at its bottom. The first try read the `playback.controls`
+    /// accessibility container, but a mounted screen in the test host exposes no accessibility tree (branch-t3 on
+    /// 5160607), as the chapter-row tests below found too.
+    private func dockTop(in mounted: Mounted, phone: String) throws -> CGFloat {
+        let window = mounted.window
+        var scrollViews: [UIScrollView] = []
+        Self.collect(UIScrollView.self, in: window, into: &scrollViews)
+        let described = scrollViews.map { view -> String in
+            let frame = view.convert(view.bounds, to: window)
+            return "\(type(of: view)) frame \(frame) inset \(view.adjustedContentInset) hidden \(view.isHidden)"
+        }
+        let pane = scrollViews
+            .filter { !$0.isHidden && $0.window != nil && $0.adjustedContentInset.bottom > 40 }
+            .filter { $0.convert($0.bounds, to: window).width >= window.bounds.width * 0.8 }
+            .max { $0.convert($0.bounds, to: window).height < $1.convert($1.bounds, to: window).height }
+        let found = try XCTUnwrap(pane, "\(phone): no pane scroll view reserves room for the dock; scroll views: \(described)")
+        return found.convert(found.bounds, to: window).maxY - found.adjustedContentInset.bottom
     }
 
-    private static func accessibilityElement(withIdentifier identifier: String, in root: NSObject, visited: inout Set<ObjectIdentifier>) -> NSObject? {
-        guard visited.insert(ObjectIdentifier(root)).inserted else { return nil }
-        if (root as? UIAccessibilityIdentification)?.accessibilityIdentifier == identifier { return root }
-        var children: [NSObject] = []
-        if let view = root as? UIView {
-            children += (view.accessibilityElements ?? []).compactMap { $0 as? NSObject }
-            children += view.subviews
-        }
-        let count = root.accessibilityElementCount()
-        if count != NSNotFound, count > 0 {
-            children += (0..<count).compactMap { root.accessibilityElement(at: $0) as? NSObject }
-        }
-        for child in children {
-            if let found = accessibilityElement(withIdentifier: identifier, in: child, visited: &visited) { return found }
-        }
-        return nil
+    private static func collect<T: UIView>(_ type: T.Type, in view: UIView, into found: inout [T]) {
+        if let match = view as? T { found.append(match) }
+        for child in view.subviews { collect(type, in: child, into: &found) }
     }
 
     private static func find<T: UIView>(_ type: T.Type, in view: UIView) -> T? {
