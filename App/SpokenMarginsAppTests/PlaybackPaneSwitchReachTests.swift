@@ -104,7 +104,11 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             }
         }
         let bounds = CGRect(origin: .zero, size: window).insetBy(dx: -0.5, dy: -0.5)
-        for id in ["playback.play.button", "playback.compact.time.button", "playback.interject.button"] + slots {
+        // The time, or a start's status in its place ("Preparing voice…").
+        if !nodes.contains(where: { $0.identifier == "playback.compact.time.button" || $0.identifier == "playback.compact.status" }) {
+            problems.append("neither the compact time nor a status is in the accessibility tree")
+        }
+        for id in ["playback.play.button", "playback.interject.button"] + slots {
             guard let frame = nodes.first(where: { $0.identifier == id })?.frame else {
                 problems.append("\(id) is not in the accessibility tree")
                 continue

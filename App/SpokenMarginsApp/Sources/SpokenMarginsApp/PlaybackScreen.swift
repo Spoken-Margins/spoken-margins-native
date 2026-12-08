@@ -564,7 +564,8 @@ struct PlaybackScreen: View {
                     }
                 }
                 // Timeline and Margins draw the compact dock, so Share and the row's other controls are here (#5803).
-                if dockIsCompact, activeSplit == nil {
+                // By pane, not by dock, so they stay while the Timeline editor hides the dock and the bar never shifts.
+                if selectedPane != .now, activeSplit == nil {
                     ToolbarItemGroup(placement: .topBarTrailing) { paneTopRightButtons }
                 }
             }
@@ -701,7 +702,7 @@ struct PlaybackScreen: View {
     private var fullDock: some View {
         dockRows
         .boundedScrollDock(
-            dynamicTypeSize.isAccessibilitySize, spacing: pinsProgressUnderSwitch ? PlaybackPositionSlider.rowGapOverlap : 0,
+            dynamicTypeSize.isAccessibilitySize, spacing: pinsProgressAtDockTop ? PlaybackPositionSlider.rowGapOverlap : 0,
             outsideHeight: Self.dockTopPadding + Self.dockBottomPadding + dockSwitchRowHeight,
             // In a short window a card pinned at the top (a friend's Margin with Listen and Dismiss) gets the room and
             // the dock shrinks to play/pause; without one a little of the Now pane stays, down to play/pause (#5483).
@@ -712,7 +713,7 @@ struct PlaybackScreen: View {
             // away (#5898). In the scrolling rows, Mark complete arriving at three quarters of an item made them taller
             // than the dock, and resting at the bottom hid the bar on an iPhone SE at accessibility3 and 5. The chapter
             // row stays a scroll up, as #1933 chose.
-            if pinsProgressUnderSwitch { playbackPosition.dockPinnedUnderHeader() }
+            if pinsProgressAtDockTop { playbackPosition.dockPinnedUnderHeader() }
         }
         .transition(.opacity.combined(with: .move(edge: .top)))
     }
@@ -720,7 +721,8 @@ struct PlaybackScreen: View {
     /// Timeline's and Margins' dock (#5803): the progress line, the time with the transport, and Add a Margin.
     private var compactDock: some View {
         PlaybackCompactDock(time: compactTime, openNow: { selectedPane = .now }) {
-            playbackTransport.environment(\.playerCompactTransport, true)
+            playbackTransport(spacing: CGFloat(PlayerDockLayout.compactTransportSpacing))
+                .environment(\.playerCompactTransport, true)
         } marginRow: {
             dockMarginRows(compact: true)
         }
@@ -784,9 +786,9 @@ struct PlaybackScreen: View {
             }
             // At accessibility sizes in the stacked dock the progress bar and times are pinned at the dock's top
             // instead (`fullDock`, #5898).
-            if !pinsProgressUnderSwitch { playbackPosition }
+            if !pinsProgressAtDockTop { playbackPosition }
             // At large text in a short landscape window, the transport and every row under it stay in view (#5458).
-            playbackTransport.dockKeepsInView()
+            playbackTransport().dockKeepsInView()
             playbackDockBottomRow
                 .foregroundStyle(.white)
                 .buttonStyle(.plain)
@@ -832,7 +834,7 @@ struct PlaybackScreen: View {
     /// sizes, but not in a short landscape window. There a header taller by the bar comes out of the Now pane's reserve
     /// once the rows are at their floor, and Back to playing covered the page again on an iPhone SE (#5483, #5514; audit
     /// on 0639335). The landscape split's column (#5490) has no pinned header, so the bar stays in its rows.
-    private var pinsProgressUnderSwitch: Bool {
+    private var pinsProgressAtDockTop: Bool {
         activeSplit == nil && dynamicTypeSize.isAccessibilitySize && verticalSizeClass != .compact
     }
     private static let dockTopPadding: CGFloat = 6
@@ -1394,7 +1396,7 @@ struct PlaybackScreen: View {
             Group {
                 if dockIsCompact {
                     PlaybackCompactDock(time: compactTime, openNow: { selectedPane = .now }, sidePadding: 0) {
-                        playbackTransport
+                        playbackTransport(spacing: CGFloat(PlayerDockLayout.compactTransportSpacing))
                     } marginRow: {
                         dockMarginRows(compact: true)
                     }
@@ -1660,9 +1662,10 @@ struct PlaybackScreen: View {
         }
     }
 
-    private var playbackTransport: some View {
+    /// Back, play and forward: 22 pt apart in the full dock, 16 in the compact one (`PlayerDockLayout`, #5803).
+    private func playbackTransport(spacing: CGFloat = 22) -> some View {
         VStack(spacing: 12) {
-            HStack(spacing: 22) {
+            HStack(spacing: spacing) {
                 Button {
                     if model.isMediaPlaybackSnapshot {
                         model.skipBackMedia()

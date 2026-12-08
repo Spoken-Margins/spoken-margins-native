@@ -151,6 +151,8 @@ struct NextMarginPillLane: View {
             NextMarginPill()
         }
         .padding(.top, 6)
+        // Opaque, so a row scrolling under the lane never shows behind the pill (#5775).
+        .background(AppColors.listeningBackground)
         .motionTransition(.opacity)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.pillLane")
