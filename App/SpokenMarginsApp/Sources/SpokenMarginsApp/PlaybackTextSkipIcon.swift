@@ -6,6 +6,9 @@ struct PlaybackTextSkipIcon: View {
     let direction: Direction
     let unit: String
 
+    /// The largest size the icon grows to: `PlayerDockLayout.textSkipIconCap`, where its tested width still fits Now's circle.
+    static let cap: DynamicTypeSize = .xxxLarge
+
     var body: some View {
         HStack(spacing: 3) {
             if direction == .backward { Image(systemName: "chevron.left").font(.caption.bold()) }
@@ -16,6 +19,10 @@ struct PlaybackTextSkipIcon: View {
             }
             if direction == .forward { Image(systemName: "chevron.right").font(.caption.bold()) }
         }
+        // A chevron beside the lines is wider than a single glyph: at accessibility5 on Now it outgrew the 62 pt circle,
+        // which cut both arrowheads off (#5979). It stops growing where it still fits; the compact transport caps it
+        // smaller still (`CompactTransportGlyph`).
+        .dynamicTypeSize(...Self.cap)
         .accessibilityHidden(true) // The transport button retains its unit-specific spoken label.
     }
 }

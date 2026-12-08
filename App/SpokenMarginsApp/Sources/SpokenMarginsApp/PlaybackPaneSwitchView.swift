@@ -114,6 +114,8 @@ struct PaneSwitchControl<Pane: Hashable>: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(Color.playbackSegment(selection == pane ? PlaybackSegmentPalette.selectedLabel : PlaybackSegmentPalette.unselectedLabel))
                 .accessibilityLabel(accessibilityTitle(pane))
+                // Icons only at accessibility sizes: a long press shows the pane's name full size (#5803).
+                .accessibilityShowsLargeContentViewer { Label(title(pane), systemImage: symbol(pane)) }
                 .accessibilityIdentifier(identifier(pane))
                 .accessibilityAddTraits(selection == pane ? .isSelected : [])
             }

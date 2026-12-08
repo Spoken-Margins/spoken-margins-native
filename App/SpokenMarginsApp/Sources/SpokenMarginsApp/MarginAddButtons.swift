@@ -33,6 +33,11 @@ struct MarginAddButtons: View {
         HStack(spacing: 8) {
             Button(action: record) {
                 Label(MarginRecordNames.visible(accessibilitySize: dynamicTypeSize.isAccessibilitySize), systemImage: "mic.fill")
+                    // In the landscape split's 300 pt column, beside the grown pencil, "Record" at accessibility5 broke
+                    // mid-word as "Recor / d" on Timeline and Margins (Test Desk on eb47bfb, #5803). It shrinks a little
+                    // to stay one word instead; elsewhere it has the room and draws at full size.
+                    .lineLimit(inSplitColumn ? 1 : nil)
+                    .minimumScaleFactor(inSplitColumn ? 0.6 : 1)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(InterjectButtonStyle())

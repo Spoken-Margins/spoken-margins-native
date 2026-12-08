@@ -147,6 +147,24 @@ extension Gate1AppModel {
         }
     }
 
+    /// The player's ⋯ › Speed on Timeline and Margins (#5803): a menu closes on each tap, so it picks a speed instead of
+    /// cycling. Same rates and recording guard as `cyclePlaybackRate`.
+    func setPlaybackRate(_ multiplier: Double) {
+        guard !rejectNavigationOrSessionMutationWhileRecording("set_playback_rate") else { return }
+        let rate = SpeechRateRule.clampedMultiplier(multiplier)
+        if isMediaPlaybackSnapshot {
+            setMediaPlaybackRate(rate)
+        } else {
+            speechRate = rate * 0.5
+            playbackSpeechRateChanged()
+        }
+    }
+
+    /// The speed playing now, as `cyclePlaybackRate` reads it: what ⋯ › Speed ticks.
+    var currentPlaybackRateMultiplier: Double {
+        isMediaPlaybackSnapshot ? mediaPlaybackRate : speechPlaybackRateMultiplier
+    }
+
     nonisolated static func nextPlaybackRate(after current: Double) -> Double {
         SpeechRateRule.next(after: current)
     }
