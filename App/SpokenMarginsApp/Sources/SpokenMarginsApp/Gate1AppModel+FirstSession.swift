@@ -13,6 +13,9 @@ extension Gate1AppModel {
     }
 
     /// Expert tools wait while this is on: the Add sheet's extra ways in, Listening options' chatbot panel.
+    /// `@_optimize(none)`: in Release, Xcode 27.2's SimplifyCFG pass crashes on this getter ("cannot get borrow
+    /// introducers for unknown guaranteed value", #5996). It runs on view updates only, so skipping the optimizer costs nothing.
+    @_optimize(none)
     var isFirstSessionOn: Bool {
         let defaults = UserDefaults.standard
         return FirstSession.isOn(
