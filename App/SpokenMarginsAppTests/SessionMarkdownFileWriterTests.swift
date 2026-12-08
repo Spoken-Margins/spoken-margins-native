@@ -134,7 +134,8 @@ final class BatchSessionExportWorkflowTests: XCTestCase {
         XCTAssertEqual(fileURL.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL.path,
                        SessionShareFiles.shareRoot().standardizedFileURL.path)
         let markdown = try String(contentsOf: fileURL, encoding: .utf8)
-        XCTAssertTrue(markdown.contains("# Spoken Margins AI Handoff: Batch Export Article"))
+        XCTAssertTrue(markdown.contains("# Batch Export Article\n"))
+        XCTAssertFalse(markdown.contains("AI Handoff"))
         XCTAssertTrue(markdown.contains("A source passage that should survive the Markdown export."))
         XCTAssertTrue(markdown.contains(marginText), "the Margin reaches the exported file")
         XCTAssertEqual(defaults.data(forKey: bookmarkKey), priorBookmark, "the remembered export folder is not touched")

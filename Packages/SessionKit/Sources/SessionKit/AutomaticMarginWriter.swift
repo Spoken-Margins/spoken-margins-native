@@ -130,6 +130,9 @@ public actor AutomaticMarginWriter {
             }
             let old = journal[key]
             let digest = ListeningEdition.digest(note.markdown)
+            // The same note as builds before #6003 wrote it, under "Spoken Margins AI Handoff: <title>". A file holding
+            // exactly that is the app's own and current: it is neither rewritten nor taken for the listener's edit.
+            let legacyDigest = ListeningEdition.digest(SessionExportMarkdownRenderer.withLegacyHeadings(note.markdown))
             // An item's title can change after its note was written; the first name stays, so the note is rewritten
             // in place and no second copy appears (#587). A linked note (#4727) keeps its name the same way, and moves
             // only when its naming style changes (a plain note becoming linked, or a spoken Margin's words arriving).
@@ -156,7 +159,7 @@ public actor AutomaticMarginWriter {
                     // The app's own bytes: the last write, the one before it (a write stopped after its journal entry), or
                     // exactly this note. A file that can't be read is never the app's: `old.previous` is nil after a first
                     // write into an empty name, so `nil == nil` would otherwise take an unreadable edit for the app's copy.
-                    if let current, current == old.intended || current == old.previous || current == digest {
+                    if let current, current == old.intended || current == old.previous || current == digest || current == legacyDigest {
                         movingFrom = oldFile
                         movingDigest = current
                     } else if note.clash == .skip, let oldName {
@@ -194,9 +197,12 @@ public actor AutomaticMarginWriter {
                     let existing = FileManager.default.fileExists(atPath: coordinated.path)
                         ? try String(contentsOf: coordinated, encoding: .utf8) : nil
                     let actual = existing.map(ListeningEdition.digest)
-                    switch MarginNoteDelivery.action(
-                        existing: actual, intended: digest, journalPrevious: old?.previous, journalIntended: old?.intended
-                    ) {
+                    let action = actual == legacyDigest
+                        ? MarginNoteDelivery.Action.upToDate
+                        : MarginNoteDelivery.action(
+                            existing: actual, intended: digest, journalPrevious: old?.previous, journalIntended: old?.intended
+                        )
+                    switch action {
                     case .upToDate:
                         if old == nil || old?.nameStyle != nameStyle || old?.fileName != requestedName {
                             journal[key] = Entry(previous: actual, intended: digest, fileName: requestedName, nameStyle: nameStyle)
