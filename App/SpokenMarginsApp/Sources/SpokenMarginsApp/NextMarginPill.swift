@@ -34,6 +34,15 @@ struct NextMarginPill: View {
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
     }
 
+    /// Whether the pill draws anything. On Timeline and Margins it sits in a lane of its own above the compact dock,
+    /// which is there only while this is true, so the list ends above the pill instead of under it (#5803, #5775).
+    @MainActor
+    static func isShowing(model: Gate1AppModel) -> Bool {
+        guard !model.recordingNavigationIsLocked else { return false }
+        if case .hidden = MarginsTabSource(model: model).pillState(model: model) { return false }
+        return true
+    }
+
     /// Which shape, for the morph: the countdown ticking is not a change of shape.
     private static func shape(_ state: NextMarginPillState) -> Int {
         switch state {

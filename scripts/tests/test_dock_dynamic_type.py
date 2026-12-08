@@ -25,12 +25,18 @@ class DockDynamicTypeTests(unittest.TestCase):
 
     def test_the_pane_switch_is_pinned_outside_the_dock_scroll(self):
         # #5458: the whole dock scrolled, so the Now / Timeline / Margins switch at its top sat off screen at
-        # accessibility sizes. It is the pinned header now, and its height comes out of the cap.
+        # accessibility sizes. Since #5803 it is the dock's bottom row on every pane, outside the full dock's bounded
+        # scroll and under the compact dock, and its height comes out of the cap.
         playback = _strip((APP / "PlaybackScreen.swift").read_text())
-        controls = playback[playback.index("private var playbackControls"):playback.index("private var marginRow")]
-        pinned = controls[controls.index(".boundedScrollDock("):controls.index(".padding(.horizontal, 22)")]
-        self.assertIn("PlaybackPaneSwitchView(", pinned)
-        self.assertEqual(controls.count("PlaybackPaneSwitchView("), 1)
+        switch = playback[playback.index("private var dockPaneSwitch"):playback.index("private var playbackControls")]
+        self.assertIn("PlaybackPaneSwitchView(", switch)
+        controls = playback[playback.index("private var playbackControls"):playback.index("private var fullDock")]
+        self.assertGreater(controls.index("dockPaneSwitch"), controls.index("fullDock"))
+        self.assertGreater(controls.index("dockPaneSwitch"), controls.index("compactDock"))
+        full = playback[playback.index("private var fullDock"):playback.index("private var compactDock")]
+        self.assertNotIn("PlaybackPaneSwitchView(", full)
+        self.assertIn("outsideHeight: Self.dockTopPadding + Self.dockBottomPadding + dockSwitchRowHeight", full)
+        self.assertEqual(playback.count("PlaybackPaneSwitchView("), 2, "the dock's switch and the split's")
         dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())
         self.assertIn("BoundedDockHeight.scrollingHeight(", dock)
 
@@ -54,7 +60,7 @@ class DockDynamicTypeTests(unittest.TestCase):
 
     def test_a_phone_on_its_side_splits_with_the_same_rows(self):
         # #5490: in iPhone landscape the stacked dock left the pane about 130 pt at accessibility-large. The player splits
-        # there: the dock's own rows in a column, the switch on top of the pane, from the host-tested rule.
+        # there: the dock's own rows in a column, the switch under the pane (#5803), from the host-tested rule.
         playback = _strip((APP / "PlaybackScreen.swift").read_text())
         split = playback[playback.index("private var activeSplit"):playback.index("private var playbackHeader")]
         self.assertIn("PlayerSplitLayout.decide(", split)
@@ -72,22 +78,24 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertIn("splitTitleFit.fits(", split)
         self.assertIn("PlaybackPaneSwitchView(", split[split.index("private func splitSwitchRow"):])
         # The stacked dock is drawn only when the screen does not split, and the pane is the same view either way.
-        self.assertIn("if activeSplit == nil, !timelineDock.hidesDock { playbackControls }", playback)
+        self.assertRegex(playback, r"if let split = activeSplit \{\s*splitSwitchRow\(split\)\s*\} else if "
+                                   r"!timelineDock\.hidesDock \{\s*playbackControls\s*\}")
         self.assertEqual(playback.count("paneStack(proxy: proxy)"), 1)
 
-    def test_the_split_keeps_timelines_find_and_export_beside_the_switch(self):
+    def test_the_split_keeps_timelines_find_beside_the_switch_and_the_player_has_one_export(self):
         # Audit on 3de0bed and b226fde: hiding the bar in the split also hid the Timeline's own Export, and the switch
-        # row put back only Find. The Design keeps both at the pane's top right, as portrait has them; the Timeline and
-        # the switch row draw the one TimelineExportButton.
+        # row put back only Find. Since #5803 the player's Export on Timeline is its own, in the ⋯ beside Share, so the
+        # Timeline's own Export is gone from the player in both orientations; the standalone Timeline keeps it.
         playback = _strip((APP / "PlaybackScreen.swift").read_text())
         row = playback[playback.index("private func splitSwitchRow"):playback.index("private var playbackHeader")]
         timeline_row = row[row.index("if selectedPane == .timeline"):]
         self.assertIn("FindInTextPresentation.buttonLabel", timeline_row)
-        self.assertIn("TimelineExportButton(", timeline_row)
+        self.assertNotIn("TimelineExportButton(", playback)
         rail = _strip((APP / "ExperienceTimelineRailScreen.swift").read_text())
         self.assertIn("struct TimelineExportButton: View", rail)
-        toolbar = rail[rail.index("ToolbarItem(placement: .topBarTrailing)"):]
-        self.assertIn("TimelineExportButton(", toolbar[:toolbar.index("ToolbarItemGroup(placement: .keyboard)")])
+        toolbar = rail[rail.index(".toolbar {"):rail.index("ToolbarItemGroup(placement: .keyboard)")]
+        self.assertRegex(toolbar, r"if onReturnToPlayback == nil \{\s*ToolbarItem\(placement: \.topBarTrailing\) "
+                                  r"\{\s*TimelineExportButton\(")
 
     def test_the_column_title_counts_the_skim_row_it_does_not_drop(self):
         # Audit on b226fde (not established): while a card is pinned and the compact line is the show, the Skim row

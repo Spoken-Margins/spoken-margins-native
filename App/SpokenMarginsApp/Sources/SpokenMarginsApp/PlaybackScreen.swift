@@ -64,6 +64,8 @@ struct PlaybackScreen: View {
     @State private var splitChapterRowVisible = false
     @State private var splitBackRowHeight: CGFloat = 0
     @State private var splitSwitchRowHeight: CGFloat = 0
+    /// The pane switch row under the dock, with its gap: outside the full dock's cap at accessibility sizes (#5803).
+    @State private var dockSwitchRowHeight: CGFloat = 0
     @State private var splitTitleFit = PlayerSplitColumnTitleFitCache()
     @State private var selectedInterjection: Interjection?
     @State private var isPastingAssistantResponse = false
@@ -361,11 +363,14 @@ struct PlaybackScreen: View {
         // Timeline editor has the keyboard, and not on Now while Back to playing holds the bottom band there
         // (#5457), which it would cover. Timeline's and Margins' lists leave room to scroll their last row
         // clear of it by a margin; Now by room at the end of its page, since a margin there broke its layout
-        // (`NextMarginPillClearance`, #5728).
-        .contentMargins(.bottom, CGFloat(NextMarginPillClearance.bottom(
-            dockHidden: timelineDock.hidesDock, onNow: selectedPane == .now)), for: .scrollContent)
+        // (`NextMarginPillClearance`, #5728). Over the compact dock on Timeline and Margins it has a lane of its own
+        // instead, so it floats only where the full dock is, and in the landscape split (#5803).
+        .contentMargins(.bottom, pillFloatsOverPane ? CGFloat(NextMarginPillClearance.bottom(
+            dockHidden: timelineDock.hidesDock, onNow: selectedPane == .now)) : 0, for: .scrollContent)
         .overlay(alignment: .bottomTrailing) {
-            if !timelineDock.hidesDock, !(selectedPane == .now && nowBandShowsBackToPlaying) { NextMarginPill() }
+            if pillFloatsOverPane, !timelineDock.hidesDock, !(selectedPane == .now && nowBandShowsBackToPlaying) {
+                NextMarginPill()
+            }
         }
         // Pinned above every pane, not inside the Now pane's scrolling header: a failure about this
         // listen hides the top banner, so the tag must stay in sight on Timeline and Margins too (#430).
@@ -403,8 +408,8 @@ struct PlaybackScreen: View {
                     AppColors.listeningBackground.ignoresSafeArea()
                     // One arrangement for both shapes, so the pane keeps its place, and its state, when the phone turns.
                     // Held on its side, a phone puts the controls in a column on the left and gives the pane the whole
-                    // height on the right, with the pane switch on top of it (#5490, #5623); otherwise the controls are
-                    // the dock under the pane, as before.
+                    // height on the right, with the pane switch under it (#5490, #5623, #5803); otherwise the controls
+                    // are the dock under the pane, as before.
                     HStack(spacing: 0) {
                         if let split = activeSplit {
                             splitColumn(split)
@@ -419,23 +424,32 @@ struct PlaybackScreen: View {
                                 .accessibilityHidden(true)
                         }
                         paneStack(proxy: proxy)
-                            // The pane's content fades as it scrolls under the switch row in the split (#5490 Design).
-                            // The stacked layout keeps the system's own choice.
-                            .scrollEdgeEffectStyle(activeSplit == nil ? .automatic : .soft, for: .top)
+                            // The pane's content fades as it scrolls under the switch row at the bottom of the split
+                            // (#5490 Design, #5803). The stacked layout keeps the system's own choice.
+                            .scrollEdgeEffectStyle(activeSplit == nil ? .automatic : .soft, for: .bottom)
                             // A friend's card takes at most 75% of the split's pane (#5490 Design); nil elsewhere.
-                            // Measured from the pane as drawn: its height less the switch row's.
+                            // Measured from the pane as drawn: its height less the switch row's at its bottom and the
+                            // gap level with Back at its top (#5803).
                             .environment(\.pinnedCardSplitCap, activeSplit == nil || paneAreaHeight <= 0 ? nil
                                 : CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(
-                                    paneContent: Double(paneAreaHeight - splitSwitchRowHeight))))
+                                    paneContent: Double(paneAreaHeight - splitSwitchRowHeight)
+                                        - PlayerSplitLayout.switchTop(barBottom: 0))))
+                            // In the split the content starts level with Back, where the switch was before #5803.
                             .safeAreaInset(edge: .top, spacing: 0) {
-                                if let split = activeSplit { splitSwitchRow(split) }
+                                if activeSplit != nil {
+                                    Color.clear.frame(height: CGFloat(PlayerSplitLayout.switchTop(barBottom: 0)))
+                                }
                             }
                             .safeAreaInset(edge: .bottom, spacing: 0) {
-                                if activeSplit == nil, !timelineDock.hidesDock { playbackControls }
+                                if let split = activeSplit {
+                                    splitSwitchRow(split)
+                                } else if !timelineDock.hidesDock {
+                                    playbackControls
+                                }
                             }
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paneAreaHeight = $0 }
                             .frame(width: activeSplit.map { CGFloat($0.paneWidth) })
-                            // VoiceOver reads the switch and the pane before the column (#5490 Design).
+                            // VoiceOver reads the pane and the switch under it before the column (#5490 Design, #5803).
                             .accessibilitySortPriority(activeSplit == nil ? 0 : 1)
                     }
                     .padding(.leading, activeSplit.map { CGFloat(max($0.leadingInset - splitWindow.leading, 0)) } ?? 0)
@@ -549,6 +563,10 @@ struct PlaybackScreen: View {
                         .accessibilityIdentifier("playback.findInText.button")
                     }
                 }
+                // Timeline and Margins draw the compact dock, so Share and the row's other controls are here (#5803).
+                if dockIsCompact, activeSplit == nil {
+                    ToolbarItemGroup(placement: .topBarTrailing) { paneTopRightButtons }
+                }
             }
             .trackedSheet(isPresented: $isFindInTextPresented) {
                 FindInTextSheet().environmentObject(model)
@@ -625,41 +643,113 @@ struct PlaybackScreen: View {
         }
     }
 
+    /// Which dock the pane draws (#5803): the full dock on Now, the compact one on Timeline and Margins.
+    private var dockForm: PlayerDockLayout.Form {
+        let pane: PlayerDockLayout.Pane = switch selectedPane {
+        case .now: .now
+        case .timeline: .timeline
+        case .margins: .margins
+        }
+        return PlayerDockLayout.decide(pane: pane, editorHidesDock: timelineDock.hidesDock)
+    }
+
+    private var dockIsCompact: Bool { dockForm == .compact }
+
+    /// The pill floats over the pane's bottom right where the full dock is, and in the landscape split; over the compact
+    /// dock it has its own lane (`NextMarginPillLane`, #5803).
+    private var pillFloatsOverPane: Bool { activeSplit != nil || !dockIsCompact }
+
+    /// The pane switch, the dock's bottom row on every pane, so it never jumps when the dock folds (#5803). It is outside
+    /// the full dock's scroll at accessibility sizes, so a listener with large text can always reach Timeline and Margins
+    /// (#5458).
+    private var dockPaneSwitch: some View {
+        PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)
+            .id("playback.timeline")
+            .padding(.horizontal, 22)
+            .padding(.top, CGFloat(PlayerDockLayout.marginRowToSwitch))
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockSwitchRowHeight = $0 }
+    }
+
     /// Spacing only is tightened (owner, 2026-10-13): the rows, their order and their controls stay as approved, so
-    /// the dock is about 40% of a 6.1-inch phone and still leaves the Now pane half of an iPhone SE (#1475).
+    /// the dock is about 40% of a 6.1-inch phone and still leaves the Now pane half of an iPhone SE (#1475). On Timeline
+    /// and Margins it folds to the compact dock (#5803).
     private var playbackControls: some View {
+        VStack(spacing: 0) {
+            if dockIsCompact {
+                if NextMarginPill.isShowing(model: model) { NextMarginPillLane() }
+                compactDock
+                    .background(AppColors.listeningBackground)
+            } else {
+                fullDock
+                    .padding(.horizontal, 22)
+                    .padding(.top, Self.dockTopPadding)
+                    .background(AppColors.listeningBackground)
+                    .overlay(alignment: .top) { Rectangle().fill(Self.dockHairline).frame(height: 1) }
+            }
+            dockPaneSwitch
+                .padding(.bottom, Self.dockBottomPadding)
+                .background(AppColors.listeningBackground)
+        }
+        .frame(maxWidth: 620)
+        .frame(maxWidth: .infinity)
+        .motionAnimation(.spring(duration: 0.3, bounce: 0), value: dockIsCompact)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("playback.controls")
+    }
+
+    /// Now's dock: every row, bounded at accessibility sizes (#1933). The switch under it comes out of the cap.
+    private var fullDock: some View {
         dockRows
-        // The pane switch is the dock's first row. At accessibility sizes it is pinned outside the dock's scroll, so a
-        // listener with large text can always reach Timeline and Margins (#5458), with the progress bar under it (#5898);
-        // at other sizes it is stacked as before.
         .boundedScrollDock(
-            dynamicTypeSize.isAccessibilitySize, spacing: PlaybackPositionSlider.rowGapOverlap,
-            outsideHeight: Self.dockTopPadding + Self.dockBottomPadding,
+            dynamicTypeSize.isAccessibilitySize, spacing: pinsProgressUnderSwitch ? PlaybackPositionSlider.rowGapOverlap : 0,
+            outsideHeight: Self.dockTopPadding + Self.dockBottomPadding + dockSwitchRowHeight,
             // In a short window a card pinned at the top (a friend's Margin with Listen and Dismiss) gets the room and
             // the dock shrinks to play/pause; without one a little of the Now pane stays, down to play/pause (#5483).
             cardShowing: pinnedTopHeight > 0.5, reserve: CGFloat(BoundedDockHeight.nowPaneReserve),
             availableHeight: paneAreaHeight
         ) {
-            // One view, so the dock measures the pinned header's whole height.
-            VStack(spacing: PlaybackPositionSlider.rowGapOverlap) {
-                PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)
-                    .id("playback.timeline")
-                // The progress bar and both times are pinned under the switch at accessibility sizes, so they never
-                // scroll under it (#5898). In the scrolling rows, Mark complete arriving at three quarters of an item
-                // made them taller than the dock, and resting at the bottom put the bar under the switch on an iPhone SE
-                // at accessibility3 and 5. The chapter row stays a scroll up, as #1933 chose.
-                if pinsProgressUnderSwitch { playbackPosition.dockPinnedUnderHeader() }
-            }
+            // The progress bar and both times are pinned at the dock's top at accessibility sizes, so they never scroll
+            // away (#5898). In the scrolling rows, Mark complete arriving at three quarters of an item made them taller
+            // than the dock, and resting at the bottom hid the bar on an iPhone SE at accessibility3 and 5. The chapter
+            // row stays a scroll up, as #1933 chose.
+            if pinsProgressUnderSwitch { playbackPosition.dockPinnedUnderHeader() }
         }
-        .padding(.horizontal, 22)
-        .padding(.top, Self.dockTopPadding)
-        .padding(.bottom, Self.dockBottomPadding)
-        .frame(maxWidth: 620)
-        .frame(maxWidth: .infinity)
-        .background(AppColors.listeningBackground)
-        .overlay(alignment: .top) { Rectangle().fill(Self.dockHairline).frame(height: 1) }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("playback.controls")
+        .transition(.opacity.combined(with: .move(edge: .top)))
+    }
+
+    /// Timeline's and Margins' dock (#5803): the progress line, the time with the transport, and Add a Margin.
+    private var compactDock: some View {
+        PlaybackCompactDock(time: compactTime, openNow: { selectedPane = .now }) {
+            playbackTransport.environment(\.playerCompactTransport, true)
+        } marginRow: {
+            dockMarginRows(compact: true)
+        }
+    }
+
+    /// The compact dock's time: the media's "30:25 / 41:36", an article's "49% · 6m left", or the percent bar's figures,
+    /// whichever Now's scrubber shows; and the start's status ("Preparing voice…") in its place while it lasts.
+    private var compactTime: PlaybackCompactTime {
+        let status = model.playbackStartSlotText
+        if model.isMediaPlaybackSnapshot, mediaDurationMs > 0 {
+            let elapsed = Int(canonicalMediaSeconds * 1_000)
+            return PlaybackCompactTime(
+                text: PlayerDockLayout.mediaTime(elapsedMs: elapsed, durationMs: mediaDurationMs),
+                spoken: PlayerDockLayout.mediaTimeSpoken(elapsedMs: elapsed, durationMs: mediaDurationMs),
+                fraction: Double(elapsed) / Double(mediaDurationMs), status: status)
+        }
+        if !model.isMediaPlaybackSnapshot, textLength > 0, model.canShowFullPlaybackScrubber {
+            return PlaybackCompactTime(
+                text: PlayerDockLayout.textTime(percent: textScrubberPercent, remaining: textTimeEstimate?.compactRemainingText),
+                spoken: textTimeEstimate?.scrubberAccessibilityValue(percent: textScrubberPercent) ?? "\(textScrubberPercent) percent",
+                fraction: canonicalTextOffset / Double(textLength), status: status)
+        }
+        // The bar's own end label is "100%" with no estimate, so only an estimate's time left joins the percent.
+        let percent = model.displayPlaybackProgressPercent
+        let estimate = model.isMediaPlaybackSnapshot ? nil : textTimeEstimate
+        let labels = PlaybackProgressBarLabels(percent: percent, estimate: estimate)
+        return PlaybackCompactTime(
+            text: PlayerDockLayout.textTime(percent: percent, remaining: estimate?.compactRemainingText),
+            spoken: labels.accessibilityValue, fraction: Double(percent) / 100, status: status)
     }
 
     /// The dock's rows under the pane switch, from the chapter row to Add a Margin: under the pane in the stacked layout,
@@ -692,39 +782,46 @@ struct PlaybackScreen: View {
                 .onAppear { splitChapterRowVisible = true }
                 .onDisappear { splitChapterRowVisible = false }
             }
-            // At accessibility sizes in the stacked dock the progress bar and times are pinned with the pane switch
-            // instead (`playbackControls`, #5898).
+            // At accessibility sizes in the stacked dock the progress bar and times are pinned at the dock's top
+            // instead (`fullDock`, #5898).
             if !pinsProgressUnderSwitch { playbackPosition }
             // At large text in a short landscape window, the transport and every row under it stay in view (#5458).
             playbackTransport.dockKeepsInView()
             playbackDockBottomRow
                 .foregroundStyle(.white)
                 .buttonStyle(.plain)
-            if model.playingImportedCommentary != nil {
-                Button(action: model.returnToSourceFromImportedCommentary) {
-                    Text("Return to Source").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(InterjectButtonStyle())
-                .accessibilityIdentifier("importedCommentary.returnToSource")
-            } else if model.snapshot.skimBridgeState != nil {
-                Button {
-                    model.returnFromSkim()
-                } label: {
-                    Text("Return to Source").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(InterjectButtonStyle())
-                .accessibilityIdentifier("playback.skim.return.button")
-            } else if model.snapshot.phase == .finished {
-                // #142: the same spoken + written row as during playback, so the flow is finish, add a recap Margin,
-                // then Share, which is the row's Share directly above (#5601: no second Share here).
-                marginRow
-            } else {
-                // Computed here, where the screen follows the playback clock; the diagnostics sit behind a row that
-                // is always there, because a button that shows nothing gets no appear or change callbacks (#2968).
-                let completion = model.playbackCompletionPresence
-                marginRow.background { PlaybackMarkCompleteDiagnostics(presence: completion) }
-                PlaybackMarkCompleteButton(presence: completion)
+            dockMarginRows(compact: false)
+        }
+    }
+
+    /// Add a Margin with the pencil, or Return to Source in its place, and on Now Mark complete under them. The compact
+    /// dock draws the same rows without Mark complete, which is in its ⋯ (#5803); its diagnostics stay mounted (#2968).
+    @ViewBuilder
+    private func dockMarginRows(compact: Bool) -> some View {
+        if model.playingImportedCommentary != nil {
+            Button(action: model.returnToSourceFromImportedCommentary) {
+                Text("Return to Source").frame(maxWidth: .infinity)
             }
+            .buttonStyle(InterjectButtonStyle())
+            .accessibilityIdentifier("importedCommentary.returnToSource")
+        } else if model.snapshot.skimBridgeState != nil {
+            Button {
+                model.returnFromSkim()
+            } label: {
+                Text("Return to Source").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(InterjectButtonStyle())
+            .accessibilityIdentifier("playback.skim.return.button")
+        } else if model.snapshot.phase == .finished {
+            // #142: the same spoken + written row as during playback, so the flow is finish, add a recap Margin,
+            // then Share, which is the row's Share directly above (#5601: no second Share here).
+            marginRow
+        } else {
+            // Computed here, where the screen follows the playback clock; the diagnostics sit behind a row that
+            // is always there, because a button that shows nothing gets no appear or change callbacks (#2968).
+            let completion = model.playbackCompletionPresence
+            marginRow.background { PlaybackMarkCompleteDiagnostics(presence: completion) }
+            if !compact { PlaybackMarkCompleteButton(presence: completion) }
         }
     }
 
@@ -921,6 +1018,41 @@ struct PlaybackScreen: View {
         .accessibilityLabel("Export")
         .accessibilityHint("Opens Export, to save a Markdown or JSON file of this listen")
         .accessibilityIdentifier("playback.export.button")
+    }
+
+    /// The player's Export as an item of the ⋯ on Timeline and Margins (#5803): the same action and rule as the row's
+    /// `playbackExportButton`, which those panes don't draw. Each pane has one Export door (#5601).
+    private func playbackExportMenuItem() -> some View {
+        Button { model.openExport(returningToPlayback: true) } label: {
+            Label("Export", systemImage: "doc.text")
+        }
+        .disabled(!model.hasActiveSession)
+        .accessibilityHint("Opens Export, to save a Markdown or JSON file of this listen")
+        .accessibilityIdentifier("playback.paneMenu.export")
+    }
+
+    /// Share and ⋯ at the top right of Timeline and Margins, and of the landscape split's folded column (#5803). Share is
+    /// always shown, as on Now, with Now's alert when there is nothing to share, so no sharing control is hidden and the
+    /// bar never shifts. The ⋯ holds speed, Next in queue, Export, Mark complete and Listening options.
+    @ViewBuilder
+    private var paneTopRightButtons: some View {
+        playbackShareButton(words: false)
+            .tint(AppColors.listeningAccent)
+            .accessibilityShowsLargeContentViewer()
+        let queueSkip = model.queueSkipControl
+        let queuedId = queueSkip != .hidden ? model.chapterRowQueuedNextId : nil
+        PlaybackPaneMenu(
+            queuedNext: queuedId.map { id in
+                (title: model.queuedTitle(id), isDisabled: queueSkip == .disabled,
+                 play: { model.playNextQueuedItem(expectedId: id) })
+            },
+            markCompleteOffered: model.snapshot.phase != .finished && model.playingImportedCommentary == nil
+                && model.snapshot.skimBridgeState == nil && model.playbackCompletionPresence == .offered,
+            openListeningOptions: { isPlaybackOptionsPresented = true }
+        ) {
+            playbackExportMenuItem()
+        }
+        .tint(AppColors.listeningAccent)
     }
 
     private func listeningOptionsButton(words: Bool, side fixedSide: CGFloat? = nil) -> some View {
@@ -1238,9 +1370,13 @@ struct PlaybackScreen: View {
     private func splitColumn(_ split: PlayerSplitLayout.Split) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             // Back, top left, level with the switch: the bar's own Library arrow, drawn here while the bar is hidden.
+            // On Timeline and Margins the column folds as the dock does, and Share and ⋯ sit across from Back (#5803).
             HStack(spacing: 0) {
                 libraryExitButton()
                 Spacer(minLength: 0)
+                if dockIsCompact {
+                    HStack(spacing: 4) { paneTopRightButtons }
+                }
             }
             .frame(minHeight: CGFloat(PlayerSplitLayout.switchRowHeight), alignment: .leading)
             .padding(.bottom, CGFloat(PlayerSplitLayout.columnGapUnderBack))
@@ -1255,12 +1391,23 @@ struct PlaybackScreen: View {
             if titleInSplitColumn {
                 splitColumnTitle
             }
-            dockRows
-                .splitColumnScroll(rowsHeight: $splitRowsHeight)
+            Group {
+                if dockIsCompact {
+                    PlaybackCompactDock(time: compactTime, openNow: { selectedPane = .now }, sidePadding: 0) {
+                        playbackTransport
+                    } marginRow: {
+                        dockMarginRows(compact: true)
+                    }
+                } else {
+                    dockRows
+                }
+            }
+            .splitColumnScroll(rowsHeight: $splitRowsHeight)
         }
         .padding(.top, CGFloat(PlayerSplitLayout.switchTop(barBottom: 0)))
         // The column's transport and Margin buttons are a size smaller than portrait's (`playerSplitColumn`).
         .environment(\.playerSplitColumn, true)
+        .environment(\.playerCompactTransport, true)
         .frame(width: CGFloat(split.columnWidth))
         .frame(maxHeight: .infinity, alignment: .top)
         // The whole column under Back, measured without the title: the room the title and the rows share.
@@ -1273,17 +1420,16 @@ struct PlaybackScreen: View {
         .accessibilityIdentifier("playback.splitColumn")
     }
 
-    /// The pane switch at the top of the split's pane, at a fixed width for the phone so it never moves as Timeline's
-    /// buttons come and go. Words where they fit, icons at accessibility sizes, as in the dock.
+    /// The pane switch at the bottom of the split's pane, as in the stacked dock (#5803), at a fixed width for the phone so
+    /// it never moves as Timeline's Find comes and goes. Words where they fit, icons at accessibility sizes, as in the dock.
     private func splitSwitchRow(_ split: PlayerSplitLayout.Split) -> some View {
         HStack(spacing: 0) {
             PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)
                 .frame(width: CGFloat(split.switchWidth))
                 .id("playback.timeline")
             Spacer(minLength: 0)
-            // Timeline's two bar buttons, Find and Export, drawn here while the bar is hidden, in the room the switch leaves
-            // them (#5490 Design). Export is the Timeline's own button, the one portrait shows at the top right; the
-            // player's row keeps its Export too, as in portrait (#5601 counts the player's own doors).
+            // Timeline's Find, drawn here while the bar is hidden, in the room the switch leaves it (#5490 Design). The
+            // Timeline's own Export is gone from the player: its Export is the column's ⋯ (#5803, one per pane, #5601).
             if selectedPane == .timeline {
                 if FindInTextPresentation.buttonState(isRecordedAudio: model.selectedItem.isNativeAudio, text: model.selectedItem.text) != .hidden {
                     Button { isFindInTextPresented = true } label: {
@@ -1293,12 +1439,10 @@ struct PlaybackScreen: View {
                     .accessibilityLabel(FindInTextPresentation.buttonLabel)
                     .accessibilityIdentifier("playback.findInText.button")
                 }
-                TimelineExportButton(onPlayerPlate: true)
             }
         }
-        // Level with Back at the top of the column (#5490 Design).
-        .padding(.top, CGFloat(PlayerSplitLayout.switchTop(barBottom: 0)))
-        .padding(.bottom, CGFloat(PlayerSplitLayout.switchToContent))
+        // On the bottom safe area, with the gap to the content above it (#5803).
+        .padding(.top, CGFloat(PlayerSplitLayout.switchToContent))
         .background(AppColors.listeningBackground)
         // Its drawn height, which is more than the host figure at accessibility sizes: what the card's cap leaves out.
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { splitSwitchRowHeight = $0 }
@@ -2616,13 +2760,13 @@ private struct LightButtonStyle: ButtonStyle {
 }
 
 private struct RoundPlaybackButtonStyle: ButtonStyle {
-    /// A size smaller in the landscape split's column (#5490).
-    @Environment(\.playerSplitColumn) private var inSplitColumn
+    /// A size smaller in the landscape split's column (#5490) and the compact dock (#5803).
+    @Environment(\.playerCompactTransport) private var compactTransport
 
     func makeBody(configuration: Configuration) -> some View {
-        let side: CGFloat = inSplitColumn ? PlayerSplitControlSize.skipDiameter : 62
+        let side: CGFloat = compactTransport ? PlayerSplitControlSize.skipDiameter : 62
         configuration.label
-            .font(inSplitColumn ? .title3 : .title2)
+            .font(compactTransport ? .title3 : .title2)
             .foregroundStyle(.white)
             .frame(width: side, height: side)
             .background(AppColors.watchControl.opacity(configuration.isPressed ? 0.72 : 1))
@@ -2655,13 +2799,13 @@ private struct PlaybackControlLabel: View {
 }
 
 private struct MainPlaybackButtonStyle: ButtonStyle {
-    /// A size smaller in the landscape split's column (#5490).
-    @Environment(\.playerSplitColumn) private var inSplitColumn
+    /// A size smaller in the landscape split's column (#5490) and the compact dock (#5803).
+    @Environment(\.playerCompactTransport) private var compactTransport
 
     func makeBody(configuration: Configuration) -> some View {
-        let side: CGFloat = inSplitColumn ? PlayerSplitControlSize.playDiameter : 76
+        let side: CGFloat = compactTransport ? PlayerSplitControlSize.playDiameter : 76
         configuration.label
-            .font(inSplitColumn ? .title3 : .title2)
+            .font(compactTransport ? .title3 : .title2)
             .foregroundStyle(AppColors.interjectText)
             .frame(width: side, height: side)
             .background(AppColors.listeningAccent.opacity(configuration.isPressed ? 0.75 : 1))
