@@ -36,7 +36,7 @@ struct MarginsArrivalPreviewView: View {
                         // (Test Desk, #5717): there they sit here, above the list, and scroll with it.
                         startButtons(source).buttonStyle(.plain).padding(.bottom, 10)
                     }
-                    MarginsFilterControls(filter: $filter, hasFriendsMargins: source.rows.contains { !$0.isYours })
+                    MarginsFilterControls(filter: $filter, showsAutoplay: source.rows.contains { !$0.isYours })
                     if threads.isEmpty {
                         Text("No Margins in this filter.").foregroundStyle(AppColors.watchSecondary)
                     }

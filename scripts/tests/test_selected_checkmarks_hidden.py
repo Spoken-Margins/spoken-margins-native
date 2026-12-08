@@ -21,6 +21,9 @@ WINDOW = 3
 ALLOWED = {
     # The button's `.accessibilityLabel(option.title)` replaces its children, so the glyph is never read.
     "PlaybackMarginsFilterView.swift": 1,
+    # "✓ Heard" in a Margin row's top line, one wrapping Text since #5623: it is inside the row's button, whose
+    # `.accessibilityLabel(accessibilityLabel)` replaces its children, so the glyph is never read.
+    "MarginsTabRowView.swift": 1,
 }
 
 

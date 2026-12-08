@@ -322,7 +322,7 @@ final class AccessibilityFixProofTests: XCTestCase {
     func testMarginsFilterChipsShareTheWholeLineEqually() async throws {
         // The Margins tab's layout: 22 pt side margins on a 390 pt screen, the count under the filter.
         let tray = try mount(AnyView(VStack(alignment: .leading, spacing: 8) {
-            MarginsFilterControls(filter: .constant(.all), hasFriendsMargins: false) { Text("Margins: 1") }
+            MarginsFilterControls(filter: .constant(.all), count: "1 Margin", showsAutoplay: false)
         }.padding(.horizontal, 22)))
         defer { tray.close() }
         var widths: [CGFloat] = []

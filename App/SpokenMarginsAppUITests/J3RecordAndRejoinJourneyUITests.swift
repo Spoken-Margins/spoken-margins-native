@@ -191,7 +191,7 @@ final class J3RecordAndRejoinJourneyUITests: XCTestCase {
         for (filter, expectedCount) in [("all", 1), ("mine", 1), ("shared", 0)] {
             tap("playback.margins.filter.\(filter)")
             waitUntil("The \(filter) filter shows the wrong Margin count") {
-                self.element("playback.margins.count").label == "Margins: \(expectedCount)"
+                self.element("playback.margins.count").label == (expectedCount == 1 ? "1 Margin" : "\(expectedCount) Margins")
             }
             XCTAssertEqual(ownRows.count, expectedCount, "Filtering did not change the actual rows")
             XCTAssertTrue(playPause.isHittable, "Filtering hid the playback dock")

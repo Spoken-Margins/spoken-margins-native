@@ -64,6 +64,16 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertEqual(figure, expected, "PlaybackDockLayoutTests' dockAboveBar no longer matches the rows "
                          "PlaybackScreen draws above the progress bar")
 
+    def test_the_margins_filter_stays_one_row_with_its_words_capped(self):
+        # #5623, #5775: at accessibility sizes the filter stacked into three 44 pt rows and took half a landscape pane.
+        chips = _strip((APP / "PlaybackMarginsFilterView.swift").read_text())
+        self.assertNotIn("VStackLayout", chips)
+        self.assertIn("HStack(spacing: 4)", chips)
+        self.assertIn(".dynamicTypeSize(...Self.textCap)", chips)
+        self.assertIn("static let textCap = NextMarginPillFrame.textCap", chips)
+        self.assertIn(".minimumScaleFactor(0.75)", chips)
+        self.assertIn(".accessibilityShowsLargeContentViewer", chips)
+
     def test_the_compact_transport_glyphs_stop_growing_inside_their_circles(self):
         # #5803, Test Desk on 8de22e4: the compact dock's 44 pt circles stay that size at every text size, and at
         # accessibility5 the growing glyph was clipped to "15", so back and forward looked the same.
