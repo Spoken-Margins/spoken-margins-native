@@ -120,6 +120,14 @@ to the requested names before uploading.
   is `margin-0001`, and open the result.
 - 2026-12-06, #5810: after `xcrun simctl pbcopy`, Paste & go took the link. The system share sheet shows nothing in
   `ax-look`; tap the app's icon by position from a screenshot.
+- 2026-12-07, #5898: to turn a simulator on its side with nobody at the Mac, run a throwaway UI test that only sets
+  `XCUIDevice.shared.orientation = .landscapeLeft` (append it to a file in `App/SpokenMarginsAppUITests/`, never commit
+  it). The app kept running and the side it was on stayed after the test; AXe worked after it. The simulator tool's
+  `rotate` needs the owner's click for a new device.
+- 2026-12-07, #5898: replaying a finished item never shows Mark complete. To check the dock past 75%, play a fresh one.
+  Searching "one minute news" in Find a Podcast gives real 1-minute episodes.
+- 2026-12-07, #5898: to drag the player's bar, `axe swipe … --duration 1.5 --delta 2` from the thumb; at 0.8 s with the
+  default delta it didn't move. Read the bar's y just before, since a text-size change scrolls the dock.
 - Never tap `playback.interject.button` or a Record button without a fresh `sim_input_guard.py` pass chained in the
   same command (SKILL.md step 3a).
 
