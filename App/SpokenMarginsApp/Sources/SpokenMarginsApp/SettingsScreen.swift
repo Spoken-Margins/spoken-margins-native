@@ -144,25 +144,27 @@ struct SettingsScreen: View, Equatable {
                     // The card is the Notes & Files row, so the group has its name like the others (#5609).
                     Text("Notes & Files")
                 }
+                // Each tile's glyph is white in both appearances, so its tint is a fixed dark one the audit measures under
+                // white (`AppColorContrastAudit.settingsTilePairs`, #5883); the plain tokens turn pale in dark mode.
                 Section {
                     SettingsGroupRow(
-                        page: .listening, title: "Listening", symbol: "headphones", tint: AppColors.evergreen,
+                        page: .listening, title: "Listening", symbol: "headphones", tint: AppColors.swipeEvergreen,
                         value: inputs.ttsVoiceSelection.displayName)
                     SettingsGroupRow(
-                        page: .connectedApps, title: "Connected Apps", symbol: "link", tint: AppColors.plum)
+                        page: .connectedApps, title: "Connected Apps", symbol: "link", tint: AppColors.swipePlum)
                     SettingsGroupRow(
                         page: .storage, title: "Storage", symbol: "internaldrive", tint: AppColors.swipeOchre,
                         value: "\(inputs.offlineStorageLimitGB) GB")
                 }
                 Section {
-                    SettingsGroupRow(page: .privacy, title: "Privacy", symbol: "hand.raised.fill", tint: AppColors.accent)
+                    SettingsGroupRow(page: .privacy, title: "Privacy", symbol: "hand.raised.fill", tint: AppColors.tileGreen)
                     SettingsGroupRow(
-                        page: .help, title: "Help & Diagnostics", symbol: "questionmark", tint: AppColors.coral)
+                        page: .help, title: "Help & Diagnostics", symbol: "questionmark", tint: AppColors.tileCoral)
                     SettingsGroupRow(
-                        page: .about, title: "About", symbol: "info", tint: AppColors.secondaryText,
+                        page: .about, title: "About", symbol: "info", tint: AppColors.swipeSlate,
                         value: AppLinks.versionDescription)
                     #if DEBUG
-                    SettingsGroupRow(page: .developer, title: "Developer", symbol: "hammer", tint: AppColors.secondaryText)
+                    SettingsGroupRow(page: .developer, title: "Developer", symbol: "hammer", tint: AppColors.swipeSlate)
                     #endif
                 }
             }
