@@ -104,25 +104,19 @@ struct MarginsReadingView: View {
     /// The sections: the open item's own chapters, scenes or spans; for another item (opened from the Margins tab) the
     /// notebook is built from the rows the Margins list holds, which carry no chapters, so its headings are spans.
     /// On a written-over item (#5523) a moved Margin sits at its new place and a missing one goes last (`drafts`).
-    private static func sections(
+    static func sections(
         source: MarginsTabSource, model: Gate1AppModel, drafts: DraftDetail
     ) -> [MarginsReadingSections.Section] {
-        let threads = MarginsTabList.threads(source.rows)
         if source.itemId == model.selectedItem.id {
-            let item = model.selectedItem
-            let unit = ItemNotebook.readingUnit(item)
-            return MarginsReadingSections.build(
-                notebook: ItemNotebook.build(
-                    item: item, hiddenSenders: model.hiddenSenders.current,
-                    // Every listen's, as the rows hold them; before the Margins list has read a just-opened item it
-                    // holds none, and the rows come from the item itself, so the item's own Margins stand.
-                    ownMargins: source.own.isEmpty ? nil : source.rows.compactMap { source.ownRow($0)?.interjection },
-                    drafts: drafts),
-                threads: threads, unit: unit,
-                end: unit == .media ? item.mediaDurationMs : Optional(item.text.count),
-                paragraphStarts: unit == .text ? ItemNotebook.paragraphStarts(item.text) : [],
-                drafts: drafts)
+            // The item screen's preview reads its rows from the same page (#5989).
+            return MarginsReadingSections.openItemPage(
+                model.selectedItem, rows: source.rows,
+                // Every listen's, as the rows hold them; before the Margins list has read a just-opened item it
+                // holds none, and the rows come from the item itself, so the item's own Margins stand.
+                ownMargins: source.own.isEmpty ? nil : source.rows.compactMap { source.ownRow($0)?.interjection },
+                hiddenSenders: model.hiddenSenders.current, drafts: drafts)
         }
+        let threads = MarginsTabList.threads(source.rows)
         let ownMargins = source.rows.compactMap { source.ownRow($0)?.interjection }.map(drafts.placed)
         let shared = source.rows.compactMap { source.sharedRow($0) }
         var layers: [ImportedCommentaryLayer] = []
