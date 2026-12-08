@@ -548,7 +548,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         // scrolling rows there (#5898, audit on 0639335).
         let sizeClass: UserInterfaceSizeClass = size.width > size.height ? .compact : .regular
         let host = UIHostingController(rootView: AnyView(
-            PlaybackScreen().environmentObject(model).environment(\.dynamicTypeSize, textSize)
+            // The Timeline pane reads the sharing coordinator, as the app's root provides it (#5803).
+            PlaybackScreen().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
+                .environment(\.dynamicTypeSize, textSize)
                 .environment(\.verticalSizeClass, sizeClass)))
         host.traitOverrides.verticalSizeClass = sizeClass == .compact ? UIUserInterfaceSizeClass.compact : .regular
         // Measure the screen itself, without the test device's own safe areas.
