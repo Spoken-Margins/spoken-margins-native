@@ -267,8 +267,8 @@ jobs:
           retention-days: 14
 
   # #6028: the Release half of the release gate. Beside the whole app suite, on its own hosted Mac (no added wait), the
-  # same commit compiled in Release: its screen-opening app tests run in Release under the iPhone's 1 MB main-stack
-  # limit, then the plain Release app is opened on a fresh simulator. It writes the `release-launch` status, and
+  # same commit compiled in Release, its screen-opening app tests run on Release's optimiser under the iPhone's 1 MB
+  # main-stack limit, then the Release app is opened on a fresh simulator. It writes the `release-launch` status, and
   # scripts/main_t3_gate.py passes a commit for the phone or TestFlight only with it and `main-t3` both green. 89e4337
   # passed main-t3 on 2026-12-07 and crashed opening the player on the owner's phone the next morning (#5993).
   release-launch:
@@ -294,6 +294,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.decide.outputs.sha }}
+          # Full history: the runtime and XcodeGen steps read their scripts from the workflow's own commit
+          # ($GITHUB_SHA), which a depth-1 clone of an older commit under test doesn't hold (Claude audit on 117f421).
+          fetch-depth: 0
           persist-credentials: false
           lfs: false
       - name: Say it has started

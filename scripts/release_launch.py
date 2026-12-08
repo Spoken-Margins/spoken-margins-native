@@ -12,12 +12,14 @@ with context `release-launch`. scripts/main_t3_gate.py passes a commit for a pho
 the Desktop "build now" button and a TestFlight upload only when `main-t3` and `release-launch` are both green on it.
 
 What `run` does, in order (each step's failure is the check's failure):
-1. Compiles the app and its app tests in Release for the simulator (verify-tests.py with SM_XCODE_CONFIGURATION=Release,
-   which adds ENABLE_TESTABILITY=YES so the tests can `@testable import` the app; the optimiser stays Release's).
-2. Runs the screen-opening app tests (RELEASE_LAUNCH_TESTS) in that Release build through main_t3.py's T3 machinery on a
-   fresh simulator clone. Every simulator run of the app holds its main thread to 1,008 KB (IPhoneStackLimit, #5995),
-   so a screen that would overflow an iPhone's stack crashes the test here.
-3. Installs the plain Release app on a fresh simulator, launches it as a listener would (no XCTest, so none of the
+1. Compiles the app in the Release configuration for the simulator, exactly as configured for the phone apart from the
+   architecture and signing (#5996 was a compiler crash only Release hit).
+2. Runs the screen-opening app tests (RELEASE_LAUNCH_TESTS) on optimised code: verify-tests.py with SM_XCODE_OPTIMIZE=1
+   adds Release's optimiser and whole-module settings to the Debug test build. The tests can't build in Release itself:
+   they use DEBUG-only seeds and probes, and Release has no DEBUG (Claude audit on 117f421). They run through
+   main_t3.py's T3 machinery on a fresh simulator clone, and every simulator run of the app holds its main thread to
+   1,008 KB (IPhoneStackLimit, #5995), so a screen that would overflow an iPhone's stack crashes the test here.
+3. Installs the step 1 Release app on a fresh simulator, launches it as a listener would (no XCTest, so none of the
    test-only shortcuts), and checks it is still running after LAUNCH_SECONDS with no stack-limit line on its stderr.
 
 The device binary itself can't run on a simulator (another architecture); this is the same commit, configuration and
@@ -93,10 +95,21 @@ def status_from_result(result) -> tuple[str, str]:
     return result['state'], T.truncate(str(result.get('description') or result['state']), T.DESCRIPTION_LIMIT)
 
 
+RELEASE_DERIVED = '.build/release-launch'
+
+
 def release_app(root: Path) -> Path | None:
-    """The Release simulator app verify-tests.py built (.build/verification/<scheme>-Release/...)."""
-    found = sorted(root.glob('.build/verification/*-Release/Build/Products/Release-iphonesimulator/SpokenMarginsApp.app'))
-    return found[0] if found else None
+    """The Release simulator app step 1 built, or None."""
+    app = root / RELEASE_DERIVED / 'Build/Products/Release-iphonesimulator/SpokenMarginsApp.app'
+    return app if app.is_dir() else None
+
+
+def release_build_command(root: Path, environ=None) -> list:
+    """Step 1's xcodebuild: the app's Release configuration for the simulator, with the restored package folder."""
+    spm = (os.environ if environ is None else environ).get('SM_SPM_DIR', '').strip()
+    return (['xcodebuild', '-configuration', 'Release', '-project', 'SpokenMarginsNative.xcodeproj', '-scheme',
+             'SpokenMarginsApp', '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath',
+             str(root / RELEASE_DERIVED)] + (['-clonedSourcePackagesDirPath', spm] if spm else []) + ['build'])
 
 
 def new_crash_reports(folder: Path, since: float) -> list:
@@ -105,6 +118,10 @@ def new_crash_reports(folder: Path, since: float) -> list:
         return []
     return [p.name for p in folder.iterdir()
             if p.name.startswith('SpokenMarginsApp') and p.suffix in ('.ips', '.crash') and p.stat().st_mtime >= since]
+
+
+class _Skip(Exception):
+    """Step 1 failed: the screen tests and the launch don't run."""
 
 
 # ---- The Mac steps -------------------------------------------------------------------------------
@@ -125,6 +142,28 @@ def ios_runtime(major: str) -> tuple[str, str]:
     if not phones:
         raise RuntimeError(f'iOS {runtime["version"]} lists no iPhone device type')
     return runtime['identifier'], phones[-1]
+
+
+def release_build(evidence: Path) -> tuple[str, str, float]:
+    """Step 1: (state, line, seconds). A failed compile is the commit's (`failure`) unless packages could not be fetched."""
+    started = time.time()
+    log = evidence / 'release-build.log'
+    try:
+        with log.open('w') as out:
+            # As verify-tests.py does before its build: the project from project.yml, so both builds see the same one.
+            subprocess.run(['xcodegen', 'generate'], cwd=ROOT, stdout=out, stderr=subprocess.STDOUT, timeout=600)
+            code = subprocess.run(release_build_command(ROOT), cwd=ROOT, stdout=out, stderr=subprocess.STDOUT,
+                                  env=T.load_lane_t3().pr_code_env(), timeout=90 * 60).returncode
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return 'error', f'the Release build stopped: {error!r}', time.time() - started
+    if code == 0:
+        return 'success', 'the app compiled in Release', time.time() - started
+    text = log.read_text(errors='replace')
+    if T.package_fetch_fault(text):
+        return 'error', 'the Release build could not fetch its Swift packages', time.time() - started
+    errors = [line.strip() for line in text.splitlines() if ' error: ' in line or line.startswith('error:')]
+    return 'failure', 'the app does not compile in Release: ' + (errors[0][-200:] if errors else f'xcodebuild exit {code}'), \
+        time.time() - started
 
 
 def plain_launch(app: Path, evidence: Path) -> tuple[str, str, float]:
@@ -175,13 +214,19 @@ def plain_launch(app: Path, evidence: Path) -> tuple[str, str, float]:
 
 def command_run(args) -> int:
     os.chdir(ROOT)
-    os.environ['SM_XCODE_CONFIGURATION'] = 'Release'
+    os.environ['SM_XCODE_OPTIMIZE'] = '1'
     evidence = Path(args.evidence)
     evidence.mkdir(parents=True, exist_ok=True)
     started = time.time()
     names = B.parse_tests(args.tests) if args.tests else list(RELEASE_LAUNCH_TESTS)
     details, results, verdict = [], {'passed': 0, 'failed': [], 'retried': []}, 'INCONCLUSIVE'
+    build_state, build_line, build_seconds = release_build(evidence)
+    if build_state != 'success':
+        verdict = {'failure': 'FAIL'}.get(build_state, 'INCONCLUSIVE')
+        details = [build_line]
     try:
+        if build_state != 'success':
+            raise _Skip()
         lane = T.load_lane_t3()
         from test_inventory import plan_tests
         plans = {plan: plan_tests(ROOT, name) for plan, name in lane.PLANS.items()}
@@ -192,11 +237,13 @@ def command_run(args) -> int:
         else:
             verdict, _, details, _, results = T.run_suite(args.sha, args.run_id, evidence, grouped=grouped,
                                                           label='release-launch', log_retries=False)
+    except _Skip:
+        pass
     except Exception as error:  # noqa: BLE001 - a stop in the machinery is a runner fault, not the commit's
         details = [f'release_launch.py stopped: {error!r}']
     tests_state = T.state_after_build_fault(T.VERDICT_STATE.get(verdict, 'error'), results,
                                             T.fetch_fault_in_builds(evidence))
-    tests_seconds = time.time() - started
+    tests_seconds = time.time() - started - build_seconds
     launch_state, launch_line, launch_seconds = None, 'not run: the Release tests did not pass', 0.0
     app = release_app(ROOT)
     if tests_state == 'success' and app:
@@ -205,21 +252,26 @@ def command_run(args) -> int:
         launch_state, launch_line = 'error', 'the Release build left no SpokenMarginsApp.app to launch'
     state = overall(tests_state, launch_state)
     if state == 'success':
-        text = f'Release: {results.get("passed", 0)} screen tests passed, app launched; {round((time.time() - started) / 60)} min'
+        text = (f'Release compiled; {results.get("passed", 0)} optimised screen tests passed; app launched; '
+                f'{round((time.time() - started) / 60)} min')
+    elif build_state != 'success':
+        text = build_line
     elif tests_state != 'success':
-        text = 'Release ' + T.description(tests_state, results, details)
+        text = 'Optimised screen tests: ' + T.description(tests_state, results, details)
     else:
         text = f'Release launch: {launch_line}'
     record = {'sha': args.sha, 'state': state, 'description': T.truncate(text, T.DESCRIPTION_LIMIT), 'tests': names,
               'tests_state': tests_state, 'launch_state': launch_state, 'launch': launch_line,
-              'minutes': {'build_and_tests': round(tests_seconds / 60, 1), 'launch': round(launch_seconds / 60, 1),
+              'build_state': build_state,
+              'minutes': {'release_build': round(build_seconds / 60, 1), 'screen_tests': round(tests_seconds / 60, 1), 'launch': round(launch_seconds / 60, 1),
                           'total': round((time.time() - started) / 60, 1)},
               'passed': results.get('passed', 0), 'failed': [t for t, _ in results.get('failed', [])][:T.FAILURES_SHOWN],
               'details': [T.truncate(d, 500) for d in details[:15]]}
     Path(args.out).write_text(json.dumps(record, indent=2) + '\n')
     T.write_outputs(state=state)
     T.write_summary('\n'.join([f'## release-launch on `{args.sha[:7]}`: {state}', '', record['description'], '',
-                               f'- Release screen tests: {tests_state} ({record["passed"]} passed)',
+                               f'- Release build: {build_line}',
+                               f'- Optimised screen tests: {tests_state} ({record["passed"]} passed)',
                                f'- Plain launch: {launch_line}',
                                f'- Minutes: {record["minutes"]}', *[f'- {d}' for d in record['details']]]))
     print(f'release-launch on {args.sha[:7]}: {state} ({record["description"]}); minutes {record["minutes"]}', flush=True)

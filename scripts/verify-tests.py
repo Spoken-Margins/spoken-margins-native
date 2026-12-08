@@ -146,21 +146,19 @@ def compilation_cache_settings(root=None):
             f'SWIFT_OTHER_PREFIX_MAPPINGS={mapping}', f'CLANG_OTHER_PREFIX_MAPPINGS={mapping}']
 
 
-def build_configuration(environ=None):
-    """The Xcode configuration app plans build and test in: Debug, or Release when SM_XCODE_CONFIGURATION says so.
-
-    The release launch check (scripts/release_launch.py, #6028) runs the app's screen tests on the configuration the
-    owner's phone and TestFlight builds use, so a crash only optimised code has is caught before an install."""
-    value = (os.environ if environ is None else environ).get('SM_XCODE_CONFIGURATION', '').strip() or 'Debug'
-    if value not in ('Debug', 'Release'):
-        raise RuntimeError(f'SM_XCODE_CONFIGURATION must be Debug or Release, not {value!r}')
-    return value
+# What Release changes in how Swift code is compiled (project.yml leaves the rest to Xcode's defaults): the optimiser
+# and whole-module compilation. The Debug configuration's DEBUG condition and testability stay, because the app tests
+# use DEBUG-only seeds and probes; only how the code is optimised, and so how deep its stack frames are, changes.
+OPTIMIZED_SETTINGS = ('SWIFT_OPTIMIZATION_LEVEL=-O', 'SWIFT_COMPILATION_MODE=wholemodule', 'GCC_OPTIMIZATION_LEVEL=s')
 
 
-def configuration_settings(configuration):
-    """`-configuration` and, for Release, ENABLE_TESTABILITY=YES: the app tests `@testable import` the app, which a
-    plain Release build refuses. Testability only exports internal symbols; the optimiser settings stay Release's."""
-    return ['-configuration', configuration] + (['ENABLE_TESTABILITY=YES'] if configuration == 'Release' else [])
+def optimization_settings(environ=None):
+    """Release's optimiser settings for the app plans when SM_XCODE_OPTIMIZE=1, else nothing (#6028).
+
+    The release launch check (scripts/release_launch.py) runs the app's screen tests on optimised code under the
+    iPhone's 1 MB main-stack guard: a screen's stack depth depends on how it was compiled, and the owner's phone runs
+    Release. The tests can't build in the Release configuration itself (no DEBUG, so no test seeds or probes)."""
+    return list(OPTIMIZED_SETTINGS) if (os.environ if environ is None else environ).get('SM_XCODE_OPTIMIZE') == '1' else []
 
 
 def package_cache_settings(environ=None):
@@ -2450,15 +2448,15 @@ class Run:
             self.command('generate', ['xcodegen', 'generate'])
         identity = input_identity()
         toolchain = capture(['xcodebuild', '-version']) + '\n' + platform.machine() + '\nSDK ' + capture(['xcrun', '--sdk', 'iphonesimulator', '--show-sdk-version'])
-        configuration = build_configuration()
-        cache_key = hashlib.sha256(('all-test-plans-v1' + identity + toolchain + runtime + scheme + configuration
+        optimized = optimization_settings()
+        cache_key = hashlib.sha256(('all-test-plans-v1' + identity + toolchain + runtime + scheme + ' '.join(optimized)
                                     ).encode()).hexdigest()
-        derived = ROOT / '.build/verification' / (scheme if configuration == 'Debug' else f'{scheme}-{configuration}')
+        derived = ROOT / '.build/verification' / (f'{scheme}-optimized' if optimized else scheme)
         derived.mkdir(parents=True, exist_ok=True)
         stamp = derived / 'scheme.build.json'
-        base = ['xcodebuild', *configuration_settings(configuration), '-project', 'SpokenMarginsNative.xcodeproj',
-                '-scheme', scheme, '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath', str(derived)]
-        self.manifest.update(input_sha256=identity, toolchain=toolchain, build_key=cache_key, configuration=configuration)
+        base = ['xcodebuild', '-configuration', 'Debug', '-project', 'SpokenMarginsNative.xcodeproj', '-scheme', scheme,
+                '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath', str(derived), *optimized]
+        self.manifest.update(input_sha256=identity, toolchain=toolchain, build_key=cache_key)
         try:
             reused = not rebuild and json.loads(stamp.read_text()).get('key') == cache_key
         except (OSError, ValueError):
@@ -2478,7 +2476,7 @@ class Run:
         if not reused:
             stamp.write_text(json.dumps({'key': cache_key}) + '\n')
         self.command('bundle-contracts', [sys.executable, 'scripts/verify-bundle.py',
-                     str(derived / f'Build/Products/{build_configuration()}-iphonesimulator/SpokenMarginsApp.app')])
+                     str(derived / 'Build/Products/Debug-iphonesimulator/SpokenMarginsApp.app')])
         return derived, identity
 
     def provide_supertonic_model(self):
@@ -2524,9 +2522,9 @@ class Run:
             refuse_borrowed(chosen, device, simulator_slot_fd)
             self.manifest['destination'] = chosen
             derived, identity = self.xcode_build(plan, chosen['runtime'], rebuild, require_build)
-            base = ['xcodebuild', *configuration_settings(build_configuration()), '-project',
-                    'SpokenMarginsNative.xcodeproj', '-scheme', scheme, '-testPlan', name, '-destination', f'id={chosen["udid"]}', '-derivedDataPath', str(derived)
-                    ] + package_cache_settings()  # the build's package folder: xcodebuild resolves packages again (#4664)
+            base = ['xcodebuild', '-configuration', 'Debug', '-project', 'SpokenMarginsNative.xcodeproj', '-scheme',
+                    scheme, '-testPlan', name, '-destination', f'id={chosen["udid"]}', '-derivedDataPath', str(derived)
+                    ] + optimization_settings() + package_cache_settings()  # the build's package folder: xcodebuild resolves packages again (#4664)
             # A run that boots its own simulator holds a Mac-wide simulator slot until it shuts it down
             # (16 GB Mac: a second simulator job only while memory pressure is normal, #184). A given device
             # someone else booted is theirs, and so is the slot.
@@ -2575,7 +2573,7 @@ class Run:
             self.command('simulator-ready', ['xcrun', 'simctl', 'bootstatus', chosen['udid'], '-b'], timeout=simctl_timeout(180))
             if chosen.get('name') == TEST_RUNNER_NAME:
                 # Start from an empty app container so earlier runs' data can't leak into this one.
-                app = derived / f'Build/Products/{build_configuration()}-iphonesimulator/SpokenMarginsApp.app'
+                app = derived / 'Build/Products/Debug-iphonesimulator/SpokenMarginsApp.app'
                 bundle_id = plistlib.loads((app / 'Info.plist').read_bytes())['CFBundleIdentifier']
                 # A device made for this run holds nothing to remove. The timeout is scaled and never fatal (#2602).
                 if not created:
@@ -2589,7 +2587,7 @@ class Run:
 
             def relaunch(attempt):
                 # The stalled attempt's app may still be up, and xcodebuild refuses an existing result bundle.
-                app = derived / f'Build/Products/{build_configuration()}-iphonesimulator/SpokenMarginsApp.app'
+                app = derived / 'Build/Products/Debug-iphonesimulator/SpokenMarginsApp.app'
                 bundle_id = plistlib.loads((app / 'Info.plist').read_bytes())['CFBundleIdentifier']
                 # A hung terminate must not use up the retry (#1807): note it and launch again regardless.
                 note = {}
@@ -2610,7 +2608,7 @@ class Run:
             if startup is not None:
                 # What each launch installs (#2176): #2067 takes Supertonic's model out, about 144 MB.
                 self.manifest['app_bundle_mb'] = lane_conditions.folder_mb(
-                    derived / f'Build/Products/{build_configuration()}-iphonesimulator/SpokenMarginsApp.app')
+                    derived / 'Build/Products/Debug-iphonesimulator/SpokenMarginsApp.app')
                 self.manifest['settle_before_tests'] = settle_before_tests(chosen['udid'])
                 self.save()
             # An AudioLoopback test asks the Mac to record what it plays (#1790). A server starts only when the

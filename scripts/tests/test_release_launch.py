@@ -85,9 +85,8 @@ class FilesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             self.assertIsNone(R.release_app(root))
-            app = root / '.build/verification/SpokenMarginsApp-Release/Build/Products/Release-iphonesimulator/SpokenMarginsApp.app'
+            app = root / R.RELEASE_DERIVED / 'Build/Products/Release-iphonesimulator/SpokenMarginsApp.app'
             app.mkdir(parents=True)
-            (root / '.build/verification/SpokenMarginsApp/Build/Products/Debug-iphonesimulator/SpokenMarginsApp.app').mkdir(parents=True)
             self.assertEqual(R.release_app(root), app)
             reports = root / 'reports'
             reports.mkdir()
@@ -98,21 +97,36 @@ class FilesTests(unittest.TestCase):
             (reports / 'SpokenMarginsApp-new.ips').write_text('')
             self.assertEqual(R.new_crash_reports(reports, time.time() - 60), ['SpokenMarginsApp-new.ips'])
 
+    def test_the_release_build_is_the_real_release_configuration(self):
+        command = R.release_build_command(Path('/r'), {'SM_SPM_DIR': '/spm'})
+        self.assertEqual(command[command.index('-configuration') + 1], 'Release')
+        self.assertIn('generic/platform=iOS Simulator', command)
+        self.assertEqual(command[-3:], ['-clonedSourcePackagesDirPath', '/spm', 'build'])
+        self.assertNotIn('-clonedSourcePackagesDirPath', R.release_build_command(Path('/r'), {}))
+        self.assertFalse([c for c in command if c.startswith(('SWIFT_', 'ENABLE_', 'GCC_'))], 'no setting changed')
 
-class VerifyTestsConfigurationTests(unittest.TestCase):
-    def test_debug_by_default_release_on_request_and_nothing_else(self):
+
+class VerifyTestsOptimizationTests(unittest.TestCase):
+    """The screen tests run on Release's optimiser in the Debug configuration: the tests need DEBUG's seeds and probes
+    (Claude audit on 117f421: PlayQueueSheetProbe and ScreenRedrawProbe exist only under #if DEBUG)."""
+
+    def test_plain_debug_by_default_and_releases_optimiser_on_request(self):
         V = load_verify_tests()
-        self.assertEqual(V.build_configuration({}), 'Debug')
-        self.assertEqual(V.build_configuration({'SM_XCODE_CONFIGURATION': 'Release'}), 'Release')
-        with self.assertRaises(RuntimeError):
-            V.build_configuration({'SM_XCODE_CONFIGURATION': 'Profile'})
-        self.assertEqual(V.configuration_settings('Debug'), ['-configuration', 'Debug'])
-        self.assertEqual(V.configuration_settings('Release'), ['-configuration', 'Release', 'ENABLE_TESTABILITY=YES'])
+        self.assertEqual(V.optimization_settings({}), [])
+        self.assertEqual(V.optimization_settings({'SM_XCODE_OPTIMIZE': '0'}), [])
+        self.assertEqual(V.optimization_settings({'SM_XCODE_OPTIMIZE': '1'}),
+                         ['SWIFT_OPTIMIZATION_LEVEL=-O', 'SWIFT_COMPILATION_MODE=wholemodule', 'GCC_OPTIMIZATION_LEVEL=s'])
 
-    def test_no_xcodebuild_call_hardcodes_debug_any_more(self):
+    def test_the_app_plans_still_build_debug(self):
         text = (SCRIPTS / 'verify-tests.py').read_text()
-        self.assertNotIn("'-configuration', 'Debug'", text)
-        self.assertNotIn("'Build/Products/Debug-iphonesimulator", text)
+        self.assertEqual(text.count("'-configuration', 'Debug'"), 2)
+        self.assertNotIn("'-configuration', 'Release'", text)
+
+    def test_release_matches_the_optimiser_settings_project_yml_leaves_to_xcode(self):
+        """If project.yml ever sets its own Release optimiser, the screen tests must follow it."""
+        project = (SCRIPTS.parent / 'project.yml').read_text()
+        for key in ('SWIFT_OPTIMIZATION_LEVEL', 'SWIFT_COMPILATION_MODE', 'GCC_OPTIMIZATION_LEVEL'):
+            self.assertNotIn(key, project, key)
 
 
 if __name__ == '__main__':
