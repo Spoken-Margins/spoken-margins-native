@@ -128,6 +128,13 @@ to the requested names before uploading.
   Searching "one minute news" in Find a Podcast gives real 1-minute episodes.
 - 2026-12-07, #5898: to drag the player's bar, `axe swipe … --duration 1.5 --delta 2` from the thumb; at 0.8 s with the
   default delta it didn't move. Read the bar's y just before, since a text-size change scrolls the dock.
+- 2026-12-07, #5965: after a UI test run, terminating and reinstalling the app left `ax-look` empty and AXe taps not
+  landing while the app was idle; a relaunch didn't help. A throwaway UI test that activates the app, sets `.portrait`
+  and reads `app.buttons.count` brought both back.
+- 2026-12-07, #5962: a SwiftUI section that fills its rows in `onAppear` on an empty `Group` never draws, and host tests
+  still pass. Look at a new section on a fresh install.
+- 2026-12-07, #5967: Settings rows drop their icon tiles at accessibility sizes, by design. Check tiles at
+  `extra-extra-extra-large`, the largest size that shows them.
 - Never tap `playback.interject.button` or a Record button without a fresh `sim_input_guard.py` pass chained in the
   same command (SKILL.md step 3a).
 
