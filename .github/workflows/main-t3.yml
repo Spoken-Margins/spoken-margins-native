@@ -73,6 +73,7 @@ jobs:
       statuses: read
     outputs:
       run: ${{ steps.decide.outputs.run }}
+      launch: ${{ steps.decide.outputs.launch }}
       sha: ${{ steps.sha.outputs.sha }}
     env:
       GH_REPO: ${{ github.repository }}
@@ -273,7 +274,9 @@ jobs:
   release-launch:
     name: 'release-launch: the Release app opened on an iPhone-sized stack'
     needs: decide
-    if: needs.decide.outputs.run == 'true'
+    # Decided on its own status (scripts/main_t3.py decide): a fault or a run lost in `pending` is retried at the next
+    # tick even when main-t3 is already green on the commit.
+    if: needs.decide.outputs.launch == 'true'
     runs-on: xcode-27
     timeout-minutes: 120
     permissions:

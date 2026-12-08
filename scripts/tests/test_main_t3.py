@@ -33,6 +33,16 @@ def manifest(passed=(), failed=None, retried=()):
 
 
 class ShouldRunTests(unittest.TestCase):
+    def test_the_release_launch_decides_on_its_own_status(self):
+        """#6028: main-t3 green does not stop a missing, faulted or lost Release launch from running at the next tick."""
+        launch = M.LAUNCH_CONTEXT
+        self.assertTrue(M.should_run([status('success')], NOW, context=launch)[0])
+        self.assertTrue(M.should_run([status('success'), status('error', context=launch)], NOW, context=launch)[0])
+        self.assertFalse(M.should_run([status('success', context=launch)], NOW, context=launch)[0])
+        self.assertTrue(M.should_run([status('pending', 100, context=launch)], NOW, context=launch)[0], 'lost run')
+        self.assertFalse(M.should_run([status('pending', 0.2, context=launch)], NOW, context=launch)[0])
+        self.assertTrue(M.should_run([status('success', context=launch)], NOW)[0], 'main-t3 still runs on its own')
+
     def test_a_commit_with_no_main_t3_status_runs(self):
         self.assertTrue(M.should_run([], NOW)[0])
         self.assertTrue(M.should_run([status('success', context='lane'), status('failure', context='ci')], NOW)[0])
@@ -517,6 +527,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(data['concurrency'], {'group': 'main-t3', 'cancel-in-progress': False})
         # The bisect job (#4574) runs in the same run, so the group holds every probe too; no job has a group of its own.
         self.assertEqual(sorted(data['jobs']), ['bisect', 'decide', 'release-launch', 'retry', 't3'])  # release-launch: #6028
+        self.assertEqual(data['jobs']['release-launch']['if'], "needs.decide.outputs.launch == 'true'")
+        self.assertIn('launch', data['jobs']['decide']['outputs'])
         self.assertEqual([name for name, job in data['jobs'].items() if 'concurrency' in job], [])
         self.assertEqual(data['jobs']['decide']['permissions'], {'contents': 'read', 'statuses': 'read'})
 
