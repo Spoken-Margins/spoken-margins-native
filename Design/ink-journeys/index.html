@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ink journeys</title>
+<meta name="claude:search" content="Four short wordless ink animations of people listening, speaking a thought, and that thought travelling somewhere: into a web of notes, an essay, feedback on a paper, or a friend. Each opens with who the people are to each other. Tap a picture or swipe to play one, pause, or drag the line to scrub; phones get an upright version. A rough animated storyboard for an app's introduction.">
+<style>
+/* VOICE quiet, hand-made. IDEA an ink flipbook. PICTURE the stage. COLOUR the app's own bone paper, evergreen ink, ochre Margin; blue for the other person.
+   TYPE almost none. LAYOUT label, stage, four small pictures. Phones held upright get their own drawing: person and phone above, where it goes below. */
+:root{color-scheme:light dark;--bg:light-dark(#F7F2E3,#141A17);--ink:light-dark(#17372f,#EBF2E8);--faint:light-dark(#b9bda9,#4b5d52);--card:light-dark(#FFF0BE,#5a4720);--och:light-dark(#C28529,#F0B852);--blue:light-dark(#2468b4,#7db8f5);--bcard:light-dark(#dceafa,#1f3d5e);--paper:light-dark(#fffdf6,#26302a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 ui-serif,"New York",Georgia,serif;min-height:100vh;display:flex;flex-direction:column;justify-content:center;overflow-x:clip}
+main{width:min(1100px,100%);margin:auto;padding:12px max(12px,2vw)}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.1;font-weight:600;text-align:center;margin:8px 0 4px}
+#stage{display:block;width:100%;height:auto;max-height:calc(100svh - 218px);touch-action:pan-y}
+.bar{display:flex;align-items:center;gap:12px;margin:0 auto 4px;max-width:560px}
+.bar button{width:48px;height:48px;border:0;background:none;color:var(--ink);cursor:pointer;padding:12px}
+.bar input{flex:1;height:44px;accent-color:var(--och)}
+.pick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;max-width:640px;margin:auto}
+.pick button{font:inherit;color:var(--ink);background:none;border:0;border-bottom:4px solid transparent;padding:6px 0 8px;cursor:pointer;opacity:.6}
+.pick button[aria-pressed=true]{border-color:var(--och);opacity:1}
+.pick svg{display:block;width:min(76px,100%);margin:0 auto}
+button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+</style></head><body><main><h1 id="label"></h1>
+<svg id="stage" viewBox="0 0 900 480" role="img" aria-label="Ink animation"><defs>
+<filter id="rough" x="-2%" y="-2%" width="104%" height="104%"><feTurbulence id="turb" type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="1"/><feDisplacementMap in="SourceGraphic" scale="4.5" xChannelSelector="R" yChannelSelector="G"/></filter>
+<linearGradient id="lg"><stop offset="0" stop-color="#000"/><stop offset=".22" stop-color="#fff"/><stop offset=".75" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient><mask id="left" maskUnits="userSpaceOnUse" x="10" y="0" width="340" height="480"><rect x="10" width="340" height="480" fill="url(#lg)"/></mask><clipPath id="scr"><rect x="388" y="122" width="124" height="232" rx="14"/></clipPath></defs><g id="art" filter="url(#rough)"></g></svg>
+<div class="bar"><button id="pp" aria-label="Pause"></button><input id="sc" type="range" min="0" max="1000" value="0" aria-label="Position"></div>
+<div class="pick" id="pick"></div>
+</main><script>{
+const G=410,I='var(--ink)',O='var(--och)',B='var(--blue)',F='var(--faint)',P='var(--paper)';
+const cl=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ez=x=>x*x*(3-2*x),r=(t,a,b)=>ez(cl((t-a)/(b-a)));
+const win=(t,a,b,f=.25)=>Math.min(r(t,a,a+f),1-r(t,b-f,b)),mix=(a,b,k)=>a+(b-a)*k;
+const S=(d,w=4,c=I,x='')=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${x}/>`;
+const D=(d,k,w=4,c=I)=>k<=0?'':S(d,w,c,`pathLength="1" stroke-dasharray="${k>=1?'none':k+' 2'}"`);
+const at=(x,y,s,o,h)=>o<=.01||s<=.01?'':`<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${s.toFixed(3)})" opacity="${o.toFixed(2)}">${h}</g>`;
+const pt=(x,y)=>x.toFixed(1)+' '+y.toFixed(1);
+/* one person, drawn facing right from the ground up */
+function person([x,g],o={}){const w=o.walk,f=o.f||1,c=o.c||I;let h='';const bob=w==null?0:-3*Math.abs(Math.cos(w));
+ const leg=p=>{const a=w==null?(p?.1:-.1):.5*Math.sin(w+p),k=w==null?0:.12+.75*Math.max(0,Math.cos(w+p)),kx=47*Math.sin(a),ky=-94+47*Math.cos(a),fx=kx+47*Math.sin(a-k),fy=ky+47*Math.cos(a-k);return S(`M0 -94L${pt(kx,ky)}L${pt(fx,fy)}l11 ${k>.4?4:0}`,8,c)};
+ const arm=(p,up)=>{if(o.reach&&p)return S(`M2 -152L${pt(mix(8,26,o.reach),-130)}L${pt(mix(14,54,o.reach),mix(-100,-136,o.reach))}`,7,c);if(up)return S(`M2 -152L${pt(22,-128)}L${pt(mix(30,44,up),mix(-110,-168,up))}`,7,c);const a=w==null?.12*(p?1:-1):.5*Math.sin(w+p),ex=2+32*Math.sin(a),ey=-152+32*Math.cos(a);return S(`M2 -152L${pt(ex,ey)}L${pt(ex+28*Math.sin(a+.55),ey+28*Math.cos(a+.55))}`,7,c)};
+ h+=arm(0)+leg(Math.PI)+leg(0);
+ if(o.pack)h+=`<path d="M-12 -158q-30 2 -28 30v22q0 12 14 11l14 -2z" fill="${P}" stroke="${c}" stroke-width="5"/>`;
+ h+=`<path d="M-11 -160Q2 -172 14 -160L${o.prof?'21 -70':'17 -92'}Q0 ${o.prof?-62:-84} ${o.prof?'-21 -70':'-16 -92'}Z" fill="${c}" stroke="${c}" stroke-width="4" stroke-linejoin="round"/>`;
+ if(o.c||o.prof)h+='';h+=arm(Math.PI,o.up);
+ const sm=o.smile?'M14 -190q6 7 11 0':'M17 -187h7',tk=o.talk?`<ellipse cx="22" cy="-187" rx="3.5" ry="${(3+3*Math.abs(Math.sin(o.talk*14))).toFixed(1)}" fill="${c}"/>`:S(sm,3,c);
+ h+=S('M3 -166L5 -176',8,c)+`<circle cx="8" cy="-197" r="25" fill="${P}" stroke="${c}" stroke-width="5"/>`+tk+`<circle cx="20" cy="-201" r="2.8" fill="${c}"/>`;
+ if(o.hair)h+=`<path d="M24 -219Q0 -236 -16 -212Q-26 -190 -20 -166Q-8 -168 -9 -190Q-6 -210 24 -219Z" fill="${c}"/>`;
+ else if(!o.prof)h+=`<path d="M27 -215Q12 -236 -10 -220Q-20 -210 -17 -196Q-6 -212 27 -215Z" fill="${c}"/>`;
+ if(o.prof)h+=`<path d="M-26 -222L8 -237L42 -222L8 -208Z" fill="${c}" stroke="${c}" stroke-width="3" stroke-linejoin="round"/>`+S('M-18 -221v18',3,O)+`<circle cx="20" cy="-201" r="7" fill="none" stroke="${c}" stroke-width="2.5"/><path d="M6 -180Q20 -168 28 -180Q24 -160 14 -164Z" fill="${c}"/>`;
+ if(o.ph){h+=at(0,0,1,o.ph,S(o.prof?'M-14 -206Q-16 -198 -2 -196':'M-1 -203Q-3 -226 9 -227',7,O)+`<ellipse cx="0" cy="-195" rx="7" ry="10" fill="${O}" stroke="${c}" stroke-width="3"/>`)}
+ return `<g transform="translate(${x.toFixed(1)} ${(g+bob).toFixed(1)}) scale(${f} 1)" opacity="${o.o??1}">${h}</g>`}
+const ground=t=>{let h='';const s=t*95;for(let i=0;i<5;i++){const x=340-((s+i*80)%400);h+=S(`M${x.toFixed(1)} ${G+9}h${26+i*5}`,3,F)}const tr=420-(s*.55+120)%520;h+=S(`M${tr.toFixed(1)} ${G+4}v-120m0 50l-24 -26m24 6l22 -26`,4,F)+`<path d="M${tr.toFixed(1)} ${G-230}q52 4 48 56q-2 44 -50 42q-46 -2 -44 -48q2 -48 46 -50z" fill="none" stroke="${F}" stroke-width="4"/>`;return `<g transform="translate(${L.u[0]} ${L.u[1]})"><g mask="url(#left)">${h}</g></g>`};
+const bulb=(x,y,k,t)=>at(x,y,.6+.4*k,k,`<path d="M-9 14Q-9 6 -15 0A19 19 0 1 1 15 0Q9 6 9 14Z" fill="var(--card)" stroke="${I}" stroke-width="4"/>`+S('M-7 21h14M-4 27h8',4)+[-2.5,-2,-1.57,-1.1,-.6].map(a=>S(`M${pt(30*Math.cos(a),-12+30*Math.sin(a))}L${pt((39+3*Math.sin(t*9))*Math.cos(a),-12+(39+3*Math.sin(t*9))*Math.sin(a))}`,4,O)).join(''));
+/* a Margin: spoken bubble whose tail goes once it is in the phone. Blue, with a dotted bar, is the other person's */
+const card=(b,tail,f)=>`<path d="M-30 -20h60q8 0 8 8v24q0 8 -8 8h-60q-8 0 -8 -8v-24q0 -8 8 -8z" fill="${b?'var(--bcard)':'var(--card)'}" stroke="${I}" stroke-width="3.5"/>`+(tail>.05?`<path d="M${-12*f} 20L${-30*f} ${20+16*tail}L${2*f} 20" fill="${b?'var(--bcard)':'var(--card)'}" stroke="${I}" stroke-width="3.5" stroke-linejoin="round"/>`:'')+`<path d="M-24 5Q-24 2 -27 -1A9.5 9.5 0 1 1 -13 -1Q-16 2 -16 5Z" fill="${b?B:O}" stroke="${I}" stroke-width="2.5"/>`+S('M-23 11h6',3)+S('M-3 -5v10M5 -11v22M13 -6v12M21 -10v20M29 -3v6',4.5,b?B:O);
+function token(t,k,m,pin,d,o={}){const[a,b,c,e]=k;if(t<a)return'';let x,y,s;
+ if(t<b){const u=r(t,a+.25*(b-a),b);x=mix(m[0],pin[0],u);y=mix(m[1],pin[1],u)-35*Math.sin(u*Math.PI);s=r(t,a,a+.25)*mix(1.25,.95,u)}else{const u=r(t,c,e);x=mix(pin[0],d[0],u);y=mix(pin[1],d[1],u)-(L.tall?0:60)*Math.sin(u*Math.PI);s=mix(.95,d[2]??1,u)}
+ return at(x,y,s,o.end?1-r(t,o.end,o.end+.3):1,card(o.b,1-r(t,b-.2,b),o.f||1))}
+const sheet=(k=1,n=6,marks='')=>`<path d="M-48 -64h74l22 22v106h-96z" fill="${P}" stroke="${I}" stroke-width="4" stroke-linejoin="round"/>`+S('M26 -64v22h22',3)+Array.from({length:n},(_,i)=>D(`M-34 ${-34+i*16}h${[48,66,60,68,54,40][i]}`,cl(k*n-i),4)).join('')+marks;
+const essay=(k=1,n=5,marks='')=>`<path d="M-48 -64h96v128h-96z" fill="var(--card)" stroke="${I}" stroke-width="4" stroke-linejoin="round"/>`+D('M-24 -46h48',cl(k*(n+1)),8)+Array.from({length:n},(_,i)=>D(`M-36 ${-24+i*18}q6 -8 12 0t12 0t12 0t12 0${i==n-1?'':'t12 0t12 0'}`,cl(k*(n+1)-i-1),4)).join('')+marks;
+const pdf=`<path d="M-48 -64h74l22 22v106h-96z" fill="${P}" stroke="${I}" stroke-width="4" stroke-linejoin="round"/>`+S('M26 -64v22h22',3)+S('M-34 -44h40M-34 -30h52',4)+`<path d="M-60 -14h100v38h-100z" fill="${I}" stroke="${I}" stroke-width="4" stroke-linejoin="round"/><text x="-10" y="16" text-anchor="middle" font-family="ui-sans-serif,-apple-system,Arial,sans-serif" font-weight="800" font-size="31" fill="${P}">PDF</text>`+S('M-34 38h66M-34 51h44',4);
+const mic=`<circle cy="-8" r="8" fill="${I}"/><path d="M-8 6q8 -5 16 0l-3 24q-5 4 -10 0z" fill="${I}"/>`+S('M-13 5A18 18 0 1 1 13 5',4.5,O)+S('M-20 16A31 31 0 1 1 20 16',4.5);
+const recmic=t=>`<rect x="-17" y="-44" width="34" height="56" rx="17" fill="${O}" stroke="${I}" stroke-width="4"/>`+S('M-29 -8q0 34 29 34q29 0 29 -34M0 26v16m-17 0h34',5)+S(`M-42 ${-18-5*Math.sin(t*12)}v${20+10*Math.sin(t*12)}M42 ${-18-5*Math.sin(t*12)}v${20+10*Math.sin(t*12)}`,5,O);
+const heard=(t,z)=>z.reduce((a,[x,y])=>a-cl(t-x,0,y-x),t),hush=(t,z)=>1-Math.max(0,...z.map(([a,b])=>win(t,a-.15,b+.1,.15)));
+function phone(t,o,[ox,oy]=L.p,k=1){if(k<.02)return'';const q=o.z?hush(t,o.z):1;if(q<.5)o.play=0;let w='';for(let i=0;i<13;i++){const x=398+i*8.7,h=6+9*Math.abs(Math.sin(i*1.9))+(o.play?5*Math.sin(t*11+i*1.3):0);w+=S(`M${x} ${(318-h).toFixed(1)}v${(2*h).toFixed(1)}`,4,x<398+o.pos*105?I:F)}
+ const pins=(o.pins||[]).map(([x,a,b])=>t<a?'':at(398+x*105,288,r(t,a,a+.2),1,`<circle r="6.5" fill="${b?B:O}" stroke="${I}" stroke-width="2.5"/>`)).join('');
+ return `<g transform="translate(${(450+ox).toFixed(1)} ${240+oy}) scale(${k}) translate(-450 -240)"><rect x="380" y="110" width="140" height="262" rx="24" fill="${P}" stroke="${I}" stroke-width="6"/>`+S('M434 124h32',5)+`<g clip-path="url(#scr)">${q>.5?o.art||'':at(450,205,1,1,recmic(t))}${o.empty?'':w+pins+(q>.5&&o.play?`<path d="M444 336l14 8l-14 8z" fill="${I}"/>`:S('M446 338v12M455 338v12',4.5))}</g>`+S('M430 361h40',3,F)+'</g>'}
+/* sound: arcs that leave the phone and reach the ear */
+function sound(t,a,b,k,c=I){if(k<.02)return'';const w=b[0]<a[0]?-1:1;let h='';for(let i=0;i<4;i++){const u=(t*1.1+i/4)%1,z=9+9*u;h+=at(mix(a[0],b[0],u),mix(a[1],b[1],u),1,k*Math.min(1,2*Math.sin(u*Math.PI)),S(`M0 ${-z}Q${w*z*.8} 0 0 ${z}`,5,c))}return h}
+/* two drawings: wide, and tall for a phone held upright. u person, p phone, d where it goes */
+const WIDE={W:900,H:480,u:[0,0],p:[0,0],d:[0,0],w:(x,y)=>[x,y],pg:[742,358],A:[185,G],F:[0,0],B:[715,G],meet:[[402,G],[498,G]]},
+TALL={tall:1,W:480,H:700,u:[-65,-64],p:[-85,-34],d:[-500,270],w:(x,y)=>[x-572,y+376],pg:[392,580],A:[56,440],F:[-210,90],B:[424,600],meet:[[192,470],[288,470]]};
+let L=WIDE;
+const U=(x=185,y=G)=>[x+L.u[0],y+L.u[1]],PP=(x,y)=>[x+L.p[0],y+L.p[1]],DD=(x,y,...z)=>[x+L.d[0],y+L.d[1],...z],lerp=(a,b,k)=>[mix(a[0],b[0],k),mix(a[1],b[1],k)];
+const mouth=([x,g],f=1)=>[x+52*f,g-240],ear=([x,g],f=1)=>[x+46*f,g-196],pin=([x,y])=>[450+x,262+y],side=([x,y],w)=>[450+x+w*82,232+y],idea=([x,g],k,t,up=0)=>bulb(x+13,g-282-up,k,t);
+const own=(k=1)=>at(450,198,.82,k,essay()),pod=(k=1)=>at(450,192,1.35,k,mic);
+const fly=(a,b,k,s0,s1,h,up=40)=>k<=0||k>=1?'':at(mix(a[0],b[0],k),mix(a[1],b[1],k)-up*Math.sin(k*Math.PI),mix(s0,s1,k),1,h);
+const note=`<path d="M-15 -18h30v36h-30z" fill="${P}" stroke="${I}" stroke-width="4" stroke-linejoin="round"/>`+S('M-8 -8h16M-8 0h16M-8 8h9',2.5);
+const joke=(x,y,k,f,c)=>at(x,y,k,k,`<path d="M-26 -22h52q10 0 10 10v22q0 10 -10 10h-52q-10 0 -10 -10v-22q0 -10 10 -10z" fill="${c?'var(--bcard)':'var(--card)'}" stroke="${I}" stroke-width="4"/><path d="M${-8*f} 20L${-18*f} 35L${6*f} 20" fill="${c?'var(--bcard)':'var(--card)'}" stroke="${I}" stroke-width="4" stroke-linejoin="round"/>`+S('M-15 -8q5 -7 10 0M5 -8q5 -7 10 0',3.5)+`<path d="M-15 1h30q-3 14 -15 14q-12 0 -15 -14z" fill="${I}"/>`);
+const clap=(x,y,k)=>k<.02?'':[0,1,2,3,4,5,6,7].map(i=>{const a=i*.785+.4;return S(`M${pt(x+20*Math.cos(a),y+20*Math.sin(a))}L${pt(x+(24+16*k)*Math.cos(a),y+(24+16*k)*Math.sin(a))}`,5,O,`opacity="${Math.min(1,3*(1-k)).toFixed(2)}"`)}).join('');
+const board=(x,y,k)=>at(x,y,1,k,`<rect x="-92" y="-58" width="184" height="104" rx="4" fill="${P}" stroke="${I}" stroke-width="5"/>`+S('M-70 -32h60M-70 -14h84M-70 4h44M30 18l22 -44l22 44z',4,F)+S('M-60 52h40',5));
+const talks=(z,t)=>z.some(([a,b])=>t>a&&t<b-.1)?t:0;
+
+const VZ=[[1.7,2.6],[3.3,3.9],[4.4,4.95]],VI=2.9;
+/* before the phone: they already keep a web of notes, by hand */
+const vault=T=>{const t=T-VI,me=U(),old=[[640,110],[700,52],[790,62],[846,128],[650,206]].map(a=>L.w(...a)),born=[-9,-9,-9,.9,2],nw=[[738,128,3.5,[0,1,3]],[800,196,4.5,[3,5]],[716,214,5.5,[4,5,6]]].map(([x,y,a,l])=>[...L.w(x,y),a,l]),all=[...old,...nw];let h='';
+ [[0,1,-9],[2,3,.9],[0,4,2]].forEach(([a,b,k])=>h+=D(`M${all[a]}L${all[b]}`,r(T,k,k+.4),3.5,F));
+ nw.forEach(([x,y,a,l])=>l.forEach((j,i)=>h+=D(`M${x} ${y}L${all[j][0]} ${all[j][1]}`,r(t,a+i*.12,a+.45+i*.12),4)));
+ const[gx,gy]=L.pg;nw.forEach(([x,y],i)=>{const e=L.tall?[gx-52,gy+(i-1)*16]:[gx+(i-1)*14,gy-70];h+=D(L.tall?`M${x} ${y}C${x+50} ${y} ${e[0]-50} ${e[1]} ${e}`:`M${x} ${y}C${x} ${y+60} ${e[0]} ${e[1]-48} ${e}`,r(t,6+i*.15,6.7+i*.15),3.5,O)});
+ old.forEach(([x,y],i)=>h+=at(x,y,1,T>=born[i]?1:0,note));
+ nw.forEach(([x,y,a])=>h+=at(x,y,1+2*r(t,a,a+.6),.5*(1-r(t,a,a+.6))*(t>a),`<circle r="17" fill="${O}"/>`)+at(x,y,.62*r(t,a-.12,a+.12)*(1+.3*win(t,a,a+.5)),1,card(0,0,1)));
+ h+=at(gx,gy,1,r(t,6.2,6.6),essay(r(t,6.7,8.4)));
+ const hand=[me[0]+46,me[1]-170];
+ return(t>0?ground(t):'')+h+person(me,{walk:t>0?t*6:null,ph:r(t,-.3,0),up:t<0?Math.max(win(T,.1,.8),win(T,1.1,1.9)):0,talk:talks(VZ,t),smile:1})+[[3,.1,.9],[4,1.1,2]].map(([i,a,b])=>T<b&&T>a?at(...lerp(hand,old[i],r(T,a+.3,b)),r(T,a,a+.2),1,note):'').join('')
+ +sound(t,side(L.p,-1),ear(me),win(t,.2,5.6)*hush(t,VZ))+idea(me,win(t,.8,1.85),t)+phone(t,{z:VZ,play:t>.1&&t<5.6,pos:cl(heard(t,VZ)/3.8),art:pod(),pins:[[.45,2.6],[.64,3.9],[.77,4.95]]},L.p,r(t,-.5,0))
+ +[[1.7,2.6,2.9,3.5],[3.3,3.9,4.05,4.5],[4.4,4.95,5.05,5.5]].map((k,i)=>t<k[3]?token(t,k,mouth(me),pin(L.p),[nw[i][0],nw[i][1],.62]):'').join('')};
+
+/* the classroom hand-over both school stories open with: giver walks up, paper changes hands */
+const SI=2.6,SZ=[[2.8,3.4],[3.8,4.2],[4.5,4.9],[8.1,8.6]];
+const student=T=>{const t=T-SI+1.2,me=U(),tch=U(345+70*(1-r(T,0,.6))),far=DD(800,G),out=r(t,10,10.8),c=r(T,.7,1.3),off=r(T,1.7,2.4),ess=DD(752,232),hnd=DD(736,262);let h='';
+ const tk=[[2.8,3.4,3.7,4.2],[3.8,4.2,4.4,4.9],[4.5,4.9,5.1,5.6]],fix=r(t,9.1,9.6),c2=r(t,7.1,7.8),v=r(t,1.2,1.8),pa=[me[0]+66,me[1]-128];
+ if(t>9.4)h+=person(far,{f:-1,prof:1,o:r(t,9.5,9.9),reach:r(t,10.2,10.7),smile:t>10.6});
+ h+=at(...lerp(ess,hnd,out),mix(1.35,.7,out),r(t,5.6,5.9),essay(r(t,5.9,7))+(fix?`<rect x="-40" y="3" width="80" height="17" fill="var(--card)"/>`+D('M-36 12q6 -8 12 0t12 0t12 0t12 0t12 0t12 0',fix,8,O):''));
+ tk.forEach((k,i)=>{const u=r(t,5.8+i*.25,6.4+i*.25);h+=token(t,k,mouth(me),pin(L.p),DD(mix(632,735,u),172+i*56,1-.75*u),{end:6.2+i*.25})});
+ h+=token(t,[8.1,8.6,8.7,9.2],mouth(me),pin(L.p),DD(752,230,.5),{end:9.05});
+ const pl=(t>2&&t<5.4)||(t>7.7&&t<9);
+ return board(...U(268,146),1-r(T,1.5,1.9))+(t>1.8?ground(t-1.8):'')+(T<2.5?person([tch[0]+110*off,tch[1]],{f:T>1.6?1:-1,prof:1,o:1-r(T,2,2.4),walk:T<.55||T>1.7?T*9:null,reach:T>1.6?0:.25+.75*r(T,.6,.85)-r(T,1.3,1.6),smile:1}):'')
+ +person(me,{walk:t>1.8&&t<9.8?(t-1.8)*6:null,pack:1,ph:r(t,1.7,2),reach:win(T,.5,2.2),up:t>10.6?r(t,10.6,11):0,smile:1,talk:talks(SZ,t)})+idea(me,Math.max(win(t,2.1,2.9),win(t,7.8,8.3)),t)
+ +phone(t,{z:SZ,empty:t<1.8,play:pl,pos:t<7.2?cl((heard(t,SZ)-1.8)/2.4):cl((heard(t,SZ)-6.2)/1),art:t<7.2?at(450,198,.82,r(t,1.6,1.9)*(1-r(t,6.7,7)),pdf):at(450,198,.82,r(t,7.6,7.8),essay()),pins:t<7.2?[[.4,3.4],[.64,4.2],[.82,4.9]]:[[.5,8.6]]},L.p,r(T,2,2.4))
+ +sound(t,side(L.p,-1),ear(me),Math.max(win(t,2,5.4),win(t,7.7,9))*hush(t,SZ))+h
+ +(t<1.8?at(...lerp(lerp([tch[0]-30,tch[1]-122],pa,c),PP(450,198),v),mix(.6,.82,v),1,pdf):'')+fly(ess,PP(450,198),c2,1.35,.82,essay())};
+
+const PZ=[[2.1,2.7],[3.1,3.6],[3.9,4.4]],PI2=2.3;
+const prof=T=>{const t=T-PI2+1.2,me=U(),kid=U(345+70*(1-r(T,0,.6))),far=DD(L.tall?846:836,G),c=r(T,.7,1.3),go=r(T,1.4,2.3),v=r(T,2.15,2.5),b=r(t,6,6.8),ex=mix(L.tall?622:632,742,b),ey=mix(190,262,b),es=mix(1.2,.7,b),tk=[[2.1,2.7,3,3.5],[3.1,3.6,3.8,4.3],[3.9,4.4,4.6,5.1]];
+ const notes=tk.map((k,i)=>t>=k[3]?at(60,-40+i*36,.62,1,card(0,0,1)):'').join(''),kp=lerp(kid,far,go),gone=T<.55||(T>1.4&&T<2.3),pa=[me[0]+66,me[1]-128];
+ return board(...U(268,146),1-r(T,1.4,1.8))+(T>2.4?ground(T-2.4):'')+person(me,{walk:T>2.4?(T-2.4)*5.5:null,prof:1,ph:r(T,2.1,2.4),reach:win(T,.5,2.3),smile:1,talk:talks(PZ,t)})+idea(me,win(t,1.5,2.15),t,3)
+ +person(kp,{f:T>1.4&&gone&&!L.tall?1:-1,pack:1,o:L.tall?1-win(T,1.4,2.3,.35):1,walk:gone?T*9:null,smile:T<1.5||t>6.6,reach:Math.max(cl(.25+.75*r(T,.6,.85)-r(T,1.2,1.45)),r(t,6.3,6.8)),ph:r(t,6.8,7.1)})
+ +phone(t,{z:PZ,empty:T<2.5,play:t>1.4&&t<5,pos:cl((heard(t,PZ)-1.3)/2.2),art:own(r(T,2.45,2.5)),pins:[[.36,2.7],[.6,3.6],[.8,4.4]]},L.p,r(T,1.95,2.25))+sound(t,side(L.p,-1),ear(me),win(t,1.4,5)*hush(t,PZ))
+ +(t>1.5?at(...DD(ex,ey),es,r(t,1.6,2),essay(1,5,notes+D('M-30 44l12 14l30 -38',r(t,5.3,5.8),9,O))):'')
+ +tk.map((k,i)=>t<k[3]?token(t,k,mouth(me),pin(L.p),DD((L.tall?622:632)+72,190+(-40+i*36)*1.2,.74)):'').join('')
+ +(T<2.5?at(...lerp(lerp([kid[0]-30,kid[1]-122],pa,c),PP(450,198),v),mix(.6,.82,v),1,essay()):'')+idea(far,win(t,7.2,10),t)};
+
+/* friends first, then apart, with one phone between them */
+const FI=3,FA=[[1.5,2.2]],FB=[[4.9,5.6]],FZ=[...FA,...FB];
+const friend=T=>{const t=T-FI,s=r(T,1.4,2.7),A=lerp(L.meet[0],L.A,s),Z=lerp(L.meet[1],L.B,s),mv=T>1.4&&T<2.7,f1=r(t,2.5,3.2),f2=r(t,5.9,6.6),mid=[(L.meet[0][0]+L.meet[1][0])/2,L.meet[0][1]-194],hi=1.45*r(T,.75,.95)*(1-r(T,1.2,1.45)),c=pin(L.F),from=[c[0],c[1]-52];
+ const epi=b=>`<rect x="-34" y="-42" width="68" height="88" rx="12" fill="${P}" stroke="${I}" stroke-width="4"/>${mic}<g transform="translate(26 44) scale(.75)">${card(b,0,1)}</g>`;
+ const u0=U();return(t>0?`<g transform="translate(${L.A[0]-u0[0]} ${L.A[1]-u0[1]})">${ground(Math.min(t,7))}</g>`:'')+person(A,{f:mv?-1:1,walk:mv?T*9:t>0&&t<7?t*6:null,up:Math.max(hi,win(t,-.35,.3)),smile:1,ph:r(t,0,.2),talk:talks(FA,t)})
+ +person(Z,{f:mv?1:-1,c:B,hair:1,walk:mv?T*9:null,up:Math.max(hi,win(t,-.35,.3)),smile:1,ph:r(t,3,3.3),talk:talks(FB,t)})+joke(mid[0]-62,mid[1]-74,win(T,.05,.8,.15),1,0)+joke(mid[0]+62,mid[1]-74,win(T,.3,1,.15),-1,1)+clap(...mid,T>.93&&T<1.35?(T-.93)/.42:0)
+ +phone(t,{z:FZ,play:(t>.2&&t<2.4)||(t>3.3&&t<5.8)||(t>6.7&&t<8),pos:t<3.2?cl(heard(t,FZ)/2.6):t<6.6?cl((heard(t,FZ)-2.5)/2.6):1,art:pod(),pins:[[.55,2.2],[.7,5.6,1]]},L.F,r(t,-.3,.1))
+ +sound(t,side(L.F,-1),ear(A),win(t,.2,2.4)*hush(t,FA))+idea(A,win(t,.6,1.6),t)+token(t,[1.5,2.2,9,9],mouth(A),c,c,{end:2.5})
+ +fly(from,[Z[0]-58,Z[1]-150],f1,1,.8,epi(0))+sound(t,side(L.F,1),ear(Z,-1),win(t,3.3,5.8)*hush(t,FB),t>3.9?O:I)+idea([Z[0]-26,Z[1]],win(t,4.2,5),t)+token(t,[4.9,5.6,9,9],mouth(Z,-1),c,c,{b:1,f:-1,end:5.9})
+ +fly(from,[A[0]+58,A[1]-150],f2,1,.8,epi(1))+sound(t,side(L.F,-1),ear(A),win(t,6.7,8),B)+joke(A[0]+(L.tall?16:46),A[1]-266,win(t,7.5,12),1,0)+joke(Z[0]-(L.tall?16:46),Z[1]-266,win(t,7.9,12),-1,1)};
+const SC=[['Grow your notes',vault,12.4,11.7],['Write your essay',student,13.4,12.6],['Give feedback',prof,11,10],['Keep in touch',friend,12.2,11.4]];
+const ic=[S('M16 46L40 18L66 34L46 54ZM40 18L46 54',4)+[[16,46],[40,18],[66,34],[46,54]].map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="8" fill="${i%2?O:P}" stroke="${I}" stroke-width="4"/>`).join(''),
+`<g transform="translate(42 36) scale(.46)">${essay()}</g>`,`<g transform="translate(38 36) scale(.46)">${essay(1,3,S('M-26 40l14 16l38 -44',12,O))}</g><g transform="translate(64 24) scale(.45)">${card(0,0,1)}</g>`,
+`<g transform="translate(26 30) scale(.62)">${card(0,1,1)}</g><g transform="translate(58 46) scale(.62)">${card(1,1,-1)}</g>`];
+const $=i=>document.getElementById(i),art=$('art'),still=matchMedia('(prefers-reduced-motion:reduce)').matches;let n=0,t=0,on=!still,auto=true,last=0,acc=0;
+$('pick').innerHTML=SC.map((s,i)=>`<button data-i="${i}" aria-label="${s[0]}"><svg viewBox="0 0 84 72">${ic[i]}</svg></button>`).join('');
+const paint=()=>{art.innerHTML=SC[n][1](t);$('turb').setAttribute('seed',1+Math.floor(t*6)%3);$('sc').value=t/SC[n][2]*1000};
+const ui=()=>{$('pp').innerHTML=`<svg viewBox="0 0 24 24" fill="currentColor">${on?'<path d="M5 3h5v18H5zM14 3h5v18h-5z"/>':'<path d="M5 2l16 10L5 22z"/>'}</svg>`;$('pp').setAttribute('aria-label',on?'Pause':'Play');document.querySelectorAll('.pick button').forEach((b,i)=>b.setAttribute('aria-pressed',i==n));$('stage').setAttribute('aria-label',SC[n][0]);$('label').textContent=SC[n][0]};
+const go=(i,x=0)=>{n=i;t=x;ui();paint()};
+$('pick').onclick=e=>{const b=e.target.closest('button');if(b){auto=false;on=true;go(+b.dataset.i)}};
+$('pp').onclick=()=>{on=!on;if(on&&t>=SC[n][3]&&still)t=0;ui()};$('sc').oninput=e=>{on=false;t=e.target.value/1000*SC[n][2];ui();paint()};
+const tick=now=>{const d=Math.min(.1,(now-last)/1000);last=now;if(on){acc+=d;if(acc>=1/30){t+=acc;acc=0;if(t>=SC[n][2])go(auto?(n+1)%4:n);else paint()}}requestAnimationFrame(tick)};
+const fit=()=>{L=innerWidth<640&&innerHeight>innerWidth?TALL:WIDE;$('stage').setAttribute('viewBox',`0 0 ${L.W} ${L.H}`);paint()};addEventListener('resize',fit);
+let sx=0,sy=0;$('stage').ontouchstart=e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY};$('stage').ontouchend=e=>{const x=e.changedTouches[0].clientX-sx,y=e.changedTouches[0].clientY-sy;if(Math.abs(x)>50&&Math.abs(x)>Math.abs(y)){auto=false;on=!still;go((n+(x<0?1:3))%4,still?SC[(n+(x<0?1:3))%4][3]:0)}};
+window.seek=(i,x)=>{on=false;go(i,x)};go(0,still?SC[0][3]:0);fit();requestAnimationFrame(tick);
+}</script></body></html>
