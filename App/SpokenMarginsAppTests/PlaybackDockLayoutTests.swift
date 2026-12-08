@@ -355,15 +355,18 @@ final class PlaybackDockLayoutTests: XCTestCase {
         let frame = bar.convert(bar.bounds, to: mounted.window)
         XCTAssertEqual(frame.height, Self.barHeight, accuracy: 0.5,
                        "\(phone): the playback bar must stay one touch target tall; it was \(frame.height) points")
-        // The dock above the bar is the pane switch (52), the chapter row (44), one 4-point gap and 6 points of top
-        // padding: 106 points at default text size, because the bar reaches into the gap under the chapter row (#430).
-        // Allowing 140 keeps slack and still asks for a Now pane over 40% of the screen. The build 32 fault put the
-        // bar's top near 130 on any phone.
-        let dockAboveBar: CGFloat = 106
-        let estimatedDockShare = (size.height - (frame.minY - dockAboveBar)) / size.height
-        print("PlaybackDockLayout \(phone) \(Int(size.width))x\(Int(size.height)): bar top \(frame.minY), bar height \(frame.height), estimated dock share \(Int((estimatedDockShare * 100).rounded()))%")
-        XCTAssertGreaterThan(frame.minY, size.height * 0.4 + 140,
-                             "\(phone): the dock reaches too far up the screen; the bar starts at \(frame.minY) of \(size.height)")
+        // Measure the dock's own top, not a guess from the bar. Until #5803 the test took the dock's top to be 106 pt
+        // above the bar (the pane switch, the chapter row, a gap and the top padding). #5803 moved the switch to the
+        // dock's bottom by design, so the bar sits higher inside the dock, and that guess failed the
+        // integration run at 80f2049 on an iPhone SE although the Now pane kept its room (#5987).
+        // The bound is the old one restated for the dock's top: 0.4 of the screen plus 140, less those 106 points.
+        // The build 32 fault put the bar's top near 130 on any phone.
+        let dock = try dockFrame(in: mounted)
+        let dockShare = (size.height - dock.minY) / size.height
+        print("PlaybackDockLayout \(phone) \(Int(size.width))x\(Int(size.height)): dock top \(dock.minY), bar top \(frame.minY), bar height \(frame.height), dock share \(Int((dockShare * 100).rounded()))%")
+        XCTAssertGreaterThan(dock.minY, size.height * 0.4 + 34,
+                             "\(phone): the dock reaches too far up the screen; it starts at \(dock.minY) of \(size.height)")
+        XCTAssertGreaterThanOrEqual(frame.minY, dock.minY, "\(phone): the bar is inside the dock")
         XCTAssertLessThanOrEqual(frame.maxY, size.height, "\(phone): the bar must stay on screen")
     }
 
@@ -448,6 +451,37 @@ final class PlaybackDockLayoutTests: XCTestCase {
         }
         XCTFail("The mounted playback screen never laid out its playback bar")
         throw BarNotFound()
+    }
+
+    /// The dock's frame in the window: the `playback.controls` container, found through views and accessibility
+    /// containers the way a UI test does (as `PlayQueueLayoutTests` finds its list).
+    private func dockFrame(in mounted: Mounted) throws -> CGRect {
+        var visited = Set<ObjectIdentifier>()
+        let element = try XCTUnwrap(
+            Self.accessibilityElement(withIdentifier: "playback.controls", in: mounted.window, visited: &visited),
+            "The mounted playback screen has no playback.controls element to measure the dock by")
+        let frame = (element as? UIView).map { $0.convert($0.bounds, to: mounted.window) }
+            ?? mounted.window.convert(element.accessibilityFrame, from: nil)
+        XCTAssertGreaterThan(frame.height, 0, "the dock's accessibility frame is empty")
+        return frame
+    }
+
+    private static func accessibilityElement(withIdentifier identifier: String, in root: NSObject, visited: inout Set<ObjectIdentifier>) -> NSObject? {
+        guard visited.insert(ObjectIdentifier(root)).inserted else { return nil }
+        if (root as? UIAccessibilityIdentification)?.accessibilityIdentifier == identifier { return root }
+        var children: [NSObject] = []
+        if let view = root as? UIView {
+            children += (view.accessibilityElements ?? []).compactMap { $0 as? NSObject }
+            children += view.subviews
+        }
+        let count = root.accessibilityElementCount()
+        if count != NSNotFound, count > 0 {
+            children += (0..<count).compactMap { root.accessibilityElement(at: $0) as? NSObject }
+        }
+        for child in children {
+            if let found = accessibilityElement(withIdentifier: identifier, in: child, visited: &visited) { return found }
+        }
+        return nil
     }
 
     private static func find<T: UIView>(_ type: T.Type, in view: UIView) -> T? {
