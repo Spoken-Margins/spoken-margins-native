@@ -1,0 +1,142 @@
+@testable import SessionKit
+import SwiftUI
+import UIKit
+import XCTest
+@testable import SpokenMarginsApp
+
+/// Throwaway look at Share and ⋯ on the re-landed compact dock (#6013, #5987), never merge. It draws the real screens into the
+/// test log as PNGs, so a session that may not boot a simulator can look at them. Each picture is printed as base64 lines
+/// `SMSHOT <name> <i>/<n> <data>`, with `SMNODE` lines giving the frames of the pill, the lane, the column and the rows.
+@MainActor
+final class RelandShareLookTests: XCTestCase {
+    private static var automationWasEnabled: Int32?
+
+    override class func setUp() {
+        super.setUp()
+        automationWasEnabled = AccessibilityAutomation.enable()
+    }
+
+    override class func tearDown() {
+        if let automationWasEnabled { AccessibilityAutomation.set(automationWasEnabled) }
+        super.tearDown()
+    }
+
+    private static let watched = [
+        "playback.columnPillLane", "playback.pillLane", "playback.nextMargin.pill", "playback.marginsOff.pill",
+        "playback.secondListen.pill", "playback.splitColumn", "playback.splitColumn.title", "playback.margins.count",
+        "playback.margins.empty", "playback.margins.filter", "playback.margins.autoplay", "playback.margins.collection.button",
+        "playback.play.button", "playback.shareMargins.button", "playback.paneMenu.button", "playback.interject.button", "playback.controls", "margins.screen", "arrival.welcome",
+    ]
+
+    func testLookAtShareAndMoreOnTimelineAndMargins() async throws {
+        let sizes: [(String, UIContentSizeCategory)] = [("std", .large), ("ax5", .accessibilityExtraExtraExtraLarge)]
+        for sideways in [false, true] {
+            for (sizeName, size) in sizes {
+                for pane in ["timeline", "margins"] {
+                    let name = "\(sideways ? "land" : "port")-\(pane)-\(sizeName)"
+                    let model = makePodcastModel(withMargins: true)
+                    let tree = try mount(AnyView(NavigationStack { PlaybackScreen() }.environmentObject(model)
+                        .environmentObject(Build23SharingCoordinator(model: model))), size: size, sideways: sideways)
+                    defer { tree.close() }
+                    _ = try await tree.waitForNode("the switch in \(name)") { $0.identifier == "playback.margins.button" }
+                    XCTAssertTrue(tree.activate { $0.identifier == "playback.\(pane).button" }, "\(name): no tap")
+                    try await Task.sleep(for: .milliseconds(1_200))
+                    tree.window.layoutIfNeeded()
+                    dumpNodes(name, tree)
+                    shot(name, tree.window)
+                    if !sideways, sizeName == "std", pane == "margins" {
+                        let tapped = tree.activate { $0.identifier == "playback.shareMargins.button" }
+                        try await Task.sleep(for: .milliseconds(600))
+                        print("SMNODE \(name) share tapped=\(tapped) sheetPresented=\(model.isSharingInterjectionsPresented)")
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Model
+
+    private func makePodcastModel(withMargins: Bool) -> Gate1AppModel {
+        let database = FileManager.default.temporaryDirectory.appendingPathComponent("margins-look-\(UUID().uuidString).sqlite")
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: database)
+        var item = ItemDetailState(id: "look-podcast", title: "The long road to a chapter that names itself", text: "")
+        item.isNativeAudio = true
+        item.mediaDurationMs = 3_600_000
+        model.selectedItem = item.includingTimelineSource(nil)
+        var snapshot = SessionSnapshot()
+        snapshot.itemId = model.selectedItem.id
+        snapshot.targetType = TargetType.transcriptBackedMedia.rawValue
+        snapshot.status = .paused
+        snapshot.currentMediaTimeMs = 1_200_000
+        snapshot.currentPlaybackDurationMs = 3_600_000
+        model.snapshot = snapshot
+        guard withMargins else { return model }
+        let itemID = model.selectedItem.id
+        model.selectedItem.interjections = [Interjection(
+            id: "look-own", itemId: itemID, sessionId: "look-session", targetType: .item, targetId: itemID,
+            createdAt: Date(timeIntervalSince1970: 100), roughPercent: 3,
+            anchor: Anchor(anchorType: .media, startChar: 0, endChar: 0, anchorBefore: "", anchorAfter: "", mediaTimeMs: 109_000),
+            audioPath: nil, audioStatus: "none", transcriptionStatus: "transcribed",
+            transcript: "This is where the argument turns, and I want to hear it again.",
+            cleanedTranscript: nil, displayText: nil, status: "active", captureKind: .written)]
+        let layer = ImportedCommentaryLayer(id: "look-friend", itemId: itemID, packageDigest: "digest-\(UUID().uuidString)",
+            packageId: "package", itemIdentity: SharedItemIdentity(itemType: .podcast, title: "An episode"),
+            displayLabel: "Sam", importedAt: Date(), sourceResolutionStatus: .resolved,
+            isEnabled: true, isMuted: false, revealMode: .companion)
+        let records = [(1, 1_300_000, "So true, and the next bit is better."), (2, 1_900_000, "I disagree here.")].map { index, ms, words in
+            ImportedCommentaryInterjection(id: "look-friend-\(index)", layerId: layer.id, packageScopedId: "look-friend-\(index)",
+                createdAt: Date(), anchorEvidence: PortableAnchorEvidence(anchorType: .media),
+                approvedTranscript: words, audioPath: nil, audioDurationMs: 2_000,
+                resolution: ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: ms, confidence: 1))
+        }
+        model.selectedItem.importedCommentaryLayers = [layer]
+        model.selectedItem.importedCommentaryInterjections = [layer.id: records]
+        return model
+    }
+
+    // MARK: - Drawing
+
+    private func mount(_ view: AnyView, size: UIContentSizeCategory, sideways: Bool) throws -> MountedTree {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        let bounds = scene.screen.bounds
+        window.frame = sideways ? CGRect(x: 0, y: 0, width: bounds.height, height: bounds.width) : bounds
+        window.overrideUserInterfaceStyle = .dark
+        window.traitOverrides.preferredContentSizeCategory = size
+        if sideways { window.traitOverrides.verticalSizeClass = .compact }
+        let root = view
+            .environment(\.dynamicTypeSize, DynamicTypeSize(size) ?? .large)
+            .environment(\.verticalSizeClass, sideways ? .compact : .regular)
+        window.rootViewController = UIHostingController(rootView: root)
+        window.makeKeyAndVisible()
+        return MountedTree(window: window, previousKeyWindow: previousKeyWindow)
+    }
+
+    private func shot(_ name: String, _ window: UIWindow) {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        guard let data = image.pngData()?.base64EncodedString() else { return XCTFail("\(name): no PNG") }
+        let chunk = 8000
+        let count = (data.count + chunk - 1) / chunk
+        var start = data.startIndex
+        for index in 1...count {
+            let end = data.index(start, offsetBy: chunk, limitedBy: data.endIndex) ?? data.endIndex
+            print("SMSHOT \(name) \(index)/\(count) \(data[start..<end])")
+            start = end
+        }
+    }
+
+    private func dumpNodes(_ name: String, _ mounted: MountedTree) {
+        print("SMNODE \(name) window=\(mounted.window.bounds)")
+        for node in mounted.nodes() {
+            let id = node.identifier ?? ""
+            if Self.watched.contains(id) || id.hasPrefix("margins.row.") || id.hasPrefix("margins.shared.row.") {
+                print("SMNODE \(name) \(id) \"\(node.label ?? "")\" \(node.frame)")
+            }
+        }
+    }
+}
