@@ -142,6 +142,12 @@ to the requested names before uploading.
   missed tap, and check that the sheet is gone before the next one.
 - 2026-12-08, #5971: a hand-made device (the iPhone SE line above) booted by UDID gets no first-boot allowance, so one
   early SpringBoard restart stops it. Three in a row stopped that way. Use `--pool` or `--fresh`.
+- 2026-12-08, #5514: a hand-made SE did boot on its one attempt (ready in 60 s). Use one only when the job needs an SE.
+- 2026-12-08, #5514: on the SE on its side a swipe from y 50 or less opens Notification Center; `ax-look` still prints
+  the app under it, and a tap can hit the Live Activity (it has a microphone button). Start at y 60 and check a
+  screenshot when a swipe moves nothing. Close it with a swipe up from the bottom edge.
+- 2026-12-08, #5685: on the article screen, start a scroll above the pinned Continue and Skip to your Margins buttons
+  (y 410 on an SE); from on top of them nothing moves.
 - 2026-12-08, #5971: at AX5, compare icons with the same ones at AX3. A fixed-size, clipped button cut the arrows off
   back and forward while the ids, labels and frames all read fine.
 - 2026-12-08, #5978: after switching commits, a leftover `.build/dd` failed the build with "has no member", and a
