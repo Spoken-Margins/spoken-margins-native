@@ -3,7 +3,8 @@
 #
 # It fetches the newest origin/main into the ops checkout (~/SpokenMarginsOps/repo, the one the scheduled phone-build
 # job runs from, never a development checkout), then runs `scripts/phone-build --no-tests` there: a signed Release
-# build of that exact commit, on this Mac, with no host tests, no simulator build and no main-t3 gate. The build lands
+# build on this Mac with no host tests and no simulator build, of the newest commit that main-t3 and the Release launch
+# check (#6028: the Release app opened on a simulator held to an iPhone's 1 MB stack) both passed. The build lands
 # in ~/SpokenMargins-phone/latest like every phone build. When it succeeds it runs the usual installer with
 # SM_PHONE_INSTALL_LATEST=1, which puts that build (never the daily pass) on the iPhone plugged into this Mac (it keeps
 # the Library and recordings, and never uninstalls). It says "Done" only when this run made a new latest and
@@ -19,7 +20,7 @@ env_wrapper="$HOME/.claude/bin/sm-agent-env"
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export SM_TRUNK=main SM_AGENT_AS_APP=1
 
-echo "Building Spoken Margins for your iPhone from the newest main, with no tests."
+echo "Building Spoken Margins for your iPhone from the newest main that passed its checks, with no extra tests."
 echo
 if [[ ! -d "$repo/.git" ]]; then
   echo "Stopped: the ops checkout $repo is missing, so there is nothing to build from."
@@ -33,7 +34,7 @@ if ! grep -q -- "--no-tests" scripts/phone-build; then
   echo "Stopped: this checkout's phone-build has no --no-tests option yet, so the shortcut can't build without tests."
   exit 1
 fi
-echo "Building commit $(git rev-parse --short HEAD): $(git log -1 --format=%s)"
+echo "Main is at $(git rev-parse --short HEAD): $(git log -1 --format=%s). The build takes the newest commit that passed main-t3 and the Release launch check."
 echo
 
 # Which build latest points at before this run. "Done" needs a new one: phone-build can end well without building

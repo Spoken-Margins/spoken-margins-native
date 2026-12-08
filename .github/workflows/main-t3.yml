@@ -44,6 +44,11 @@ on:
         description: 'Set only by the retry job below: the run whose runner fault this run retries (#5671)'
         required: false
         default: ''
+      launch_only:
+        description: 'Run only the Release launch check (#6028), for a commit main-t3 already passed'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -73,6 +78,7 @@ jobs:
       statuses: read
     outputs:
       run: ${{ steps.decide.outputs.run }}
+      launch: ${{ steps.decide.outputs.launch }}
       sha: ${{ steps.sha.outputs.sha }}
     env:
       GH_REPO: ${{ github.repository }}
@@ -114,7 +120,8 @@ jobs:
           SHA: ${{ steps.sha.outputs.sha }}
           FORCE: ${{ inputs.force && '--force' || '' }}
           RETRY_OF: ${{ inputs.retry_of }}
-        run: python3 scripts/main_t3.py decide --sha "$SHA" $FORCE ${RETRY_OF:+--retry-of "$RETRY_OF"}
+          LAUNCH_ONLY: ${{ inputs.launch_only && '--launch-only' || '' }}
+        run: python3 scripts/main_t3.py decide --sha "$SHA" $FORCE $LAUNCH_ONLY ${RETRY_OF:+--retry-of "$RETRY_OF"}
 
   t3:
     name: 'main-t3: the whole app suite on main'
@@ -262,6 +269,123 @@ jobs:
             ${{ runner.temp }}/lane-evidence/**/*.log
             ${{ runner.temp }}/lane-evidence/**/*.json
             ${{ runner.temp }}/lane-evidence/**/*.md
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # #6028: the Release half of the release gate. Beside the whole app suite, on its own hosted Mac (no added wait), the
+  # same commit compiled in Release, its screen-opening app tests run on Release's optimiser under the iPhone's 1 MB
+  # main-stack limit, then the Release app is opened on a fresh simulator. It writes the `release-launch` status, and
+  # scripts/main_t3_gate.py passes a commit for the phone or TestFlight only with it and `main-t3` both green. 89e4337
+  # passed main-t3 on 2026-12-07 and crashed opening the player on the owner's phone the next morning (#5993).
+  release-launch:
+    name: 'release-launch: the Release app opened on an iPhone-sized stack'
+    needs: decide
+    # Decided on its own status (scripts/main_t3.py decide): a fault or a run lost in `pending` is retried at the next
+    # tick even when main-t3 is already green on the commit.
+    if: needs.decide.outputs.launch == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      statuses: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ needs.decide.outputs.sha }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+      SM_LANE_GITHUB_HOSTED: '1'
+      SM_PLAN_TIMEOUT_SECONDS: '3600'
+      SM_SPM_DIR: ${{ github.workspace }}/.build/spm
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.decide.outputs.sha }}
+          # Full history: the runtime and XcodeGen steps read their scripts from the workflow's own commit
+          # ($GITHUB_SHA), which a depth-1 clone of an older commit under test doesn't hold (Claude audit on 117f421).
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: false
+      - name: Say it has started
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_launch.py pending --sha "$SHA" --run-url "$RUN_URL"
+      - name: Install the iOS 26 simulator runtime
+        timeout-minutes: 40
+        run: |
+          git show "$GITHUB_SHA:scripts/ci-ios-runtime.sh" > "$RUNNER_TEMP/ci-ios-runtime.sh"
+          bash "$RUNNER_TEMP/ci-ios-runtime.sh" release-launch
+      - name: Lane folders and the iOS runtime
+        run: |
+          {
+            echo "SM_LANE_STATE_DIR=$RUNNER_TEMP/lane-state"
+            echo "SM_LANE_EVIDENCE_DIR=$RUNNER_TEMP/lane-evidence"
+            echo "SM_LANE_IOS_MAJOR=26"
+          } >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/lane-state" "$RUNNER_TEMP/lane-evidence" "$HOME/Library/Logs/DiagnosticReports"
+          xcodebuild -version
+          xcrun simctl list runtimes | grep -q 'iOS 26' || { echo "::error::No iOS 26 simulator runtime"; exit 1; }
+      - name: List LFS objects
+        run: mkdir -p .build && git lfs ls-files --long | cut -d' ' -f1 | sort > .build/lfs-ids.txt
+      - name: LFS cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .git/lfs
+          key: lfs-${{ hashFiles('.build/lfs-ids.txt') }}
+          restore-keys: lfs-
+      - name: Fetch LFS files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" lfs pull
+      - name: Restore the Swift packages
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        continue-on-error: true
+        with:
+          path: ${{ env.SM_SPM_DIR }}
+          key: spm-${{ hashFiles('SpokenMarginsNative.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/SessionKit/Package.resolved') }}
+          restore-keys: spm-
+      # Restored, never saved: the Debug suite's job owns the rolling cache, and Release compiles are separate entries.
+      - name: Restore the Xcode compilation cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/cas-pack
+          key: xcode-cas-sparse-27.0-release-${{ github.run_id }}
+          restore-keys: xcode-cas-sparse-27.0-
+      - name: Unpack the Xcode compilation cache
+        run: CAS="$RUNNER_TEMP/lane-state/compilation-cache" PACK="$RUNNER_TEMP/cas-pack" bash scripts/ci-cas-cache.sh unpack
+      - name: Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: XcodeGen
+        run: |
+          git show "$GITHUB_SHA:scripts/ci-xcodegen.sh" > "$RUNNER_TEMP/ci-xcodegen.sh"
+          bash "$RUNNER_TEMP/ci-xcodegen.sh" release-launch
+      - name: Python tools
+        env:
+          GH_TOKEN: ''
+        run: PYTHON=python3 bash scripts/bootstrap-python-tools.sh
+      # No token in this step: it runs the commit's own build and app.
+      - name: Compile Release, run its screen tests, open the app
+        id: run
+        run: python3 scripts/release_launch.py run --sha "$SHA" --out "$RUNNER_TEMP/release-launch.json" --evidence "$SM_LANE_EVIDENCE_DIR/release-${SHA:0:7}"
+      # Always: a missing result (cancel, timeout, a dead step) posts `error`, so the gate never reads a stale pending.
+      - name: Record the result
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_launch.py status --result "$RUNNER_TEMP/release-launch.json" --sha "$SHA" --run-url "$RUN_URL"
+      - name: Keep the evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-launch-evidence
+          path: |
+            ${{ runner.temp }}/release-launch.json
+            ${{ runner.temp }}/lane-evidence/**/*.log
+            ${{ runner.temp }}/lane-evidence/**/*.json
           if-no-files-found: ignore
           retention-days: 14
 
