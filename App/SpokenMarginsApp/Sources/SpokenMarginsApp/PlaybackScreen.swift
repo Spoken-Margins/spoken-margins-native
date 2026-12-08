@@ -687,9 +687,15 @@ struct PlaybackScreen: View {
         }
         .frame(maxWidth: 620)
         .frame(maxWidth: .infinity)
-        // Opaque across the whole inset, wider than the rows on an iPad and under the switch: at accessibility5 the inset
-        // is about 16 pt taller than the compact rows, and the list showed through there (branch-t3 on 1959402).
-        .background(AppColors.listeningBackground)
+        // Opaque across the whole inset, wider than the rows on an iPad, and on down to the window's bottom: at
+        // accessibility5 the inset measures about 23 pt taller than the rows it places, centring them, and the list
+        // showed through under the switch (branch-t3 on 1959402 and cf9d0df, iPhone SE). Only downward, so the list
+        // above the dock's top edge stays in view.
+        .background(alignment: .top) {
+            AppColors.listeningBackground
+                .padding(.bottom, -Self.dockBackgroundOverhang)
+                .accessibilityHidden(true)
+        }
         .motionAnimation(.spring(duration: 0.3, bounce: 0), value: dockIsCompact)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.controls")
@@ -845,6 +851,8 @@ struct PlaybackScreen: View {
     }
     private static let dockTopPadding: CGFloat = 6
     private static let dockBottomPadding: CGFloat = 2
+    /// How far the dock's background reaches below its rows, past any gap the bottom inset leaves under them.
+    private static let dockBackgroundOverhang: CGFloat = 80
 
     /// Library, speed, Export, Share and More under the transport, and Next while a queued item waits (#5357).
     ///
