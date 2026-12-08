@@ -100,10 +100,11 @@ def parse_time(stamp: str) -> datetime.datetime:
 LAUNCH_CONTEXT = 'release-launch'
 
 
-def should_run(statuses: list, now: datetime.datetime, force: bool = False, context: str = CONTEXT) -> tuple:
+def should_run(statuses: list, now: datetime.datetime, force: bool = False, context: str | None = None) -> tuple:
     """(run?, why) for one check (`main-t3`, or `release-launch` #6028) from the commit's statuses as GitHub lists them
     (newest first, any context). Each check decides alone, so a fault or a lost run of one is retried at the next tick
-    without running the other again."""
+    without running the other again. `context` None means the module's CONTEXT, read at call time."""
+    context = context or CONTEXT
     if force:
         return True, 'forced by a manual dispatch'
     ours = sorted((s for s in statuses if s.get('context') == context),
