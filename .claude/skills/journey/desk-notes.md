@@ -158,6 +158,16 @@ to the requested names before uploading.
 - 2026-12-08, #5978: to judge a fade, record with `simctl io recordVideo`, pull every frame (`ffmpeg -fps_mode
   passthrough`, without `-frame_pts`, which overwrote frames) and measure the spot's brightness per frame. Check coming
   and going apart, several times each: a pill that faded in vanished in one frame going out.
+- 2026-12-08, #5993: a simulator's main thread has an 8 MB stack, an iPhone's 1 MB, so a stack overflow that crashes a phone
+  never shows here. `vmmap <pid>` on the `Stack … thread 0` line shows what was touched (resident plus swapped). To hold
+  the app to the phone's limit, attach `lldb` after launch, `mprotect` the 16 KB page that ends 1,008 KB below the
+  stack's top to 0, detach, then open the screen.
+- 2026-12-08, #5993: measure in Release with `-xcconfig Config/PhoneBuild.xcconfig`; 89e4337 did not compile in Release
+  without it. Debug can compile while Release crashes the compiler (#5996).
+- 2026-12-08, #5993: `ax-look` came back empty after a UI-test turn and a relaunch; the next UI-test turn brought it back.
+- 2026-12-08, #5993: a slow drag on the player's bar moved nothing; Forward 15 seconds taps did.
+- 2026-12-08, #5989: to tell article order from newest-listen-first, put a newer listen's Margin between two older ones.
+  One at the lowest place looks the same either way.
 - Never tap `playback.interject.button` or a Record button without a fresh `sim_input_guard.py` pass chained in the
   same command (SKILL.md step 3a).
 
