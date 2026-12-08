@@ -192,6 +192,31 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// 36 pt row. The chapter row (about 50 pt at accessibility sizes) never fits in it.
     private static let pinnedProgressLabelMostBelowSwitch: CGFloat = 24
 
+    /// How far below the bar's accessibility frame a label under the bar may start: the 6 pt gap, less the 4 pt the
+    /// slider reaches past its row, with room to spare (#5957).
+    private static let pinnedProgressLabelMostBelowBar: CGFloat = 12
+
+    /// Where the pinned header ends: the switch, and the progress bar and times pinned under it (#5898). The times sit
+    /// beside the bar, starting within `pinnedProgressLabelMostBelowSwitch` of the switch; or, where they don't fit
+    /// beside it, under a bar that starts right under the switch, one line or a line each (#5957). Only labels reached
+    /// that way count: a bar and times that scrolled with the rows again sit under the chapter row, past both limits,
+    /// and must not move the header down and hide the fault.
+    private static func pinnedHeaderBottom(in nodes: [AccessibilityNode], slotsBottom: CGFloat) -> CGFloat {
+        var limit = slotsBottom + pinnedProgressLabelMostBelowSwitch
+        if let bar = nodes.first(where: { $0.identifier == "playback.scrubber" })?.frame,
+           bar.minY >= slotsBottom - PlaybackPositionSlider.rowGapOverlap - 0.5,
+           bar.minY <= slotsBottom + pinnedProgressLabelMostBelowSwitch {
+            limit = max(limit, bar.maxY + pinnedProgressLabelMostBelowBar)
+        }
+        var bottom = slotsBottom
+        for label in progressLabelFrames(in: nodes).sorted(by: { $0.minY < $1.minY })
+        where label.minY >= slotsBottom - 0.5 && label.minY <= limit {
+            bottom = max(bottom, label.maxY)
+            limit = max(limit, label.maxY + 0.5) // the time left on a line of its own, under the elapsed time
+        }
+        return bottom
+    }
+
     private static func progressProblems(in nodes: [AccessibilityNode], window: CGSize) -> [String] {
         let switchFrames = slots.compactMap { slot in nodes.first(where: { $0.identifier == slot })?.frame }
         guard switchFrames.count == slots.count, let switchBottom = switchFrames.map(\.maxY).max() else {
@@ -275,10 +300,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         // At accessibility sizes the progress bar and times are pinned under the switch (#5898), so the pinned header
         // ends at the bottom of their labels. Only labels starting right under the switch count: a bar that scrolled
         // with the rows again, just above play/pause, must not move the header down to it and hide the fault.
-        let pinnedLabels = progressLabelFrames(in: nodes).filter {
-            $0.minY >= slotsBottom - 0.5 && $0.minY <= slotsBottom + Self.pinnedProgressLabelMostBelowSwitch
-        }
-        let switchBottom = max(slotsBottom, pinnedLabels.map(\.maxY).max() ?? slotsBottom)
+        let switchBottom = pinnedHeaderBottom(in: nodes, slotsBottom: slotsBottom)
 
         let capTop = window.height - window.height * CGFloat(BoundedDockHeight.maxFraction)
         let pastCapForTheTransport = play.minY - switchBottom <= switchToPlayWhenPastCap
