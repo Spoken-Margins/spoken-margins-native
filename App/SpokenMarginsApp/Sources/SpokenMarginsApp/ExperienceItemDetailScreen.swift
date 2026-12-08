@@ -465,9 +465,12 @@ struct ExperienceItemDetailScreen: View {
                     .foregroundStyle(AppColors.secondaryText)
                     .accessibilityIdentifier("item.addedDate")
             }
+            // Read once per render: ViewThatFits builds its content twice, and the count merges every listen (#5533).
+            let marginsPill = ItemMarginsPill.text(
+                ownCount: model.selectedItem.everyListenOwnMargins.count, friendIntroShowing: !newSharedMargins.isEmpty)
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { metadataPills }
-                VStack(alignment: .leading, spacing: 7) { metadataPills }
+                HStack(spacing: 8) { metadataPills(marginsPill: marginsPill) }
+                VStack(alignment: .leading, spacing: 7) { metadataPills(marginsPill: marginsPill) }
             }
         }
         .accessibilityElement(children: .combine)
@@ -541,7 +544,7 @@ struct ExperienceItemDetailScreen: View {
     }
 
     @ViewBuilder
-    private var metadataPills: some View {
+    private func metadataPills(marginsPill: String?) -> some View {
         // The item's total length, first (#4186): the same words the Library row uses, always the total, never the time left.
         if let length = lengthPillWords {
             metadataPill(length.visible, systemImage: "clock", accessibilityLabel: length.spoken)
@@ -559,11 +562,12 @@ struct ExperienceItemDetailScreen: View {
                 systemImage: "map"
             )
         }
-        // Only while a friend's intro counts Margins that play does it stand in for this count (#3788, #5400); otherwise the
-        // listener's count stays.
-        if !model.selectedItem.interjections.isEmpty, newSharedMargins.isEmpty {
-            let count = model.selectedItem.interjections.count
-            metadataPill("\(count) Margin\(count == 1 ? "" : "s")", systemImage: "quote.bubble")
+        // The listener's own Margins from every listen, as the Library row, Share and the Margins tab count them (#5533).
+        // Only while a friend's intro counts Margins that play does it stand in for this count (#3788, #5400).
+        if let marginsPill {
+            metadataPill(marginsPill, systemImage: "quote.bubble")
+                .numericTextTransition()
+                .motionAnimation(.default, value: marginsPill)
         }
         if let tableCount = model.selectedItem.documentStructure?.tables.count,
            tableCount > 0 {
@@ -1411,7 +1415,8 @@ struct ExperienceItemDetailScreen: View {
 
     /// `!itemMargins.isEmpty` without building and sorting the rows, for the checks `body` makes on every render.
     private var hasItemMargins: Bool {
-        model.selectedItem.interjections.contains { $0.status == "active" }
+        // Every listen's, so Review Margins stays after Start over (#5533).
+        !model.selectedItem.everyListenOwnMargins.isEmpty
     }
 
     /// Shared Margins on this item that the listener hasn't heard (#474).
@@ -1467,8 +1472,7 @@ struct ExperienceItemDetailScreen: View {
     }
 
     private var itemMargins: [MarginRow] {
-        model.selectedItem.interjections
-            .filter { $0.status == "active" }
+        model.selectedItem.everyListenOwnMargins
             .sorted { $0.createdAt > $1.createdAt }
             .map { MarginRow(interjection: $0, itemTitle: model.selectedItem.title, sessionDate: nil, transcriptWaitsForAnswer: MarginRow.waitsForAnswer($0)) }
     }
