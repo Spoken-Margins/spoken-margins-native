@@ -693,6 +693,9 @@ struct PlaybackScreen: View {
         }
         .frame(maxWidth: 620)
         .frame(maxWidth: .infinity)
+        // Opaque across the whole inset, wider than the rows on an iPad and under the switch: at accessibility5 the inset
+        // is about 16 pt taller than the compact rows, and the list showed through there (branch-t3 on 1959402).
+        .background(AppColors.listeningBackground)
         .motionAnimation(.spring(duration: 0.3, bounce: 0), value: dockIsCompact)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.controls")
