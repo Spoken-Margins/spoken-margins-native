@@ -208,11 +208,8 @@ struct ExperienceTimelineRailScreen: View {
                     .accessibilityIdentifier("timeline.nowPlaying.button")
                 }
             }
-            // Inside the player, Export is the player's own, in its ⋯ beside Share: one Export per pane (#5803, #5601).
-            if onReturnToPlayback == nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    TimelineExportButton(onPlayerPlate: false)
-                }
+            ToolbarItem(placement: .topBarTrailing) {
+                TimelineExportButton(onPlayerPlate: onReturnToPlayback != nil)
             }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()

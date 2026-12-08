@@ -2175,7 +2175,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "One sheet holds unrelated groups (PlaybackScreen.swift:503-520): speed, sleep timer, text, download (playbackRateControl, :1224), follow options, prepared audio, voice row, on-device speech status, summary and Margins, Find the good parts, Conversation, and the Details/Timeline/Export dock. #5803: also reached from ⋯ › Listening options on Timeline and Margins.",
+   "notes": "One sheet holds unrelated groups (PlaybackScreen.swift:503-520): speed, sleep timer, text, download (playbackRateControl, :1224), follow options, prepared audio, voice row, on-device speech status, summary and Margins, Find the good parts, Conversation, and the Details/Timeline/Export dock.",
    "role": "control"
   },
   {
@@ -2914,7 +2914,7 @@
     "design_ref": "#5689 Design 2026-12-02; #5637 Design 2026-12-02"
    },
    "status": "shipped",
-   "notes": "NextMarginPill.swift:4-7. Same job as Skip to your Margins on the item screen; the two sit on different screens. #5803: over the compact dock on Timeline and Margins the pill has a lane of its own, so the list ends above it; it still floats over Now and the landscape split.",
+   "notes": "NextMarginPill.swift:4-7. Same job as Skip to your Margins on the item screen; the two sit on different screens.",
    "role": "step"
   },
   {
@@ -3066,7 +3066,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Speed is a tap-to-cycle chip on the dock (PlaybackScreen.swift:720) and again, with a long-press menu, inside Listening options together with the sleep timer, source text and Download Again (PlaybackScreen.swift:1241-1299). A rate popover with 'Transcript:'/'Prepared audio:' status lines exists but is never placed (PlaybackScreen.swift:1366, unused). #5803: Timeline and Margins draw a compact dock (progress line, time beside back/play/forward, Add a Margin); Now keeps the full dock, and the pane switch is the bottom row on every pane. On those panes speed is a picker in the top right ⋯, with Share beside it.",
+   "notes": "Speed is a tap-to-cycle chip on the dock (PlaybackScreen.swift:720) and again, with a long-press menu, inside Listening options together with the sleep timer, source text and Download Again (PlaybackScreen.swift:1241-1299). A rate popover with 'Transcript:'/'Prepared audio:' status lines exists but is never placed (PlaybackScreen.swift:1366, unused).",
    "role": "control",
    "distinct_because": "the player itself"
   },
@@ -4937,7 +4937,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Four doors: pane switch, pull past the end of Now, Listening options dock, and guided tour (flow-map e108, e109, e125, e128). Pictures load only when the Timeline opens (#4411, owner's call 2026-11-17). #5803: inside the player the Timeline's own Export is gone; the player's Export is in the top right ⋯ (standalone Timeline keeps its Export).",
+   "notes": "Four doors: pane switch, pull past the end of Now, Listening options dock, and guided tour (flow-map e108, e109, e125, e128). Pictures load only when the Timeline opens (#4411, owner's call 2026-11-17).",
    "role": "step"
   },
   {
