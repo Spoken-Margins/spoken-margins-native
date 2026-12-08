@@ -304,6 +304,8 @@ final class AppColorUsageGuardTests: XCTestCase {
         "coral@0.34": .noText, "evergreen@0.18": .noText, "ochre@0.16": .noText, "ochre@0.65": .noText,
         "ochre@0.7": .noText, "ochre@0.5": .noText, "evergreen@0.5": .noText,
         "plum@0.4": .noText, "plum@0.08": .noText,
+        // Your AI's For a friend tile (#5604): a 40 pt circle holding only the gift symbol, no text.
+        "plum@0.14": .noText,
         // Strokes, stripes and dots.
         "evergreen@0.25": .noText, "bone@0.75": .noText, "border@0.75": .noText, "border@0.8": .noText,
         // #5689: the arrival's fade above the pinned starts, from clear to the listening background; no text on it.
