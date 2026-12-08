@@ -144,6 +144,11 @@ to the requested names before uploading.
   early SpringBoard restart stops it. Three in a row stopped that way. Use `--pool` or `--fresh`.
 - 2026-12-08, #5971: at AX5, compare icons with the same ones at AX3. A fixed-size, clipped button cut the arrows off
   back and forward while the ids, labels and frames all read fine.
+- 2026-12-08, #5978: after switching commits, a leftover `.build/dd` failed the build with "has no member", and a
+  piped `grep` hid the failure, so the old app was installed and tested. Delete `.build/dd` first, and find
+  `BUILD SUCCEEDED` in the log before installing.
+- 2026-12-08, #5978: to tell a new fault from an old one, install the kept `main` build (`scripts/sim-build-latest`) on
+  the same device and look at the same screen. It showed one fault was already on `main` and the other was the PR's.
 - Never tap `playback.interject.button` or a Record button without a fresh `sim_input_guard.py` pass chained in the
   same command (SKILL.md step 3a).
 
