@@ -22,7 +22,7 @@ import { isStarred } from '../logic/star.ts';
 import { answerLeft, canRunApp, offerAfter, type OfferMoment, type ShareEnd } from '../logic/app-invite.ts';
 import { answerWords, linkSender, markAnswered, shouldOffer } from '../logic/answer-prompt.ts';
 import { answerAsFile, answerFileLabel, answerFitsBox, sendAnswer, type AnswerSent, type ReadyBox } from '../answer-send.ts';
-import { AnswerCard, AppOffer, Pitch, SentCard } from './AnswerOffer.tsx';
+import { AnswerCard, AppOffer, LevelWave, Pitch, SentCard } from './AnswerOffer.tsx';
 import { browserStorage } from '../logic/position-mirror.ts';
 import { SENDER_NAME_LIMIT, senderForPacket, senderNameHint, sendFile, sendRefusedNextStep } from '../logic/share-send.ts';
 import { NotSavedError } from '../logic/storage.ts';
@@ -1825,6 +1825,8 @@ function RecordMargin({
           </span>
         )}
       </p>
+      {/* An answer shows the microphone's level as it records (#5802); own Margins keep today's panel. */}
+      {answering && recording && <LevelWave level={recording.level} />}
       {oneTap ? (
         !data.settings.senderName && <AnswerNameField who={sendTo.who} value={typedName ?? ''} onChange={setTypedName} />
       ) : (

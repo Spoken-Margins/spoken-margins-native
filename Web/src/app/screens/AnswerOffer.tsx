@@ -118,6 +118,32 @@ export function AnswerCard({
   );
 }
 
+/** How many bars the wave shows, and how often it reads the microphone. */
+const WAVE_BARS = 28;
+const WAVE_EVERY_MS = 80;
+
+/**
+ * The voice answer's level wave (#5802): coral bars, 30 pt tall, the newest at the right, from the recording's own level
+ * (packet/level-meter.ts). Under Reduce Motion it is one still bar. It is decoration: the clock and the words say it records.
+ */
+export function LevelWave({ level }: { level: (() => number) | undefined }) {
+  const reduced = prefersReducedMotion();
+  const [bars, setBars] = useState<number[]>(() => Array<number>(WAVE_BARS).fill(0));
+  useEffect(() => {
+    if (reduced || !level) return;
+    const tick = window.setInterval(() => setBars((b) => [...b.slice(1), level()]), WAVE_EVERY_MS);
+    return () => window.clearInterval(tick);
+  }, [level, reduced]);
+  if (reduced) return <span className="level-wave level-wave-still" aria-hidden="true" data-testid="level-wave" />;
+  return (
+    <span className="level-wave" aria-hidden="true" data-testid="level-wave">
+      {bars.map((v, i) => (
+        <span key={i} className="level-bar" style={{ height: `${Math.max(2, Math.round(v * 30))}px` }} />
+      ))}
+    </span>
+  );
+}
+
 /** After a sent answer: the same card reads "Sent to Maya" for 4 s, in a polite live region. */
 export function SentCard({ who }: { who: string }) {
   const line = sentLine(who.startsWith('your friend') ? undefined : who);

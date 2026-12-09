@@ -3321,6 +3321,30 @@ body:not(:has(.mini-player)) .toasts {
   margin: 0;
 }
 
+/* The voice answer's level wave (#5802): coral bars, 30 pt tall; one still bar under Reduce Motion. */
+.level-wave {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 30px;
+  margin: 4px 0 8px;
+}
+
+.level-bar {
+  flex: 1;
+  min-width: 2px;
+  max-width: 6px;
+  border-radius: 2px;
+  background: var(--coral);
+}
+
+.level-wave-still {
+  height: 3px;
+  margin: 18px 0 21px;
+  border-radius: 2px;
+  background: var(--coral);
+}
+
 /* Room for the app card over the dock, so it covers nothing at the page's end. */
 .now-playing:has(.np-dock .app-offer) {
   padding-bottom: calc(var(--np-dock-h, 76px) + 56px + 170px + env(safe-area-inset-bottom));

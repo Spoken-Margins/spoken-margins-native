@@ -1020,6 +1020,12 @@ test('the answer offer’s mic pauses the episode where it is, with no jump back
   expect(at).toBeGreaterThan(125);
   await expect(playing.getByRole('button', { name: 'Stop and save' })).toBeEnabled({ timeout: 15_000 });
   expect(await audioTime(page)).toBeLessThan(at + 0.5);
+  // The level wave moves with the microphone (Chromium's fake one plays a tone): some bar stands above the flat 2 px.
+  const wave = playing.getByTestId('level-wave');
+  await expect(wave).toBeVisible();
+  await expect
+    .poll(() => wave.locator('.level-bar').evaluateAll((bars) => Math.max(...bars.map((b) => (b as HTMLElement).offsetHeight))), { timeout: 5_000 })
+    .toBeGreaterThan(4);
   // The composer is in the dock: the tabs wait until it closes.
   await expect(playing.locator('.np-dock .np-composer')).toBeVisible();
   await expect(playing.getByRole('tab', { name: 'Now' })).toHaveCount(0);
