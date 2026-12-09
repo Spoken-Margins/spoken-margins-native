@@ -55,11 +55,18 @@ extension Gate1AppModel {
         }
     }
 
-    /// The landmark clips to send with a Margin, when this phone recorded them at the time it goes out at.
-    func savedLandmarkClips(for draft: ShareInterjectionDraft) -> LandmarkClipPair? {
-        guard let support = try? applicationSupportDirectory() else { return nil }
-        return StreamedPodcastLandmarks.savedClips(
-            applicationSupport: support, sessionId: draft.interjection.sessionId,
-            interjectionId: draft.interjection.id, mediaTimeMs: draft.interjection.anchor.mediaTimeMs)
+    /// The landmark clips to send with each Margin, when this phone recorded them at the time it goes out at, read off
+    /// the main thread before the packet is built. Keyed by the Margin's id.
+    func savedLandmarkClips(for drafts: [ShareInterjectionDraft]) async -> [String: LandmarkClipPair] {
+        guard let support = try? applicationSupportDirectory() else { return [:] }
+        let margins = drafts.map { ($0.interjection.id, $0.interjection.sessionId, $0.interjection.anchor.mediaTimeMs) }
+        return await Task.detached(priority: .userInitiated) { () -> [String: LandmarkClipPair] in
+            var clips: [String: LandmarkClipPair] = [:]
+            for (id, sessionId, mediaTimeMs) in margins {
+                clips[id] = StreamedPodcastLandmarks.savedClips(
+                    applicationSupport: support, sessionId: sessionId, interjectionId: id, mediaTimeMs: mediaTimeMs)
+            }
+            return clips
+        }.value
     }
 }

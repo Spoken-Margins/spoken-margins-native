@@ -104,11 +104,6 @@ final class StreamedPodcastLandmarks {
         }.value
         guard !requests.isEmpty, !Task.isCancelled, pinned == copy else { return }
         deps.refresh(itemId)
-        let placer = LandmarkStreamPlacer(
-            totalBytes: copy.totalBytes,
-            fetch: Self.rangeReader(copy.url, totalBytes: copy.totalBytes),
-            decode: { try LandmarkAudioDecoder.decode8k($0) }
-        )
         // Each Margin is saved at its place as soon as it is found, first to last, so the listener reaches it there
         // even while later Margins are still being read.
         let found = PlacedSoFar()
@@ -116,8 +111,15 @@ final class StreamedPodcastLandmarks {
             guard let self, self.pinned == copy else { return }
             self.deps.refresh(itemId)
         }
+        let (url, totalBytes) = (copy.url, copy.totalBytes)
         let report = await Task.detached(priority: .utility) {
-            await placer.place(requests) { marginId, ms in
+            // Built here so its reads and decoding sit off the main thread, where they run.
+            let placer = LandmarkStreamPlacer(
+                totalBytes: totalBytes,
+                fetch: Self.rangeReader(url, totalBytes: totalBytes),
+                decode: { try LandmarkAudioDecoder.decode8k($0) }
+            )
+            return await placer.place(requests) { marginId, ms in
                 let placements = await found.adding(marginId, ms)
                 Self.save(store: store, itemId: itemId, placements: placements)
                 await refreshIfCurrent()
@@ -184,29 +186,43 @@ final class StreamedPodcastLandmarks {
     /// or the downloaded file they are hearing. Kept beside the Margin's other anchor evidence for the next share.
     func marginSaved(itemId: String, sessionId: String, interjectionId: String, mediaTimeMs: Int) {
         guard let support = deps.applicationSupportDirectory() else { return }
-        let source: (totalBytes: Int, fetch: LandmarkStreamPlacer.Fetch)
+        var streamed: (url: URL, totalBytes: Int)?
+        var playedFile: URL?
         if let copy = pinned, copy.itemId == itemId, copy.sessionId == sessionId {
             guard !deps.isConstrained() else { return }
-            source = (copy.totalBytes, Self.rangeReader(copy.url, totalBytes: copy.totalBytes))
-        } else if let file = deps.localFileURL(itemId), deps.sessionPlays(itemId, file),
-                  let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.intValue {
-            source = (size, Self.fileReader(file))
+            streamed = (copy.url, copy.totalBytes)
+        } else if let file = deps.localFileURL(itemId), deps.sessionPlays(itemId, file) {
+            playedFile = file
         } else {
             return
         }
+        let (stream, file) = (streamed, playedFile)
         let directory = PodcastAnchorEvidencePaths.directory(applicationSupport: support, sessionId: sessionId, interjectionId: interjectionId)
+        // Every file and network read runs here, off the main thread.
         Task.detached(priority: .utility) {
-            guard let pair = await LandmarkClipRecorder.record(
-                atMs: mediaTimeMs, totalBytes: source.totalBytes, fetch: source.fetch,
-                decode: { try LandmarkAudioDecoder.decode8k($0) }) else { return }
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            if let data = try? JSONEncoder().encode(SavedClips(mediaTimeMs: mediaTimeMs, clips: pair)) {
-                try? data.write(to: directory.appending(path: clipsFileName), options: .atomic)
-            }
+            await Self.recordClips(stream: stream, file: file, atMs: mediaTimeMs, into: directory)
         }
     }
 
-    struct SavedClips: Codable {
+    private nonisolated static func recordClips(stream: (url: URL, totalBytes: Int)?, file: URL?, atMs mediaTimeMs: Int, into directory: URL) async {
+        let source: (totalBytes: Int, fetch: LandmarkStreamPlacer.Fetch)
+        if let stream {
+            source = (stream.totalBytes, rangeReader(stream.url, totalBytes: stream.totalBytes))
+        } else if let file, let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.intValue {
+            source = (size, fileReader(file))
+        } else {
+            return
+        }
+        guard let pair = await LandmarkClipRecorder.record(
+            atMs: mediaTimeMs, totalBytes: source.totalBytes, fetch: source.fetch,
+            decode: { try LandmarkAudioDecoder.decode8k($0) }) else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(SavedClips(mediaTimeMs: mediaTimeMs, clips: pair)) {
+            try? data.write(to: directory.appending(path: clipsFileName), options: .atomic)
+        }
+    }
+
+    struct SavedClips: Codable, Sendable {
         let mediaTimeMs: Int
         let clips: LandmarkClipPair
     }
