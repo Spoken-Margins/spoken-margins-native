@@ -42,8 +42,9 @@ final class StreamedPodcastLandmarks {
     private let deps: Dependencies
     private(set) var pinned: PinnedCopy?
     private var work: Task<Void, Never>?
-    /// The copy each item's friend Margins were last placed on, so a resume on the same copy doesn't scan again.
-    private var placedOn: [String: PinnedCopy] = [:]
+    /// The copy each item's friend Margins were last placed on, with what was found, so a session on the same copy
+    /// writes them again without a scan. Memory only.
+    private var placedOn: [String: (copy: PinnedCopy, placements: [String: Int])] = [:]
 
     init(dependencies: Dependencies) {
         deps = dependencies
@@ -51,27 +52,32 @@ final class StreamedPodcastLandmarks {
 
     // MARK: Session start: pin, then place
 
+    /// Every session start first puts the item's stream placements back to the sender's time, before anything can
+    /// return early: a placement holds only for the copy it was found on, and a new session may stream another copy
+    /// (Low Data Mode, a refused pin or a download change nothing else). Only a fresh pin of the same copy, or a new
+    /// scan, places them again.
     func sessionChanged(itemId: String?, sessionId: String?) {
         work?.cancel()
         work = nil
         pinned = nil
-        guard let itemId, let sessionId, let store = deps.store(),
-              deps.localFileURL(itemId) == nil,
-              !deps.isConstrained() else { return }
+        guard let itemId, let sessionId, let store = deps.store() else { return }
         work = Task { [weak self] in
-            // The Library read stays off the main actor.
-            let original = await Task.detached(priority: .utility) { () -> URL? in
+            // The Library reads and writes stay off the main actor.
+            let (cleared, original) = await Task.detached(priority: .userInitiated) { () -> (Bool, URL?) in
+                let cleared = Self.save(store: store, itemId: itemId, placements: [:])
                 guard let item = try? store.loadItem(id: itemId), item.media?.sourceType == .remoteStream,
                       let url = item.media?.url.flatMap(URL.init(string:)),
-                      ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
-                return url
+                      ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return (cleared, nil) }
+                return (cleared, url)
             }.value
-            guard let original, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled else { return }
+            if cleared { self.deps.refresh(itemId) }
+            guard let original, self.deps.localFileURL(itemId) == nil, !self.deps.isConstrained() else { return }
             guard let resolved = await Self.resolve(original) else {
-                self?.deps.recordDiagnostic("landmarkStream:\(itemId)", "not_pinned")
+                self.deps.recordDiagnostic("landmarkStream:\(itemId)", "not_pinned")
                 return
             }
-            guard let self, !Task.isCancelled, self.deps.currentSessionId() == sessionId,
+            guard !Task.isCancelled, self.deps.currentSessionId() == sessionId,
                   self.deps.localFileURL(itemId) == nil else { return }
             if resolved.url != original, !self.deps.playSessionFrom(itemId, resolved.url) {
                 self.deps.recordDiagnostic("landmarkStream:\(itemId)", "player_kept_original")
@@ -84,15 +90,24 @@ final class StreamedPodcastLandmarks {
     }
 
     private func placeFriendMargins(on copy: PinnedCopy, store: SQLiteSessionStore) async {
-        guard placedOn[copy.itemId]?.url != copy.url || placedOn[copy.itemId]?.totalBytes != copy.totalBytes else { return }
         let itemId = copy.itemId
-        // Placements from another copy no longer hold: those Margins go back to the sender's time while this one is
-        // read. All Library reads and writes run off the main actor.
+        let isCurrent: @MainActor @Sendable () -> Bool = { [weak self] in
+            guard let self else { return false }
+            return self.pinned == copy && !(self.work?.isCancelled ?? true)
+        }
+        let refreshIfCurrent: @MainActor @Sendable () -> Void = { [weak self] in
+            guard let self, isCurrent() else { return }
+            self.deps.refresh(itemId)
+        }
+        if let earlier = placedOn[itemId], earlier.copy.url == copy.url, earlier.copy.totalBytes == copy.totalBytes {
+            // The same copy as last time: its placements hold again, with no scan.
+            let placements = earlier.placements
+            await Task.detached(priority: .userInitiated) { Self.save(store: store, itemId: itemId, placements: placements) }.value
+            refreshIfCurrent()
+            return
+        }
         let requests = await Task.detached(priority: .utility) { () -> [LandmarkPlacementRequest] in
-            let work = Self.landmarkWork(store: store, itemId: itemId)
-            guard !work.isEmpty else { return [] }
-            Self.save(store: store, itemId: itemId, placements: [:])
-            return work.flatMap { _, records in
+            Self.landmarkWork(store: store, itemId: itemId).flatMap { _, records in
                 records.compactMap { record -> LandmarkPlacementRequest? in
                     guard Self.isOurs(record), let pair = record.landmarkClips,
                           let senderMs = record.anchorEvidence.mediaTimeMs else { return nil }
@@ -102,31 +117,32 @@ final class StreamedPodcastLandmarks {
                 }
             }
         }.value
-        guard !requests.isEmpty, !Task.isCancelled, pinned == copy else { return }
-        deps.refresh(itemId)
+        guard !requests.isEmpty, !Task.isCancelled, isCurrent() else { return }
         // Each Margin is saved at its place as soon as it is found, first to last, so the listener reaches it there
-        // even while later Margins are still being read.
+        // even while later Margins are still being read. Nothing is saved once this copy is no longer the one playing,
+        // and a cancelled session stops the scan itself.
         let found = PlacedSoFar()
-        let refreshIfCurrent: @MainActor @Sendable () -> Void = { [weak self] in
-            guard let self, self.pinned == copy else { return }
-            self.deps.refresh(itemId)
-        }
         let (url, totalBytes) = (copy.url, copy.totalBytes)
-        let report = await Task.detached(priority: .utility) {
+        let scan = Task.detached(priority: .utility) {
             // Built here so its reads and decoding sit off the main thread, where they run.
             let placer = LandmarkStreamPlacer(
                 totalBytes: totalBytes,
-                fetch: Self.rangeReader(url, totalBytes: totalBytes),
+                fetch: { range in
+                    try Task.checkCancellation()
+                    return try await Self.rangeReader(url, totalBytes: totalBytes)(range)
+                },
                 decode: { try LandmarkAudioDecoder.decode8k($0) }
             )
             return await placer.place(requests) { marginId, ms in
+                guard !Task.isCancelled, await isCurrent() else { return }
                 let placements = await found.adding(marginId, ms)
                 Self.save(store: store, itemId: itemId, placements: placements)
                 await refreshIfCurrent()
             }
-        }.value
-        guard !Task.isCancelled, pinned == copy else { return }
-        placedOn[itemId] = copy
+        }
+        let report = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
+        guard !Task.isCancelled, isCurrent() else { return }
+        placedOn[itemId] = (copy, await found.all)
         let placed = report.outcomes.values.filter { $0.listenerMediaTimeMs != nil }.count
         deps.recordDiagnostic("landmarkStream:\(itemId)",
                               "placed \(placed) of \(requests.count), \(report.bytesFetched / 1_024) KB, \(report.stopReason ?? "done")")
@@ -139,6 +155,7 @@ final class StreamedPodcastLandmarks {
             placements[marginId] = ms
             return placements
         }
+        var all: [String: Int] { placements }
     }
 
     /// A Margin this path may place: not yet placed, or placed by an earlier stream scan. One placed another way (a
@@ -157,7 +174,9 @@ final class StreamedPodcastLandmarks {
     /// Writes each placed Margin at its place in this copy, and puts any Margin an earlier stream scan placed back to
     /// the sender's time. Margins placed another way are left as they are. The layer's edition is never set here: a
     /// Margin not placed keeps today's "not placed yet" wording, and a downloaded file's pass still runs.
-    nonisolated static func save(store: SQLiteSessionStore, itemId: String, placements: [String: Int]) {
+    @discardableResult
+    nonisolated static func save(store: SQLiteSessionStore, itemId: String, placements: [String: Int]) -> Bool {
+        var any = false
         for (layer, records) in landmarkWork(store: store, itemId: itemId) {
             var layer = layer
             var changed = false
@@ -177,7 +196,9 @@ final class StreamedPodcastLandmarks {
             guard changed else { continue }
             layer.sourceResolutionStatus = ImportedPodcastPlacement.layerStatus(for: updated.map(\.resolution))
             _ = try? store.savePlacementResult(of: layer, records: updated)
+            any = true
         }
+        return any
     }
 
     // MARK: The listener's own Margins
