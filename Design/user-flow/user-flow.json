@@ -5299,22 +5299,22 @@
   },
   {
    "id": "web-app-invite",
-   "name": "Get the iPhone app (one-time card in the browser)",
+   "name": "Get the app or see what it does (one-time card in the browser)",
    "job": "install the app",
    "use_cases": [
     "friends"
    ],
-   "stage": "familiar",
-   "shown_from": "familiar",
+   "stage": "new",
+   "shown_from": "new",
    "needs": [
-    "fr.replied"
+    "fr.friend_heard"
    ],
-   "before": "fr.replied",
-   "after": "fr.replied",
+   "before": "fr.friend_heard",
+   "after": "fr.friend_heard",
    "entry": {
     "screen": "WebAppInvite",
     "taps_from_launch": null,
-    "cite": "Web/src/app/screens/NowPlaying.tsx:917"
+    "cite": "Web/src/app/screens/AnswerOffer.tsx"
    },
    "output": {
     "kind": "leaves_app",
@@ -5324,7 +5324,8 @@
    },
    "feeds": [],
    "fed_by": [
-    "web-reply-share"
+    "web-reply-share",
+    "web-listener-arrival"
    ],
    "siblings": [
     "share-beta-instructions"
@@ -5332,11 +5333,11 @@
    "origin": {
     "issue": "#3216",
     "kind": "product",
-    "designed": false,
-    "design_ref": null
+    "designed": true,
+    "design_ref": "#5802"
    },
    "status": "shipped",
-   "notes": "Shown once per browser right after the first reply leaves (flow-map s056). The app's first launch is a cold install, so the friend's Margins do not follow them in unless they re-open the link.",
+   "notes": "Once per browser, after the sender's last Margin heard to its end or 4 s after a sent answer, whichever is first (#5802; flow-map WebAppInvite). 'See what it does' plays the four ink animations (WebPitch); 'Get the app' only where the app can run. The app's first launch is a cold install, so the friend's Margins do not follow them in unless they re-open the link.",
    "role": "step"
   },
   {
@@ -5429,7 +5430,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "The web cannot make links (receive-only, 2026-11-05), so a reply goes back as a file the sender taps in Messages (flow-map s05, s060). Save as a file downloads <title>.spokenmargins (BROWSER_DOWNLOAD).",
+   "notes": "The web cannot make links (receive-only, 2026-11-05), so a reply goes back as a file the sender taps in Messages (flow-map s05, s060). Save as a file downloads <title>.spokenmargins (BROWSER_DOWNLOAD). Since #5802 the answer row under the sender's Margin ('Answer Cole', Aa and a mic) is a way in too, and on a link whose box takes answers one tap on 'Send to Cole' sends it (no jump back, no Saved card).",
    "role": "step",
    "distinct_because": "a friend with no app, in a browser"
   },

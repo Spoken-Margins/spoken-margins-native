@@ -19,6 +19,8 @@
   /* evergreen, softGreen, onEvergreen: actions, the current tab, progress. */
   --tint: #144d36;
   --tint-soft: #e8f0e0;
+  /* Recording an answer (#5802). */
+  --coral: #b24533;
   --on-tint: #ffffff;
   /* Status: what is playing, where to resume. */
   --status: #0b5cad;
@@ -51,6 +53,7 @@
     --field: #85998c;
     --tint: #7ad69e;
     --tint-soft: #2e4033;
+    --coral: #ff917a;
     --on-tint: #121714;
     --status: #6aaef5;
     --status-soft: #16314f;
@@ -1611,34 +1614,6 @@ button:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-}
-
-/* The one invitation to the iPhone app after the first reply (#4671): a status-blue edge, with a heading and a × so the
-   words carry it, never the colour alone. */
-.app-invite {
-  display: grid;
-  gap: 8px;
-  padding: 14px;
-  border: 2px solid var(--status);
-  border-radius: var(--panel-radius);
-  background: var(--status-soft);
-  color: var(--ink);
-}
-
-.app-invite-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.app-invite h3,
-.app-invite p {
-  margin: 0;
-}
-
-.app-invite .button {
-  justify-self: start;
 }
 
 /* A `.spokenmargins` file dragged over the app. Pointer events stay on, so the drop lands here. */
@@ -3223,4 +3198,210 @@ body:not(:has(.mini-player)) .toasts {
   .search-rise {
     animation: none;
   }
+}
+
+/* The answer offer (#5802): the sender's card grows a row, "Answer Maya", with Aa and a mic, for 8 s. The words carry
+   it; the ochre line draining along the foot only shows the time left. */
+.answer-card {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px 15px;
+  border: 1px solid var(--rule);
+  border-radius: var(--panel-radius);
+  background: var(--surface);
+  color: var(--ink);
+  overflow: hidden;
+  animation: answer-rise 0.45s ease-out;
+}
+
+.answer-card-still,
+.answer-card-sent {
+  animation: none;
+}
+
+@keyframes answer-rise {
+  from { transform: translateY(8px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+.answer-card-words {
+  margin: 0;
+}
+
+.answer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgb(140 84 0 / 0.28);
+}
+
+.answer-row-title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.answer-row-buttons {
+  display: flex;
+  gap: 10px;
+}
+
+.answer-type,
+.answer-speak {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  font: 600 1rem var(--ui);
+  cursor: pointer;
+}
+
+.answer-type {
+  border: 1.5px solid var(--tint);
+  background: transparent;
+  color: var(--tint);
+}
+
+.answer-speak {
+  border: 0;
+  background: var(--tint);
+  color: var(--on-tint);
+}
+
+.answer-drain {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--orange-mark);
+  transition: width 250ms linear;
+}
+
+.answer-sent-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--tint);
+}
+
+.answer-sent-line span {
+  color: var(--ink);
+}
+
+/* Every composer opens in the dock's place (#5802), so Send is never out of view. Not modal; the page above scrolls. */
+.np-dock-composing {
+  max-height: 72vh;
+  overflow-y: auto;
+  border-radius: 22px 22px 0 0;
+  background: var(--surface);
+  box-shadow: 0 -8px 24px rgb(23 33 28 / 0.12);
+}
+
+.now-playing:has(.np-dock-composing) {
+  padding-bottom: 72vh;
+}
+
+.np-panel .composer {
+  max-width: 560px;
+  margin: 0 auto;
+  border: 0;
+  box-shadow: none;
+}
+
+.composer-recording .rec-dot {
+  background: var(--coral);
+}
+
+.answer-failure p {
+  margin: 0;
+}
+
+/* Room for the app card over the dock, so it covers nothing at the page's end. */
+.now-playing:has(.np-dock .app-offer) {
+  padding-bottom: calc(var(--np-dock-h, 76px) + 56px + 170px + env(safe-area-inset-bottom));
+}
+
+/* The one app card (#5802): above the pill, with a × so the words carry it, never the colour alone. */
+.app-offer {
+  display: grid;
+  grid-template-columns: 46px 1fr 44px;
+  align-items: center;
+  gap: 8px 12px;
+  max-width: 560px;
+  width: 100%;
+  margin: 0 auto 4px;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+}
+
+.app-offer h3 {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+
+.app-offer-glyph {
+  color: var(--orange-mark);
+}
+
+.app-offer-glyph svg {
+  width: 40px;
+  height: 40px;
+}
+
+.app-offer-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 10px;
+}
+
+.app-offer-actions > * {
+  flex: 1 1 0;
+  justify-content: center;
+}
+
+.app-offer-see {
+  background: var(--tint-soft);
+  color: var(--tint);
+}
+
+/* See what it does: the ink animations full screen, Get the app pinned. */
+.pitch {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  background: var(--page);
+}
+
+.pitch-close {
+  justify-self: start;
+  margin: calc(6px + env(safe-area-inset-top)) 6px 0;
+}
+
+.pitch-frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.pitch-foot {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  padding: 10px var(--gutter) calc(12px + env(safe-area-inset-bottom));
+  text-align: center;
+}
+
+.pitch-foot p {
+  margin: 0;
 }

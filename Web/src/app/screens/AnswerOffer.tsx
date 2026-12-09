@@ -1,0 +1,212 @@
+// The answer offer, the Sent line and the one app card a friend meets in the browser (#5802; Design on the issue,
+// 2026-12-09). When the sender's Margin ends by itself, their card grows a row, "Answer Maya", with Aa and a microphone,
+// for 8 seconds while playback goes on; after an answer, the same card says "Sent to Maya"; after the sender's last Margin
+// or a sent answer, whichever is first, one card offers the app and a look at what it does. One ask at a time: the card
+// waits while a row or a composer shows. The decisions are in logic/answer-prompt.ts and logic/app-invite.ts.
+import { useEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
+import { formatClock } from '../../shared/clock.ts';
+import type { Margin } from '../../shared/model.ts';
+import { BubbleIcon, CheckIcon, CloseIcon, MicIcon } from '../icons.tsx';
+import { ANSWER_OFFER_COUNTS_AFTER_MS, ANSWER_OFFER_MS, answerWords, countOffer, countsAsSeen } from '../logic/answer-prompt.ts';
+import { APP_OFFER_WORDS } from '../logic/app-invite.ts';
+import { browserStorage } from '../logic/position-mirror.ts';
+import { sentLine } from '../logic/reply-send.ts';
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * The sender's card with the answer row under their words. The 8 seconds stop while a finger, the pointer or focus is
+ * in the row. It counts as one of the browser's two offers once it has been on screen, at least half of it, for 3 s.
+ */
+export function AnswerCard({
+  margin,
+  who,
+  onSpeak,
+  onType,
+  onLeave,
+}: {
+  margin: Margin;
+  /** The sender's name ("Maya", or "your friend"). */
+  who: string;
+  onSpeak: () => void;
+  onType: () => void;
+  /** The 8 seconds ran out. */
+  onLeave: () => void;
+}) {
+  const words = answerWords(who);
+  const ref = useRef<HTMLElement>(null);
+  const [held, setHeld] = useState(false);
+  const left = useRef(ANSWER_OFFER_MS);
+  const [shownLeft, setShownLeft] = useState(ANSWER_OFFER_MS);
+  const visibleMs = useRef(0);
+  const counted = useRef(false);
+  const [onScreen, setOnScreen] = useState(true);
+  const reduced = prefersReducedMotion();
+  // Now Playing re-renders with every clock tick, so its callback is read from a ref: a new one never restarts the clock.
+  const onLeaveRef = useRef(onLeave);
+  onLeaveRef.current = onLeave;
+
+  // On screen: at least half of the card, while the page shows. A browser with no IntersectionObserver counts it seen.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => setOnScreen(entries.some((e) => e.intersectionRatio >= 0.5)), { threshold: [0, 0.5, 1] });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // The clock: runs while not held; counts the offer once it has been seen for 3 s.
+  useEffect(() => {
+    if (held) return;
+    let last = Date.now();
+    const tick = window.setInterval(() => {
+      const now = Date.now();
+      const step = now - last;
+      last = now;
+      left.current -= step;
+      setShownLeft(Math.max(0, left.current));
+      if (onScreen && document.visibilityState !== 'hidden') visibleMs.current += step;
+      if (!counted.current && countsAsSeen(visibleMs.current)) {
+        counted.current = true;
+        countOffer(browserStorage());
+      }
+      if (left.current <= 0) {
+        window.clearInterval(tick);
+        onLeaveRef.current();
+      }
+    }, 250);
+    return () => window.clearInterval(tick);
+  }, [held, onScreen]);
+
+  // Held: the bar stops where it is.
+  const fraction = shownLeft / ANSWER_OFFER_MS;
+  const hold = () => setHeld(true);
+  const release = (event: FocusEvent | PointerEvent) => {
+    if ('relatedTarget' in event && event.relatedTarget instanceof Node && ref.current?.contains(event.relatedTarget)) return;
+    setHeld(false);
+  };
+  return (
+    <section
+      ref={ref}
+      className={`answer-card${reduced ? ' answer-card-still' : ''}`}
+      aria-label={words.title}
+      data-testid="answer-card"
+      data-counts-after={ANSWER_OFFER_COUNTS_AFTER_MS}
+    >
+      <p className="answer-card-words">
+        <strong>{who.startsWith('your friend') ? 'Your friend' : who}</strong> {formatClock(margin.atSeconds)}: {margin.text ?? 'A spoken Margin'}
+      </p>
+      {/* Announced once, politely; focus stays where it was. */}
+      <p className="visually-hidden" role="status">
+        {words.announce}
+      </p>
+      <div className="answer-row" onPointerEnter={hold} onPointerLeave={release} onFocus={hold} onBlur={release} data-testid="answer-row">
+        <span className="answer-row-title">{words.title}</span>
+        <span className="answer-row-buttons">
+          <button type="button" className="answer-type" aria-label={words.typeLabel} onClick={onType}>
+            Aa
+          </button>
+          <button type="button" className="answer-speak" aria-label={words.speakLabel} onClick={onSpeak}>
+            <MicIcon />
+          </button>
+        </span>
+      </div>
+      {!reduced && <span className="answer-drain" style={{ width: `${fraction * 100}%` }} aria-hidden="true" />}
+    </section>
+  );
+}
+
+/** After a sent answer: the same card reads "Sent to Maya" for 4 s, in a polite live region. */
+export function SentCard({ who }: { who: string }) {
+  const line = sentLine(who.startsWith('your friend') ? undefined : who);
+  const [first, ...rest] = line.split('. ');
+  return (
+    <section className="answer-card answer-card-sent" aria-label={`Sent to ${who}`} data-testid="answer-sent">
+      <p className="answer-sent-line" role="status">
+        <CheckIcon />
+        <span>
+          <strong>{first}.</strong> {rest.join('. ')}
+        </span>
+      </p>
+    </section>
+  );
+}
+
+/**
+ * The one app card: "Leave Margins on your own podcasts and articles", See what it does and Get the app. Get the app shows
+ * only where the app can run; elsewhere See what it does fills the row. × hides it; it is already seen.
+ */
+export function AppOffer({ canGetApp, onSee, onDismiss }: { canGetApp: boolean; onSee: () => void; onDismiss: () => void }) {
+  const words = APP_OFFER_WORDS;
+  return (
+    <section className="app-offer" aria-labelledby="app-offer-title" data-testid="app-offer">
+      <span className="app-offer-glyph" aria-hidden="true">
+        <BubbleIcon />
+      </span>
+      <h3 id="app-offer-title">{words.title}</h3>
+      <button type="button" className="icon-button app-offer-close" aria-label={words.dismiss} onClick={onDismiss}>
+        <CloseIcon />
+      </button>
+      <div className="app-offer-actions">
+        <button type="button" className="button app-offer-see" onClick={onSee}>
+          {words.see}
+        </button>
+        {canGetApp && (
+          <a className="button button-primary" href={words.href} target="_blank" rel="noopener noreferrer">
+            {words.get}
+          </a>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * See what it does: the four wordless ink animations the owner approved (Design/ink-journeys/index.html), as they are, in
+ * a sandboxed frame, with Get the app pinned under them. Playback goes on underneath. Loaded only when opened.
+ */
+export function Pitch({ who, canGetApp, onClose }: { who: string; canGetApp: boolean; onClose: () => void }) {
+  const words = APP_OFFER_WORDS;
+  const [page, setPage] = useState<string>();
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    let live = true;
+    void import('../../../../Design/ink-journeys/index.html?raw').then((m: { default: string }) => {
+      if (live) setPage(m.default);
+    });
+    closeRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      live = false;
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [onClose]);
+  return (
+    <div className="pitch" role="dialog" aria-modal="true" aria-label={words.pitchLabel} data-testid="pitch">
+      <button ref={closeRef} type="button" className="icon-button pitch-close" aria-label={words.close} onClick={onClose}>
+        <CloseIcon />
+      </button>
+      {page !== undefined ? <iframe className="pitch-frame" title={words.pitchFrame} sandbox="allow-scripts" srcDoc={page} /> : <div className="pitch-frame" />}
+      <div className="pitch-foot">
+        {canGetApp ? (
+          <>
+            <a className="button button-primary pitch-get" href={words.href} target="_blank" rel="noopener noreferrer">
+              {words.get}
+            </a>
+            <p className="muted">{words.tapAgain(who)}</p>
+          </>
+        ) : (
+          <p className="muted">{words.noApp}</p>
+        )}
+      </div>
+    </div>
+  );
+}

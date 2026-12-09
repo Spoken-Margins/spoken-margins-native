@@ -2,6 +2,7 @@
 // off), play, pause, skip, speed, seek, and the Media Session, so Android's lock screen and notification
 // controls work. Positions are saved every few seconds while playing, and on pause, seek and leaving.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { MarginEnd } from './logic/answer-prompt.ts';
 import type { Episode, Margin, PlaybackPosition } from '../shared/model.ts';
 import { useData, type DataApi } from './data.tsx';
 import { friendMargins, readingIntro, readsAloud } from './logic/arrival.ts';
@@ -35,6 +36,13 @@ const WRITTEN_SHOWN_MS = 10_000;
 /** The episode's volume while the browser's voice reads a friend's written Margin. */
 
 /** A friend's Margin that has just come up in the episode. `blocked`: the browser would not start its clip. */
+/** A Margin that stopped sounding (#5802), for the answer offer. */
+export interface MarginEnded {
+  margin: Margin;
+  how: MarginEnd;
+  seq: number;
+}
+
 export interface Arrived {
   margin: Margin;
   blocked: boolean;
@@ -125,6 +133,11 @@ export interface PlayerApi {
   /** Plays the arrived Margin's clip from a tap (when the browser blocked it), then the episode carries on. */
   playArrived(): void;
   /**
+   * The friend's Margin that last stopped sounding, and how (#5802): played to its end, skipped, or failed. The answer
+   * offer reads it. `seq` grows with each end, so the same Margin heard twice is two ends.
+   */
+  lastEnded: MarginEnded | undefined;
+  /**
    * The friend's Margin that a Margin begun now on `episodeId` answers (#4107): the one playing or showing, or one that
    * ended under 20 seconds ago. Undefined when there is none, or it is not among `friends`.
    */
@@ -209,6 +222,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // Margins waiting for the loaded audio's length, to be placed on it (OpenOptions.placeMargins).
   const placement = useRef<{ id: string; episode: Episode; place: NonNullable<OpenOptions['placeMargins']> } | undefined>(undefined);
   const [arrived, setArrived] = useState<Arrived>();
+  // The last friend's Margin to stop sounding, and how (#5802).
+  const [lastEnded, setLastEnded] = useState<MarginEnded>();
+  const endSeq = useRef(0);
+  const noteEnded = useCallback((margin: Margin, how: MarginEnd) => {
+    if (!margin.author) return;
+    setLastEnded({ margin, how, seq: ++endSeq.current });
+  }, []);
   // The exact copy loaded now (#6017): the address it plays from and its length in bytes. In memory for this load only,
   // never stored, logged or shared. `fellBack` once the pinned address failed and the original plays instead.
   const copy = useRef<(PinnedCopy & { episodeId: string; original: string; fellBack: boolean }) | undefined>(undefined);
@@ -442,10 +462,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     };
     mine.end = () => {
       element.pause();
+      if (clip.current === mine) noteEnded(margin, 'skipped');
       finish();
     };
-    element.onended = finish;
-    element.onerror = finish;
+    // How it ended goes first, in the same render as the card going, so the answer offer sees it before a next Margin.
+    element.onended = () => {
+      if (clip.current === mine) noteEnded(margin, 'finished');
+      finish();
+    };
+    element.onerror = () => {
+      if (clip.current === mine) noteEnded(margin, 'error');
+      finish();
+    };
     // The clip's own play and pause are the play state while it is the thing sounding (#4473). Said at once, too, so
     // the button doesn't flash Play between the episode pausing and the clip starting.
     element.onplay = () => {
@@ -473,9 +501,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         setArrived({ margin, blocked: true });
         return;
       }
+      noteEnded(margin, 'error');
       finish();
     });
-  }, [clipPlayer, markHeard]);
+  }, [clipPlayer, markHeard, noteEnded]);
 
   /** One Margin's turn in the episode: a spoken one plays with the episode paused, a written one appears and is read over it. */
   const beginTurn = useCallback(
@@ -493,7 +522,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       turnDone.current = done;
       setArrived({ margin, blocked: false });
       clearTimeout(shownTimer.current);
-      shownTimer.current = setTimeout(() => setArrived((a) => (a?.margin.id === margin.id ? undefined : a)), WRITTEN_SHOWN_MS);
+      // Whether the voice took it: one shown and not read ends with its time on screen (a skip clears this timer).
+      let readAloud = false;
+      shownTimer.current = setTimeout(() => {
+        if (!readAloud) noteEnded(margin, 'finished');
+        setArrived((a) => (a?.margin.id === margin.id ? undefined : a));
+      }, WRITTEN_SHOWN_MS);
       // A tone, then "Cole wrote:" and the words in this browser's own voice, with the episode turned down. Not when the
       // sender asked that it not be read aloud (#3445): the words stay up, and nothing else changes.
       const reads = readsAloud(margin);
@@ -505,20 +539,23 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const heard = reads
         ? readWrittenMargin(readingIntro(margin), margin.text ?? '', {
             onStart: () => markHeard(margin),
-            onEnd: () => {
+            onEnd: (ended) => {
+              // Read to its end, not stopped (a skip or a seek takes the reading away first).
+              if (reading.current === heard && !ended?.paused) noteEnded(margin, 'finished');
               if (reading.current === heard) reading.current = undefined;
               releaseReadingHold();
               endTurnWhenPlaying(done);
             },
           })
         : undefined;
+      readAloud = heard !== undefined;
       // No voice after all: nothing will end the hold, so the episode carries on and the words show for their time.
       if (reads && !heard) releaseReadingHold();
       reading.current = heard;
       // Shown and not read (asked not to be, or this browser has no voice): its turn is its time on screen.
       if (!heard) setTimeout(() => endTurnWhenPlaying(done), WRITTEN_SHOWN_MS);
     },
-    [playClip, markHeard, endTurnWhenPlaying, releaseReadingHold],
+    [playClip, markHeard, endTurnWhenPlaying, releaseReadingHold, noteEnded],
   );
   beginTurnRef.current = beginTurn;
 
@@ -669,7 +706,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
               setMarginPlaying(false);
               return;
             }
-            if (reading.current === heard) reading.current = undefined;
+            if (reading.current === heard) {
+              reading.current = undefined;
+              noteEnded(margin, 'finished');
+            }
             setMarginPlaying(false);
             next();
           },
@@ -678,11 +718,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // With no episode under it, the voice is what is sounding: Pause holds it (#4473).
         if (heard) setMarginPlaying(true);
         // A browser with no voice leaves the words up for the usual time, then moves on.
-        if (!heard) shownTimer.current = setTimeout(() => run === runId.current && next(), WRITTEN_SHOWN_MS);
+        if (!heard) {
+          shownTimer.current = setTimeout(() => {
+            if (run !== runId.current) return;
+            noteEnded(margin, 'finished');
+            next();
+          }, WRITTEN_SHOWN_MS);
+        }
       }
     };
     step(0);
-  }, [stopClip, playClip, markHeard]);
+  }, [stopClip, playClip, markHeard, noteEnded]);
 
   // One effect on `arrived` tells the memory every start and end, whichever path set or cleared it: a clip ending, a
   // written card's timer, the voice finishing, another Margin, a seek away or a new episode. A clip the browser blocked
@@ -1157,8 +1203,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const api = useMemo<PlayerApi>(
-    () => ({ episode, playing, loading, time, duration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, quiet, setQuiet, skip, seek, skipMargin, setRate, now, arrived, playArrived, replyParent, interruptForRecording, failed, withoutEpisode, playWithoutEpisode, registerFailureCard, recordLandmark }),
-    [episode, playing, loading, time, duration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, quiet, setQuiet, skip, seek, skipMargin, setRate, now, arrived, playArrived, replyParent, interruptForRecording, failed, withoutEpisode, playWithoutEpisode, registerFailureCard, recordLandmark],
+    () => ({ episode, playing, loading, time, duration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, quiet, setQuiet, skip, seek, skipMargin, setRate, now, arrived, playArrived, lastEnded, replyParent, interruptForRecording, failed, withoutEpisode, playWithoutEpisode, registerFailureCard, recordLandmark }),
+    [episode, playing, loading, time, duration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, quiet, setQuiet, skip, seek, skipMargin, setRate, now, arrived, playArrived, lastEnded, replyParent, interruptForRecording, failed, withoutEpisode, playWithoutEpisode, registerFailureCard, recordLandmark],
   );
 
   return (
