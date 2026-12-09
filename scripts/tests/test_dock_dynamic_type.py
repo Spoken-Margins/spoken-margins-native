@@ -55,6 +55,15 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertIn(".minimumScaleFactor(0.75)", chips)
         self.assertIn(".accessibilityShowsLargeContentViewer", chips)
 
+    def test_the_pill_placement_decides_again_whenever_the_column_heights_change(self):
+        # #5623, audit on eda0757: settling only while nothing was held kept a column lane after a longer title grew the
+        # rows, and the column's scroll hid the lane with the pill in it. PlayerPillPlacementTests covers the decision.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        handler = playback[playback.index(".onChange(of: pillPlacementHeights)"):]
+        handler = handler[:handler.index("\n")]
+        self.assertIn("settlePillPlacementSoon()", handler)
+        self.assertNotIn("heldPillPlacement", handler)
+
     def test_the_compact_transport_glyphs_stop_growing_inside_their_circles(self):
         # #5803, Test Desk on 8de22e4: the compact dock's 44 pt circles stay that size at every text size, and at
         # accessibility5 the growing glyph was clipped to "15", so back and forward looked the same.

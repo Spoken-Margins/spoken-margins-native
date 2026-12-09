@@ -659,9 +659,10 @@ struct PlaybackScreen: View {
             heldPillPlacement = pillHold.begin(key: key)
             if heldPillPlacement == nil { settlePillPlacementSoon() }
         }
-        .onChange(of: pillPlacementHeights) {
-            if heldPillPlacement == nil { settlePillPlacementSoon() }
-        }
+        // Under the same key the rows still grow and shrink (a longer title, a sleep tag, "Preparing voice…"), so every
+        // change of the column's heights decides again (audit on eda0757). They are measured without the lane, so the
+        // pill itself never moves it.
+        .onChange(of: pillPlacementHeights) { settlePillPlacementSoon() }
         .onChange(of: selectedPane) { _, pane in
             // Now's scroll view is built fresh each time, so a drag or overscroll from the last one is stale (#4816).
             timelinePull.tracker = TimelinePullTracker()
@@ -699,7 +700,8 @@ struct PlaybackScreen: View {
 
     private var pillInColumnLane: Bool { pillPlacement == .columnLane && NextMarginPill.isShowing(model: model) }
 
-    /// What the held placement is held for. A pill appearing, changing state or wrapping is none of it.
+    /// What the placement is decided for; a new key waits for the column's new heights. A pill appearing, changing state
+    /// or wrapping is none of it.
     private var pillPlacementKey: PlayerPillPlacement.Key {
         PlayerPillPlacement.Key(
             pane: dockPane, isSplit: activeSplit != nil, dockIsCompact: dockIsCompact,

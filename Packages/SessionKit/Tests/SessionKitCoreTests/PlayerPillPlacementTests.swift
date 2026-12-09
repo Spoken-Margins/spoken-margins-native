@@ -38,17 +38,30 @@ final class PlayerPillPlacementTests: XCTestCase {
         PlayerPillPlacement.Key(pane: pane, isSplit: split, dockIsCompact: pane != .now, textSize: size, columnShowsTitle: title)
     }
 
-    func testTheDecisionIsHeldWhileOnlyTheRoomChanges() {
+    func testTheSameKeyKeepsItsDecisionWhileTheRoomStaysOnOneSide() {
         var hold = PlayerPillPlacement.Hold()
         XCTAssertNil(hold.begin(key: key()))
         XCTAssertEqual(hold.settle(key: key(), columnHeight: 300, rowsHeight: 190, columnRoom: 110), .columnLane)
-        // A pill wrapping in the lane, or a status line in the rows, leaves less room; the pill stays where it is.
-        XCTAssertEqual(hold.settle(key: key(), columnHeight: 300, rowsHeight: 260, columnRoom: 10), .columnLane)
+        XCTAssertEqual(hold.settle(key: key(), columnHeight: 300, rowsHeight: 230, columnRoom: 70), .columnLane)
         XCTAssertEqual(hold.begin(key: key()), .columnLane, "the same key keeps its decision")
-        var floating = PlayerPillPlacement.Hold()
-        _ = floating.begin(key: key())
-        XCTAssertEqual(floating.settle(key: key(), columnHeight: 300, rowsHeight: 290, columnRoom: 10), .overPane)
-        XCTAssertEqual(floating.settle(key: key(), columnHeight: 300, rowsHeight: 190, columnRoom: 110), .overPane)
+    }
+
+    /// Audit on eda0757: a new item's longer title, a sleep tag or "Preparing voice…" grows the column's rows with no
+    /// change of key. The held lane then pushed the rows into the column's scroll, which rests them at the bottom, so the
+    /// lane (its first row) scrolled out of view with the pill in it. The other way round a short title after a long one
+    /// left the pill over the pane's last rows with room in the column. The rows are measured without the lane, so the
+    /// room never depends on the pill and re-deciding from it can't flap.
+    func testTheRoomCrossingTheLanesHeightDecidesAgainForTheSameKey() {
+        var hold = PlayerPillPlacement.Hold()
+        _ = hold.begin(key: key())
+        XCTAssertEqual(hold.settle(key: key(), columnHeight: 300, rowsHeight: 240, columnRoom: lane + 4), .columnLane)
+        XCTAssertEqual(hold.settle(key: key(), columnHeight: 300, rowsHeight: 290, columnRoom: 10), .overPane,
+                       "the next item's title wraps to three lines: no room for the lane")
+        XCTAssertEqual(hold.begin(key: key()), .overPane, "the new decision is the one held")
+        XCTAssertEqual(hold.settle(key: key(), columnHeight: 300, rowsHeight: 190, columnRoom: 110), .columnLane,
+                       "a short title after a long one gives the lane back")
+        XCTAssertEqual(hold.settle(key: key(), columnHeight: 300, rowsHeight: 0, columnRoom: 300), .columnLane,
+                       "rows not laid out yet change nothing")
     }
 
     /// Review on 6706318: the key changed in the same update that redrew the column, so the old pane's heights decided and
