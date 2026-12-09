@@ -1915,6 +1915,9 @@ final class Gate1AppModel: ObservableObject {
     }
 
     func handleIncomingURL(_ url: URL) {
+        // A link that arrives while a cold launch reads the Library off the main thread finishes the launch first, so
+        // it sees the restored session and the Library as it did before that read moved (#3752).
+        if launchLibraryRead.isReading { bootstrapLibraryIfNeeded() }
         if let marginLink = MarginDeepLink(url: url) { openMargin(marginLink); return }
         if clubs.open(url) { return } // a book club invite, before share links: `/c/` is on the share hosts too (#1799)
         if ShareLinkURL.isOnShareHost(url) { openShareLink(url); return }

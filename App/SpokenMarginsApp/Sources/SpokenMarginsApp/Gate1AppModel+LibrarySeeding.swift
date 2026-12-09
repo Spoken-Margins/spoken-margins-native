@@ -107,7 +107,7 @@ extension Gate1AppModel {
             }
             let recordingDraftNotice = reconcileRecordingDrafts(store: store)
             sweepMarginEndTailBackups() // an Undo the app was killed before finishing: the removal stands (#5593)
-            return LibraryBootstrapStart(store: store, recordingDraftNotice: recordingDraftNotice)
+            return LibraryBootstrapStart(store: store, recordingDraftNotice: recordingDraftNotice, activeItemIdAtStart: activeItemId)
         } catch {
             failLibraryBootstrap(error)
             return nil
@@ -137,7 +137,13 @@ extension Gate1AppModel {
             recentlyDeletedItems = deletedRows
             let availableItemIDs = Set(rows.map(\.id))
             var writtenMarginNotice: String?
-            if let restoredSession = launchData.sessions.first(where: {
+            // A launch read that came back after a link, a Shortcut or a tap opened or started an item (the main thread
+            // was free while it ran, #3752) leaves that item and its session alone instead of restoring over them.
+            let somethingStartedMeanwhile = read != nil
+                && (snapshot.sessionId != nil || activeItemId != start.activeItemIdAtStart)
+            if somethingStartedMeanwhile {
+                diagnostics["restoredSessionMode"] = "skipped_newer_start"
+            } else if let restoredSession = launchData.sessions.first(where: {
                 Self.isResumableSession($0) && availableItemIDs.contains($0.itemId)
             }), let engine {
                 activeItemId = restoredSession.itemId

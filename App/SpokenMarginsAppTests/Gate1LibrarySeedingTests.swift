@@ -211,4 +211,29 @@ final class Gate1LibrarySeedingTests: XCTestCase {
         XCTAssertEqual(afterwardRuns, 1, "the dropped launch read runs nothing")
         XCTAssertEqual(model.libraryItems.map(\.id), items)
     }
+
+    /// #3752 audit: the main thread is free while the launch reads, so a link or a tap can open an item meanwhile. The
+    /// launch read that comes back after it leaves that item open instead of putting its own pick (here the first row)
+    /// over it.
+    func testALateLaunchReadLeavesAnItemOpenedMeanwhileAlone() async throws {
+        UserDefaults.standard.set(true, forKey: Self.tourTombstoneKey) // only the listener's two items
+        try saveExistingItem()
+        var second = Gate1AppModel.makeBundledGuidedOnboardingItem()
+        second.id = "item-second"
+        second.title = "Another item the listener added"
+        try SQLiteSessionStore(path: databaseURL.path).saveItem(second)
+        let launchPick = bootstrappedModel().activeItemId
+        XCTAssertTrue(["item-existing", "item-second"].contains(launchPick), launchPick)
+        let opened = launchPick == "item-second" ? "item-existing" : "item-second"
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: databaseURL)
+
+        model.bootstrapLibraryAtLaunch {}
+        XCTAssertTrue(model.launchLibraryRead.isReading)
+        model.activeItemId = opened // what an open from a link or a tap does first
+        await model.launchLibraryRead.settled()
+
+        XCTAssertEqual(model.activeItemId, opened, "the launch's pick, \(launchPick), did not replace it")
+        XCTAssertEqual(model.diagnostics["restoredSessionMode"], "skipped_newer_start")
+        XCTAssertFalse(model.libraryItems.isEmpty, "the Library still came in")
+    }
 }

@@ -6,6 +6,9 @@ import SessionKitPersistence
 struct LibraryBootstrapStart {
     let store: SQLiteSessionStore
     let recordingDraftNotice: String?
+    /// What was open when the start ran: a launch whose read comes back after something else opened or started an item
+    /// leaves that alone rather than restore the last session over it.
+    var activeItemIdAtStart = ""
 }
 
 /// A cold launch reads the Library off the main thread (#3752).
