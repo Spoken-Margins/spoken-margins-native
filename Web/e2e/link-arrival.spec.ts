@@ -918,6 +918,28 @@ test('after the first reply leaves, the page offers the app once, and not again 
 
 const APP_CARD = 'Leave Margins on your own podcasts and articles';
 
+test('Get the app on the app card opens the join page and closes the card: it stays only until × or a button (#5802)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+  await context.route('https://spokenmargins.com/join', (route) => route.fulfill({ contentType: 'text/html', body: '<title>Join</title>' }));
+  const page = await friendPage(context);
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await playing.getByRole('button', { name: 'Write a Margin' }).click();
+  await playing.getByLabel(/Your Margin at/).fill('My answer.');
+  await playing.getByRole('button', { name: 'Save Margin' }).click();
+  const downloading = page.waitForEvent('download');
+  await playing.getByRole('button', { name: 'Save as a file' }).click();
+  await downloading;
+  const offer = playing.getByRole('region', { name: APP_CARD });
+  await expect(offer).toBeVisible();
+  const joining = context.waitForEvent('page');
+  await offer.getByRole('link', { name: 'Get the app' }).click();
+  expect((await joining).url()).toBe('https://spokenmargins.com/join');
+  await expect(offer).toHaveCount(0);
+  await context.close();
+});
+
 test('the sender’s Margin ending offers Answer <sender> in their card for 8 s while the episode plays on; then the app card reaches a friend who never replied (#5802)', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   const page = await friendPage(context);
@@ -960,6 +982,24 @@ test('the sender’s Margin ending offers Answer <sender> in their card for 8 s 
   await expect(again.getByRole('region', { name: 'Answer Web fixture' })).toBeVisible();
   await expect(again.getByRole('region', { name: 'Answer Web fixture' })).toHaveCount(0, { timeout: 12_000 });
   await expect(again.getByRole('region', { name: APP_CARD })).toHaveCount(0);
+  await context.close();
+});
+
+test('the Next Margin pill hides while Answer <sender> shows and comes back when the row leaves: one ask at a time (#5802)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const page = await friendPage(context);
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  const pill = playing.getByTestId('margins-pill');
+  await expect(pill).toContainText('Next Margin in');
+  // The written Margin at 0:30 ends with the spoken one at 2:05 still ahead, so the pill has something to offer.
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 28; });
+  const card = playing.getByRole('region', { name: 'Answer Web fixture' });
+  await expect(card).toBeVisible({ timeout: 40_000 });
+  await expect(pill).toHaveCount(0);
+  await expect(card).toHaveCount(0, { timeout: 12_000 });
+  await expect(pill).toContainText('Next Margin in');
   await context.close();
 });
 

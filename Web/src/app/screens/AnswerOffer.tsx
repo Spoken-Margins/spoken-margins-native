@@ -154,7 +154,8 @@ export function AppOffer({ canGetApp, onSee, onDismiss }: { canGetApp: boolean; 
           {words.see}
         </button>
         {canGetApp && (
-          <a className="button button-primary" href={words.href} target="_blank" rel="noopener noreferrer">
+          // The card stays until × or a button: the join page opens in a new tab, and the card is gone on the way back.
+          <a className="button button-primary" href={words.href} target="_blank" rel="noopener noreferrer" onClick={onDismiss}>
             {words.get}
           </a>
         )}

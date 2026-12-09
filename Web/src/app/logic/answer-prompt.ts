@@ -4,6 +4,7 @@
 // This is the decision alone, with no DOM, so `npm run test:web` covers it (answer-prompt.test.ts).
 import type { Margin } from '../../shared/model.ts';
 import type { InviteStorage } from './app-invite.ts';
+import { senderNameOrNone } from './reply-words.ts';
 
 /** How long the row stays, and how long it must be on screen before it counts as one of the two. */
 export const ANSWER_OFFER_MS = 8000;
@@ -21,6 +22,8 @@ export interface OfferState {
   /** The Margin that just ended, and how. */
   readonly margin: Margin;
   readonly how: MarginEnd;
+  /** The link's sender (`linkSender`): only their Margins are offered, so the row and the panel name the same person. */
+  readonly sender: string | undefined;
   /** The item open in the player now. */
   readonly episodeId: string | undefined;
   /** The open item's Margins are off for this listen (#5689). */
@@ -31,6 +34,28 @@ export interface OfferState {
   readonly anotherPlaying: boolean;
   /** The page is hidden (another tab, the phone locked). */
   readonly hidden: boolean;
+}
+
+/** Spacing, case and Unicode form make no difference to a name: "Cole", " cole ", "Cole" typed with a decomposed accent. */
+function sameName(a: string | undefined, b: string | undefined): boolean {
+  const key = (name: string | undefined) => name?.normalize('NFC').replace(/\s+/gu, ' ').trim().toLocaleLowerCase();
+  return key(a) === key(b);
+}
+
+/**
+ * Who the link is from: the reply box's sender (the packet's, #4675), or with none named the one name every named friend
+ * Margin carries. Two authors and no box name: no one, so only a Margin naming no one is the sender's.
+ */
+export function linkSender(boxSender: string | undefined, friends: readonly Margin[]): string | undefined {
+  const named = senderNameOrNone(boxSender);
+  if (named !== undefined) return named;
+  const authors = friends.map((m) => senderNameOrNone(m.author)).filter((a): a is string => a !== undefined);
+  return authors.length > 0 && authors.every((a) => sameName(a, authors[0])) ? authors[0] : undefined;
+}
+
+/** Whether a friend's Margin is the link sender's: its own author, or with a stand-in for a name, the sender's (#4107). */
+export function isSendersMargin(margin: Margin, sender: string | undefined): boolean {
+  return sameName(senderNameOrNone(margin.author) ?? sender, sender);
 }
 
 /** How many offers this browser has seen. Blocked or junk storage counts as none. */
@@ -71,7 +96,7 @@ export function markAnswered(storage: InviteStorage | undefined): void {
 }
 
 /**
- * Whether the Margin that just ended gets the answer row. Only a Margin of the link's sender (a friend's, never the
+ * Whether the Margin that just ended gets the answer row. Only a Margin of the link's sender (a friend's by that name, never the
  * listener's own or an introduction link's, whose Margins name no one to answer, #4784), heard to its end, on the item
  * open now, with nothing else asking for the screen (a composer, another Margin, a quiet listen), while the page shows,
  * and only while this browser has seen fewer than two and never answered.
@@ -80,6 +105,8 @@ export function shouldOffer(state: OfferState, storage: InviteStorage | undefine
   const { margin } = state;
   if (state.how !== 'finished') return false;
   if (!margin.author || margin.fromIntro === true) return false;
+  // Another author's Margin in the same packet: the row would name them, and the answer would go to the sender.
+  if (!isSendersMargin(margin, state.sender)) return false;
   if (state.episodeId === undefined || margin.episodeId !== state.episodeId) return false;
   if (state.quiet || state.composing || state.anotherPlaying || state.hidden) return false;
   if (hasAnswered(storage)) return false;

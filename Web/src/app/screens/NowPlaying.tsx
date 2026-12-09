@@ -20,7 +20,7 @@ import { plainError } from '../logic/messages.ts';
 import { choiceFor, hasReplyChoice, parentOf, replyRow, toggleReplying, withReplyChoice, type ReplyChoice } from '../logic/reply-choice.ts';
 import { isStarred } from '../logic/star.ts';
 import { answerLeft, canRunApp, offerAfter, type OfferMoment, type ShareEnd } from '../logic/app-invite.ts';
-import { answerWords, markAnswered, shouldOffer } from '../logic/answer-prompt.ts';
+import { answerWords, linkSender, markAnswered, shouldOffer } from '../logic/answer-prompt.ts';
 import { answerFitsBox, sendAnswer, type AnswerSent, type ReadyBox } from '../answer-send.ts';
 import { AnswerCard, AppOffer, Pitch, SentCard } from './AnswerOffer.tsx';
 import { browserStorage } from '../logic/position-mirror.ts';
@@ -287,6 +287,9 @@ function useAnswerFlow(composerOpen: boolean) {
   const arrivedId = player.arrived?.margin.id;
   const friends = episodeId ? friendMargins(data.margins.filter((m) => m.episodeId === episodeId)) : [];
   const lastFriendId = friends[friends.length - 1]?.id;
+  const box: ReadyBox | undefined = replyState.kind === 'ready' ? replyState : undefined;
+  // One name for the row, the panel and the Sent line: the link's sender, whose Margins alone get the row.
+  const sender = linkSender(box?.sender, friends);
 
   useEffect(() => {
     if (!ended || ended.seq === handled.current) return;
@@ -296,6 +299,7 @@ function useAnswerFlow(composerOpen: boolean) {
       {
         margin,
         how,
+        sender,
         episodeId,
         quiet: player.quiet,
         composing: composerOpen,
@@ -350,11 +354,7 @@ function useAnswerFlow(composerOpen: boolean) {
     setOffer(undefined);
     setAppDue((due) => due ?? 'answer-sent');
   };
-  const box: ReadyBox | undefined = replyState.kind === 'ready' ? replyState : undefined;
-  const who = (margin: Margin | undefined) => {
-    const named = margin ?? friends[0];
-    return named ? marginSenderName(named, box?.sender) : senderName(box?.sender);
-  };
+  const who = senderName(sender);
   return { box, offer: shownOffer, setOffer, sent, onSent, onShareAnswered, appCard, setAppCard, pitch, setPitch, canGetApp, who };
 }
 
@@ -499,7 +499,7 @@ export function NowPlaying({
   const box = flow.box;
   const sendTo: SendTo | undefined = box
     ? {
-        who: senderName(box.sender),
+        who: flow.who,
         fits: (m) => answerFitsBox(m, box),
         send: (m, name) => sendAnswer(data, episode, show, m, box, name),
         onSent: flow.onSent,
@@ -507,12 +507,12 @@ export function NowPlaying({
     : undefined;
   // The answer row, or after a sent answer the Sent line, where the sender's Margin was (#5802).
   const answerSlot = flow.sent ? (
-    <SentCard who={flow.who(flow.sent)} />
+    <SentCard who={flow.who} />
   ) : flow.offer && !composer ? (
     <AnswerCard
       key={flow.offer.seq}
       margin={flow.offer.margin}
-      who={flow.who(flow.offer.margin)}
+      who={flow.who}
       onSpeak={() => flow.offer && startAnswer('record', flow.offer.margin)}
       onType={() => flow.offer && startAnswer('write', flow.offer.margin)}
       onLeave={() => flow.setOffer(undefined)}
@@ -695,7 +695,8 @@ export function NowPlaying({
             onDismiss={() => flow.setAppCard(false)}
           />
         )}
-        {!composer && (
+        {/* One ask at a time: the pill hides while the answer row or the Sent line shows, and comes back after (#5802). */}
+        {!composer && !flow.offer && !flow.sent && (
         <NextMarginPill
           next={next}
           quiet={player.quiet}
@@ -757,7 +758,7 @@ export function NowPlaying({
         </div>
         )}
       </div>
-      {flow.pitch && <Pitch who={flow.who(undefined)} canGetApp={flow.canGetApp} onClose={() => flow.setPitch(false)} />}
+      {flow.pitch && <Pitch who={flow.who} canGetApp={flow.canGetApp} onClose={() => flow.setPitch(false)} />}
     </div>
   );
 }
