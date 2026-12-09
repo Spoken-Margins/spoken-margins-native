@@ -160,9 +160,10 @@ public actor GrownNotesWriter {
                 report.waitingForDownload += 1
                 continue
             }
-            // A second round only when the first found one of the app's own notes from a lost record under a note's name
-            // (rule 10): it is taken as closed, holding its Margins, and the plan is made again around it.
-            for _ in 0..<2 {
+            // When a note's name holds one of the app's own notes from a lost record (rule 10), it is taken as closed,
+            // holding its Margins, and the rest of the round stops: that plan still put those Margins in other notes. The
+            // plan is made again around it, until a round adopts nothing. Each adoption adds a record, so it ends.
+            for _ in 0...(item.margins.count + 1) {
                 let planned = GrownNotesPlan.plan(
                     itemID: item.id, margins: item.margins, records: itemRecords().map(\.planRecord), shape: destination.shape,
                     linksNotes: destination.linksNotes
@@ -171,7 +172,10 @@ public actor GrownNotesWriter {
                 for note in planned {
                     do {
                         let outcome = try write(note, item: item, destination: destination, folder: notesFolder, records: &records, journal: &journal, report: &report)
-                        if outcome == .adopted { adopted = true }
+                        if outcome == .adopted {
+                            adopted = true
+                            break
+                        }
                     } catch {
                         report.failures.append(error.localizedDescription)
                     }

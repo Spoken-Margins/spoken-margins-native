@@ -392,6 +392,18 @@ final class GrownNotesTests: XCTestCase {
         XCTAssertFalse(try read("The Quiet Engine – more.md").contains("One"), "Margin one stays only in its first note")
     }
 
+    func testFolderAddedAgainAsANotePerMarginMakesNoCopy() async throws {
+        let margins = [margin("m1", "One"), margin("m2", "Two", ms: 900_000)]
+        try await deliver(item(margins))
+        var again = destination(shape: .margin)
+        again.id = "dest-2"
+        // The source note comes first in the plan and is adopted; the Margin notes planned beside it must not be written.
+        try await deliver(item(margins), again)
+        XCTAssertEqual(files(), ["The Quiet Engine.md"])
+        try await deliver(item(margins), again)
+        XCTAssertEqual(files(), ["The Quiet Engine.md"])
+    }
+
     // MARK: Storage
 
     func testDestinationStoreRoundTripsAndOldFileNeverHoldsANewFolder() throws {
