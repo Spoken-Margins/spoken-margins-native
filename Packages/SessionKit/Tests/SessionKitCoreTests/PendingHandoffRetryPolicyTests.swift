@@ -181,6 +181,12 @@ final class PendingHandoffRetryPolicyTests: XCTestCase {
                 XCTAssertEqual(pass.undecidedWaitingCount, state == .unknown ? 1 : 0)
             }
         }
+
+        // An offline error before the network reports waits as before and asks for no extra retry.
+        let offline = FakeHandoffStore(pending: ["offline"])
+        let pass = await offline.drain(network: .unknown) { _ in throw URLError(.notConnectedToInternet) }
+        XCTAssertEqual(pass.outcomes.map(\.outcome), [.waitingForNetwork])
+        XCTAssertEqual(pass.undecidedWaitingCount, 0)
     }
 
     /// Offline sharing (#1546) still works with the network known: offline waits, and back online it imports.

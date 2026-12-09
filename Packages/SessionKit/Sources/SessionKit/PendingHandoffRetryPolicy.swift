@@ -43,6 +43,11 @@ public enum PendingHandoffRetryPolicy {
     /// own limits, so they always wait, online or not.
     public static let siteDidNotAnswerURLErrorCodes: Set<URLError.Code> = [.timedOut, .cannotConnectToHost, .networkConnectionLost]
 
+    /// True when `error`, or an error it wraps, says the link's host name can't be looked up.
+    public static func isHostNotFound(_ error: any Error) -> Bool {
+        transientCode(error, depth: 0).map(hostNotFoundURLErrorCodes.contains) ?? false
+    }
+
     /// True when the device is online and `error` is a failure that counts toward failing the link (#5640).
     public static func countsAsOnlineFailure(_ error: any Error, network: PendingHandoffNetworkState) -> Bool {
         guard network == .online, let code = transientCode(error, depth: 0) else { return false }
@@ -200,7 +205,8 @@ public enum PendingHandoffOutcome: Equatable, Sendable {
 public enum PendingHandoffDrain {
     public struct Report: Equatable, Sendable {
         public var outcomes: [(id: String, outcome: PendingHandoffOutcome)]
-        /// Links left waiting only because the network hadn't reported yet, so nobody knew if the phone was online (#5640).
+        /// Links whose host couldn't be found, left waiting only because the network hadn't reported yet, so nobody
+        /// knew if the phone was online (#5640). Online they would have failed.
         public var undecidedWaitingCount = 0
         public var waitingCount: Int { outcomes.filter { $0.outcome == .waitingForNetwork }.count }
         public var quarantinedCount: Int {
@@ -271,7 +277,10 @@ public enum PendingHandoffDrain {
                 case .imported, .waitingForNetwork, .missing:
                     break
                 }
-                if decided == .waitingForNetwork, state == .unknown { report.undecidedWaitingCount += 1 }
+                if decided == .waitingForNetwork, state == .unknown,
+                   PendingHandoffRetryPolicy.isHostNotFound(error) {
+                    report.undecidedWaitingCount += 1
+                }
                 outcome = decided
             }
             if outcome != .waitingForNetwork { onlineFailures?.clear(payloadID) }
