@@ -173,4 +173,102 @@ final class Gate1LibrarySeedingTests: XCTestCase {
                       model.diagnostics["libraryBootstrap"] ?? "no libraryBootstrap diagnostic")
         XCTAssertEqual(try Data(contentsOf: databaseURL), unreadable, "the unreadable library file is left as it was")
     }
+
+    /// #3752: a cold launch reads the Library off the main thread and ends with the same Library as the main-thread
+    /// bootstrap, then runs its `afterward` (the first-run opening's setup) once, and `settled()` returns after it.
+    func testTheLaunchReadEndsWithTheSameLibraryAndRunsAfterwardOnce() async throws {
+        try saveExistingItem()
+        let reference = bootstrappedModel()
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: databaseURL)
+        var afterwardRuns = 0
+
+        model.bootstrapLibraryAtLaunch { afterwardRuns += 1 }
+        await model.launchLibraryRead.settled()
+
+        XCTAssertEqual(afterwardRuns, 1)
+        XCTAssertFalse(model.launchLibraryRead.isReading)
+        XCTAssertEqual(model.libraryItems.map(\.id), reference.libraryItems.map(\.id))
+        XCTAssertEqual(model.diagnostics["libraryBootstrap"], reference.diagnostics["libraryBootstrap"])
+        XCTAssertNil(model.libraryAccessError)
+    }
+
+    /// #3752: a caller that needs the Library while the launch's read runs (a link, a Shortcut) finishes the launch on the
+    /// main thread at once; the launch's own read is then dropped, and `afterward` still runs once.
+    func testACallerDuringTheLaunchReadFinishesItAndTheLaunchReadIsDropped() async throws {
+        try saveExistingItem()
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: databaseURL)
+        var afterwardRuns = 0
+
+        model.bootstrapLibraryAtLaunch { afterwardRuns += 1 }
+        XCTAssertTrue(model.launchLibraryRead.isReading, "the read is on its way, the Library not in yet")
+        model.bootstrapLibraryIfNeeded()
+
+        XCTAssertFalse(model.libraryItems.isEmpty, "the caller has its Library on the next line")
+        XCTAssertEqual(afterwardRuns, 1)
+        let items = model.libraryItems.map(\.id)
+        await model.launchLibraryRead.settled()
+        await model.launchLibraryRead.launchTask?.value // the launch's read came back and found it was taken over
+        XCTAssertEqual(afterwardRuns, 1, "the dropped launch read runs nothing")
+        XCTAssertEqual(model.libraryItems.map(\.id), items)
+    }
+
+    /// #3752 audit: the main thread is free while the launch reads, so a link or a tap can open an item meanwhile. The
+    /// launch read that comes back after it leaves that item open instead of putting its own pick (here the first row)
+    /// over it.
+    func testALateLaunchReadLeavesAnItemOpenedMeanwhileAlone() async throws {
+        UserDefaults.standard.set(true, forKey: Self.tourTombstoneKey) // only the listener's two items
+        try saveExistingItem()
+        var second = Gate1AppModel.makeBundledGuidedOnboardingItem()
+        second.id = "item-second"
+        second.title = "Another item the listener added"
+        try SQLiteSessionStore(path: databaseURL.path).saveItem(second)
+        let launchPick = bootstrappedModel().activeItemId
+        XCTAssertTrue(["item-existing", "item-second"].contains(launchPick), launchPick)
+        let opened = launchPick == "item-second" ? "item-existing" : "item-second"
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: databaseURL)
+
+        model.bootstrapLibraryAtLaunch {}
+        XCTAssertTrue(model.launchLibraryRead.isReading)
+        model.activeItemId = opened // what an open from a link or a tap does first
+        await model.launchLibraryRead.settled()
+
+        XCTAssertEqual(model.activeItemId, opened, "the launch's pick, \(launchPick), did not replace it")
+        XCTAssertEqual(model.diagnostics["restoredSessionMode"], "skipped_newer_start")
+        XCTAssertFalse(model.libraryItems.isEmpty, "the Library still came in")
+    }
+
+    /// #3752 audit: an intent that runs during the launch's read (Record a Margin from the Action Button) sees the model
+    /// only once the Library and the restored session are in, so it never decides on an empty app.
+    func testAnIntentGetsTheModelOnlyAfterTheLaunchRead() async throws {
+        try saveExistingItem()
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: databaseURL)
+        let prior = ListeningEditionShortcutBridge.model
+        ListeningEditionShortcutBridge.model = model
+        defer { ListeningEditionShortcutBridge.model = prior }
+
+        model.bootstrapLibraryAtLaunch {}
+        XCTAssertTrue(model.launchLibraryRead.isReading)
+        let seen = await ListeningEditionShortcutBridge.settledModel()
+
+        XCTAssertTrue(seen === model)
+        XCTAssertFalse(model.launchLibraryRead.isReading)
+        XCTAssertTrue(model.libraryItems.contains { $0.id == "item-existing" })
+    }
+
+    /// #3752 audit: a Lock Screen or Live Activity command that arrives during the launch's read (whatever created the
+    /// engine meanwhile) runs only once the Library and the restored session are in.
+    func testACompactCommandDuringTheLaunchReadWaitsForIt() async throws {
+        try saveExistingItem()
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: databaseURL)
+        var itemsSeenByCommand: [String]?
+
+        model.bootstrapLibraryAtLaunch {}
+        XCTAssertTrue(model.launchLibraryRead.isReading)
+        model.afterLaunchLibraryRead { itemsSeenByCommand = $0.libraryItems.map(\.id) }
+        XCTAssertNil(itemsSeenByCommand, "not run while the read runs")
+        await model.launchLibraryRead.settled()
+        for _ in 0..<100 where itemsSeenByCommand == nil { await Task.yield() } // the waiting task resumes after settled()
+
+        XCTAssertEqual(itemsSeenByCommand?.contains("item-existing"), true)
+    }
 }

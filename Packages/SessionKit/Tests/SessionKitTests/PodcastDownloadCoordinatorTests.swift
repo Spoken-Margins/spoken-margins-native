@@ -425,6 +425,36 @@ final class PodcastDownloadCoordinatorTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appending(path: "active.mp3").path))
     }
 
+    /// The launch's ledger read for the restored episode is made off the main thread (#3752). It is used only while the
+    /// active item is the one it was when the read was planned: a start in between may have protected a row it missed.
+    func testALaunchPrefetchIsUsedOnlyWhileTheActiveItemIsUnchanged() throws {
+        let fixture = try makeFixture()
+        for id in ["restored", "other"] {
+            try fixture.store.saveOwnedOfflineAsset(OwnedOfflineAsset(
+                id: "asset-\(id)", itemId: id, category: .podcast, relativePath: "PodcastAudio/\(id).mp3",
+                byteCount: 3, isReproducible: true
+            ))
+        }
+        let coordinator = try PodcastDownloadCoordinator(store: fixture.store, applicationSupportDirectory: fixture.support,
+            cacheLimit: .five, monitorsNetwork: false, connectivity: NoConnectivity(), usesBackgroundSession: false)
+        func protections() throws -> [String: Set<OfflineProtectionReason>] {
+            Dictionary(uniqueKeysWithValues: try fixture.store.loadOwnedOfflineAssets().map { ($0.id, $0.protections) })
+        }
+
+        // Unchanged: the prefetch is used, and the protection lands on the restored episode.
+        let ready = coordinator.activeItemPrefetch(for: "restored").read()
+        coordinator.configureActiveItem("restored", prefetched: ready)
+        XCTAssertEqual(try protections(), ["asset-restored": [.activePlayback], "asset-other": []])
+
+        // Planned while "restored" was active, then "other" started: the prefetch lacks "other"'s new protection, so the
+        // coordinator reads again and takes it off.
+        let planned = coordinator.activeItemPrefetch(for: "restored").read()
+        coordinator.configureActiveItem("other")
+        coordinator.configureActiveItem("restored", prefetched: planned)
+        XCTAssertEqual(try protections(), ["asset-restored": [.activePlayback], "asset-other": []],
+                       "only the episode now playing holds the protection")
+    }
+
     func testDeletionWhileHeadIsSuspendedCannotRecreateDownload() async throws {
         let fixture = try makeFixture()
         let head = DownloadHeadGate()

@@ -269,18 +269,48 @@ public final class PodcastDownloadCoordinator: NSObject, ObservableObject, @unch
         return nil
     }
 
-    public func configureActiveItem(_ itemId: String?) {
+    /// A read of what `configureActiveItem(itemId)` will look at, to run off the main thread before it (#3752): the launch
+    /// that restores a podcast runs it beside the Library read. `configureActiveItem(_:prefetched:)` uses the result only if
+    /// the active item is still the one it was when this was made, so no other start can have moved the protection since.
+    public struct ActiveItemPrefetch: Sendable {
+        fileprivate let store: SQLiteSessionStore
+        fileprivate let itemId: String
+        fileprivate let activePath: String?
+        fileprivate let previousActiveItemId: String?
+
+        public func read() -> Ready {
+            Ready(protection: ActivePlaybackProtection.prefetch(in: store, toItem: itemId, activePath: activePath),
+                  previousActiveItemId: previousActiveItemId)
+        }
+
+        public struct Ready: Sendable {
+            fileprivate let protection: ActivePlaybackProtection.Prefetch
+            fileprivate let previousActiveItemId: String?
+        }
+    }
+
+    public func activeItemPrefetch(for itemId: String) -> ActiveItemPrefetch {
+        ActiveItemPrefetch(store: store, itemId: itemId, activePath: activePath(for: itemId), previousActiveItemId: activeItemId)
+    }
+
+    private func activePath(for itemId: String?) -> String? {
+        itemId.flatMap { recordsByItemId[$0]?.localRelativePath }.map { "PodcastAudio/\($0)" }
+    }
+
+    public func configureActiveItem(_ itemId: String?, prefetched: ActiveItemPrefetch.Ready? = nil) {
+        // A prefetch made while another item was active may miss a row that start protected: read again (#3752).
+        let usable = prefetched.flatMap { $0.previousActiveItemId == activeItemId ? $0.protection : nil }
         activeItemId = itemId
         // The shared ledger can evict independently of the podcast cache.
         // Keep protection for the whole listening session, including Margins
         // and paused playback, and transfer it only when the active item changes.
-        let activePath = itemId.flatMap { recordsByItemId[$0]?.localRelativePath }
-            .map { "PodcastAudio/\($0)" }
+        let activePath = self.activePath(for: itemId)
         // Stays on the main actor on purpose: the protection must be in the ledger before any eviction that
         // follows this call (#287, #530; testAnEpisodeThatStartsPlayingDuringEvictionIsNotDeleted). A queued
         // write could land after the ledger had already chosen this episode to delete.
         // Reads only the rows that can change, not the whole ledger (#3752).
-        ActivePlaybackProtection.move(in: store, toItem: itemId, activePath: activePath)
+        // `move` itself drops a prefetch made for another item or path.
+        ActivePlaybackProtection.move(in: store, toItem: itemId, activePath: activePath, prefetched: usable)
         guard let itemId, var record = recordsByItemId[itemId] else { return }
         record.lastPlayedAt = Date()
         record.updatedAt = Date()

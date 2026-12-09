@@ -239,7 +239,7 @@ struct AddVoiceMarginToSpokenMarginsIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         // The same weak reference the other Margin actions use; the app sets it at launch.
-        guard let model = ListeningEditionShortcutBridge.model else {
+        guard let model = await ListeningEditionShortcutBridge.settledModel() else {
             throw AddMarginShortcutError.libraryUnavailable
         }
         let itemId = item?.id

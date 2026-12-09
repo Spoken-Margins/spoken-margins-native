@@ -17,12 +17,19 @@ public enum ActivePlaybackProtection {
     @discardableResult
     public static func move(
         in store: SQLiteSessionStore, toItem itemId: String?, activePath: String?,
-        labels: MainThreadOperationLabels = .shared
+        prefetched: Prefetch? = nil, labels: MainThreadOperationLabels = .shared
     ) -> Int {
-        let candidates = labels.scoped(readLabel) {
-            (try? store.loadOwnedOfflineAssets(
-                category: .podcast, itemId: itemId, relativePath: activePath, holding: .activePlayback
-            )) ?? []
+        let candidates: [OwnedOfflineAsset]
+        if let prefetched, prefetched.itemId == itemId, prefetched.activePath == activePath {
+            // Read off the main thread a moment ago (#3752), plus the item's own rows again: those come through the
+            // `item_id` index, so they cost little, and a row the item gained since the prefetch is still protected.
+            let fresh = labels.scoped(readLabel) {
+                itemId.map { id in ((try? store.loadOwnedOfflineAssets(itemId: id)) ?? []).filter { $0.category == .podcast } } ?? []
+            }
+            let freshIds = Set(fresh.map(\.id))
+            candidates = fresh + prefetched.candidates.filter { !freshIds.contains($0.id) }
+        } else {
+            candidates = labels.scoped(readLabel) { readCandidates(in: store, toItem: itemId, activePath: activePath) }
         }
         var changed = 0
         for asset in candidates {
@@ -40,5 +47,29 @@ public enum ActivePlaybackProtection {
             if saved != nil { changed += 1 }
         }
         return changed
+    }
+
+    /// The rows a `move` to `itemId` would look at, read ahead of it (#3752). The read is the slow half: it scans the whole
+    /// ledger, and a cold launch that restored a podcast waited on it for 5 s on the main thread until iOS killed the app
+    /// (Build 39, 2026-12-07). A launch reads it off the main thread, beside the Library, and hands it to `move`.
+    ///
+    /// The writes still run in `move`, on the caller's thread, so the protection is in the ledger before any eviction that
+    /// follows the call, as before. Each write reads its row again in a transaction, so a row that changed or went in
+    /// between is written from what it holds then. The caller must only pass a prefetch when nothing else can have given
+    /// a row `activePlayback` since it was read; `PodcastDownloadCoordinator` checks that the active item is unchanged.
+    public struct Prefetch: Sendable {
+        public let itemId: String?
+        public let activePath: String?
+        public let candidates: [OwnedOfflineAsset]
+    }
+
+    public static func prefetch(in store: SQLiteSessionStore, toItem itemId: String?, activePath: String?) -> Prefetch {
+        Prefetch(itemId: itemId, activePath: activePath, candidates: readCandidates(in: store, toItem: itemId, activePath: activePath))
+    }
+
+    private static func readCandidates(in store: SQLiteSessionStore, toItem itemId: String?, activePath: String?) -> [OwnedOfflineAsset] {
+        (try? store.loadOwnedOfflineAssets(
+            category: .podcast, itemId: itemId, relativePath: activePath, holding: .activePlayback
+        )) ?? []
     }
 }

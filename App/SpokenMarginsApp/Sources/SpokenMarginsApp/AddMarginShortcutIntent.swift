@@ -238,7 +238,7 @@ struct AddMarginToSpokenMarginsIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         // The same weak reference the Listening Edition action uses; the app sets it at launch,
         // including when a shortcut launches the app in the background.
-        guard let model = ListeningEditionShortcutBridge.model else {
+        guard let model = await ListeningEditionShortcutBridge.settledModel() else {
             throw AddMarginShortcutError.libraryUnavailable
         }
         let filed = try await AddMarginShortcutAction.perform(

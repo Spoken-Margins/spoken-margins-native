@@ -479,6 +479,7 @@ final class Gate1AppModel: ObservableObject {
     var followedSourceCoordinator: FollowedSourceCoordinator?
     /// A fresh install: the Library was empty before the welcome sample was added (B1 drawer).
     var libraryWasEmptyAtLaunch = false
+    let launchLibraryRead = LaunchLibraryRead() // a cold launch reads the Library off the main thread (#3752)
     var readablePageExtractor: any ReadablePageExtracting = AppOwnedReadablePageExtractor() // tests replace it (#223)
     let sharedLinkVoiceover = SharedLinkVoiceover() // tests replace its page fetch (#810)
     var followDiscovery = FollowDiscoveryState() // suggestion checks, shared discoveries and their cooldown (#2653)
@@ -1914,6 +1915,9 @@ final class Gate1AppModel: ObservableObject {
     }
 
     func handleIncomingURL(_ url: URL) {
+        // A link that arrives while a cold launch reads the Library off the main thread finishes the launch first, so
+        // it sees the restored session and the Library as it did before that read moved (#3752).
+        if launchLibraryRead.isReading { bootstrapLibraryIfNeeded() }
         if let marginLink = MarginDeepLink(url: url) { openMargin(marginLink); return }
         if clubs.open(url) { return } // a book club invite, before share links: `/c/` is on the share hosts too (#1799)
         if ShareLinkURL.isOnShareHost(url) { openShareLink(url); return }

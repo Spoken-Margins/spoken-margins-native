@@ -274,7 +274,14 @@ final class ClubCoordinator: ObservableObject {
         return made
     }
 
-    private func openStore() throws -> SQLiteSessionStore {
+    /// Waits for a cold launch's Library read, which runs off the main thread, instead of taking it over: a check that
+    /// comes as the app turns active would otherwise make that read on the main thread after all (#3752).
+    private func openStore() async throws -> SQLiteSessionStore {
+        await model?.launchLibraryRead.settled()
+        return try openStoreNow()
+    }
+
+    private func openStoreNow() throws -> SQLiteSessionStore {
         guard let model else { throw CancellationError() }
         model.bootstrapLibraryIfNeeded()
         return try model.requireStore()
@@ -310,7 +317,7 @@ final class ClubCoordinator: ObservableObject {
     }
 
     func reloadRecords() async {
-        guard let store = try? openStore() else { return }
+        guard let store = try? await openStore() else { return }
         let loaded = (try? await StoreReader(store).read { try $0.loadClubs() }) ?? []
         records = loaded.sorted { ClubFeed.sortDate(of: $0) > ClubFeed.sortDate(of: $1) }
     }
