@@ -52,7 +52,9 @@ final class MissingPageCheckTests: XCTestCase {
             "PAGE NOT FOUND", "Error 404", "404 Error", "Error 404 - Not Found", "404 – Page Not Found!", "Oops! Page not found.",
             "Sorry, page not found", "Page not found · GitHub · GitHub", "File not found · GitHub", "Page Not Found | The Atlantic",
             "The Atlantic | Page Not Found", "This page doesn’t exist", "This page doesn't exist - Example News",
-            "The page cannot be found", "410 Gone", "Page not found 404", "404 | Page not found", "Ｐａｇｅ ｎｏｔ ｆｏｕｎｄ"
+            "The page cannot be found", "410 Gone", "Page not found 404", "404 | Page not found", "Ｐａｇｅ ｎｏｔ ｆｏｕｎｄ",
+            "Page cannot be found", "Oops, that page can't be found", "Sorry, we couldn't find that page",
+            "The page you requested could not be found", "We can’t find that page | Example", "Whoops! 404"
         ]
         for title in titles { XCTAssertTrue(isMissing(page(title)), title) }
     }
@@ -77,6 +79,9 @@ final class MissingPageCheckTests: XCTestCase {
     func testAnArticleQuotingASiteSentenceOffThatSiteImports() {
         let quote = "Editors were puzzled when it said \"Wikipedia does not have an article with this exact name.\" Here is why."
         XCTAssertFalse(isMissing(page("When Wikipedia forgets", quote, url: "https://blog.example/wiki-gaps")))
+        // A long GitHub README that jokes with GitHub's own missing-page line is still a README.
+        let readme = "# Droids\n\nThis is not the web page you are looking for. " + longArticle
+        XCTAssertFalse(isMissing(page("droids/README.md", readme, url: "https://github.com/someone/droids")))
         // The same sentence on a Wikipedia language site is its missing page.
         XCTAssertTrue(isMissing(page("Kein Artikel", "**Wikipedia does not have an article with this exact name.**", url: "https://de.wikipedia.org/wiki/X")))
     }

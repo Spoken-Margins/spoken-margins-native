@@ -14,7 +14,7 @@ public enum MissingPageCheck {
     public static let reason = "\(reasonPrefix) the site showed its missing-page message instead of an article."
     static let reasonPrefix = "Page not found:"
 
-    /// Pages longer than this are never judged missing by their title alone (a site's 404 page is short; Wikipedia's,
+    /// Pages longer than this are never judged missing (a site's 404 page is short; Wikipedia's,
     /// with its list of sister projects, is about 300 words).
     static let titleRuleWordLimit = 600
 
@@ -44,9 +44,9 @@ public enum MissingPageCheck {
     }
 
     public static func isMissingPage(title: String, text: String, url: String) -> Bool {
-        if siteSaysMissing(text: text, url: url) { return true }
+        // Only short pages: a long page that quotes a missing-page sentence or is titled "Not Found" is an article.
         guard wordCount(text) <= titleRuleWordLimit else { return false }
-        return titleSaysMissing(title)
+        return siteSaysMissing(text: text, url: url) || titleSaysMissing(title)
     }
 
     // MARK: - Title
@@ -63,12 +63,17 @@ public enum MissingPageCheck {
         return parts.contains { isNotFoundPhrase(normalized($0)) }
     }
 
-    private static let leadingFiller: Set<String> = ["oops", "sorry", "error", "the"]
+    private static let leadingFiller: Set<String> = ["oops", "whoops", "sorry", "error", "the"]
     private static let notFoundRemainders: Set<String> = [
         "not found", "page not found", "file not found", "document not found", "article not found", "content not found",
         "page cannot be found", "page could not be found", "page can not be found", "page cant be found",
         "page does not exist", "page doesnt exist", "this page does not exist", "this page doesnt exist",
-        "page no longer exists", "this page no longer exists", "page missing", "nothing found"
+        "page no longer exists", "this page no longer exists", "page missing", "nothing found",
+        "that page cant be found", "that page cannot be found", "that page could not be found",
+        "page you requested could not be found", "page you requested cannot be found", "page you requested was not found",
+        "page you are looking for could not be found", "page you are looking for cannot be found",
+        "we cant find that page", "we couldnt find that page", "we cant find the page", "we couldnt find the page",
+        "we cant find this page", "we couldnt find this page"
     ]
 
     /// "404", "error 404", "oops page not found", "404 not found", "page not found 404". Words like "oops" and "error"
