@@ -394,7 +394,8 @@ struct ExperienceItemDetailScreen: View {
             .task {
                 await sentLinks.load() // the listener's own links, so opening one never signals it (#5275)
                 // A row's ▶ opened this page because the preview is due (#5704): press Play once the links are read, so
-                // the preview's starts send "Opened".
+                // the preview's starts send "Opened". A page gone while the links were read presses nothing.
+                guard !Task.isCancelled else { return }
                 if model.takeRowStartPlay(itemId: model.selectedItem.id) {
                     playTapped(holdsEarlyTap: !newSharedMargins.isEmpty, fromRow: true)
                 }
