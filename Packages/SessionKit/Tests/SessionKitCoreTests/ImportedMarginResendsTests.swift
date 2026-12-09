@@ -998,6 +998,26 @@ final class ImportedMarginResendsTests: XCTestCase {
         XCTAssertEqual(try margins().map(\.resolution), [placedOnTheSentence])
     }
 
+    private func withClips(_ packet: Packet, _ clips: LandmarkClipPair) -> Packet {
+        Packet(digest: packet.digest, label: packet.label, itemId: packet.itemId, margins: packet.margins.map {
+            var margin = $0
+            margin.landmarkClips = clips
+            return margin
+        }, links: packet.links)
+    }
+
+    private let clips = LandmarkClipPair(
+        clip: LandmarkClip(clipStartMs: 52_000, clipEndMs: 60_000, hashes: "AAAAAAA="), after: nil)
+
+    /// A friend's older build sent the Margin with no landmark clips; their newer build sends it again with them, so a
+    /// streamed copy can place the Margin the listener already holds (#6017, audit on 1706775).
+    func testAHeldMarginWithoutClipsTakesTheClipsOfItsResend() throws {
+        _ = try send(packet("O", from: "Ada", [("love this", 60_000)]))
+        XCTAssertNil(try XCTUnwrap(margins().first).landmarkClips)
+        _ = try send(withClips(packet("U", from: "Ada", [("love this", 60_000)]), clips))
+        XCTAssertEqual(try margins().map(\.landmarkClips), [clips])
+    }
+
     // The co-op packet check keys copies with `CopyKey`; it must pair the same Margins `plan` does (#5580).
 
     private func copyKey(_ packet: Packet) throws -> ImportedMarginResends.CopyKey {

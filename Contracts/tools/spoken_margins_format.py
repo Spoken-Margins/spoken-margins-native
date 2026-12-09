@@ -50,6 +50,7 @@ FINGERPRINT_SPINE_VERSION = 'spoken-margins.edition-fingerprint-spine.v1'
 PHRASE_SKETCH_VERSION = 'spoken-margins.transcript-phrase-sketch.v1'
 CONVERSATION_VERSION = 'spoken-margins.margin-conversation.v1'
 SENDER_IDENTITY_VERSION = 'spoken-margins.sender-identity.v1'
+LANDMARK_FINGERPRINTS_VERSION = 'spoken-margins.landmark-fingerprints.v1'
 
 # SpokenMarginsPackageArchive.supportedRequiredCapabilities
 SUPPORTED_REQUIRED_CAPABILITIES = frozenset({COMMENTARY_LAYER_VERSION, EMBEDDED_TEXT_ITEM_VERSION})
@@ -63,6 +64,9 @@ ARTIFACT_VERSIONS = {
     'embedded_text_item': EMBEDDED_TEXT_ITEM_VERSION,
     'conversation': CONVERSATION_VERSION,
     'sender_identity': SENDER_IDENTITY_VERSION,
+    # Sound fingerprints around each podcast Margin (#6017; docs/landmark-fingerprint.md). Optional; readers that
+    # can't use it skip it, so no list of its keys is closed here.
+    'landmark_fingerprints': LANDMARK_FINGERPRINTS_VERSION,
 }
 # A kind whose version doesn't match is refused even when it isn't required (the reader can't skip it).
 ALWAYS_REQUIRED_KINDS = frozenset({'commentary_layer', 'embedded_text_item'})
@@ -199,6 +203,10 @@ SWIFT_TYPES = {
     'MarginConversationArtifact': {
         'id': 'String', 'schemaVersion': 'String', 'replies': '[Reply]'},
     'SenderIdentityArtifact': {'id': 'String', 'schemaVersion': 'String', 'senderId': 'String'},
+    'LandmarkFingerprintArtifact': {
+        'id': 'String', 'schemaVersion': 'String', 'algorithm': 'String', 'margins': '[Entry]'},
+    'LandmarkFingerprintArtifact.Entry': {'packageScopedId': 'String', 'clip': 'LandmarkClip', 'after': 'LandmarkClip?'},
+    'LandmarkClip': {'clipStartMs': 'Int', 'clipEndMs': 'Int', 'hashes': 'String'},
     'MarginConversationArtifact.Reply': {
         'packageScopedId': 'String', 'conversationId': 'String', 'parentPackageDigest': 'String',
         'parentPackageScopedId': 'String'},
@@ -229,7 +237,10 @@ KIND_SWIFT_TYPE = {
     'embedded_text_item': 'EmbeddedTextItemArtifact',
     'conversation': 'MarginConversationArtifact',
     'sender_identity': 'SenderIdentityArtifact',
+    'landmark_fingerprints': 'LandmarkFingerprintArtifact',
 }
+# Optional kinds the app decodes leniently: one that doesn't decode is skipped, never a reason to refuse the packet.
+LENIENT_KINDS = frozenset({'landmark_fingerprints'})
 
 MAX_PACKAGE_BYTES = 100 * 1024 * 1024
 MAX_MANIFEST_BYTES = 1 * 1024 * 1024
@@ -903,6 +914,9 @@ def _decode_artifacts(report, manifest, entries):
                 for entry in value[list_key]:
                     _unknown_keys(report, entry, entry_keys, entry_context)
         problem = decode_problem(value, KIND_SWIFT_TYPE[kind])
+        if problem and kind in LENIENT_KINDS and not descriptor['required']:
+            report.warn('skipped-artifact', f'optional {kind} does not decode ({problem}); readers skip it', where)
+            continue
         if problem:
             _refuse(report, 'invalid-manifest', f'{kind} does not decode: {problem}', where)
         if _canon(value['id']) != _canon(descriptor['id']) or value.get('schemaVersion') != version:

@@ -1007,6 +1007,8 @@ function WriteMargin({
     const margin = withCopyLength(withReplyChoice({ id: newId(), episodeId, atSeconds: at, createdAt: new Date().toISOString(), text: value }, reply), copyLength);
     try {
       await data.addMargin(margin);
+      // Its landmark clips are cut from the copy playing, after the save and never in its way (#6017).
+      player.recordLandmark(margin);
       toast(`Margin saved at ${formatClock(at)}.`);
       onDone();
     } catch (error) {
@@ -1224,6 +1226,8 @@ function RecordMargin({
       try {
         await data.addMargin(margin);
         saved.current = margin;
+        // Its landmark clips are cut from the copy playing, after the save and never in its way (#6017).
+        player.recordLandmark(margin);
         setSaving('saved');
         // The episode carries on: the Margin is kept, and the words can be changed while it plays.
         resume();

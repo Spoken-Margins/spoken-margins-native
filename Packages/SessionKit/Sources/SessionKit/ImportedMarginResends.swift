@@ -314,6 +314,9 @@ public enum ImportedMarginResends {
                 margin.followSenderReadAloud(of: incoming, arrivedAt: layer.importedAt)
                 margin.followSenderLeadIn(of: incoming, arrivedAt: layer.importedAt)
                 margin.takePlacement(of: incoming)
+                // A held copy from an older packet has no landmark clips; a re-send that carries them lets a streamed
+                // copy place it (#6017). Clips already held are kept: they were cut at the same point.
+                if margin.landmarkClips == nil, let clips = incoming.landmarkClips { margin.landmarkClips = clips }
             }
             margin.alsoSharedAs = (margin.alsoSharedAs ?? []) + identities.filter { !(margin.alsoSharedAs ?? []).contains($0) }
             try repository.saveImportedCommentaryInterjection(margin)

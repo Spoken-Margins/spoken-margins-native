@@ -33,6 +33,8 @@ final class OwnMarginEchoCallSiteGuardTests: XCTestCase {
             "the banner counts through SharedPacketArrival with the item's own Margins; a failed own read counts as before"),
         "ImportedPodcastPlacementCoordinator.swift performResolve": (.readsToWrite,
             "places every layer's Margins on the listener's audio, copies included, so a layer that comes back is placed"),
+        "StreamedPodcastLandmarks.swift landmarkWork": (.readsToWrite,
+            "places every layer's Margins on the streamed copy by their landmark clips (#6017), copies included, as performResolve does for a downloaded file"),
         "ImportedPodcastPlacementCoordinator.swift layersNeedTranscript": (.notAListenerSurface,
             "only decides whether placement needs a transcript"),
         "Gate1AppModel+HiddenSenders.swift hideMargins": (.readsToWrite,

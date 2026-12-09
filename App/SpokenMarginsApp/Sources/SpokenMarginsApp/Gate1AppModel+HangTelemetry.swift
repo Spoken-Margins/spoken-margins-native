@@ -107,7 +107,10 @@ extension Gate1AppModel {
     func snapshotDidChange(from oldValue: SessionSnapshot) {
         let labels = hangTelemetry.labels
         labels.scoped("snapshot.playbackEvents") { recordPlaybackEventState(previous: oldValue) }
-        if oldValue.sessionId != snapshot.sessionId { resumeDeferredPodcastPlacements() }
+        if oldValue.sessionId != snapshot.sessionId {
+            resumeDeferredPodcastPlacements()
+            streamedPodcastLandmarks.sessionChanged(itemId: snapshot.itemId, sessionId: snapshot.sessionId) // #6017
+        }
         if oldValue.sessionId != snapshot.sessionId || oldValue.itemId != snapshot.itemId {
             NowPlayingArtworkFeeder.shared.playingItemChanged(activePlaybackItemId, coordinator: followedSourceCoordinator) // the card's picture (#3864)
         }

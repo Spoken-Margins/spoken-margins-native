@@ -7,7 +7,7 @@
 // setting) don't throw, since nobody waits on them.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatClock } from '../shared/clock.ts';
-import type { Episode, Margin, PlaybackPosition, Show } from '../shared/model.ts';
+import type { Episode, Margin, MarginLandmark, PlaybackPosition, Show } from '../shared/model.ts';
 import { browserStorage, mergeMirror, pruneMirror, readMirror } from './logic/position-mirror.ts';
 import { storeMirrorFirst } from './logic/search-episode.ts';
 import { broughtBackRow, dismissedRow, findStoredShow, followedAgainRecord, refollowWrites, refreshable, restoredDismissal, unfollowedRecord } from './logic/follow-state.ts';
@@ -17,6 +17,7 @@ import { keepingSharedAs, withSharedAs, type WrittenFacts } from './logic/shared
 import { keepingSentThrough, withSentThrough } from './logic/reply-send.ts';
 import { keepingFromIntro, withFromIntro } from './logic/intro-link.ts';
 import { keepingHeard, keepingStar, withStar } from './logic/star.ts';
+import { keepingLandmark, withoutPlacement, withPlacedTimes } from './logic/landmark-place.ts';
 import { FailureGate, isBackgroundWrite, isQuotaError, NotSavedError, notSavedMessage, shouldAskToPersist, type PersistState, type WriteKind } from './logic/storage.ts';
 import type { FeedRead } from './ports.ts';
 import { restoreReplyBoxes } from './reply-boxes.ts';
@@ -82,6 +83,16 @@ export interface DataApi extends Snapshot {
   setStarred(marginId: string, on: boolean): Promise<void>;
   /** Marks a friend's Margin heard: the listener listened to some of it (part of #3216). Once heard, it stays heard. */
   setHeard(marginId: string): Promise<void>;
+  /**
+   * Keeps the landmark clips recorded for the listener's own podcast Margin (#6017), built from the Margin as stored now.
+   * Nothing is written when the Margin is gone or has moved from `atSeconds` since the clips were cut.
+   */
+  setLandmark(marginId: string, atSeconds: number, landmark: MarginLandmark): Promise<void>;
+  /**
+   * Where the friend's Margins sit in the copy now playing (#6017): Margin id to seconds, in memory only. `margins` reads
+   * them at those times (with the sender's in `senderAtSeconds`); an empty map puts every Margin back at the sender's time.
+   */
+  setPlacedTimes(placed: ReadonlyMap<string, number>): void;
   deleteMargin(id: string): Promise<void>;
   savePosition(position: PlaybackPosition): Promise<void>;
   setSetting<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void>;
@@ -135,6 +146,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [persist, setPersist] = useState<PersistState>('unknown');
   const dataRef = useRef(data);
+  // Friend's Margins placed on the copy now playing (#6017). In memory only; laid over `margins` in the api below.
+  const [placed, setPlaced] = useState<ReadonlyMap<string, number>>(() => new Map());
   dataRef.current = data;
   const persistRef = useRef(persist);
   persistRef.current = persist;
@@ -405,7 +418,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   /** Writes the Margin exactly as given. */
   const saveMargin = useCallback(
-    async (margin: Margin) => {
+    async (given: Margin) => {
+      // A placed time belongs to this listen's copy only: the sender's time is what is kept (#6017).
+      const margin = withoutPlacement(given);
       const what = margin.voice ? 'voice Margin' : 'Margin';
       const lead = margin.author ? `A ${what} at ${formatClock(margin.atSeconds)} wasn’t saved.` : `Your ${what} at ${formatClock(margin.atSeconds)} wasn’t saved.`;
       const failed = await run('margin', lead, () => putMargin(margin));
@@ -422,7 +437,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const addMargin = useCallback(
     (margin: Margin) => {
       const stored = dataRef.current.margins.find((m) => m.id === margin.id);
-      return saveMargin(keepingFromIntro(keepingSentThrough(keepingHeard(keepingSharedAs(keepingStar(margin, stored), stored), stored), stored), stored));
+      return saveMargin(keepingLandmark(keepingFromIntro(keepingSentThrough(keepingHeard(keepingSharedAs(keepingStar(withoutPlacement(margin), stored), stored), stored), stored), stored), stored));
     },
     [saveMargin],
   );
@@ -467,6 +482,19 @@ export function DataProvider({ children }: { children: ReactNode }) {
     },
     [saveMargin],
   );
+
+  const setLandmark = useCallback(
+    async (marginId: string, atSeconds: number, landmark: MarginLandmark) => {
+      const stored = dataRef.current.margins.find((m) => m.id === marginId);
+      if (!stored || stored.atSeconds !== atSeconds) return;
+      await saveMargin({ ...stored, landmark });
+    },
+    [saveMargin],
+  );
+
+  const setPlacedTimes = useCallback((next: ReadonlyMap<string, number>) => {
+    setPlaced((current) => (current.size === 0 && next.size === 0 ? current : new Map(next)));
+  }, []);
 
   const deleteMargin = useCallback(
     async (id: string) => {
@@ -561,8 +589,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const migrated = isMigrated(data.settings);
 
   const api = useMemo<DataApi>(
-    () => ({ ...data, ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, storeSearchEpisode, addMargin, addSharedAs, markSentThrough, markFromIntro, setStarred, setHeard, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice }),
-    [data, ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, storeSearchEpisode, addMargin, addSharedAs, markSentThrough, markFromIntro, setStarred, setHeard, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice],
+    () => ({ ...data, margins: withPlacedTimes(data.margins, placed), ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, storeSearchEpisode, addMargin, addSharedAs, markSentThrough, markFromIntro, setStarred, setHeard, setLandmark, setPlacedTimes, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice }),
+    [data, placed, ready, persist, migrated, follow, unfollowShow, undoUnfollow, dismissEpisode, undoDismiss, bringBack, applyRefresh, updateEpisode, storeSearchEpisode, addMargin, addSharedAs, markSentThrough, markFromIntro, setStarred, setHeard, setLandmark, setPlacedTimes, deleteMargin, savePosition, setSetting, addToLibrary, removeFromLibrary, putBackInLibrary, putBackMovedOut, dismissLibraryNotice],
   );
   return <DataContext.Provider value={api}>{children}</DataContext.Provider>;
 }

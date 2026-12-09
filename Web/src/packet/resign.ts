@@ -43,3 +43,22 @@ export async function withLayer(
   entries.set('manifest.json', utf8.encode(JSON.stringify(manifest)));
   return writeZip([...entries].map(([path, data]) => ({ path, data, deflate: !path.startsWith('assets/') })));
 }
+
+/** Replaces the body of the artifact at `path` with `body` and returns the re-signed packet (#6017's tampered parts). */
+export async function withArtifactBody(bytes: Uint8Array, path: string, body: string): Promise<Uint8Array> {
+  const entries = await readZip(bytes, unlimited);
+  if (!entries.has(path)) throw new Error(`${path} is not in the packet`);
+  entries.set(path, utf8.encode(body));
+  const manifest = JSON.parse(text.decode(entries.get('manifest.json')));
+  for (const d of manifest.artifacts as { path: string; byteCount: number; sha256: string }[]) {
+    const data = entries.get(d.path) as Uint8Array;
+    d.byteCount = data.length;
+    d.sha256 = await sha256Hex(data);
+  }
+  const files = new Map<string, Uint8Array>(
+    [...manifest.artifacts, ...manifest.assets].map((d: { path: string }) => [d.path, entries.get(d.path) as Uint8Array] as const),
+  );
+  manifest.contentDigest = await contentDigest(manifest, entries.get('preview.md') as Uint8Array, files);
+  entries.set('manifest.json', utf8.encode(JSON.stringify(manifest)));
+  return writeZip([...entries].map(([p, data]) => ({ path: p, data, deflate: !p.startsWith('assets/') })));
+}
