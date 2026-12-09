@@ -404,6 +404,34 @@ final class GrownNotesTests: XCTestCase {
         XCTAssertEqual(files(), ["The Quiet Engine.md"])
     }
 
+    // MARK: Screen 1's paper
+
+    func testPaperFollowsTheMarginsStatusAndWordsOnly() {
+        let pending = Interjection(
+            id: "m1", itemId: "item-1", sessionId: "s1", targetType: .item, targetId: "item-1", createdAt: Date(timeIntervalSince1970: 1),
+            roughPercent: 40, anchor: Anchor(anchorType: .text, startChar: 0, endChar: 4, anchorBefore: "", anchorAfter: ""),
+            audioPath: "m1.m4a", audioStatus: "complete", transcriptionStatus: "pending", transcript: nil, cleanedTranscript: nil,
+            displayText: nil, status: "active"
+        )
+        XCTAssertFalse(GrownNote.paperChanged(from: pending, to: pending))
+        var failed = pending
+        failed.transcriptionStatus = "failed"
+        XCTAssertTrue(GrownNote.paperChanged(from: pending, to: failed), "a failed transcription brings Turn it into text")
+        var heard = failed
+        heard.transcriptionStatus = "complete"
+        heard.transcript = "Idle time is not wasted time"
+        XCTAssertTrue(GrownNote.paperChanged(from: failed, to: heard), "words after Turn it into text replace Hear this Margin")
+        var tidied = heard
+        tidied.cleanedTranscript = "Idle time isn't wasted time."
+        XCTAssertTrue(GrownNote.paperChanged(from: heard, to: tidied))
+        var typed = pending
+        typed.displayText = "Idle time"
+        XCTAssertTrue(GrownNote.paperChanged(from: pending, to: typed))
+        var starred = heard
+        starred.isStarredForSharing = true
+        XCTAssertFalse(GrownNote.paperChanged(from: heard, to: starred), "a star leaves the paper as it is")
+    }
+
     // MARK: Storage
 
     func testDestinationStoreRoundTripsAndOldFileNeverHoldsANewFolder() throws {

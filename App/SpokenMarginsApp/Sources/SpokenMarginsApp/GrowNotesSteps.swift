@@ -65,8 +65,8 @@ struct GrowNotesFlow: View {
                 GrowNotesQuestionScreen(
                     paper: fromSettings ? nil : paper,
                     // The Margin as it is now, not as it was when the screen opened: the wave, "Turn it into text" and the
-                    // paper follow its words and its transcription as they change.
-                    margin: fromSettings ? nil : margin.map(currentMargin),
+                    // paper follow its words and its transcription as they change (the onReceive below).
+                    margin: fromSettings ? nil : margin,
                     landed: landed,
                     busyRoute: busyRoute,
                     failure: failure,
@@ -125,14 +125,21 @@ struct GrowNotesFlow: View {
         .task {
             guard !started else { return }
             started = true
-            if !fromSettings { margin = model.marginDestinationMargin }
+            if !fromSettings { margin = model.marginDestinationMargin.map(currentMargin) }
             if !fromSettings, margin != nil {
                 landed = marginOutput.grownDestinations.first { $0.isEnabled }
             }
             await followPaper()
         }
-        // Read the paper again whenever the Margin's words or transcription change (words arriving after "Turn it into
-        // text", or a failed transcription), so the paper never shows a different note from the one written.
+        // The model is not observed here, so its Margins are watched: a change to this Margin's words or transcription
+        // (words arriving after "Turn it into text", or a failed transcription) redraws the screen and restarts the
+        // paper below, so the paper never shows a different note from the one written.
+        .onReceive(model.$marginRows) { rows in
+            guard !fromSettings, let margin,
+                  let now = rows.first(where: { $0.interjection.id == margin.id })?.interjection,
+                  GrownNote.paperChanged(from: margin, to: now) else { return }
+            self.margin = now
+        }
         .task(id: paperKey) {
             guard started else { return }
             await followPaper()
@@ -141,8 +148,7 @@ struct GrowNotesFlow: View {
 
     private var paperKey: String {
         guard let margin else { return "" }
-        let current = currentMargin(margin)
-        return current.transcriptionStatus + "|" + (current.cleanedTranscript ?? current.transcript ?? "")
+        return margin.transcriptionStatus + "|" + (margin.cleanedTranscript ?? margin.transcript ?? margin.displayText ?? "")
     }
 
     /// Screen 1's paper, read from the same values the note is written from, and read again while the words are still
@@ -155,7 +161,7 @@ struct GrowNotesFlow: View {
                 paperItemID = found.item.id
                 if found.margin.usableWords != nil { return }
             }
-            guard GrowNotesQuestionScreen.wordsBeingMade(margin: currentMargin(margin)) else { return }
+            guard GrowNotesQuestionScreen.wordsBeingMade(margin: self.margin) else { return }
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
         }
     }

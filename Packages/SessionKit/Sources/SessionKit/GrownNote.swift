@@ -134,6 +134,14 @@ public enum GrownNote {
 
     // MARK: Preview
 
+    /// Whether the paper must be read again because the Margin changed under it: its transcription status (pending to
+    /// failed brings "Turn it into text") or its words (arriving after "Turn it into text"). Other changes, such as a
+    /// star or a share, leave the paper as it is.
+    public static func paperChanged(from old: Interjection, to new: Interjection) -> Bool {
+        old.transcriptionStatus != new.transcriptionStatus || old.transcript != new.transcript
+            || old.cleanedTranscript != new.cleanedTranscript || old.displayText != new.displayText
+    }
+
     public static func preview(item: GrownItem, margin: GrownMargin) -> GrownNotePreview {
         let words = margin.usableWords
         return GrownNotePreview(
