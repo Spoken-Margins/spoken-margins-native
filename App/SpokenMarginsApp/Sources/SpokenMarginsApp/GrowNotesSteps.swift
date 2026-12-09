@@ -1,0 +1,791 @@
+import SwiftUI
+import QuickLook
+import SessionKit
+import UniformTypeIdentifiers
+#if canImport(UIKit)
+import UIKit
+#endif
+
+// "Grow your notes" (#6004, Design comment of 2026-12-08): one Margin, seen as a finished note, then it is in the vault.
+// Screen 1 "Your note" (the paper, then "Where are your notes?"), "Which vault?", and Screen 2 "It's in My Vault" with the
+// pictured choice. The rules (where files go, links, the same folder again) are `NotesPlace` and `GrownNotesWriter` in
+// SessionKit; the coordinator runs them. This file is the screens, the "connected first" and "landed" variants, and a grown
+// folder's page in Settings.
+
+/// The screens after "My notes", or opened straight from #6008's Grow your notes and from Settings.
+struct GrowNotesFlow: View {
+    let model: Gate1AppModel
+    @ObservedObject var marginOutput: MarginOutputCoordinator
+    /// From Settings: no paper, and the folder is connected first (nothing is written until a Margin arrives).
+    let fromSettings: Bool
+    /// Opened on this screen (startAt `.note`): there is no question behind it to go back to.
+    let hidesBack: Bool
+    let done: () -> Void
+
+    struct Written: Equatable {
+        var pick: MarginOutputCoordinator.GrownPick
+        var fileName: String?
+        /// Still writing after 10 s: "On its way to My Vault", and the normal pass finishes it.
+        var onItsWay = false
+        /// Connected before the first Margin, or from Settings: nothing written yet.
+        var connectedFirst = false
+    }
+
+    private enum Phase: Equatable {
+        case question
+        case whichVault([String])
+        case written(Written)
+    }
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.openURL) private var openURL
+    @State private var phase = Phase.question
+    @State private var margin: Interjection?
+    @State private var paper: GrownNotePreview?
+    @State private var paperItemID: String?
+    @State private var route = NotesPlace.Route.obsidian
+    @State private var choosingFolder = false
+    @State private var pickedURL: URL?
+    /// The tapped row shows a spinner once the write has taken over 1 s.
+    @State private var busyRoute: NotesPlace.Route?
+    @State private var working = false
+    @State private var failure: String?
+    /// Set once delivery has been switched on by a write, so the landed variant (connected first, then the first Margin
+    /// heard) is decided once, at appear.
+    @State private var landed: GrownNotesDestination?
+    @State private var started = false
+
+    /// Connected before the first Margin: from Settings, or with no Margin to show.
+    private var connectsFirst: Bool { fromSettings || margin == nil }
+
+    var body: some View {
+        Group {
+            switch phase {
+            case .question:
+                GrowNotesQuestionScreen(
+                    paper: fromSettings ? nil : paper,
+                    margin: fromSettings ? nil : margin,
+                    landed: landed,
+                    busyRoute: busyRoute,
+                    failure: failure,
+                    model: model,
+                    choose: { picked in
+                        guard !working else { return }
+                        failure = nil
+                        route = picked
+                        choosingFolder = true
+                    },
+                    openLanded: openLanded,
+                    done: done
+                )
+                .navigationBarBackButtonHidden(hidesBack)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(landed != nil ? "Done" : (fromSettings ? "Cancel" : "Not now"), action: done)
+                            .accessibilityIdentifier("growNotes.notNow")
+                    }
+                }
+            case .whichVault(let vaults):
+                GrowNotesWhichVaultScreen(vaults: vaults) { vault in
+                    guard let pickedURL else { return }
+                    Task { await picked(pickedURL, chosenVault: vault) }
+                }
+                .navigationBarBackButtonHidden(true)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Back", systemImage: "chevron.backward") { phase = .question }
+                            .accessibilityIdentifier("growNotes.whichVault.back")
+                    }
+                }
+            case .written(let written):
+                GrowNotesWrittenScreen(
+                    written: written,
+                    marginOutput: marginOutput,
+                    itemID: paperItemID ?? margin?.itemId,
+                    marginID: margin?.id,
+                    done: done
+                )
+                .navigationBarBackButtonHidden(true)
+            }
+        }
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .background(AppColors.bone.ignoresSafeArea())
+        .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
+            switch result {
+            case .success(let url):
+                pickedURL = url
+                Task { await picked(url, chosenVault: nil) }
+            case .failure(let error):
+                failure = ListenerErrorText.line(prefix: "Folder selection failed:", error: error)
+            }
+        }
+        .task {
+            guard !started else { return }
+            started = true
+            if !fromSettings { margin = model.marginDestinationMargin }
+            if !fromSettings, margin != nil {
+                landed = marginOutput.grownDestinations.first { $0.isEnabled }
+            }
+            await followPaper()
+        }
+    }
+
+    /// Screen 1's paper, read from the same values the note is written from, and read again while the words are still
+    /// being made, so they replace the wave when they arrive.
+    private func followPaper() async {
+        guard !fromSettings, let margin else { return }
+        for _ in 0..<90 {
+            if let found = await marginOutput.grownPreview(itemID: margin.itemId, marginID: margin.id) {
+                paper = GrownNote.preview(item: found.item, margin: found.margin)
+                paperItemID = found.item.id
+                if found.margin.usableWords != nil { return }
+            }
+            guard GrowNotesQuestionScreen.wordsBeingMade(margin: currentMargin(margin)) else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+        }
+    }
+
+    private func currentMargin(_ margin: Interjection) -> Interjection {
+        model.marginRows.first { $0.interjection.id == margin.id }?.interjection ?? margin
+    }
+
+    private func picked(_ url: URL, chosenVault: String?) async {
+        guard !working else { return }
+        working = true
+        defer { working = false }
+        failure = nil
+        // From Settings only Margins from now on, unless "Send my earlier Margins too" is ticked on the next screen.
+        let outcome = await marginOutput.pickGrownFolder(url, route: route, chosenVault: chosenVault,
+                                                         marginsSince: connectsFirst ? Date() : nil)
+        switch outcome {
+        case .chooseVault(let vaults):
+            phase = .whichVault(vaults)
+        case .failed(let message):
+            phase = .question
+            failure = message
+        case .picked(let pick):
+            guard !connectsFirst, let margin else {
+                phase = .written(Written(pick: pick, connectedFirst: true))
+                return
+            }
+            await writeFirst(pick, margin: margin)
+        }
+    }
+
+    /// The first note, before delivery is on. Over 1 s, the tapped row shows a spinner; over 10 s, Screen 2 appears anyway
+    /// with "On its way" and the normal pass finishes the write.
+    private func writeFirst(_ pick: MarginOutputCoordinator.GrownPick, margin: Interjection) async {
+        let tapped = route
+        let spinner = Task { @MainActor in
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            busyRoute = tapped
+        }
+        let watchdog = Task { @MainActor in
+            do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            marginOutput.startGrownDelivery(pick.destinationID)
+            withMotion(.easeOut(duration: 0.3)) { phase = .written(Written(pick: pick, onItsWay: true)) }
+        }
+        let result = await marginOutput.writeFirstGrownNote(pick, itemID: margin.itemId, marginID: margin.id)
+        spinner.cancel()
+        watchdog.cancel()
+        busyRoute = nil
+        if case .written = phase { return }
+        switch result {
+        case .success(let fileName):
+            withMotion(.easeOut(duration: 0.3)) { phase = .written(Written(pick: pick, fileName: fileName)) }
+        case .failure(let failed):
+            // The destination is removed again, but only if this pick created it.
+            if pick.created { marginOutput.removeGrown(pick.destinationID) }
+            phase = .question
+            failure = failed.message
+        }
+    }
+
+    /// The landed variant's Open: writes this item's note now if the pass hasn't yet, then opens it.
+    private func openLanded() {
+        guard let landed, let margin else { return }
+        Task {
+            let pick = MarginOutputCoordinator.GrownPick(
+                destinationID: landed.id, created: false, name: landed.name, notesFolderName: NotesPlace.folderName, alreadyWriting: true
+            )
+            _ = await marginOutput.writeFirstGrownNote(pick, itemID: margin.itemId, marginID: margin.id)
+            let target = await marginOutput.finishGrown(landed.id, shape: nil, firstWrite: false, itemID: margin.itemId, marginID: margin.id)
+            GrowNotesOpener.open(target, with: openURL, fallback: { _ in })
+            done()
+        }
+    }
+}
+
+// MARK: - Screen 1: Your note
+
+struct GrowNotesQuestionScreen: View {
+    let paper: GrownNotePreview?
+    let margin: Interjection?
+    /// Connected first, then the first Margin heard: no question, "It's in My Vault" and Open.
+    let landed: GrownNotesDestination?
+    let busyRoute: NotesPlace.Route?
+    let failure: String?
+    let model: Gate1AppModel
+    let choose: (NotesPlace.Route) -> Void
+    let openLanded: () -> Void
+    let done: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.openURL) private var openURL
+
+    static let obsidianCaption = "Choose your vault, then tap Open"
+
+    /// Spoken, still being transcribed, and iOS allows it: the words line shows the wave until they arrive.
+    static func wordsBeingMade(margin: Interjection?) -> Bool {
+        guard let margin, margin.transcriptionStatus == "pending" else { return false }
+        return SpeechRecognitionAccess.isAuthorized
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let paper {
+                    GrowNotesPaper(preview: paper, wordsBeingMade: Self.wordsBeingMade(margin: margin))
+                        .riseIn()
+                    if !paper.hasWords, !Self.wordsBeingMade(margin: margin), let margin {
+                        Button { turnIntoText(margin) } label: {
+                            Text("Turn it into text")
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(AppColors.evergreen)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 8)
+                            .accessibilityIdentifier("growNotes.turnIntoText")
+                            .riseIn(delay: 0.3)
+                    }
+                }
+                if let landed {
+                    landedPart(landed)
+                        .riseIn(delay: paper == nil ? 0 : 0.3)
+                } else {
+                    questionPart
+                        .riseIn(delay: paper == nil ? 0 : 0.3)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 34)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    private var questionPart: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Where are your notes?")
+                .font(.system(.title2, design: .serif).weight(.bold))
+                .foregroundStyle(AppColors.text)
+                .screenTitle()
+                .padding(.top, paper == nil ? 8 : 30)
+            VStack(spacing: 0) {
+                GrowNotesPlaceRow(symbol: "point.3.connected.trianglepath.dotted", title: "Obsidian", caption: Self.obsidianCaption,
+                                  busy: busyRoute == .obsidian, identifier: "growNotes.place.obsidian") { choose(.obsidian) }
+                Divider().padding(.leading, 54)
+                GrowNotesPlaceRow(symbol: "folder", title: "Another folder", caption: nil,
+                                  busy: busyRoute == .anotherFolder, identifier: "growNotes.place.folder") { choose(.anotherFolder) }
+                Divider().padding(.leading, 54)
+                NavigationLink {
+                    // Today's Readwise step, unchanged; the flow ends there.
+                    ReadwiseConnectStep(sync: model.readwiseHighlightSync, done: done)
+                        .miniPlayerKeepOut()
+                } label: {
+                    GrowNotesPlaceRowLabel(symbol: "books.vertical", title: "Readwise", caption: nil, busy: false)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("growNotes.place.readwise")
+            }
+            .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14))
+            if let failure {
+                Label {
+                    Text(failure).fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle")
+                }
+                .font(.subheadline)
+                .foregroundStyle(AppColors.warningText)
+                .padding(.horizontal, 4)
+                .accessibilityIdentifier("growNotes.failure")
+            }
+        }
+    }
+
+    private func landedPart(_ destination: GrownNotesDestination) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("It’s in \(destination.name)")
+                .font(.system(.title2, design: .serif).weight(.bold))
+                .foregroundStyle(AppColors.text)
+                .screenTitle()
+                .padding(.top, 30)
+            Button(action: openLanded) {
+                Text(destination.linksNotes && destination.vaultName != nil && MarginOutputCoordinator.obsidianInstalled
+                     ? "Open in Obsidian" : "Show in Files")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .filledActionButton()
+            .controlSize(.large)
+            .accessibilityIdentifier("growNotes.landed.open")
+        }
+    }
+
+    /// Not asked yet, or declined on our card: Yes through `SpeechAskController`, and iOS's prompt. Denied in iOS: the app's
+    /// page in iOS Settings. Allowed but failed: transcribe again.
+    private func turnIntoText(_ margin: Interjection) {
+        switch SpeechRecognitionAccess.state {
+        case .notDetermined:
+            SpeechAskController.shared.yes(model: model)
+        case .denied, .restricted:
+            #if canImport(UIKit)
+            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            #endif
+        case .authorized:
+            _ = model.retryWaitingTranscriptions(identities: [Gate1AppModel.marginIdentity(margin)])
+        }
+    }
+}
+
+/// The finished note, drawn from `GrownNote.preview`: a picture, no taps.
+struct GrowNotesPaper: View {
+    let preview: GrownNotePreview
+    let wordsBeingMade: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private static let corners = UnevenRoundedRectangle(
+        topLeadingRadius: 6, bottomLeadingRadius: 6, bottomTrailingRadius: 6, topTrailingRadius: 26, style: .continuous
+    )
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(preview.title)
+                .font(.system(.title2, design: .serif).weight(.bold))
+                .foregroundStyle(AppColors.text)
+                .padding(.bottom, 16)
+            if wordsBeingMade && !preview.hasWords {
+                GrowNotesWave()
+                    .frame(height: 26)
+            } else {
+                Text(preview.words)
+                    .font(.system(size: 19))
+                    .foregroundStyle(preview.hasWords ? AppColors.text : AppColors.evergreen)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 6)
+                    .mask(fade)
+            }
+            if preview.hasWords {
+                Text(preview.place)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(AppColors.evergreen)
+                    .padding(.top, 8)
+            }
+            Spacer(minLength: 18)
+            if let from = preview.from {
+                Text(from)
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.secondaryText)
+            }
+        }
+        .padding(EdgeInsets(top: 24, leading: 22, bottom: 20, trailing: 22))
+        .frame(maxWidth: .infinity, minHeight: 232, alignment: .topLeading)
+        .background(AppColors.panel, in: Self.corners)
+        .overlay { Self.corners.strokeBorder(AppColors.border, lineWidth: 0.75) }
+        .shadow(color: Color.black.opacity(0.09), radius: 13, y: 10)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+        .accessibilityIdentifier("growNotes.paper")
+    }
+
+    /// Long words fade out over the last line rather than stopping hard.
+    private var fade: some View {
+        LinearGradient(stops: [.init(color: .black, location: 0.78), .init(color: .black.opacity(preview.words.count > 220 ? 0 : 1), location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+    }
+
+    /// "Your note. The Quiet Engine. <words>. From Harbor Review."
+    private var accessibilityText: String {
+        var parts = ["Your note", preview.title, wordsBeingMade && !preview.hasWords ? "Words on their way" : preview.words]
+        if let from = preview.from { parts.append(from) }
+        return parts.joined(separator: ". ") + "."
+    }
+}
+
+/// The words still being made: a small wave, still under Reduce Motion.
+struct GrowNotesWave: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let heights: [CGFloat] = [0.35, 0.7, 1, 0.6, 0.85, 0.45, 0.75, 0.5]
+
+    var body: some View {
+        Group {
+            if reduceMotion {
+                bars(at: nil)
+            } else {
+                TimelineView(.periodic(from: .now, by: 1.0 / 15)) { timeline in
+                    bars(at: timeline.date.timeIntervalSinceReferenceDate)
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func bars(at time: TimeInterval?) -> some View {
+        HStack(alignment: .center, spacing: 4) {
+            ForEach(Self.heights.indices, id: \.self) { index in
+                let swing = time.map { 0.55 + 0.45 * abs(sin($0 * 3 + Double(index) * 0.8)) } ?? 1
+                Capsule()
+                    .fill(AppColors.ochre)
+                    .frame(width: 4, height: max(4, 26 * Self.heights[index] * swing))
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .center)
+    }
+}
+
+/// A place row: symbol, title, the one caption, a chevron, or a spinner while its write takes over 1 s.
+struct GrowNotesPlaceRow: View {
+    let symbol: String
+    let title: String
+    let caption: String?
+    let busy: Bool
+    let identifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            GrowNotesPlaceRowLabel(symbol: symbol, title: title, caption: caption, busy: busy)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+struct GrowNotesPlaceRowLabel: View {
+    let symbol: String
+    let title: String
+    let caption: String?
+    let busy: Bool
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: symbol)
+                .font(.title3)
+                .foregroundStyle(AppColors.evergreen)
+                .frame(width: 26)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline).foregroundStyle(AppColors.text)
+                if let caption { Text(caption).font(.footnote).foregroundStyle(AppColors.secondaryText) }
+            }
+            Spacer(minLength: 8)
+            if busy {
+                ProgressView().accessibilityLabel("Writing your note")
+            } else {
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(AppColors.secondaryText)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Which vault?
+
+struct GrowNotesWhichVaultScreen: View {
+    let vaults: [String]
+    let choose: (String) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                Text("Which vault?")
+                    .font(.system(.largeTitle, design: .serif).weight(.bold))
+                    .foregroundStyle(AppColors.text)
+                    .screenTitle()
+                VStack(spacing: 0) {
+                    ForEach(Array(vaults.enumerated()), id: \.offset) { index, vault in
+                        if index > 0 { Divider().padding(.leading, 54) }
+                        GrowNotesPlaceRow(symbol: "point.3.connected.trianglepath.dotted", title: vault, caption: nil, busy: false,
+                                          identifier: "growNotes.vault.\(index)") { choose(vault) }
+                    }
+                }
+                .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14))
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+        }
+    }
+}
+
+// MARK: - Screen 2: It's in My Vault
+
+struct GrowNotesWrittenScreen: View {
+    let written: GrowNotesFlow.Written
+    @ObservedObject var marginOutput: MarginOutputCoordinator
+    let itemID: String?
+    let marginID: String?
+    let done: () -> Void
+
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var shape: GrownNotesShape?
+    @State private var sendEarlier = false
+    @State private var earlierCount = 0
+    @State private var finished = false
+    @State private var quickLook: URL?
+    @State private var loaded = false
+
+    private var destination: GrownNotesDestination? { marginOutput.grownDestination(written.pick.destinationID) }
+
+    private var opensInObsidian: Bool {
+        guard let destination else { return false }
+        return destination.linksNotes && destination.vaultName != nil && MarginOutputCoordinator.obsidianInstalled
+    }
+
+    private var title: String {
+        if written.connectedFirst { return "\(written.pick.name) is ready" }
+        if written.onItsWay { return "On its way to \(written.pick.name)" }
+        return "It’s in \(written.pick.name)"
+    }
+
+    /// "Spoken Margins › The Quiet Engine": the note's real place, " 2" included.
+    private var placeLine: String {
+        guard let fileName = written.fileName, !written.connectedFirst else { return written.pick.notesFolderName }
+        let stem = fileName.hasSuffix(".md") ? String(fileName.dropLast(3)) : fileName
+        return written.pick.notesFolderName + " › " + stem
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title)
+                    .font(.system(size: dynamicTypeSize.isAccessibilitySize ? 44 : 32, weight: .bold, design: .serif))
+                    .foregroundStyle(AppColors.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .screenTitle()
+                    .accessibilityIdentifier("growNotes.written.title")
+                Label {
+                    Text(placeLine).fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "folder").foregroundStyle(AppColors.evergreen)
+                }
+                .font(.callout)
+                .foregroundStyle(AppColors.secondaryText)
+                .padding(.top, 10)
+                .accessibilityIdentifier("growNotes.written.place")
+                Text(written.connectedFirst ? "How should Margins arrive?" : "And the next ones?")
+                    .font(.system(.title2, design: .serif).weight(.bold))
+                    .foregroundStyle(AppColors.text)
+                    .screenTitle()
+                    .padding(.top, dynamicTypeSize.isAccessibilitySize ? 16 : 44)
+                    .padding(.bottom, 12)
+                GrowNotesShapeChoice(selected: shape) { picked in shape = picked }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+        }
+        .safeAreaInset(edge: .bottom) { bottom }
+        .toolbar {
+            if !showsDoneAtBottom {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { leave(opening: false) }
+                        .accessibilityIdentifier("growNotes.done")
+                }
+            }
+        }
+        .quickLookPreview($quickLook)
+        .onChange(of: quickLook) { _, now in
+            if now == nil, finished { done() }
+        }
+        .task {
+            guard !loaded else { return }
+            loaded = true
+            // A folder switched over from before shows the two pictures, neither ticked; a new one has "A note per source".
+            if let destination { shape = destination.shapeChosen ? destination.shape : nil }
+            if written.connectedFirst { earlierCount = await marginOutput.grownEarlierMarginCount() }
+        }
+        // A swipe down applies the choice too.
+        .onDisappear { leaveQuietly() }
+    }
+
+    private var showsDoneAtBottom: Bool { written.connectedFirst || written.onItsWay }
+
+    private var bottom: some View {
+        VStack(spacing: 4) {
+            if written.connectedFirst, earlierCount > 0 {
+                Button {
+                    sendEarlier.toggle()
+                } label: {
+                    Label("Send my \(earlierCount) earlier \(earlierCount == 1 ? "Margin" : "Margins") too",
+                          systemImage: sendEarlier ? "checkmark.circle.fill" : "circle")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(AppColors.evergreen)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(sendEarlier ? [.isSelected] : [])
+                .accessibilityIdentifier("growNotes.sendEarlier")
+            }
+            Button {
+                leave(opening: !showsDoneAtBottom)
+            } label: {
+                Text(showsDoneAtBottom ? "Done" : (opensInObsidian ? "Open in Obsidian" : "Show in Files"))
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: dynamicTypeSize.isAccessibilitySize ? 84 : 50)
+            }
+            .filledActionButton()
+            .accessibilityIdentifier("growNotes.open")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+        .background(AppColors.bone)
+    }
+
+    /// Either button: the choice is applied, then (for Open) the link is built, so it lands on the note that results.
+    private func leave(opening: Bool) {
+        guard !finished else { return }
+        finished = true
+        let id = written.pick.destinationID
+        let chosen = shape
+        let firstWrite = !written.connectedFirst && !written.onItsWay && !written.pick.alreadyWriting
+        let send = written.connectedFirst ? sendEarlier : nil
+        let item = itemID
+        let marginID = marginID
+        Task {
+            let target = await marginOutput.finishGrown(id, shape: chosen, firstWrite: firstWrite, sendEarlier: send,
+                                                       itemID: item, marginID: opening ? marginID : nil)
+            guard opening else { return }
+            GrowNotesOpener.open(target, with: openURL) { file in
+                if let file { quickLook = file } else { done() }
+            }
+        }
+        if !opening { done() }
+    }
+
+    private func leaveQuietly() {
+        guard !finished else { return }
+        finished = true
+        let id = written.pick.destinationID
+        let chosen = shape
+        let firstWrite = !written.connectedFirst && !written.onItsWay && !written.pick.alreadyWriting
+        let send = written.connectedFirst ? sendEarlier : nil
+        Task { await marginOutput.finishGrown(id, shape: chosen, firstWrite: firstWrite, sendEarlier: send) }
+    }
+}
+
+/// Opening the note: Obsidian's link, or the Files app on the file; if Files won't open it, Quick Look. `fallback` runs once:
+/// with the file to show in Quick Look, or nil when something opened (or there was nothing to open).
+enum GrowNotesOpener {
+    @MainActor
+    static func open(_ target: MarginOutputCoordinator.GrownOpenTarget, with openURL: OpenURLAction, fallback: @escaping (URL?) -> Void) {
+        if let obsidian = target.obsidian {
+            openURL(obsidian) { accepted in
+                if accepted { fallback(nil) } else { openInFiles(target.file, with: openURL, fallback: fallback) }
+            }
+            return
+        }
+        openInFiles(target.file, with: openURL, fallback: fallback)
+    }
+
+    @MainActor
+    private static func openInFiles(_ file: URL?, with openURL: OpenURLAction, fallback: @escaping (URL?) -> Void) {
+        guard let file, let files = GrownNote.filesURL(for: file) else { fallback(nil); return }
+        openURL(files) { accepted in fallback(accepted ? nil : file) }
+    }
+}
+
+// MARK: - Settings: a grown folder
+
+/// A grown folder's row in Settings › Notes & Files.
+struct GrownNotesDestinationRow: View {
+    let row: MarginOutputCoordinator.GrownRow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(row.destination.name, systemImage: "folder")
+            if row.needsAccess {
+                FailureMessageLabel("Needs folder access").font(.footnote)
+            } else {
+                Text(summary).font(.footnote).foregroundStyle(AppColors.secondaryText)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var summary: String {
+        let shape = row.destination.shapeChosen ? GrowNotesShapeButton.title(row.destination.shape) : "Notes"
+        return "\(row.folderName) · \(shape) · \(row.destination.isEnabled ? "Delivering" : "Paused")"
+    }
+}
+
+/// A grown folder's page: the two pictures in place of the Shape rows (neither ticked until one is picked; picking one
+/// changes only later Margins), then delivery. Drawn inside `MarginOutputDestinationScreen`'s Form.
+struct GrownNotesDestinationSections: View {
+    @ObservedObject var coordinator: MarginOutputCoordinator
+    let id: String
+    @State private var choosingFolder = false
+    @State private var confirmingRemove = false
+
+    var body: some View {
+        if let row = coordinator.grownRows.first(where: { $0.id == id }) {
+            Section("Destination") {
+                Label(row.folderName, systemImage: "folder")
+                if let sub = row.destination.notesSubfolder, !sub.isEmpty {
+                    Text("Notes go in \(sub.replacingOccurrences(of: "/", with: " › ")).")
+                        .font(.footnote).foregroundStyle(AppColors.secondaryText)
+                }
+                Button(row.needsAccess ? "Reselect Folder" : "Change Folder", systemImage: "folder.badge.gearshape") { choosingFolder = true }
+                if row.needsAccess { FailureMessageLabel("Needs folder access").font(.footnote) }
+            }
+            Section {
+                GrowNotesShapeChoice(selected: row.destination.shapeChosen ? row.destination.shape : nil) { shape in
+                    coordinator.setGrownShape(of: id, shape)
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                if row.destination.shape == .margin {
+                    Toggle("Include the passage before it", isOn: Binding(
+                        get: { row.destination.includesContext },
+                        set: { coordinator.setGrownIncludesContext(of: id, $0) }
+                    ))
+                }
+            } header: {
+                Text("How Margins arrive")
+            } footer: {
+                Text("A change applies to Margins from now on. Margins already in a note stay there.")
+            }
+            Section("Delivery") {
+                StatusMessageText(message: row.status.message, isFailure: row.status.isFailure)
+                if row.folderMissing {
+                    Button("Try Again") { Task { await coordinator.retryGrown(id) } }
+                        .accessibilityIdentifier("settings.grownNotes.tryAgain")
+                }
+                Button(row.destination.isEnabled ? "Pause" : "Start Delivery") {
+                    coordinator.setGrownEnabled(id, !row.destination.isEnabled)
+                }
+                .disabled(row.needsAccess && !row.destination.isEnabled)
+                Button("Remove Destination", role: .destructive) { confirmingRemove = true }
+            }
+            .confirmationDialog("Remove \(row.destination.name)?", isPresented: $confirmingRemove, titleVisibility: .visible) {
+                Button("Remove Destination", role: .destructive) { coordinator.removeGrown(id) }
+            } message: {
+                Text("Notes already written stay in the folder. Your Margins stay in the Library.")
+            }
+            .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
+                switch result {
+                case .success(let url): coordinator.replaceGrownFolder(of: id, with: url)
+                case .failure(let error): coordinator.reportFolderPickFailure(error)
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,167 @@
+import Foundation
+
+/// A notes folder set up through "Grow your notes" (#6004).
+///
+/// These live in their own file, `GrownNotesDestinations.json`, never in `MarginOutputDestinations.json`: an older build
+/// reading that file would take one of these for an old-style folder and write old-style notes into the vault.
+public struct GrownNotesDestination: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    /// What the listener calls it: the picked folder's name ("My Vault").
+    public var name: String
+    /// A security-scoped bookmark for the folder the listener picked. Opaque here; the app creates and resolves it.
+    public var bookmark: Data
+    /// The folder the notes go in, relative to the picked one ("Spoken Margins", "My Vault/Spoken Margins"); nil writes
+    /// into the picked folder itself.
+    public var notesSubfolder: String?
+    /// Links on: wikilinks, block ids and the source note. On for a vault and for the Obsidian row.
+    public var linksNotes: Bool
+    /// The Obsidian vault's name, when known, for "Open in Obsidian".
+    public var vaultName: String?
+    /// Where the notes folder sits inside the vault ("Spoken Margins", or "" for the vault's top). Nil when not known.
+    public var pathInVault: String?
+    public var shape: GrownNotesShape
+    /// False until the listener picks a shape: a folder switched over from before shows the two pictures, neither ticked.
+    public var shapeChosen: Bool
+    /// Only Margins recorded from then on; nil means all. Set when connected from Settings without "Send my earlier
+    /// Margins too".
+    public var marginsSince: Date?
+    public var includesContext: Bool
+    public var isEnabled: Bool
+
+    public init(
+        id: String = UUID().uuidString, name: String, bookmark: Data, notesSubfolder: String?, linksNotes: Bool,
+        vaultName: String? = nil, pathInVault: String? = nil, shape: GrownNotesShape = .item, shapeChosen: Bool = true,
+        marginsSince: Date? = nil, includesContext: Bool = true, isEnabled: Bool = true
+    ) {
+        self.id = id
+        self.name = name
+        self.bookmark = bookmark
+        self.notesSubfolder = notesSubfolder
+        self.linksNotes = linksNotes
+        self.vaultName = vaultName
+        self.pathInVault = pathInVault
+        self.shape = shape
+        self.shapeChosen = shapeChosen
+        self.marginsSince = marginsSince
+        self.includesContext = includesContext
+        self.isEnabled = isEnabled
+    }
+
+    public init(place: NotesPlace, name: String, bookmark: Data, marginsSince: Date? = nil) {
+        self.init(
+            name: name, bookmark: bookmark, notesSubfolder: place.notesSubfolder, linksNotes: place.linksNotes,
+            vaultName: place.vaultName, pathInVault: place.pathInVault, marginsSince: marginsSince
+        )
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, bookmark, notesSubfolder, linksNotes, vaultName, pathInVault, shape, shapeChosen, marginsSince, includesContext, isEnabled
+    }
+
+    /// As `MarginOutputDestination`: a missing field takes its default; one present but unreadable (a newer build's
+    /// value) loads the folder paused, so it never delivers more than the listener allowed.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        bookmark = try container.decode(Data.self, forKey: .bookmark)
+        var unreadable = false
+        func value<T: Decodable>(_ key: CodingKeys, default fallback: T) -> T {
+            do { return try container.decodeIfPresent(T.self, forKey: key) ?? fallback }
+            catch { unreadable = true; return fallback }
+        }
+        notesSubfolder = value(.notesSubfolder, default: String?.none)
+        linksNotes = value(.linksNotes, default: false)
+        vaultName = value(.vaultName, default: String?.none)
+        pathInVault = value(.pathInVault, default: String?.none)
+        shape = value(.shape, default: GrownNotesShape.item)
+        shapeChosen = value(.shapeChosen, default: true)
+        marginsSince = value(.marginsSince, default: Date?.none)
+        includesContext = value(.includesContext, default: true)
+        isEnabled = value(.isEnabled, default: true)
+        if unreadable { isEnabled = false }
+    }
+
+    /// The folder the notes are written in, under the resolved picked folder.
+    public func notesFolder(in picked: URL) -> URL {
+        guard let sub = notesSubfolder, !sub.isEmpty else { return picked }
+        return sub.split(separator: "/").reduce(picked) { $0.appendingPathComponent(String($1), isDirectory: true) }
+    }
+
+    /// The Obsidian link for a file in the notes folder, or the vault alone when the path inside it isn't known.
+    public func obsidianURL(fileName: String?) -> URL? {
+        guard let vaultName else { return nil }
+        guard let fileName, let pathInVault else { return GrownNote.obsidianURL(vault: vaultName, pathInVault: nil) }
+        return GrownNote.obsidianURL(vault: vaultName, pathInVault: pathInVault.isEmpty ? fileName : pathInVault + "/" + fileName)
+    }
+}
+
+/// The grown-notes folders as one JSON file beside `MarginOutputDestinations.json`.
+public struct GrownNotesDestinationStore: Sendable {
+    public let fileURL: URL
+
+    public init(fileURL: URL) { self.fileURL = fileURL }
+
+    public static func defaultFileURL() throws -> URL {
+        try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("SpokenMargins/GrownNotesDestinations.json")
+    }
+
+    private struct FileContents: Codable {
+        var version = 1
+        var destinations: [GrownNotesDestination]
+
+        init(destinations: [GrownNotesDestination]) { self.destinations = destinations }
+        private enum CodingKeys: String, CodingKey { case version, destinations }
+        private struct Skipped: Decodable {}
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            version = (try? container.decodeIfPresent(Int.self, forKey: .version)) ?? 1
+            var elements = try container.nestedUnkeyedContainer(forKey: .destinations)
+            var readable: [GrownNotesDestination] = []
+            while !elements.isAtEnd {
+                if let destination = try? elements.decode(GrownNotesDestination.self) { readable.append(destination) }
+                else { _ = try? elements.decode(Skipped.self) }
+            }
+            destinations = readable
+        }
+    }
+
+    /// The saved folders; empty when none was ever saved. A file that exists but can't be read throws.
+    public func load() throws -> [GrownNotesDestination] {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return [] }
+        return try JSONDecoder().decode(FileContents.self, from: Data(contentsOf: fileURL)).destinations
+    }
+
+    public func save(_ destinations: [GrownNotesDestination]) throws {
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(FileContents(destinations: destinations)).write(to: fileURL, options: .atomic)
+    }
+
+    /// Switches an older folder over (rule 10's "an older folder switched over"): it is saved here first, then taken out
+    /// of the old store, so a switch stopped halfway leaves it in both, and `merged` lets this file win.
+    public func switchOver(
+        _ old: MarginOutputDestination, oldStore: MarginOutputDestinationStore, place: NotesPlace
+    ) throws -> GrownNotesDestination {
+        var current = try load()
+        var switched = GrownNotesDestination(
+            id: old.id, name: old.name, bookmark: old.bookmark, notesSubfolder: place.notesSubfolder,
+            linksNotes: place.linksNotes || old.linksNotes, vaultName: place.vaultName, pathInVault: place.pathInVault,
+            shape: .item, shapeChosen: false, marginsSince: Date(), includesContext: old.includesContext, isEnabled: old.isEnabled
+        )
+        if let existing = current.first(where: { $0.id == old.id }) { switched = existing } else { current.append(switched) }
+        try save(current)
+        let remaining = (try oldStore.load() ?? []).filter { $0.id != old.id }
+        try oldStore.save(remaining)
+        return switched
+    }
+
+    /// The old folders with any that were switched over left out: when both files hold one, this file wins.
+    public static func merged(old: [MarginOutputDestination], grown: [GrownNotesDestination]) -> [MarginOutputDestination] {
+        let grownIDs = Set(grown.map(\.id))
+        return old.filter { !grownIDs.contains($0.id) }
+    }
+}

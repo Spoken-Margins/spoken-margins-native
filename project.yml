@@ -202,6 +202,7 @@ targets:
         # Whether Google Docs is installed decides "Open in Google Docs" or "Get Google Docs" on the copy steps (#2998).
         LSApplicationQueriesSchemes:
           - googledocs
+          - obsidian
         CFBundleURLTypes:
           - CFBundleURLName: SpokenMarginsCompactControls
             CFBundleURLSchemes:

@@ -1,0 +1,247 @@
+import Foundation
+
+/// "Grow your notes" (#6004): the notes a folder set up from the first-Margin sheet holds.
+///
+/// A note per item grows from the first Margin: one paragraph per Margin, the listener's words first, the place as a
+/// link back into the app. A note per Margin is one file per Margin plus one source note for the item. Both carry only
+/// three properties (`source`, the tag, and the writer id), so the words are the first thing in the body.
+///
+/// These notes have their own destination type, store file, journal and writer (`GrownNotesWriter`), so folders set up
+/// before keep their code and their bytes, and an older build never sees one of these folders.
+public enum GrownNotesShape: String, Codable, CaseIterable, Sendable {
+    /// All of an item's Margins share one note (the default).
+    case item
+    /// Each Margin gets its own note, linked to its item's note.
+    case margin
+}
+
+/// One Margin as a grown note holds it.
+public struct GrownMargin: Equatable, Sendable {
+    public var id: String
+    public var sessionId: String
+    /// The words, or nil while a spoken Margin has none (still being made, or Speech Recognition declined).
+    public var words: String?
+    public var hasPlace: Bool
+    public var mediaTimeMs: Int?
+    public var roughPercent: Int
+    /// False for a Margin on an AI reply rather than the source.
+    public var onSource: Bool
+    /// The passage before the Margin, for a note per Margin with Context on. Empty when there is none.
+    public var contextBefore: String
+
+    public init(
+        id: String, sessionId: String, words: String?, hasPlace: Bool = true, mediaTimeMs: Int? = nil, roughPercent: Int = 0,
+        onSource: Bool = true, contextBefore: String = ""
+    ) {
+        self.id = id
+        self.sessionId = sessionId
+        self.words = words
+        self.hasPlace = hasPlace
+        self.mediaTimeMs = mediaTimeMs
+        self.roughPercent = roughPercent
+        self.onSource = onSource
+        self.contextBefore = contextBefore
+    }
+
+    /// The words, trimmed, or nil when there are none worth writing.
+    public var usableWords: String? {
+        let trimmed = (words ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// The place as the note's link says it: "12:34", "40%", "No place saved" or "On an AI reply".
+    public var placeText: String {
+        guard onSource else { return "On an AI reply" }
+        guard hasPlace else { return SessionExportMarkdownRenderer.noPlaceSaved.prefix(1).uppercased() + SessionExportMarkdownRenderer.noPlaceSaved.dropFirst() }
+        return mediaTimeMs.map(MarginDeepLink.clockPosition(ms:)) ?? "\(roughPercent)%"
+    }
+
+    /// The way back to this Margin in the app.
+    public var deepLink: String { MarginDeepLink(sessionId: sessionId, marginId: id).url.absoluteString }
+}
+
+/// One item and its Margins, in listening order (placed source Margins by place, then unplaced ones, then Margins on an
+/// AI reply).
+public struct GrownItem: Equatable, Sendable {
+    public var id: String
+    public var title: String
+    /// The item's shareable page, never its media file or a private feed link.
+    public var source: String?
+    /// Who publishes it ("Harbor Review"); nil when nothing readable is known.
+    public var publisher: String?
+    public var margins: [GrownMargin]
+
+    public init(id: String, title: String, source: String?, publisher: String?, margins: [GrownMargin]) {
+        self.id = id
+        self.title = title
+        self.source = ShareableLinkPolicy.shareableLink(source)
+        self.publisher = publisher
+        self.margins = margins
+    }
+}
+
+/// What Screen 1's paper shows. Drawn from the same values the file is written from, so it can't promise another note.
+public struct GrownNotePreview: Equatable, Sendable {
+    public var title: String
+    /// The words, or "Hear this Margin, 12:34" when there are none.
+    public var words: String
+    public var hasWords: Bool
+    public var place: String
+    /// "From Harbor Review"; nil with no publisher.
+    public var from: String?
+}
+
+public enum GrownNote {
+    public static let tag = "spoken-margins"
+    public static let moreSuffix = " – more"
+
+    // MARK: Ids
+
+    /// The item's note: in a note per item it holds the Margins; in a note per Margin it is the source note. One record,
+    /// so switching shapes fills this note in instead of making a second one.
+    public static func itemNoteID(_ itemID: String) -> String { "grown:item:" + itemID }
+    /// The n-th "– more" note (n from 1) after the item's note was edited, moved or deleted.
+    public static func moreNoteID(_ itemID: String, _ n: Int) -> String { "grown:item:\(itemID):more:\(n)" }
+    public static func marginNoteID(_ marginID: String) -> String { "grown:margin:" + marginID }
+
+    // MARK: Names
+
+    /// The item note's stem: the title made file-safe, or "Untitled".
+    public static func itemStem(title: String) -> String {
+        let stem = VaultNoteNames.stem(title)
+        return stem.isEmpty ? "Untitled" : stem
+    }
+
+    /// Whether the file name had to drop characters, in which case the note gets a `title:` property.
+    static func needsTitleProperty(title: String) -> Bool {
+        itemStem(title: title) != title.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+    }
+
+    public static func moreStem(title: String, n: Int) -> String {
+        itemStem(title: title) + moreSuffix + (n > 1 ? " \(n)" : "")
+    }
+
+    /// `The Quiet Engine – Idle time is not wasted time`, or `The Quiet Engine – Margin at 12m34s` without words.
+    public static func marginStem(title: String, margin: GrownMargin) -> (stem: String, fromWords: Bool) {
+        let named = VaultNoteNames.marginTitle(
+            text: margin.usableWords, hasPlace: margin.hasPlace && margin.onSource, mediaTimeMs: margin.mediaTimeMs,
+            roughPercent: margin.roughPercent
+        )
+        return (VaultNoteNames.marginStem(sourceStem: itemStem(title: title), marginTitle: named.title), named.fromWords)
+    }
+
+    // MARK: Preview
+
+    public static func preview(item: GrownItem, margin: GrownMargin) -> GrownNotePreview {
+        let words = margin.usableWords
+        return GrownNotePreview(
+            title: itemStem(title: item.title),
+            words: words ?? hearLine(margin),
+            hasWords: words != nil,
+            place: margin.placeText,
+            from: item.publisher.map { "From " + $0 }
+        )
+    }
+
+    /// "Hear this Margin, 12:34": the line a Margin with no words holds.
+    public static func hearLine(_ margin: GrownMargin) -> String {
+        "Hear this Margin, " + (margin.onSource && margin.hasPlace ? margin.placeText : (margin.placeText.prefix(1).lowercased() + margin.placeText.dropFirst()))
+    }
+
+    // MARK: Rendering
+
+    static func properties(item: GrownItem, noteID: String, title: String?) -> [String] {
+        var lines = ["---"]
+        if let title { lines.append("title: " + MarginNoteFrontmatter.quoted(title)) }
+        if let source = item.source { lines.append("source: " + MarginNoteFrontmatter.quoted(source)) }
+        lines.append("tags: [\(tag)]")
+        lines.append(AutomaticMarginWriter.ownerMarker(noteID: noteID))
+        lines += ["---", ""]
+        return lines
+    }
+
+    static func name(_ stem: String, linksNotes: Bool) -> String {
+        linksNotes ? VaultNoteNames.link(stem) : stem
+    }
+
+    /// One Margin's paragraph in an item note: the words, then the place as the link (with the block id when links are on).
+    static func paragraph(_ margin: GrownMargin, linksNotes: Bool) -> String {
+        let blockID = linksNotes ? " ^" + VaultNoteNames.blockID(marginID: margin.id) : ""
+        guard let words = margin.usableWords else {
+            return "[\(hearLine(margin))](\(margin.deepLink))" + blockID
+        }
+        return words + "\n" + "[\(margin.placeText)](\(margin.deepLink))" + blockID
+    }
+
+    /// An item note (or its `n`-th "– more" note, n ≥ 1), holding `margins` in the order given.
+    public static func itemNote(item: GrownItem, margins: [GrownMargin], linksNotes: Bool, more n: Int? = nil) -> String {
+        let noteID = n.map { moreNoteID(item.id, $0) } ?? itemNoteID(item.id)
+        var lines = properties(item: item, noteID: noteID, title: needsTitleProperty(title: item.title) ? item.title : nil)
+        for margin in margins {
+            lines += [paragraph(margin, linksNotes: linksNotes), ""]
+        }
+        if n != nil {
+            lines += ["More from " + name(itemStem(title: item.title), linksNotes: linksNotes), ""]
+        } else if let publisher = item.publisher {
+            lines += ["From " + name(publisher, linksNotes: linksNotes), ""]
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// The source note a note per Margin links to: where the item is from, plus any Margins it already held when the
+    /// listener switched shapes (rule 8: Margins already in a note stay there).
+    public static func sourceNote(item: GrownItem, holding margins: [GrownMargin] = [], linksNotes: Bool) -> String {
+        var lines = properties(item: item, noteID: itemNoteID(item.id), title: needsTitleProperty(title: item.title) ? item.title : nil)
+        for margin in margins { lines += [paragraph(margin, linksNotes: linksNotes), ""] }
+        if let publisher = item.publisher { lines += ["From " + name(publisher, linksNotes: linksNotes), ""] }
+        return lines.joined(separator: "\n")
+    }
+
+    /// A note per Margin: the words, then `From [[Item]] at [12:34](…) ^m-…` in the same paragraph, then with Context on
+    /// the passage before it as one quote.
+    public static func marginNote(item: GrownItem, margin: GrownMargin, linksNotes: Bool, includesContext: Bool) -> String {
+        var lines = properties(item: item, noteID: marginNoteID(margin.id), title: nil)
+        let blockID = linksNotes ? " ^" + VaultNoteNames.blockID(marginID: margin.id) : ""
+        let source = name(itemStem(title: item.title), linksNotes: linksNotes)
+        let place = margin.onSource && margin.hasPlace ? "at" : "·"
+        if let words = margin.usableWords {
+            lines.append(words)
+            lines.append("From \(source) \(place) [\(margin.placeText)](\(margin.deepLink))" + blockID)
+        } else {
+            lines.append("From \(source) \(place) [\(hearLine(margin))](\(margin.deepLink))" + blockID)
+        }
+        lines.append("")
+        let before = SpeechTextNormalizer.removingLinkTitleRemnants(from: margin.contextBefore)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if includesContext, margin.hasPlace, margin.onSource, !before.isEmpty {
+            lines += ["> " + before.components(separatedBy: .newlines).joined(separator: " "), ""]
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    // MARK: Opening
+
+    /// `obsidian://open?vault=<vault>&file=<path in the vault, no .md>`, percent-encoded. Without a path, the vault only.
+    public static func obsidianURL(vault: String, pathInVault: String?) -> URL? {
+        var components = URLComponents()
+        components.scheme = "obsidian"
+        components.host = "open"
+        var items = [URLQueryItem(name: "vault", value: vault)]
+        if let path = pathInVault, !path.isEmpty {
+            items.append(URLQueryItem(name: "file", value: path.hasSuffix(".md") ? String(path.dropLast(3)) : path))
+        }
+        components.queryItems = items
+        // URLComponents leaves "&", "=", "+" and "/" alone in query values; a vault or note name may hold any of them.
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&=+?#/")
+        components.percentEncodedQuery = items.map { item in
+            item.name + "=" + (item.value ?? "").addingPercentEncoding(withAllowedCharacters: allowed)!
+        }.joined(separator: "&")
+        return components.url
+    }
+
+    /// `shareddocuments://` plus the file's path, which opens the Files app on it.
+    public static func filesURL(for file: URL) -> URL? {
+        URL(string: "shareddocuments://" + (file.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? file.path))
+    }
+}
