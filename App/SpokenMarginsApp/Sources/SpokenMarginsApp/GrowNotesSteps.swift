@@ -660,6 +660,10 @@ struct GrowNotesWrittenScreen: View {
         let send = written.connectedFirst ? sendEarlier : nil
         let item = itemID
         let marginID = marginID
+        if marginOutput.leaveOldFolder(id, shape: chosen) {
+            done()
+            return
+        }
         Task {
             let target = await marginOutput.finishGrown(id, shape: chosen, firstWrite: firstWrite, sendEarlier: send,
                                                        itemID: item, marginID: opening ? marginID : nil)
@@ -678,6 +682,7 @@ struct GrowNotesWrittenScreen: View {
         let chosen = shape
         let firstWrite = !written.connectedFirst && !written.onItsWay && !written.pick.alreadyWriting
         let send = written.connectedFirst ? sendEarlier : nil
+        if marginOutput.leaveOldFolder(id, shape: chosen) { return }
         Task { await marginOutput.finishGrown(id, shape: chosen, firstWrite: firstWrite, sendEarlier: send) }
     }
 }
@@ -766,7 +771,7 @@ struct GrownNotesDestinationSections: View {
             Section("Delivery") {
                 StatusMessageText(message: row.status.message, isFailure: row.status.isFailure)
                 if row.folderMissing {
-                    Button("Try Again") { Task { await coordinator.retryGrown(id) } }
+                    Button("Try Again") { coordinator.retryGrown(id) }
                         .accessibilityIdentifier("settings.grownNotes.tryAgain")
                 }
                 Button(row.destination.isEnabled ? "Pause" : "Start Delivery") {

@@ -168,7 +168,7 @@ struct MarginOutputDestinationScreen: View {
                 Section("Notes") {
                     // #6004: the two pictures above the Shape rows, neither ticked. Picking one switches this folder over
                     // to grown notes; it keeps writing where it did and the choice applies to later Margins only.
-                    GrowNotesShapeChoice(selected: nil) { shape in Task { await coordinator.switchOldToGrown(id, shape: shape) } }
+                    GrowNotesShapeChoice(selected: nil) { coordinator.switchOldToGrown(id, shape: $0) }
                         .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                         .listRowBackground(Color.clear)
                     Picker("Shape", selection: Binding(
