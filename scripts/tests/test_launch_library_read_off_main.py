@@ -81,6 +81,12 @@ class LaunchLibraryReadOffMainTests(unittest.TestCase):
         finish = _body(text, r"func finishLibraryBootstrap\(")
         self.assertLess(finish.index("installEngine"), finish.index("LibraryRowBuilder.rows"))
 
+    def test_compact_commands_wait_for_the_launch_read(self):
+        text = _code(APP / "Gate1AppModel+EngineInstall.swift")
+        configure = _body(text, r"private func configureGate2CompactControls\(")
+        self.assertRegex(configure, r"afterLaunchLibraryRead \{ model in\s*model\.dispatchGate2CompactCommand\(")
+        self.assertRegex(configure, r"afterLaunchLibraryRead \{ _ = \$0\.handleGate2CompactApplicationCommand\(")
+
 
 if __name__ == "__main__":
     unittest.main()

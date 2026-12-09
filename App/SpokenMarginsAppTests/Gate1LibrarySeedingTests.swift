@@ -254,4 +254,21 @@ final class Gate1LibrarySeedingTests: XCTestCase {
         XCTAssertFalse(model.launchLibraryRead.isReading)
         XCTAssertTrue(model.libraryItems.contains { $0.id == "item-existing" })
     }
+
+    /// #3752 audit: a Lock Screen or Live Activity command that arrives during the launch's read (whatever created the
+    /// engine meanwhile) runs only once the Library and the restored session are in.
+    func testACompactCommandDuringTheLaunchReadWaitsForIt() async throws {
+        try saveExistingItem()
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: databaseURL)
+        var itemsSeenByCommand: [String]?
+
+        model.bootstrapLibraryAtLaunch {}
+        XCTAssertTrue(model.launchLibraryRead.isReading)
+        model.afterLaunchLibraryRead { itemsSeenByCommand = $0.libraryItems.map(\.id) }
+        XCTAssertNil(itemsSeenByCommand, "not run while the read runs")
+        await model.launchLibraryRead.settled()
+        for _ in 0..<100 where itemsSeenByCommand == nil { await Task.yield() } // the waiting task resumes after settled()
+
+        XCTAssertEqual(itemsSeenByCommand?.contains("item-existing"), true)
+    }
 }
