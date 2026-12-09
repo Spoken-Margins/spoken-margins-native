@@ -538,6 +538,8 @@ final class Gate1AppModel: ObservableObject {
     /// Browser-text payloads one path is importing now; the link open and the drain both suspend, so each skips what the other holds (#2510).
     var browserTextPayloadsInFlight = Set<String>()
     let pendingHandoffNetworkRetry = PendingHandoffNetworkRetry()
+    /// Connection failures per pending link while online; the third fails the link instead of waiting (#5640).
+    let pendingHandoffOnlineFailures = PendingHandoffOnlineFailures()
     private var pendingAutoPlayQueue = Gate1PlaybackAutoplayQueue()
     var completedStreamingTurnIds: Set<String> = []
     @Published var pendingSourceContextInterjectionIds: Set<String> = []
