@@ -31,6 +31,7 @@ extension Gate1AppModel {
             diagnostics["firstRunMigration"] = "mark_heard"
         case .freshInstall:
             defaults.set(FirstRunEntry.coldInstall.rawValue, forKey: Self.firstRunEntryKey)
+            markFirstSessionEligible(libraryWasEmptyAtLaunch: libraryWasEmptyAtLaunch, hasRunBefore: ranBefore) // #5873
             diagnostics["firstRunMigration"] = "fresh_install"
         }
         defaults.set(true, forKey: Self.heardFirstMarginMigrationKey)
@@ -75,7 +76,11 @@ extension Gate1AppModel {
         guard let store else { return }
         Task { [weak self] in
             let heard = try? await Self.offMain { MarginHearing.spokenVoiceEnded(marginIdentity: margin.marginId, itemId: itemId, reachedEnd: reachedEnd, repository: store) }
-            if let heard { self?.noteMarginHeard(heard) }
+            guard let heard else { return }
+            self?.noteMarginHeard(heard)
+            if FirstRunGuide.endsQuietly(after: heard, playbackStillRunning: HearItLandState.shared.aftermath.isPlaying) {
+                self?.firstMarginLeftUnheard()
+            }
         }
     }
 }

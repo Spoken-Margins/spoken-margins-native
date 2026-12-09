@@ -47,8 +47,9 @@ final class ITunesEpisodeSearchTests: XCTestCase {
         let results = try ITunesEpisodeSearch.results(query: "hard fork jensen huang", responseBody: fixtureBody())
         XCTAssertEqual(results.first?.trackId, Self.jensenEpisode)
         XCTAssertEqual(results.first?.tier, 0)
-        // Titles with "Jensen Huang" (two of four words) next, in Apple's order; then the rest, in Apple's order.
-        XCTAssertEqual(results.map(\.tier), [0, 1, 1, 1, 2, 2, 2])
+        // Titles with "Jensen Huang" (two of four words) next, in Apple's order, "Jensen Huang's" among them
+        // since #5880; then the rest, in Apple's order. The web's test on this fixture expects the same tiers.
+        XCTAssertEqual(results.map(\.tier), [0, 1, 1, 1, 1, 1, 2])
         XCTAssertEqual(results.last?.trackId, Self.mathsEpisode, "a Hard Fork episode about something else is in the last tier")
     }
 
@@ -125,7 +126,8 @@ final class ITunesEpisodeSearchTests: XCTestCase {
     }
 
     func testCurlyQuotesAndAccentsRankLikeTheirPlainSpellings() throws {
-        let plain = try results([row(["trackName": "Jensen's Comeback Café"])], query: "jensens comeback cafe")
+        // A possessive folds to the bare word (#5880), so the plain spelling is "jensen".
+        let plain = try results([row(["trackName": "Jensen's Comeback Café"])], query: "jensen comeback cafe")
         let curly = try results([row(["trackName": "Jensen’s Comeback Cafe"])], query: "Jensen's comeback café")
         XCTAssertEqual(plain.first?.tier, 0)
         XCTAssertEqual(curly.first?.tier, 0)

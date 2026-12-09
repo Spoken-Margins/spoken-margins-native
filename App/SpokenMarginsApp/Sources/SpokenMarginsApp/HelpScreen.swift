@@ -3,69 +3,93 @@ import SwiftUI
 
 struct HelpScreen: View {
     @EnvironmentObject private var model: Gate1AppModel
+    @EnvironmentObject private var drawer: CatalogDrawerModel
+    @ObservedObject private var scrollRequest = HelpScrollRequest.shared
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             List {
-                Section("Getting Started") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("Learn the core loop")
-                                .font(.headline)
-                            Spacer()
-                            Text("\(model.onboardingCoreCompletedCount) of \(OnboardingStep.core.count)")
-                                .font(.subheadline.monospacedDigit())
-                                .foregroundStyle(AppColors.secondaryText)
+                if model.isFirstSessionEligible {
+                    // A new install (#5873): one way to learn the app, then the Library's open Getting started rows.
+                    howItWorksSection
+                    let open = model.gettingStartedOpenRows
+                    if !open.isEmpty {
+                        Section("Getting started") {
+                            ForEach(open) { row in
+                                GettingStartedRowView(row: row, isDone: false,
+                                                      needsInternet: row == .follow && model.connectivity.isOffline,
+                                                      horizontalPadding: 0) {
+                                    GettingStartedActions.perform(row, model: model, drawer: drawer, inHelp: true)
+                                }
+                            }
                         }
-                        ProgressView(
-                            value: Double(model.onboardingCoreCompletedCount),
-                            total: Double(OnboardingStep.core.count)
-                        )
-                        .tint(AppColors.evergreen)
                     }
-                    .padding(.vertical, 4)
-                    OnboardingChecklistRow(
-                        title: "Make your first Margin",
-                        isComplete: model.isOnboardingStepComplete(.firstInterjection)
-                    )
-                    OnboardingChecklistRow(
-                        title: "Find it in the timeline",
-                        isComplete: model.isOnboardingStepComplete(.reviewedTimeline)
-                    )
-                    OnboardingChecklistRow(
-                        title: "Export or copy your Margins",
-                        isComplete: model.isOnboardingStepComplete(.exportedSession)
-                    )
-                    Button(
-                        model.hasCompletedCoreOnboarding ? "Replay Guided Tour" : "Start or Resume Guided Tour",
-                        action: model.startGuidedOnboarding
-                    )
-                    .accessibilityIdentifier("help.onboarding.start.button")
-                    if model.isOnboardingCardDismissed && !model.hasCompletedCoreOnboarding {
-                        Button("Show Progress in the Library", action: model.restoreOnboardingCard)
-                            .accessibilityIdentifier("help.onboarding.restoreCard.button")
+                } else {
+                    Section("Getting Started") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text("Learn the core loop")
+                                    .font(.headline)
+                                Spacer()
+                                Text("\(model.onboardingCoreCompletedCount) of \(OnboardingStep.core.count)")
+                                    .font(.subheadline.monospacedDigit())
+                                    .foregroundStyle(AppColors.secondaryText)
+                            }
+                            ProgressView(
+                                value: Double(model.onboardingCoreCompletedCount),
+                                total: Double(OnboardingStep.core.count)
+                            )
+                            .tint(AppColors.evergreen)
+                        }
+                        .padding(.vertical, 4)
+                        OnboardingChecklistRow(
+                            title: "Make your first Margin",
+                            isComplete: model.isOnboardingStepComplete(.firstInterjection)
+                        )
+                        OnboardingChecklistRow(
+                            title: "Find it in the timeline",
+                            isComplete: model.isOnboardingStepComplete(.reviewedTimeline)
+                        )
+                        Button(
+                            model.hasCompletedCoreOnboarding ? "Replay Guided Tour" : "Start or Resume Guided Tour",
+                            action: model.startGuidedOnboarding
+                        )
+                        .accessibilityIdentifier("help.onboarding.start.button")
+                        if model.isOnboardingCardDismissed && !model.hasCompletedCoreOnboarding {
+                            Button("Show Progress in the Library", action: model.restoreOnboardingCard)
+                                .accessibilityIdentifier("help.onboarding.restoreCard.button")
+                        }
                     }
                 }
                 FriendHelpSection(focus: nil)
-                Section("Bring In Your Content") {
-                    Text("These are optional ways to build your library. You do not need to try every source type to finish onboarding.")
-                        .foregroundStyle(AppColors.secondaryText)
-                    OnboardingChecklistRow(
-                        title: "Add one source of your own",
-                        isComplete: model.isOnboardingStepComplete(.addedOwnSource)
-                    )
-                    OnboardingChecklistRow(
-                        title: "Add something from Safari",
-                        isComplete: model.isOnboardingStepComplete(.addedFromSafari)
-                    )
-                    OnboardingChecklistRow(
-                        title: "Add something from Files",
-                        isComplete: model.isOnboardingStepComplete(.addedFromFiles)
-                    )
-                    OnboardingChecklistRow(
-                        title: "Add a podcast",
-                        isComplete: model.isOnboardingStepComplete(.addedPodcast)
-                    )
+                if !model.isFirstSessionEligible {
+                    Section("Bring In Your Content") {
+                        Text("These are optional ways to build your library. You do not need to try every source type to finish onboarding.")
+                            .foregroundStyle(AppColors.secondaryText)
+                        OnboardingChecklistRow(
+                            title: "Add one source of your own",
+                            isComplete: model.isOnboardingStepComplete(.addedOwnSource)
+                        )
+                        OnboardingChecklistRow(
+                            title: "Add something from Safari",
+                            isComplete: model.isOnboardingStepComplete(.addedFromSafari)
+                        )
+                        OnboardingChecklistRow(
+                            title: "Add something from Files",
+                            isComplete: model.isOnboardingStepComplete(.addedFromFiles)
+                        )
+                        OnboardingChecklistRow(
+                            title: "Add a podcast",
+                            isComplete: model.isOnboardingStepComplete(.addedPodcast)
+                        )
+                    }
+                }
+                Section(SafariArticleHelp.title) {
+                    // The scroll target is the section's first row: a Section's own id isn't a reliable target in a List.
+                    SafariShareStepsPicture()
+                        .id(HelpScrollRequest.safariSectionId)
+                    SafariExtensionHelpRow()
                 }
                 Section(ShareSheetHelp.title) {
                     Text(ShareSheetHelp.intro)
@@ -111,12 +135,6 @@ struct HelpScreen: View {
                     Text("Discuss and third-party API settings are disabled. Copy your Margins to another chatbot and paste its response into the Conversation section if you want that workflow.")
                     LabeledContent("Availability", value: model.localFoundationModelAvailabilityDescription)
                 }
-                Section("Safari Articles") {
-                    Text("In Safari, open Manage Extensions and enable Spoken Margins Text. Tap the extension once to send the readable page to Spoken Margins.")
-                    Text("For Safari’s Share menu, run the Add Article to Spoken Margins Shortcut. In the app, the Link field takes podcast episodes, RSS feeds, audio files, web articles and PDF links.")
-                    Text(ShareSheetHelp.safariPointer)
-                        .accessibilityIdentifier("help.safari.shareSheetPointer")
-                }
                 Section("Files and PDFs") {
                     Text("In the Library, tap Add to Library (the plus), then Import from Files. You can also share a PDF, Markdown file, or text file to Spoken Margins from another app.")
                     Text("PDFs must contain extractable text. Image-only or scanned PDFs need OCR before Spoken Margins can import them.")
@@ -135,6 +153,15 @@ struct HelpScreen: View {
                     Text("To report a problem, use Share Diagnostics in Settings. To make the same file from a Shortcut, for example to send it with a screenshot, add the Export Diagnostics action from the Shortcuts app.")
                 }
             }
+            .onChange(of: scrollRequest.target, initial: true) { _, target in
+                guard let target else { return }
+                // After the List has laid out its sections once.
+                DispatchQueue.main.async {
+                    withMotion { proxy.scrollTo(target, anchor: .top) }
+                    scrollRequest.target = nil
+                }
+            }
+            }
             .navigationTitle("Help")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -144,6 +171,40 @@ struct HelpScreen: View {
                 }
             }
             .accessibilityIdentifier("help.screen")
+        }
+    }
+}
+
+extension HelpScreen {
+    /// #5873: Help's first row for a new install starts the same welcome as the Library's "Try it" and the pick's
+    /// How it works tile: one way to learn the app.
+    fileprivate var howItWorksSection: some View {
+        Section {
+            Button(action: model.playWelcomeFromStart) {
+                HStack(spacing: 14) {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 18, weight: .semibold)) // fixed: the glyph stays inside its 44 pt circle at AX5
+                        .foregroundStyle(AppColors.onEvergreen)
+                        .frame(width: 44, height: 44)
+                        .background(AppColors.evergreen, in: Circle()) // the audited "label on evergreen" pair
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("How it works")
+                            .font(.headline)
+                            .foregroundStyle(AppColors.text)
+                        Text("2 min")
+                            .font(.footnote)
+                            .foregroundStyle(AppColors.secondaryText)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("How it works, 2 minutes")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("help.howItWorks.button")
         }
     }
 }
@@ -162,5 +223,36 @@ private struct OnboardingChecklistRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue(isComplete ? "Complete" : "Not complete")
+    }
+}
+
+/// The second row of Help's Safari Articles section (#5527): the Safari extension, labelled as another way in.
+private struct SafariExtensionHelpRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if dynamicTypeSize >= .accessibility1 {
+                heading.labelStyle(.titleOnly)
+            } else {
+                heading
+            }
+            Text(SafariArticleHelp.extensionSentence)
+                .font(.subheadline)
+                .foregroundStyle(AppColors.secondaryText)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("help.safari.extension")
+    }
+
+    private var heading: some View {
+        Label {
+            Text(SafariArticleHelp.extensionHeading)
+                .foregroundStyle(AppColors.text)
+        } icon: {
+            Image(systemName: "puzzlepiece.extension")
+                .foregroundStyle(AppColors.evergreen)
+        }
+        .font(.subheadline.weight(.semibold))
     }
 }

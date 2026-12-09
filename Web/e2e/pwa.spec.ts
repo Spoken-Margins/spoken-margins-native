@@ -91,8 +91,10 @@ test('the offline precache leaves out the transcription worker, which is kept on
   expect(shell.filter((path) => /worker|ort-wasm/.test(path))).toEqual([]);
   // The shell was 0.38 MB before transcription (#3024) and 0.94 MB with its worker in it. The Margins tab and arrival
   // preview (part of #3216) took it from about 0.47 MB to 0.50 MB, later work to just under 0.55 MB, and the reply box
-  // (#4675) to about 0.56 MB; 0.60 MB still fails long before a worker gets in.
-  expect(bytes).toBeLessThan(600_000);
+  // (#4675) to about 0.56 MB, later work to about 0.59 MB, and pinning a podcast's copy and placing a friend's Margins on
+  // it (#6017; its scan itself loads on demand, outside the shell) to about 0.60 MB; 0.62 MB still fails long before a
+  // worker gets in.
+  expect(bytes).toBeLessThan(620_000);
   expect(optIn).toHaveLength(1);
   expect(optIn[0]).toMatch(/^\.\/assets\/opt-in\/worker-[\w-]+\.js$/);
   const worker = optIn[0] as string;

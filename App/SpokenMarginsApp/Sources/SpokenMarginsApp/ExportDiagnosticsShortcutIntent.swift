@@ -54,7 +54,7 @@ struct ExportDiagnosticsIntent: AppIntent {
     func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
         // The same weak reference the other actions use; the app sets it at launch, including when a shortcut launches
         // the app in the background.
-        .result(value: try await ExportDiagnosticsShortcutAction.file(model: ListeningEditionShortcutBridge.model))
+        .result(value: try await ExportDiagnosticsShortcutAction.file(model: await ListeningEditionShortcutBridge.settledModel()))
     }
 }
 #endif

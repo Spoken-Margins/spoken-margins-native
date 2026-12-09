@@ -13,8 +13,8 @@ test.beforeEach(async ({ page }, info) => {
 async function open(page: Page) {
   await page.goto('./');
   await page.getByRole('button', { name: 'Find a show to follow' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Follow a show' });
-  await sheet.getByLabel('Show name, or a feed or Substack address').fill(FEED);
+  const sheet = page.getByRole('dialog', { name: 'Find a show or episode' });
+  await sheet.getByLabel('Name of a show or episode, or a feed link').fill(FEED);
   await sheet.getByRole('button', { name: 'Follow' }).click();
   await expect(page.getByRole('heading', { name: 'Following' })).toBeVisible();
   await followAndAdd(page, 'Spoken Margins Test Show', [TITLE]);

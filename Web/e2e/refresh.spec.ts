@@ -39,8 +39,8 @@ async function serveChangingFeed(page: Page) {
 async function follow(page: Page, address: string) {
   await page.goto('./#following');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  await page.getByLabel('Show name, or a feed or Substack address').fill(address);
-  await page.getByRole('dialog', { name: 'Follow a show' }).getByRole('button', { name: 'Follow' }).click();
+  await page.getByLabel('Name of a show or episode, or a feed link').fill(address);
+  await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
 }
 
 test('the Refresh control adds a new episode once, and opening the app again within 30 minutes reads nothing', async ({ page }, info) => {

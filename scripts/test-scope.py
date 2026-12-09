@@ -593,6 +593,9 @@ MAC_APP_READS = (
     'App/SpokenMarginsApp/Resources/Supertonic/',
     # The same, and VoiceCatalogCoordinatorTests, which is compiled out on Linux (canImport(CryptoKit)).
     'App/SpokenMarginsApp/Resources/VoiceCatalog/',
+    # WelcomePieceBundleTests: the welcome audio's chapters and duration through AVFoundation, and its packet through
+    # SessionKitSharing (#4712).
+    'App/SpokenMarginsApp/Resources/Welcome/',
 )
 # Swift inputs and the machinery of the Mac jobs.
 MAC_PREFIXES = MAC_READS + ('Packages/', 'Config/', 'TestPlans/', 'SpokenMarginsNative.xcodeproj/',
@@ -620,13 +623,11 @@ MAC_SCRIPT_FILES = {'sm_paths.py', 'sm_build_cache.py', 'comment_trust.py', 'set
                     'swift_scan_tests.py',  # verify-tests.py's readers scope (#5220)
                     'main_t3_gate.py',  # phone-build's release gate on main-t3 (#4575)
                     'ci_step_budgets.json'}  # verify-tests.py's step ceilings, which bound Mac-only steps too
-# Web/ (#3535): no Mac check reads it. Its tests run in --plan fast-portable and in hosted web's Playwright job, which the
-# runner waits for (web_check_required). A Swift file under Web/ still needs the Mac, by the suffix test below.
+# Web/ (#3535): no Mac check reads it. Its tests run in --plan fast-portable and in hosted web's Playwright job.
+# A Swift file under Web/ still needs the Mac, by the suffix test below.
 MAC_NOT_NEEDED_PREFIXES = ('docs/', 'Design/', 'references/', 'tmp/', '.claude/', 'research/', 'Site/', 'ops/',
                            '.github/', 'Tools/BrowserExtraction/', 'Contracts/docs/') + WEB_PREFIXES
 MAC_NOT_NEEDED_FILES = T0_FILES | BROWSER_FILES | {'AGENTS.md', 'CLAUDE.md'}
-# What starts hosted-web.yml's job (its `paths:`; test_mac_checks_scope.py keeps them equal).
-HOSTED_WEB_PREFIXES = WEB_PREFIXES + ('research/B4/server/internal/links/', '.github/workflows/hosted-web.yml')
 
 
 def mac_check_reason(path):
@@ -691,11 +692,6 @@ def mac_checks_required(paths):
         if why:
             return True, why
     return False, 'Mac checks not required: no Swift inputs'
-
-
-def web_check_required(paths):
-    """Whether the merge waits for hosted web's Playwright job (#3535): the diff is one that starts it."""
-    return any(path.startswith(HOSTED_WEB_PREFIXES) for path in paths)
 
 
 # Ops folders whose tests skip themselves on Linux (ops/power's amph is AppleScript): a pass there proves nothing.

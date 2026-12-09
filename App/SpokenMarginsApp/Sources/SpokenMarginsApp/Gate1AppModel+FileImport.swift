@@ -163,11 +163,8 @@ extension Gate1AppModel {
             return
         }
 
-        let requests = urls.enumerated().map { index, url in
-            ObsidianImportRequest(
-                url: url,
-                itemId: obsidianItemId(fileName: url.lastPathComponent, index: index)
-            )
+        let requests = urls.map { url in
+            ObsidianImportRequest(url: url, itemId: SourceFileItemBuilder.newItemId(fileName: url.lastPathComponent))
         }
         let scopedAccess = securityScopedURLs.map { url in
             (url: url, didAccess: url.startAccessingSecurityScopedResource())

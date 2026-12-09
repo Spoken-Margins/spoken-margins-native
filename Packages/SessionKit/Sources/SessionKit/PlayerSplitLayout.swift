@@ -1,0 +1,131 @@
+import Foundation
+
+/// The player's arrangement on an iPhone held on its side (#5490, #5623).
+///
+/// In landscape the portrait dock (pane switch, chapter row, scrubber, transport, Library row, Add a Margin) took the
+/// whole 402 pt height of an iPhone 17 Pro, and at accessibility-large it left the Now, Timeline or Margins pane about
+/// 130 pt: one line of passage, no full Timeline or Margins row, and a strip too short for an ordinary drag. On a phone
+/// that is wider than tall the player now splits in two: the controls in a column on the left, and the pane, with its
+/// switch on top, taking the whole height on the right. Portrait and every iPad window keep the stacked layout.
+///
+/// This type only decides and measures; the app draws (`PlaybackScreen`). It never touches playback.
+public enum PlayerSplitLayout {
+    /// Where the column and the pane go, in points across the window.
+    public struct Split: Equatable, Sendable {
+        /// The space from each side of the window to the content: the safe area plus `safeAreaPadding`, never less than
+        /// `minimumSideInset`.
+        public let leadingInset: Double
+        public let trailingInset: Double
+        /// The controls column's width.
+        public let columnWidth: Double
+        /// The width between the column and the pane: a gutter, the hairline and another gutter.
+        public let separation: Double
+        /// The pane's width, the rest of the room.
+        public let paneWidth: Double
+        /// The pane switch's width. It is fixed for a given phone, so it never moves as Timeline's buttons come and go,
+        /// and it always leaves `switchTrailingRoom` beside it.
+        public let switchWidth: Double
+        /// Room the arrangement keeps under its bottom edge beyond the window's own safe area, so the controls never sit
+        /// on the bottom edge of a phone with no home indicator (an iPhone SE).
+        public let extraBottom: Double
+    }
+
+    /// The least space between a side of the window and the content.
+    public static let minimumSideInset: Double = 16
+    /// Space added to a side's safe area (the island's side, the home indicator's corners).
+    public static let safeAreaPadding: Double = 8
+    /// The column's share of the width inside the side insets, then kept between `columnMinimum` and `columnMaximum`.
+    public static let columnFraction: Double = 0.41
+    /// The least column width: the transport, the Library row and the Margin buttons at accessibility sizes fit in it.
+    /// It is a little under an iPhone SE's portrait dock (331 pt), which these rows already fit.
+    public static let columnMinimum: Double = 300
+    public static let columnMaximum: Double = 340
+    /// Each gutter beside the hairline between the column and the pane.
+    public static let gutter: Double = 16
+    public static let hairline: Double = 1
+    /// The pane switch's widest: three slots of words.
+    public static let switchMaximum: Double = 276
+    /// What the switch leaves beside it at the pane's top right: Timeline's two bar buttons and a gap.
+    public static let switchTrailingRoom: Double = 106
+    /// The switch row's height: 44 pt slots inside its 4 pt padding.
+    public static let switchRowHeight: Double = 52
+    /// The least space between the top of the window and the switch; and between the switch and the pane's content.
+    public static let topPadding: Double = 10
+    public static let switchToContent: Double = 8
+    /// The least space under the arrangement, counting the window's own bottom safe area.
+    public static let minimumBottom: Double = 12
+
+    /// The split for a window, or `nil` for the stacked layout. `width` and `height` are the whole window's, the safe
+    /// areas its leading, trailing and bottom insets. Only a phone that is wider than tall splits: every iPhone in
+    /// landscape, the largest included. An iPad never does, however short its window, since its own layout must not
+    /// change (#5490 Must not break).
+    public static func decide(
+        width: Double, height: Double, safeLeading: Double, safeTrailing: Double, safeBottom: Double, isPhone: Bool
+    ) -> Split? {
+        guard isPhone, width > height, width > 0, height > 0 else { return nil }
+        let leading = max(max(safeLeading, 0) + safeAreaPadding, minimumSideInset)
+        let trailing = max(max(safeTrailing, 0) + safeAreaPadding, minimumSideInset)
+        let inner = width - leading - trailing
+        let column = min(max(inner * columnFraction, columnMinimum), columnMaximum)
+        let separation = gutter * 2 + hairline
+        let pane = inner - column - separation
+        // A window too narrow for the column and a usable pane keeps the stacked layout.
+        guard pane >= switchTrailingRoom + 120 else { return nil }
+        return Split(
+            leadingInset: leading, trailingInset: trailing, columnWidth: column, separation: separation, paneWidth: pane,
+            switchWidth: min(switchMaximum, pane - switchTrailingRoom),
+            extraBottom: max(minimumBottom - max(safeBottom, 0), 0))
+    }
+
+    /// Where the pane switch's row starts, from the top of the window. `barBottom` is the window's top inset: in the split
+    /// the navigation bar is hidden and its Back, Find and Export are drawn level with the switch (#5490 Design), so on
+    /// an iPhone held on its side, which has no status bar, it is 0 and the switch is `topPadding` from the top. A bar
+    /// left in place, only made clear, took the taps in its row (branch-t3 on 9b38435). With an inset, the row is
+    /// centred on it and never closer than `topPadding` to the top edge.
+    public static func switchTop(barBottom: Double) -> Double {
+        max(topPadding, max(barBottom, 0) / 2 - switchRowHeight / 2)
+    }
+
+    /// The gap between the column's Back row and its next row.
+    public static let columnGapUnderBack: Double = 6
+
+    /// The height the pane's content gets under its switch row: what Now, Timeline and Margins scroll in.
+    public static func paneContentHeight(_ split: Split, height: Double, barBottom: Double, safeBottom: Double) -> Double {
+        let top = switchTop(barBottom: barBottom) + switchRowHeight + switchToContent
+        return max(height - top - max(safeBottom, 0) - split.extraBottom, 0)
+    }
+
+    /// Whether the item's title goes at the top of the column (#5490 Design: "whenever it fits whole"): it takes at most
+    /// `maxLines` lines at the column's width, and the whole title block, with the space under it, fits in `room`, the
+    /// column's height above its rows. Otherwise it stays on the Now page, where it is never cut off either.
+    public static func columnTitleFits(titleLines: Int, maxLines: Int, blockHeight: Double, room: Double) -> Bool {
+        titleLines > 0 && titleLines <= maxLines && blockHeight <= room
+    }
+
+    /// Whether the controls column's rows rest with the kept row (the progress bar) at the scroll's top rather than at
+    /// the column's bottom (#5968). They rest at the bottom, where the thumb finds Add a Margin, while every row from the
+    /// kept one down fits in `visible`; otherwise the kept row's top sits at the top, so the bar, both times and
+    /// play/pause are whole and the rows under them (Mark complete) are a short scroll down. Unlike the bounded dock's
+    /// `BoundedDockHeight.scrollAnchorY`, a `keepFrom` of 0 is a real place: the bar is the column's first row whenever
+    /// the title above it stands in for the Skim row. With no measure yet it rests at the bottom.
+    public static func columnRestsOnKeptRow(content: Double, visible: Double, keepFrom: Double?) -> Bool {
+        guard let keepFrom, visible > 0, keepFrom >= 0, keepFrom < content else { return false }
+        return content - keepFrom > visible + 0.5
+    }
+
+    /// The most of the pane a card pinned over it (a friend's Margin with Listen and Dismiss) may take in the split: 75% of
+    /// the pane's content height, so the passage keeps a quarter (#5490 Design, "Friend's card (J9)").
+    public static let pinnedCardShare: Double = 0.75
+
+    /// The pinned card's own vertical padding around its words and buttons (12 pt inside, 8 pt outside, top and bottom).
+    public static let pinnedCardPadding: Double = 40
+
+    /// The tallest the card's words and buttons may be inside its padding, for a pane whose content under the switch is
+    /// `paneContent` tall. Never under a floor that keeps the headline and the buttons whole.
+    public static func pinnedCardMaxContentHeight(paneContent: Double) -> Double {
+        max(paneContent * pinnedCardShare - pinnedCardPadding, pinnedCardFloor)
+    }
+
+    /// The least height of the card's words and buttons: a headline line and a stacked pair of 44 pt buttons.
+    public static let pinnedCardFloor: Double = 120
+}

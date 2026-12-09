@@ -77,6 +77,15 @@ struct MarginOutputDestinationsSection<Leading: View>: View {
                     Button("Reselect Folder", systemImage: "folder.badge.questionmark") { choose(.reselect(row.id)) }
                 }
             }
+            // Folders set up through "Grow your notes" (#6004); their page is the same screen, with the two pictures.
+            ForEach(coordinator.grownRows) { row in
+                NavigationLink {
+                    MarginOutputDestinationScreen(coordinator: coordinator, id: row.id)
+                        .miniPlayerKeepOut()
+                } label: {
+                    GrownNotesDestinationRow(row: row)
+                }
+            }
             // After the folders: Zotero, then Readwise, each only while it is sending (#4342).
             ZoteroDestinationRow(sync: .shared)
             ReadwiseDestinationRow(sync: readwise)
@@ -85,10 +94,10 @@ struct MarginOutputDestinationsSection<Leading: View>: View {
             // takes the whole row's taps).
             SettingsExplained(
                 topic: .notesFolder, info: $info,
-                explanation: MarginNoteCoverage.notesFolderLead + " Add more than one to send different Margins to different places. It doesn’t change how Margins play. Notes are written while the app is active and retried when you return. Existing Margins are included. Audio recordings and full source text are not part of Margin notes. A spoken note you mark complete is saved here as an audio file and a text file. Your folder provider may sync files to its cloud."
+                explanation: MarginNoteCoverage.notesFolderLead + " Add more than one to send different Margins to different places. It doesn’t change how Margins play. Notes are written while the app is active and retried when you return. Earlier Margins go too only if you tick them when you add the folder. Audio recordings and full source text are not part of Margin notes. A spoken note you mark complete is saved here as an audio file and a text file. Your folder provider may sync files to its cloud."
             ) {
                 Button { choose(.add) } label: {
-                    Label(coordinator.destinations.isEmpty ? "Choose Notes Folder" : "Add Destination", systemImage: "folder.badge.plus")
+                    Label(coordinator.destinations.isEmpty && coordinator.grownDestinations.isEmpty ? "Choose Notes Folder" : "Add Destination", systemImage: "folder.badge.plus")
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
@@ -115,6 +124,8 @@ struct MarginOutputDestinationsSection<Leading: View>: View {
     }
 
     private func choose(_ target: FolderPick) {
+        // Adding opens the "Grow your notes" screens (#6004), which Settings presents outside the Form.
+        if target == .add { coordinator.requestGrowNotes(); return }
         pick = target
         choosingFolder = true
     }
@@ -213,6 +224,11 @@ struct MarginOutputDestinationScreen: View {
                     if row.needsAccess { FailureMessageLabel("Needs folder access").font(.footnote) }
                 }
                 Section("Notes") {
+                    // #6004: the two pictures above the Shape rows, neither ticked. Picking one switches this folder over
+                    // to grown notes; it keeps writing where it did and the choice applies to later Margins only.
+                    GrowNotesShapeChoice(selected: nil) { coordinator.switchOldToGrown(id, shape: $0) }
+                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                        .listRowBackground(Color.clear)
                     Picker("Shape", selection: Binding(
                         get: { row.destination.shape },
                         set: { coordinator.setShape(of: id, $0) }
@@ -279,6 +295,8 @@ struct MarginOutputDestinationScreen: View {
                     .disabled(row.needsAccess && !row.destination.isEnabled)
                     Button("Remove Destination", role: .destructive) { confirmingRemove = true }
                 }
+            } else if coordinator.grownDestination(id) != nil {
+                GrownNotesDestinationSections(coordinator: coordinator, id: id)
             }
         }
         .confirmationDialog("Remove \(coordinator.destination(id)?.name ?? "this destination")?", isPresented: $confirmingRemove, titleVisibility: .visible) {
@@ -289,7 +307,7 @@ struct MarginOutputDestinationScreen: View {
         } message: {
             Text("Notes already written stay in the folder. Your Margins stay in the Library.")
         }
-        .navigationTitle(coordinator.destination(id)?.name ?? "Destination")
+        .navigationTitle(coordinator.destination(id)?.name ?? coordinator.grownDestination(id)?.name ?? "Destination")
         .onAppear { name = coordinator.destination(id)?.name ?? "" }
         .onDisappear { coordinator.rename(id, to: name) }
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in

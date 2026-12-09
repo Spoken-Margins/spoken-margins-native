@@ -8,7 +8,7 @@ import { KIND_SWIFT_TYPE, decodeProblem } from './decode.ts';
 import { LISTENING_MAP_DETAIL, PacketError, damaged, mismatch, newerApp, tooLarge } from './errors.ts';
 import {
   ARTIFACT_KEYS, ASSET_KEYS, AUDIO_REPRESENTATIONS, COMMENTARY_LAYER_VERSION, CONVERSATION_VERSION,
-  EMBEDDED_TEXT_ITEM_VERSION, FILE_EXTENSION, ITEM_KEYS, LIMITS, MANIFEST_KEYS, MAP_PACKET_CAPABILITY, PACKAGE_VERSION,
+  EMBEDDED_TEXT_ITEM_VERSION, FILE_EXTENSION, ITEM_KEYS, LANDMARK_FINGERPRINTS_KIND, LANDMARK_FINGERPRINTS_VERSION, LIMITS, MANIFEST_KEYS, MAP_PACKET_CAPABILITY, PACKAGE_VERSION,
   REDACTION_KEYS, ROLE_SIGNATURE, ROLE_SUMMARY_VOICE, SOURCE_KEYS, TEXT_REPRESENTATIONS, TRANSPORT_KEYS,
   allowedPackagePath, contentDigest, isHTTPSURL, isSHA256, previewMarkdown, stagedFileName, validArtifactPath,
   validAssetPath,
@@ -17,6 +17,7 @@ import type { AssetDescriptor, ItemIdentity, Manifest, MarginRecord } from './fo
 import { NotAacError, demuxAac, durationMs as aacDurationMs } from './m4a.ts';
 import { characterCount, swiftTrim } from './swift.ts';
 import { readZip } from './zip.ts';
+import { usableLandmarks } from './landmarks.ts';
 import type { ZipEntryInfo } from './zip.ts';
 import type { Episode, Margin, PageMargin, PercentMargin } from '../shared/model.ts';
 
@@ -249,7 +250,25 @@ export async function readPacket(input: Uint8Array | ArrayBuffer | Blob, options
 
   // Artifacts, each at the one version this reader knows.
   const decoded: Record<string, J[]> = Object.fromEntries(Object.keys(ARTIFACT_VERSIONS).map((k) => [k, []]));
+  // The optional landmark part (#6017): read leniently, as the app does. A part this reader can't use (another version,
+  // bad JSON, an id that doesn't match, an unknown algorithm, out of bounds) is skipped, never a reason to refuse the
+  // packet; only the first counts. A required one is left to the rule for kinds this reader doesn't know.
+  let landmarks = new Map<string, NonNullable<Margin['landmark']>>();
+  let landmarksSeen = false;
   for (const d of m.artifacts) {
+    if (d.kind === LANDMARK_FINGERPRINTS_KIND && !d.required) {
+      if (landmarksSeen || d.schemaVersion !== LANDMARK_FINGERPRINTS_VERSION) continue;
+      let value: J;
+      try {
+        value = parseJSON(entries.get(d.path) as Uint8Array, d.path);
+      } catch {
+        continue;
+      }
+      if (!isObject(value) || value.id !== d.id || value.schemaVersion !== d.schemaVersion) continue;
+      landmarksSeen = true;
+      landmarks = usableLandmarks(value);
+      continue;
+    }
     const expected = ARTIFACT_VERSIONS[d.kind];
     if (expected === undefined) {
       if (d.required) throw newerApp(`required artifact kind ${d.kind}`);
@@ -556,6 +575,9 @@ export async function readPacket(input: Uint8Array | ArrayBuffer | Blob, options
     }
     if (sender) margin.author = sender;
     if (replyToId) margin.replyToId = replyToId;
+    // The seconds around it in the sender's copy, so the listener's player can find its moment in their own (#6017).
+    const landmark = textAnchored ? undefined : landmarks.get(record.packageScopedId);
+    if (landmark) margin.landmark = landmark;
     // The source text before it, for the Margins tab's "After …" line (part of #3216). Kept in this browser only.
     if (anchor.prefix != null && anchor.prefix.trim() !== '') margin.leadIn = anchor.prefix;
     // The sender's "don't read this aloud" holds for a written Margin only; a voice Margin is the sender's own voice.

@@ -95,7 +95,8 @@ public final class MarginDestinationQuestion {
         somethingPresented: Bool,
         recording: Bool,
         speechAskOutstanding: Bool,
-        friendShareCardShowing: Bool
+        friendShareCardShowing: Bool,
+        grownNotesConnected: Bool = false
     ) -> Bool {
         firstMarginHeardColdInstall
             && appActive
@@ -104,7 +105,14 @@ public final class MarginDestinationQuestion {
             && !speechAskOutstanding
             && !friendShareCardShowing
             && !defaults.bool(forKey: Self.presentedKey)
-            && storedAnswer == nil
+            && (storedAnswer == nil || Self.landsOnTheNote(storedAnswer: storedAnswer, grownNotesConnected: grownNotesConnected))
+    }
+
+    /// A listener who connected a grown-notes folder in Settings › Where your Margins go › My notes before their first
+    /// Margin has answered "My notes" there, yet the first-run sheet still rises once, with no question, on the note
+    /// their first Margin started (#6004 Design, "Connected first"). Any other stored answer still means never asked.
+    static func landsOnTheNote(storedAnswer: String?, grownNotesConnected: Bool) -> Bool {
+        grownNotesConnected && storedAnswer == MarginDestination.notes.rawValue
     }
 
     /// Condition 1 of `shouldPresent`: "first Margin heard" is marked and this install began as a cold install.
@@ -230,14 +238,20 @@ public final class MarginDestinationQuestion {
 
     private func isVisible(_ destination: MarginDestination, context: Context) -> Bool {
         switch destination {
-        case .keepHere, .notes, .ai:
+        case .keepHere, .notes:
             return true
+        case .ai:
+            // #5604: "An AI" is no longer offered to new answers (Your AI is reached from Settings › Connected Apps).
+            // A listener who chose it still sees it, ticked, and can still open Your AI from it.
+            return current == .ai
         case .person:
             return Self.offersSend(context)
                 || context.quizAvailable
                 || (context.fromSettings && current == .person)
         case .club:
-            return context.clubScreenExists
+            // #5873: a book club is not a first-session job, so the first-run presentation doesn't offer it. Settings
+            // › Where your Margins go always does, and a listener who chose it still sees it, ticked.
+            return context.clubScreenExists && (context.fromSettings || current == .club)
         }
     }
 }

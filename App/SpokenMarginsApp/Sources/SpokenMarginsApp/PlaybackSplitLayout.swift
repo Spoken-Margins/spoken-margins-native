@@ -1,0 +1,263 @@
+import SessionKit
+import SwiftUI
+import UIKit
+
+/// The window around the playback screen, as measured from inside its navigation stack: what `PlayerSplitLayout`
+/// decides the landscape split from (#5490). The screen's size there is inside its safe area, and the navigation bar is
+/// part of the top inset, so the whole window is the size plus the insets.
+struct PlaybackSplitWindow: Equatable {
+    var width: CGFloat
+    var height: CGFloat
+    var leading: CGFloat
+    var trailing: CGFloat
+    var top: CGFloat
+    var bottom: CGFloat
+
+    /// Before the first layout: the stacked layout, as before.
+    static let unknown = PlaybackSplitWindow(width: 0, height: 0, leading: 0, trailing: 0, top: 0, bottom: 0)
+
+    var isMeasured: Bool { width > 0 && height > 0 }
+
+    init(width: CGFloat, height: CGFloat, leading: CGFloat, trailing: CGFloat, top: CGFloat, bottom: CGFloat) {
+        self.width = width
+        self.height = height
+        self.leading = leading
+        self.trailing = trailing
+        self.top = top
+        self.bottom = bottom
+    }
+
+    init(size: CGSize, safeArea: EdgeInsets) {
+        self.init(width: size.width + safeArea.leading + safeArea.trailing,
+                  height: size.height + safeArea.top + safeArea.bottom,
+                  leading: safeArea.leading, trailing: safeArea.trailing, top: safeArea.top, bottom: safeArea.bottom)
+    }
+}
+
+extension EnvironmentValues {
+    /// True inside the landscape split's controls column (#5490). The transport and the Margin buttons are a size
+    /// smaller there, every target still 44 pt or more: in a 300 pt column portrait's 62 / 76 pt buttons and 52 pt
+    /// Margin row took room the pane needs, and the owner calls the portrait controls "far too bulky" (Design/brief.md).
+    @Entry var playerSplitColumn = false
+    /// True where the transport draws the split column's smaller 44 / 56 pt buttons: the split's column, and the compact
+    /// dock on Timeline and Margins (#5803). The Margin row keeps its own size in the compact dock.
+    @Entry var playerCompactTransport = false
+    /// In the landscape split, the tallest a friend's card's words and buttons may be: 75% of the pane, padding included
+    /// (`PlayerSplitLayout.pinnedCardMaxContentHeight`, #5490 Design). Nil elsewhere, where the card keeps its own cap.
+    @Entry var pinnedCardSplitCap: CGFloat?
+    /// True when the landscape split's controls column shows the item's title, so the Margins pane leaves its own out
+    /// (#5623). False upright, on an iPad, and while the column draws the show's compact line instead.
+    @Entry var marginsPaneColumnNamesItem = false
+}
+
+/// The landscape split's sizes for the controls column's buttons (#5490 Design, Default 11).
+enum PlayerSplitControlSize {
+    static let skipDiameter: CGFloat = 44
+    static let playDiameter: CGFloat = 56
+    static let marginRowHeight: CGFloat = 44
+}
+
+/// The item's title at the top of the landscape split's column (#5490 Design): `.title3` serif bold, up to two lines,
+/// never cut off. It goes there only when it fits whole above the column's rows; otherwise it stays at the top of the
+/// Now page. In practice that is the column at standard sizes and the Now page at accessibility sizes.
+@MainActor
+enum PlayerSplitColumnTitle {
+    static let maxLines = 2
+    static let titleFont = Font.system(.title3, design: .serif).weight(.bold)
+    /// Space between the title block and the rows under it in the column.
+    static let spacingBelow: CGFloat = 10
+
+    /// The UIKit twin of `titleFont` at `size`, for measuring.
+    static func measuringFont(_ size: DynamicTypeSize) -> UIFont {
+        font(.title3, size: size, weight: .bold, serif: true)
+    }
+
+    static func font(_ style: UIFont.TextStyle, size: DynamicTypeSize, weight: UIFont.Weight, serif: Bool) -> UIFont {
+        let traits = UITraitCollection(preferredContentSizeCategory: PlaybackTitleFit.contentSizeCategory(size))
+        let points = UIFont.preferredFont(forTextStyle: style, compatibleWith: traits).pointSize
+        let base = UIFont.systemFont(ofSize: points, weight: weight).fontDescriptor
+        return UIFont(descriptor: serif ? (base.withDesign(.serif) ?? base) : base, size: points)
+    }
+
+    /// Whether the title block (the title, the show line under it for a podcast, and the sleep tag when a timer runs)
+    /// fits whole in `room`, the column's height left above its rows, at `width`.
+    static func fits(title: String, showLine: String?, sleepTag: String?, width: CGFloat, room: CGFloat,
+                     size: DynamicTypeSize, compact: Bool = false) -> Bool {
+        guard width > 0, room > 0 else { return false }
+        if compact {
+            // While a friend's card is pinned the title is today's one small line (`PlaybackTitleMode.compact`), cut to
+            // one line by design with the full title read by VoiceOver, and no separate show line.
+            var height = font(.subheadline, size: size, weight: .regular, serif: false).lineHeight
+            if sleepTag != nil { height += 4 + font(.caption1, size: size, weight: .medium, serif: false).lineHeight }
+            return PlayerSplitLayout.columnTitleFits(
+                titleLines: 1, maxLines: maxLines, blockHeight: Double(height + spacingBelow), room: Double(room))
+        }
+        let titleFont = measuringFont(size)
+        let titleLines = PlaybackTitleFit.lineCount(of: title, font: titleFont, width: width)
+        var height = CGFloat(titleLines) * titleFont.lineHeight
+        if let showLine, !showLine.isEmpty {
+            let footnote = font(.footnote, size: size, weight: .regular, serif: false)
+            height += 4 + CGFloat(PlaybackTitleFit.lineCount(of: showLine, font: footnote, width: width)) * footnote.lineHeight
+        }
+        if sleepTag != nil {
+            height += 4 + font(.caption1, size: size, weight: .medium, serif: false).lineHeight
+        }
+        return PlayerSplitLayout.columnTitleFits(
+            titleLines: titleLines, maxLines: maxLines, blockHeight: Double(height + spacingBelow), room: Double(room))
+    }
+}
+
+/// Remembers the last title fit, so the screen measures the title with TextKit only when something it depends on
+/// changes, not on every playback tick that redraws the screen.
+@MainActor
+final class PlayerSplitColumnTitleFitCache {
+    private struct Key: Equatable {
+        var title: String
+        var showLine: String?
+        var sleepTag: String?
+        var width: CGFloat
+        var room: CGFloat
+        var size: DynamicTypeSize
+        var compact: Bool
+    }
+
+    private var last: (key: Key, fits: Bool)?
+
+    func fits(title: String, showLine: String?, sleepTag: String?, width: CGFloat, room: CGFloat,
+              size: DynamicTypeSize, compact: Bool) -> Bool {
+        // Whole points, so a half-point wobble in a measured height never flips the title between places.
+        let key = Key(title: title, showLine: showLine, sleepTag: sleepTag, width: width.rounded(), room: room.rounded(),
+                      size: size, compact: compact)
+        if let last, last.key == key { return last.fits }
+        let fits = PlayerSplitColumnTitle.fits(title: title, showLine: showLine, sleepTag: sleepTag, width: key.width,
+                                               room: key.room, size: size, compact: compact)
+        last = (key, fits)
+        return fits
+    }
+}
+
+/// The scrubber's row: the position label, the bar and the time-left label side by side; or the bar on its own line
+/// with the two labels under it, one at each end. They go under it in the landscape split's column at accessibility
+/// sizes, so the bar keeps the column's width (#5490 Design), and anywhere the labels at their widest would leave the
+/// bar narrower than `PlaybackScrubberFit.minimumBarWidth` (#5957: upright on an iPhone SE at accessibility3 and 5 the
+/// times broke mid-number, "−5:1" over "9"). The labels never shrink, wrap or truncate either way.
+///
+/// `widestLeading` and `widestTrailing` are the labels' widest text for the item (the duration on each side), so the
+/// choice holds while the item plays; left out, the labels as shown decide.
+struct PlaybackScrubberRow<Leading: View, Bar: View, Trailing: View>: View {
+    let labelsUnderBar: Bool
+    let widestLeading: String
+    let widestTrailing: String
+    let leading: Leading
+    let bar: Bar
+    let trailing: Trailing
+
+    init(labelsUnderBar: Bool, widestLeading: String? = nil, widestTrailing: String? = nil,
+         @ViewBuilder leading: () -> Leading, @ViewBuilder bar: () -> Bar, @ViewBuilder trailing: () -> Trailing) {
+        self.labelsUnderBar = labelsUnderBar
+        self.widestLeading = widestLeading ?? ""
+        self.widestTrailing = widestTrailing ?? ""
+        self.leading = leading()
+        self.bar = bar()
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        PlaybackScrubberRowLayout(labelsUnderBar: labelsUnderBar) {
+            leading
+            bar
+            trailing
+            // Measured only, never drawn or spoken: the labels' widest, in the row's own font.
+            Text(widestLeading).hidden().accessibilityHidden(true)
+            Text(widestTrailing).hidden().accessibilityHidden(true)
+        }
+    }
+}
+
+/// Lays out `PlaybackScrubberRow`: subviews are the leading label, the bar, the trailing label, then the two widest
+/// texts, which are measured and never seen. The labels always get their one-line width. Each of the row's three
+/// closures must give one view (a Text, the bar, a Text): an `if` or a `Group` in one would shift these places.
+struct PlaybackScrubberRowLayout: Layout {
+    let labelsUnderBar: Bool
+
+    fileprivate static let sideSpacing = CGFloat(PlaybackScrubberFit.spacing)
+    /// The slider's touch area reaches 4 pt past its row (`PlaybackPositionSlider.rowGapOverlap`): clear of the labels.
+    private static let underSpacing: CGFloat = 6
+
+    private struct Parts {
+        let leading: CGSize
+        let trailing: CGSize
+        /// The labels' widest widths for the item, which decide the row's shape so it holds while the times tick.
+        let leadingWidest: CGFloat
+        let trailingWidest: CGFloat
+        let under: Bool
+
+        /// Under the bar, whether the two labels need a line each: where one line of the row can't hold both at their
+        /// widest (a 4-hour episode at accessibility5 on an iPhone SE, a narrow iPad window), so they never overlap and
+        /// the row doesn't grow a line partway through a listen.
+        func labelsStack(in width: CGFloat) -> Bool {
+            leadingWidest + PlaybackScrubberRowLayout.sideSpacing + trailingWidest > width
+        }
+
+        func underLabelsHeight(in width: CGFloat) -> CGFloat {
+            labelsStack(in: width) ? leading.height + trailing.height : max(leading.height, trailing.height)
+        }
+    }
+
+    private func parts(width: CGFloat?, subviews: Subviews) -> Parts {
+        let leading = subviews[0].sizeThatFits(.unspecified)
+        let trailing = subviews[2].sizeThatFits(.unspecified)
+        let leadingWidest = max(leading.width, subviews.count > 3 ? subviews[3].sizeThatFits(.unspecified).width : 0)
+        let trailingWidest = max(trailing.width, subviews.count > 4 ? subviews[4].sizeThatFits(.unspecified).width : 0)
+        let under = labelsUnderBar || PlaybackScrubberFit.labelsGoUnderBar(
+            rowWidth: width.map { Double($0) }, leadingWidth: Double(leadingWidest), trailingWidth: Double(trailingWidest))
+        return Parts(leading: leading, trailing: trailing, leadingWidest: leadingWidest, trailingWidest: trailingWidest,
+                     under: under)
+    }
+
+    private func sideBarWidth(_ width: CGFloat, _ parts: Parts) -> CGFloat {
+        max(0, width - parts.leading.width - parts.trailing.width - 2 * Self.sideSpacing)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count >= 3 else { return .zero }
+        let parts = parts(width: proposal.width, subviews: subviews)
+        let labelsHeight = max(parts.leading.height, parts.trailing.height)
+        if parts.under {
+            let width = proposal.width
+                ?? max(subviews[1].sizeThatFits(.unspecified).width, parts.leading.width + Self.sideSpacing + parts.trailing.width)
+            let bar = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            return CGSize(width: width, height: bar.height + Self.underSpacing + parts.underLabelsHeight(in: width))
+        }
+        let bar = subviews[1].sizeThatFits(ProposedViewSize(width: proposal.width.map { sideBarWidth($0, parts) }, height: nil))
+        let width = proposal.width ?? parts.leading.width + bar.width + parts.trailing.width + 2 * Self.sideSpacing
+        return CGSize(width: width, height: max(labelsHeight, bar.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count >= 3 else { return }
+        let parts = parts(width: bounds.width, subviews: subviews)
+        for hidden in subviews.dropFirst(3) { hidden.place(at: bounds.origin, proposal: .zero) }
+        if parts.under {
+            let bar = subviews[1].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY),
+                              proposal: ProposedViewSize(width: bounds.width, height: bar.height))
+            let top = bounds.minY + bar.height + Self.underSpacing
+            if parts.labelsStack(in: bounds.width) {
+                subviews[0].place(at: CGPoint(x: bounds.minX, y: top), anchor: .topLeading, proposal: ProposedViewSize(parts.leading))
+                subviews[2].place(at: CGPoint(x: bounds.maxX, y: top + parts.leading.height), anchor: .topTrailing,
+                                  proposal: ProposedViewSize(parts.trailing))
+                return
+            }
+            let lineMidY = top + max(parts.leading.height, parts.trailing.height) / 2
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: lineMidY), anchor: .leading, proposal: ProposedViewSize(parts.leading))
+            subviews[2].place(at: CGPoint(x: bounds.maxX, y: lineMidY), anchor: .trailing, proposal: ProposedViewSize(parts.trailing))
+            return
+        }
+        let barWidth = sideBarWidth(bounds.width, parts)
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(parts.leading))
+        subviews[1].place(at: CGPoint(x: bounds.minX + parts.leading.width + Self.sideSpacing, y: bounds.midY), anchor: .leading,
+                          proposal: ProposedViewSize(width: barWidth, height: nil))
+        subviews[2].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: ProposedViewSize(parts.trailing))
+    }
+}

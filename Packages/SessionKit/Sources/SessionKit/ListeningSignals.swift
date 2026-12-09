@@ -1,3 +1,8 @@
+#if canImport(CryptoKit)
+import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 
 /// I4, the on-device engagement log that D3 ranks followed sources from (#483, #176).
@@ -6,13 +11,26 @@ import Foundation
 /// never Margin text, transcripts, audio, packet payloads or feed URLs (a private feed URL is a
 /// credential). The published schema is `Contracts/schemas/i4-engagement.schema.json`.
 public enum ListeningSignalFormat {
+    /// Rows for an item from a followed source. Unchanged since #483, so readers of version 1 see
+    /// exactly the rows they always saw.
     public static let schemaVersion = "i4-engagement.1"
+    /// Rows for an item with no followed source (#5870): a page from Safari or the share sheet, a
+    /// pasted link, a file. Same fields as version 1; `source.subscription_kind` is `none` and the
+    /// source is the site, show or kind of file the item came from. A reader that knows only version 1
+    /// skips these rows instead of mistaking them for a followed feed.
+    public static let unfollowedSchemaVersion = "i4-engagement.2"
+    public static let readableVersions: Set<String> = [schemaVersion, unfollowedSchemaVersion]
+
+    public static func version(for source: ListeningSignalSource) -> String {
+        source.isFollowed ? schemaVersion : unfollowedSchemaVersion
+    }
 }
 
 public struct ListeningSignalSource: Codable, Equatable, Hashable, Sendable {
     public var id: String
     public var title: String
-    /// I2 subscription kind: `podcast_feed`, `article_feed`, `website` or `bridged_site`.
+    /// I2 subscription kind: `podcast_feed`, `article_feed`, `website` or `bridged_site`, or `none`
+    /// for an item the listener added without following its source (#5870).
     public var subscriptionKind: String
     /// I2 content kind: `podcast`, `article`, `newsletter`, `paper`, `news`, `video`, or a future value.
     public var contentKind: String
@@ -25,6 +43,13 @@ public struct ListeningSignalSource: Codable, Equatable, Hashable, Sendable {
         self.contentKind = contentKind
         self.categories = categories
     }
+
+    /// `subscription_kind` of a source nobody follows (#5870).
+    public static let unfollowedKind = "none"
+
+    /// False for the site, show or file kind of an item added without a follow. Ranking and follow
+    /// suggestions read only followed sources.
+    public var isFollowed: Bool { subscriptionKind != Self.unfollowedKind }
 
     enum CodingKeys: String, CodingKey {
         case id, title, categories
@@ -127,7 +152,7 @@ public struct ListeningSignal: Codable, Equatable, Sendable {
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(ListeningSignalFormat.schemaVersion, forKey: .schemaVersion)
+        try container.encode(ListeningSignalFormat.version(for: source), forKey: .schemaVersion)
         try container.encode(event.name, forKey: .event)
         try container.encode(at, forKey: .at)
         try container.encode(source, forKey: .source)
@@ -158,7 +183,7 @@ public struct ListeningSignal: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let version = try container.decode(String.self, forKey: .schemaVersion)
-        guard version == ListeningSignalFormat.schemaVersion else {
+        guard ListeningSignalFormat.readableVersions.contains(version) else {
             throw DecodingError.dataCorruptedError(forKey: .schemaVersion, in: container, debugDescription: "unsupported \(version)")
         }
         at = try container.decode(Date.self, forKey: .at)
@@ -211,18 +236,109 @@ public struct ListeningSignalFinishTracker: Sendable {
     }
 }
 
-/// Maps the app's followed sources and Library items to I4 rows. Only items from a followed
-/// source are logged: I4 ranks followed sources, and an item without one has no source id to
-/// group under.
+/// Maps the app's followed sources and Library items to I4 rows. An item from a followed source
+/// is logged under that source; any other Library item is logged under the site, show or kind of
+/// file it came from, marked `subscription_kind: none` (#5870), so the export holds everything the
+/// listener played, margined, finished, shared or exported. Ranking reads only followed rows.
 public enum ListeningSignalContext {
     public typealias Value = (source: ListeningSignalSource, item: ListeningSignalItem)
 
     public static func load(forItemId itemId: String, from repository: any SessionRepository,
                             importedEntryIds: [String: String] = [:]) -> Value? {
+        // A failed read of the follows logs nothing rather than filing a followed item as unfollowed.
         guard let item = try? repository.loadItem(id: itemId),
-              let subscriptions = try? repository.loadFeedSubscriptions(), !subscriptions.isEmpty else { return nil }
-        return context(for: item, subscriptions: subscriptions,
-                       entries: (try? repository.loadFeedEntries(subscriptionId: nil)) ?? [], importedEntryIds: importedEntryIds)
+              let subscriptions = try? repository.loadFeedSubscriptions() else { return nil }
+        if !subscriptions.isEmpty, let followed = context(
+            for: item, subscriptions: subscriptions,
+            entries: (try? repository.loadFeedEntries(subscriptionId: nil)) ?? [], importedEntryIds: importedEntryIds
+        ) { return followed }
+        return unfollowedContext(for: item)
+    }
+
+    /// The row context for a Library item with no followed source (#5870). The source is the item's
+    /// site or show: its source title, show title or web host, never a whole link (a private feed's
+    /// link is a credential, and a page link is more than the log keeps). A file with none of those
+    /// is grouped by its kind. The onboarding tour is not listening and logs nothing.
+    public static func unfollowedContext(for item: Item) -> Value? {
+        guard item.mediaType != "guided_tour", item.externalReferenceType != "guided_onboarding" else { return nil }
+        let kind = unfollowedContentKind(for: item)
+        let host = [item.externalReference, item.media?.url].lazy.compactMap(webHost).first
+        let name = displayName(item.sourceTitle) ?? displayName(item.showTitle) ?? host
+        let source = ListeningSignalSource(
+            id: "none-" + sourceKey(name ?? kind),
+            title: name ?? unfollowedTitle(forKind: kind),
+            subscriptionKind: ListeningSignalSource.unfollowedKind,
+            contentKind: kind
+        )
+        let signalItem = ListeningSignalItem(
+            id: unfollowedItemId(item.id),
+            title: nonEmpty(item.title) ?? untitled,
+            publishedAt: item.createdAt ?? Date(timeIntervalSince1970: 0),
+            durationSeconds: item.media?.durationMs.map { Double($0) / 1_000 }
+        )
+        return (source, signalItem)
+    }
+
+    /// An opaque, stable item id for an unfollowed row. A Library id can hold a slug of the page's
+    /// link (`item-browser-<title-and-url>`), and a pasted link is where a path or token is most
+    /// likely, so the row carries a digest of the id instead of the id itself.
+    public static func unfollowedItemId(_ libraryItemId: String) -> String {
+        let digest = SHA256.hash(data: Data(libraryItemId.utf8)).map { String(format: "%02x", $0) }.joined()
+        return "library-\(digest.prefix(24))"
+    }
+
+    /// A source or show title fit to log. One that is itself a link is reduced to its host, and any
+    /// other text holding `://` is dropped, so no link reaches the log through a title.
+    static func displayName(_ value: String?) -> String? {
+        guard let name = nonEmpty(value) else { return nil }
+        if let host = webHost(name) { return host }
+        return name.contains("://") ? nil : name
+    }
+
+    static func unfollowedContentKind(for item: Item) -> String {
+        switch item.mediaType {
+        case "pdf": "pdf"
+        case "epub": "book"
+        case "audiobook": "audiobook"
+        case "podcast", "transcript_backed_media": SourceContentKind.podcast.rawValue
+        case "text": item.externalReferenceType == "file" ? "document" : SourceContentKind.article.rawValue
+        default: nonEmpty(item.mediaType) ?? SourceContentKind.article.rawValue
+        }
+    }
+
+    private static func unfollowedTitle(forKind kind: String) -> String {
+        switch kind {
+        case "pdf": "PDFs"
+        case "book": "Books"
+        case "audiobook": "Audiobooks"
+        case "document": "Documents"
+        case "podcast": "Podcasts"
+        default: "Articles"
+        }
+    }
+
+    /// The lowercase host of a web link, without `www.`. Nil for files and anything not http(s).
+    static func webHost(_ link: String?) -> String? {
+        guard let link = nonEmpty(link), let components = URLComponents(string: link),
+              let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              var host = components.host?.lowercased(), !host.isEmpty else { return nil }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        return host.isEmpty ? nil : host
+    }
+
+    /// A source id part from a name: lowercase letters and digits, runs of anything else as one `-`
+    /// (the schema forbids `/` and `:` in ids). Dots stay, so a host reads as itself.
+    static func sourceKey(_ name: String) -> String {
+        var key = ""
+        for character in name.lowercased() {
+            if character.isLetter || character.isNumber || character == "." {
+                key.append(character)
+            } else if !key.isEmpty, key.last != "-" {
+                key.append("-")
+            }
+        }
+        while key.last == "-" || key.last == "." { key.removeLast() }
+        return key.isEmpty ? "untitled" : key
     }
     public static func source(for subscription: FeedSubscription) -> ListeningSignalSource {
         ListeningSignalSource(

@@ -204,68 +204,80 @@ struct ExperienceAddSourceFlow: View {
                 .font(.title2.weight(.bold))
                 .screenTitle()
                 .foregroundStyle(AppColors.text)
+            let firstSession = model.isFirstSessionOn
+            let tiles = AddSourcePresentation.tiles(canSearchPodcasts: onSearchPodcasts != nil, firstSession: firstSession)
             // One column at accessibility sizes: two columns broke headline titles mid-word (#1934).
             LazyVGrid(columns: dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                ForEach(AddSourcePresentation.tiles(canSearchPodcasts: onSearchPodcasts != nil).filter { $0 != .spokenNote }) { tile in
-                    Button { choose(tile) } label: {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Image(systemName: tile.systemImage)
-                                .font(.title3)
-                                .foregroundStyle(AppColors.evergreen)
-                                .frame(width: 40, height: 40)
-                                .background(AppColors.softGreen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .accessibilityHidden(true)
-                            Text(tile.title)
+                // The first session (#5873) draws Import from Files full width under the two podcast tiles.
+                ForEach(tiles.filter { $0 != .spokenNote && !(firstSession && $0 == .importFromFiles) }) { tile in
+                    routeTile(tile, firstSession: firstSession)
+                }
+            }
+            if firstSession, tiles.contains(.importFromFiles) {
+                routeTile(.importFromFiles, firstSession: true)
+            }
+            if FirstSession.shows(.spokenNote, isOn: firstSession, ownMarginCount: 0) {
+                // Spoken Note sits in a slim row of its own under the grid, so the six tiles above keep their rows and
+                // every way in still fits on screen (#3217, #3108).
+                Button { choose(.spokenNote) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: AddSourceTile.spokenNote.systemImage)
+                            .font(.title3)
+                            .foregroundStyle(AppColors.evergreen)
+                            .frame(width: 40, height: 40)
+                            .background(AppColors.softGreen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(AddSourceTile.spokenNote.title)
                                 .font(.headline)
                                 .foregroundStyle(AppColors.text)
-                                .multilineTextAlignment(.leading)
-                            Text(tile.detail)
+                            Text(AddSourceTile.spokenNote.detail)
                                 .font(.caption)
                                 .foregroundStyle(AppColors.secondaryText)
-                                .multilineTextAlignment(.leading)
                         }
-                        .padding(14)
-                        .frame(maxWidth: .infinity, minHeight: 124, alignment: .topLeading)
-                        .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .overlay { RoundedRectangle(cornerRadius: 18).stroke(AppColors.border) }
+                        .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("addSource.route.\(tile.rawValue)")
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 18).stroke(AppColors.border) }
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("addSource.route.\(AddSourceTile.spokenNote.rawValue)")
             }
-            // Spoken Note sits in a slim row of its own under the grid, so the six tiles above keep their rows and
-            // every way in still fits on screen (#3217, #3108).
-            Button { choose(.spokenNote) } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: AddSourceTile.spokenNote.systemImage)
-                        .font(.title3)
-                        .foregroundStyle(AppColors.evergreen)
-                        .frame(width: 40, height: 40)
-                        .background(AppColors.softGreen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(AddSourceTile.spokenNote.title)
-                            .font(.headline)
-                            .foregroundStyle(AppColors.text)
-                        Text(AddSourceTile.spokenNote.detail)
-                            .font(.caption)
-                            .foregroundStyle(AppColors.secondaryText)
-                    }
-                    .multilineTextAlignment(.leading)
-                    Spacer(minLength: 0)
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: 18).stroke(AppColors.border) }
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("addSource.route.\(AddSourceTile.spokenNote.rawValue)")
             if let fileImportError {
                 FailureMessageLabel(fileImportError)
                     .accessibilityIdentifier("document.import.error")
             }
         }
+    }
+
+    private func routeTile(_ tile: AddSourceTile, firstSession: Bool) -> some View {
+        Button { choose(tile) } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Image(systemName: tile.systemImage)
+                    .font(.title3)
+                    .foregroundStyle(AppColors.evergreen)
+                    .frame(width: 40, height: 40)
+                    .background(AppColors.softGreen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityHidden(true)
+                Text(tile.title)
+                    .font(.headline)
+                    .foregroundStyle(AppColors.text)
+                    .multilineTextAlignment(.leading)
+                Text(tile.detail(firstSession: firstSession))
+                    .font(.caption)
+                    .foregroundStyle(AppColors.secondaryText)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 124, alignment: .topLeading)
+            .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 18).stroke(AppColors.border) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("addSource.route.\(tile.rawValue)")
     }
 
     /// A tile either swaps the sheet to its page, opens the Files picker, closes the sheet to search the catalog,

@@ -661,7 +661,7 @@ class StepTableTests(unittest.TestCase):
         'Cancel the Mac jobs of this run': TEST, 'Tally the Linux retry-passes on': TEST,
         'Repository guard tests': TEST,
         'Alert the owner if this PR is ready for his merge tap': TEST,
-        'Start the merge run of each armed PR on this head': TEST, 'Changed web paths': TEST,
+        'Changed web paths': TEST,
         'Is there a web app to test yet?': TEST, 'Install packages': PLAN, 'Build': TEST,
         'Install Playwright browsers': PLAN, 'Speech model cache': SETUP, 'Playwright suite': TEST,
         'List tests that passed on retry': TEST, 'Keep the Playwright report': TEST, 'Check the merge rules': TEST,

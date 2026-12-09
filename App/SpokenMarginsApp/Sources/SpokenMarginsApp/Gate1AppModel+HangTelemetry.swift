@@ -107,7 +107,10 @@ extension Gate1AppModel {
     func snapshotDidChange(from oldValue: SessionSnapshot) {
         let labels = hangTelemetry.labels
         labels.scoped("snapshot.playbackEvents") { recordPlaybackEventState(previous: oldValue) }
-        if oldValue.sessionId != snapshot.sessionId { resumeDeferredPodcastPlacements() }
+        if oldValue.sessionId != snapshot.sessionId {
+            resumeDeferredPodcastPlacements()
+            streamedPodcastLandmarks.sessionChanged(itemId: snapshot.itemId, sessionId: snapshot.sessionId) // #6017
+        }
         if oldValue.sessionId != snapshot.sessionId || oldValue.itemId != snapshot.itemId {
             NowPlayingArtworkFeeder.shared.playingItemChanged(activePlaybackItemId, coordinator: followedSourceCoordinator) // the card's picture (#3864)
         }
@@ -123,7 +126,10 @@ extension Gate1AppModel {
             }
         }
         labels.scoped("snapshot.speechResume") { settleSpeechInterruptionResume() }
-        labels.scoped("snapshot.cantPlayListening") { hearFriendMarginsIfStartFailed(from: oldValue) } // the episode can't play: a friend's Margins don't need it (#3392)
+        labels.scoped("snapshot.cantPlayListening") {
+            let friendMarginsTookIt = hearFriendMarginsIfStartFailed(from: oldValue) // the episode can't play: a friend's Margins don't need it (#3392)
+            noteStartGaveUp(from: oldValue, friendMarginsTookIt: friendMarginsTookIt) // otherwise the listener is told, with a Retry (#5905)
+        }
         labels.scoped("snapshot.listeningSignals") {
             listeningSignals.snapshotChanged(from: oldValue, to: snapshot); playQueueSnapshotChanged(from: oldValue, to: snapshot)
             PlayerRunController.note(snapshot, in: self) // where our player was, for a Watch Margin taken now (#2542)

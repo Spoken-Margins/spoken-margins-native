@@ -87,6 +87,7 @@ extension Gate1AppModel {
             guard !Task.isCancelled,
                   !Gate1AppModel.isRunningUnitTests,
                   UITestingHooks.fetchesGuidedTour,
+                  self?.isFirstSessionEligible == false, // a new install never fetches the tour (#5873)
                   !UserDefaults.standard.bool(forKey: Gate1AppModel.guidedOnboardingTombstoneKey),
                   let coordinator = self?.guidedOnboardingCoordinator,
                   self?.store != nil else { return }

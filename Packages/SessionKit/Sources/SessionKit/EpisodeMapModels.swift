@@ -670,10 +670,36 @@ public enum EpisodeSceneSegmenter {
     public static let maximumDurationMs = 480_000
     public static let boundarySnapToleranceMs = 15_000
 
+    /// True when `makeDrafts` gives one scene per publisher chapter for this timeline (#2060).
+    public static func isChapterMode(timeline: TranscriptTimeline) -> Bool {
+        !ChapterFollowingMap.publisherChapters(timeline.chapters).isEmpty
+    }
+
     public static func makeDrafts(timeline: TranscriptTimeline) -> [EpisodeSceneDraft] {
         let segments = timeline.segments.sorted { $0.startMs < $1.startMs }
         let duration = max(timeline.durationMs ?? 0, segments.last?.endMs ?? 0)
         guard duration > 0 else { return [] }
+        // Chapter mode (#2060): with publisher chapters, one scene per chapter, from its start to the next chapter's,
+        // never split, so the map follows the publisher's chapters and their titles. Scenes inside a long chapter are #2040.
+        let publisherChapters = ChapterFollowingMap.publisherChapters(timeline.chapters)
+        if !publisherChapters.isEmpty {
+            var drafts: [EpisodeSceneDraft] = []
+            for (index, chapter) in publisherChapters.enumerated() {
+                // Every publisher chapter gets a scene, even one that shares its start or starts past the end, so the map
+                // has exactly one scene per chapter and `ChapterFollowingMap.follows` holds.
+                let next = index + 1 < publisherChapters.count ? publisherChapters[index + 1].startMs : duration
+                let end = max(chapter.startMs + 1, next)
+                drafts.append(draft(
+                    id: "\(chapter.id)-scene-1",
+                    order: drafts.count,
+                    startMs: chapter.startMs,
+                    endMs: end,
+                    publisherTitle: chapter.title,
+                    segments: segments
+                ))
+            }
+            return drafts
+        }
         if !timeline.chapters.isEmpty {
             let chapters = timeline.chapters.sorted { $0.startMs < $1.startMs }
             var drafts: [EpisodeSceneDraft] = []

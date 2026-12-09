@@ -96,27 +96,34 @@ def parse_time(stamp: str) -> datetime.datetime:
     return datetime.datetime.strptime(stamp, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=datetime.timezone.utc)
 
 
-def should_run(statuses: list, now: datetime.datetime, force: bool = False) -> tuple:
-    """(run?, why) from the commit's statuses as GitHub lists them (newest first, any context)."""
+# The Release launch check (#6028, scripts/release_launch.py), a second job of the same workflow with its own status.
+LAUNCH_CONTEXT = 'release-launch'
+
+
+def should_run(statuses: list, now: datetime.datetime, force: bool = False, context: str | None = None) -> tuple:
+    """(run?, why) for one check (`main-t3`, or `release-launch` #6028) from the commit's statuses as GitHub lists them
+    (newest first, any context). Each check decides alone, so a fault or a lost run of one is retried at the next tick
+    without running the other again. `context` None means the module's CONTEXT, read at call time."""
+    context = context or CONTEXT
     if force:
         return True, 'forced by a manual dispatch'
-    ours = sorted((s for s in statuses if s.get('context') == CONTEXT),
+    ours = sorted((s for s in statuses if s.get('context') == context),
                   key=lambda s: s.get('created_at') or '', reverse=True)
     if not ours:
-        return True, f'no {CONTEXT} status on this commit yet'
+        return True, f'no {context} status on this commit yet'
     newest = ours[0]
     state = newest.get('state')
     if state == 'pending':
         age = now - parse_time(newest['created_at'])
         if age > STALE_PENDING:
-            return True, f'its {CONTEXT} run has been pending for {int(age.total_seconds() // 3600)} h (lost)'
-        return False, f'a {CONTEXT} run is in progress on this commit'
+            return True, f'its {context} run has been pending for {int(age.total_seconds() // 3600)} h (lost)'
+        return False, f'a {context} run is in progress on this commit'
     if state == 'error':
         errors = sum(1 for s in ours if s.get('state') == 'error')
         if errors <= ERROR_RETRIES:
-            return True, f'its {CONTEXT} run hit a runner fault; one retry'
-        return False, f'{errors} {CONTEXT} runner faults on this commit already; waiting for main to move'
-    return False, f'already tested: {CONTEXT} {state}'
+            return True, f'its {context} run hit a runner fault; one retry'
+        return False, f'{errors} {context} runner faults on this commit already; waiting for main to move'
+    return False, f'already tested: {context} {state}'
 
 
 def retry_note(retry_of: str) -> str:
@@ -568,11 +575,20 @@ def write_summary(text: str) -> None:
 
 def command_decide(args) -> int:
     now = datetime.datetime.now(datetime.timezone.utc)
-    run, why = should_run(statuses(args.sha), now, args.force)
+    found = statuses(args.sha)
+    run, why = should_run(found, now, args.force)
     why += retry_note(args.retry_of)
+    if args.launch_only:
+        # #6028: a dispatch for a commit whose release-launch is missing or faulted re-runs only that check.
+        # main-t3 itself still runs when it has no result or a fault, just not forced again (audit on a1695ca).
+        run, why = should_run(found, now)
+    # A retry dispatch re-tests main-t3's fault; a Release launch already green on the commit is not run again.
+    launch, launch_why = should_run(found, now, args.force and not args.retry_of, context=LAUNCH_CONTEXT)
     print(f'{CONTEXT} on {args.sha[:7]}: {"run" if run else "skip"} ({why})')
-    write_outputs(run=str(run).lower())
-    write_summary(f'{CONTEXT} on `{args.sha[:7]}`: {"run" if run else "skip"}, {why}.')
+    print(f'{LAUNCH_CONTEXT} on {args.sha[:7]}: {"run" if launch else "skip"} ({launch_why})')
+    write_outputs(run=str(run).lower(), launch=str(launch).lower())
+    write_summary(f'{CONTEXT} on `{args.sha[:7]}`: {"run" if run else "skip"}, {why}.\n\n'
+                  f'{LAUNCH_CONTEXT}: {"run" if launch else "skip"}, {launch_why}.')
     return 0
 
 
@@ -657,6 +673,7 @@ def main(argv=None) -> int:
     decide = sub.add_parser('decide')
     decide.add_argument('--sha', required=True)
     decide.add_argument('--force', action='store_true')
+    decide.add_argument('--launch-only', action='store_true', help='decide release-launch alone (#6028)')
     decide.add_argument('--retry-of', default='')
     kick = sub.add_parser('kick')
     kick.add_argument('--floor-minutes', type=int, default=FLOOR_MINUTES)

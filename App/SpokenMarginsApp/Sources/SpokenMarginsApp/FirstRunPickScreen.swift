@@ -169,7 +169,7 @@ struct FirstRunPickScreen: View {
             Image(systemName: "icloud.slash")
                 .foregroundStyle(AppColors.warningText)
                 .accessibilityHidden(true)
-            Text("Offline. A PDF and the tour still work.")
+            Text("Offline. A PDF and How it works still work.")
                 .font(.subheadline)
                 .foregroundStyle(AppColors.text)
                 .fixedSize(horizontal: false, vertical: true)
@@ -214,6 +214,7 @@ struct FirstRunPickScreen: View {
 
     private func open(_ tile: FirstRunGuide.Tile) {
         tappedFrame = tileFrames[tile]
+        model.recordFirstRunPickedTile(tile) // the Library's matching Getting started row comes second (#5873)
         switch tile {
         case .podcast:
             drawer.presentGuided()
@@ -660,8 +661,17 @@ private struct FirstRunPickHost: ViewModifier {
             .onChange(of: guide.guide.step == .listen && model.isFirstMarginPromptShowing, initial: true) { _, shown in
                 if shown { guide.promptShown() }
             }
-            .onChange(of: guide.guide.showsOnNowPlaying && model.isOnboardingStepComplete(.firstInterjection), initial: true) { _, saved in
-                if saved { guide.marginSaved() }
+            // #5873: the guide ends when the first Margin is heard back, not at the save; the done line shows then.
+            .onChange(of: guide.guide.showsOnNowPlaying && model.isOnboardingStepComplete(.heardFirstMargin), initial: true) { _, heard in
+                if heard { guide.marginHeard() }
+            }
+            // Saved but never heard: a stop, a cut or a playback that never started ends the guide quietly at once
+            // (`firstMarginLeftUnheard`). This wait is only the ceiling for a save with no playback at all (the app
+            // in the background); it is well past hear it land's 5 s lead-in and a long Margin's voice.
+            .task(id: savedButNotHeard) {
+                guard savedButNotHeard else { return }
+                do { try await Task.sleep(for: .seconds(120)) } catch { return }
+                if savedButNotHeard { guide.promptDismissed() }
             }
             // The prompt was tapped (it doesn't come back) and the Margin was cancelled: the guide ends rather than sit
             // at step 3. The wait leaves room for a save that is still landing, which ends it with the done line.
@@ -672,8 +682,15 @@ private struct FirstRunPickHost: ViewModifier {
             }
     }
 
+    private var savedButNotHeard: Bool {
+        guide.guide.showsOnNowPlaying
+            && model.isOnboardingStepComplete(.firstInterjection)
+            && !model.isOnboardingStepComplete(.heardFirstMargin)
+    }
+
     private var promptLeftWithoutMargin: Bool {
         guide.guide.step == .margin
+            && !model.isOnboardingStepComplete(.firstInterjection) // a saved Margin waits to be heard (#5873)
             && model.isOnboardingStepComplete(.sawFirstMarginPrompt)
             && !model.snapshot.isRecording
             && !model.isRequestingRecordingPermission

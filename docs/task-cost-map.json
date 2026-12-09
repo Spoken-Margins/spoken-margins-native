@@ -396,7 +396,7 @@
               "label": "Choose a destination in the iOS share sheet"
             }
           ],
-          "note": "Two taps, then the destination (#1507). The sheet opens on its review, so there is no Export screen and no scroll; Back to selection is one tap away. The long Export screen (session export) stays under More."
+          "note": "Two taps, then the destination (#1507). The sheet opens on its review, so there is no Export screen and no scroll; Back to selection is one tap away. The long Export screen (session export) is its own Export button beside Share on the same row (#5601)."
         }
       ]
     },

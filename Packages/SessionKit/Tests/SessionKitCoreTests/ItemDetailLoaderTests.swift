@@ -68,6 +68,25 @@ final class ItemDetailLoaderTests: XCTestCase {
         }
     }
 
+    /// After a relaunch the screen opens on the newest listen, which may hold no Margins; the item's own Margins from
+    /// every listen still reach the item screen's pill (#5533).
+    func testANewestListenWithNoMarginsStillCarriesEveryListensOwnMargins() throws {
+        try withFixture { fixture, store, _ in
+            try seedSessions(store)
+            try store.saveInterjection(note("note-A-old-2", session: "A-old", item: "A", time: 110))
+            try store.saveSession(Session(id: "A-newest", itemId: "A",
+                createdAt: Date(timeIntervalSince1970: 400), updatedAt: Date(timeIntervalSince1970: 400),
+                status: "in_progress", phase: .itemPlayback, currentTargetType: .itemTextTTS,
+                currentTargetId: "A", position: Position(), completionPercent: 0, playbackRate: 1))
+            fixture.setSnapshot(item: nil, session: nil)
+            let detail = try fixture.load("A", store)
+            XCTAssertEqual(detail.sessions.first?.id, "A-newest")
+            XCTAssertTrue(detail.interjections.isEmpty)
+            XCTAssertEqual(detail.itemOwnMargins.count, 3)
+            XCTAssertEqual(Set(detail.everyListenOwnMargins.map(\.id)), ["note-A-new", "note-A-old", "note-A-old-2"])
+        }
+    }
+
     func testSummaryTurnsRequireEveryReferencedMarginToRemainActive() throws {
         try withFixture { fixture, store, _ in
             try seedSessions(store)

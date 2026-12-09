@@ -1,80 +1,6 @@
-# Lane open ping
+# Lane Mac tick notes
 
-`sm_lane_open.py` wakes the coordinator when a Mac lane runner is left idle (#1215). The coordinator acts only when something wakes it, and nothing told it when a lane slot freed up, so armed PRs, stale "waiting on you" items and idle threads sat until some other wake.
-
-Two last jobs of `.github/workflows/lane.yml`, `lane-open-lane` and `lane-open-automerge`, each run after its Mac job (so the notice comes when either one frees its runner), on a GitHub-hosted Linux runner (never a Mac runner, and since #2383 no job runs on the VPS). It takes `sm_lane_open.py` from the base branch's tip and reads two facts from GitHub:
-
-1. Which online runners labelled `sm-lane`, `sm-lane-build` or `sm-lane-priority` are idle.
-2. Which jobs of any workflow's active runs are queued for a runner and ask for a lane label. That includes `compat` in `shipped-build-compat.yml`, which uses the main runner. Each takes one idle runner that has all its labels. A job that waits on its PR's own concurrency group (`pending`) is not counted.
-
-If an idle runner is left over, it POSTs `Lane open-<UTC time>: <free> free, <queued> queued` to the Dial relay routine, which posts it into the project chat like a Dial fire. At most one ping goes out per 10 minutes: the time of the last ping is one file, `state.json`, on the `lane-open-state` branch (an empty-tree branch the script creates on first use; no source on it). A run writes it with a compare-and-swap on the file's sha before it pings, so two runs at once send one ping and the loser says "another run pinged first". A ping that fails to send keeps its 10 minutes. `SM_LANE_OPEN_STATE` (a file on a runner that keeps its disk) still works when `SM_LANE_OPEN_STATE_BRANCH` is unset, so a burst of finishes is one message. If the runner still reads busy for a moment after its job ended, it re-reads up to three times, 5 seconds apart.
-
-It fails toward quiet and never turns a lane run red: no relay secrets, an unreadable runner list or queue, more than one page of runners or runs, or a failed POST sends nothing. The step has `continue-on-error`, and the Mac jobs don't wait for it.
-
-What a ping means: a runner is idle. It does not mean RAM, disk or the Mac's one simulator slot are free, so a T3 may still wait. A lane that sits idle with nothing finishing sends no further ping; the Dial and the dispatch still cover that.
-
-## Turn it on (once, by the owner)
-
-The job runs on merge but sends nothing until two repo secrets exist. They are the Dial relay's own URL and token, piped from the VPS so neither is shown or typed (replace `<vps>` with the SSH host that runs the Dial gate). Those two files are root-only, so a normal login reads them through `sudo` (#4848): type the sudo password once (it is not echoed), and it goes to `sudo -S` over ssh's input, so the secrets stay in the pipe.
-
-```zsh
-read -rs "pw?sudo password on the VPS: "; echo
-```
-
-```zsh
-printf '%s\n' "$pw" | ssh <vps> 'sudo -S -p "" cat /etc/sm-dial/relay-url' | gh secret set SM_LANE_OPEN_URL -R Spoken-Margins/spoken-margins-native
-```
-
-```zsh
-printf '%s\n' "$pw" | ssh <vps> 'sudo -S -p "" cat /etc/sm-dial/relay-token' | gh secret set SM_LANE_OPEN_TOKEN -R Spoken-Margins/spoken-margins-native; unset pw
-```
-
-Turn it off by deleting either secret; remove it by deleting the two `lane-open-*` jobs. Any lane job on a PR can read these secrets (as it can `SM_LANE_RUNNERS_TOKEN`); the token can only post text into the project chat.
-
-## Check what it would do
-
-```zsh
-GH_REPO=Spoken-Margins/spoken-margins-native RUNNERS_TOKEN=$(gh auth token) SM_LANE_OPEN_URL=x SM_LANE_OPEN_TOKEN=x python3 ops/lane/sm_lane_open.py --dry-run
-```
-
-It prints the decision and sends and writes nothing.
-
-# Lane stall check
-
-`sm_lane_stall.py` notices a lane runner that has gone quiet. A change to the lane can stop the self-hosted runner from starting at all. A stopped runner posts no lane reports, so a guard that counts runner-fault reports (the planned auto-revert, #640) never fires.
-
-This check looks from the outside. It reads two facts with `gh`:
-
-1. When the newest "Lane report" comment appeared on any issue or PR. It reads only the newest comments (the last 24 hours, newest first) and stops at the first report.
-2. How many runs of `.github/workflows/lane.yml` are queued, pending or in progress.
-
-It prints one line:
-
-- `OK: …` and exits 0 when no lane jobs are waiting, or a report appeared within the last 2 hours.
-- `STALL: no lane report for Xh Ym while N lane jobs are queued (newest report: <url>)` and exits 1 when jobs are waiting and no report has appeared for 2 hours or more.
-- `ERROR: …` and exits 2 when GitHub couldn't be read. That is not an OK.
-
-It is read-only: it never comments, labels, or touches a run.
-
-## Run it
-
-```zsh
-python3 ~/Documents/GitHub/spoken-margins-native/ops/lane/sm_lane_stall.py
-```
-
-Change the limit with `--hours 3`. `--lookback-hours` (default 24) sets how far back it looks for a report.
-
-## Known limit
-
-One T3 can run for up to four hours. If the queue holds only that one run and no other PR reports in the meantime, the check can say STALL while the runner is fine. With several PRs reporting each hour this is rare. A STALL line means "look at the runner", not "revert".
-
-## Text for the Mac tick
-
-Paste this into `~/.claude/scheduled-tasks/sm-mac-tick/SKILL.md`, right after step 2 (SIGNALS) and before step 2b:
-
-```text
-2a. LANE STALL. Run `cd ~/Documents/GitHub/spoken-margins-native && python3 ops/lane/sm_lane_stall.py` and keep its one line. If it starts with STALL or ERROR, put that line, in bold, as the first line of this tick's #337 comment, above the time heading, and add after it: "Check the runner: `gh run list --workflow lane.yml --limit 5` and the newest lane change merged into next." Don't revert anything, comment /lane, or touch labels yourself. If it says OK, add nothing. It only reads GitHub, so a failure to run it is an ERROR line, never a reason to skip the rest of the tick.
-```
+The per-PR lane and its two helpers here, the lane-open ping (`sm_lane_open.py`, #1215) and the lane stall check (`sm_lane_stall.py`), were retired with `lane.yml` (#4769). The Mac tick's old step 2a (LANE STALL) has nothing to run: delete it from `~/.claude/scheduled-tasks/sm-mac-tick/SKILL.md` if it is still there. What follows is still live.
 
 ### Simulator-tool preflight (#2591)
 
@@ -116,7 +42,7 @@ It asks Amphetamine only when the power and lid alone say no, and never opens it
 
 It finds the runners from their launchd plists in `~/Library/LaunchAgents` and logs only changes to `~/SpokenMarginsOps/lane-power-guard/log.txt`. Only one guard acts at a time (a lock in the same folder). A runner it fails to restart stays marked paused, so the next check tries again. Just before pausing a runner, it looks once more, and leaves it running if it has taken a job.
 
-While the runners are paused, GitHub shows them offline. After 2 hours the lane stall check above says STALL. That's correct: plug the Mac in.
+While the runners are paused, GitHub shows them offline. Plug the Mac in to start them again.
 
 ## Check what it would do
 

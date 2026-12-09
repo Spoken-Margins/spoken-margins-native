@@ -129,11 +129,13 @@ final class ScreenTourTests: XCTestCase {
         pausePlaybackIfPlaying()
         capture("03-player-text", "Now Playing for an article, paused")
 
-        element("playback.options.button").tap()
+        // Export is on the player's own row since #5601, and its Back returns to the player.
         scrollTo("playback.export.button").tap()
-        XCTAssertTrue(element("export.screen").waitForExistence(timeout: 5), "Share/Export did not appear")
-        capture("04-share-export", "Share/Export from the player's options")
+        XCTAssertTrue(element("export.screen").waitForExistence(timeout: 5), "Export did not appear")
+        capture("04-share-export", "Export from the player")
         app.buttons["export.home.button"].tap()
+        XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 5), "Export's Back did not return to the player")
+        element("playback.home.button").tap()
         XCTAssertTrue(element("library.screen").waitForExistence(timeout: 5))
 
         tapRoot("Margins")

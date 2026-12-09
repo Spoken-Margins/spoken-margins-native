@@ -21,6 +21,12 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
     public static let currentSchemaVersion = 5
     /// The Library read, audio preparation, the map preparer and the placement passes can read together, and the main thread beside them.
     private static let readConnectionLimit = 6
+    /// Every connection keeps its sorts, groupings and temporary indexes in memory. By default SQLite writes one that
+    /// outgrows its cache to a temporary file, and iOS counts those writes against the app: on the Mac a sorted read of
+    /// 50,000 ledger rows (22 MB) wrote 27 MB each time it ran (#4389). The cost is memory: a big sort, grouping or
+    /// statement journal now grows in RAM with no spill. The reads here copy every row into Swift right after, so for
+    /// them a big read's brief peak at most doubles.
+    static let tempStoreInMemory = "PRAGMA temp_store=MEMORY;"
     private static let sessionScopedRecordKinds: Set<String> = ["interjection", "turn", "ai_job", MovedMarginOrigin.recordKind]
     var db: OpaquePointer?
     let connectionLock = NSRecursiveLock()
@@ -84,6 +90,7 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         // WAL permits concurrent readers, but only one connection may write.
         // Allow brief independent transactions to finish instead of dropping a save.
         sqlite3_busy_timeout(db, writeBusyTimeoutMs)
+        try execute(Self.tempStoreInMemory)
         try migrate()
         // WAL lets readers run beside the writer. Without it (a file system that can't, or an in-memory database) a
         // second connection would see a different database or lock the writer out, so reads stay on the one connection.
@@ -1514,15 +1521,25 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         try save(kind: "owned_offline_asset", id: asset.id, sessionId: nil, itemId: asset.itemId, value: asset)
     }
 
+    /// The whole ledger in `id` order, the primary key's, so SQLite walks the key and sorts nothing. Sorted by
+    /// `updated_at` it built a temporary B-tree of every row, which spilled to a temporary file once the ledger reached
+    /// tens of megabytes: on the owner's phone this read was the heaviest stack behind a 17 GB disk-write flag (#4389).
+    /// `InMemoryRepository` returns the same order; callers that rank rows (eviction) sort for themselves.
     public func loadOwnedOfflineAssets() throws -> [OwnedOfflineAsset] {
-        try query("SELECT kind, id, payload FROM records WHERE kind = ? ORDER BY updated_at, id;", ["owned_offline_asset"])
+        try query(Self.ownedOfflineAssetsSQL, ["owned_offline_asset"])
     }
+
+    static let ownedOfflineAssetsSQL = "SELECT kind, id, payload FROM records WHERE kind = ? ORDER BY id;"
 
     /// One item's owned offline assets, in `loadOwnedOfflineAssets()`'s order, read through the `item_id` index: for a
     /// caller that already has the item and would otherwise decode every ledger row to filter by `itemId` (#2507).
     public func loadOwnedOfflineAssets(itemId: String) throws -> [OwnedOfflineAsset] {
-        try loadByItem(kind: "owned_offline_asset", itemId: itemId)
+        try query(Self.ownedOfflineAssetsByItemSQL, ["owned_offline_asset", itemId])
     }
+
+    /// `+id`, not `id`: ordered by the bare key, SQLite would walk every ledger row on the primary key to skip a sort,
+    /// instead of reading this item's few rows through the index and sorting them in memory.
+    static let ownedOfflineAssetsByItemSQL = "SELECT kind, id, payload FROM records WHERE kind = ? AND item_id = ? ORDER BY +id;"
 
     /// The ledger rows a change of the playing item may have to touch: rows of `category` that belong to `itemId`, sit at
     /// `relativePath`, or already carry `reason`. SQLite does the filtering, so a Library of hundreds of ledger rows
@@ -1535,22 +1552,24 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         category: OfflineAssetCategory, itemId: String?, relativePath: String?, holding reason: OfflineProtectionReason
     ) throws -> [OwnedOfflineAsset] {
         try query(
-            """
-            SELECT kind, id, payload FROM records
-            WHERE kind = 'owned_offline_asset'
-              AND CASE WHEN json_valid(payload) THEN
-                    json_extract(payload, '$.category') = ?1
-                    AND ((?5 = '1' AND item_id = ?2)
-                         OR (?6 = '1' AND json_extract(payload, '$.relativePath') = ?3)
-                         OR instr(payload, ?4) > 0)
-                  ELSE 0 END
-            ORDER BY updated_at, id;
-            """,
+            Self.ownedOfflineAssetsMatchingSQL,
             // A nil `itemId` or `relativePath` matches nothing; an empty one matches an empty one, as `==` does.
             [category.rawValue, itemId ?? "", relativePath ?? "", reason.rawValue,
              itemId == nil ? "0" : "1", relativePath == nil ? "0" : "1"]
         )
     }
+
+    static let ownedOfflineAssetsMatchingSQL = """
+        SELECT kind, id, payload FROM records
+        WHERE kind = 'owned_offline_asset'
+          AND CASE WHEN json_valid(payload) THEN
+                json_extract(payload, '$.category') = ?1
+                AND ((?5 = '1' AND item_id = ?2)
+                     OR (?6 = '1' AND json_extract(payload, '$.relativePath') = ?3)
+                     OR instr(payload, ?4) > 0)
+              ELSE 0 END
+        ORDER BY id;
+        """
 
     public func deleteOwnedOfflineAsset(id: String) throws { try deleteRecord(kind: "owned_offline_asset", id: id) }
 
@@ -2629,6 +2648,7 @@ final class ReadConnectionPool: @unchecked Sendable {
         sqlite3_busy_timeout(connection, 1_000)
         // A reader that tried to write would take the writer's lock; make it fail instead.
         sqlite3_exec(connection, "PRAGMA query_only=ON;", nil, nil, nil)
+        sqlite3_exec(connection, SQLiteSessionStore.tempStoreInMemory, nil, nil, nil)
         return connection
     }
 }

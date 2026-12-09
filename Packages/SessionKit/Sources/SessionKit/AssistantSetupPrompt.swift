@@ -28,21 +28,182 @@ public enum AssistantSetupPrompt {
         text.contains(firstSentence)
     }
 
-    /// What the listener wants from their AI: today's daily brief, or a named collection of shows to follow, built through
-    /// the three questions of Your AI's "New shows" (#5474, Design 2026-12-03).
+    /// A followed show as a Tidy brief lists it: its name and its feed link, exactly as the app follows it.
+    public struct Show: Equatable, Sendable {
+        public var title: String
+        public var url: String
+
+        public init(title: String, url: String) {
+            self.title = title
+            self.url = url
+        }
+    }
+
+    /// What the listener wants from their AI, one case per Your AI job (#5474 New shows; #5604 Crash course, For a
+    /// friend and Tidy my shows; Design 2026-12-03). The general daily brief stays for the arrival tests and the Labs
+    /// paragraph; Crash course › Every morning is the daily brief Your AI copies now.
     public enum Job: Equatable, Sendable {
         case dailyBrief(notes: String?, quickFolderName: String?)
         case newShows(topic: String, kinds: [AIBriefJob.Kind], count: Int)
+        case crashCourse(topic: String, level: AIBriefJob.Level, pace: AIBriefJob.Pace, quickFolderName: String?)
+        case friend(name: String, interests: String, time: AIBriefJob.FriendTime)
+        case tidy(theme: String, count: Int, shows: [Show])
     }
 
     /// The prompt for `job`. The daily brief is `make(date:locale:timeZone:notes:quickFolderName:)`, unchanged.
-    public static func make(job: Job, date: Date, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
+    /// - Parameter offersStops: the Labs switch "Find the good parts with your AI" is on (#5475): the Library jobs (Crash
+    ///   course, For a friend) may carry stops, as the daily brief does. Off, nothing changes.
+    public static func make(job: Job, date: Date, locale: Locale = .current, timeZone: TimeZone = .current, offersStops: Bool = false) -> String {
         switch job {
         case .dailyBrief(let notes, let quickFolderName):
-            return make(date: date, locale: locale, timeZone: timeZone, notes: notes, quickFolderName: quickFolderName)
+            return make(date: date, locale: locale, timeZone: timeZone, notes: notes, quickFolderName: quickFolderName, offersStops: offersStops)
         case .newShows(let topic, let kinds, let count):
             return newShows(topic: topic, kinds: kinds, count: count)
+        case .crashCourse(let topic, let level, let pace, let quickFolderName):
+            return crashCourse(topic: topic, level: level, pace: pace, quickFolderName: quickFolderName, date: date, locale: locale,
+                               timeZone: timeZone, offersStops: offersStops)
+        case .friend(let name, let interests, let time):
+            return friend(name: name, interests: interests, time: time, offersStops: offersStops)
+        case .tidy(let theme, let count, let shows):
+            return tidy(theme: theme, count: count, shows: shows)
         }
+    }
+
+    /// Crash course (#5604): talk first, at most two questions, then one block of items in learning order, titled
+    /// "Crash course: <topic>". Every morning keeps the daily brief's rules: a dated title, later days skip the questions,
+    /// and the Quick Folder line when a folder is chosen.
+    static func crashCourse(
+        topic rawTopic: String, level: AIBriefJob.Level, pace: AIBriefJob.Pace, quickFolderName: String?, date: Date,
+        locale: Locale, timeZone: TimeZone, offersStops: Bool
+    ) -> String {
+        let topic = cleanedTopic(rawTopic)
+        let daily = pace == .everyMorning
+        let title = daily ? "\(topic), \(dayName(date, locale: locale, timeZone: timeZone))" : "Crash course: \(topic)"
+        var lines: [String] = []
+        if daily {
+            lines.append("\(firstSentence) Please help me learn about \"\(topic)\" with a daily crash course: a fresh 20 minutes of listening each day.")
+        } else {
+            lines.append("\(firstSentence) Please help me put together a crash course on \"\(topic)\": a short set of things to hear, in the order I should hear them.")
+        }
+        lines.append("")
+        lines.append("Where I'm starting: \(level.title.lowercased()) (\(level.detail.lowercased())). How long: \(pace.detail.lowercased()).")
+        lines.append("")
+        lines.append("How we'll work:")
+        lines.append("1. Ask me at most two short questions, only if you need to (for example, what I already know or why I'm learning it). Then wait for my answers.")
+        lines.append("2. While we talk, don't write a list or any code block. Describe what you have in mind in plain sentences.")
+        if daily {
+            lines.append("3. When I say \"make the list\", give me today's list: about 20 minutes of articles, newsletter posts, podcast episodes or PDFs, in learning order, picking up where the last day left off.")
+        } else {
+            lines.append("3. When I say \"make the list\", give me the course: articles, newsletter posts, podcast episodes or PDFs, from the basics up, in the order I should hear them.")
+        }
+        lines.append("Use each one's own page; for a podcast episode, an Apple Podcasts episode link if you can. Open each link if you can browse, and leave out any that don't load. Primary sources and people who know the subject first; skip things that repeat each other.")
+        if daily {
+            lines.append("4. On later days, or on a schedule I set up with you, skip the questions and make that day's list, unless I tell you something changed.")
+        }
+        if offersStops { lines.append(GoodPartsPrompt.briefParagraph) }
+        lines.append("")
+        appendItemBlock(to: &lines, title: title, offersStops: offersStops)
+        lines.append("")
+        let titleRule = daily ? "Start \"title\" with \"\(topic)\" and end it with today's date, as in the example." : "Put \"\(title)\" exactly in \"title\"."
+        lines.append("Rules: every link starts with https://. At most \(LinkListFile.maxEntries) entries. \(titleRule) Entries play in the order you list them.")
+        lines.append("")
+        lines.append("How it gets to my phone: right after the block, add this line: \"\(handBackLine)\"")
+        if daily, let folder = cleanedFolderName(quickFolderName) {
+            lines.append("If you can save files, save the block as a .json file with today's date in its name, in my folder named \"\(folder)\", instead.")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// For a friend (#5604): talk first, at most two questions, then one block titled "For <name>" that lands in the
+    /// listener's own Library. Sending it to the friend isn't part of this.
+    static func friend(name rawName: String, interests rawInterests: String, time: AIBriefJob.FriendTime, offersStops: Bool) -> String {
+        let name = FollowListName.importedName(quoteSafe(rawName)).map { String($0.prefix(AIBriefJob.maxFriendNameCharacters)) }
+        let interests = cleanedTopic(rawInterests)
+        let who = name ?? "a friend"
+        let title = "For \(who)"
+        var lines: [String] = []
+        lines.append("\(firstSentence) Please help me pick something for \(name ?? "a friend of mine") to listen to.")
+        lines.append("")
+        lines.append("What they're into: \(interests). How much time they have: \(time.title.lowercased()) (\(time.detail.lowercased())).")
+        lines.append("")
+        lines.append("How we'll work:")
+        lines.append("1. Ask me at most two short questions, only if you need to (for example, what they already like, or what to steer clear of). Then wait for my answers.")
+        lines.append("2. While we talk, don't write a list or any code block. Describe what you have in mind in plain sentences.")
+        lines.append("3. When I say \"make the list\", give me things that fill about that much time: articles, newsletter posts, podcast episodes or PDFs, best first. Use each one's own page; for a podcast episode, an Apple Podcasts episode link if you can. Open each link if you can browse, and leave out any that don't load.")
+        if offersStops { lines.append(GoodPartsPrompt.briefParagraph) }
+        lines.append("")
+        appendItemBlock(to: &lines, title: title, offersStops: offersStops)
+        lines.append("")
+        lines.append("Rules: every link starts with https://. At most \(LinkListFile.maxEntries) entries. Put \"\(title)\" exactly in \"title\". Entries play in the order you list them.")
+        lines.append("")
+        lines.append("How it gets to my phone: right after the block, add this line: \"\(handBackLine)\"")
+        return lines.joined(separator: "\n")
+    }
+
+    /// Tidy my shows (#5604): the listener's own followed shows go into the brief as `name — link` lines, and the AI
+    /// picks at most `count` that fit the theme, each with `"follow": true`, `followList` set to the theme and the link
+    /// exactly as given. One collection per round (Default taken 3). At most `AIBriefJob.maxTidyShows` shows are listed.
+    static func tidy(theme rawTheme: String, count rawCount: Int, shows: [Show]) -> String {
+        let theme = cleanedTopic(rawTheme)
+        let count = min(max(rawCount, 1), LinkListFile.maxFollows)
+        var lines: [String] = []
+        lines.append("\(firstSentence) Please help me sort shows I already follow into one named collection.")
+        lines.append("")
+        lines.append("What I want: a collection called \"\(theme)\", with up to \(count) of the shows below that fit it.")
+        lines.append("")
+        lines.append("How we'll work:")
+        lines.append("1. Ask me at most two short questions, only if you need to. Then wait for my answers.")
+        lines.append("2. While we talk, don't write a list or any code block. Name the shows you'd pick in plain sentences, and let me add or drop some.")
+        lines.append("3. When I say \"make the collection\", give me up to \(count) of the shows below, each with \"follow\": true and its name as \"title\". Use each show's link exactly as it is written below; don't look up or change any link, and don't add shows that aren't listed. Put \"\(theme)\" exactly in \"followList\" and in \"title\".")
+        lines.append("")
+        lines.append("The shows I follow (name — link):")
+        for show in shows.prefix(AIBriefJob.maxTidyShows) {
+            let title = flatten(show.title, backticks: true).trimmingCharacters(in: .whitespacesAndNewlines)
+            let url = show.url.trimmingCharacters(in: .whitespacesAndNewlines)
+            lines.append("- \(title.isEmpty ? url : title) — \(url)")
+        }
+        lines.append("")
+        lines.append("The collection is one JSON code block in exactly this format:")
+        lines.append("")
+        lines.append("```json")
+        lines.append("{")
+        lines.append("  \"schemaVersion\": \"\(LinkListFile.schemaVersion)\",")
+        lines.append("  \"title\": \"\(theme)\",")
+        lines.append("  \"followList\": \"\(theme)\",")
+        lines.append("  \"entries\": [")
+        lines.append("    { \"url\": \"https://example.com/feed\", \"title\": \"Example Show\", \"follow\": true },")
+        lines.append("    { \"url\": \"https://example.org/podcast.xml\", \"title\": \"Another Show\", \"follow\": true }")
+        lines.append("  ]")
+        lines.append("}")
+        lines.append("```")
+        lines.append("")
+        lines.append("Rules: every link starts with https://. At most \(count) shows, all from the list above.")
+        lines.append("")
+        lines.append("How it gets to my phone: right after the block, add this line: \"\(handBackLine)\" Spoken Margins shows me the collection and asks before changing anything.")
+        return lines.joined(separator: "\n")
+    }
+
+    /// The example block of a Library job: two plain links under `title`.
+    private static func appendItemBlock(to lines: inout [String], title: String, offersStops: Bool) {
+        lines.append("The list is one JSON code block in exactly this format:")
+        lines.append("")
+        lines.append("```json")
+        lines.append("{")
+        lines.append("  \"schemaVersion\": \"\(LinkListFile.schemaVersion)\",")
+        if offersStops { lines.append("  \"by\": \"Claude\",") }
+        lines.append("  \"title\": \"\(title)\",")
+        lines.append("  \"entries\": [")
+        lines.append("    { \"url\": \"https://example.com/article\" },")
+        lines.append("    { \"url\": \"https://example.com/episode\" }")
+        lines.append("  ]")
+        lines.append("}")
+        lines.append("```")
+    }
+
+    /// Text as it goes between double quotes in a prompt and its JSON: one line, and a `"`, a backslash or a backtick
+    /// becomes `'`.
+    private static func quoteSafe(_ raw: String) -> String {
+        String(flatten(raw, backticks: true).map { $0 == "\"" || $0 == "\\" ? "'" : $0 })
     }
 
     /// The `.newShows` prompt (Design 2026-12-03): at most two questions, plain sentences while they talk, then one block
@@ -88,8 +249,7 @@ public enum AssistantSetupPrompt {
     /// (`FollowListName.importedName`, so what the AI copies back is a name the app keeps as it is), and a `"` or a
     /// backslash becomes `'` so the example block stays valid JSON. "Collection" when nothing is left.
     static func cleanedTopic(_ raw: String) -> String {
-        let quoted = String(flatten(raw, backticks: true).map { $0 == "\"" || $0 == "\\" ? "'" : $0 })
-        return FollowListName.importedName(quoted) ?? "Collection"
+        FollowListName.importedName(quoteSafe(raw)) ?? "Collection"
     }
 
     /// - Parameters:

@@ -133,6 +133,12 @@ public enum AddSourceTile: String, CaseIterable, Identifiable, Hashable, Sendabl
         }
     }
 
+    /// The first session's Import from Files says what a new listener brings (#5873): no "transcript", which belongs to
+    /// the meetings door that comes after it. The picker accepts the same types either way.
+    public func detail(firstSession: Bool) -> String {
+        firstSession && self == .importFromFiles ? "A document, book, audiobook or Margins packet" : detail
+    }
+
     public var systemImage: String {
         switch self {
         case .findPodcast: "magnifyingglass"
@@ -152,9 +158,14 @@ public enum AddSourcePresentation {
         .spokenNote
     ]
 
+    /// The first session's tiles (#5873): the two podcast ways in, then Import from Files. Paste & go covers Paste Text;
+    /// Quick Folder, Live Session and Spoken Note come back when the session ends (`FirstSession`).
+    public static let firstSessionTiles: [AddSourceTile] = [.linkOrPodcast, .findPodcast, .importFromFiles]
+
     /// Find a Podcast needs the catalog to open from the sheet; without that, the tile is left out.
-    public static func tiles(canSearchPodcasts: Bool) -> [AddSourceTile] {
-        canSearchPodcasts ? tiles : tiles.filter { $0 != .findPodcast }
+    public static func tiles(canSearchPodcasts: Bool, firstSession: Bool = false) -> [AddSourceTile] {
+        let base = firstSession ? firstSessionTiles : tiles
+        return canSearchPodcasts ? base : base.filter { $0 != .findPodcast }
     }
 }
 

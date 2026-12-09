@@ -60,7 +60,7 @@ final class PDFReimportLifetimeTests: XCTestCase {
         lastExerciseStore = store
         let engine = SessionEngine(profile: RuntimeCapabilityProfile(id: "pdf", displayName: "PDF", capabilities: ["sync": ["canonical_persistence"]]), repository: store)
         let url = "shared-file://share-sheet/Paper.pdf"
-        var pdf = try engine.importBrowserTextInBackground(BrowserTextHandoff(captureMode: .markdownFile, source: BrowserTextSource(url: url, title: "Paper"), text: "# Paper\n\n## Methods\n\nWe measured sleep in adults.\nThe effect held across cohorts.", contentFormat: .markdown))
+        var pdf = try engine.importBrowserTextInBackground(BrowserTextHandoff(captureMode: .markdownFile, source: BrowserTextSource(url: url, title: "Paper"), text: "# Paper\n\nJ Biol 12 (2020) 1-9\n\n## Methods\n\nWe measured sleep in adults.\nThe effect held across cohorts.", contentFormat: .markdown))
         pdf.createdAt = Date(timeIntervalSince1970: 20)
         try store.saveItem(pdf)
         let oldText = try XCTUnwrap(pdf.text)
@@ -130,7 +130,7 @@ final class PDFReimportLifetimeTests: XCTestCase {
         }
         while !(await suspension.hasEntered()) { await Task.yield() }
         if mode != .noUpgrade {
-            let document = StructuredDocumentBuilder.build(lines: [StructuredDocumentLine(text: "Paper", role: .title, pageIndex: 0), StructuredDocumentLine(text: "J Biol 12 (2020) 1-9", role: .pageHeader, pageIndex: 0), StructuredDocumentLine(text: "Methods", role: .heading, pageIndex: 0, level: 2), StructuredDocumentLine(text: "Reader revision. We measured sleep in adults.", role: .body, pageIndex: 0), StructuredDocumentLine(text: "The effect held across cohorts.", role: .body, pageIndex: 0)], engine: "pdfkit_baseline", version: 2, pageCount: 1)
+            let document = StructuredDocumentBuilder.build(lines: [StructuredDocumentLine(text: "Paper", role: .title, pageIndex: 0), StructuredDocumentLine(text: "J Biol 12 (2020) 1-9", role: .pageHeader, pageIndex: 0), StructuredDocumentLine(text: "Methods", role: .heading, pageIndex: 0, level: 2), StructuredDocumentLine(text: "We measured sleep in adults.", role: .body, pageIndex: 0), StructuredDocumentLine(text: "The effect held across cohorts.", role: .body, pageIndex: 0)], engine: "pdfkit_baseline", version: 2, pageCount: 1)
             let upgraded = try engine.importBrowserTextInBackground(BrowserTextHandoff(captureMode: .markdownFile, source: BrowserTextSource(url: url, title: "Paper"), text: document.text, contentFormat: .plainText), structuredDocument: document)
             XCTAssertEqual(upgraded.id, pdf.id)
             XCTAssertTrue(try store.loadPreparedAudioManifests(itemId: pdf.id).isEmpty)
@@ -220,7 +220,7 @@ final class PDFReimportLifetimeTests: XCTestCase {
         let store = try SQLiteSessionStore(path: root.appending(path: "store.sqlite").path)
         let engine = SessionEngine(profile: .init(id: "pdf", displayName: "PDF", capabilities: ["sync": ["canonical_persistence"]]), repository: store)
         let source = BrowserTextSource(url: "shared-file://Paper.pdf", title: "Paper")
-        let old = try engine.importBrowserTextInBackground(.init(captureMode: .markdownFile, source: source, text: "Paper. We measured sleep.", contentFormat: .plainText))
+        let old = try engine.importBrowserTextInBackground(.init(captureMode: .markdownFile, source: source, text: "Paper\nWe measured sleep.", contentFormat: .plainText))
         let document = StructuredDocumentBuilder.build(lines: [
             .init(text: "Paper", role: .title, pageIndex: 0),
             .init(text: "Running header", role: .pageHeader, pageIndex: 0),
@@ -253,7 +253,7 @@ final class PDFReimportLifetimeTests: XCTestCase {
         let store = try SQLiteSessionStore(path: root.appending(path: "store.sqlite").path)
         let engine = SessionEngine(profile: .init(id: "pdf", displayName: "PDF", capabilities: ["sync": ["canonical_persistence"]]), repository: store)
         let source = BrowserTextSource(url: "shared-file://Paper.pdf", title: "Paper")
-        let old = try engine.importBrowserTextInBackground(.init(captureMode: .markdownFile, source: source, text: "First original body.", contentFormat: .plainText))
+        let old = try engine.importBrowserTextInBackground(.init(captureMode: .markdownFile, source: source, text: "Journal. First original body.", contentFormat: .plainText))
         let preparedRoot = root.appending(path: "PreparedAudio")
         let coordinator = PreparedAudioCoordinator(repository: store, rootDirectory: preparedRoot)
         let ledger = OfflineStorageLedger(repository: store, rootDirectory: root)
@@ -269,7 +269,7 @@ final class PDFReimportLifetimeTests: XCTestCase {
         try addAsset(store, root: root, url: shared, id: oldChunk.id, itemId: old.id, category: .preparedChunk)
         try store.saveItem(.init(id: "other", title: "Other", mediaType: "podcast", text: nil, externalReference: nil,
                                 status: "ready", media: .init(sourceType: .nativeMediaFile, url: shared.absoluteString, durationMs: 100)))
-        let document = StructuredDocumentBuilder.build(lines: [.init(text: "First revised body.", role: .body, pageIndex: 0)], engine: "pdfkit_baseline", version: 2, pageCount: 1)
+        let document = StructuredDocumentBuilder.build(lines: [.init(text: "Journal.", role: .pageHeader, pageIndex: 0), .init(text: "First original body.", role: .body, pageIndex: 0)], engine: "pdfkit_baseline", version: 2, pageCount: 1)
         let item = try engine.importBrowserTextInBackground(.init(captureMode: .markdownFile, source: source, text: document.text, contentFormat: .plainText), structuredDocument: document)
         XCTAssertEqual(item.id, old.id)
         await ledger.removeRetiredPreparedAudio(itemId: item.id)

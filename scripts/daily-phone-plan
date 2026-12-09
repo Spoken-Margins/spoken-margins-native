@@ -252,7 +252,7 @@ class RelayNotConfigured(RuntimeError):
 
 
 def relay(message):
-    # Same authenticated project-chat relay contract as ops/lane/sm_lane_open.py.
+    # Same authenticated project-chat relay contract as the retired ops/lane/sm_lane_open.py (#4769).
     import urllib.request
     # The token comes from the login Keychain, so the LaunchAgent plist never holds it (2026-11-04); an
     # environment token, as a run by hand may set, still wins.

@@ -5,33 +5,32 @@ import UniformTypeIdentifiers
 import UIKit
 #endif
 
-/// Settings › Import & Export › **Your AI** (#4683, Design 2b; rewritten for #5472, Design 2a): one round trip with the
-/// listener's own AI (Claude, ChatGPT or another). "1 · Start a chat" shares the prompt, with the listening signals file
-/// when the listener turns that on; "2 · Bring the list back" pastes the AI's reply (one tap, #5608) or picks its file, and says how the
-/// last list went. Spoken Margins runs no AI here and sends nothing to one; nothing on the screen fetches.
+/// Settings › Connected Apps › **Your AI** (#4683; #5472; four jobs since #5604, Design 2026-12-03): "What should your AI
+/// help with?" over four job tiles (New shows, Crash course, For a friend, Tidy my shows). A tile opens `AIBriefFlow`, its
+/// tap questions and the brief the listener copies into their own AI. "Bring it back" pastes the AI's reply (one tap,
+/// #5608), picks its file, or names the Quick Folder; its Paste row says how the last list went. Spoken Margins runs no AI
+/// here and sends nothing to one; nothing on the screen fetches.
 ///
-/// Its words are `YourAIWords`, the prompt is `AssistantSetupPrompt`, a paste is decided by
-/// `ClipboardLinkOffer.pasteResult(for:surface:)`, a chosen file by `YourAIWords.readFile`, and "Last list" is
-/// `LinkListArrivalRecord`, each host-tested in SessionKit. It observes only the Quick Folder's state and the arrival's
-/// phase, never the whole model, so a model publish while audio renders doesn't redraw the form under the listener's typing.
+/// Its words are `YourAIWords` and `AIBriefJob`, a paste is decided by `ClipboardLinkOffer.pasteResult(for:surface:)`, a
+/// chosen file by `YourAIWords.readFile`, and the last list is `LinkListArrivalRecord`, each host-tested in SessionKit. It
+/// observes only the Quick Folder's state and the arrival's phase, never the whole model, so a model publish while audio
+/// renders doesn't redraw it.
 ///
 /// There is no "Queue New Quick Folder Files" switch here, though the Design placed one: the owner decided on 2026-11-17
 /// to remove that setting (#4274), so a list the AI saves in the Quick Folder waits on Following like any new file.
 struct YourAISettingsScreen: View {
     let model: Gate1AppModel
     @ObservedObject private var quickAccess: QuickAccessFolderState
-    /// What the brief is for. It stays on this iPhone and goes into the prompt only when copied or shared.
-    @AppStorage(AssistantSetupPrompt.notesDefaultsKey) private var notes = ""
-    /// Whether Share with Your AI also carries the listening signals file. Off until the listener turns it on.
-    @AppStorage("aiShareSignalsV1") private var includeSignals = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The last list that arrived, as `LinkListArrivalRecord` stores it; read live so the row updates while open.
     @AppStorage(LinkListArrivalRecord.defaultsKey) private var lastArrivalData: Data?
-    @State private var isPreparingShare = false
-    @State private var sharedWithoutSignals = false
+    /// The tiles rise in once, the first time the screen opens (Design 2026-12-03); still under Reduce Motion.
+    @AppStorage("yourAITilesRoseV1") private var tilesRose = false
     @State private var paste = PasteRow.idle
     @State private var isChoosingFile = false
-    /// The New shows sheet (#5474): three questions, the brief, and the Paste that brings the collection back.
-    @State private var isShowingBrief = false
+    /// The job whose sheet is open (#5604): its questions, the brief, and the Paste that brings the reply back.
+    @State private var briefTile: AIBriefJob.Tile?
     /// A pasted collection's follow preview, pushed on this screen's own stack (#5474). Not the catalog drawer: this
     /// screen is also pushed inside "Where should this go?", a sheet the root can't present the drawer over.
     @State private var collectionPreview: OPMLImportModel?
@@ -51,17 +50,11 @@ struct YourAISettingsScreen: View {
 
     var body: some View {
         Form {
-            newShowsSection
-            Section {
-                Text(YourAIWords.intro)
-            }
-            startSection
+            jobsSection
             bringBackSection
-            marginsSection
         }
         .navigationTitle("Your AI")
-        .navigationBarTitleDisplayMode(.inline)
-        .onDisappear { sharedWithoutSignals = false }
+        .navigationBarTitleDisplayMode(.large)
         .background {
             // The paste row and Choose a File… follow their own read, as Paste & go's bar and the Library card do (#5472).
             LinkListPhaseWatcher(arrival: model.linkListArrival, surface: .yourAI) { phase in
@@ -69,9 +62,9 @@ struct YourAISettingsScreen: View {
                 switch phase {
                 case .added:
                     paste = .added
-                    // A collection from the listener's AI opens its preview at once (#5474, Design 2d), unless the New
-                    // shows sheet pasted it and shows the preview itself.
-                    if !isShowingBrief, let key = model.linkListArrival.read?.aiListKey { openCollection(key) }
+                    // A collection from the listener's AI opens its preview at once (#5474, Design 2d), unless a job's
+                    // sheet pasted it and shows the preview itself.
+                    if briefTile == nil, let key = model.linkListArrival.read?.aiListKey { openCollection(key) }
                 case .refused(let message): paste = .refused(message)
                 case .idle: paste = .idle
                 case .reading: break
@@ -93,9 +86,11 @@ struct YourAISettingsScreen: View {
                     .miniPlayerKeepOut()
             }
         }
-        .trackedSheet(isPresented: $isShowingBrief) {
-            AIBriefFlow(model: model)
-                .presentationDetents([.large])
+        .trackedSheet(isPresented: Binding(get: { briefTile != nil }, set: { if !$0 { briefTile = nil } })) {
+            if let briefTile {
+                AIBriefFlow(model: model, tile: briefTile)
+                    .presentationDetents([.large])
+            }
         }
     }
 
@@ -109,170 +104,126 @@ struct YourAISettingsScreen: View {
         collectionPreview = importer
     }
 
-    // MARK: New shows (#5474, Design 2026-12-03)
+    // MARK: The four jobs (#5604, Design 2026-12-03)
 
-    /// The first thing on Your AI names the result: "New shows · Ask your AI for a collection to follow".
-    private var newShowsSection: some View {
-        Section {
-            Button {
-                isShowingBrief = true
-            } label: {
-                HStack(spacing: 12) {
-                    Circle()
-                        .fill(AppColors.softGreen)
-                        .frame(width: 40, height: 40)
-                        .overlay {
-                            Image(systemName: AIBriefJob.rowSymbol)
-                                .foregroundStyle(AppColors.evergreen)
+    /// "What should your AI help with?" over the tiles: a 2-column grid, or one column of rows at accessibility sizes,
+    /// where the question line drops (the title says it) and the examples wrap in full.
+    private var jobsSection: some View {
+        let followCount = model.feedSubscriptions.count
+        let isLarge = dynamicTypeSize.isAccessibilitySize
+        return Section {
+            VStack(alignment: .leading, spacing: 14) {
+                if !isLarge {
+                    Text(AIBriefJob.screenQuestion)
+                        .font(.headline.weight(.regular))
+                        .foregroundStyle(AppColors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if isLarge {
+                    VStack(spacing: 12) {
+                        ForEach(Array(AIBriefJob.Tile.allCases.enumerated()), id: \.element) { index, tile in
+                            jobButton(tile, followCount: followCount, index: index, asRow: true)
                         }
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(AIBriefJob.rowTitle)
-                            .font(.headline)
-                            .foregroundStyle(AppColors.text)
-                        Text(AIBriefJob.rowDetail)
-                            .font(.footnote)
+                    }
+                } else {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                        ForEach(Array(AIBriefJob.Tile.allCases.enumerated()), id: \.element) { index, tile in
+                            jobButton(tile, followCount: followCount, index: index, asRow: false)
+                        }
+                    }
+                }
+            }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+        }
+        .task {
+            // The first open lets the tiles rise in; every later open shows them in place.
+            if !tilesRose { tilesRose = true }
+        }
+    }
+
+    /// One tile: a 40 pt circle with the job's symbol, its name and its example. A tapped tile opens its sheet once (a
+    /// double tap sets the same job twice). Tidy with nothing followed is dimmed and isn't a button.
+    @ViewBuilder
+    private func jobButton(_ tile: AIBriefJob.Tile, followCount: Int, index: Int, asRow: Bool) -> some View {
+        let available = AIBriefJob.isAvailable(tile, followCount: followCount)
+        let hidden = !tilesRose && !reduceMotion
+        let content = jobTile(tile, example: AIBriefJob.tileExample(tile, followCount: followCount), available: available, asRow: asRow)
+            .opacity(hidden ? 0 : 1)
+            .offset(y: hidden ? 12 : 0)
+            .motionAnimation(.easeOut(duration: 0.3).delay(0.05 * Double(index)), value: tilesRose)
+        if available {
+            Button {
+                if briefTile == nil { briefTile = tile }
+            } label: {
+                content
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(AIBriefJob.tileAccessibilityLabel(tile, followCount: followCount))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier(tile.identifier)
+        } else {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(AIBriefJob.tileAccessibilityLabel(tile, followCount: followCount))
+                .accessibilityIdentifier(tile.identifier)
+        }
+    }
+
+    private func jobTile(_ tile: AIBriefJob.Tile, example: String, available: Bool, asRow: Bool) -> some View {
+        let circle = Circle()
+            .fill(tile.isFriendTinted ? AppColors.plum.opacity(0.14) : AppColors.softGreen)
+            .frame(width: 40, height: 40)
+            .overlay {
+                Image(systemName: tile.symbol)
+                    .foregroundStyle(tile.isFriendTinted ? AppColors.plum : AppColors.evergreen)
+            }
+            .opacity(available ? 1 : 0.45)
+        let words = VStack(alignment: .leading, spacing: 2) {
+            Text(tile.title)
+                .font(.headline)
+                .foregroundStyle(AppColors.text)
+                .opacity(available ? 1 : 0.45)
+            Text(example)
+                .font(.footnote)
+                .foregroundStyle(AppColors.secondaryText)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        return Group {
+            if asRow {
+                HStack(spacing: 12) {
+                    circle
+                    words
+                    Spacer(minLength: 8)
+                    if available {
+                        Image(systemName: "chevron.right")
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(AppColors.secondaryText)
                     }
-                    .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppColors.secondaryText)
-                        .accessibilityHidden(true)
                 }
-                // A borderless button in a `Form` row only takes taps on its label's own size (#1436).
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(AIBriefJob.rowAccessibilityLabel)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityIdentifier("yourAI.newShows")
-        }
-    }
-
-    // MARK: 1 · Start a chat
-
-    private var startSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(YourAIWords.notesLabel)
-                    .font(.subheadline)
-                // `AppTextField` draws its placeholder in the app's contrast-checked colour (AppColorUsageGuardTests).
-                AppTextField("This month I'm learning about soil. Homework: chapter 4 of Dirt.", text: $notes, axis: .vertical)
-                    .lineLimit(2...8)
-                    .accessibilityLabel(YourAIWords.notesLabel)
-                    .accessibilityIdentifier("yourAI.notes")
-                    .onChange(of: notes) { _, newValue in
-                        // Typing stops at the prompt's limit; a paste is cut to it.
-                        if newValue.count > AssistantSetupPrompt.maxNotesCharacters {
-                            notes = String(newValue.prefix(AssistantSetupPrompt.maxNotesCharacters))
-                        }
-                    }
-                Text("Optional. It stays on this iPhone and goes into the prompt only when you copy or share it.")
-                    .font(.footnote)
-                    .foregroundStyle(AppColors.secondaryText)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Toggle(YourAIWords.includeSignals, isOn: $includeSignals)
-                    .accessibilityIdentifier("yourAI.includeSignals")
-                Text(YourAIWords.includeSignalsCaption)
-                    .font(.footnote)
-                    .foregroundStyle(AppColors.secondaryText)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Button {
-                    shareWithYourAI()
-                } label: {
-                    HStack {
-                        Label(YourAIWords.share, systemImage: "square.and.arrow.up")
-                            .fixedSize(horizontal: false, vertical: true)
-                        if isPreparingShare {
-                            Spacer(minLength: 8)
-                            ProgressView()
-                        }
-                    }
-                    // A borderless button in a `Form` row only takes taps on its label's own size (#1436).
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    circle
+                    words
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.borderless)
-                .disabled(isPreparingShare)
-                .accessibilityIdentifier("yourAI.share")
-                if sharedWithoutSignals {
-                    Text(YourAIWords.noSignalsYet)
-                        .font(.footnote)
-                        .foregroundStyle(AppColors.secondaryText)
-                        .accessibilityIdentifier("yourAI.noSignalsYet")
-                }
+                .frame(maxWidth: .infinity, minHeight: 116 - 28, alignment: .topLeading)
             }
-            Button {
-                copyPrompt()
-                model.reportConfirmation(YourAIWords.copiedConfirmation(signalsOn: includeSignals))
-            } label: {
-                Label(YourAIWords.copyPrompt, systemImage: "doc.on.doc")
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityIdentifier("yourAI.copyPrompt")
-        } header: {
-            Text(YourAIWords.startHeader)
-        } footer: {
-            Text(YourAIWords.startFooter)
         }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    /// The prompt as of now: today's date, the listener's notes, and the Quick Folder's name once one is chosen.
-    private func promptText() -> String {
-        let status = folderStatus
-        return AssistantSetupPrompt.make(
-            date: Date(), notes: notes, quickFolderName: status.hasFolder ? status.name : nil, offersStops: GoodPartsLabs.isOn())
-    }
-
-    /// Copies the prompt and starts expecting the AI's reply, with the change count of this copy, so the prompt itself
-    /// never reads as the reply on the Library card.
-    private func copyPrompt() {
-        #if canImport(UIKit)
-        UIPasteboard.general.string = promptText()
-        AIReplyExpectation.start(changeCount: UIPasteboard.general.changeCount)
-        #endif
-    }
-
-    /// Share with Your AI (Design 2a): copies the prompt first, so a target that takes only the file still leaves the
-    /// prompt ready to paste, then opens one share sheet with the prompt and, when the switch is on and anything is
-    /// recorded, the signals file. A double tap builds one file and opens one sheet (the button is disabled meanwhile).
-    private func shareWithYourAI() {
-        guard !isPreparingShare else { return }
-        sharedWithoutSignals = false
-        let prompt = promptText()
-        copyPrompt()
-        guard includeSignals else { return presentShare(prompt: prompt, signalsFileURL: nil) }
-        isPreparingShare = true
-        Task { @MainActor in
-            let url = await model.listeningSignals.exportFileURL()
-            isPreparingShare = false
-            sharedWithoutSignals = url == nil
-            presentShare(prompt: prompt, signalsFileURL: url)
-        }
-    }
-
-    private func presentShare(prompt: String, signalsFileURL: URL?) {
-        #if canImport(UIKit)
-        ShareFilePresenter.present(items: ShareFilePresenter.yourAIItems(prompt: prompt, signalsFileURL: signalsFileURL)) {
-            // The sheet's own Copy is still the prompt, not the reply; a cancelled sheet keeps the window open.
-            AIReplyExpectation.recordChangeCount(UIPasteboard.general.changeCount)
-        }
-        #endif
-    }
-
-    // MARK: 2 · Bring the list back
+    // MARK: Bring it back
 
     private var folderStatus: QuickFolderStatus { quickAccess.status() }
 
     private var bringBackSection: some View {
         let status = folderStatus
-        return Section(YourAIWords.bringBackHeader) {
+        return Section {
             pasteRow
             Button {
                 isChoosingFile = true
@@ -286,12 +237,15 @@ struct YourAISettingsScreen: View {
             .disabled(paste == .reading)
             .accessibilityIdentifier("yourAI.chooseFile")
             VStack(alignment: .leading, spacing: 6) {
-                LabeledContent("Quick Folder") {
+                LabeledContent {
                     if status.cantOpen {
                         Label(QuickFolderStatus.cantOpenTitle, systemImage: QuickFolderStatus.cantOpenSymbol)
                     } else {
                         Text(status.hasFolder ? status.displayName : QuickFolderStatus.noneChosen)
                     }
+                } label: {
+                    Label(YourAIWords.quickFolder, systemImage: "folder")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityIdentifier("yourAI.quickFolder")
                 QuickFolderPickerButton(
@@ -304,17 +258,12 @@ struct YourAISettingsScreen: View {
                     .font(.footnote)
                     .foregroundStyle(AppColors.secondaryText)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                LabeledContent("Last list", value: lastListValue)
-                if let line = LinkListArrivalRecord.resultLine(lastRecord) {
-                    Text(line)
-                        .font(.footnote)
-                        .foregroundStyle(AppColors.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("yourAI.lastList")
+        } header: {
+            Text(YourAIWords.bringBackHeader)
+        } footer: {
+            Label(YourAIWords.privacyFootnote, systemImage: "lock")
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("yourAI.privacy")
         }
     }
 
@@ -328,10 +277,19 @@ struct YourAISettingsScreen: View {
                 pasteFromClipboard()
             } label: {
                 HStack {
-                    // At the largest text sizes the label wraps instead of ending in "…" (#5646); so does every
-                    // other row label on this screen.
-                    Label(paste == .reading ? YourAIWords.readingList : YourAIWords.pasteReply, systemImage: "doc.on.clipboard")
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        // At the largest text sizes the label wraps instead of ending in "…" (#5646); so does every
+                        // other row label on this screen.
+                        Label(paste == .reading ? YourAIWords.readingList : YourAIWords.pasteReply, systemImage: "doc.on.clipboard")
+                            .fixedSize(horizontal: false, vertical: true)
+                        // The old "Last list" row merged into this detail (#5604).
+                        if let lastDetail {
+                            Text(lastDetail)
+                                .font(.footnote)
+                                .foregroundStyle(AppColors.secondaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                     if paste == .reading {
                         Spacer(minLength: 8)
                         ProgressView()
@@ -345,6 +303,7 @@ struct YourAISettingsScreen: View {
             .buttonStyle(.borderless)
             .disabled(paste == .reading)
             .accessibilityLabel(paste == .reading ? YourAIWords.readingListSpoken : YourAIWords.pasteReply)
+            .accessibilityValue(paste == .reading ? "" : (lastDetail ?? ""))
             .accessibilityIdentifier("yourAI.pasteReply")
             switch paste {
             case .added:
@@ -399,22 +358,17 @@ struct YourAISettingsScreen: View {
 
     private var lastRecord: LinkListArrivalRecord? { lastArrivalData.flatMap(LinkListArrivalRecord.decode) }
 
-    private var lastListValue: String {
-        LinkListArrivalRecord.lastListValue(lastRecord) { date in
-            let formatter = DateFormatter()
-            formatter.dateStyle = .medium
-            formatter.timeStyle = .short
-            formatter.doesRelativeDateFormatting = true
-            return formatter.string(from: date)
-        }
+    /// "Last: Space news · today" once a list has arrived; nil before the first.
+    private var lastDetail: String? {
+        guard let record = lastRecord else { return nil }
+        return YourAIWords.lastDetail(title: record.title, when: Self.dayText(record.date))
     }
 
-    // MARK: Your Margins' words
-
-    /// Export Listening Signals left this screen (the switch above replaces it); it stays in Settings › Privacy & Legal.
-    private var marginsSection: some View {
-        Section(YourAIWords.marginsHeader) {
-            Text(YourAIWords.marginsWords)
-        }
+    /// "today", "yesterday", or the short date.
+    private static func dayText(_ date: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "today" }
+        if calendar.isDateInYesterday(date) { return "yesterday" }
+        return date.formatted(.dateTime.month(.abbreviated).day())
     }
 }

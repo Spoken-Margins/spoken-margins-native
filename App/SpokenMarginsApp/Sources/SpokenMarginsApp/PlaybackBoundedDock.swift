@@ -22,17 +22,20 @@ extension View {
     /// gives up to the screen above it only down to the play/pause floor (`BoundedDockHeight.scrollingHeight`), within
     /// `availableHeight`, the measured height the dock and the screen above it share (0 when unknown). `cardShowing`
     /// says a card is pinned over the panes: in a short window the dock then gives way to it (`yieldsToCard`). At other
-    /// sizes this is the header stacked over the rows, with nothing bounded.
-    func boundedScrollDock<Pinned: View>(
+    /// sizes this is the header stacked over the rows, with nothing bounded. `footer` is pinned under the rows the same
+    /// way (the pane switch, the dock's bottom row since #5803), and joins the scroll as its last row when the dock gives
+    /// way to a card.
+    func boundedScrollDock<Pinned: View, Footer: View>(
         _ isActive: Bool, spacing: CGFloat, outsideHeight: CGFloat = 0, cardShowing: Bool = false, reserve: CGFloat = 0,
-        availableHeight: CGFloat = 0, @ViewBuilder pinned: () -> Pinned
+        availableHeight: CGFloat = 0, @ViewBuilder pinned: () -> Pinned, @ViewBuilder footer: () -> Footer
     ) -> some View {
         PinnedHeaderBoundedDock(isActive: isActive, spacing: spacing, outsideHeight: outsideHeight, cardShowing: cardShowing,
-                                reserve: reserve, availableHeight: availableHeight, pinned: pinned(), rows: self)
+                                reserve: reserve, availableHeight: availableHeight, pinned: pinned(), rows: self,
+                                footer: footer())
     }
 }
 
-private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
+private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View, Footer: View>: View {
     let isActive: Bool
     let spacing: CGFloat
     let outsideHeight: CGFloat
@@ -41,20 +44,28 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
     let availableHeight: CGFloat
     let pinned: Pinned
     let rows: Rows
+    let footer: Footer
 
     @State private var rowsHeight: CGFloat = 0
     @State private var pinnedHeight: CGFloat = 0
+    @State private var footerHeight: CGFloat = 0
+    @State private var pinnedUnderHeaderHeight: CGFloat = 0
     @State private var keepInViewTop: CGFloat?
     @State private var visibleHeight: CGFloat = 0
 
     /// While a card is pinned over the panes in a window too short for the rows from the transport down, the dock gives
     /// way to the card (#5483): the switch scrolls with the rows and the dock is only play/pause's floor high, so the
     /// card's words and its Listen and Dismiss get the rest. The card's height is elastic (its words scroll), so it is
-    /// never measured into the dock's height; only whether one is showing.
+    /// never measured into the dock's height; only whether one is showing. A row pinned under the header
+    /// (`dockPinnedUnderHeader()`, the progress bar, #5898) scrolls with the switch when the dock gives way, so it never
+    /// decides whether it does: the dock gives way to a card exactly where it did before that row was pinned. The footer
+    /// (the switch, moved from the header to the dock's bottom in #5803) counts as the switch did as the header, so the
+    /// dock gives way in the same windows, and it then joins the scroll as its last row.
     private var yieldsToCard: Bool {
         BoundedDockHeight.yieldsToCard(
             cardShowing: cardShowing, rowsFromKeep: Double(rowsHeight - (keepInViewTop ?? rowsHeight)),
-            available: Double(availableHeight), pinned: Double(pinnedHeight + spacing + outsideHeight))
+            available: Double(availableHeight),
+            pinned: Double(max(pinnedHeight - pinnedUnderHeaderHeight, 0) + spacing + outsideHeight + footerHeight))
     }
 
     /// Where the transport's top sits in the scroll's content: under the switch too while the switch scrolls.
@@ -68,7 +79,7 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
     /// place comes from the transport's own frame. A scroll to a measured offset left play/pause 47 pt under the switch
     /// for the podcast at accessibility5 on branch-t3 (cdc3dc4, 7c32c41), while it reached the article and accessibility3.
     private func rest(_ scroller: ScrollViewProxy) {
-        let rowsContent = yieldsToCard ? pinnedHeight + spacing + rowsHeight : rowsHeight
+        let rowsContent = yieldsToCard ? pinnedHeight + spacing + rowsHeight + footerHeight : rowsHeight
         let y = BoundedDockHeight.scrollAnchorY(
             content: Double(rowsContent), visible: Double(visibleHeight), keepFrom: keepFromInContent.map { Double($0) })
         if y < 1 {
@@ -84,6 +95,10 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
                 Color.clear.preference(key: PinnedDockHeaderHeightPreferenceKey.self, value: proxy.size.height)
             }
         )
+    }
+
+    private var measuredFooter: some View {
+        footer.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footerHeight = $0 }
     }
 
     private var measuredRows: some View {
@@ -116,13 +131,27 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            dock
+            // One place for the footer whether or not the dock is bounded, so folding the dock between Now and the
+            // compact panes never rebuilds the switch (a VoiceOver listener keeps focus on it, #5803). It leaves only
+            // while the dock gives way to a card, as the scroll's last row.
+            if !(isActive && yieldsToCard) { measuredFooter }
+        }
+    }
+
+    @ViewBuilder
+    private var dock: some View {
         if isActive {
             Group {
                 if yieldsToCard {
                     scrolling {
                         VStack(spacing: spacing) {
                             measuredPinned
-                            measuredRows
+                            VStack(spacing: 0) {
+                                measuredRows
+                                measuredFooter
+                            }
                         }
                     }
                     .frame(height: CGFloat(BoundedDockHeight.scrollingFloor))
@@ -141,7 +170,7 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
                                     content: Double(rowsHeight), keepFrom: keepInViewTop.map { Double($0) })
                                 return CGFloat(BoundedDockHeight.scrollingHeight(
                                     content: Double(rowsHeight), container: Double(container),
-                                    pinned: Double(pinnedHeight + spacing + outsideHeight), floor: floor,
+                                    pinned: Double(pinnedHeight + spacing + outsideHeight + footerHeight), floor: floor,
                                     reserve: Double(reserve),
                                     keepClear: availableHeight > 0 ? max(Double(container - availableHeight), 0) : 0))
                             }
@@ -153,6 +182,7 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
             .onPreferenceChange(PlaybackDockHeightPreferenceKey.self) { rowsHeight = $0 }
             .onPreferenceChange(DockKeepInViewTopPreferenceKey.self) { keepInViewTop = $0 }
             .onPreferenceChange(PinnedDockHeaderHeightPreferenceKey.self) { pinnedHeight = $0 }
+            .onPreferenceChange(DockPinnedUnderHeaderHeightPreferenceKey.self) { pinnedUnderHeaderHeight = $0 }
         } else {
             VStack(spacing: spacing) {
                 pinned
@@ -163,21 +193,113 @@ private struct PinnedHeaderBoundedDock<Pinned: View, Rows: View>: View {
 }
 
 extension View {
+    /// The landscape split's controls column (#5490): the dock's rows in a scroll as tall as the column, resting at its
+    /// bottom while the rows from the one marked `dockKeepsInView()` (the progress bar, #5968) down fit, and otherwise
+    /// with that row at the top, so the bar, both times and play/pause under them are whole and the rows under those are
+    /// a short scroll down (`PlayerSplitLayout.columnRestsOnKeptRow`). The column has no cap, no pinned header, no card and
+    /// no Now reserve. Resting at the bottom alone is what left play/pause above the scroll's top in #5480; keeping the
+    /// transport rather than the bar left the bar and times there once Mark complete showed (#5968).
+    /// `rowsHeight` reports the rows' own height, which the column uses to decide whether the title fits above them.
+    func splitColumnScroll(rowsHeight: Binding<CGFloat>) -> some View {
+        SplitColumnScroll(rows: self, reportedRowsHeight: rowsHeight)
+    }
+}
+
+private struct SplitColumnScroll<Rows: View>: View {
+    let rows: Rows
+    @Binding var reportedRowsHeight: CGFloat
+
+    @State private var rowsHeight: CGFloat = 0
+    @State private var keepInViewTop: CGFloat?
+    @State private var visibleHeight: CGFloat = 0
+
+    private func rest(_ scroller: ScrollViewProxy) {
+        // The kept row here is the progress bar (#5968), which is the first row when the title stands in for the Skim
+        // row, so its top of 0 is a real place, not a missing measure as in the bounded dock.
+        if PlayerSplitLayout.columnRestsOnKeptRow(
+            content: Double(rowsHeight), visible: Double(visibleHeight), keepFrom: keepInViewTop.map { Double($0) }) {
+            scroller.scrollTo(DockKeepInView.keepID, anchor: .top)
+        } else {
+            scroller.scrollTo(DockKeepInView.bottomID, anchor: .bottom)
+        }
+    }
+
+    var body: some View {
+        ScrollViewReader { scroller in
+            ScrollView(.vertical, showsIndicators: false) {
+                rows
+                    .scrollTargetLayout()
+                    .background(
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: PlaybackDockHeightPreferenceKey.self, value: proxy.size.height)
+                        }
+                    )
+                    .coordinateSpace(.named(DockKeepInView.space))
+                    // As tall as the column at the least, with the rows at its bottom.
+                    .frame(maxWidth: .infinity, minHeight: visibleHeight, alignment: .bottom)
+                    .id(DockKeepInView.bottomID)
+            }
+            .defaultScrollAnchor(.bottom)
+            .scrollBounceBehavior(.basedOnSize)
+            // Whole rows only: no half row shows at the column's top (#5490 Design).
+            .scrollTargetBehavior(.viewAligned)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
+            // On the next turn of the main loop, as the bounded dock does: a scroll asked for during the update was
+            // dropped (branch-t3 on 822d041). A listener's own scroll changes none of these, so it isn't undone.
+            .onChange(of: [rowsHeight, visibleHeight, keepInViewTop ?? -1], initial: true) {
+                Task { @MainActor in rest(scroller) }
+            }
+        }
+        .onPreferenceChange(PlaybackDockHeightPreferenceKey.self) { height in
+            rowsHeight = height
+            reportedRowsHeight = height
+        }
+        .onPreferenceChange(DockKeepInViewTopPreferenceKey.self) { keepInViewTop = $0 }
+    }
+}
+
+extension View {
     /// Marks the row of a pinned-header bounded dock that must stay in view, with every row under it, however short
-    /// the window (#5458 follow-up). Outside such a dock it does nothing.
-    func dockKeepsInView() -> some View {
-        id(DockKeepInView.keepID).background(
+    /// the window (#5458 follow-up): the transport in the stacked dock, the progress bar in the landscape split's column
+    /// (#5968). Exactly one row is marked at a time; `active` false leaves a row unmarked. Outside such a dock it does
+    /// nothing.
+    func dockKeepsInView(_ active: Bool = true) -> some View {
+        id(active ? DockKeepInView.keepID : DockKeepInView.unkeptID).background(
             GeometryReader { proxy in
                 Color.clear.preference(key: DockKeepInViewTopPreferenceKey.self,
-                                       value: proxy.frame(in: .named(DockKeepInView.space)).minY)
+                                       value: active ? proxy.frame(in: .named(DockKeepInView.space)).minY : nil)
             }
         )
+    }
+}
+
+extension View {
+    /// Marks a row pinned in a bounded dock's header under its first row, as the progress bar is under the pane switch
+    /// (#5898). Its height (with the gap above it) is left out of whether the dock gives way to a card (`yieldsToCard`).
+    /// Outside such a dock it does nothing.
+    func dockPinnedUnderHeader() -> some View {
+        background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: DockPinnedUnderHeaderHeightPreferenceKey.self,
+                                       value: proxy.size.height + PlaybackPositionSlider.rowGapOverlap)
+            }
+        )
+    }
+}
+
+private struct DockPinnedUnderHeaderHeightPreferenceKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value += nextValue()
     }
 }
 
 private enum DockKeepInView {
     static let space = "boundedDock.rows"
     static let keepID = "boundedDock.keep"
+    /// A row that could be the kept one but isn't in this layout, so no two rows share `keepID`.
+    static let unkeptID = "boundedDock.unkept"
     static let bottomID = "boundedDock.bottom"
 }
 

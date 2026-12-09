@@ -18,7 +18,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / 'phone-auto-install'
 FAKE_GH = '''#!/usr/bin/env python3
 import json, os
 green = os.environ.get('FAKE_GREEN', '')
-nodes = [{'oid': green, 'status': {'context': {'state': 'SUCCESS'}}}] if green else []
+nodes = [{'oid': green, 'status': {'t3': {'state': 'SUCCESS'}, 'launch': {'state': 'SUCCESS'}}}] if green else []
 print(json.dumps({'data': {'repository': {'object': {'history': {'nodes': nodes}}}}}))
 '''
 

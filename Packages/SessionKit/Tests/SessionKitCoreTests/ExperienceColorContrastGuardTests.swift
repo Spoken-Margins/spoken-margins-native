@@ -256,7 +256,7 @@ final class AppColorUsageGuardTests: XCTestCase {
     private func appSwiftFiles() throws -> [URL] {
         let inputs: [TestInputs.Input] = [
             .appSources, .appSharedSources, .appGate2Shared, .appGoogleDocSteps, .appBrowserTextExtension, .appShareExtension,
-            .appGate2Widget, .appWatch, .appWatchApp
+            .appGate2Widget, .appWatch, .appWatchApp, .appWatchWidget
         ]
         var files: [URL] = []
         for input in inputs {
@@ -304,6 +304,8 @@ final class AppColorUsageGuardTests: XCTestCase {
         "coral@0.34": .noText, "evergreen@0.18": .noText, "ochre@0.16": .noText, "ochre@0.65": .noText,
         "ochre@0.7": .noText, "ochre@0.5": .noText, "evergreen@0.5": .noText,
         "plum@0.4": .noText, "plum@0.08": .noText,
+        // Your AI's For a friend tile (#5604): a 40 pt circle holding only the gift symbol, no text.
+        "plum@0.14": .noText,
         // Strokes, stripes and dots.
         "evergreen@0.25": .noText, "bone@0.75": .noText, "border@0.75": .noText, "border@0.8": .noText,
         // #5689: the arrival's fade above the pinned starts, from clear to the listening background; no text on it.
@@ -314,11 +316,15 @@ final class AppColorUsageGuardTests: XCTestCase {
         // #5584: a Library collection row's stack. The two card edges behind the next entry's picture (light, dark) and an
         // empty collection's dashed front card; no text on any of them.
         "secondaryText@0.28": .noText, "secondaryText@0.5": .noText, "secondaryText@0.62": .noText, "secondaryText@0.6": .noText,
+        // #5873: a Getting started row's open circle, a 2 pt outline with no text in it.
+        "secondaryText@0.65": .noText,
         // #1799: the club picture's travelling Margin, a small card with no text on it.
         "ochre@0.3": .noText,
         // #5475: Find the good parts. The refused Paste's box has its message on ochre at 0.14 (`tintedFillPairs`); the
         // good-parts strip's hatched segments are a stroke with no text on it.
         "ochre@0.14": .audited, "secondaryText@0.45": .noText,
+        // #6004: Grow your notes. The note paper's soft shadow, the dark ink at 9% under the panel; no text on it.
+        "listeningBackground@0.09": .noText,
         // Fills with text or an icon on them that no pair measures yet.
         // The empty track of the storage bar: the swatches on it carry the meaning. The artwork tile fills
         // (`SMExperienceTypeCover`) are drawn by a view nothing uses yet, so they are left out until it is.
@@ -326,10 +332,15 @@ final class AppColorUsageGuardTests: XCTestCase {
         "border@0.45": .noText, "watchSecondary@0.24": .noText,
         // Play over music (#4677): a level tile's unselected border and the settings sheet's divider.
         "watchSecondary@0.35": .noText, "watchSecondary@0.4": .noText,
+        // Chapter summaries (#2060): the placeholder bars under a chapter being written (pulsing between two alphas) and
+        // the clear end of the bone fade behind the item screen's pinned buttons. No text sits on either.
+        "secondaryText@0.12": .noText, "secondaryText@0.24": .noText, "bone@0": .noText,
         // The playback card's plates and the pressed states of the buttons: `pressedFillPairs` (#3739 slice 3).
         "watchControl@0.8": .audited, "watchControl@0.72": .audited, "panel@0.75": .audited,
         "listeningAccent@0.75": .audited, "captureBackground@0.78": .audited,
-        "primaryAction@0.78": .audited, "softGreen@0.7": .audited
+        "primaryAction@0.78": .audited, "softGreen@0.7": .audited,
+        // #5623: the empty Margins pane's dashed outline; its words sit inside on white at 10%, not on the dashes.
+        "listeningAccent@0.55": .noText
     ]
 
     func testEveryTintTheAppDrawsIsClassified() throws {
@@ -563,14 +574,18 @@ final class AppColorUsageGuardTests: XCTestCase {
     /// Gate2LiveActivityWidget: the Margin circle's ring, white at 86% on its 16% fill (#4764), measured by its pair.
     /// LiveSessionLineUpPicture: the speaker circle, white at 16%, behind a white letter (#4678); LiveSessionDock: the
     /// practice ring's empty track, white at 14%, with no text on it (#4678).
+    /// SafariShareStepsPicture: the app icon's drop shadow in Help, black at 18%, with no text on it (#5527).
+    /// PlaybackMarginsView: the empty pane's outline of a Margin, white at 10% behind white words, as the footnote card
+    /// (#5623).
     private static let systemColorBaseline: [String: Int] = [
         "AppTopBanners.swift": 1, "EdgeSwipeBackTransition.swift": 1, "MarginRecordingScreen.swift": 2,
         "FirstMarginPromptCard.swift": 2, "FootnoteCardView.swift": 2, "Gate1RootView.swift": 1, "Gate2LiveActivityWidget.swift": 14,
         "ListeningOptionsLayout.swift": 1, "LiveActivityTourPreview.swift": 1, "LiveSessionActivityWidget.swift": 8,
         "LiveSessionDock.swift": 1, "LiveSessionLineUpPicture.swift": 1, "MiniPlayer.swift": 1,
         "PinnedMarginCardView.swift": 4, "PlaybackFeedbackTagView.swift": 3, "PlaybackLivePassageView.swift": 1,
-        "PlaybackMarginRowView.swift": 1, "PlaybackMarginTranscriptionStatusView.swift": 1, "PlaybackPositionSlider.swift": 1,
-        "PlaybackScreen.swift": 5, "PlaybackSpokenNoteAudioVersion.swift": 1, "SpeechAskCardView.swift": 3, "WatchUntetheredView.swift": 28
+        "PlaybackMarginRowView.swift": 1, "PlaybackMarginsView.swift": 1, "PlaybackMarginTranscriptionStatusView.swift": 1, "PlaybackPositionSlider.swift": 1,
+        "PlaybackScreen.swift": 5, "PlaybackSpokenNoteAudioVersion.swift": 1, "SafariShareStepsPicture.swift": 1,
+        "SpeechAskCardView.swift": 3, "WatchUntetheredView.swift": 28
     ]
 
     private func systemColorUses() throws -> [String: Int] {

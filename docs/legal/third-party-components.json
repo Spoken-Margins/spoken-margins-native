@@ -480,14 +480,19 @@
       "source": "https://github.com/gradium-ai/xn-ptts",
       "paths": [
         "project.yml",
-        "scripts/phonon-core-source-check.sh"
+        "scripts/phonon-core-source-check.sh",
+        "scripts/welcome-render"
       ],
       "licenseFiles": [
         "Contracts/voice-models/licenses/xn-ptts-apache-2-0.txt"
       ],
       "note": "Runs the downloadable Phonon voice (#2704). Swift Package Manager fetches tag v0.4.2 (cc0c32bc), whose manifest pins Gradium's compiled PhononCore.xcframework.zip by SHA-256. The Rust core links about 150 crates on iOS, all MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, Unlicense or BSL-1.0 (dual with Apache); none is GPL-family or MPL. scripts/phonon-core-source-check.sh builds the core from the tagged source and checks the release library links the same crates.",
       "tracks": {
-        "swiftPackage": "xn-ptts"
+        "swiftPackage": "xn-ptts",
+        "manifests": [
+          "scripts/welcome-render/Package.swift",
+          "scripts/welcome-render/Package.resolved"
+        ]
       }
     },
     {
@@ -506,6 +511,24 @@
         "Contracts/voice-models/content/phonon-31m-en/licenses/NOTICE.txt"
       ],
       "note": "Downloaded, not in the app or this repository: Settings › Voices takes 38 files from Gradium's phonon-31m-en-coreml.zip release asset, pinned by sha256 in Contracts/voice-models/sources.json. Exported from gradium/phonon-31m-en and gradium/phonon-voices (Apache-2.0). No 40M (CC BY-NC) file is used.",
+      "tracks": {}
+    },
+    {
+      "id": "welcome-piece-audio",
+      "name": "The welcome piece, read by Phonon's Alfie voice",
+      "license": "Apache-2.0 (Phonon 31M model and voices); Mimi codec credited under CC-BY-4.0",
+      "distribution": "bundled",
+      "by": "Gradium; Mimi codec by Kyutai",
+      "source": "https://github.com/gradium-ai/xn-ptts/releases/tag/v0.4.2",
+      "paths": [
+        "App/SpokenMarginsApp/Resources/Welcome"
+      ],
+      "licenseFiles": [
+        "Contracts/voice-models/licenses/xn-ptts-apache-2-0.txt",
+        "Contracts/voice-models/licenses/cc-by-4-0.txt",
+        "Contracts/voice-models/content/phonon-31m-en/licenses/NOTICE.txt"
+      ],
+      "note": "Audio only, no model file: scripts/render-welcome-piece.sh speaks our own script (welcome-piece.md) with the Phonon 31M bundle above and its Alfie voice on the Mac, and the app ships the result as welcome-piece.m4a (#4712). The text, chapter marks and manifest beside it are ours.",
       "tracks": {}
     },
     {

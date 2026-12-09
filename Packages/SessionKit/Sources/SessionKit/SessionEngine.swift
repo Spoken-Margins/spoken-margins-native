@@ -391,6 +391,7 @@ public final class SessionEngine {
         currentSession = session
         try persistSession(session)
         try audio.pause()
+        forgetStallPause() // the listener's own pause or stop is theirs, not the voice's (#5926)
         publish(status: .paused, phase: session.phase)
         return snapshot
     }
@@ -414,6 +415,22 @@ public final class SessionEngine {
             at: now()
         )
         publish(status: .paused, phase: session.phase)
+        return snapshot
+    }
+
+    /// The audio client paused itself because its player made no sound and nothing could read on in its place (the
+    /// on-device voice's stall pause, #5926). The caller has already shown the pause (`reconcileSystemInitiatedPause`,
+    /// which saves the place, or a progress tick that read the client's pause), so this touches no store: it only says
+    /// why. This is no interruption, so the resume point that pause armed is dropped: nothing will end it. The snapshot
+    /// keeps why (`lastFailure` = `playback_stalled:<reason>`) while it stays paused on this session, so the listener can
+    /// be told and offered a Retry (`PlaybackStartGaveUp`); any later status, another session, the listener's pause or
+    /// stop forgets it. Nothing happens unless the session is paused.
+    @discardableResult
+    public func markStalledPause(reason: String) -> SessionSnapshot {
+        // The pause is already published, so only the reason changes; no publish, which reads the item again.
+        guard let session = currentSession, snapshot.status == .paused, snapshot.sessionId == session.id else { return snapshot }
+        interruptionResumePoint.forget()
+        snapshot.lastFailure = "\(PlaybackStartGaveUp.stallPrefix)\(reason)"
         return snapshot
     }
 
@@ -636,6 +653,7 @@ public final class SessionEngine {
         currentSession = session
         try persistSession(session)
         try audio.stop()
+        forgetStallPause()
         publish(status: .paused, phase: session.phase)
         return snapshot
     }
@@ -4838,6 +4856,9 @@ public final class SessionEngine {
         if status != .starting {
             startAttempt.clear()
         }
+        // A stall pause's reason holds only while that session stays paused (#5926): a play, a recording, a failure or
+        // another item is something else happening. The listener's own pause and stop forget it too (`forgetStallPause`).
+        if status != .paused || currentSession?.id != snapshot.sessionId { forgetStallPause() }
         // A start carries its request's time: a listener command stamps it, and a start from a stop or on another
         // item gets the publish time. Seeks and the engine's own target switches (narration falling back to live
         // speech) keep the request they belong to (audits of #580).
@@ -5078,6 +5099,13 @@ public final class SessionEngine {
         } catch {
             startAttempt.clear()
             return .failed("\(failure); recovery_failed:\(error.localizedDescription)")
+        }
+    }
+
+    /// The voice's stall pause (#5926) is no longer what the snapshot shows.
+    private func forgetStallPause() {
+        if snapshot.lastFailure?.hasPrefix(PlaybackStartGaveUp.stallPrefix) == true {
+            snapshot.lastFailure = nil
         }
     }
 

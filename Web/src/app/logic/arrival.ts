@@ -12,6 +12,7 @@ import { listenState } from './library.ts';
 import { senderNameOrNone } from './reply-words.ts';
 import { firesByItself } from './margin-autoplay.ts';
 import { copyLengthNote } from './copy-length.ts';
+import { isPlaced } from './landmark-place.ts';
 
 /** How far before a Margin the first Skip lands, so the friend hears the episode's own lead-in (2026-10-31 call). */
 export const LEAD_IN_SECONDS = 20;
@@ -65,7 +66,8 @@ export function marginSenderName(margin: Margin, sender: string | undefined): st
  * no author), for one with no sender length, while the player has no length yet, and within 10 seconds.
  */
 export function arrivedLengthNote(margin: Margin, margins: readonly Margin[], measuredLengthSeconds: number | undefined): string | undefined {
-  if (!margin.author) return undefined;
+  // A Margin placed on this copy by its landmark clips sits where its words are, whatever the lengths say (#6017).
+  if (!margin.author || isPlaced(margin)) return undefined;
   const who = marginSenderName(margin, friendMargins(margins)[0]?.author);
   return copyLengthNote(margin.copyLengthSeconds, measuredLengthSeconds, possessive(who));
 }
@@ -281,7 +283,7 @@ export function cueFor(margins: readonly Margin[], time: number, sender: string 
   const run = leadInSecondsFor(next);
   const leadIn = away <= run + 1;
   const earlierTo = Math.max(0, time - START_EARLIER_SECONDS);
-  const lengthNote = copyLengthNote(next.copyLengthSeconds, episode?.measuredLengthSeconds, possessive(who));
+  const lengthNote = isPlaced(next) ? undefined : copyLengthNote(next.copyLengthSeconds, episode?.measuredLengthSeconds, possessive(who));
   return {
     kind: 'countdown',
     label: `${leading(possessive(who))} ${ordinal}Margin in`,

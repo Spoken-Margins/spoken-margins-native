@@ -27,8 +27,8 @@ async function follow(page: Page): Promise<void> {
   await page.goto('./');
   await tab(page, 'Following');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
-  const followSheet = page.getByRole('dialog', { name: 'Follow a show' });
-  await followSheet.getByLabel('Show name, or a feed or Substack address').fill(FEED);
+  const followSheet = page.getByRole('dialog', { name: 'Find a show or episode' });
+  await followSheet.getByLabel('Name of a show or episode, or a feed link').fill(FEED);
   await followSheet.getByRole('button', { name: 'Follow' }).click();
   await expect(page.getByText(/Following .*Open it to pick episodes/)).toBeVisible();
 }

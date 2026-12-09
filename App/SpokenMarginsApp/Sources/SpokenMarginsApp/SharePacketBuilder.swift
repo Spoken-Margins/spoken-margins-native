@@ -29,7 +29,8 @@ enum SharePacketBuilder {
         includesAcousticEvidence: Bool,
         isNativeAudio: Bool,
         mediaChapters: [MediaTimelineChapter],
-        originalVoice: (ShareInterjectionDraft) -> (url: URL, durationMs: Int)?
+        originalVoice: (ShareInterjectionDraft) -> (url: URL, durationMs: Int)?,
+        landmarkClips: (ShareInterjectionDraft) -> LandmarkClipPair? = { _ in nil }
     ) throws -> Selections {
         var machineEvidence: [ReviewedMachineEvidenceAsset] = []
         var selections: [ReviewedInterjectionSelection] = []
@@ -101,7 +102,9 @@ enum SharePacketBuilder {
                 readAloud: draft.readAloud,
                 turnsReadAloudBackOn: draft.readAloud && draft.previousReadAloud == false,
                 leadInMs: draft.leadInMs,
-                previousLeadInMs: draft.previousLeadInMs
+                previousLeadInMs: draft.previousLeadInMs,
+                // The open landmark clips go where the acoustic evidence goes, and only for a podcast Margin (#6017).
+                landmarkClips: includesAcousticEvidence && isNativeAudio && anchor.mediaTimeMs != nil ? landmarkClips(draft) : nil
             ))
         }
         return Selections(selections: selections, revisions: revisions, machineEvidence: machineEvidence)
@@ -131,9 +134,10 @@ enum SharePacketBuilder {
     /// The item's current map proposal, as much of it as the packet may carry: a source not marked public keeps its
     /// model-written scenes on this phone (#3449). Share makes the same call itself.
     static func mapProposals(
-        _ proposals: [PortableListeningMapProposalArtifact], currentProposalID: String?, for item: Item
+        _ proposals: [PortableListeningMapProposalArtifact], currentProposalID: String?, for item: Item,
+        mediaChapters: [MediaTimelineChapter]
     ) -> [PortableListeningMapProposalArtifact] {
-        SharedMarginExport.mapProposals(proposals, currentProposalID: currentProposalID, for: item)
+        SharedMarginExport.mapProposals(proposals, currentProposalID: currentProposalID, for: item, mediaChapters: mediaChapters)
     }
 
     /// The packet's manifest and assets, before any voice is re-encoded. `senderID` is the id a friend can hide: the

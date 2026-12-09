@@ -62,10 +62,9 @@ class TempOrigin:
 class FakeApi:
     repo = REPO
 
-    def __init__(self, pulls, comments=None, runs=(), jobs=None, queue=None):
+    def __init__(self, pulls, comments=None, queue=None):
         self.pulls = {pull['number']: pull for pull in pulls}
         self.comments = {number: list(found) for number, found in (comments or {}).items()}
-        self.runs, self.jobs = list(runs), jobs or {}
         self.posted, self.deleted, self.cancelled, self.delete_errors = [], [], [], {}
         # GitHub's merge-queue state per PR: {'autoMergeRequest': ..., 'mergeQueueEntry': ...}, an exception to
         # raise, or absent (neither queued nor set to merge).
@@ -81,14 +80,7 @@ class FakeApi:
     def get(self, path):
         if re.fullmatch(r'pulls/\d+', path):
             return self.pulls[int(path.split('/')[1])]
-        if path.startswith('actions/workflows/lane.yml/runs?'):
-            status = path.split('status=')[1].split('&')[0]
-            event = path.split('event=')[1].split('&')[0]
-            found = [run for run in self.runs if run['status'] == status and run.get('event', 'pull_request') == event]
-            return {'total_count': len(found), 'workflow_runs': found}
-        if path.startswith('actions/runs/'):
-            jobs = self.jobs.get(int(path.split('/')[2]), [])
-            return {'total_count': len(jobs), 'jobs': jobs}
+        # lane.yml is gone (#4769): reading its runs, or any run's jobs, is a test failure.
         raise AssertionError(path)
 
     def get_all(self, path):
@@ -101,7 +93,7 @@ class FakeApi:
 
     def post(self, path, fields=None):
         if path.endswith('/cancel'):
-            self.cancelled.append(int(path.split('/')[2]))
+            self.cancelled.append(int(path.split('/')[2]))  # never expected since #4769; recorded to fail loudly
             return
         if path.startswith('actions/workflows/'):
             self.dispatched.append((path, fields))
@@ -124,10 +116,6 @@ class FakeApi:
 def pull(number, head, labels=('automerge',), repo=REPO):
     return {'number': number, 'state': 'open', 'head': {'sha': head, 'repo': {'full_name': repo}},
             'labels': [{'name': name} for name in labels]}
-
-
-def run(run_id, pr, head, status='queued', event='pull_request'):
-    return {'id': run_id, 'status': status, 'event': event, 'display_title': f'lane pr={pr} head={head} lane=false auto=true'}
 
 
 class ConflictCheckTests(unittest.TestCase):
@@ -159,10 +147,7 @@ class ConflictCheckTests(unittest.TestCase):
 
     def test_a_conflicting_armed_pr_gets_one_comment_the_label_swap_and_no_queued_slot(self):
         head = self.conflicting_pr()
-        api = FakeApi([pull(7, head, ('automerge', 'lane:queued'))],
-                      runs=[run(50, 7, head), run(51, 7, head, 'in_progress')],
-                      jobs={50: [{'name': 'automerge', 'status': 'queued'}],
-                            51: [{'name': 'automerge', 'status': 'in_progress'}]})
+        api = FakeApi([pull(7, head, ('automerge', 'lane:queued'))])
         self.assertEqual(self.sweep(api), {7: ['shared.txt']})
         comments = [fields for path, fields in api.posted if path.endswith('/comments')]
         self.assertEqual(len(comments), 1)
@@ -171,13 +156,13 @@ class ConflictCheckTests(unittest.TestCase):
         self.assertIn(conflicts.marker(head, run_git(self.origin.bare, 'rev-parse', 'next')), comments[0]['body'])
         self.assertEqual([name['name'] for name in api.pulls[7]['labels']], ['conflict-resolver'])
         self.assertEqual(sorted(api.deleted), ['issues/7/labels/automerge', 'issues/7/labels/lane%3Aqueued'])
-        self.assertEqual(api.cancelled, [50])  # the run already on a Mac keeps going
+        self.assertEqual(api.cancelled, [])  # no lane.yml since #4769: nothing to cancel
 
     def test_a_pr_with_only_a_lane_request_goes_to_the_finisher_not_the_resolver(self):
         # Audit finding 1 on #5395: the resolver re-arms with `automerge`, so a PR its thread never armed to merge
         # must not reach it, or work nobody armed would land on main.
         head = self.conflicting_pr()
-        api = FakeApi([pull(7, head, ('lane:queued',))], runs=[], jobs={})
+        api = FakeApi([pull(7, head, ('lane:queued',))])
         self.assertEqual(self.sweep(api), {7: ['shared.txt']})
         comments = [fields['body'] for path, fields in api.posted if path.endswith('/comments')]
         self.assertEqual(len(comments), 1)
@@ -327,35 +312,6 @@ class ConflictCheckTests(unittest.TestCase):
                 self.assertEqual(self.sweep(api), {})
                 self.assertEqual((api.posted, api.deleted, api.cancelled), ([], [], []))
 
-    def test_a_pr_with_a_live_lane_run_for_its_head_is_left_to_finish(self):
-        head = self.clean_pr()
-        pr = pull(8, head)
-        pr['mergeable'] = False
-        api = FakeApi([pr], runs=[run(60, 8, head, 'in_progress')], jobs={60: [{'name': 'automerge', 'status': 'in_progress'}]})
-        self.assertEqual(self.sweep(api), {})
-        self.assertEqual((api.posted, api.deleted, api.cancelled), ([], [], []))
-
-    def test_a_dispatched_lane_run_for_its_head_is_left_to_finish_too(self):
-        # The release hand-off and the hosted audit dispatch lane.yml; those runs are not `pull_request` runs (#4538).
-        for status in ('queued', 'in_progress', 'waiting', 'pending'):
-            with self.subTest(status=status):
-                head = self.clean_pr(number=11, name=f'dispatched-{status}')
-                pr = pull(11, head)
-                pr['mergeable'] = False
-                api = FakeApi([pr], runs=[run(61, 11, head, status, event='workflow_dispatch')])
-                self.assertEqual(self.sweep(api), {})
-                self.assertEqual((api.posted, api.deleted, api.cancelled), ([], [], []))
-
-    def test_a_dispatched_run_for_another_head_or_a_finished_one_does_not_hold_the_hand_off(self):
-        head = self.clean_pr(number=12, name='other-runs')
-        pr = pull(12, head)
-        pr['mergeable'] = False
-        other = 'f' * 40
-        api = FakeApi([pr], runs=[run(62, 12, other, 'queued', event='workflow_dispatch'),
-                                  run(63, 12, head, 'completed', event='workflow_dispatch')])
-        self.assertEqual(self.sweep(api), {12: []})
-        self.assertTrue(api.deleted)
-
     def test_a_real_conflict_is_still_the_conflict_hand_off_even_when_github_agrees(self):
         head = self.conflicting_pr()
         pr = pull(7, head)
@@ -374,7 +330,7 @@ class ConflictCheckTests(unittest.TestCase):
 
     def test_a_clean_merge_changes_nothing(self):
         head = self.clean_pr()
-        api = FakeApi([pull(8, head)], runs=[run(60, 8, head)], jobs={60: [{'name': 'automerge', 'status': 'queued'}]})
+        api = FakeApi([pull(8, head)])
         self.assertEqual(self.sweep(api), {})
         self.assertEqual((api.posted, api.deleted, api.cancelled), ([], [], []))
         self.assertEqual([label['name'] for label in api.pulls[8]['labels']], ['automerge'])
@@ -401,10 +357,7 @@ class ConflictCheckTests(unittest.TestCase):
 
     def test_only_armed_same_repo_prs_are_checked(self):
         head = self.conflicting_pr()
-        api = FakeApi([pull(7, head, ('needs-mac',)), pull(6, head, ('automerge',), repo='someone/fork')],
-                      runs=[run(70, 7, head), run(71, 6, head)],
-                      jobs={70: [{'name': 'automerge', 'status': 'queued'}],
-                            71: [{'name': 'automerge', 'status': 'queued'}]})
+        api = FakeApi([pull(7, head, ('needs-mac',)), pull(6, head, ('automerge',), repo='someone/fork')])
         self.assertEqual(self.sweep(api), {})
         self.assertEqual((api.posted, api.deleted, api.cancelled), ([], [], []))
 
@@ -430,14 +383,13 @@ class ConflictCheckTests(unittest.TestCase):
 
     def test_a_head_that_moved_after_the_pr_list_is_left_alone(self):
         head = self.conflicting_pr()
-        api = FakeApi([pull(7, 'f' * 40)], runs=[run(80, 7, 'f' * 40)],  # the list says another head than the fetched ref
-                      jobs={80: [{'name': 'automerge', 'status': 'queued'}]})
+        api = FakeApi([pull(7, 'f' * 40)])  # the list says another head than the fetched ref
         self.assertEqual(self.sweep(api), {})
         self.assertEqual((api.posted, api.deleted, api.cancelled), ([], [], []))
 
     def test_a_head_that_moves_between_the_check_and_the_hand_off_is_left_alone(self):
         head = self.conflicting_pr()
-        api = FakeApi([pull(7, head)], runs=[run(90, 7, head)], jobs={90: [{'name': 'automerge', 'status': 'queued'}]})
+        api = FakeApi([pull(7, head)])
         moved = dict(api.pulls[7], head={'sha': 'e' * 40, 'repo': {'full_name': REPO}})
         real_get = api.get
         api.get = lambda path: moved if path == 'pulls/7' else real_get(path)
@@ -459,10 +411,9 @@ class ConflictCheckTests(unittest.TestCase):
             conflicts.sweep(api, str(self.origin.bare) + '-missing', 'next', self.cache, log=self.logs.append)
         self.assertEqual((api.posted, api.deleted, api.cancelled), ([], [], []))
 
-    def test_a_failed_hand_off_leaves_the_pr_armed_with_its_queued_runs(self):
+    def test_a_failed_hand_off_leaves_the_pr_armed(self):
         head = self.conflicting_pr(7)
-        api = FakeApi([pull(7, head, ('automerge', 'lane:queued'))], runs=[run(50, 7, head)],
-                      jobs={50: [{'name': 'automerge', 'status': 'queued'}]})
+        api = FakeApi([pull(7, head, ('automerge', 'lane:queued'))])
         real_post = api.post
 
         def post(path, fields=None):
@@ -475,33 +426,22 @@ class ConflictCheckTests(unittest.TestCase):
         self.assertEqual(api.deleted, [])
         self.assertEqual(sorted(label['name'] for label in api.pulls[7]['labels']), ['automerge', 'lane:queued'])
 
-    def test_a_label_that_is_already_gone_does_not_stop_the_other_label_or_the_cancel(self):
+    def test_a_label_that_is_already_gone_does_not_stop_the_other_label(self):
         head = self.conflicting_pr(7)
-        api = FakeApi([pull(7, head, ('automerge', 'lane:queued'))], runs=[run(50, 7, head)],
-                      jobs={50: [{'name': 'automerge', 'status': 'queued'}]})
+        api = FakeApi([pull(7, head, ('automerge', 'lane:queued'))])
         api.delete_errors['issues/7/labels/automerge'] = subprocess.CalledProcessError(
             1, 'gh', stderr='gh: Label does not exist (HTTP 404)')
         self.sweep(api)
         self.assertEqual(sorted(api.deleted), ['issues/7/labels/automerge', 'issues/7/labels/lane%3Aqueued'])
-        self.assertEqual(api.cancelled, [50])
+        self.assertIn('conflict-resolver', [label['name'] for label in api.pulls[7]['labels']])
 
-    def test_a_label_removal_that_really_fails_keeps_the_runs(self):
+    def test_a_label_removal_that_really_fails_adds_no_hand_off_label(self):
         head = self.conflicting_pr(7)
-        api = FakeApi([pull(7, head, ('automerge',))], runs=[run(50, 7, head)],
-                      jobs={50: [{'name': 'automerge', 'status': 'queued'}]})
+        api = FakeApi([pull(7, head, ('automerge',))])
         api.delete_errors['issues/7/labels/automerge'] = subprocess.CalledProcessError(1, 'gh', stderr='HTTP 500')
         self.sweep(api)
         self.assertEqual(api.cancelled, [])
         self.assertNotIn('needs-mac', [label['name'] for label in api.pulls[7]['labels']])
-
-    def test_only_runs_for_the_conflicting_head_are_cancelled(self):
-        head = self.conflicting_pr(7)
-        api = FakeApi([pull(7, head)], runs=[run(50, 7, head), run(51, 7, 'a' * 40), run(52, 8, head)],
-                      jobs={50: [{'name': 'automerge', 'status': 'queued'}],
-                            51: [{'name': 'automerge', 'status': 'queued'}],
-                            52: [{'name': 'automerge', 'status': 'queued'}]})
-        self.sweep(api)
-        self.assertEqual(api.cancelled, [50])
 
     def test_a_non_ascii_file_name_is_reported_as_written(self):
         self.origin.branch_from_start('accent')

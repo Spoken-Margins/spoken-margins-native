@@ -208,14 +208,11 @@ struct ExperienceTimelineRailScreen: View {
                     .accessibilityIdentifier("timeline.nowPlaying.button")
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(action: model.openExport) {
-                    Image(systemName: "doc.text")
-                        .frame(width: 44, height: 44)
+            // Inside the player, Export is the player's own, in its ⋯ beside Share: one Export per pane (#5803, #5601).
+            if onReturnToPlayback == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    TimelineExportButton(onPlayerPlate: false)
                 }
-                // On the always-dark plate (embedded in Now Playing) the default tint is too dark in light mode (#3733).
-                .tint(onReturnToPlayback != nil ? AppColors.listeningAccent : AppColors.evergreen)
-                .accessibilityLabel("Export session")
             }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -446,6 +443,13 @@ struct ExperienceTimelineRailScreen: View {
         // A publisher's chapters are saved twice, with the same id: as a percent copy (`chapters`) and as a copy with the
         // exact start (`mediaChapters`). The rail draws the percent copy, so look the exact start up by id (#3862).
         let exactStartByChapterID = Dictionary(item.mediaChapters.map { ($0.id, $0.startMs) }, uniquingKeysWith: { first, _ in first })
+        // A chapter's one detail line (#2060): the publisher's description, else its on-device sentence, else none.
+        let mediaChapterByID = Dictionary(item.mediaChapters.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        func chapterDetail(_ id: String) -> String {
+            mediaChapterByID[id].flatMap(item.chapterDetailLine).map {
+                TimelineTextPresentation.excerpt($0, characterLimit: TimelineTextPresentation.supportingCharacterLimit)
+            } ?? ""
+        }
         for chapter in item.chapters {
             // The place shows once, in the corner ("about 65%" when it is rough), so there is no detail line (#4778).
             let label = TimelinePositionLabel.chapterLabel(kind: kind, startMs: exactStartByChapterID[chapter.id], percent: chapter.percent)
@@ -456,7 +460,7 @@ struct ExperienceTimelineRailScreen: View {
                     rank: 0,
                     provenance: .source,
                     title: chapter.title,
-                    detail: "",
+                    detail: chapterDetail(chapter.id),
                     action: .chapter(chapter),
                     precisePosition: TimelineRailSortKey.percent(position: chapter.startChar, length: sourceLength),
                     positionLabel: label
@@ -476,14 +480,15 @@ struct ExperienceTimelineRailScreen: View {
                     rank: 0,
                     provenance: .source,
                     title: chapter.title,
-                    detail: "",
+                    detail: chapterDetail(chapter.id),
                     action: .mediaChapter(chapter), precisePosition: TimelineRailSortKey.percent(position: chapter.startMs, length: knownDuration),
                     positionLabel: TimelinePositionLabel.chapterLabel(kind: kind, startMs: chapter.startMs, percent: position)
                 )
             )
         }
 
-        for scene in item.listeningMapScenes {
+        // A map that follows the publisher's chapters is drawn on the chapter cards, not as scene cards (#2060).
+        for scene in item.listeningMapScenes where !item.listeningMapFollowsChapters {
             let position = max(0, min(100, Int((Double(scene.startMs) / Double(duration) * 100).rounded())))
             let summary = scene.description.map {
                 TimelineTextPresentation.excerpt($0, characterLimit: TimelineTextPresentation.supportingCharacterLimit)
@@ -959,6 +964,24 @@ struct ExperienceTimelineRailScreen: View {
 
     private static func humanize(_ value: String) -> String {
         value.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+}
+
+/// The Timeline's Export, at its top right. The player's landscape split hides the navigation bar and draws this same
+/// button beside the pane switch, so Timeline keeps Find and Export there as in portrait (#5490 Design).
+struct TimelineExportButton: View {
+    @EnvironmentObject private var model: Gate1AppModel
+    let onPlayerPlate: Bool
+
+    var body: some View {
+        Button(action: model.openExport) {
+            Image(systemName: "doc.text")
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        // On the always-dark plate (embedded in Now Playing) the default tint is too dark in light mode (#3733).
+        .tint(onPlayerPlate ? AppColors.listeningAccent : AppColors.evergreen)
+        .accessibilityLabel("Export session")
     }
 }
 

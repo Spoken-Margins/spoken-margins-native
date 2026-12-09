@@ -2,7 +2,8 @@
 
 At AX5 the Test Desk saw "Paste your AI's r…" in Settings > Your AI while the refusal message under it wrapped in full:
 the message carried `.fixedSize(horizontal: false, vertical: true)` and the button's label did not. This scan fails
-when any button label on the screen (Share with Your AI, Copy Prompt, Paste your AI's reply, Choose a File…) loses that
+when any label on the screen (Paste your AI's reply, Choose a file, Quick Folder, the privacy line; #5604 cut Share with
+Your AI and Copy Prompt) loses that
 allowance, so a label added later is checked too.
 """
 import re
@@ -19,7 +20,7 @@ def _text() -> str:
 
 
 def _button_labels(text):
-    """Each `Label(…YourAIWords.…)` line on the screen (today all are button labels), with the line after it."""
+    """Each `Label(…YourAIWords.…)` line on the screen, with the line after it."""
     lines = text.splitlines()
     found = []
     for index, line in enumerate(lines):
@@ -32,7 +33,7 @@ class YourAIDynamicTypeTests(unittest.TestCase):
     def test_every_button_label_wraps(self):
         labels = _button_labels(_text())
         names = " ".join(line for line, _ in labels)
-        for word in ("YourAIWords.share", "YourAIWords.copyPrompt", "YourAIWords.pasteReply", "YourAIWords.chooseFile"):
+        for word in ("YourAIWords.pasteReply", "YourAIWords.chooseFile", "YourAIWords.quickFolder", "YourAIWords.privacyFootnote"):
             self.assertIn(word, names)
         for line, following in labels:
             self.assertEqual(following, WRAPS, f"{line} must wrap at large text sizes (#5646)")

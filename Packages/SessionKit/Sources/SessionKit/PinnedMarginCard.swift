@@ -256,8 +256,8 @@ public struct PinnedMarginCard: Equatable, Sendable {
     }
 
     /// The word of `detail` that names a control drawn as an icon, so the card can draw that icon inline before it (#3905).
-    /// The saved-answer card says "tap Share below" while the player's Share is an icon until three quarters through the
-    /// item, so the sentence shows the icon it points at. The words never change: this only says where the icon goes.
+    /// The saved-answer card says "tap Share below"; the player's Share is the word "Share" at default text size and the
+    /// share icon in its icons layouts (#5601), so the sentence shows the icon it points at. The words never change: this only says where the icon goes.
     /// Every other stage names no control.
     public var detailSymbolBefore: String? {
         if case .answerSaved(_, let sentTo) = stage, sentTo != nil { return "Share" }

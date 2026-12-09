@@ -162,6 +162,11 @@ function Shell({ launchLink }: { launchLink: ParsedLink }) {
               setFollowOpen(true);
             }}
             onGoFollowing={() => setTab('following')}
+            onLookFor={(q) => {
+              setTab('following');
+              setFollowQuery(q);
+              setFollowOpen(true);
+            }}
           />
         )}
         {tab === 'following' && (

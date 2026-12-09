@@ -102,6 +102,48 @@ final class PendingShareConfirmationTests: XCTestCase {
         XCTAssertNil(model.feedbackEvent)
     }
 
+    /// #5892: after "couldn't read this page", the listener opens Safari and shares the page back. The share that adds it
+    /// settles the offer, so the Add sheet closes on "success" and the Added banner is seen, not the old error.
+    func testAShareBackFromSafariSettlesTheOfferSoTheAddSheetCloses() async throws {
+        let model = try makeModel(sharing: ["Shared Back From Safari"])
+        let offerURL = try XCTUnwrap(URL(string: "https://t.co/e24c2fljuj"))
+        showSafariOffer(on: model, for: offerURL)
+
+        model.importPendingSourceLinkHandoffs()
+        try await waitFor("the confirmation") { model.feedbackEvent != nil }
+
+        XCTAssertEqual(model.feedbackEvent?.message, "Added Shared Back From Safari to Library.")
+        XCTAssertEqual(model.sourceLinkImportState, "success", "The Add sheet closes on success")
+        XCTAssertNil(model.sourceLinkSafariOffer, "The old Open in Safari offer must not stay up")
+        XCTAssertEqual(model.sourceLinkURL, "", "The link the offer named leaves the field")
+    }
+
+    /// #5892: back from Safari with nothing shared, the sheet keeps its message and Open in Safari.
+    func testAReturnWithNothingSharedKeepsTheOffer() async throws {
+        let model = try makeModel(sharing: [])
+        let offerURL = try XCTUnwrap(URL(string: "https://t.co/e24c2fljuj"))
+        showSafariOffer(on: model, for: offerURL)
+
+        model.importPendingSourceLinkHandoffs()
+        try await pollUntil {
+            model.diagnostics["pendingTranscriptHandoffs"] != nil || model.diagnostics["pendingTranscriptHandoffsKept"] != nil
+        }
+        try await pollUntil { !model.isImportingPendingSourceLinkHandoffs }
+
+        XCTAssertEqual(model.sourceLinkImportState, "failure")
+        XCTAssertEqual(model.sourceLinkSafariOffer?.url, offerURL)
+        XCTAssertEqual(model.sourceLinkURL, offerURL.absoluteString, "What the listener typed stays")
+    }
+
+    /// The state the link import leaves when the page couldn't be read: failure, its message and the Safari offer.
+    private func showSafariOffer(on model: Gate1AppModel, for url: URL) {
+        let offer = OpenInSafariOffer(url: url, reason: "no article text was found. It may need JavaScript or a sign-in.")
+        model.sourceLinkURL = url.absoluteString
+        model.sourceLinkSafariOffer = offer
+        model.sourceLinkImportState = "failure"
+        model.sourceLinkImportMessage = offer.message
+    }
+
     private func makeModel(sharing titles: [String], sharingOneItem: Bool = false) throws -> Gate1AppModel {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("spoken-margins-pending-share-\(UUID().uuidString)", isDirectory: true)

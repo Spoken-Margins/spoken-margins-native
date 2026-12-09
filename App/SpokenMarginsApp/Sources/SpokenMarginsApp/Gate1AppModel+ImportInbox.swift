@@ -150,6 +150,7 @@ extension Gate1AppModel {
                 let hadSession = hasActiveSession
                 let imported = hangTelemetry.labels.scoped("browserTextPayload.import") { importClippedPage(handoff) }
                 if imported {
+                    markOnboardingSteps([.savedFromShareSheet]) // the "Save pages from Safari" row ticks (#5836)
                     try? await Self.offMain { try handoffStore.deletePayload(payloadID: payloadID) }
                     if hadSession { diagnostics["lastBrowserTextPayloadCleanup"] = "imported_without_session_replacement" }
                 }
@@ -196,9 +197,12 @@ extension Gate1AppModel {
         var audioRefusals: [(fileName: String, error: Error)] = []
         // A private Google Doc shared from another app (#2998): dropped, not kept, with Show how for the copy steps.
         var privateGoogleDoc: URL?
+        // A page or link saved through the share extension ticks the "Save pages from Safari" row (#5836).
+        var savedPage = false
         // The failure goes last, so a success banner for another share in the same drain can't cover it.
         defer {
             reportPendingHandoffsAdded(itemIds: addedItemIds, outcomes: importOutcomes)
+            if savedPage { markOnboardingSteps([.savedFromShareSheet]) }
             announceFailedSharedArticles(count: failedSharedArticles)
             reportTranscriptHandoffRefusals(transcriptRefusals)
             reportSharedAudioRefusals(audioRefusals)
@@ -215,17 +219,22 @@ extension Gate1AppModel {
             if let lastShare { diagnostics["lastShareExtension"] = lastShare.diagnosticValue }
             let payloadIDs = try await Self.offMain { try handoffStore.pendingPayloadIDs() }
             diagnostics["pendingSourceLinkPayloads"] = "\(payloadIDs.count)"
+            // Started here so a failure below can be told apart: offline waits, online with a missing host fails (#5640).
+            connectivity.start()
             // A connection failure leaves the link pending for the next activation or the network's
-            // return; anything else is quarantined and the listener is told (#1546).
+            // return; anything else is quarantined and the listener is told (#1546). With the device online, a host
+            // that can't be found, or a link that keeps failing to connect, is quarantined too (#5640).
             let report = await PendingHandoffDrain.run(
                 payloadIDs: payloadIDs,
                 importPayload: { payloadID in
                     let handoff = try await Self.offMain { try handoffStore.handoff(payloadID: payloadID) }
-                    if let itemId = try await self.importSourceLinkInBackground(handoff) { addedItemIds.append(itemId) }
+                    if let itemId = try await self.importSourceLinkInBackground(handoff) { addedItemIds.append(itemId); savedPage = true }
                 },
                 deletePayload: { id in try await Self.offMain { try handoffStore.deletePayload(payloadID: id) } },
                 quarantine: { id, reason in try await Self.offMain { try handoffStore.quarantine(payloadID: id, reason: reason) } },
                 storeOutcome: Self.sourceLinkStoreOutcome,
+                network: { self.pendingHandoffNetworkState },
+                onlineFailures: pendingHandoffOnlineFailures,
                 record: { self.diagnostics["pendingSourceLinkPayload:\($0)"] = $1.diagnosticValue }
             )
             noteSourceLinkDrain(report)
@@ -263,6 +272,7 @@ extension Gate1AppModel {
                         // The same file shared twice in one drain was added by its first share: the second is not "already here".
                         if imported.outcome != .added, !addedItemIds.contains(addedId) { importOutcomes[addedId] = imported.outcome }
                         addedItemIds.append(addedId)
+                        savedPage = true
                     }
                     try await Self.offMain { try handoffStore.deletePayload(payloadID: payloadID) }
                     diagnostics["pendingBrowserTextPayload:\(payloadID)"] = "imported"
@@ -298,6 +308,12 @@ extension Gate1AppModel {
         audioRefusals.append(contentsOf: audio.refusals)
     }
 
+    /// The network as the pending-link drain sees it: unknown until the monitor's first report (#5640).
+    private var pendingHandoffNetworkState: PendingHandoffNetworkState {
+        guard connectivity.hasReported else { return .unknown }
+        return connectivity.isOffline ? .offline : .online
+    }
+
     private nonisolated static func sourceLinkStoreOutcome(_ error: any Error) -> PendingHandoffOutcome? {
         switch error as? SourceLinkHandoffStoreError {
         case .invalidPayload: return .deletedInvalidPayload
@@ -310,7 +326,11 @@ extension Gate1AppModel {
     private func noteSourceLinkDrain(_ report: PendingHandoffDrain.Report) {
         sourceLinksWaitingForNetwork = report.waitingCount
         diagnostics["pendingSourceLinkPayloadsWaitingForNetwork"] = "\(report.waitingCount)"
-        pendingHandoffNetworkRetry.update(waitingCount: report.waitingCount, connectivity: connectivity) { [weak self] in
+        pendingHandoffNetworkRetry.update(
+            waitingCount: report.waitingCount,
+            undecidedCount: report.undecidedWaitingCount,
+            connectivity: connectivity
+        ) { [weak self] in
             self?.importPendingSourceLinkHandoffs()
         }
         let failures = report.announcedFailures

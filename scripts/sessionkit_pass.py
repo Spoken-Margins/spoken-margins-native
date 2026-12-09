@@ -38,6 +38,7 @@ READS = (
     'App/SpokenMarginsGate2Widget/',
     'App/SpokenMarginsWatch/',
     'App/SpokenMarginsWatchApp/',
+    'App/SpokenMarginsWatchWidget/',
     # The screen tour's checked-in packets from Sam (the appTestFixtures input), which a package test checks against the seeded episode (#3237).
     'App/TestFixtures/',
     # Supertonic's narration tests read its model from artifacts/voice-catalog/files/ (the supertonicModel input),
@@ -48,6 +49,8 @@ READS = (
     # Supertonic's pinned hashes (asset-manifest.json) and the catalog snapshot the download card reads (#1820).
     'App/SpokenMarginsApp/Resources/Supertonic/',
     'App/SpokenMarginsApp/Resources/VoiceCatalog/',
+    # The bundled welcome piece (the welcomePiece input): its audio, text and chapter marks agree (#4712).
+    'App/SpokenMarginsApp/Resources/Welcome/',
     'research/C2/frontend/',
     'research/B2/',
     'research/B4/',

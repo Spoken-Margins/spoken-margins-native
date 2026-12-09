@@ -12,6 +12,20 @@ import SwiftUI
 struct NextMarginPill: View {
     @EnvironmentObject private var model: Gate1AppModel
     @State private var playbackTick = 0 // the countdown follows the playhead (#2074)
+    /// In the compact dock's lane (#5803) the pill keeps its last shape while the lane fades out. The pill follows the
+    /// playback clock itself, so it turned empty a frame before the lane's fade began and the pill vanished in one frame
+    /// (Test Desk on f6c8651, 4 of 4). The held pill takes no taps and VoiceOver skips it.
+    let holdsLastShapeWhileHidden: Bool
+    /// The gap on its right: 16 pt from the screen's edge, and none in the split's column, whose right edge it shares
+    /// with the pencil and the progress line (#5623).
+    let trailingMargin: CGFloat
+    @State private var lastShown: NextMarginPillState = .hidden
+
+    /// Spelled out: the private state above would make the memberwise initializer private.
+    init(holdsLastShapeWhileHidden: Bool = false, trailingMargin: CGFloat = NextMarginPillFrame.edgeMargin) {
+        self.holdsLastShapeWhileHidden = holdsLastShapeWhileHidden
+        self.trailingMargin = trailingMargin
+    }
 
     /// The morph between the shapes: 0.25 s, instant under Reduce Motion (`withMotion`, `motionAnimation`).
     private static let morph = Animation.easeInOut(duration: 0.25)
@@ -19,7 +33,8 @@ struct NextMarginPill: View {
     var body: some View {
         let _ = playbackTick
         let source = MarginsTabSource(model: model)
-        let state: NextMarginPillState = model.recordingNavigationIsLocked ? .hidden : source.pillState(model: model)
+        let live: NextMarginPillState = model.recordingNavigationIsLocked ? .hidden : source.pillState(model: model)
+        let state: NextMarginPillState = live == .hidden && holdsLastShapeWhileHidden ? lastShown : live
         Group {
             switch state {
             case .off: offPill(source)
@@ -29,9 +44,23 @@ struct NextMarginPill: View {
             }
         }
         .motionAnimation(Self.morph, value: Self.shape(state))
-        .padding(.trailing, 16)
+        .allowsHitTesting(state == live)
+        .accessibilityHidden(state != live)
+        .modifier(NextMarginPillFrame(trailing: trailingMargin))
         .padding(.bottom, 6)
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
+        .onChange(of: live, initial: true) { _, shown in
+            if holdsLastShapeWhileHidden, shown != .hidden { lastShown = shown }
+        }
+    }
+
+    /// Whether the pill draws anything. On Timeline and Margins it sits in a lane of its own above the compact dock,
+    /// which is there only while this is true, so the list ends above the pill instead of under it (#5803, #5775).
+    @MainActor
+    static func isShowing(model: Gate1AppModel) -> Bool {
+        guard !model.recordingNavigationIsLocked else { return false }
+        if case .hidden = MarginsTabSource(model: model).pillState(model: model) { return false }
+        return true
     }
 
     /// Which shape, for the morph: the countdown ticking is not a change of shape.
@@ -67,6 +96,7 @@ struct NextMarginPill: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityShowsLargeContentViewer { Label("Margins off", systemImage: "bubble.left") }
         .accessibilityLabel("Margins off for this listen")
         .accessibilityHint("Double-tap to turn them on.")
         .accessibilityIdentifier("playback.marginsOff.pill")
@@ -87,6 +117,7 @@ struct NextMarginPill: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityShowsLargeContentViewer { Label("Turn Margins off", systemImage: "bubble.left") }
             .accessibilityLabel("Turn Margins off for this listen")
             .accessibilityIdentifier("playback.marginsOff.segment")
             Rectangle()
@@ -94,20 +125,12 @@ struct NextMarginPill: View {
                 .frame(width: 1, height: 24)
                 .accessibilityHidden(true)
             Button { source.pressNext(skip, model: model) } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "forward.fill")
-                    Text("Next Margin")
-                    Text("in \(skip.countdown)")
-                        .monospacedDigit()
-                        .foregroundStyle(AppColors.listeningAccent)
-                        .numericTextTransition()
-                }
-                .padding(.leading, 10)
-                .padding(.trailing, 12)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+                NextMarginCountdownLabel(countdown: skip.countdown)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityShowsLargeContentViewer { Label("Next Margin in \(skip.countdown)", systemImage: "forward.fill") }
             .accessibilityLabel("Skip to next Margin, in \(skip.countdown)")
             .accessibilityIdentifier("playback.nextMargin.pill")
         }
@@ -129,28 +152,85 @@ struct NextMarginPill: View {
 
     private func secondListenPill(_ listen: ItemListeningChoices.SecondListen, source: MarginsTabSource) -> some View {
         Button { source.start(listen, model: model) } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "bubble.left")
-                    .accessibilityHidden(true)
-                Text(listen.title)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(AppColors.interjectText)
-            .padding(.leading, 12)
-            .padding(.trailing, 14)
-            .padding(.vertical, 8)
-            .frame(minHeight: 36)
-            .background(AppColors.listeningAccent, in: Capsule())
-            .shadow(radius: 7, y: 4)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            SecondListenPillLabel(title: listen.title)
         }
         .buttonStyle(.plain)
+        .accessibilityShowsLargeContentViewer { Label(listen.title, systemImage: "bubble.left") }
         .accessibilityLabel(listen.accessibilityLabel)
         .accessibilityIdentifier("playback.secondListen.pill")
         .motionTransition(.move(edge: .bottom).combined(with: .opacity)) // rises in
+    }
+}
+
+/// Where the pill sits and how large its words grow (#5896). It floats over the tab's content like a bar, so its words stop
+/// growing at `textCap` and a long press shows them full size in the Large Content Viewer, as the pinned main button does
+/// (`ItemStartControls.pinnedMainButtonTextCap`). Uncapped, at accessibility5 on an iPhone SE "Skip to Sam's Margins"
+/// took the screen's width and three lines and covered the item's title. It keeps 16 pt from both screen edges, or from
+/// its left only in the split's column (`trailing`).
+struct NextMarginPillFrame: ViewModifier {
+    static let textCap = DynamicTypeSize.xxxLarge
+    static let edgeMargin: CGFloat = 16
+    var trailing: CGFloat = Self.edgeMargin
+
+    func body(content: Content) -> some View {
+        content
+            .dynamicTypeSize(...Self.textCap)
+            .padding(.leading, Self.edgeMargin)
+            .padding(.trailing, trailing)
+    }
+}
+
+/// The pill's shape: a capsule at one line (up to 44 pt tall, at every size up to the cap), and a rounded rectangle when
+/// its words wrap, so the ends never cut into a second line the way a `Capsule` did (#5896).
+struct NextMarginPillShape: Shape {
+    static let cornerRadius: CGFloat = 22
+
+    func path(in rect: CGRect) -> Path {
+        RoundedRectangle(cornerRadius: min(Self.cornerRadius, rect.height / 2)).path(in: rect)
+    }
+}
+
+/// "Next Margin in 1:18": one line, the countdown in the accent colour.
+struct NextMarginCountdownLabel: View {
+    let countdown: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "forward.fill")
+            Text("Next Margin")
+            Text("in \(countdown)")
+                .monospacedDigit()
+                .foregroundStyle(AppColors.listeningAccent)
+                .numericTextTransition()
+        }
+        .lineLimit(1)
+        .padding(.leading, 10)
+        .padding(.trailing, 12)
+    }
+}
+
+/// "Skip to Sam's Margins · 2 min", filled. It wraps rather than run past its own edge.
+struct SecondListenPillLabel: View {
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "bubble.left")
+                .accessibilityHidden(true)
+            Text(title)
+                .multilineTextAlignment(.leading)
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(AppColors.interjectText)
+        .padding(.leading, 12)
+        .padding(.trailing, 14)
+        .padding(.vertical, 8)
+        .frame(minHeight: 36)
+        .background(AppColors.listeningAccent, in: NextMarginPillShape())
+        .shadow(radius: 7, y: 4)
+        .frame(minHeight: 44)
+        .fixedSize(horizontal: false, vertical: true) // outside the min frames, so a squeeze never cuts a line
+        .contentShape(Rectangle())
     }
 }
 

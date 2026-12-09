@@ -9,18 +9,35 @@ public enum SharedMarginExport {
     ///
     /// `item` is the source the map describes: its model-written scene titles and summaries leave the device only
     /// when it carries a public-source mark (#3449, `MapTextDisclosure`). There is no overload without it.
+    ///
+    /// `mediaChapters` are the item's saved chapters: a map of on-device chapter summaries (#2060) never leaves the phone,
+    /// so when it is the current map the packet carries none, and a friend gets the publisher's chapters as before.
     public static func mapProposals(
-        _ proposals: [PortableListeningMapProposalArtifact], currentProposalID: String?, for item: Item
+        _ proposals: [PortableListeningMapProposalArtifact], currentProposalID: String?, for item: Item,
+        mediaChapters: [MediaTimelineChapter]
     ) -> [PortableListeningMapProposalArtifact] {
-        mapProposals(currentProposal(in: proposals, currentProposalID: currentProposalID).map { [$0] } ?? [], for: item)
+        mapProposals(sendable(proposals, currentProposalID: currentProposalID, mediaChapters: mediaChapters), for: item)
     }
 
     /// How many scenes of the map a packet would carry stay on this phone because the source is not marked public, for the
     /// share review's note (#3449). Counts exactly what `mapProposals(_:currentProposalID:for:)` strips.
+    /// A chapter-summary map (#2060) is not counted: it never travels, so the review says nothing about it.
     public static func withheldSceneCount(
-        _ proposals: [PortableListeningMapProposalArtifact], currentProposalID: String?, for item: Item
+        _ proposals: [PortableListeningMapProposalArtifact], currentProposalID: String?, for item: Item,
+        mediaChapters: [MediaTimelineChapter]
     ) -> Int {
-        MapTextDisclosure.withheldSceneCount(currentProposal(in: proposals, currentProposalID: currentProposalID).map { [$0] } ?? [], for: item)
+        MapTextDisclosure.withheldSceneCount(
+            sendable(proposals, currentProposalID: currentProposalID, mediaChapters: mediaChapters), for: item)
+    }
+
+    /// The current map, unless it is a chapter-summary map that stays on this phone (#2060).
+    private static func sendable(
+        _ proposals: [PortableListeningMapProposalArtifact], currentProposalID: String?, mediaChapters: [MediaTimelineChapter]
+    ) -> [PortableListeningMapProposalArtifact] {
+        guard let current = currentProposal(in: proposals, currentProposalID: currentProposalID),
+              !ChapterFollowingMap.staysOnDevice(proposal: current, projection: nil, publisherChapters: mediaChapters)
+        else { return [] }
+        return [current]
     }
 
     private static func currentProposal(in proposals: [PortableListeningMapProposalArtifact], currentProposalID: String?) -> PortableListeningMapProposalArtifact? {

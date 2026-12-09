@@ -135,8 +135,23 @@ extension Gate1AppModel {
         openExport(sessionId: nil)
     }
 
+    /// The player's Export (#5601): the same Export screen, whose leading button then reads Back and returns to the
+    /// player instead of Home.
+    func openExport(returningToPlayback: Bool) {
+        openExport(sessionId: nil)
+        if screen == .export { exportReturnsToPlayback = returningToPlayback }
+    }
+
+    /// Export's Back when it was opened from the player: the player, with playback untouched, or Home if the session
+    /// ended meanwhile (`openPlayback` refuses without one, and a Back that does nothing would strand the listener).
+    func returnFromExportToPlayback() {
+        exportReturnsToPlayback = false
+        if hasActiveSession { openPlayback() } else { openHome() }
+    }
+
     func openExport(sessionId: String?) {
         guard !rejectNavigationOrSessionMutationWhileRecording("open_export") else { return }
+        exportReturnsToPlayback = false
         exportSessionId = sessionId
             ?? (snapshot.itemId == selectedItem.id ? snapshot.sessionId : nil)
             ?? selectedItem.sessions.first?.id

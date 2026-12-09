@@ -17,13 +17,17 @@ public enum OnboardingStep: String, CaseIterable, Identifiable, Hashable, Sendab
     case sawFirstMarginPrompt = "saw_first_margin_prompt"
     /// The listener heard (or saved and saw) their own first Margin (#4711). Not a Help card step; an older build drops it.
     case heardFirstMargin = "heard_first_margin"
+    /// The listener saved a page through the share extension (#5836): the Library's "Save pages from Safari" row
+    /// ticks on this. Not `addedFromSafari`, which an in-app link sets too. An older build drops it.
+    case savedFromShareSheet = "saved_from_share_sheet"
 
     public var id: String { rawValue }
 
+    /// The tour's core loop. Exporting left it in #5873: an expert job taught to a new listener, whose file left the
+    /// app with no destination. `exportedSession` is still recorded when a listener exports.
     public static let core: [OnboardingStep] = [
         .firstInterjection,
-        .reviewedTimeline,
-        .exportedSession
+        .reviewedTimeline
     ]
 
     public static let sourceExploration: [OnboardingStep] = [
@@ -35,6 +39,9 @@ public enum OnboardingStep: String, CaseIterable, Identifiable, Hashable, Sendab
 }
 
 /// Where the guided tour is. Stored by raw value, like `OnboardingStep`.
+///
+/// `optionalAI` and `exportSession` are no longer stages of the tour (#5873): reviewing the timeline finishes it. The
+/// cases stay so the raw values keep their meaning, and a stored value of either reads as `complete`.
 public enum GuidedOnboardingStage: String, Equatable, Sendable {
     case inactive
     case practiceInterjection = "practice_interjection"
@@ -75,8 +82,18 @@ public struct OnboardingProgress: Equatable, Sendable {
     /// missing or unknown stage reads as `inactive`.
     public init(storedSteps: [String]?, storedStage: String?, isCardDismissed: Bool) {
         completedSteps = Set((storedSteps ?? []).compactMap(OnboardingStep.init(rawValue:)))
-        stage = storedStage.flatMap(GuidedOnboardingStage.init(rawValue:)) ?? .inactive
+        stage = Self.liveStage(storedStage.flatMap(GuidedOnboardingStage.init(rawValue:)) ?? .inactive)
         self.isCardDismissed = isCardDismissed
+    }
+
+    /// The retired stages (#5873) read as the tour finished.
+    static func liveStage(_ stage: GuidedOnboardingStage) -> GuidedOnboardingStage {
+        switch stage {
+        case .optionalAI, .exportSession:
+            return .complete
+        case .inactive, .practiceInterjection, .reviewTimeline, .complete:
+            return stage
+        }
     }
 
     /// The completed steps as UserDefaults stores them: raw values, sorted.
@@ -129,14 +146,9 @@ public struct OnboardingProgress: Equatable, Sendable {
             return .practiceInterjection
         } else if !isComplete(.firstInterjection) {
             return .practiceInterjection
-        } else if !isComplete(.reviewedTimeline) {
-            return .reviewTimeline
-        } else if !isComplete(.exportedSession) {
-            return .optionalAI
         } else {
-            // Not reachable today: all three core steps complete is caught first. Kept as the
-            // chain was written.
-            return .complete
+            // The only core step left is reviewing the timeline.
+            return .reviewTimeline
         }
     }
 
@@ -153,15 +165,8 @@ public struct OnboardingProgress: Equatable, Sendable {
 
     @discardableResult
     public mutating func setStage(_ newStage: GuidedOnboardingStage) -> Change {
-        stage = newStage
+        stage = Self.liveStage(newStage)
         return .stage
-    }
-
-    /// "Continue" past the optional AI step. Only the AI stage moves on.
-    @discardableResult
-    public mutating func continuePastAI() -> Change {
-        guard stage == .optionalAI else { return [] }
-        return setStage(.exportSession)
     }
 
     /// The listener saved a Margin. Only the practice stage advances.
@@ -174,24 +179,21 @@ public struct OnboardingProgress: Equatable, Sendable {
         return change
     }
 
-    /// The listener looked at a Margin on the timeline. Only the review stage advances.
+    /// The listener looked at a Margin on the timeline. Only the review stage advances, and it finishes the tour
+    /// (#5873: the AI and Export stages are gone).
     @discardableResult
     public mutating func timelineReviewed() -> Change {
         var change = mark([.reviewedTimeline])
         if stage == .reviewTimeline {
-            change.formUnion(setStage(.optionalAI))
+            change.formUnion(setStage(.complete))
         }
         return change
     }
 
-    /// The listener exported a session. Only the export stage advances.
+    /// The listener exported a session. Recorded, but no longer a tour stage (#5873).
     @discardableResult
     public mutating func sessionExported() -> Change {
-        var change = mark([.exportedSession])
-        if stage == .exportSession {
-            change.formUnion(setStage(.complete))
-        }
-        return change
+        mark([.exportedSession])
     }
 
     @discardableResult

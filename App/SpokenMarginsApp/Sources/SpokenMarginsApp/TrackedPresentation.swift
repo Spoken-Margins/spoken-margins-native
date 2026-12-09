@@ -183,3 +183,38 @@ final class PresentationTracker: Sendable {
     }
     #endif
 }
+
+/// A presented screen's dismiss, for a screen whose body must not run again when SwiftUI hands it a new one (#5918).
+///
+/// SwiftUI gives a presented screen a new `DismissAction` when the view that presents it redraws, on some runs and not
+/// on others, and a screen that reads `@Environment(\.dismiss)` runs its whole body for each. On `main-t3` and in the
+/// bisect of 2026-12-07 the live session screen ran its body once for each of 20 model publishes in three attempts out
+/// of four, with SwiftUI's own reason `@self, _dismiss changed` and nothing else: the screen's `==` was not asked and
+/// none of its objects announced a change. That is the whole-screen redraw #4091 and #2831 were about, reached through
+/// the environment instead of the model. A screen keeps this in `@State` instead, and `keepsDismiss` keeps it current from
+/// a small view of its own, so only that view runs again. Calling it calls the newest dismiss.
+@MainActor
+final class PresentationDismiss {
+    fileprivate var action: DismissAction?
+
+    func callAsFunction() { action?() }
+}
+
+/// Reads the environment's dismiss for `PresentationDismiss`. It draws nothing; it is the only view that runs again
+/// when the dismiss changes.
+private struct PresentationDismissReader: View {
+    let holder: PresentationDismiss
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let _ = (holder.action = dismiss)
+        Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Keeps `holder` set to this view's presentation dismiss, without this view reading it (#5918).
+    func keepsDismiss(_ holder: PresentationDismiss) -> some View {
+        background { PresentationDismissReader(holder: holder) }
+    }
+}

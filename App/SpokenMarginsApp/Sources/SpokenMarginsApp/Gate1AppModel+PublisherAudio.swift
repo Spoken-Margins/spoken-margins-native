@@ -49,6 +49,7 @@ extension Gate1AppModel {
     @discardableResult
     func importClippedPage(_ handoff: BrowserTextHandoff) -> Bool {
         guard let itemId = importBrowserTextItem(handoff) else { return false }
+        settleSafariOfferAfterShare(addedItemCount: 1) // a page clipped back from Safari answers its offer (#5892)
         lookUpVoiceover(itemId: itemId, address: handoff.source.url, title: handoff.source.title)
         return true
     }

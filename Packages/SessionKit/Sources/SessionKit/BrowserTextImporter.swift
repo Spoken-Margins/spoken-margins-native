@@ -120,7 +120,10 @@ struct BrowserTextImporter: Sendable {
         // A web or share-sheet PDF's id is a slug of its title and address. When a better title is read from
         // the same PDF (#2062), re-importing it must still find the item it already made (#556).
         var matchedByAddress = false
-        if handoff.itemId == nil, isPDF, try existingItem(id: itemId) == nil,
+        let isWebAddress = ["http", "https"].contains(URLComponents(string: handoff.source.url)?.scheme?.lowercased() ?? "")
+        if handoff.itemId == nil, let document, let sameFile = try idOfItem(madeFrom: document, at: handoff.source.url, slugId: itemId) {
+            itemId = sameFile // the very same file (#6001), whichever paper took the id its title and address give
+        } else if handoff.itemId == nil, isPDF, try existingItem(id: itemId) == nil,
            let sameAddress = try existingPDFItemId(atHTTPSAddress: handoff.source.url) {
             itemId = sameAddress
             matchedByAddress = true
@@ -129,7 +132,9 @@ struct BrowserTextImporter: Sendable {
             // A corrected extraction (or a new PDF extractor) must not move existing
             // Margin anchors. Retain the original edition and give changed text its
             // own identity.
-            if let existing = try existingItem(id: itemId), existing.text != text ||
+            let existing = try existingItem(id: itemId)
+            let samePDF = existing.flatMap { item in document.map { isSamePDF(item, $0, isWebAddress: isWebAddress) } } ?? true
+            if let existing, existing.text != text || !samePDF ||
                 (document.map({ (try? (repository as? any StructuredDocumentRepository)?.loadStructuredDocument(itemId: itemId))?.comparedOnReimport != $0.comparedOnReimport }) == true
                  && !(existing.text == text && openItemIds.contains(existing.id)
                       && !isPlaybackActive && existing.media?.sourceType != .generatedTTSPrerendered)) {
@@ -137,8 +142,9 @@ struct BrowserTextImporter: Sendable {
                 // existing item to it when every Margin and position lands on the same
                 // words (I13 rule 1d). Otherwise it stays, and the new text becomes
                 // its own edition as before. An item found only by its address may be a different PDF now
-                // served there (a newsletter's "current.pdf"), so its text is never replaced in place.
-                if mode != .skip, !matchedByAddress, let document, existing.deletedAt == nil, !openItemIds.contains(existing.id),
+                // served there (a newsletter's "current.pdf"), so its text is never replaced in place. Neither is
+                // another PDF's whose title and address only give the same id (#6001).
+                if mode != .skip, samePDF, !matchedByAddress, let document, existing.deletedAt == nil, !openItemIds.contains(existing.id),
                    let store = repository as? any (SessionRepository & StructuredDocumentRepository) {
                     let job = StructuredUpgradeJob(repository: store, existing: existing, document: document)
                     if mode == .deferred { return (.upgradeCandidate(job), nil) }
@@ -154,9 +160,8 @@ struct BrowserTextImporter: Sendable {
                 // prerendered narration, the one row takes the new document below, which also
                 // brings a deleted paper back and keeps imported Margins on a single item.
                 let heldReader = openItemIds.contains(existing.id)
-                if existing.text != text || heldReader {
-                    let digest = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
-                    itemId += "-edition-\(digest)"
+                if existing.text != text || heldReader || !samePDF {
+                    itemId = try editionId(of: itemId, text: text, document: document, isWebAddress: isWebAddress)
                 }
             }
             if var existing = try existingItem(id: itemId) {
@@ -219,19 +224,67 @@ struct BrowserTextImporter: Sendable {
         return (.records(item, deterministicMap, document), nil)
     }
 
+    /// Whether `document` is the PDF `existing` holds, read again (#6001). A stored document that can't be read proves
+    /// nothing, so then only the same text is the same PDF.
+    private func isSamePDF(_ existing: Item, _ document: StructuredDocument, isWebAddress: Bool) -> Bool {
+        guard let store = repository as? any StructuredDocumentRepository else { return existing.text == document.text }
+        do {
+            return PDFReimportIdentity.isSamePDF(
+                existing: existing, existingDocument: try store.loadStructuredDocument(itemId: existing.id),
+                document: document, isWebAddress: isWebAddress)
+        } catch { return existing.text == document.text }
+    }
+
+    /// The item already made from exactly this file, by the hash its document recorded: the one under the id its title
+    /// and address give, or one imported from the same address or under the same file name. A second paper with the first
+    /// one's title is kept as an edition, and this is how it is found again after an extractor change (#556, #6001).
+    private func idOfItem(madeFrom document: StructuredDocument, at address: String, slugId: String) throws -> String? {
+        guard let hash = document.extraction.sourceSHA256, let store = repository as? any StructuredDocumentRepository else { return nil }
+        var candidates = try itemsImported(from: address).filter { $0.id.hasPrefix("item-browser-") && $0.id != slugId }
+        if let slug = try existingItem(id: slugId) { candidates.append(slug) }
+        // A copy in the Library before one in Recently Deleted, then the title's own item, then one with this very text.
+        func rank(_ item: Item) -> Int {
+            (item.deletedAt == nil ? 0 : 4) + (item.id == slugId ? 0 : 2) + (item.text == document.text ? 0 : 1)
+        }
+        return candidates
+            .filter { ((try? store.loadStructuredDocument(itemId: $0.id)) ?? nil)?.extraction.sourceSHA256 == hash }
+            .min { lhs, rhs in
+                if rank(lhs) != rank(rhs) { return rank(lhs) < rank(rhs) }
+                let (l, r) = (lhs.createdAt ?? .distantFuture, rhs.createdAt ?? .distantFuture)
+                return l != r ? l < r : lhs.id < rhs.id
+            }?.id
+    }
+
+    /// The id a text takes when it can't share `itemId`'s row: the original's id and the text's digest, so the same
+    /// text again is one edition. When another PDF already has that id (the same words in another file, or an edition
+    /// since moved to a newer extraction), the file's hash goes into the digest too (#6001).
+    private func editionId(of itemId: String, text: String, document: StructuredDocument?, isWebAddress: Bool) throws -> String {
+        let original = itemId.replacingOccurrences(of: Self.editionSuffix, with: "", options: .regularExpression)
+        func id(_ digested: String) -> String {
+            "\(original)-edition-" + SHA256.hash(data: Data(digested.utf8)).map { String(format: "%02x", $0) }.joined()
+        }
+        var digested = text
+        while let document, let taken = try existingItem(id: id(digested)),
+              taken.text != text || !isSamePDF(taken, document, isWebAddress: isWebAddress) {
+            digested += "\n" + (document.extraction.sourceSHA256 ?? "")
+        }
+        return id(digested)
+    }
+
+    private static let editionSuffix = #"-edition-[0-9a-f]{64}$"#
+
+    private func itemsImported(from address: String) throws -> [Item] {
+        if let lookup = repository as? any ItemAddressLookup { return try lookup.listItems(withExternalReference: address) }
+        return try repository.listItems(includeDeleted: true).filter { $0.externalReference == address }
+    }
+
     /// The id of the PDF already imported from this https address. A listener's own copy comes before one in Recently
     /// Deleted, and the oldest before a newer one. A later edition has `-edition-` and a SHA-256 at the end of its id;
     /// editions are made from the original, never from each other, so only an original is a match.
     private func existingPDFItemId(atHTTPSAddress address: String) throws -> String? {
         guard URLComponents(string: address)?.scheme?.lowercased() == "https" else { return nil }
-        let sameAddress: [Item]
-        if let lookup = repository as? any ItemAddressLookup {
-            sameAddress = try lookup.listItems(withExternalReference: address)
-        } else {
-            sameAddress = try repository.listItems(includeDeleted: true).filter { $0.externalReference == address }
-        }
-        return sameAddress
-            .filter { $0.mediaType == "pdf" && $0.id.hasPrefix("item-browser-") && $0.id.range(of: #"-edition-[0-9a-f]{64}$"#, options: .regularExpression) == nil }
+        return try itemsImported(from: address)
+            .filter { $0.mediaType == "pdf" && $0.id.hasPrefix("item-browser-") && $0.id.range(of: Self.editionSuffix, options: .regularExpression) == nil }
             .min { lhs, rhs in
                 if (lhs.deletedAt == nil) != (rhs.deletedAt == nil) { return lhs.deletedAt == nil }
                 let (l, r) = (lhs.createdAt ?? .distantFuture, rhs.createdAt ?? .distantFuture)

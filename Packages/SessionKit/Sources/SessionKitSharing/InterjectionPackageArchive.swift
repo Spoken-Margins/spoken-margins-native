@@ -100,6 +100,9 @@ public struct VerifiedSpokenMarginsPackage: Sendable {
     public let conversations: [MarginConversationArtifact]
     /// The sender's random id (#2846). Empty for a packet from a build that doesn't write one.
     public let senderIdentities: [SenderIdentityArtifact]
+    /// The open fingerprints before each podcast Margin (#6017). Nil for a packet without the optional part, or one
+    /// this build can't use.
+    public let landmarkFingerprints: LandmarkFingerprintArtifact?
     public let extractedAssetURLs: [String: URL]
 
     init(
@@ -111,8 +114,10 @@ public struct VerifiedSpokenMarginsPackage: Sendable {
         embeddedTextItems: [EmbeddedTextItemArtifact],
         conversations: [MarginConversationArtifact] = [],
         senderIdentities: [SenderIdentityArtifact] = [],
+        landmarkFingerprints: LandmarkFingerprintArtifact? = nil,
         extractedAssetURLs: [String: URL]
     ) {
+        self.landmarkFingerprints = landmarkFingerprints
         self.manifest = manifest
         self.commentaryLayers = commentaryLayers
         self.listeningMapProposals = listeningMapProposals
@@ -131,7 +136,8 @@ public enum SpokenMarginsPackageArchive {
     public static let mimeType = "application/vnd.spokenmargins.package+zip"
     public static let schemaVersion = "spoken-margins.package.v1"
 
-    private static let maximumPackageBytes: UInt64 = 100 * 1_024 * 1_024
+    /// Also the cap on one packet inside a Margins backup `.zip` (`MarginsBackupArchive`, #4719).
+    static let maximumPackageBytes: UInt64 = 100 * 1_024 * 1_024
     private static let maximumManifestBytes: UInt64 = 1 * 1_024 * 1_024
     private static let maximumArtifactBytes: UInt64 = 5 * 1_024 * 1_024
     private static let maximumAudioBytes: UInt64 = 20 * 1_024 * 1_024
@@ -375,6 +381,7 @@ public enum SpokenMarginsPackageArchive {
             embeddedTextItems: decoded.embeddedTextItems,
             conversations: decoded.conversations,
             senderIdentities: decoded.senderIdentities,
+            landmarkFingerprints: decoded.landmarks,
             extractedAssetURLs: extractedURLs
         )
     }
@@ -499,8 +506,10 @@ public enum SpokenMarginsPackageArchive {
         phraseSketches: [TranscriptPhraseSketchArtifact],
         embeddedTextItems: [EmbeddedTextItemArtifact],
         conversations: [MarginConversationArtifact],
-        senderIdentities: [SenderIdentityArtifact]
+        senderIdentities: [SenderIdentityArtifact],
+        landmarks: LandmarkFingerprintArtifact?
     ) {
+        var landmarks: LandmarkFingerprintArtifact?
         var commentary: [SharedCommentaryLayerArtifact] = []
         var proposals: [PortableListeningMapProposalArtifact] = []
         var fingerprintSpines: [EditionFingerprintSpineArtifact] = []
@@ -585,13 +594,20 @@ public enum SpokenMarginsPackageArchive {
                     throw SpokenMarginsPackageArchiveError.invalidManifest("sender descriptor does not match artifact")
                 }
                 senderIdentities.append(value)
+            case SpokenMarginsArtifactKind.landmarkFingerprints where !descriptor.required:
+                // Optional help for placing podcast Margins (#6017): a part this build can't read is skipped, never a
+                // reason to refuse the friend's Margins. Only the first one counts.
+                guard landmarks == nil, descriptor.schemaVersion == LandmarkFingerprintArtifact.schemaVersion,
+                      let value = try? decoder().decode(LandmarkFingerprintArtifact.self, from: data),
+                      value.id == descriptor.id, value.schemaVersion == descriptor.schemaVersion else { continue }
+                landmarks = value
             default:
                 if descriptor.required {
                     throw SpokenMarginsPackageArchiveError.unsupportedRequiredCapability(descriptor.kind)
                 }
             }
         }
-        return (commentary, proposals, fingerprintSpines, phraseSketches, embeddedTextItems, conversations, senderIdentities)
+        return (commentary, proposals, fingerprintSpines, phraseSketches, embeddedTextItems, conversations, senderIdentities, landmarks)
     }
 
     private static func validateManifestBoundary(
@@ -1108,7 +1124,8 @@ public enum SpokenMarginsPackageArchive {
     }
 
     /// The reader's zip-bomb check, shared with the writer so the two cannot drift apart (#946).
-    private static func exceedsCompressionRatioLimit(uncompressedSize: UInt64, compressedSize: UInt64) -> Bool {
+    /// A Margins backup `.zip` holds its packets to the same check (`MarginsBackupArchive`, #4719).
+    static func exceedsCompressionRatioLimit(uncompressedSize: UInt64, compressedSize: UInt64) -> Bool {
         compressedSize > 0 && uncompressedSize / max(1, compressedSize) > maximumCompressionRatio
     }
 

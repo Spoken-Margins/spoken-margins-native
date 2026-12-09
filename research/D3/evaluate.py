@@ -14,6 +14,9 @@ from rank import load_policy, parse_time, rank_items
 # i4-engagement.1 is what the app records and exports (Contracts/schemas/i4-engagement.schema.json);
 # draft-1 is the synthetic rehearsal's format. Both have the same fields.
 SCHEMA_VERSIONS = {"i4-engagement.1", "i4-engagement.draft-1"}
+# i4-engagement.2 rows are items with no followed source (subscription_kind "none", #5870). D3 ranks
+# followed sources only, so they are read past, not ranked and not an error.
+UNFOLLOWED_VERSIONS = {"i4-engagement.2"}
 KNOWN_EVENTS = {"item_published", "listened", "margin", "share", "export", "packet_import", "dismiss", "finish"}
 ITEM_EVENTS = KNOWN_EVENTS - {"packet_import"}
 
@@ -26,6 +29,8 @@ def load_log(path):
                 row = json.loads(line)
                 if not isinstance(row, dict):
                     raise ValueError("row is not an object")
+                if row.get("schema_version") in UNFOLLOWED_VERSIONS:
+                    continue
                 if row.get("schema_version") not in SCHEMA_VERSIONS:
                     raise ValueError("unsupported schema_version")
                 if row.get("event") not in KNOWN_EVENTS:

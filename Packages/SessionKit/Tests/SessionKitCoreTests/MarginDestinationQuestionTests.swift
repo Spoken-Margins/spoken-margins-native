@@ -16,6 +16,13 @@ final class MarginDestinationQuestionTests: XCTestCase {
         return UserDefaults(suiteName: suite)!
     }
 
+    /// A listener who answered "An AI" before #5604 took it off the list for new answers.
+    private func choseAI() -> UserDefaults {
+        let defaults = makeDefaults()
+        defaults.set("ai", forKey: "marginDestinationV1")
+        return defaults
+    }
+
     override func tearDown() {
         for suite in suites { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         suites = []
@@ -30,6 +37,30 @@ final class MarginDestinationQuestionTests: XCTestCase {
     }
 
     // MARK: shouldPresent
+
+    /// #6004 "Connected first": My notes picked in Settings before the first Margin still lets the sheet rise once,
+    /// but only while a grown-notes folder is connected, and never after it has been shown or for another answer.
+    func testMyNotesFromSettingsWithAGrownFolderStillRisesOnce() {
+        let defaults = makeDefaults()
+        let settings = MarginDestinationQuestion(defaults: defaults)
+        XCTAssertEqual(settings.answer(.notes, context: Context(fromSettings: true)), .notesStep)
+        let q = MarginDestinationQuestion(defaults: defaults)
+        func rises(_ connected: Bool) -> Bool {
+            q.shouldPresent(firstMarginHeardColdInstall: true, appActive: true, somethingPresented: false,
+                            recording: false, speechAskOutstanding: false, friendShareCardShowing: false,
+                            grownNotesConnected: connected)
+        }
+        XCTAssertFalse(rises(false), "an old notes folder alone keeps the old rule: answered means never asked")
+        XCTAssertTrue(rises(true))
+        q.markPresented()
+        XCTAssertFalse(rises(true), "once only")
+
+        let other = makeDefaults()
+        _ = MarginDestinationQuestion(defaults: other).answer(.keepHere, context: Context(fromSettings: true))
+        XCTAssertFalse(MarginDestinationQuestion(defaults: other).shouldPresent(
+            firstMarginHeardColdInstall: true, appActive: true, somethingPresented: false, recording: false,
+            speechAskOutstanding: false, friendShareCardShowing: false, grownNotesConnected: true))
+    }
 
     func testPresentsWhenEveryConditionHolds() {
         XCTAssertTrue(present(MarginDestinationQuestion(defaults: makeDefaults())))
@@ -106,8 +137,11 @@ final class MarginDestinationQuestionTests: XCTestCase {
             (.ai, .yourAIStep),
         ]
         for (answer, setup) in rows {
-            let q = MarginDestinationQuestion(defaults: makeDefaults())
-            XCTAssertEqual(q.answer(answer, context: context), setup, answer.rawValue)
+            // "An AI" is offered only to a listener who already chose it (#5604).
+            let q = MarginDestinationQuestion(defaults: answer == .ai ? choseAI() : makeDefaults())
+            var asked = context
+            if answer == .ai { asked.fromSettings = true }
+            XCTAssertEqual(q.answer(answer, context: asked), setup, answer.rawValue)
             XCTAssertEqual(q.current, answer, answer.rawValue)
         }
     }
@@ -124,23 +158,23 @@ final class MarginDestinationQuestionTests: XCTestCase {
 
     func testAnswerSurvivesARelaunch() {
         let defaults = makeDefaults()
-        _ = MarginDestinationQuestion(defaults: defaults).answer(.ai, context: Context())
-        XCTAssertEqual(MarginDestinationQuestion(defaults: defaults).current, .ai)
+        _ = MarginDestinationQuestion(defaults: defaults).answer(.notes, context: Context())
+        XCTAssertEqual(MarginDestinationQuestion(defaults: defaults).current, .notes)
     }
 
     func testDoubleTapOpensOneSetupAndRecordsOneAnswer() {
         let q = MarginDestinationQuestion(defaults: makeDefaults())
         XCTAssertEqual(q.answer(.notes, context: Context()), .notesStep)
         XCTAssertEqual(q.answer(.notes, context: Context()), .none)
-        XCTAssertEqual(q.answer(.ai, context: Context()), .none, "a second tap on another row is part of the burst")
+        XCTAssertEqual(q.answer(.keepHere, context: Context()), .none, "a second tap on another row is part of the burst")
         XCTAssertEqual(q.current, .notes)
     }
 
     /// #5610: An AI pushes a step; Back to the list and My notes must open My notes and replace the answer, from
-    /// Settings and on first run alike.
+    /// Settings and on first run alike. Since #5604 only a listener who chose An AI before sees it.
     func testBackToTheListLetsTheListenerPickAgain() {
-        for context in [Context(), Context(fromSettings: true)] {
-            let q = MarginDestinationQuestion(defaults: makeDefaults())
+        for context in [Context(fromSettings: true)] {
+            let q = MarginDestinationQuestion(defaults: choseAI())
             XCTAssertEqual(q.answer(.ai, context: context), .yourAIStep)
             XCTAssertEqual(q.answer(.notes, context: context), .none, "still the burst before Back")
             q.backToList()
@@ -148,6 +182,14 @@ final class MarginDestinationQuestionTests: XCTestCase {
             XCTAssertEqual(q.current, .notes)
             XCTAssertEqual(q.answer(.keepHere, context: context), .none, "one answer per visit to the list")
         }
+        // From Settings: My notes, Back, then A book club replaces it (#5873: the first run doesn't offer a club).
+        let context = Context(fromSettings: true, clubScreenExists: true)
+        let q = MarginDestinationQuestion(defaults: makeDefaults())
+        XCTAssertEqual(q.answer(.notes, context: context), .notesStep)
+        XCTAssertEqual(q.answer(.club, context: context), .none, "still the burst before Back")
+        q.backToList()
+        XCTAssertEqual(q.answer(.club, context: context), .clubStep)
+        XCTAssertEqual(q.current, .club)
     }
 
     func testBackToTheListBeforeAnyAnswerChangesNothingOnFirstRun() {
@@ -155,7 +197,7 @@ final class MarginDestinationQuestionTests: XCTestCase {
         MarginDestinationQuestion(defaults: defaults).answer(.notes, context: Context())
         let q = MarginDestinationQuestion(defaults: defaults)
         q.backToList()
-        XCTAssertEqual(q.answer(.ai, context: Context()), .none, "an answer stored by an earlier sheet still stands")
+        XCTAssertEqual(q.answer(.keepHere, context: Context()), .none, "an answer stored by an earlier sheet still stands")
         XCTAssertEqual(q.current, .notes)
     }
 
@@ -163,7 +205,7 @@ final class MarginDestinationQuestionTests: XCTestCase {
         let defaults = makeDefaults()
         _ = MarginDestinationQuestion(defaults: defaults).answer(.notes, context: Context())
         let again = MarginDestinationQuestion(defaults: defaults)
-        XCTAssertEqual(again.answer(.ai, context: Context()), .none)
+        XCTAssertEqual(again.answer(.keepHere, context: Context()), .none)
         XCTAssertEqual(again.current, .notes)
     }
 
@@ -237,16 +279,49 @@ final class MarginDestinationQuestionTests: XCTestCase {
 
     // MARK: Club
 
+    // MARK: An AI (#5604)
+
+    /// "An AI" left the first-run sheet: a new answer can't pick it, but a listener who chose it still sees it ticked and
+    /// keeps their route.
+    func testAnAIIsOfferedOnlyToAListenerWhoChoseIt() {
+        let fresh = MarginDestinationQuestion(defaults: makeDefaults())
+        for context in [Context(), Context(fromSettings: true), Context(marginOffersShare: true, quizAvailable: true)] {
+            XCTAssertFalse(fresh.visibleAnswers(context: context).contains(.ai))
+        }
+        XCTAssertEqual(fresh.answer(.ai, context: Context()), .none, "a hidden answer records nothing")
+        XCTAssertNil(fresh.current)
+        let returning = MarginDestinationQuestion(defaults: choseAI())
+        XCTAssertEqual(returning.current, .ai, "a stored \"ai\" still reads")
+        XCTAssertEqual(returning.settingsValue, "An AI")
+        XCTAssertTrue(returning.visibleAnswers(context: Context(fromSettings: true)).contains(.ai))
+        XCTAssertEqual(returning.answer(.ai, context: Context(fromSettings: true)), .yourAIStep, "it still opens Your AI")
+    }
+
     func testClubIsHiddenUntilItHasAScreen() {
         let q = MarginDestinationQuestion(defaults: makeDefaults())
-        XCTAssertEqual(q.visibleAnswers(context: Context()), [.keepHere, .notes, .ai])
-        XCTAssertEqual(q.visibleAnswers(context: Context(clubScreenExists: true)), [.keepHere, .notes, .ai, .club])
+        XCTAssertEqual(q.visibleAnswers(context: Context(fromSettings: true)), [.keepHere, .notes])
+        XCTAssertEqual(q.visibleAnswers(context: Context(fromSettings: true, clubScreenExists: true)), [.keepHere, .notes, .club])
+    }
+
+    /// #5873: a book club is not a first-session job. The first-run sheet never offers it to a new answer; Settings
+    /// always does, and a listener who already chose it still sees it, ticked, on either.
+    func testFirstRunSheetDoesNotOfferAClub() {
+        let defaults = makeDefaults()
+        let q = MarginDestinationQuestion(defaults: defaults)
+        let firstRun = Context(clubScreenExists: true)
+        XCTAssertEqual(q.visibleAnswers(context: firstRun), [.keepHere, .notes])
+        XCTAssertEqual(q.answer(.club, context: firstRun), .none, "a hidden club cannot be answered")
+        XCTAssertNil(defaults.string(forKey: "marginDestinationV1"))
+        XCTAssertEqual(q.answer(.club, context: Context(fromSettings: true, clubScreenExists: true)), .clubStep)
+        let returning = MarginDestinationQuestion(defaults: defaults)
+        XCTAssertEqual(returning.visibleAnswers(context: firstRun), [.keepHere, .notes, .club], "a stored club still shows")
     }
 
     func testAnswersKeepTheirOrder() {
         let q = MarginDestinationQuestion(defaults: makeDefaults())
-        let context = Context(marginOffersShare: true, quizAvailable: true, clubScreenExists: true)
-        XCTAssertEqual(q.visibleAnswers(context: context), [.keepHere, .notes, .person, .ai, .club])
+        let context = Context(marginOffersShare: true, quizAvailable: true, fromSettings: true, clubScreenExists: true)
+        XCTAssertEqual(q.visibleAnswers(context: context), [.keepHere, .notes, .person, .club])
+        XCTAssertEqual(MarginDestinationQuestion(defaults: choseAI()).visibleAnswers(context: context), [.keepHere, .notes, .person, .ai, .club])
     }
 
     func testAHiddenClubCannotBeAnswered() {
@@ -293,8 +368,7 @@ final class MarginDestinationQuestionTests: XCTestCase {
     }
 
     func testSkipFromSettingsKeepsTheCurrentAnswer() {
-        let defaults = makeDefaults()
-        _ = MarginDestinationQuestion(defaults: defaults).answer(.ai, context: Context())
+        let defaults = choseAI()
         let q = MarginDestinationQuestion(defaults: defaults)
         q.skip(context: Context(fromSettings: true))
         XCTAssertEqual(q.current, .ai)
@@ -328,8 +402,8 @@ final class MarginDestinationQuestionTests: XCTestCase {
         let defaults = makeDefaults()
         MarginDestinationQuestion(defaults: defaults).skip(context: Context())
         let settings = MarginDestinationQuestion(defaults: defaults)
-        XCTAssertEqual(settings.answer(.ai, context: Context(fromSettings: true)), .yourAIStep)
-        XCTAssertEqual(settings.current, .ai)
+        XCTAssertEqual(settings.answer(.notes, context: Context(fromSettings: true)), .notesStep)
+        XCTAssertEqual(settings.current, .notes)
     }
 
     func testSettingsValueTable() {

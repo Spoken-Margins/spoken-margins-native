@@ -1,0 +1,229 @@
+{
+  "resultCount": 7,
+  "results": [
+    {
+      "episodeContentType": "audio",
+      "artworkUrl160": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/de/c5/20/dec52092-6be0-9007-875c-6aa8e690a905/mza_12490014444602578825.jpg/160x160bb.jpg",
+      "artistIds": [],
+      "episodeFileExtension": "mp3",
+      "collectionViewUrl": "https://itunes.apple.com/us/podcast/hard-fork/id1528594034?mt=2&uo=4",
+      "trackViewUrl": "https://podcasts.apple.com/us/podcast/trumps-mission-to-get-jensen-huang-back-at-nvidia/id1528594034?i=1000803695211&uo=4",
+      "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/de/c5/20/dec52092-6be0-9007-875c-6aa8e690a905/mza_12490014444602578825.jpg/60x60bb.jpg",
+      "trackTimeMillis": 1608000,
+      "contentAdvisoryRating": "Clean",
+      "episodeGuid": "08090338-7e87-4299-bb2f-48c0c3571314",
+      "shortDescription": "Nvidia shocked the world this morning when it announced it would be reinstating Jensen Huang as its chief executive. Max Read, our guest host of “Hard Fork,” ca",
+      "releaseDate": "2026-11-24T01:10:04Z",
+      "trackId": 1000803695211,
+      "trackName": "Trump's Mission to Get Jensen Huang Back at Nvidia",
+      "feedUrl": "https://feeds.simplecast.com/6HKOhNgS",
+      "closedCaptioning": "none",
+      "collectionId": 1528594034,
+      "collectionName": "Hard Fork",
+      "kind": "podcast-episode",
+      "wrapperType": "podcastEpisode",
+      "country": "USA",
+      "previewUrl": "https://dts.podtrac.com/redirect.mp3/pdst.fm/e/pfx.vpixl.com/6qj4J/pscrb.fm/rss/p/tracking.swap.fm/track/4jdbJYYRKqK96EGqOzQb/nyt.simplecastaudio.com/3e43d072-f8a5-430f-bc8e-4c70aafdf3c7/episodes/78a91c07-a454-4b2b-84a3-6820b7c03894/audio/128/default.mp3?aid=rss_feed&awCollectionId=3e43d072-f8a5-430f-bc8e-4c70aafdf3c7&awEpisodeId=78a91c07-a454-4b2b-84a3-6820b7c03894&feed=6HKOhNgS",
+      "artworkUrl600": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/de/c5/20/dec52092-6be0-9007-875c-6aa8e690a905/mza_12490014444602578825.jpg/600x600bb.jpg",
+      "episodeUrl": "https://dts.podtrac.com/redirect.mp3/pdst.fm/e/pfx.vpixl.com/6qj4J/pscrb.fm/rss/p/tracking.swap.fm/track/4jdbJYYRKqK96EGqOzQb/nyt.simplecastaudio.com/3e43d072-f8a5-430f-bc8e-4c70aafdf3c7/episodes/78a91c07-a454-4b2b-84a3-6820b7c03894/audio/128/default.mp3?aid=rss_feed&awCollectionId=3e43d072-f8a5-430f-bc8e-4c70aafdf3c7&awEpisodeId=78a91c07-a454-4b2b-84a3-6820b7c03894&feed=6HKOhNgS",
+      "genres": [
+        {
+          "name": "Technology",
+          "id": "1318"
+        }
+      ]
+    },
+    {
+      "episodeContentType": "audio",
+      "artworkUrl160": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/52/59/ec/5259ecee-74b2-a37c-11f8-e674072ae826/mza_10381194200265466555.jpg/160x160bb.jpg",
+      "artistIds": [],
+      "episodeFileExtension": "mp3",
+      "collectionViewUrl": "https://itunes.apple.com/us/podcast/man-in-america-podcast/id1603141405?mt=2&uo=4",
+      "trackViewUrl": "https://podcasts.apple.com/us/podcast/ai-stocks-jensen-huang-and-data-centers-the-hidden/id1603141405?i=1000804177700&uo=4",
+      "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/52/59/ec/5259ecee-74b2-a37c-11f8-e674072ae826/mza_10381194200265466555.jpg/60x60bb.jpg",
+      "trackTimeMillis": 3021000,
+      "contentAdvisoryRating": "Clean",
+      "episodeGuid": "3bd43c75-f7bb-4b6e-8b6d-54b0c7f2161c",
+      "shortDescription": "In this interview, I sit down with journalist Tiffany Cianci to look at how the AI boom, data centers, giant food companies, and your retirement savings may all",
+      "releaseDate": "2026-11-26T11:00:00Z",
+      "trackId": 1000804177700,
+      "trackName": "AI Stocks, Jensen Huang, and Data Centers: The Hidden Plan Reaching Your Food, Farms, and 401(k)",
+      "feedUrl": "https://rss.pdrl.fm/fb5380/feeds.transistor.fm/man-in-america",
+      "closedCaptioning": "none",
+      "collectionId": 1603141405,
+      "collectionName": "Man in America Podcast",
+      "kind": "podcast-episode",
+      "wrapperType": "podcastEpisode",
+      "country": "USA",
+      "previewUrl": "https://media.transistor.fm/dd6aab10/c10959dc.mp3",
+      "artworkUrl600": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/52/59/ec/5259ecee-74b2-a37c-11f8-e674072ae826/mza_10381194200265466555.jpg/600x600bb.jpg",
+      "episodeUrl": "https://media.transistor.fm/dd6aab10/c10959dc.mp3",
+      "genres": [
+        {
+          "name": "Society & Culture",
+          "id": "1324"
+        }
+      ]
+    },
+    {
+      "episodeContentType": "audio",
+      "artworkUrl160": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/df/82/62/df8262e9-826d-e168-c525-edefb970e519/mza_10264721011114419868.jpg/160x160bb.jpg",
+      "artistIds": [],
+      "episodeFileExtension": "mp3",
+      "collectionViewUrl": "https://itunes.apple.com/us/podcast/natalie-brunells-coin-stories/id1569130932?mt=2&uo=4",
+      "trackViewUrl": "https://podcasts.apple.com/us/podcast/news-block-bitcoins-%2462k-crash-manipulation-claims/id1569130932?i=1000802148162&uo=4",
+      "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/df/82/62/df8262e9-826d-e168-c525-edefb970e519/mza_10264721011114419868.jpg/60x60bb.jpg",
+      "trackTimeMillis": 627000,
+      "contentAdvisoryRating": "Clean",
+      "episodeGuid": "58c02c1e-5009-489d-bf40-a129f473d664",
+      "shortDescription": "In this week's episode of the Coin Stories News Block powered exclusively by Ledn, we cover these major headlines related to Bitcoin, macroeconomics, and global",
+      "releaseDate": "2026-11-16T00:02:10Z",
+      "trackId": 1000802148162,
+      "trackName": "News Block: Bitcoin’s $62K Crash, Manipulation Claims & Jensen Huang’s NVIDIA Comeback?",
+      "feedUrl": "https://feeds.simplecast.com/760kY6cd",
+      "closedCaptioning": "none",
+      "collectionId": 1569130932,
+      "collectionName": "Natalie Brunell's Coin Stories",
+      "kind": "podcast-episode",
+      "wrapperType": "podcastEpisode",
+      "country": "USA",
+      "previewUrl": "https://cdn.simplecast.com/media/audio/transcoded/6e28cb79-1265-4e14-b535-8eab36347648/b0f95d3c-f69f-4e48-8c2c-eff3b94c2063/episodes/audio/group/8f39559c-98c8-44b8-a380-c66f1bcd268b/group-item/e9c10f97-f85c-48c0-beaf-a5e5e3689386/128_default_tc.mp3?aid=rss_feed&feed=760kY6cd",
+      "artworkUrl600": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/df/82/62/df8262e9-826d-e168-c525-edefb970e519/mza_10264721011114419868.jpg/600x600bb.jpg",
+      "episodeUrl": "https://cdn.simplecast.com/media/audio/transcoded/6e28cb79-1265-4e14-b535-8eab36347648/b0f95d3c-f69f-4e48-8c2c-eff3b94c2063/episodes/audio/group/8f39559c-98c8-44b8-a380-c66f1bcd268b/group-item/e9c10f97-f85c-48c0-beaf-a5e5e3689386/128_default_tc.mp3?aid=rss_feed&feed=760kY6cd",
+      "genres": [
+        {
+          "name": "Business News",
+          "id": "1490"
+        }
+      ]
+    },
+    {
+      "episodeContentType": "audio",
+      "artworkUrl160": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/55/68/7d/55687dd1-a228-297d-11ed-2f20fdf0df79/mza_4430016949044001859.jpg/160x160bb.jpg",
+      "artistIds": [],
+      "episodeFileExtension": "mp3",
+      "collectionViewUrl": "https://itunes.apple.com/us/podcast/the-erick-erickson-show/id415779787?mt=2&uo=4",
+      "trackViewUrl": "https://podcasts.apple.com/us/podcast/jensen-huangs-nvidia-scandal-hits-your-401-k-and-why/id415779787?i=1000801580800&uo=4",
+      "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/55/68/7d/55687dd1-a228-297d-11ed-2f20fdf0df79/mza_4430016949044001859.jpg/60x60bb.jpg",
+      "trackTimeMillis": 2204000,
+      "contentAdvisoryRating": "Clean",
+      "episodeGuid": "cb450dba-f95a-40c3-9e60-0968d0172da0",
+      "shortDescription": "Erick Erickson reacts to Jensen Huang stepping down as Nvidia CEO after an affair with a direct report suspected of being a Chinese spy, explains why the right ",
+      "releaseDate": "2026-11-12T20:44:00Z",
+      "trackId": 1000801580800,
+      "trackName": "Jensen Huang's Nvidia Scandal Hits Your 401(k), and Why Howard Lutnick Has to Go",
+      "feedUrl": "https://feeds.libsyn.com/586160/apple",
+      "closedCaptioning": "none",
+      "collectionId": 415779787,
+      "collectionName": "The Erick Erickson Show",
+      "kind": "podcast-episode",
+      "wrapperType": "podcastEpisode",
+      "country": "USA",
+      "previewUrl": "https://dts.podtrac.com/redirect.mp3/pscrb.fm/rss/p/clrtpod.com/m/traffic.libsyn.com/secure/90773c4b-022d-442a-aeca-11f676eefeab/hour_1_111226.mp3?dest-id=5408725",
+      "artworkUrl600": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/55/68/7d/55687dd1-a228-297d-11ed-2f20fdf0df79/mza_4430016949044001859.jpg/600x600bb.jpg",
+      "episodeUrl": "https://dts.podtrac.com/redirect.mp3/pscrb.fm/rss/p/clrtpod.com/m/traffic.libsyn.com/secure/90773c4b-022d-442a-aeca-11f676eefeab/hour_1_111226.mp3?dest-id=5408725",
+      "genres": [
+        {
+          "name": "News Commentary",
+          "id": "1530"
+        }
+      ]
+    },
+    {
+      "episodeContentType": "audio",
+      "artworkUrl160": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/54/d9/02/54d902c8-2bca-da0c-9ef7-31bc9ea17ccf/mza_10772847142239941251.jpg/160x160bb.jpg",
+      "artistIds": [],
+      "episodeFileExtension": "mp3",
+      "collectionViewUrl": "https://itunes.apple.com/us/podcast/sid-friends-in-the-morning/id1081585361?mt=2&uo=4",
+      "trackViewUrl": "https://podcasts.apple.com/us/podcast/k-t-mcfarland-former-deputy-national-security-advisor/id1081585361?i=1000801736893&uo=4",
+      "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/54/d9/02/54d902c8-2bca-da0c-9ef7-31bc9ea17ccf/mza_10772847142239941251.jpg/60x60bb.jpg",
+      "trackTimeMillis": 947000,
+      "contentAdvisoryRating": "Clean",
+      "episodeGuid": "https://api.spreaker.com/episode/76337348",
+      "shortDescription": "K.T. McFarland, former Deputy National Security Advisor, joins Sid for her weekly Friday morning discussion to offer her insight into Nvidia co-founder and CEO ",
+      "releaseDate": "2026-11-13T14:00:24Z",
+      "trackId": 1000801736893,
+      "trackName": "K.T. McFarland | Former Deputy National Security Advisor on Nvidia CEO Jensen Huang Resigning Amid Affair Scandal with Chinese Spy",
+      "feedUrl": "https://www.spreaker.com/show/7177409/episodes/feed",
+      "closedCaptioning": "none",
+      "collectionId": 1081585361,
+      "collectionName": "Sid & Friends In The Morning",
+      "kind": "podcast-episode",
+      "wrapperType": "podcastEpisode",
+      "country": "USA",
+      "previewUrl": "https://dts.podtrac.com/redirect.mp3/titlepl.us/redirect.mp3/REDAPPLE/1/api.spreaker.com/download/episode/76337348/tmpgh7is4yo.mp3",
+      "artworkUrl600": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/54/d9/02/54d902c8-2bca-da0c-9ef7-31bc9ea17ccf/mza_10772847142239941251.jpg/600x600bb.jpg",
+      "episodeUrl": "https://dts.podtrac.com/redirect.mp3/titlepl.us/redirect.mp3/REDAPPLE/1/api.spreaker.com/download/episode/76337348/tmpgh7is4yo.mp3",
+      "genres": [
+        {
+          "name": "Comedy",
+          "id": "1303"
+        }
+      ]
+    },
+    {
+      "episodeContentType": "audio",
+      "artworkUrl160": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/1d/fd/7a/1dfd7ade-4da8-daf5-d766-c42310309aa7/mza_6126684690698134083.jpg/160x160bb.jpg",
+      "artistIds": [],
+      "episodeFileExtension": "mp3",
+      "collectionViewUrl": "https://itunes.apple.com/us/podcast/weekly-crypto-forecast/id1798737595?mt=2&uo=4",
+      "trackViewUrl": "https://podcasts.apple.com/us/podcast/jensen-huang-returns-to-nvidia-bitcoin-rebounds-from/id1798737595?i=1000803642434&uo=4",
+      "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/1d/fd/7a/1dfd7ade-4da8-daf5-d766-c42310309aa7/mza_6126684690698134083.jpg/60x60bb.jpg",
+      "trackTimeMillis": 2517000,
+      "contentAdvisoryRating": "Clean",
+      "episodeGuid": "Buzzsprout-20169432",
+      "shortDescription": "A weekend crash to $55K, then a sharp rebound above $63K. Nvidia's decision to bring back Jensen Huang lifted AI stocks and crypto alike, but is this the bottom",
+      "releaseDate": "2026-11-23T18:00:00Z",
+      "trackId": 1000803642434,
+      "trackName": "Jensen Huang Returns to Nvidia | Bitcoin Rebounds From $55K | Anthropic IPO Pops | Record ETF Outflows | Trump Memecoin Dinner",
+      "feedUrl": "https://rss.buzzsprout.com/2536870.rss",
+      "closedCaptioning": "none",
+      "collectionId": 1798737595,
+      "collectionName": "Weekly Crypto Forecast",
+      "kind": "podcast-episode",
+      "wrapperType": "podcastEpisode",
+      "country": "USA",
+      "previewUrl": "https://www.buzzsprout.com/2536870/episodes/20169432-jensen-huang-returns-to-nvidia-bitcoin-rebounds-from-55k-anthropic-ipo-pops-record-etf-outflows-trump-memecoin-dinner.mp3",
+      "artworkUrl600": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/1d/fd/7a/1dfd7ade-4da8-daf5-d766-c42310309aa7/mza_6126684690698134083.jpg/600x600bb.jpg",
+      "episodeUrl": "https://www.buzzsprout.com/2536870/episodes/20169432-jensen-huang-returns-to-nvidia-bitcoin-rebounds-from-55k-anthropic-ipo-pops-record-etf-outflows-trump-memecoin-dinner.mp3",
+      "genres": [
+        {
+          "name": "Investing",
+          "id": "1412"
+        }
+      ]
+    },
+    {
+      "artworkUrl600": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/de/c5/20/dec52092-6be0-9007-875c-6aa8e690a905/mza_12490014444602578825.jpg/600x600bb.jpg",
+      "episodeUrl": "https://dts.podtrac.com/redirect.mp3/pdst.fm/e/pfx.vpixl.com/6qj4J/pscrb.fm/rss/p/tracking.swap.fm/track/4jdbJYYRKqK96EGqOzQb/nyt.simplecastaudio.com/3e43d072-f8a5-430f-bc8e-4c70aafdf3c7/episodes/912177c1-4ce9-4a8d-81e7-af816ca8a851/audio/128/default.mp3?aid=rss_feed&awCollectionId=3e43d072-f8a5-430f-bc8e-4c70aafdf3c7&awEpisodeId=912177c1-4ce9-4a8d-81e7-af816ca8a851&feed=6HKOhNgS",
+      "artworkUrl60": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/de/c5/20/dec52092-6be0-9007-875c-6aa8e690a905/mza_12490014444602578825.jpg/60x60bb.jpg",
+      "contentAdvisoryRating": "Clean",
+      "trackViewUrl": "https://podcasts.apple.com/us/podcast/how-a-i-is-transforming-mathematics/id1528594034?i=1000804370450&uo=4",
+      "episodeFileExtension": "mp3",
+      "artistIds": [],
+      "episodeContentType": "audio",
+      "artworkUrl160": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/de/c5/20/dec52092-6be0-9007-875c-6aa8e690a905/mza_12490014444602578825.jpg/160x160bb.jpg",
+      "genres": [
+        {
+          "name": "Technology",
+          "id": "1318"
+        }
+      ],
+      "episodeGuid": "52074890-849c-4f5a-ae5d-f3f4ba9ebe2a",
+      "trackId": 1000804370450,
+      "trackName": "How A.I. Is Transforming Mathematics",
+      "releaseDate": "2026-11-27T11:00:00Z",
+      "shortDescription": "Terence Tao is one of the world’s leading mathematicians, and is watching — along with the rest of us — as artificial intelligence transforms his field. He join",
+      "feedUrl": "https://feeds.simplecast.com/6HKOhNgS",
+      "closedCaptioning": "none",
+      "collectionId": 1528594034,
+      "collectionName": "Hard Fork",
+      "kind": "podcast-episode",
+      "wrapperType": "podcastEpisode",
+      "country": "USA",
+      "previewUrl": "https://dts.podtrac.com/redirect.mp3/pdst.fm/e/pfx.vpixl.com/6qj4J/pscrb.fm/rss/p/tracking.swap.fm/track/4jdbJYYRKqK96EGqOzQb/nyt.simplecastaudio.com/3e43d072-f8a5-430f-bc8e-4c70aafdf3c7/episodes/912177c1-4ce9-4a8d-81e7-af816ca8a851/audio/128/default.mp3?aid=rss_feed&awCollectionId=3e43d072-f8a5-430f-bc8e-4c70aafdf3c7&awEpisodeId=912177c1-4ce9-4a8d-81e7-af816ca8a851&feed=6HKOhNgS",
+      "collectionViewUrl": "https://itunes.apple.com/us/podcast/hard-fork/id1528594034?mt=2&uo=4",
+      "trackTimeMillis": 2270000
+    }
+  ]
+}

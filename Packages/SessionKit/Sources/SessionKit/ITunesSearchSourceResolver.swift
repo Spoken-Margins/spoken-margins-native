@@ -131,8 +131,15 @@ public struct ITunesSearchSourceResolver: SourceResolver {
     }
 
     /// The words a search compares: case, accents and apostrophes folded, and a few filler words left out.
+    /// A possessive `'s` at a word's end is dropped first, so "Huang's" matches "Huang"; any other
+    /// apostrophe is removed, so "Don't" stays `dont`. Same rule as the web's `searchWords` (#5880).
     public static func words(_ text: String) -> [String] {
         text.replacingOccurrences(of: "’", with: "'")
+            .replacingOccurrences(
+                of: #"'[sS](?=$|[^\p{L}\p{N}])"#,
+                with: "",
+                options: .regularExpression
+            )
             .replacingOccurrences(of: "'", with: "")
             .replacingOccurrences(of: "%", with: " percent ")
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)

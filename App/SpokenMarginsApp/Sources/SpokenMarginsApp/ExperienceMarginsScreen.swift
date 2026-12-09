@@ -161,36 +161,40 @@ struct ExperienceMarginsScreen: View, Equatable {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    // One Export control, not two (#3211): Export means yourself or your tools, so both ways of taking
-                    // Margins out sit in one menu and the document glyph says it is not Share.
-                    Menu {
-                        Button("All Margins, one file", systemImage: "doc.text") {
-                            guard !isPreparingExportAll, preparingMarkdownItemID == nil else { return }
-                            isPreparingExportAll = true
-                            Task {
-                                markdownFileURL = await model.prepareAllMarginsMarkdownFileURL()
-                                isPreparingExportAll = false
+                    // #5873: nothing to export until the store holds a Margin of the listener's own. `hasMargins` is
+                    // the unfiltered own-Margin list, so search and the Shared filter never hide it.
+                    if FirstSession.shows(.marginsExportMenu, isOn: false, ownMarginCount: inputs.hasMargins ? 1 : 0) {
+                        // One Export control, not two (#3211): Export means yourself or your tools, so both ways of taking
+                        // Margins out sit in one menu and the document glyph says it is not Share.
+                        Menu {
+                            Button("All Margins, one file", systemImage: "doc.text") {
+                                guard !isPreparingExportAll, preparingMarkdownItemID == nil else { return }
+                                isPreparingExportAll = true
+                                Task {
+                                    markdownFileURL = await model.prepareAllMarginsMarkdownFileURL()
+                                    isPreparingExportAll = false
+                                }
+                            }
+                            .disabled(isPreparingExportAll || preparingMarkdownItemID != nil)
+                            .accessibilityIdentifier("margins.exportAll.button")
+                            Button("One file per session", systemImage: "doc.on.doc", action: openBatchExport)
+                                .accessibilityIdentifier("margins.export.button")
+                            Button(PaperNoteTableExport.menuTitle, systemImage: "tablecells") { choosingPaperTableFormat = true }
+                                .disabled(!inputs.hasPaperNotes || isPreparingExportAll || preparingMarkdownItemID != nil)
+                                .accessibilityIdentifier("margins.paperNotesTable.button")
+                        } label: {
+                            if isPreparingExportAll {
+                                ProgressView().frame(minWidth: 44, minHeight: 44)
+                            } else {
+                                Label("Export", systemImage: "doc.text")
+                                    .labelStyle(.iconOnly)
+                                    .frame(minWidth: 44, minHeight: 44)
                             }
                         }
-                        .disabled(isPreparingExportAll || preparingMarkdownItemID != nil)
-                        .accessibilityIdentifier("margins.exportAll.button")
-                        Button("One file per session", systemImage: "doc.on.doc", action: openBatchExport)
-                            .accessibilityIdentifier("margins.export.button")
-                        Button(PaperNoteTableExport.menuTitle, systemImage: "tablecells") { choosingPaperTableFormat = true }
-                            .disabled(!inputs.hasPaperNotes || isPreparingExportAll || preparingMarkdownItemID != nil)
-                            .accessibilityIdentifier("margins.paperNotesTable.button")
-                    } label: {
-                        if isPreparingExportAll {
-                            ProgressView().frame(minWidth: 44, minHeight: 44)
-                        } else {
-                            Label("Export", systemImage: "doc.text")
-                                .labelStyle(.iconOnly)
-                                .frame(minWidth: 44, minHeight: 44)
-                        }
+                        .disabled(isPreparingExportAll)
+                        .accessibilityLabel(isPreparingExportAll ? "Preparing Margins" : "Export Margins")
+                        .accessibilityIdentifier("margins.exportMenu.button")
                     }
-                    .disabled(isPreparingExportAll)
-                    .accessibilityLabel(isPreparingExportAll ? "Preparing Margins" : "Export Margins")
-                    .accessibilityIdentifier("margins.exportMenu.button")
                 }
             }
             .confirmationDialog(PaperNoteTableExport.dialogTitle, isPresented: $choosingPaperTableFormat, titleVisibility: .visible) {

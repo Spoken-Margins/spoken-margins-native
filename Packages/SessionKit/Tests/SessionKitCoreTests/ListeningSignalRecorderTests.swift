@@ -582,6 +582,15 @@ final class ListeningSignalRecorderTests: XCTestCase {
         recorder.record(.share, source: weekly, item: clocks, at: time("2026-09-03T20:01:00Z"))
         recorder.recordPacketImport(packetId: "package-9e8d7c6b-5a4f-4e3d-9c2b-1a0f9e8d7c6b", marginCount: 3, source: weekly, item: backpressure, at: time("2026-09-04T09:00:00Z"))
         recorder.record(.margin(kind: .written, length: 61), source: weekly, item: backpressure, at: time("2026-09-04T21:00:00Z"))
+        // A page shared in from Safari, from a site nobody follows (#5870): version 2 rows.
+        let site = ListeningSignalSource(id: "none-darioamodei.com", title: "darioamodei.com",
+                                         subscriptionKind: ListeningSignalSource.unfollowedKind, contentKind: "article")
+        let essay = ListeningSignalItem(id: ListeningSignalContext.unfollowedItemId("item-browser-pace-2"), title: "We Must Pace the Frontier, Part 2", publishedAt: time("2026-09-05T08:00:00Z"))
+        let essayStart = time("2026-09-05T20:50:00Z")
+        for tick in 0...120 { recorder.noteListening(source: site, item: essay, at: essayStart.addingTimeInterval(Double(tick) * 0.5)) }
+        recorder.endListening()
+        recorder.record(.margin(kind: .spoken, length: 20), source: site, item: essay, at: time("2026-09-05T20:51:54Z"))
+        recorder.record(.finish, source: site, item: essay, at: time("2026-09-05T21:20:00Z"))
     }
 
     static func time(_ value: String) -> Date {

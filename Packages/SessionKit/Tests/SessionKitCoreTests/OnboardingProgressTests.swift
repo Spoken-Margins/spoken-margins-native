@@ -30,9 +30,10 @@ final class OnboardingProgressTests: XCTestCase {
             "first_interjection", "reviewed_timeline", "exported_session",
             "added_own_source", "added_from_safari", "added_from_files", "added_podcast",
             "saw_first_margin_prompt", // added by #2852; earlier builds drop the name
-            "heard_first_margin" // added by #4711; earlier builds drop the name
+            "heard_first_margin", // added by #4711; earlier builds drop the name
+            "saved_from_share_sheet" // added by #5836; earlier builds drop the name
         ])
-        XCTAssertEqual(OnboardingStep.core, [.firstInterjection, .reviewedTimeline, .exportedSession])
+        XCTAssertEqual(OnboardingStep.core, [.firstInterjection, .reviewedTimeline], "#5873: exporting left the core loop")
         XCTAssertEqual(OnboardingStep.sourceExploration, [.addedOwnSource, .addedFromSafari, .addedFromFiles, .addedPodcast])
         XCTAssertEqual(allStages.map(\.rawValue), [
             "inactive", "practice_interjection", "review_timeline", "optional_ai", "export_session", "complete"
@@ -49,11 +50,24 @@ final class OnboardingProgressTests: XCTestCase {
         XCTAssertEqual(progress(steps: nil).completedSteps, [])
         XCTAssertEqual(progress(steps: []).completedSteps, [])
 
-        let known = progress(steps: ["added_podcast", "first_interjection"], stage: "optional_ai", dismissed: true)
+        let known = progress(steps: ["added_podcast", "first_interjection"], stage: "review_timeline", dismissed: true)
         XCTAssertEqual(known.completedSteps, [.addedPodcast, .firstInterjection])
-        XCTAssertEqual(known.stage, .optionalAI)
+        XCTAssertEqual(known.stage, .reviewTimeline)
         XCTAssertTrue(known.isCardDismissed)
         XCTAssertFalse(progress().isCardDismissed)
+    }
+
+    /// #5873: the tour's "AI is optional" and "Open Session Export" stages are gone. A listener an older build left on
+    /// either reads as having finished the tour, and nothing can put the tour back on one.
+    func testRetiredStoredStagesReadAsComplete() {
+        XCTAssertEqual(progress(stage: "optional_ai").stage, .complete)
+        XCTAssertEqual(progress(stage: "export_session").stage, .complete)
+        XCTAssertEqual(progress(stage: "optional_ai").storedStage, "complete")
+        var value = progress()
+        value.setStage(.optionalAI)
+        XCTAssertEqual(value.stage, .complete)
+        value.setStage(.exportSession)
+        XCTAssertEqual(value.stage, .complete)
     }
 
     func testStoredFormsAreSortedRawValuesAndTheRawStage() {
@@ -111,7 +125,7 @@ final class OnboardingProgressTests: XCTestCase {
                 XCTAssertEqual(value.stage, .reviewTimeline)
                 XCTAssertEqual(change, [.steps, .stage])
             } else {
-                XCTAssertEqual(value.stage, stage, "\(stage) stays where it is")
+                XCTAssertEqual(value.stage, OnboardingProgress.liveStage(stage), "\(stage) stays where it is")
                 XCTAssertEqual(change, .steps, "from \(stage)")
             }
         }
@@ -125,42 +139,22 @@ final class OnboardingProgressTests: XCTestCase {
             let change = value.timelineReviewed()
             XCTAssertTrue(value.isComplete(.reviewedTimeline), "from \(stage)")
             if stage == .reviewTimeline {
-                XCTAssertEqual(value.stage, .optionalAI)
+                XCTAssertEqual(value.stage, .complete, "#5873: reviewing finishes the tour")
                 XCTAssertEqual(change, [.steps, .stage])
             } else {
-                XCTAssertEqual(value.stage, stage, "\(stage) stays where it is")
+                XCTAssertEqual(value.stage, OnboardingProgress.liveStage(stage), "\(stage) stays where it is")
                 XCTAssertEqual(change, .steps, "from \(stage)")
             }
         }
     }
 
-    func testExportingMarksTheStepAndAdvancesOnlyTheExportStage() {
+    func testExportingMarksTheStepAndMovesNoStage() {
         for stage in allStages {
             var value = progress(stage: stage)
             let change = value.sessionExported()
             XCTAssertTrue(value.isComplete(.exportedSession), "from \(stage)")
-            if stage == .exportSession {
-                XCTAssertEqual(value.stage, .complete)
-                XCTAssertEqual(change, [.steps, .stage])
-            } else {
-                XCTAssertEqual(value.stage, stage, "\(stage) stays where it is")
-                XCTAssertEqual(change, .steps, "from \(stage)")
-            }
-        }
-    }
-
-    func testContinuingPastAIMovesOnlyTheAIStage() {
-        for stage in allStages {
-            var value = progress(stage: stage)
-            let change = value.continuePastAI()
-            if stage == .optionalAI {
-                XCTAssertEqual(value.stage, .exportSession)
-                XCTAssertEqual(change, .stage)
-            } else {
-                XCTAssertEqual(value.stage, stage, "\(stage) stays where it is")
-                XCTAssertEqual(change, [], "from \(stage)")
-            }
-            XCTAssertEqual(value.completedSteps, [], "continuing marks nothing")
+            XCTAssertEqual(value.stage, OnboardingProgress.liveStage(stage), "\(stage) stays where it is")
+            XCTAssertEqual(change, .steps, "from \(stage)")
         }
     }
 
@@ -176,7 +170,7 @@ final class OnboardingProgressTests: XCTestCase {
 
     // MARK: Queries
 
-    func testTheCoreIsCompleteOnlyWhenAllThreeCoreStepsAre() {
+    func testTheCoreIsCompleteOnlyWhenBothCoreStepsAre() {
         XCTAssertFalse(progress().hasCompletedCore)
         XCTAssertEqual(progress().coreCompletedCount, 0)
 
@@ -185,14 +179,14 @@ final class OnboardingProgressTests: XCTestCase {
         XCTAssertFalse(value.hasCompletedCore, "source steps do not count")
         XCTAssertEqual(value.coreCompletedCount, 0)
 
-        value.mark([.firstInterjection, .reviewedTimeline])
-        XCTAssertFalse(value.hasCompletedCore)
-        XCTAssertEqual(value.coreCompletedCount, 2)
+        value.mark([.firstInterjection, .exportedSession])
+        XCTAssertFalse(value.hasCompletedCore, "exporting is not a core step (#5873)")
+        XCTAssertEqual(value.coreCompletedCount, 1)
 
-        value.mark([.exportedSession])
+        value.mark([.reviewedTimeline])
         XCTAssertTrue(value.hasCompletedCore)
-        XCTAssertEqual(value.coreCompletedCount, 3)
-        XCTAssertEqual(OnboardingStep.core.count, 3, "the Help card shows 'n of 3'")
+        XCTAssertEqual(value.coreCompletedCount, 2)
+        XCTAssertEqual(OnboardingStep.core.count, 2, "the Help card shows 'n of 2'")
     }
 
     func testTheCardShowsUnlessSuppressedFinishedOrDismissed() {
@@ -200,8 +194,8 @@ final class OnboardingProgressTests: XCTestCase {
         XCTAssertTrue(value.shouldShowCard(suppressed: false))
         XCTAssertFalse(value.shouldShowCard(suppressed: true), "unit tests and UI tests never see it")
 
-        value.mark([.firstInterjection, .reviewedTimeline])
-        XCTAssertTrue(value.shouldShowCard(suppressed: false), "two of three is not finished")
+        value.mark([.firstInterjection, .exportedSession])
+        XCTAssertTrue(value.shouldShowCard(suppressed: false), "one of two is not finished")
 
         var dismissed = progress()
         dismissed.dismissCard()
@@ -209,7 +203,7 @@ final class OnboardingProgressTests: XCTestCase {
         dismissed.restoreCard()
         XCTAssertTrue(dismissed.shouldShowCard(suppressed: false))
 
-        value.mark([.exportedSession])
+        value.mark([.reviewedTimeline])
         XCTAssertFalse(value.shouldShowCard(suppressed: false), "finished")
     }
 
@@ -230,7 +224,7 @@ final class OnboardingProgressTests: XCTestCase {
             ([], .practiceInterjection),
             ([first], .reviewTimeline),
             ([first, exported], .reviewTimeline),
-            ([first, reviewed], .optionalAI),
+            ([first, reviewed], .practiceInterjection),
             ([first, reviewed, exported], .practiceInterjection),
             ([reviewed], .practiceInterjection),
             ([exported], .practiceInterjection),

@@ -7,10 +7,13 @@ import WatchKit
 struct SpokenMarginsWatchApp: App {
     @WKApplicationDelegateAdaptor private var delegate: WatchAppDelegate
     @Environment(\.scenePhase) private var scenePhase
+    /// One recorder for the app, so a watch-face tap reaches the same one Home draws (#5621).
+    @StateObject private var recorder = WatchMarginRecorder()
+    @State private var path: [WatchRoute] = []
 
     var body: some Scene {
         WindowGroup {
-            NavigationStack {
+            NavigationStack(path: $path) {
                 WatchHomeView()
                     // The screens are named here, outside Home's once-a-second redraw, so a push is never rebuilt
                     // under the listener's finger (#2964).
@@ -24,6 +27,14 @@ struct SpokenMarginsWatchApp: App {
                     }
             }
             .environmentObject(WatchLink.shared)
+            .environmentObject(recorder)
+            // The watch-face complication (#5621). Only its own link starts a recording: the phone's Live Activity
+            // taps open the app with other links, or none, and land on Home as before (#3249).
+            .onOpenURL { url in
+                if WatchOneTapRecord.matches(url) { oneTap() }
+            }
+            // watchOS may hand the tap over as the widget's user activity instead of its link.
+            .onContinueUserActivity(WatchOneTapRecord.widgetKind) { _ in oneTap() }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -35,6 +46,18 @@ struct SpokenMarginsWatchApp: App {
                 WatchLink.shared.appWentToBackground()
             default: break
             }
+        }
+    }
+}
+
+extension SpokenMarginsWatchApp {
+    /// A tap on the complication: close a running microphone test (it holds the shared audio session), go back to Home,
+    /// and start a Margin there, or only show the one already recording.
+    private func oneTap() {
+        Task { @MainActor in
+            await WatchMicrophoneTest.cancelRunning()
+            path = []
+            recorder.startFromOneTap()
         }
     }
 }
@@ -79,8 +102,9 @@ enum WatchRoute: Hashable {
 /// single Record it always was. While recording, the screen names the target in large words and offers Stop and Discard.
 struct WatchHomeView: View {
     @EnvironmentObject private var link: WatchLink
-    @StateObject private var recorder = WatchMarginRecorder()
+    @EnvironmentObject private var recorder: WatchMarginRecorder
     @State private var asksToDiscard = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -93,8 +117,12 @@ struct WatchHomeView: View {
                 VStack(spacing: compact ? CGFloat(WatchHomeLayout.spacing) : 8) {
                     stateLine(home, now: now, lines: compact ? 1 : 2)
                     if recorder.isRecording {
-                        recordingScreen(home, now: now)
-                        statusLine(home, now: now)
+                        // The recording rises into place, or just appears under Reduce Motion (#5621).
+                        Group {
+                            recordingScreen(home, now: now)
+                            statusLine(home, now: now)
+                        }
+                        .transition(.opacity.combined(with: .offset(y: 14)))
                     } else if let playing {
                         episodeHeader(playing, now: now)
                         episodeButtons(home)
@@ -109,6 +137,7 @@ struct WatchHomeView: View {
                     below(home, now: now)
                 }
                 .padding(.horizontal, CGFloat(WatchHomeLayout.sidePadding))
+                .motionAnimation(.easeOut(duration: 0.3), value: recorder.isRecording)
             }
         }
     }
@@ -145,6 +174,7 @@ struct WatchHomeView: View {
             }
         }
         .buttonStyle(WatchPlateButtonStyle(plate: .record))
+        .handGestureShortcut(.primaryAction) // double-tap records, as a tap would (#5621)
         .accessibilityLabel("Record a spoken Margin")
     }
 
@@ -179,6 +209,7 @@ struct WatchHomeView: View {
     private func episodeButtons(_ home: WatchSessionModel.Home) -> some View {
         let layout = WatchHomeLayout(sessionRuns: home.session != nil)
         targetButton(.episode, size: layout.height(of: .episodeButton))
+            .handGestureShortcut(.primaryAction) // double-tap is the big button, the owner's pick (#5621)
         if home.session != nil {
             targetButton(.session, size: layout.height(of: .sessionButton))
         }
@@ -238,40 +269,66 @@ struct WatchHomeView: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel("Recording \(target.words.lowercased())")
         }
-        // Stop and Discard side by side: Stop is the wide one, Discard one tap away from it (#3494).
-        HStack(spacing: 6) {
-            Button {
-                recorder.toggle(target: target)
-            } label: {
-                VStack(spacing: 4) {
-                    Image(systemName: "stop.fill")
-                        .font(.system(size: 30, weight: .semibold))
-                    Text("Stop")
-                        .font(.headline)
+        Group {
+            if typeSize.isAccessibilitySize {
+                // At the largest text sizes Stop and Discard stack, each full width; the rest scrolls with the crown (#5621).
+                VStack(spacing: 6) {
+                    stopButton(target: target, withTarget: withTarget)
+                        .frame(height: 100)
+                    Button(role: .destructive) {
+                        discardTapped(now: now)
+                    } label: {
+                        Label("Discard", systemImage: "trash")
+                            .font(.footnote.weight(.semibold))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .buttonStyle(WatchPlateButtonStyle(plate: .discard))
+                    .accessibilityLabel("Discard this recording")
+                    .frame(height: 56)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .buttonStyle(WatchPlateButtonStyle(plate: WatchPlatePalette.stopPlate(for: withTarget ? plate(target) : nil)))
-            .accessibilityLabel("Stop recording the spoken Margin")
-            Button(role: .destructive) {
-                discardTapped(now: now)
-            } label: {
-                VStack(spacing: 4) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 20, weight: .semibold))
-                    Text("Discard")
-                        .font(.footnote)
+            } else {
+                // Stop and Discard side by side: Stop is the wide one, Discard one tap away from it (#3494).
+                HStack(spacing: 6) {
+                    stopButton(target: target, withTarget: withTarget)
+                    Button(role: .destructive) {
+                        discardTapped(now: now)
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: "trash")
+                                .font(.system(size: 20, weight: .semibold))
+                            Text("Discard")
+                                .font(.footnote)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .buttonStyle(WatchPlateButtonStyle(plate: .discard))
+                    .accessibilityLabel("Discard this recording")
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(height: withTarget ? 84 : 100)
             }
-            .buttonStyle(WatchPlateButtonStyle(plate: .discard))
-            .accessibilityLabel("Discard this recording")
         }
-        .frame(height: withTarget ? 84 : 100)
         .confirmationDialog("Discard this Margin?", isPresented: $asksToDiscard) {
             Button("Discard", role: .destructive) { recorder.discardRecording() }
             Button("Keep recording", role: .cancel) {}
         }
+    }
+
+    /// Stop. Double-tap presses it while recording (#5621).
+    private func stopButton(target: WatchRecordingTarget, withTarget: Bool) -> some View {
+        Button {
+            recorder.toggle(target: target)
+        } label: {
+            VStack(spacing: 4) {
+                Image(systemName: "stop.fill")
+                    .font(.system(size: 30, weight: .semibold))
+                Text("Stop")
+                    .font(.headline)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .buttonStyle(WatchPlateButtonStyle(plate: WatchPlatePalette.stopPlate(for: withTarget ? plate(target) : nil)))
+        .handGestureShortcut(.primaryAction)
+        .accessibilityLabel("Stop recording the spoken Margin")
     }
 
     /// A short clip is thrown away at once; a longer one asks first (#3494).
@@ -291,8 +348,13 @@ struct WatchHomeView: View {
         case .recording(let since):
             let elapsed = WatchContract.milliseconds(seconds: now.timeIntervalSince(since)) / 1_000
             VStack(spacing: 2) {
-                Label(String(format: "Recording %d:%02d", elapsed / 60, elapsed % 60), systemImage: "mic")
-                    .font(.footnote.monospacedDigit())
+                // The mark's four bars follow the microphone's level beside the clock (#5621).
+                Label {
+                    Text(String(format: "Recording %d:%02d", elapsed / 60, elapsed % 60))
+                } icon: {
+                    WatchLevelBars(level: recorder.level)
+                }
+                .font(.footnote.monospacedDigit())
                 if recorder.plan?.target != .episode {
                     Text((home.session?.kind ?? .other).hint)
                         .font(.footnote)
@@ -450,5 +512,30 @@ struct WatchPlateButtonStyle: ButtonStyle {
             .background(shape.fill(Color(fill.color).opacity(alpha)))
             .clipShape(shape)
             .contentShape(shape)
+    }
+}
+
+/// The app mark's four bars, in coral, standing as tall as the microphone is loud (#5621). They read the level on their
+/// own timeline, about eight times a second, so Home's once-a-second redraw is untouched. Under Reduce Motion they still
+/// follow the level, since it is information, but step without easing. VoiceOver skips them: the line still reads
+/// "Recording 0:04".
+struct WatchLevelBars: View {
+    let level: WatchRecordingLevel
+    private let side: CGFloat = 18
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.125)) { _ in
+            let fraction = level.fraction
+            HStack(alignment: .center, spacing: 1.5) {
+                ForEach(0..<WatchLevelMeter.barProportions.count, id: \.self) { index in
+                    Capsule()
+                        .fill(Color(WatchPlatePalette.markCoral))
+                        .frame(width: 2.6, height: side * CGFloat(WatchLevelMeter.height(bar: index, fraction: fraction)))
+                }
+            }
+            .frame(width: side, height: side)
+            .motionAnimation(.linear(duration: 0.12), value: fraction)
+        }
+        .accessibilityHidden(true)
     }
 }

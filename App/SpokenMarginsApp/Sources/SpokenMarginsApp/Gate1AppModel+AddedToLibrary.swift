@@ -39,6 +39,7 @@ extension Gate1AppModel {
         var seen = Set<String>()
         let itemIds = itemIds.filter { seen.insert($0).inserted }
         guard !itemIds.isEmpty else { return }
+        settleSafariOfferAfterShare(addedItemCount: itemIds.count) // the share back from Safari closes the stale offer (#5892)
         // A share that drains while a folder or link list arrives keeps its own item and its own banner: left to the
         // import's capture, it would be counted as one of the list's links and its banner held (#4683).
         reportPastImportCapture {

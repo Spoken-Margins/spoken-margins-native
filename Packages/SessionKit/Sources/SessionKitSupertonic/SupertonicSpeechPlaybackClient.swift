@@ -3097,10 +3097,10 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
             guard paused else { return }
             try? pauseFallbackVoice()
             try? releaseBackgroundAudio()
-            interruptionHandler?(.began)
+            interruptionHandler?(.stalled) // the app pauses and tells the listener why, with a Retry (#5926)
             return
         }
-        markMediaServicesReset()
+        markMediaServicesReset(pauseEvent: .stalled)
         // A media-services reset has no session to release; a watchdog pause must stop lowering
         // other apps' audio, as a listener's pause does (#301 audit).
         try? releaseBackgroundAudio()
@@ -4615,7 +4615,8 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
     }
 
     /// `announcesPause` is false when the caller is the listener's own pause or play, which the app already knows.
-    private func markMediaServicesReset(announcesPause: Bool = true) {
+    /// `pauseEvent` is what the app is told when it is: `.began` for a reset, `.stalled` for the stall pause (#5926).
+    private func markMediaServicesReset(announcesPause: Bool = true, pauseEvent: AudioPlaybackInterruptionEvent = .began) {
         forgetActivatedSession()
         // Bring the place and the kept chunk up to a queue that has already moved on, before the queued chunk is
         // forgotten below (#538 audit).
@@ -4671,7 +4672,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
             restartRenderQueueBehindKeptChunk()
         }
         guard let interrupted = reset.interrupted else {
-            if reset.didPause, announcesPause { interruptionHandler?(.began) }
+            if reset.didPause, announcesPause { interruptionHandler?(pauseEvent) }
             return
         }
         // The request the chunk was made with, not one rebuilt from the whole text: a preface chunk rebuilt
@@ -4689,7 +4690,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
                 generation: interrupted.generation
               ) else {
             discardAudio(interrupted.url)
-            if reset.didPause, announcesPause { interruptionHandler?(.began) }
+            if reset.didPause, announcesPause { interruptionHandler?(pauseEvent) }
             return
         }
         let retained = lock.withLock { () -> Bool in
@@ -4704,7 +4705,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
             return true
         }
         if !retained { discardAudio(interrupted.url) }
-        if reset.didPause, announcesPause { interruptionHandler?(.began) }
+        if reset.didPause, announcesPause { interruptionHandler?(pauseEvent) }
     }
 }
 

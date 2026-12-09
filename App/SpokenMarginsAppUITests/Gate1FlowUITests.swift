@@ -58,7 +58,7 @@ final class Gate1FlowUITests: XCTestCase {
         editor.typeText(#"{"schemaVersion":"spoken-margins.listening-edition.v1","title":"Portable test article","text":"A short source.","generator":"Fixture author","overview":"An overview","scenes":[{"title":"A scene","description":"Orientation text","summary":"Summary text","startBlock":1,"endBlock":1}]}"#)
         scrollToButton(containingLabel: "Preview").tap()
         let keyboardDismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
-        XCTAssertEqual(XCTWaiter().wait(for: [keyboardDismissed], timeout: 3), .completed)
+        XCTAssertEqual(XCTWaiter().wait(for: [keyboardDismissed], timeout: 3), .completed, "Preview left the keyboard up")
         XCTAssertTrue(app.staticTexts["Portable test article"].waitForExistence(timeout: 5))
         // The Import button is pinned to the bottom of the screen, so it is hittable without scrolling (#1472).
         let importButton = app.buttons["listeningEdition.import"]
@@ -104,8 +104,7 @@ final class Gate1FlowUITests: XCTestCase {
         captureScreen(named: "long-response-action-and-editor")
         action.tap()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
-        let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Pause"), object: app.buttons["playback.play.button"])
-        XCTAssertEqual(XCTWaiter().wait(for: [playing], timeout: 15), .completed)
+        if let stalled = app.waitForPlaybackStart(timeout: 15) { XCTFail("The response never played: \(stalled)") }
     }
 
     func testPlaybackScrubberAcceptsPhysicalDrag() throws {
@@ -124,8 +123,10 @@ final class Gate1FlowUITests: XCTestCase {
         start.tap()
         let slider = app.sliders["playback.scrubber"]
         XCTAssertTrue(slider.waitForExistence(timeout: 8), app.debugDescription)
-        let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Pause"), object: app.buttons["playback.play.button"])
-        XCTAssertEqual(XCTWaiter().wait(for: [playing], timeout: 60), .completed)
+        if let stalled = app.waitForPlaybackStart(timeout: 60) {
+            XCTFail("The article never played: \(stalled)")
+            return
+        }
         func percent() -> Double {
             Double((slider.value as? String ?? "").components(separatedBy: " ").first ?? "") ?? -1
         }
@@ -196,7 +197,10 @@ final class Gate1FlowUITests: XCTestCase {
         XCTAssertTrue(element("export.screen").waitForExistence(timeout: 4))
         XCTAssertTrue(element("export.preview").waitForExistence(timeout: 4))
 
+        // Opened from the player, Export's Back returns to the player (#5601); Library then shows the mini-player.
         app.buttons["export.home.button"].tap()
+        XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 4))
+        app.buttons["playback.home.button"].tap()
         XCTAssertTrue(element("home.screen").waitForExistence(timeout: 4))
         XCTAssertTrue(element("miniPlayer.bar").waitForExistence(timeout: 4))
         XCTAssertTrue(element("miniPlayer.close.button").exists)
@@ -386,10 +390,9 @@ final class Gate1FlowUITests: XCTestCase {
         let timelineButton = scrollToElement("playback.timeline.button")
         XCTAssertEqual(timelineButton.label, "Timeline")
         XCTAssertFalse(timelineButton.label.contains("\n"))
-        app.buttons["playback.options.button"].tap()
-        // Listening options opens at a medium height, so Export can sit below the fold; scroll to it (#2717).
+        // Export is on the player's own row, beside Share, since #5601 (it was inside Listening options, #2717).
         XCTAssertTrue(scrollToButtonIdentified("playback.export.button").isHittable)
-        app.buttons["Done"].tap()
+        XCTAssertEqual(app.buttons.matching(identifier: "playback.shareMargins.button").count, 1, "One Share on the player")
 
         let playbackScroll = app.scrollViews.firstMatch
         let playbackControls = element("playback.controls")
@@ -652,7 +655,9 @@ final class Gate1FlowUITests: XCTestCase {
         seededStart.tap()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
         let playPause = element("playback.play.button")
-        XCTAssertTrue(waitUntil(playPause, "label == %@ AND enabled == true", "Pause", timeout: 20), "The episode never reached the playing state")
+        if let stalled = app.waitForPlaybackStart(timeout: 20, requireEnabled: true) {
+            XCTFail("The episode never reached the playing state: \(stalled)")
+        }
         scrollToElement("playback.interject.button").tap()
 
         XCTAssertTrue(element("recording.screen").waitForExistence(timeout: 4))
@@ -737,8 +742,7 @@ final class Gate1FlowUITests: XCTestCase {
     /// #3547: on the Live session setup form, Done closes the keyboard, and Start Session is tappable with the
     /// keyboard still up (no scroll first).
     func testLiveSessionSetupDoneClosesTheKeyboardAndStartIsReachableWithItUp() throws {
-        app.buttons["home.addSource.button"].tap()
-        scrollToElement("addSource.route.liveSession").tap()
+        openLiveSessionMeetingSetup()
         let title = element("liveSession.setup.title")
         XCTAssertTrue(title.waitForExistence(timeout: 6))
         title.tap()
@@ -830,9 +834,18 @@ final class Gate1FlowUITests: XCTestCase {
         return parts.compactMap { $0 }.reduce(0) { $0 * 60 + $1 }
     }
 
-    private func startLiveSession() {
+    /// Add Source's Live session opens on the start screen's kind tiles (#1989); Meeting, the kind the old one-page setup
+    /// started on, opens the setup form in a sheet with Start Session pinned at its foot.
+    private func openLiveSessionMeetingSetup() {
         app.buttons["home.addSource.button"].tap()
         scrollToElement("addSource.route.liveSession").tap()
+        let meeting = app.buttons["liveSession.kind.meeting"]
+        XCTAssertTrue(meeting.waitForExistence(timeout: 6), "The Live session start screen has no Meeting tile")
+        meeting.tap()
+    }
+
+    private func startLiveSession() {
+        openLiveSessionMeetingSetup()
         let start = app.buttons["liveSession.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 6))
         start.tap()
@@ -997,6 +1010,12 @@ final class Gate1FlowUITests: XCTestCase {
         XCTAssertTrue(element("library.screen").waitForExistence(timeout: 8))
         app.buttons["queue.start.item-pill"].tap()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
+        // The start makes the session to export; pause it there. Left playing, the seeded article ran out while the
+        // Export menu was open at d7c160a, the mini player went, and the "One file per session" tap opened nothing
+        // in both tries (#5884).
+        pausePlaybackIfNeeded()
+        // The Export menu shows once a Margin of the listener's own exists (#5873); the fixture holds none.
+        saveWrittenMarginOnPlayback("A Margin to export.")
         app.buttons["playback.home.button"].tap()
         XCTAssertTrue(element("library.screen").waitForExistence(timeout: 4))
 
@@ -1034,6 +1053,8 @@ final class Gate1FlowUITests: XCTestCase {
         launchAllowingOneStall()
         scrollToElement("queue.start.item-pill").tap()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
+        pausePlaybackIfNeeded()  // so the article can't run out while the Export menu is open (#5884)
+        saveWrittenMarginOnPlayback("A Margin to export.") // the Export menu needs one of your own (#5873)
         scrollToElement("playback.home.button").tap()
         XCTAssertTrue(element("library.screen").waitForExistence(timeout: 4))
         tapRoot("Margins")
@@ -1055,8 +1076,7 @@ final class Gate1FlowUITests: XCTestCase {
     }
 
     private func openPlaybackExport() {
-        element("playback.options.button").tap()
-        let export = scrollToElement("playback.export.button")
+        let export = scrollToElement("playback.export.button") // on the player's row since #5601
         XCTAssertTrue(export.isHittable)
         export.tap()
     }
@@ -1201,6 +1221,17 @@ final class Gate1FlowUITests: XCTestCase {
     /// field, scope row or per-item heading since the playback shell redesign (#1475). Tests that look at the Margins
     /// page, with those parts, leave playback by its Home button and open the Margins root; the mini-player keeps the
     /// source playing. Repaired for #2717.
+    /// Writes and saves one Margin from Now Playing, so screens that need a Margin of the listener's own show (#5873).
+    private func saveWrittenMarginOnPlayback(_ text: String) {
+        scrollToElement("playback.write.button").tap()
+        let editor = app.textViews["writtenMargin.text"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 4))
+        editor.tap()
+        editor.typeText(text)
+        element("writtenMargin.save.button").tap()
+        XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 5))
+    }
+
     private func openRootMarginsFromPlayback() {
         // Home sits in the secondary controls row, which can be below the fold at AX5.
         scrollToButtonIdentified("playback.home.button").tap()
@@ -1237,10 +1268,10 @@ final class Gate1FlowUITests: XCTestCase {
         XCTAssertTrue(element("timeline.screen").waitForExistence(timeout: 4))
     }
 
-    /// At accessibility sizes the playback dock scrolls inside a capped height and opens scrolled to its bottom, so the
-    /// pane switch at its top (Timeline, Margins, Now) starts out of view (`PlaybackBoundedDock`). Swiping up only moves
-    /// it further off, which failed the AX5 layout test at the cut of 72ae8c3 (#3921). This drags the dock's content
-    /// down from its right margin beside the transport row, clear of the scrubber and the buttons.
+    /// At accessibility sizes the playback dock scrolls inside a capped height and opens scrolled to its bottom. The pane
+    /// switch was its top row and started out of view (#3921); since #5803 it is pinned as the dock's bottom row, so the
+    /// loop below normally finds it at once. It is kept for a target scrolled above the dock's view: this drags the dock's
+    /// content down from its right margin beside the transport row, clear of the scrubber and the buttons.
     private func pullPlaybackDockDown(toReveal target: XCUIElement) {
         let play = element("playback.play.button")
         guard play.exists else { return }
@@ -1366,13 +1397,20 @@ final class Gate1FlowUITests: XCTestCase {
         return candidate
     }
 
-    /// Taps each folded chapter's "Expand chapter" chevron on screen until a button containing `text` exists, then
+    /// The fold control's VoiceOver labels, `TimelineRowLines.foldLabel` in SessionKit. This script once looked for
+    /// "Expand chapter", which the control never said after #4778, so it failed whenever the seeded turn's chapter was
+    /// folded (#5850). `test_ui_test_fold_labels` keeps these in step with the app.
+    private static let chapterFoldExpandLabel = "Expand"
+    private static let chapterFoldCollapseLabel = "Collapse"
+
+    /// Taps each folded chapter's "Expand" chevron on screen until a button containing `text` exists, then
     /// scrolls it into reach, up or down. The Timeline folds chapters away from the playhead (#3895), so a row inside
-    /// one only appears once its chapter is opened (#5007).
+    /// one only appears once its chapter is opened (#5007). Whether it starts folded depends on load timing: a chapter
+    /// whose first row arrives after the Timeline's starting fold stays open (#5850).
     private func openFoldedChapters(untilButtonContaining text: String) -> XCUIElement {
         let target = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
         let folded = app.buttons.matching(NSPredicate(
-            format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "timeline.chapter.fold.", "Expand chapter"))
+            format: "identifier BEGINSWITH %@ AND label == %@", "timeline.chapter.fold.", Self.chapterFoldExpandLabel))
         for _ in 0..<12 where !target.exists {
             // The topmost folded chevron may sit above the screen, so take the first one that can be tapped now.
             guard let chevron = folded.allElementsBoundByIndex.first(where: isReadyToTap) else {
@@ -1381,7 +1419,7 @@ final class Gate1FlowUITests: XCTestCase {
             }
             let identifier = chevron.identifier
             chevron.tap()
-            XCTAssertTrue(waitUntil(app.buttons[identifier], "label BEGINSWITH %@", "Collapse chapter"),
+            XCTAssertTrue(waitUntil(app.buttons[identifier], "label == %@", Self.chapterFoldCollapseLabel),
                           "Chapter \(identifier) did not open")
         }
         XCTAssertTrue(target.waitForExistence(timeout: 4),

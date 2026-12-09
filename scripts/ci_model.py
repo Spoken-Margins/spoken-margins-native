@@ -612,25 +612,25 @@ def scenarios() -> list[Scenario]:
                  ['docs/contributing/example.md'], steps=[(1, 'label', 'automerge', 'user')]),
         Scenario('b-lane-no-audit', 'A lane-touching PR armed by a person, with no audit yet: merge policy holds it '
                  'until the Claude audit posts and re-runs the check.',
-                 ['scripts/lane_dedupe.py'], steps=[(1, 'label', 'automerge', 'user')]),
+                 ['scripts/lane_conflicts.py'], steps=[(1, 'label', 'automerge', 'user')]),
         Scenario('b2-lane-audit-from-outside', 'As b, but the hosted audit is paused (no token, or the head failed '
                  'twice) and the clean audit is posted from outside a workflow run (the local launchd audit, or a '
                  'person): nothing re-runs merge policy.',
-                 ['scripts/lane_dedupe.py'],
+                 ['scripts/lane_conflicts.py'],
                  steps=[(1, 'label', 'automerge', 'user'), (30, 'audit', 'user')], flags={'audit_paused': True}),
         Scenario('b3-lane-audit-while-policy-runs', 'As b, but the PR\'s merge policy run is still going when the '
                  'audit posts (a label event just started it): the audit skips the re-run and nothing asks again.',
-                 ['scripts/lane_dedupe.py'], steps=[(1, 'label', 'automerge', 'user')],
+                 ['scripts/lane_conflicts.py'], steps=[(1, 'label', 'automerge', 'user')],
                  flags={'policy_run_in_progress': True}),
         Scenario('b4-lane-armed-before-checks', 'As b, but the PR is armed before its hosted checks finish (created '
-                 'with the label, or a fix pushed after arming): the head\'s `rearm` job dispatches the disabled '
-                 'lane.yml and fails, the audit reads that red check as "checks failed" and never audits, so merge '
-                 'policy never turns green.',
-                 ['scripts/lane_dedupe.py'], steps=[(0, 'label', 'automerge', 'user')]),
+                 'with the label, or a fix pushed after arming). Before #4755 the head\'s `rearm` job dispatched the '
+                 'disabled lane.yml and failed, the audit read that red check as "checks failed" and never audited, '
+                 'so merge policy never turned green; the `rearm` jobs are gone since #4769.',
+                 ['scripts/lane_conflicts.py'], steps=[(0, 'label', 'automerge', 'user')]),
         Scenario('b5-lane-conflicts-cancelled', 'As b, but the head\'s lane-conflicts `check` ends cancelled (its one '
                  'concurrency group cancels older runs on a burst of pushes; not a required check): before #5249 the '
                  'audit read it as "checks failed" and never audited, as #5161, #5177, #5185 and #5186 sat 3 to 4 hours.',
-                 ['scripts/lane_dedupe.py'], steps=[(0, 'label', 'automerge', 'user')],
+                 ['scripts/lane_conflicts.py'], steps=[(0, 'label', 'automerge', 'user')],
                  flags={'cancelled_jobs': {('lane-conflicts.yml', 'check')}}),
         Scenario('c-token-label', 'automerge added with GITHUB_TOKEN (by another workflow): the bridge does not start, '
                  'and only the 15-minute sweep queues it.',
@@ -1373,61 +1373,8 @@ def render(template: str, ctx: dict) -> str:
     return EXPR.sub(value, str(template))
 
 
-class FakeRearmApi:
-    """lane_rearm.GitHubApi against the simulated world. A dispatch of a disabled workflow is refused (A16)."""
-
-    def __init__(self, world, token, cause):
-        self.w, self.token, self.cause, self.repo = world, token, cause, REPO
-
-    def get(self, path):
-        w = self.w
-        workflow = re.match(r'actions/workflows/([\w.-]+\.yml)(/runs)?', path)
-        if workflow and not workflow.group(2):
-            return {'state': 'disabled_manually' if workflow.group(1) in SNAPSHOT['disabled_workflows'] else 'active'}
-        if workflow:
-            if 'status=' in path:  # runs take no time (A13), so none is still going
-                return {'total_count': 0}
-            sha = re.search(r'head_sha=(\w+)', path).group(1)
-            return {'total_count': sum(1 for r in w.runs if r['workflow'] == workflow.group(1) and r['sha'] == sha
-                                       and r['event'] == 'pull_request')}
-        if '/pulls' in path:
-            return [] if w.merged_at is not None else [
-                {'number': 1, 'state': 'open', 'base': {'ref': 'main'},
-                 'head': {'sha': w.head, 'repo': {'full_name': REPO}}, 'labels': [{'name': n} for n in sorted(w.labels)]}]
-        raise KeyError(f'the model does not answer GET {path}')
-
-    def dispatch_lane(self, ref, pr, head):
-        if 'lane.yml' in SNAPSHOT['disabled_workflows']:
-            raise subprocess.CalledProcessError(1, ['gh', 'api', '-X', 'POST', 'actions/workflows/lane.yml/dispatches'],
-                                                stderr='HTTP 422: workflow is disabled')
-        self.w.post(self.w.now, 'workflow_dispatch', self.cause['id'], workflow='lane.yml',
-                    inputs={'pr': str(pr), 'head': head, 'auto': 'true'}, token=self.token)
-
-
-def b_rearm(world, run, job, ctx, cause):
-    """hosted-portable/hosted-web `rearm`: the tree's scripts/lane_rearm.py main(), with the step's own --results
-    rendered from the workflow, against FakeRearmApi. A missing script is a green no-op, as the step's guard says."""
-    if not (world.tree.root / 'scripts/lane_rearm.py').is_file():
-        return 'success', {}
-    steps = world.tree.raw(run['workflow'])['jobs'][job['id']].get('steps') or []
-    step = next((s for s in steps if 'lane_rearm.py' in str(s.get('run') or '')), None)
-    if step is None:
-        return 'success', {}
-    results = render((step.get('env') or {}).get('RESULTS', ''), ctx)
-    module = world.tree.module('lane_rearm', 'scripts/lane_rearm.py')
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        code = module.main(['--repo', REPO, '--trunk', 'main', '--head', world.head, '--results', results],
-                           api=FakeRearmApi(world, job['token'], cause), out=out)
-    lines = [line for line in out.getvalue().splitlines() if line.strip()]
-    world.note(cause, f'{run["workflow"]} rearm: ' + (' | '.join(lines) or 'nothing to do'))
-    return ('success' if code == 0 else 'failure'), {}
-
-
 BEHAVIOURS = {
     ('main-t3.yml', 'decide'): b_main_t3_decide,
-    ('hosted-portable.yml', 'rearm'): b_rearm,
-    ('hosted-web.yml', 'rearm'): b_rearm,
     ('hosted-portable.yml', 'scope'): b_scope,
     ('hosted-web.yml', 'changes'): b_web_changes,
     ('merge-policy.yml', 'policy'): b_merge_policy,

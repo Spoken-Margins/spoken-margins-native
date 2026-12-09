@@ -191,7 +191,7 @@ final class J3RecordAndRejoinJourneyUITests: XCTestCase {
         for (filter, expectedCount) in [("all", 1), ("mine", 1), ("shared", 0)] {
             tap("playback.margins.filter.\(filter)")
             waitUntil("The \(filter) filter shows the wrong Margin count") {
-                self.element("playback.margins.count").label == "Margins: \(expectedCount)"
+                self.element("playback.margins.count").label == (expectedCount == 1 ? "1 Margin" : "\(expectedCount) Margins")
             }
             XCTAssertEqual(ownRows.count, expectedCount, "Filtering did not change the actual rows")
             XCTAssertTrue(playPause.isHittable, "Filtering hid the playback dock")
@@ -203,16 +203,17 @@ final class J3RecordAndRejoinJourneyUITests: XCTestCase {
         tap("playback.now.button")
     }
 
+    /// Since #5803 the dock folds to its compact form on Timeline and Margins, so its top moves by design; the pane switch,
+    /// its bottom row on every pane, is what must not move, and play and the Margin buttons stay in reach.
     private func assertDockStaysFixedWhileSwitching() {
-        let controls = element("playback.controls")
-        let original = controls.frame
+        let paneSwitch = element("playback.now.button")
+        let original = paneSwitch.frame
         for (button, content) in [("playback.timeline.button", "timeline.screen"),
                                   ("playback.margins.button", "margins.screen"),
                                   ("playback.now.button", "playback.now.margins")] {
             tap(button)
             XCTAssertTrue(element(content).waitForExistence(timeout: 5), "Playback pane did not appear")
-            XCTAssertEqual(controls.frame.minY, original.minY, accuracy: 1, "Dock moved when switching panes")
-            XCTAssertEqual(controls.frame.height, original.height, accuracy: 1, "Dock changed height")
+            XCTAssertEqual(paneSwitch.frame.minY, original.minY, accuracy: 1, "The pane switch moved when switching panes")
             for control in ["playback.play.button", "playback.interject.button", "playback.write.button"] {
                 XCTAssertTrue(app.buttons[control].isHittable, "Dock control disappeared: \(control)")
             }
@@ -231,7 +232,7 @@ final class J3RecordAndRejoinJourneyUITests: XCTestCase {
 
     private func waitUntilPlaying(_ message: String) throws {
         XCTAssertTrue(playPause.waitForExistence(timeout: 5), "Playback control is missing")
-        waitUntil(message, timeout: 10) { self.playPause.isEnabled && self.playPause.label == "Pause" }
+        if let stalled = app.waitForPlaybackStart(timeout: 10, requireEnabled: true) { XCTFail("\(message): \(stalled)") }
     }
 
     private func waitUntilAdvancing(_ message: String) throws {

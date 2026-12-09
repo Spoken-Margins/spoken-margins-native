@@ -58,8 +58,11 @@ struct Gate1RootView: View {
             }
         }
         .onAppear {
-            LaunchRecorder.shared?.markRootAppeared(); MainThreadOperationLabels.shared.scoped("launch.bootstrapLibrary") { model.bootstrapLibraryIfNeeded() }
-            catalogDrawer.noteLaunch(of: model)
+            LaunchRecorder.shared?.markRootAppeared()
+            // The Library read runs off the main thread (#3752); the first-run opening is set up once the Library is in.
+            MainThreadOperationLabels.shared.scoped("launch.bootstrapLibrary") {
+                model.bootstrapLibraryAtLaunch { catalogDrawer.noteLaunch(of: model) }
+            }
         }
         .firstLaunchWelcomeOrder(model: model, drawer: catalogDrawer).firstRunPick(model: model)
         .onChange(of: model.requestedExperienceRoot) { _, root in
@@ -84,9 +87,12 @@ struct Gate1RootView: View {
                 .environmentObject(catalogDrawer)
         }
         .modifier(SupertonicDownloadNoticePresentation(notice: supertonicNotice)).modifier(WatchReturnToAppTipPresentation(supertonicNotice: supertonicNotice, keyboardIsPresented: keyboardIsPresented))
-        .trackedSheet(isPresented: $model.isHelpPresented) {
+        .trackedSheet(isPresented: $model.isHelpPresented, onDismiss: {
+            HelpScrollRequest.shared.runAfterHelpDismiss() // Help's Browse opens the drawer once Help has gone (#5836)
+        }) {
             HelpScreen()
                 .environmentObject(model)
+                .environmentObject(catalogDrawer)
         }
         .trackedSheet(isPresented: $model.isSharingInterjectionsPresented) {
             Build23SenderSharingHost(coordinator: sharingCoordinator)

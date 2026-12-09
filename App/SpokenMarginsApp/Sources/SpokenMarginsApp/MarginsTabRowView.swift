@@ -105,32 +105,37 @@ struct MarginsTabRowView: View {
         .accessibilityIdentifier(identifier)
     }
 
-    /// The header wraps at large text rather than cut the name or the time (#5643: the line never truncates).
+    /// The header wraps at large text rather than cut the name or the time (#5643: the line never truncates). It is one
+    /// `Text`, so it wraps only between words: as an `HStack` of separate texts squeezed beside the star and Jump it split
+    /// words into letters at accessibility5 ("yo / u", "1:4 / 9", #5623, #5775). The row's label is on its button.
     private var header: some View {
         HStack(spacing: 6) {
             if isUnheard {
                 Circle().fill(Self.unheardBlue).frame(width: 8, height: 8).accessibilityHidden(true)
             }
-            if row.isStop {
-                Image(systemName: "sparkles").accessibilityLabel("Stop") // a stop from a stop set (#5475)
-            }
-            Text(row.shownName)
-                .font(isHeard ? .subheadline.weight(.semibold) : .body.weight(.semibold))
-                .foregroundStyle(isHeard ? AppColors.watchSecondary : .white)
-            if let replyTo = entry.replyTo { Text("to \(replyTo)") }
-            if let ms = row.timeMs { Text(MarginReplyWords.clock(milliseconds: ms)) }
-            if hasNoPlace { Text(MarginRowWording.noPlace) }
-            if let placeText { Text(placeText) }
-            if goesTo { Text(SilentMarginWords.notReadAloudSuffix.trimmingCharacters(in: CharacterSet(charactersIn: " ·"))) }
-            if isPlaying {
-                Label("Playing", systemImage: "waveform").foregroundStyle(AppColors.listeningAccent).fontWeight(.semibold)
-            } else if isHeard {
-                Label("Heard", systemImage: "checkmark")
-            }
+            headerText
+                .font(.footnote)
+                .foregroundStyle(AppColors.watchSecondary)
         }
-        .font(.footnote)
-        .foregroundStyle(AppColors.watchSecondary)
-        .labelStyle(.titleAndIcon)
+    }
+
+    private var headerText: Text {
+        var parts: [Text] = []
+        if row.isStop { parts.append(Text(Image(systemName: "sparkles"))) } // a stop from a stop set (#5475)
+        parts.append(Text(row.shownName)
+            .font(isHeard ? .subheadline.weight(.semibold) : .body.weight(.semibold))
+            .foregroundStyle(isHeard ? AppColors.watchSecondary : .white))
+        if let replyTo = entry.replyTo { parts.append(Text("to \(replyTo)")) }
+        if let ms = row.timeMs { parts.append(Text(MarginReplyWords.clock(milliseconds: ms))) }
+        if hasNoPlace { parts.append(Text(MarginRowWording.noPlace)) }
+        if let placeText { parts.append(Text(placeText)) }
+        if goesTo { parts.append(Text(SilentMarginWords.notReadAloudSuffix.trimmingCharacters(in: CharacterSet(charactersIn: " ·")))) }
+        if isPlaying {
+            parts.append(Text("\(Image(systemName: "waveform")) Playing").foregroundStyle(AppColors.listeningAccent).fontWeight(.semibold))
+        } else if isHeard {
+            parts.append(Text("\(Image(systemName: "checkmark")) Heard"))
+        }
+        return parts.dropFirst().reduce(parts[0]) { Text("\($0) \($1)") }
     }
 
     private func leadInLine(_ leadIn: String) -> some View {

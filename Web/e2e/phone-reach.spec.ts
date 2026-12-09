@@ -21,8 +21,8 @@ test.beforeEach(async ({ page }) => {
 test('on Now Playing, speed is on the right and nothing to tap sits under the volume indicator', async ({ page }, info) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Find a show to follow' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Follow a show' });
-  await sheet.getByLabel('Show name, or a feed or Substack address').fill(FEED);
+  const sheet = page.getByRole('dialog', { name: 'Find a show or episode' });
+  await sheet.getByLabel('Name of a show or episode, or a feed link').fill(FEED);
   await sheet.getByRole('button', { name: 'Follow' }).click();
   await expect(page.getByText(/Following Spoken Margins Test Show/)).toBeVisible();
   await followAndAdd(page, 'Spoken Margins Test Show', ['Episode 3: No link, GUID and audio']);

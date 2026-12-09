@@ -57,6 +57,6 @@ test('a group count reads as today when every Margin shows, and "k of n" when a 
 });
 
 test('the Look for button quotes the trimmed query', () => {
-  assert.equal(lookToFollowLabel('  zzzz '), 'Look for “zzzz” to follow');
-  assert.equal(lookToFollowLabel('The Daily'), 'Look for “The Daily” to follow');
+  assert.equal(lookToFollowLabel('  zzzz '), 'Search all podcasts for “zzzz”');
+  assert.equal(lookToFollowLabel('The Daily'), 'Search all podcasts for “The Daily”');
 });

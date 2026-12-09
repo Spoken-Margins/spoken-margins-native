@@ -98,6 +98,87 @@ to the requested names before uploading.
   test the real head; say which in the report.
 - 2026-12-04, #5625: a real Share as Link from a Debug build uploads to the live share server (Debug sets
   `SM_SHARE_LINK_CREATION`). That is the owner's server, so the desk doesn't do it; report it as not run.
+- 2026-12-04, #5790: a PR gets no app build of its own, so its head may not compile. Build the exact head before taking
+  a device. A before/after harness can use only APIs that `main` has too.
+- 2026-12-04: `look_decode.py` needs its output folder to exist.
+- 2026-12-06, #5601: simctl's text size names: `accessibility-large` is accessibility2, `accessibility-extra-large` is
+  accessibility3.
+- 2026-12-06, #5601: app tests that use `AccessibilityAutomation` can leave the device with an empty accessibility tree
+  (`ax-look` prints nothing), even after an app relaunch. Do the taps first and the tests last, or take a fresh device.
+- 2026-12-06, #5601: when an app test fails on a PR, run the same class on the PR's base, on the same device model,
+  before saying who broke it.
+- 2026-12-06, #5601: an iPhone SE isn't in the pool. `xcrun simctl create "SM Lane Desk SE <issue>"
+  com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation com.apple.CoreSimulator.SimRuntime.iOS-26-5`, then
+  `scripts/lane-sim-boot <udid>`; `--done` deletes it.
+- 2026-12-06, #5601: `PlaybackPaneSwitchReachTests` can fail while the live player looks right at the same size. Its
+  "scrolled out of view" means the dock is taller than its cap, not that the switch is off screen. Report both results.
+- 2026-12-06, #5601: after the first written Margin a "Where should this go?" sheet can open over the player and take the
+  next tap. Look for `marginDestination.notNow` and tap it. With the keyboard up, save with `writtenMargin.save.keyboard.button`.
+- 2026-12-06, #5601: `simctl openurl file://` is refused for a packet under `~/Documents` and works from the scratchpad.
+- 2026-12-06, #5601: a friend's reply on one device: Share > Send as a file writes the packet to the app's
+  `Library/Application Support/SpokenMargins/SharedPackages/`; copy it out, build a `coop-packet` plan whose `replyTo`
+  is `margin-0001`, and open the result.
+- 2026-12-06, #5810: after `xcrun simctl pbcopy`, Paste & go took the link. The system share sheet shows nothing in
+  `ax-look`; tap the app's icon by position from a screenshot.
+- 2026-12-07, #5898: to turn a simulator on its side with nobody at the Mac, run a throwaway UI test that only sets
+  `XCUIDevice.shared.orientation = .landscapeLeft` (append it to a file in `App/SpokenMarginsAppUITests/`, never commit
+  it). The app kept running and the side it was on stayed after the test; AXe worked after it. The simulator tool's
+  `rotate` needs the owner's click for a new device.
+- 2026-12-07, #5898: replaying a finished item never shows Mark complete. To check the dock past 75%, play a fresh one.
+  Searching "one minute news" in Find a Podcast gives real 1-minute episodes.
+- 2026-12-07, #5898: to drag the player's bar, `axe swipe … --duration 1.5 --delta 2` from the thumb; at 0.8 s with the
+  default delta it didn't move. Read the bar's y just before, since a text-size change scrolls the dock.
+- 2026-12-07, #5965: after a UI test run, terminating and reinstalling the app left `ax-look` empty and AXe taps not
+  landing while the app was idle; a relaunch didn't help. A throwaway UI test that activates the app, sets `.portrait`
+  and reads `app.buttons.count` brought both back.
+- 2026-12-07, #5962: a SwiftUI section that fills its rows in `onAppear` on an empty `Group` never draws, and host tests
+  still pass. Look at a new section on a fresh install.
+- 2026-12-07, #5967: Settings rows drop their icon tiles at accessibility sizes, by design. Check tiles at
+  `extra-extra-extra-large`, the largest size that shows them.
+- 2026-12-08, #5971: an erased device's microphone follows the Mac's default input, which is the owner's real one. Right
+  after every `--pool`, before installing the app, run `python3 ops/audio-loopback/sim_input_guard.py --pin "$UDID"`.
+- 2026-12-08, #5971: `ax-look` also lists controls behind a sheet, so an id tap can land on the sheet. A script that kept
+  tapping after a miss under "Where should this go?" started a recording from the real microphone. Stop at the first
+  missed tap, and check that the sheet is gone before the next one.
+- 2026-12-08, #5971: a hand-made device (the iPhone SE line above) booted by UDID gets no first-boot allowance, so one
+  early SpringBoard restart stops it. Three in a row stopped that way. Use `--pool` or `--fresh`.
+- 2026-12-08, #5514: a hand-made SE did boot on its one attempt (ready in 60 s). Use one only when the job needs an SE.
+- 2026-12-08, #5514: on the SE on its side a swipe from y 50 or less opens Notification Center; `ax-look` still prints
+  the app under it, and a tap can hit the Live Activity (it has a microphone button). Start at y 60 and check a
+  screenshot when a swipe moves nothing. Close it with a swipe up from the bottom edge.
+- 2026-12-08, #5685: on the article screen, start a scroll above the pinned Continue and Skip to your Margins buttons
+  (y 410 on an SE); from on top of them nothing moves.
+- 2026-12-08, #5971: at AX5, compare icons with the same ones at AX3. A fixed-size, clipped button cut the arrows off
+  back and forward while the ids, labels and frames all read fine.
+- 2026-12-08, #5978: after switching commits, a leftover `.build/dd` failed the build with "has no member", and a
+  piped `grep` hid the failure, so the old app was installed and tested. Delete `.build/dd` first, and find
+  `BUILD SUCCEEDED` in the log before installing.
+- 2026-12-08, #5978: to tell a new fault from an old one, install the kept `main` build (`scripts/sim-build-latest`) on
+  the same device and look at the same screen. It showed one fault was already on `main` and the other was the PR's.
+- 2026-12-08, #5978: to judge a fade, record with `simctl io recordVideo`, pull every frame (`ffmpeg -fps_mode
+  passthrough`, without `-frame_pts`, which overwrote frames) and measure the spot's brightness per frame. Check coming
+  and going apart, several times each: a pill that faded in vanished in one frame going out.
+- 2026-12-08, #5993: a simulator's main thread has an 8 MB stack, an iPhone's 1 MB, so a stack overflow that crashes a phone
+  never shows here. `vmmap <pid>` on the `Stack … thread 0` line shows what was touched (resident plus swapped). To hold
+  the app to the phone's limit, attach `lldb` after launch, `mprotect` the 16 KB page that ends 1,008 KB below the
+  stack's top to 0, detach, then open the screen.
+- 2026-12-08, #5993: measure in Release with `-xcconfig Config/PhoneBuild.xcconfig`; 89e4337 did not compile in Release
+  without it. Debug can compile while Release crashes the compiler (#5996).
+- 2026-12-08, #5993: `ax-look` came back empty after a UI-test turn and a relaunch; the next UI-test turn brought it back.
+- 2026-12-08, #5993: a slow drag on the player's bar moved nothing; Forward 15 seconds taps did.
+- 2026-12-08, #5993: from 6d42bcb on, every simulator launch sets the iPhone's 1,008 KB stack limit itself (#5995), so the
+  `lldb` step above is only for older builds. `vmmap` shows the stack's size as 1008K when it is on. Launch with
+  `SIMCTL_CHILD_SPOKEN_MARGINS_IPHONE_STACK_LIMIT=off` to turn it off and measure how far over a screen goes.
+- 2026-12-08, #5993: a stack check that only resumes playback misses the item page. Tap a Library row too, with another
+  item playing and with nothing playing; the phone crashed there.
+- 2026-12-08, #6015: when `ax-look` is empty after a test run, do a UI-test turn and don't relaunch the app after it.
+- 2026-12-08, #6015: Back, Share and the player's options menu can share an id with a second copy, so a tap by id fails.
+  Take the tap point from `ax-look`.
+- 2026-12-08, #6015: an image left by a stopped script is the previous one. Check the script finished before judging it.
+- 2026-12-08, #6015: `--done` a device only after reading new notes from the coordinator. One more check on the same
+  screens cost a fresh device and its items.
+- 2026-12-08, #5989: to tell article order from newest-listen-first, put a newer listen's Margin between two older ones.
+  One at the lowest place looks the same either way.
 - Never tap `playback.interject.button` or a Record button without a fresh `sim_input_guard.py` pass chained in the
   same command (SKILL.md step 3a).
 

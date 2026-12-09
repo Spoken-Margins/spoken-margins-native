@@ -65,6 +65,18 @@
 				<string>org.opml.opml</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Margins backup</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.zip-archive</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
@@ -96,6 +108,7 @@
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>googledocs</string>
+		<string>obsidian</string>
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>

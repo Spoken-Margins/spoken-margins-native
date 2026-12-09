@@ -22,7 +22,7 @@ final class PDFPlanningFailureTests: XCTestCase {
         let source = BrowserTextSource(url: "shared-file://Paper.pdf", title: "Paper")
         let old = try engine.importBrowserTextInBackground(.init(captureMode: .markdownFile, source: source, text: "Original body.", contentFormat: .plainText))
         try store.saveSession(.init(id: "session", itemId: old.id, status: "in_progress", phase: .itemPlayback, currentTargetType: .itemTextTTS, currentTargetId: old.id, position: .init(), completionPercent: 0, playbackRate: 1))
-        let document = StructuredDocumentBuilder.build(lines: [.init(text: "Revised body.", role: .body, pageIndex: 0)], engine: "pdfkit_baseline", version: 2, pageCount: 1)
+        let document = StructuredDocumentBuilder.build(lines: [.init(text: "Journal", role: .pageHeader, pageIndex: 0), .init(text: "Original body.", role: .body, pageIndex: 0)], engine: "pdfkit_baseline", version: 2, pageCount: 1)
         let handoff = BrowserTextHandoff(captureMode: .markdownFile, source: source, text: document.text, contentFormat: .plainText)
         store.failNextRead = true
         return (store, engine, old, handoff, document)
@@ -31,6 +31,7 @@ final class PDFPlanningFailureTests: XCTestCase {
     func testPlanningErrorImportsASeparateEditionSynchronously() throws {
         let (store, engine, old, handoff, document) = try setup()
         let imported = try engine.importBrowserTextInBackground(handoff, structuredDocument: document)
+        XCTAssertFalse(store.failNextRead, "the planning read ran and failed")
         XCTAssertNotEqual(imported.id, old.id)
         XCTAssertEqual(try store.loadItem(id: old.id), old)
         XCTAssertEqual(try store.listItems().count, 2)

@@ -77,6 +77,8 @@ A step that is true for "whatever state" (or "any", "every") must have a test fo
    - Pass: it still plays. It must not say the recording is unavailable.
 5. On the same podcast, go back a minute before the spoken Margin and write a Margin (the pencil). Go back before both and press Skim forward twice.
    - Pass: the first press lands at the written Margin with no lead-in and no voice, plays on, and the card says "Your Margin is here" with its words. The second press starts the spoken Margin's moment. A burst of written Margins a few seconds apart takes one press, and the card shows each one's words as the episode reaches it (#4938).
+6. Open the episode's item screen, tap Start over, play, and record one more Margin. Then go back to the item screen (#5533).
+   - Pass: the item screen's Margins pill shows the same number as the Library row and Share ("N of N selected"), after the second listen and just after Start over; the Listening sessions rows add up to it, and Review Margins stays. While a friend's new Margins are introduced at the top, the pill stays hidden.
 
 ## J4 — Old Margins still play after an update
 
@@ -190,11 +192,13 @@ Measure while you go. Start a stopwatch at the first launch, and count every tap
 2. Open the app for the first time again and tap How it works.
    - Pass: the Terms screen comes first, one short screen with both buttons in view; accepting or choosing the iOS voice plays the Welcome.
 3. While audio plays, add your first Margin.
-   - Pass: exactly one prompt, "Say what you're thinking", asks for it, at the first paragraph break (on a podcast, the first chapter within five minutes, else after a minute), not as audio starts. The eyebrow reads "3 of 3" and Add a Margin has a ring. The tour coach and the checklist strip are not on screen with it. Tapping it explains the microphone in a sentence, then iOS asks. Allow it (a test simulator always allows, per AGENTS.md): the recording starts, and saving it puts the Margin on the item. The prompt does not come back, and the eyebrow says "Guided start done" for a moment, then goes.
+   - Pass: exactly one prompt, "Say what you're thinking", asks for it, at the first paragraph break (on a podcast, the first chapter within five minutes, else after a minute), not as audio starts. The eyebrow reads "3 of 3" and Add a Margin has a ring. The tour coach and the checklist strip are not on screen with it. Tapping it explains the microphone in a sentence, then iOS asks. Allow it (a test simulator always allows, per AGENTS.md): the recording starts, and saving it puts the Margin on the item. The prompt does not come back. Guided start done once your Margin has played back (#5873): hear it land plays it ("Your Margin in 0:05", then your voice), and only then does the eyebrow say "Guided start done" for a moment, then go. Stopping the playback before it is heard ends the guide quietly, with no done line.
    - Finish line 2: the first Margin is saved. Record seconds and taps from launch. Microphone behaviour on a real phone is "owner to confirm".
 4. Repeat step 3 from a fresh install, and answer "Don't Allow" to the microphone.
    - Pass: a written Margin opens at the same place, with a line saying the microphone is off.
-5. From a fresh install, try the other tiles: An article (copy a link, tap Paste) and A PDF or doc (pick a PDF in Files). Each plays what was picked after the Terms. Offline, the pick screen says "Offline. A PDF and the tour still work." and dims the podcast and article tiles.
+5. From a fresh install, try the other tiles: An article (copy a link, tap Paste) and A PDF or doc (pick a PDF in Files). Each plays what was picked after the Terms. Offline, the pick screen says "Offline. A PDF and How it works still work." and dims the podcast and article tiles.
+6. Open the Library after the first Margin, and open the other tabs (#5873, #5836).
+   - Pass: Library: Getting started, the Margin row ticking; no tour row or strip; three Add tiles; no Export until a Margin exists. In order, "Getting started" lists "Make your first Margin" (Try it), then the row that fits the tile picked (An article: "Save pages from Safari", Set up; otherwise "Follow a show you like", Browse), then the other. The Margin row shows ticked on this visit and is gone from the next. The Add sheet (the plus) shows Link or Podcast and Find a Podcast side by side, then Import from Files full width, and nothing else until the first Margin has been heard back. The Margins tab shows no Export button until a Margin of your own exists. Listening options shows no Conversation panel during the first session. Help (Settings › Help & Diagnostics) opens on "How it works · 2 min" and the open Getting started rows.
 
 The script `J11FirstMinuteJourneyUITests` runs steps 2 and 3 with stand-in microphone and speech services (`SPOKEN_MARGINS_UI_TEST_FIRST_RUN=1` wipes the defaults and the Library, then seeds nothing), asserts the Terms buttons are reachable, and attaches the seconds and taps. A podcast, an article and a PDF need the network or Files, so step 1, step 5, the real microphone prompt and the "Don't Allow" fallback stay with this agent run, and a script pass never stands in for them.
 
@@ -386,21 +390,23 @@ The script for this journey is not written: scripts follow breaks found on the p
 
 ## J17 — Your AI round trip
 
-A listener asks their own AI (Claude, ChatGPT or another) for a short brief and brings the list back (#5472, Design 2a). Spoken Margins runs no AI; the listener copies or shares the prompt and pastes the reply.
+A listener asks their own AI (Claude, ChatGPT or another) for a crash course and brings the list back (#5472; four job tiles since #5604, Design 2026-12-03). Spoken Margins runs no AI; the listener copies the brief and pastes the reply.
 
-**Starting state:** a fresh install (Last list "None yet"), online. For step 2, either no listening signals recorded or some (a followed show played).
+**Starting state:** a fresh install (nothing followed, no list yet), online.
 
 1. Open Settings › Connected Apps › Your AI.
-   - Pass: sections "1 · Start a chat" and "2 · Bring the list back" are on screen, and Last list reads "None yet" on a fresh install.
-2. Turn on **Include my listening signals**, then tap **Share with Your AI** (`yourAI.share`).
-   - Pass: one share sheet holds the prompt and "Spoken Margins listening signals.jsonl" (or, with nothing recorded, the prompt alone, with the "No listening signals yet" line under the button).
-3. Put a valid reply on the pasteboard (typed into Notes, then Select All and Copy; simulator `pbcopy` doesn't reach the app), and return to the app.
-   - Pass: Your AI's Paste row (`yourAI.pasteReply`) is there. If the Library card shows, its label reads "Your AI's reply" (`library.clipboardLink.aiReply`). Record whether it showed.
-4. Tap **Paste your AI's reply** on Your AI (one full-width row, #5608), and Allow Paste if iOS asks.
-   - Pass: "Reading your AI's list…", then the banner; the collection is in the Library; Last list shows the title, the time and the banner's line.
-5. Copy the prompt itself (Copy Prompt) and tap **Paste your AI's reply** on Your AI.
+   - Pass: "What should your AI help with?" over four tiles: New shows, Crash course, For a friend (plum), and Tidy my shows dimmed with "Follow a few shows first" (`yourAI.job.tidy`, not a button). Under them, "Bring it back": **Paste your AI's reply** with no "Last" line, **Choose a file**, and Quick Folder reading "Not chosen". The footnote reads "Nothing goes to an AI unless you copy or share it."
+2. Tap **Crash course** (`yourAI.job.crashCourse`).
+   - Pass: a sheet on "What do you want to learn?" with example chips; Next (`aiBrief.next`) is off while the field is blank; three progress dots.
+3. Tap the "Soil" chip, Next. On "Where are you starting?" Next stays off until a pick; tap **Know the basics**, Next, keep **All at once**, Next.
+   - Pass: the brief reads "You'll get back", a panel of three numbered lines, "Crash course: Soil", "About an hour, in order · a collection in your Library". There is no listening-history Share.
+4. Tap **Copy brief to my AI** (`aiBrief.copy`).
+   - Pass: the first circle reads "Copied", and the button becomes **Paste your AI's reply** (`aiBrief.paste`).
+5. Put a valid titled reply on the pasteboard (typed into Notes, then Select All and Copy; simulator `pbcopy` doesn't reach the app), and tap **Paste your AI's reply**. Allow Paste if iOS asks.
+   - Pass: "Reading your AI's reply…", then "In your Library" with the collection row, its first three entries numbered, and a pinned **Play All** (`aiBrief.playAll`); no banner shows behind the sheet. **Play All** starts the first item and closes the sheet; back on Your AI, the Paste row reads "Last: <title> · today".
+6. Copy the brief itself (Copy brief again) and tap **Paste your AI's reply** on Your AI.
    - Pass: the prompt message shows, and nothing is added.
-6. Copy a reply without its `schemaVersion` line and use + › Paste & go.
+7. Copy a reply without its `schemaVersion` line and use + › Paste & go.
    - Pass: "Your AI's list is missing its format line. Ask it for the JSON block again, in the format from the prompt." shows, and no text item is added.
 
 7. With Settings › About › Labs › **Find the good parts with your AI** on (`labs.goodParts`), open a text item of 20 minutes or more (`Contracts/fixtures/link-list/long-essay-with-appendices.txt` brought in as text) and tap ⋯ › **Find the good parts** (`item.menu.findGoodParts`). Tap **Ask your AI** and close the share sheet, then copy `Contracts/fixtures/link-list/brief-with-stops.json` (its one entry with stops applies to the open item) and **Paste your AI's reply** (`goodParts.paste`) (#5475).
@@ -412,7 +418,7 @@ The script for this journey is not written: scripts follow breaks found on the p
 
 **Variant: New shows** (#5474). A listener asks their AI for a named collection of shows and follows it.
 
-1. On Your AI, tap **New shows** (`yourAI.newShows`).
+1. On Your AI, tap **New shows** (`yourAI.job.newShows`).
    - Pass: a sheet opens on "What should the collection be about?" with the example chips; Next (`aiBrief.next`) is off while the field is blank.
 2. Tap the "Space news" chip, Next, tick **Podcasts**, Next, keep **A handful**, Next.
    - Pass: the brief reads "You'll get back", "Space news", "Up to 5 shows · a collection on Following".
@@ -424,6 +430,17 @@ The script for this journey is not written: scripts follow breaks found on the p
    - Pass: "Following 2 new shows"; the row closes the sheet and shows the "Space news" collection on Following.
 6. Copy plain chat text and tap Paste on a fresh brief.
    - Pass: "That's the chat, not the collection yet. …" in the ochre box; nothing is added.
+
+**Variant: Tidy my shows** (#5604). A listener with followed shows asks their AI to group some of them.
+
+1. With at least two shows followed, open Your AI and tap **Tidy my shows** (`yourAI.job.tidy`).
+   - Pass: "Which of your shows go together?" with example chips and two progress dots.
+2. Tap "Science", Next, keep **A full shelf**, Next.
+   - Pass: the brief shows four of the listener's own show covers, "Science", "Shows you already follow · a collection on Following", and the lock line "The brief lists the <n> shows you follow."
+3. Tap **Copy brief to my AI**, paste the brief into Notes.
+   - Pass: it lists each followed show as "name — link", with the links the app follows.
+
+**Variant: For a friend** (#5604). Name left blank: the brief reads "For a friend", "About an hour · a collection in your Library"; a pasted titled reply shows "In your Library" as in step 5.
 
 ## J18 — Rules from your AI round trip
 
@@ -454,7 +471,7 @@ The script for this journey is not written: scripts follow breaks found on the p
 
 ## J19 — Play over music
 
-A listener who likes music under their listening keeps it playing without setting anything up per episode (#4677). Manual: no scripted test.
+A listener who likes music under their listening plays an item over it with one choice per item, and nothing mixes by itself (#4677, #6018). Manual: no scripted test.
 
 **Starting state:** Play over music off (Settings › Listening), the guided start done or never started, the hint not yet seen, a music app installed, and two downloaded podcast episodes queued so one auto-advances into the next.
 
@@ -463,15 +480,15 @@ A listener who likes music under their listening keeps it playing without settin
 2. Tap **Show me**, leave *Music full* selected, and tap **Play over music**.
    - Pass: the sheet closes, the episode plays and the music keeps going; the chip reads "Over music" (`playback.musicChip`).
 3. Let the episode end into the next one (or skip to its end).
-   - Pass: the next episode plays over the music with nothing asked; the chip is still there.
+   - Pass: the next episode starts alone: the music stops, the chip is gone, and the Lock Screen controls are Spoken Margins'. Start the music again: the next episode pauses, and "Play over your music?" shows again because the switch is now on (#6018).
 4. Pause, stop the music app, then Play.
    - Pass: the episode plays alone, the chip is gone and the Lock Screen controls are Spoken Margins'.
-5. While the episode plays alone, start the music app with Spoken Margins in the background.
-   - Pass: the episode pauses, then about 15 s later comes back over the music.
-6. Tap the chip, choose *Music lowered*, then **Stop the music**.
+5. While the episode plays alone, start the music app with Spoken Margins in the background, and wait 30 s.
+   - Pass: the episode pauses and stays paused; it never comes back over the music by itself (#6018). Play in Spoken Margins then resumes it.
+6. Bring the app to the front, tap **Play over your music?**, then **Play over music**. Tap the chip, choose *Music lowered*, then **Stop the music**.
    - Pass: the music lowers at once; Stop the music stops it and the episode plays on alone. Settings still shows Play over music on.
 
-Not testable in a simulator: what is audible (the balance and the duck) and the background takeover in step 5; those are the owner's ears and a device.
+Not testable in a simulator: what is audible (the balance and the duck) and the background interruption in step 5; those are the owner's ears and a device.
 
 The script for this journey is not written: scripts follow breaks found on the phone.
 

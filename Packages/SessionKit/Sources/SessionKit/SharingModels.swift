@@ -654,6 +654,10 @@ public struct ImportedCommentaryInterjection: Codable, Equatable, Sendable, Iden
     /// can't undo the change when it is saved (the same guard as `senderReadAloudAt`, #3452). Nil until a re-send
     /// changes the length. Local only; older builds ignore the key.
     public var senderLeadInAt: Date?
+    /// The open fingerprints of the seconds before (and after) this Margin in the sender's copy, from the packet's optional
+    /// landmark part (#6017), so it can be placed in a streamed copy. Nil for packets without one. Optional in local
+    /// JSON; older builds ignore the key.
+    public var landmarkClips: LandmarkClipPair?
 
     public init(
         id: String,
@@ -674,8 +678,10 @@ public struct ImportedCommentaryInterjection: Codable, Equatable, Sendable, Iden
         listenerReadAloud: Bool? = nil,
         senderReadAloudAt: Date? = nil,
         senderLeadInMs: Int? = nil,
-        senderLeadInAt: Date? = nil
+        senderLeadInAt: Date? = nil,
+        landmarkClips: LandmarkClipPair? = nil
     ) {
+        self.landmarkClips = landmarkClips
         self.id = id
         self.layerId = layerId
         self.packageScopedId = packageScopedId
@@ -957,6 +963,8 @@ public enum SpokenMarginsArtifactKind {
     public static let conversation = "conversation"
     /// The optional random sender id (#2846). Never required, so older builds skip it.
     public static let senderIdentity = "sender_identity"
+    /// The optional open fingerprints of the seconds before each podcast Margin (#6017). Never required.
+    public static let landmarkFingerprints = "landmark_fingerprints"
 }
 
 public struct SpokenMarginsArtifactDescriptor: Codable, Equatable, Sendable, Identifiable {

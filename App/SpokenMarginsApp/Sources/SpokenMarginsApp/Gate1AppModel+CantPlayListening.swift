@@ -61,16 +61,19 @@ extension Gate1AppModel {
     /// and the listener on the playback screen, so the friend's auto-play Margins are heard without it. The first tap
     /// on a dead episode gets the quote and then the Margin, with no second tap. A Lock Screen or CarPlay Play gets the
     /// ordinary failure, and Margins set not to play by themselves wait for a Review tap.
-    func hearFriendMarginsIfStartFailed(from old: SessionSnapshot) {
-        guard old.status == .starting, snapshot.status == .failed, snapshot.itemId == old.itemId, selectedItem.id == snapshot.itemId else { return }
-        guard allowsAutomaticMargin(itemId: selectedItem.id) else { return } // the listener asked for the episode alone (#5689)
+    /// True when it took the failure: the listening tells the listener the episode can't play, so no give-up banner (#5905).
+    @discardableResult
+    func hearFriendMarginsIfStartFailed(from old: SessionSnapshot) -> Bool {
+        guard old.status == .starting, snapshot.status == .failed, snapshot.itemId == old.itemId, selectedItem.id == snapshot.itemId else { return false }
+        guard allowsAutomaticMargin(itemId: selectedItem.id) else { return false } // the listener asked for the episode alone (#5689)
         let entries = cantPlayEntries(asking: false)
         guard CantPlayListening.startFailed(
             from: .init(itemId: old.itemId, status: old.status, lastFailure: old.lastFailure),
             to: .init(itemId: snapshot.itemId, status: snapshot.status, lastFailure: snapshot.lastFailure),
             around: cantPlayAround(friendMargins: entries.count)
-        ) else { return }
+        ) else { return false }
         hearFriendMarginsWithoutEpisode(itemId: selectedItem.id, entries: entries, asking: false)
+        return true
     }
 
     /// Reads the Margins' words and starts the listening after the first words are rendered (at most

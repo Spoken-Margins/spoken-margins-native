@@ -95,8 +95,16 @@ public struct FirstRunGuide: Equatable, Sendable {
         number.map { "Guided start, step \($0) of \(Self.stepCount)" }
     }
 
-    /// The words shown for a moment when a saved Margin ends the guide.
+    /// The words shown for a moment when the first Margin heard back ends the guide (#5873; it was the save).
     public static let doneLine = "Guided start done"
+
+    /// Whether a hearing ends the guide quietly, with no done line (#5873 Screen 6): the listener's own spoken Margin
+    /// stopped early or couldn't play, so the first Margin was saved but not heard. A hear-it-land playback that is
+    /// still running (a second save replaced the stopped one) keeps the guide waiting for that one's end.
+    public static func endsQuietly(after hearing: MarginHearing, playbackStillRunning: Bool) -> Bool {
+        guard hearing.isListenersOwn, hearing.kind == .spoken, !playbackStillRunning else { return false }
+        return hearing.outcome == .stoppedEarly || hearing.outcome == .couldNotPlay
+    }
 
     // MARK: Transitions. Each returns whether the step changed, so the app writes the key only then.
 

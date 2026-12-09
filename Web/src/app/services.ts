@@ -4,7 +4,7 @@ import { readPacket } from '../packet/read.ts';
 import { recordVoiceMargin } from '../packet/record.ts';
 import { writePacket } from '../packet/write.ts';
 import { packetShowFor } from './logic/import.ts';
-import { findAppleEpisodeAudio, readFeed, readSubstackVoice, searchPodcasts } from '../sources/index.ts';
+import { findAppleEpisodeAudio, readFeed, readSubstackVoice, searchPodcasts, searchShowsAndEpisodes } from '../sources/index.ts';
 import { downloadSizeLabel } from '../transcribe/catalog.ts';
 import { createTranscriber } from '../transcribe/client.ts';
 import type { PacketPort, RecorderPort, Services, SourcesPort, TranscriberPort } from './ports.ts';
@@ -19,6 +19,7 @@ const relayBase = (): { relayBase?: string } => (RELAY_ORIGIN ? { relayBase: REL
 
 const sources: SourcesPort = {
   searchPodcasts: (term) => searchPodcasts(term),
+  searchShowsAndEpisodes: (term) => searchShowsAndEpisodes(term),
   async readFeed(feedUrl, { relayAllowed }) {
     const { show, episodes } = await readFeed(feedUrl, { consent: relayAllowed, ...relayBase(), reason: 'feed-refresh' });
     return { show, episodes };

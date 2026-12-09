@@ -63,17 +63,20 @@ extension Gate1AppModel {
         let itemIdentity = sharedItemIdentity(for: item, drafts: shareable)
         let itemTransport = SharedMarginExport.itemTransport(
             item: item, identity: itemIdentity, isAppAuthored: isAppAuthoredItem, confirmsPrivateRights: isAppAuthoredItem)
+        let landmarkClips = await savedLandmarkClips(for: shareable)
         let built = try SharePacketBuilder.selections(
             for: shareable,
             item: item,
             includesAcousticEvidence: includesAcousticEvidence,
             isNativeAudio: detail.isNativeAudio,
             mediaChapters: detail.mediaChapters,
-            originalVoice: { self.shareOriginalVoice(of: $0, durations: originalVoiceDurations) }
+            originalVoice: { self.shareOriginalVoice(of: $0, durations: originalVoiceDurations) },
+            landmarkClips: { landmarkClips[$0.interjection.id] }
         )
         var machineEvidence = built.machineEvidence
         let mapProposals = SharePacketBuilder.mapProposals(
-            read.source.mapProposals, currentProposalID: read.source.currentMapProposalId, for: item)
+            read.source.mapProposals, currentProposalID: read.source.currentMapProposalId, for: item,
+            mediaChapters: detail.mediaChapters)
         let fingerprintSpines = read.source.fingerprintSpine.map { [$0] } ?? []
         let phraseSketches = read.source.phraseSketch.map { [$0] } ?? []
         if let spine = fingerprintSpines.first {

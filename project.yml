@@ -108,6 +108,11 @@ targets:
       - path: App/SpokenMarginsApp/Resources/VoiceCatalog
         type: folder
         buildPhase: resources
+      # The welcome piece (#4712): recorded audio rendered on the Mac with Phonon, its text and chapter marks, so a
+      # cold install hears it with no network and no Terms. Under 1 MB together (Cole, 2026-10-05).
+      - path: App/SpokenMarginsApp/Resources/Welcome
+        type: folder
+        buildPhase: resources
       - path: Contracts/voice-models/licenses
         type: folder
         buildPhase: resources
@@ -197,6 +202,7 @@ targets:
         # Whether Google Docs is installed decides "Open in Google Docs" or "Get Google Docs" on the copy steps (#2998).
         LSApplicationQueriesSchemes:
           - googledocs
+          - obsidian
         CFBundleURLTypes:
           - CFBundleURLName: SpokenMarginsCompactControls
             CFBundleURLSchemes:
@@ -228,6 +234,13 @@ targets:
             LSHandlerRank: Alternate
             LSItemContentTypes:
               - org.opml.opml
+          # The web listener's "Back up all Margins" file, a .zip of packets (#4719). Alternate: one more choice in Open
+          # In, never the default for zips; a .zip with no Margins in it says so.
+          - CFBundleTypeName: Margins backup
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.zip-archive
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: com.spokenmargins.package
             UTTypeDescription: Spoken Margins Package
@@ -305,6 +318,11 @@ targets:
       - path: Packages/SessionKit/Sources/SessionKit/WatchDiagnostics.swift
       # The plates' colours, read by the Watch and by the contrast audit (#3731). Foundation only.
       - path: Packages/SessionKit/Sources/SessionKit/WatchPlatePalette.swift
+      # The watch-face complication's link (#5621), shared with the widget extension below.
+      - path: Packages/SessionKit/Sources/SessionKit/WatchOneTapRecord.swift
+    dependencies:
+      # The watch-face complication (#5621), embedded in the Watch app's PlugIns.
+      - target: SpokenMarginsWatchWidget
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.spokenmargins.native.watchkitapp
@@ -327,6 +345,37 @@ targets:
         # Tapping any of the phone's Live Activities in the Watch Smart Stack opens this app, instead of a
         # wrapper that says to open the iPhone. An empty array means every activity type (watchOS 11.1+).
         WKSupportsLiveActivityLaunchAttributeTypes: []
+        # The complication opens the app with spokenmargins://watch-record (#5621).
+        CFBundleURLTypes:
+          - CFBundleURLName: com.spokenmargins.native.watchkitapp
+            CFBundleURLSchemes:
+              - spokenmargins
+  # The watch-face complication (#5621): one tap from the face opens the Watch app recording. A launcher with no live
+  # state, so it needs no App Group; it compiles one SessionKit file, the link it carries.
+  SpokenMarginsWatchWidget:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - path: App/SpokenMarginsWatchWidget/Sources
+        type: syncedFolder
+      - path: Packages/SessionKit/Sources/SessionKit/WatchOneTapRecord.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.spokenmargins.native.watchkitapp.widget
+        CODE_SIGN_STYLE: Automatic
+        CURRENT_PROJECT_VERSION: "39"
+        MARKETING_VERSION: "0.1"
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "4"
+        SKIP_INSTALL: YES
+    info:
+      path: App/SpokenMarginsWatchWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Spoken Margins
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
   SpokenMarginsGate2Widget:
     type: app-extension
     platform: iOS
