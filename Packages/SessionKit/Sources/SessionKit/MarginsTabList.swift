@@ -51,6 +51,32 @@ public enum MarginsTabList {
         }
     }
 
+    /// A friend's Margins among `rows`, and who sent them (#5706): what the Margins tab counts and what the pane's count
+    /// line names. One rule for both, so the tab's number is the friend rows that Shared lists.
+    public static func friendMargins(_ rows: [MarginsControlCenter.Row]) -> FriendMargins {
+        let friends = rows.filter(FriendMargins.isFriend)
+        // One sender per name: rows carry no layer id, so two friends with the same name read as one (Default 9).
+        let senders = SharedMarginTally.mergedSenders(friends.map { SharedMarginTally.Sender(name: $0.senderLabel, count: 1) })
+        return FriendMargins(count: friends.count, senders: senders)
+    }
+
+    /// The same count straight from the item, for the playback screen's tab, which redraws on every clock tick: the rows
+    /// `MarginsControlCenter.rows(item:hiddenSenders:)` would mark as a friend's, without building their threads.
+    /// `FriendMarginsCountTests` holds the two equal.
+    public static func friendMargins(item: ItemDetailState, hiddenSenders: HiddenSenders = HiddenSenders()) -> FriendMargins {
+        let layers = hiddenSenders.visible(item.importedCommentaryLayers.filter {
+            $0.itemId == item.id && $0.deletedAt == nil && !$0.isStopLayer
+        })
+        var seen = Set<String>()
+        var senders: [SharedMarginTally.Sender] = []
+        for layer in layers {
+            let margins = hiddenSenders.visible(item.importedCommentaryInterjections[layer.id] ?? [])
+            let count = margins.filter { $0.layerId == layer.id && seen.insert($0.id).inserted }.count
+            senders.append(SharedMarginTally.Sender(name: MarginLayerSynthesis.label(layer.displayLabel), count: count))
+        }
+        return FriendMargins(count: seen.count, senders: SharedMarginTally.mergedSenders(senders))
+    }
+
     /// Which way "Jump to this Margin" goes from the playhead: its skip icon points forward or back.
     public enum JumpDirection: Equatable, Sendable {
         case forward
@@ -63,6 +89,32 @@ public enum MarginsTabList {
         guard let target = row.startHereMs else { return .forward }
         return target > playheadMs ? .forward : .backward
     }
+}
+
+/// A friend's Margins on an item, and who sent them (#5706). A friend's row is one that isn't yours and isn't an AI
+/// stop (#5475): a reply of yours in a friend's thread is yours, and a stop set comes from your AI, not a friend. The
+/// Margins tab used to count every imported Margin, stops included, while the pane's count held yours too, so a listener
+/// read "Margins 4" over "6 Margins" and couldn't tell why.
+public struct FriendMargins: Equatable, Sendable {
+    public let count: Int
+    /// Merged and ordered as the Library row orders them (`SharedMarginTally.mergedSenders`).
+    public let senders: [SharedMarginTally.Sender]
+
+    public static let none = FriendMargins(count: 0, senders: [])
+
+    public init(count: Int, senders: [SharedMarginTally.Sender]) {
+        self.count = max(0, count)
+        self.senders = senders
+    }
+
+    public static func isFriend(_ row: MarginsControlCenter.Row) -> Bool { !row.isYours && !row.isStop }
+
+    /// "Ada", "Ada and Sam", "3 friends": the Library row's words, a long name cut.
+    public var who: String { SharedMarginTally.whoWords(senders, spoken: false) }
+    /// The same with whole names, for VoiceOver.
+    public var whoSpoken: String { SharedMarginTally.whoWords(senders, spoken: true) }
+    /// For a line too narrow for two names: "2 friends". Otherwise `who`.
+    public var whoShort: String { senders.count == 2 && senders.contains(where: \.isNamed) ? "2 friends" : who }
 }
 
 /// The arrival preview (owner's prototype v3): its own screen before listening starts, a welcome line over the same

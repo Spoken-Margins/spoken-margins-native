@@ -40,7 +40,7 @@ extension SharedMarginTally {
     }
 
     /// Senders merged by `key`; the unnamed with no id are one sender. Most Margins first, then by name.
-    static func mergedSenders(_ senders: [Sender]) -> [Sender] {
+    public static func mergedSenders(_ senders: [Sender]) -> [Sender] {
         var order: [String] = []
         var merged: [String: Sender] = [:]
         for sender in senders where sender.count > 0 {
@@ -103,6 +103,13 @@ extension SharedMarginTally {
     /// "1 reply", "2 new replies": `new` goes before the noun when everything is new.
     private static func count(_ n: Int, noun: String, plural: String, isNew: Bool) -> String {
         "\(n) \(isNew ? "new " : "")\(n == 1 ? noun : plural)"
+    }
+
+    /// The Library row's words for who sent Margins, for another place that names them (the player's Margins pane,
+    /// #5706): "Ada", "a friend", "Ada and Sam", "friends", "3 friends". `senders` are already merged
+    /// (`mergedSenders`); `spoken` gives VoiceOver the whole name, not the cut one.
+    public static func whoWords(_ senders: [Sender], spoken: Bool) -> String {
+        who(senders, spoken: spoken)
     }
 
     /// The words for who. On screen a long name is cut (`shownName`); spoken, VoiceOver gets the whole name, since
