@@ -1,7 +1,7 @@
 // The packet's optional landmark fingerprint part (#6017), read and written as the app does
 // (Packages/SessionKit/Sources/SessionKit/LandmarkFingerprintModels.swift). The reader is lenient: a part it can't use
 // is skipped, never a reason to refuse the friend's Margins; within it, an entry out of bounds is dropped whole.
-import { ALGORITHM, MINIMUM_CLIP_DURATION_MS, decodeHashes, type LandmarkClip } from '../shared/landmark/fingerprint.ts';
+import { ALGORITHM, MINIMUM_CLIP_DURATION_MS, decodeHashes, type LandmarkClip } from '../shared/landmark/hashes.ts';
 import type { MarginLandmark } from '../shared/model.ts';
 import { LANDMARK_FINGERPRINTS_ID, LANDMARK_FINGERPRINTS_VERSION } from './format.ts';
 

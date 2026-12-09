@@ -25,10 +25,9 @@ import { contextLine, contextText } from './logic/arrival-card.ts';
 import { useRelay, useUi } from './ui.tsx';
 import { seekOffset } from './logic/skip.ts';
 import { isPodcastAudio, pinCopy, rangeReader, savesData, swapSource, type PinnedCopy } from './logic/pinned-copy.ts';
-import { recordLandmark as recordLandmarkClips } from './logic/landmark-record.ts';
 import { placedTimes, placementRequests } from './logic/landmark-place.ts';
-import { DEFAULT_BYTE_BUDGET, placeMargins as placeByLandmarks } from '../shared/landmark/placer.ts';
-import { decodeAt8k } from './landmark-audio.ts';
+/** The landmark scan's heavy half, loaded only when a podcast is scanned and kept out of the offline shell (#6017). */
+const landmarkRuntime = () => import('./landmark-runtime.ts');
 
 const SAVE_EVERY_MS = 5000;
 /** How long a written Margin stays on the screen after its moment. */
@@ -1119,7 +1118,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     const { totalBytes, playUrl } = loaded;
     const found = new Map<string, number>();
-    placeByLandmarks(requests, {
+    landmarkRuntime()
+      .then(({ placeMargins, decodeAt8k, DEFAULT_BYTE_BUDGET }) => placeMargins(requests, {
       totalBytes,
       fetch: rangeReader(playUrl, totalBytes, (url, init) => fetch(url, init), controller.signal),
       decode: decodeAt8k,
@@ -1131,7 +1131,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         found.set(marginId, listenerMediaTimeMs / 1000);
         dataRef.current.setPlacedTimes(new Map(found));
       },
-    })
+    }))
       .then((report) => {
         if (controller.signal.aborted || copy.current !== loaded) return;
         dataRef.current.setPlacedTimes(placedTimes(report.outcomes));
@@ -1145,11 +1145,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (margin.author || !loaded || loaded.episodeId !== margin.episodeId || loaded.totalBytes === undefined) return;
     if (savesData(typeof navigator === 'undefined' ? undefined : (navigator as Navigator & { connection?: { saveData?: boolean } }))) return;
     const { totalBytes, playUrl } = loaded;
-    void recordLandmarkClips(margin.atSeconds, {
-      totalBytes,
-      fetch: rangeReader(playUrl, totalBytes, (url, init) => fetch(url, init)),
-      decode: decodeAt8k,
-    })
+    void landmarkRuntime()
+      .then(({ recordLandmark: recordClips, decodeAt8k }) => recordClips(margin.atSeconds, {
+        totalBytes,
+        fetch: rangeReader(playUrl, totalBytes, (url, init) => fetch(url, init)),
+        decode: decodeAt8k,
+      }))
       .then((landmark) => (landmark ? dataRef.current.setLandmark(margin.id, margin.atSeconds, landmark) : undefined))
       // A clip that couldn't be kept leaves the Margin as it was saved: it plays at its time, as before.
       .catch(() => undefined);

@@ -5,7 +5,7 @@
 // Logic modules are plain TypeScript run by Node 24's type stripping: erasable syntax only (no `enum`,
 // no `namespace`, no parameter properties), and relative imports carry their `.ts` extension.
 
-import type { LandmarkClip } from './landmark/fingerprint.ts';
+import type { LandmarkClip } from './landmark/hashes.ts';
 
 /** A podcast or Substack publication the listener follows. */
 export interface Show {

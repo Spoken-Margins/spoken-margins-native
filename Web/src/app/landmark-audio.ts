@@ -1,6 +1,6 @@
 // The browser's half of the landmark recording and placement (#6017): MP3 bytes of the pinned copy, from a frame
 // boundary, decoded to 8 kHz mono by the browser's own decoder. Nothing here is kept or sent anywhere.
-import { SAMPLE_RATE } from '../shared/landmark/fingerprint.ts';
+import { SAMPLE_RATE } from '../shared/landmark/hashes.ts';
 
 /** Decodes MP3 bytes (starting at a frame) to mono samples at the fingerprint's 8 kHz. Throws when the browser can't. */
 export async function decodeAt8k(mp3: Uint8Array): Promise<Float32Array> {

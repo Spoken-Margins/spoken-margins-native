@@ -3,7 +3,7 @@
 // every reader of a Margin's time (Autoplay's crossing, the Margins list's starts, the arrival countdown) uses the placed
 // time without knowing about placement. A placed Margin keeps the sender's time in `senderAtSeconds`, and
 // `withoutPlacement` puts it back before a Margin is stored or written into a packet. Plain TypeScript with no DOM.
-import { decodeHashes } from '../../shared/landmark/fingerprint.ts';
+import { decodeHashes } from '../../shared/landmark/hashes.ts';
 import type { PlacementOutcome, PlacementRequest } from '../../shared/landmark/placer.ts';
 import type { Margin } from '../../shared/model.ts';
 
