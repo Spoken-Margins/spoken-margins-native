@@ -149,7 +149,29 @@ def compilation_cache_settings(root=None):
 # What Release changes in how Swift code is compiled (project.yml leaves the rest to Xcode's defaults): the optimiser
 # and whole-module compilation. The Debug configuration's DEBUG condition and testability stay, because the app tests
 # use DEBUG-only seeds and probes; only how the code is optimised, and so how deep its stack frames are, changes.
-OPTIMIZED_SETTINGS = ('SWIFT_OPTIMIZATION_LEVEL=-O', 'SWIFT_COMPILATION_MODE=wholemodule', 'GCC_OPTIMIZATION_LEVEL=s')
+#
+# Every target gets Release's optimiser except the test bundles (#6050). The app, its extensions and its packages are
+# what an iPhone runs, so they compile -O whole-module as in Release. A test bundle's own code is not on the phone, and
+# a whole-module -O compile of SpokenMarginsAppTests (thousands of tests) ran past the build's 45-minute limit in all
+# three release-launch runs on 2026-12-09 (killed while compiling it, after the app had compiled). The test bundles
+# compile as in Debug: their few frames sit at the bottom of the main thread's stack, under the app's optimised screens
+# that the 1 MB guard is there to measure, and an unoptimised frame is as large or larger, so it adds margin, not slack.
+# Xcode evaluates `$(NAME_$(TARGET_NAME):default=X)` in each target (swift-build's macro parser: a name composed from
+# another setting, then the `default` operator), so a test bundle reads its own entry and every other target reads X.
+OPTIMIZED_TEST_BUNDLES = ('SpokenMarginsAppTests', 'SpokenMarginsAppUITests')
+OPTIMIZED_SETTINGS = (
+    'SWIFT_OPTIMIZATION_LEVEL=$(SM_SWIFT_OPTIMIZATION_$(TARGET_NAME):default=-O)',
+    'SWIFT_COMPILATION_MODE=$(SM_SWIFT_COMPILATION_MODE_$(TARGET_NAME):default=wholemodule)',
+    'GCC_OPTIMIZATION_LEVEL=s',
+    *[f'SM_SWIFT_OPTIMIZATION_{name}=-Onone' for name in OPTIMIZED_TEST_BUNDLES],
+    *[f'SM_SWIFT_COMPILATION_MODE_{name}=singlefile' for name in OPTIMIZED_TEST_BUNDLES],
+)
+# The optimised app compiles in about the time the Release build takes (38 to 40 minutes on a hosted Mac, #6050);
+# the Debug-mode test bundle adds minutes. The limit is a ceiling, not the plan: release-launch's 120-minute job holds
+# about 4 minutes of setup, 40 of Release build, this build, the screen tests and the launch, so it has room while this
+# build stays near 50 minutes. Its measured minutes are in each run's release-launch.json; one near the limit is the
+# signal to move the screen tests to their own job.
+OPTIMIZED_BUILD_TIMEOUT = 3600
 
 
 def optimization_settings(environ=None):
@@ -2468,7 +2490,7 @@ class Run:
             stamp.unlink(missing_ok=True)
             self.command('build-for-testing', base + package_cache_settings() + compilation_cache_settings() + ['build-for-testing'],
                          # An optimised whole-module build gets no hits from the Debug compilation cache (#6028).
-                         timeout=2700 if optimized else 900)
+                         timeout=OPTIMIZED_BUILD_TIMEOUT if optimized else 900)
             log = self.output / 'build-for-testing.log'
             self.manifest['compilation_cache'] = compilation_cache_hits(log.read_text(errors='replace')) \
                 if log.is_file() else None

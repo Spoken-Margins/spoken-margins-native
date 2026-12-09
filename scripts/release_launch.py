@@ -15,7 +15,9 @@ What `run` does, in order (each step's failure is the check's failure):
 1. Compiles the app in the Release configuration for the simulator, exactly as configured for the phone apart from the
    architecture and signing (#5996 was a compiler crash only Release hit).
 2. Runs the screen-opening app tests (RELEASE_LAUNCH_TESTS) on optimised code: verify-tests.py with SM_XCODE_OPTIMIZE=1
-   adds Release's optimiser and whole-module settings to the Debug test build. The tests can't build in Release itself:
+   adds Release's optimiser and whole-module settings to the Debug test build for every target but the test bundles,
+   which compile as in Debug (#6050: their whole-module -O compile alone ran past the build limit; their code is not
+   on the phone). The tests can't build in Release itself:
    they use DEBUG-only seeds and probes, and Release has no DEBUG (Claude audit on 117f421). They run through
    main_t3.py's T3 machinery on a fresh simulator clone, and every simulator run of the app holds its main thread to
    1,008 KB (IPhoneStackLimit, #5995), so a screen that would overflow an iPhone's stack crashes the test here.
