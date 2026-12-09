@@ -345,7 +345,7 @@ final class Gate1AppModel: ObservableObject {
     @Published var followingShows = FollowingShowsState() // Following's rows, entries and looked times (#1865)
     @Published var followedEntryImports = FollowedEntryImports() // Following fetches, and which ones a ▶ tap waits on (#5328)
     /// The latest Play now or Add and open from Following; any later open or start makes it stale (#2124).
-    var followedPlayIntent = CurrentRequest()
+    var followedPlayIntent = CurrentRequest(); var itemPlayIntent = ItemPlayIntent() // the second: a row's ▶ waiting for the page's Play (#5704)
     @Published var isFollowingSelectedSource = false
     @Published var sourceLinkGate = SourceLinkImportGate() // #2135: counts overlapping imports
     @Published var sourceLinkCandidateReview: SourceLinkCandidateReviewState?

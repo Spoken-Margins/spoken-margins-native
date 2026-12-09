@@ -353,9 +353,12 @@ struct ClubScreen: View {
         }
     }
 
-    /// The Library row's ▶ path, so a friend's Margins behind the listener's place are offered first, never skipped (#357).
+    /// The Library row's ▶ path, so a friend's Margins behind the listener's place are offered first, never skipped (#357),
+    /// and a friend's unstarted item opens to the arrival preview when its page would show it (#5704).
     private func playItem(_ itemId: String) {
-        model.continueListening(itemId: itemId, offersCatchUp: true) { pendingNewMarginsOffer = $0 }
+        model.startFromRow(itemId: itemId) {
+            model.continueListening(itemId: itemId, offersCatchUp: true) { pendingNewMarginsOffer = $0 }
+        }
     }
 
     private func itemLine(_ thread: ClubThread) -> String {

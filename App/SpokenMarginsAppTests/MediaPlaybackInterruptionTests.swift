@@ -894,6 +894,67 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
         XCTAssertNil(model.marginMoment, "and it is not a review")
     }
 
+    /// #5704: ▶ on the Library row of a friend's item the listener never started brings up the arrival preview, as Play
+    /// on the item page does. The row opens the item and asks the page's own condition (`arrivalPreviewDue`); the page
+    /// then presses Play, which shows the preview. Before, the row started the episode and the preview never showed.
+    func testLibraryRowPlayOnAFriendsUnstartedItemOpensTheArrivalPreview() async throws {
+        let fixture = try SharedMarginHearingFixture(itemID: "real-source", makeWAV: makeTestWAV, layerIsMuted: false)
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        defer { model.endMarginMoment(); model.pause() }
+        try model.refreshLibraryRows(store: fixture.store)
+        let row = try XCTUnwrap(model.libraryItems.first { $0.id == "real-source" })
+        model.openHome()
+
+        var offered: NewMarginsOfferRequest?
+        libraryRowPlay(row, model: model) { offered = $0 }
+        await model.settleItemOpen()
+
+        XCTAssertNotEqual(model.snapshot.itemId, "real-source", "nothing plays before the listener picks a start")
+        XCTAssertNil(offered, "and nothing is asked")
+        XCTAssertEqual(model.screen, .item, "the item's page shows, to present the preview")
+        XCTAssertEqual(model.selectedItem.id, "real-source")
+        XCTAssertTrue(model.arrivalPreviewDue(itemId: "real-source"), "the page's Play gives the same answer: the preview")
+        XCTAssertTrue(model.takeRowStartPlay(itemId: "real-source"), "the page presses Play once it shows")
+        XCTAssertFalse(model.takeRowStartPlay(itemId: "real-source"), "once: a later visit to the page presses nothing")
+    }
+
+    /// #5704 Done when 2: an item the listener has begun, with a friend's Margin behind the place, still asks the "New
+    /// Margins to hear" question from the row (#474), and its page's condition agrees that no preview is due.
+    func testLibraryRowPlayOnAStartedItemStillAsksAboutMarginsBehindThePlace() async throws {
+        let fixture = try SharedMarginHearingFixture(itemID: "real-source", makeWAV: makeTestWAV, layerIsMuted: false)
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        defer { model.endMarginMoment(); model.pause() }
+        // A saved place at 0:12, past the friend's Margin at 0:01.
+        try fixture.store.saveSession(Session(
+            id: "saved", itemId: "real-source", updatedAt: Date(), status: "in_progress", phase: .itemPlayback,
+            currentTargetType: .itemTextTTS, currentTargetId: "real-source",
+            position: Position(charOffset: 0, mediaTimeMs: 12_000), completionPercent: 40, playbackRate: 1))
+        try model.refreshLibraryRows(store: fixture.store)
+        let row = try XCTUnwrap(model.libraryItems.first { $0.id == "real-source" })
+        model.openHome()
+
+        var offered: NewMarginsOfferRequest?
+        libraryRowPlay(row, model: model) { offered = $0 }
+        await model.settleItemOpen()
+
+        XCTAssertEqual(offered?.entries.map(\.interjection.id), [fixture.record.id], "the row asks about the Margin behind the place")
+        XCTAssertEqual(model.screen, .home, "the page never shows")
+        XCTAssertFalse(model.takeRowStartPlay(itemId: "real-source"))
+        model.openItem(id: "real-source")
+        XCTAssertFalse(model.arrivalPreviewDue(itemId: "real-source"), "the page's Play gives the same answer: no preview")
+    }
+
+    /// The Library row's ▶, through the row the Library builds.
+    private func libraryRowPlay(_ row: LibraryItemRow, model: Gate1AppModel, offer: @escaping (NewMarginsOfferRequest) -> Void) {
+        let flows = LibraryItemRowFlows()
+        flows.row(
+            row, in: .library, model: model, artworkURL: nil, queuedItemIds: [], mayShowLoaded: true,
+            showsFinishedCheck: false, offer: offer, onOpen: {}
+        ).onPlay()
+    }
+
     /// #474 review: a Margin voice already playing when a review starts stops, instead of playing over it, and its
     /// end no longer owes the source back, which would resume the episode mid-review.
     func testStartingAReviewStopsTheMarginVoiceAlreadyPlaying() throws {

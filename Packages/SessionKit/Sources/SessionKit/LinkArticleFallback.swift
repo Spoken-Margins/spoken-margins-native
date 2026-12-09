@@ -86,6 +86,8 @@ public struct LinkArticleFallbackError: LocalizedError, Equatable, Sendable {
     }
 
     public var errorDescription: String? {
-        "This link has no podcast audio, and its article text could not be read. \(extractorFailure)"
+        // A missing page is that, not an unreadable article: the Import Inbox row says so on its own (#5644).
+        if MissingPageCheck.isMissingPageReason(extractorFailure) { return extractorFailure }
+        return "This link has no podcast audio, and its article text could not be read. \(extractorFailure)"
     }
 }

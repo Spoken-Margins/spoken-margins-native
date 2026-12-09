@@ -310,7 +310,7 @@ private struct InLibraryEpisodeRow: View {
             let action = QueueRowAction.action(forItem: itemId, queuedItemIds: playQueue.itemIds)
             HStack(spacing: 0) {
                 label
-                    .accessibilityAction(named: "Play") { model.startItem(id: itemId) }
+                    .accessibilityAction(named: "Play") { model.startFromRow(itemId: itemId) { model.startItem(id: itemId) } } // #5704
                     .accessibilityAction(named: action.title) { model.toggleQueue(itemId: itemId) }
                 Menu { actions(itemId: itemId, action: action) } label: {
                     Image(systemName: "ellipsis.circle")
@@ -358,7 +358,7 @@ private struct InLibraryEpisodeRow: View {
 
     @ViewBuilder
     private func actions(itemId: String, action: QueueRowAction) -> some View {
-        Button { model.startItem(id: itemId) } label: { Label("Play", systemImage: "play.fill") }
+        Button { model.startFromRow(itemId: itemId) { model.startItem(id: itemId) } } label: { Label("Play", systemImage: "play.fill") }
         Button { model.toggleQueue(itemId: itemId) } label: { Label(action.title, systemImage: action.systemImage) }
     }
 }
