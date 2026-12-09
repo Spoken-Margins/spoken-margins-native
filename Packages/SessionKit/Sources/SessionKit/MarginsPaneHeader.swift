@@ -38,6 +38,10 @@ public struct MarginsPaneHeader: Equatable, Sendable {
         public var words: String
         /// The same for a line too narrow for two names: "4 from 2 friends".
         public var shortWords: String
+        /// The last resort beside Autoplay on a small phone, where even "6 from 2 friends" was cut (hosted look on an
+        /// iPhone SE width): the number alone after the friends glyph, as the tab draws it. Only for two or more friends;
+        /// one friend's long name is cut instead, and the rows below name everyone.
+        public var tightWords: String
         /// What VoiceOver reads, with whole names: "4 from Ada and Sam".
         public var spoken: String
 
@@ -46,6 +50,7 @@ public struct MarginsPaneHeader: Equatable, Sendable {
             let lead = friends.count >= shownCount ? "from" : "\(friends.count) from"
             words = "\(lead) \(friends.who)"
             shortWords = "\(lead) \(friends.whoShort)"
+            tightWords = friends.senders.count >= 2 ? String(friends.count) : shortWords
             spoken = "\(lead) \(friends.whoSpoken)"
         }
     }

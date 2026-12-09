@@ -170,7 +170,8 @@ struct MarginsCountLine: View {
 
 /// "· 👥 4 from Ada" after the pane's count (#5706 Design): whose of the shown Margins a friend sent, with the glyph the
 /// Margins tab draws beside the same number. Plum, the app's friends colour, at its dark value on the always-dark plate.
-/// Two names give way to "2 friends" before a name is cut. One element for VoiceOver, which reads the whole names.
+/// Two names give way to "2 friends", then to the number alone, before anything is cut. One element for VoiceOver, which
+/// reads the whole names.
 struct MarginsFromWords: View {
     let from: MarginsPaneHeader.From
 
@@ -182,7 +183,8 @@ struct MarginsFromWords: View {
                 .font(.caption2.weight(.semibold))
             ViewThatFits(in: .horizontal) {
                 Text(from.words)
-                Text(from.shortWords).truncationMode(.tail)
+                Text(from.shortWords)
+                Text(from.tightWords).truncationMode(.tail)
             }
             .font(.caption.weight(.medium))
         }

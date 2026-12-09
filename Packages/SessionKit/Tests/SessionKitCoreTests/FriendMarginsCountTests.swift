@@ -205,6 +205,7 @@ final class FriendMarginsCountTests: XCTestCase {
         XCTAssertEqual(two.tabSpoken, "Margins, 6 from Ada and Sam")
         XCTAssertEqual(two.pane(.all).fromWords, "6 from Ada and Sam")
         XCTAssertEqual(two.pane(.all).from?.shortWords, "6 from 2 friends")
+        XCTAssertEqual(two.pane(.all).from?.tightWords, "6")
 
         let three = labels(item(friends: [ada, sam, rae]))
         XCTAssertEqual(three.tabSpoken, "Margins, 7 from 3 friends")
@@ -228,6 +229,8 @@ final class FriendMarginsCountTests: XCTestCase {
         let labels = labels(item(friends: [Friend(layerId: "layer-long", digest: adaDigest, label: long, count: 4)]))
         XCTAssertEqual(labels.pane(.all).fromWords, "4 from Bartholomew Fitzgerald-…")
         XCTAssertEqual(labels.pane(.all).from?.spoken, "4 from \(long)")
+        // One friend: the name is cut on a small phone rather than dropped.
+        XCTAssertEqual(labels.pane(.all).from?.tightWords, "4 from Bartholomew Fitzgerald-…")
         XCTAssertEqual(labels.tabSpoken, "Margins, 4 from \(long)")
     }
 }
