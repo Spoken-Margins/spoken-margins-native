@@ -118,7 +118,6 @@ private struct LiveSessionActivitySmallCard: View {
     }
 
     private var statusLine: String {
-        if state.hasEnded { return "Ended" }
         return state.isRecordingNow ? "Recording a Margin" : liveSessionMarkLabel(state.markCount)
     }
 
@@ -137,7 +136,7 @@ private struct LiveSessionActivitySmallCard: View {
                     .minimumScaleFactor(0.76)
                 Group {
                     if let stopped = state.endedAt {
-                        Text(stopped, style: .time)
+                        Text("Ended \(stopped, style: .time)")
                     } else {
                         Text(state.clockOrigin ?? sessionStartedAt, style: .timer)
                     }
@@ -145,6 +144,7 @@ private struct LiveSessionActivitySmallCard: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.white)
                 .lineLimit(1)
+                .minimumScaleFactor(0.76)
                 Text(statusLine)
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.8))
