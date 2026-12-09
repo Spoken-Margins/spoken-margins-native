@@ -173,4 +173,42 @@ final class Gate1LibrarySeedingTests: XCTestCase {
                       model.diagnostics["libraryBootstrap"] ?? "no libraryBootstrap diagnostic")
         XCTAssertEqual(try Data(contentsOf: databaseURL), unreadable, "the unreadable library file is left as it was")
     }
+
+    /// #3752: a cold launch reads the Library off the main thread and ends with the same Library as the main-thread
+    /// bootstrap, then runs its `afterward` (the first-run opening's setup) once, and `settled()` returns after it.
+    func testTheLaunchReadEndsWithTheSameLibraryAndRunsAfterwardOnce() async throws {
+        try saveExistingItem()
+        let reference = bootstrappedModel()
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: databaseURL)
+        var afterwardRuns = 0
+
+        model.bootstrapLibraryAtLaunch { afterwardRuns += 1 }
+        await model.launchLibraryRead.settled()
+
+        XCTAssertEqual(afterwardRuns, 1)
+        XCTAssertFalse(model.launchLibraryRead.isReading)
+        XCTAssertEqual(model.libraryItems.map(\.id), reference.libraryItems.map(\.id))
+        XCTAssertEqual(model.diagnostics["libraryBootstrap"], reference.diagnostics["libraryBootstrap"])
+        XCTAssertNil(model.libraryAccessError)
+    }
+
+    /// #3752: a caller that needs the Library while the launch's read runs (a link, a Shortcut) finishes the launch on the
+    /// main thread at once; the launch's own read is then dropped, and `afterward` still runs once.
+    func testACallerDuringTheLaunchReadFinishesItAndTheLaunchReadIsDropped() async throws {
+        try saveExistingItem()
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: databaseURL)
+        var afterwardRuns = 0
+
+        model.bootstrapLibraryAtLaunch { afterwardRuns += 1 }
+        XCTAssertTrue(model.launchLibraryRead.isReading, "the read is on its way, the Library not in yet")
+        model.bootstrapLibraryIfNeeded()
+
+        XCTAssertFalse(model.libraryItems.isEmpty, "the caller has its Library on the next line")
+        XCTAssertEqual(afterwardRuns, 1)
+        let items = model.libraryItems.map(\.id)
+        await model.launchLibraryRead.settled()
+        for _ in 0..<20 { await Task.yield() } // let the launch's read come back and find it was taken over
+        XCTAssertEqual(afterwardRuns, 1, "the dropped launch read runs nothing")
+        XCTAssertEqual(model.libraryItems.map(\.id), items)
+    }
 }

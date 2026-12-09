@@ -27,8 +27,23 @@ extension Gate1AppModel {
         bootstrapLibraryIfNeeded()
     }
 
+    /// Opens the Library on the calling (main) thread. A cold launch uses `bootstrapLibraryAtLaunch()` instead, which reads
+    /// the Library off the main thread; a caller that can't wait, such as a link that arrives while that read runs, finishes
+    /// the launch here, and the launch's own read is then thrown away (#3752).
     func bootstrapLibraryIfNeeded() {
-        guard pendingUITestingSeed != nil || (libraryItems.isEmpty && store == nil) else { return }
+        if let pending = launchLibraryRead.takePending() {
+            finishLibraryBootstrap(pending, read: nil)
+            launchLibraryRead.runAfterTakeOver()
+            return
+        }
+        guard let start = startLibraryBootstrap() else { return }
+        finishLibraryBootstrap(start, read: nil)
+    }
+
+    /// The main-thread half before the Library read: opens the store, settles what a quit left behind, seeds the welcome
+    /// items. Nil when there is nothing to open, a UI-test seed finished the launch, or the store could not be opened.
+    func startLibraryBootstrap() -> LibraryBootstrapStart? {
+        guard pendingUITestingSeed != nil || (libraryItems.isEmpty && store == nil) else { return nil }
         SessionShareFiles.removeLeftovers() // files of a multi-session share whose sheet died with the app (#1528)
         removeInterruptedPDFOriginalWrites() // temporary files of an original PDF a quit cut short (#4338)
         do {
@@ -44,28 +59,29 @@ extension Gate1AppModel {
                 try UITestingLaunchSeedWriter.markListenerMarginSharedIfRequested(into: store)
                 try UITestingLaunchSeedWriter.seedFollowedShowIfRequested(into: store)
             case .firstRun: try store.reset() // then the launch goes on as a new install's does
-            case .fixture: resetAndSeed(); return
-            case .importedPDF: resetAndSeed(); try importObsidianMarkdownFiles(urls: [UITestingLaunchSeedWriter.writePDF()]); return
+            case .fixture: resetAndSeed(); return nil
+            case .importedPDF: resetAndSeed(); try importObsidianMarkdownFiles(urls: [UITestingLaunchSeedWriter.writePDF()]); return nil
             case .text, .offlinePodcast:
                 let seeded = try UITestingLaunchSeedWriter.write(seed, into: store)
                 try UITestingLaunchSeedWriter.seedFollowedShowIfRequested(into: store)
-                try seedUITesting(store: store, item: seeded); return
+                try seedUITesting(store: store, item: seeded); return nil
             }
-            var rows = try loadLibraryRows(store: store)
-            libraryWasEmptyAtLaunch = rows.isEmpty
-            if !UITestingHooks.suppressesFirstRun { runHeardFirstMarginMigration(libraryWasEmptyAtLaunch: rows.isEmpty) }
+            // Only whether the Library is empty: the full Library read waits for `finishLibraryBootstrap`, which a cold
+            // launch runs after reading it off the main thread (#3752). The items alone are what the rows are made from.
+            let libraryIsEmpty = try store.listItemSummaries().isEmpty
+            libraryWasEmptyAtLaunch = libraryIsEmpty
+            if !UITestingHooks.suppressesFirstRun { runHeardFirstMarginMigration(libraryWasEmptyAtLaunch: libraryIsEmpty) }
             let storedWelcomeSampleVersion = UserDefaults.standard.integer(
                 forKey: Self.welcomeSampleSeedVersionKey
             )
             if Self.shouldSeedWelcomeSample(
-                libraryIsEmpty: rows.isEmpty,
+                libraryIsEmpty: libraryIsEmpty,
                 storedVersion: storedWelcomeSampleVersion,
                 isUITesting: UITestingHooks.suppressesFirstRun
             ) {
                 let (item, map) = try makeAppOverviewSample()
                 try store.saveItem(item)
                 try store.saveListeningMap(map)
-                rows = try loadLibraryRows(store: store)
                 diagnostics["welcomeSample"] = "seeded:v\(Self.welcomeSampleSeedVersion)"
             }
             // A new install never gets the tour item (#5873): its one way to learn the app is the welcome.
@@ -77,7 +93,6 @@ extension Gate1AppModel {
                 try store.saveItem(Self.makeBundledGuidedOnboardingItem())
                 try store.saveListeningMap(Self.makeBundledGuidedOnboardingMap())
                 UserDefaults.standard.set(1, forKey: Self.guidedOnboardingSeedVersionKey)
-                rows = try loadLibraryRows(store: store)
                 diagnostics["guidedOnboardingItem"] = "bundled_fallback_seeded"
             }
             if !UITestingHooks.suppressesFirstRun,
@@ -92,14 +107,25 @@ extension Gate1AppModel {
             }
             let recordingDraftNotice = reconcileRecordingDrafts(store: store)
             sweepMarginEndTailBackups() // an Undo the app was killed before finishing: the removal stands (#5593)
+            return LibraryBootstrapStart(store: store, recordingDraftNotice: recordingDraftNotice)
+        } catch {
+            failLibraryBootstrap(error)
+            return nil
+        }
+    }
+
+    /// The rest, from the Library read on. `read` is that read made off the main thread; nil reads it here.
+    func finishLibraryBootstrap(_ start: LibraryBootstrapStart, read: LaunchLibraryRead.Result?) {
+        let store = start.store, recordingDraftNotice = start.recordingDraftNotice
+        do {
             // Installing the Supertonic client establishes the current render
             // signature. Re-project rows so startup readiness never reuses a
             // manifest from an obsolete voice or model identity.
             // The Recently Deleted rows come from this same read: the snapshot already holds deleted items, so a
             // second `listDeletedItemSummaries` pass would read the whole item table again (#2508).
-            let launchData = settleCollectionImports( // an import ended mid-way is settled before the first draw (#3769)
-                try LibraryReadSnapshot.read(store: store, hiddenSenders: hiddenSenders.current), store: store)
-            rows = LibraryRowBuilder.rows(from: launchData, context: startupAudioContext)
+            let snapshot = try read?.snapshot.get() ?? LibraryReadSnapshot.read(store: store, hiddenSenders: hiddenSenders.current)
+            let launchData = settleCollectionImports(snapshot, store: store) // an import ended mid-way is settled before the first draw (#3769)
+            let rows = LibraryRowBuilder.rows(from: launchData, context: startupAudioContext)
             let deletedRows = Self.recentlyDeletedRows(from: launchData)
             let hadMargin = try reconcileOnboardingEvidence(items: launchData.liveItems, store: store)
             settleFirstSessionAtLaunch(ownMarginAtLaunch: hadMargin) // #5873
@@ -116,7 +142,7 @@ extension Gate1AppModel {
             }), let engine {
                 activeItemId = restoredSession.itemId
                 snapshot = try engine.inspectSession(sessionId: restoredSession.id)
-                try prepareSourceMediaPlayback(itemId: restoredSession.itemId)
+                try prepareSourceMediaPlayback(itemId: restoredSession.itemId, protection: read?.protection)
                 selectedItem = try loadItemDetail(id: restoredSession.itemId, store: store)
                 diagnostics["restoredSession"] = restoredSession.id
                 diagnostics["restoredSessionMode"] = "paused_without_autoplay"
@@ -152,11 +178,15 @@ extension Gate1AppModel {
             }
             startForegroundAudioPreparationIfNeeded()
         } catch {
+            failLibraryBootstrap(error)
+        }
+    }
+
+    private func failLibraryBootstrap(_ error: Error) {
             libraryAccessError = "This build could not open your existing library. This attempt did not reset it. Do not use Reset Library or delete the app; install a compatible build and try again. Details: \(error.localizedDescription)"
             diagnostics["libraryBootstrap"] = "failed_without_reset:\(SafeErrorText.describe(error))"
             LaunchRecorder.shared?.markLibraryFailed()
             reportFailure(error, context: "Library bootstrap failed")
-        }
     }
 
     /// Finishes a UI-test launch whose seed writer has reset the store and added `item`.

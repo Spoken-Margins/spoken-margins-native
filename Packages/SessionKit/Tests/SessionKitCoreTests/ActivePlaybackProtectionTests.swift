@@ -130,4 +130,68 @@ final class ActivePlaybackProtectionTests: XCTestCase {
         XCTAssertEqual(ActivePlaybackProtection.move(in: store, toItem: "a", activePath: nil, labels: labels), 0, "already protected")
         XCTAssertEqual(labels.current, "")
     }
+
+    /// A cold launch reads the move's rows off the main thread and hands them to `move` (#3752, Build 39's watchdog kill):
+    /// the ledger ends up as a plain move leaves it, and `move` itself reads nothing.
+    func testAPrefetchedMoveLeavesTheLedgerAsAPlainMoveDoesAndReadsNothingItself() throws {
+        let cases: [(String?, String?)] = [
+            ("new", "PodcastAudio/new.mp3"), ("new", nil), ("fresh", "PodcastAudio/new.mp3"), ("nowhere", nil),
+            (nil, nil), ("old", nil), ("", nil), ("new", ""),
+        ]
+        for (itemId, activePath) in cases {
+            let name = "\(itemId ?? "nil") at \(activePath ?? "nil")"
+            let meter = StoreReadMeter()
+            let (store, path) = try makeStore(ledger, meter: meter)
+            let (twin, twinPath) = try makeStore(ledger)
+            defer { try? FileManager.default.removeItem(atPath: path); try? FileManager.default.removeItem(atPath: twinPath) }
+
+            let prefetch = ActivePlaybackProtection.prefetch(in: store, toItem: itemId, activePath: activePath)
+            meter.reset()
+            let changed = ActivePlaybackProtection.move(in: store, toItem: itemId, activePath: activePath, prefetched: prefetch)
+            let reads = meter.totals(for: "loadOwnedOfflineAssets(category:itemId:relativePath:holding:)")
+            let twinChanged = ActivePlaybackProtection.move(in: twin, toItem: itemId, activePath: activePath)
+
+            XCTAssertEqual(reads.calls, 0, "\(name): the prefetch stands in for the ledger scan")
+            XCTAssertEqual(changed, twinChanged, name)
+            XCTAssertEqual(
+                Dictionary(uniqueKeysWithValues: try store.loadOwnedOfflineAssets().map { ($0.id, $0.protections) }),
+                Dictionary(uniqueKeysWithValues: try twin.loadOwnedOfflineAssets().map { ($0.id, $0.protections) }),
+                name
+            )
+        }
+    }
+
+    /// A prefetch made for another item or another path is not this move's rows: `move` reads its own.
+    func testAPrefetchForAnotherItemOrPathIsNotUsed() throws {
+        for (prefetchItem, prefetchPath) in [("old", nil), ("new", nil), (nil, "PodcastAudio/new.mp3")] as [(String?, String?)] {
+            let (store, path) = try makeStore(ledger)
+            let (twin, twinPath) = try makeStore(ledger)
+            defer { try? FileManager.default.removeItem(atPath: path); try? FileManager.default.removeItem(atPath: twinPath) }
+
+            let stale = ActivePlaybackProtection.prefetch(in: store, toItem: prefetchItem, activePath: prefetchPath)
+            ActivePlaybackProtection.move(in: store, toItem: "new", activePath: "PodcastAudio/new.mp3", prefetched: stale)
+            ActivePlaybackProtection.move(in: twin, toItem: "new", activePath: "PodcastAudio/new.mp3")
+
+            XCTAssertEqual(
+                Dictionary(uniqueKeysWithValues: try store.loadOwnedOfflineAssets().map { ($0.id, $0.protections) }),
+                Dictionary(uniqueKeysWithValues: try twin.loadOwnedOfflineAssets().map { ($0.id, $0.protections) }),
+                "prefetch for \(prefetchItem ?? "nil") at \(prefetchPath ?? "nil")"
+            )
+        }
+    }
+
+    /// A row the item gained after the prefetch (a download that finished in between) still gets the protection.
+    func testARowTheItemGainedAfterThePrefetchIsStillProtected() throws {
+        let (store, path) = try makeStore(ledger)
+        defer { try? FileManager.default.removeItem(atPath: path) }
+
+        let prefetch = ActivePlaybackProtection.prefetch(in: store, toItem: "new", activePath: nil)
+        try store.saveOwnedOfflineAsset(asset("new-late", item: "new"))
+        ActivePlaybackProtection.move(in: store, toItem: "new", activePath: nil, prefetched: prefetch)
+
+        let rows = Dictionary(uniqueKeysWithValues: try store.loadOwnedOfflineAssets().map { ($0.id, $0.protections) })
+        XCTAssertEqual(rows["new-late"], [.activePlayback])
+        XCTAssertEqual(rows["new-1"], [.activePlayback])
+        XCTAssertEqual(rows["old"], [], "the prefetched holder still loses it")
+    }
 }

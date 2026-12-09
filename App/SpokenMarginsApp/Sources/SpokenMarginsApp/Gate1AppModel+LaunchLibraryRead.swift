@@ -1,0 +1,127 @@
+import Foundation
+import SessionKit
+import SessionKitPersistence
+
+/// A Library bootstrap between its main-thread start and its Library read (#3752).
+struct LibraryBootstrapStart {
+    let store: SQLiteSessionStore
+    let recordingDraftNotice: String?
+}
+
+/// A cold launch reads the Library off the main thread (#3752).
+///
+/// Build 39's Diagnostics showed the launch holding the main thread in two SQLite reads, the Library read (its shared-Margin
+/// tallies) and the restored podcast's offline-ledger read, for 5 s and more, and once long enough that iOS killed the app
+/// (`0x8BADF00D`, 2026-12-07). Both now run on a background thread; the main thread does the store's writes before them and
+/// builds the screen from them after, in the same order as before.
+///
+/// While the read runs, the store is open and the Library still empty. A caller that needs the Library at once, such as a
+/// link or a Shortcut that arrives then, calls `bootstrapLibraryIfNeeded()`, which takes the pending launch over and finishes
+/// it on the main thread; the launch's own read is then dropped. Who waits for the first Library, such as the first-run
+/// opening, waits on `settled()`.
+@MainActor
+final class LaunchLibraryRead {
+    struct Result: Sendable {
+        let snapshot: Swift.Result<LibraryReadSnapshot, Error>
+        let protection: PodcastDownloadCoordinator.ActiveItemPrefetch.Ready?
+    }
+
+    private struct Pending {
+        let id: UUID
+        let start: LibraryBootstrapStart
+        let afterward: () -> Void
+    }
+
+    private var pending: Pending?
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var afterTakeOver: (() -> Void)?
+
+    var isReading: Bool { pending != nil }
+
+    /// Returns at once unless a launch's Library read is still running; then when it has been finished, by the launch or by a
+    /// caller that took it over, and the launch's `afterward` has run.
+    func settled() async {
+        guard pending != nil || afterTakeOver != nil else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    fileprivate func begin(_ start: LibraryBootstrapStart, afterward: @escaping () -> Void) -> UUID {
+        let id = UUID()
+        pending = Pending(id: id, start: start, afterward: afterward)
+        return id
+    }
+
+    /// The launch's read came back: its start, if no caller took it over meanwhile.
+    fileprivate func finish(_ id: UUID) -> Pending? {
+        guard let current = pending, current.id == id else { return nil }
+        pending = nil
+        return current
+    }
+
+    /// For `bootstrapLibraryIfNeeded()`: the pending launch, which the caller finishes now. Its `afterward` runs after
+    /// that, through `runAfterTakeOver()`.
+    func takePending() -> LibraryBootstrapStart? {
+        guard let current = pending else { return nil }
+        pending = nil
+        afterTakeOver = current.afterward
+        return current.start
+    }
+
+    func runAfterTakeOver() {
+        guard let afterward = afterTakeOver else { return }
+        afterTakeOver = nil
+        afterward()
+        resumeWaiters()
+    }
+
+    fileprivate func resumeWaiters() {
+        let waiting = waiters
+        waiters = []
+        waiting.forEach { $0.resume() }
+    }
+}
+
+extension Gate1AppModel {
+    /// The cold launch's Library bootstrap (#3752): the store's writes on the main thread, the Library read and the restored
+    /// podcast's ledger read on a background thread, then the rest on the main thread. `afterward` runs once the Library is
+    /// in (at once when there was nothing to open), before anyone waiting on `launchLibraryRead.settled()` goes on.
+    func bootstrapLibraryAtLaunch(afterward: @escaping () -> Void) {
+        guard !launchLibraryRead.isReading else { return } // a second appearance: the first one's `afterward` runs
+        guard let start = startLibraryBootstrap() else {
+            afterward()
+            return
+        }
+        let id = launchLibraryRead.begin(start, afterward: afterward)
+        let store = start.store, hidden = hiddenSenders.current
+        Task { @MainActor [weak self] in
+            let snapshot = await Self.offMainResult { try LibraryReadSnapshot.read(store: store, hiddenSenders: hidden) }
+            // The restored podcast's ledger read, which the main thread would otherwise make as it restores the session.
+            var protection: PodcastDownloadCoordinator.ActiveItemPrefetch.Ready?
+            if let self, case .success(let data) = snapshot,
+               let itemId = Self.restoredSessionItemId(in: data),
+               let prefetch = self.podcastDownloadCoordinator?.activeItemPrefetch(for: itemId) {
+                protection = await Task.detached(priority: .userInitiated) { prefetch.read() }.value
+            }
+            guard let self, let pending = self.launchLibraryRead.finish(id) else { return } // taken over meanwhile
+            MainThreadOperationLabels.shared.scoped("launch.bootstrapLibrary") {
+                self.finishLibraryBootstrap(pending.start, read: LaunchLibraryRead.Result(snapshot: snapshot, protection: protection))
+            }
+            pending.afterward()
+            self.launchLibraryRead.resumeWaiters()
+        }
+    }
+
+    /// The item whose session the launch restores, by the rule `finishLibraryBootstrap` uses: the first resumable session
+    /// of an item still in the Library. Only a guess for the prefetch: `finishLibraryBootstrap` decides again, and a
+    /// prefetch for another item is not used.
+    nonisolated static func restoredSessionItemId(in data: LibraryReadSnapshot) -> String? {
+        let live = Set(data.liveItems.map(\.id))
+        return data.sessions.first { SessionContinuation.isResumableSession($0) && live.contains($0.itemId) }?.itemId
+    }
+
+    nonisolated private static func offMainResult<T: Sendable>(
+        _ work: @escaping @Sendable () throws -> T
+    ) async -> Swift.Result<T, Error> {
+        await Task.detached(priority: .userInitiated) { Swift.Result { try work() } }.value
+    }
+}

@@ -479,6 +479,7 @@ final class Gate1AppModel: ObservableObject {
     var followedSourceCoordinator: FollowedSourceCoordinator?
     /// A fresh install: the Library was empty before the welcome sample was added (B1 drawer).
     var libraryWasEmptyAtLaunch = false
+    let launchLibraryRead = LaunchLibraryRead() // a cold launch reads the Library off the main thread (#3752)
     var readablePageExtractor: any ReadablePageExtracting = AppOwnedReadablePageExtractor() // tests replace it (#223)
     let sharedLinkVoiceover = SharedLinkVoiceover() // tests replace its page fetch (#810)
     var followDiscovery = FollowDiscoveryState() // suggestion checks, shared discoveries and their cooldown (#2653)

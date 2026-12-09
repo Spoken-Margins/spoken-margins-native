@@ -1,0 +1,59 @@
+"""A cold launch reads the Library off the main thread (#3752).
+
+Build 39 was killed by iOS's launch watchdog (0x8BADF00D, 2026-12-07) while the root view's `onAppear` ran
+`bootstrapLibraryIfNeeded()`, which read the Library and the restored podcast's offline ledger on the main thread.
+The launch now calls `bootstrapLibraryAtLaunch`, which makes both reads on a background thread.
+
+What this guard checks (a scan of source text, no compiler):
+1. The root view starts the launch with `bootstrapLibraryAtLaunch`, never the main-thread `bootstrapLibraryIfNeeded()`.
+2. `bootstrapLibraryAtLaunch` reads the Library and the ledger in detached tasks, not on the main actor.
+3. The main-thread start of the bootstrap makes no full Library read (`loadLibraryRows` / `LibraryReadSnapshot.read`).
+4. The first-run opening waits for the launch's read before it settles.
+"""
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+APP = ROOT / "App" / "SpokenMarginsApp" / "Sources" / "SpokenMarginsApp"
+
+
+def _code(path: Path) -> str:
+    return re.sub(r"//[^\n]*", "", path.read_text())
+
+
+def _body(text: str, start_pattern: str) -> str:
+    match = re.search(start_pattern, text)
+    assert match, f"{start_pattern} not found: the guard needs updating with the rename"
+    line_start = text.rfind("\n", 0, match.start()) + 1
+    indent = re.match(r"[ ]*", text[line_start:]).group(0)
+    end = text.index("\n" + indent + "}", match.start())
+    return text[match.start():end]
+
+
+class LaunchLibraryReadOffMainTests(unittest.TestCase):
+    def test_the_root_view_starts_the_launch_off_the_main_thread(self):
+        appear = _body(_code(APP / "Gate1RootView.swift"), r"\.onAppear \{\n\s*LaunchRecorder\.shared\?\.markRootAppeared")
+        self.assertIn("bootstrapLibraryAtLaunch", appear)
+        self.assertNotIn("bootstrapLibraryIfNeeded()", appear)
+
+    def test_the_launch_reads_the_library_and_the_ledger_in_detached_tasks(self):
+        launch = _body(_code(APP / "Gate1AppModel+LaunchLibraryRead.swift"), r"func bootstrapLibraryAtLaunch\(")
+        self.assertRegex(launch, r"offMainResult \{ try LibraryReadSnapshot\.read\(")
+        self.assertRegex(launch, r"Task\.detached\(priority: \.userInitiated\) \{ prefetch\.read\(\) \}")
+        helper = _body(_code(APP / "Gate1AppModel+LaunchLibraryRead.swift"), r"private static func offMainResult")
+        self.assertIn("Task.detached", helper)
+
+    def test_the_main_thread_start_makes_no_full_library_read(self):
+        start = _body(_code(APP / "Gate1AppModel+LibrarySeeding.swift"), r"func startLibraryBootstrap\(\)")
+        self.assertNotIn("loadLibraryRows", start)
+        self.assertNotIn("LibraryReadSnapshot.read", start)
+
+    def test_the_first_run_opening_waits_for_the_launch_read(self):
+        text = _code(APP / "CatalogDrawer.swift")
+        modifier = _body(text, r"private struct FirstLaunchWelcomeOrderModifier")
+        self.assertRegex(modifier, r"await model\.launchLibraryRead\.settled\(\)\s*drawer\.settleFirstRun")
+
+
+if __name__ == "__main__":
+    unittest.main()
