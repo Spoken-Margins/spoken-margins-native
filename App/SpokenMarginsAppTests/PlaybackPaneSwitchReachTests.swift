@@ -90,7 +90,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// first Margin's row must be wholly in view. Fails on the stacked filter, which alone takes 148 pt, and failed on
     /// branch-t3 (e2e7ea8) with the count's 51 pt line still under the filter: the row ended 20 pt past the pane. The count
     /// stays above the first Margin, as the Design has it (audit on 12a86c7: 12a86c7 moved it to the list's end instead of
-    /// capping its words).
+    /// capping its words). With the cap alone, upright on an iPhone SE the row still ended 10 pt past (branch-t3 on 77cb2cd).
     func testTheMarginsPaneShowsAWholeMarginAtAccessibility5() async throws {
         let panes: [(name: String, size: CGSize, columnNamesItem: Bool)] = [
             ("on its side", CGSize(width: 395, height: 260), true),

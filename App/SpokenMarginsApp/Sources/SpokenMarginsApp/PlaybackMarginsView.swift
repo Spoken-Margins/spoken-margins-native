@@ -21,8 +21,11 @@ struct PlaybackMarginsView: View {
             shownCount: shown.reduce(0) { $0 + $1.entries.count },
             hasFriendsMargins: source.rows.contains { !$0.isYours },
             columnNamesItem: columnNamesItem, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+        // At accessibility sizes the gaps tighten: with the capped count still under the filter, the first Margin's row
+        // ended 10 pt past an iPhone SE's 240 pt list upright (branch-t3 on 77cb2cd).
+        let large = dynamicTypeSize.isAccessibilitySize
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 8) {
+            LazyVStack(alignment: .leading, spacing: large ? 4 : 8) {
                 // Not at accessibility sizes, where it took three lines and pushed the first Margin off the screen, and
                 // not on its side, where the controls column already names the item (#5803, #5775, #5623).
                 if header.showsTitle {
@@ -51,7 +54,8 @@ struct PlaybackMarginsView: View {
                 .accessibilityIdentifier("playback.margins.collection.button")
             }
             .padding(.horizontal, 22)
-            .padding(.vertical, 18)
+            .padding(.top, large ? 8 : 18)
+            .padding(.bottom, 18)
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
         }
