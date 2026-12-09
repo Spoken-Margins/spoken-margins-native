@@ -286,7 +286,9 @@ struct Build23SenderSharingExperience: View {
         } message: {
             Text(ShareReviewCardWords.failureMessage(count: snapshot.sendWaitFailedCount ?? 1))
         }
-        // A first link while voices are made: the consent words, at the tap (#4647).
+        // A first link while voices are made: the consent words, at the tap (#4647). Only builds that make links have
+        // the prompt; a flag-off Release build never offers a link (#6042).
+        #if SM_SHARE_LINK_CREATION
         .modifier(ShareLinkConsentPrompt(
             isPresented: $isWaitConsentPresented,
             onAgree: {
@@ -295,6 +297,7 @@ struct Build23SenderSharingExperience: View {
             },
             onDecline: {}
         ))
+        #endif
         .trackedSheet(isPresented: $isSystemSharePresented, onDismiss: finishSystemShare) {
             if let packageURL = verifiedShareURLForPresentation {
                 SharedSpokenMarginsPackageActivityView(
