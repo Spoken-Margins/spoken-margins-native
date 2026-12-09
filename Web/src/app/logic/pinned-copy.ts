@@ -102,3 +102,17 @@ export function savesData(nav: { connection?: { saveData?: boolean } } | undefin
 export function isPodcastAudio(episode: { audioUrl?: string; audioOrigin?: string }): boolean {
   return !!episode.audioUrl && (episode.audioOrigin === undefined || episode.audioOrigin === 'podcast-enclosure');
 }
+
+/**
+ * Moves a playing element to another address of the same episode (the pinned copy, or back to the original). A new
+ * source resets `playbackRate` to `defaultPlaybackRate`, so both are set to the listener's speed with it (#6017).
+ */
+export function swapSource(
+  element: { src: string; playbackRate: number; defaultPlaybackRate: number },
+  url: string,
+  rate: number,
+): void {
+  element.defaultPlaybackRate = rate;
+  element.src = url;
+  element.playbackRate = rate;
+}

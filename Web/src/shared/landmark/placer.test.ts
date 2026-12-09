@@ -75,6 +75,22 @@ test('Margins after a pre-roll and a mid-roll land in the listener copy, first t
   assert.ok(report.bytesFetched < listenerFile.length, `fetched ${report.bytesFetched} of ${listenerFile.length}`);
 });
 
+test('each Margin is handed over as soon as it is placed, first to last', async () => {
+  const requests = [request('a', 30), request('b', 200), request('c', 420)];
+  const seen: string[] = [];
+  const report = await placeMargins(requests, {
+    totalBytes: listenerFile.length,
+    fetch: rangeFetch(listenerFile),
+    decode: fakeDecode(sources),
+    onPlaced: (id, ms) => {
+      seen.push(id);
+      assert.ok(ms >= 0);
+    },
+  });
+  assert.deepEqual(seen, ['a', 'b', 'c']);
+  assert.equal([...report.outcomes.values()].filter((o) => o.kind === 'placed').length, 3);
+});
+
 test('a Margin just after an ad in the sender copy is not placed on the same ad elsewhere, and the rest still place', async () => {
   // In the sender's copy ad B ends at 100 s, where the Margin is; the listener's copy plays ad B at its mid-roll.
   const adClip = makeClip(sources.get(AD_B)!.subarray(0, 8 * 8000), 92_000)!;

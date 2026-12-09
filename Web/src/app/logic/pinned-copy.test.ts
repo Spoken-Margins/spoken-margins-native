@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isPodcastAudio, pinCopy, rangeReader, savesData, totalFromContentRange, type FetchLike } from './pinned-copy.ts';
+import { isPodcastAudio, pinCopy, rangeReader, savesData, swapSource, totalFromContentRange, type FetchLike } from './pinned-copy.ts';
 
 const ORIGINAL = 'https://feeds.example.com/episode.mp3';
 const FINAL = 'https://cdn.example.net/copies/abc123/episode.mp3?token=secret';
@@ -117,4 +117,19 @@ test('saveData and podcast audio', () => {
   assert.equal(isPodcastAudio({ audioUrl: ORIGINAL }), true);
   assert.equal(isPodcastAudio({ audioUrl: ORIGINAL, audioOrigin: 'substack-voiceover' }), false);
   assert.equal(isPodcastAudio({}), false);
+});
+
+test('moving to the pinned copy keeps the listener speed, though a new source resets the rate', () => {
+  class FakeElement {
+    playbackRate = 1.5;
+    defaultPlaybackRate = 1;
+    private url = 'https://feeds.example.com/ep.mp3';
+    get src() { return this.url; }
+    set src(value: string) { this.url = value; this.playbackRate = this.defaultPlaybackRate; }
+  }
+  const element = new FakeElement();
+  swapSource(element, 'https://cdn.example.com/ep-abc.mp3', 1.5);
+  assert.equal(element.src, 'https://cdn.example.com/ep-abc.mp3');
+  assert.equal(element.playbackRate, 1.5);
+  assert.equal(element.defaultPlaybackRate, 1.5);
 });

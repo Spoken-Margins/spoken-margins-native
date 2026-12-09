@@ -90,7 +90,12 @@ public struct LandmarkStreamPlacer: Sendable {
         self.decode = decode
     }
 
-    public func place(_ requests: [LandmarkPlacementRequest]) async -> LandmarkPlacementReport {
+    /// Places the Margins first to last. `onPlaced` hears each placed Margin as soon as it is found, so the listener
+    /// can reach it at its place before the whole scan ends.
+    public func place(
+        _ requests: [LandmarkPlacementRequest],
+        onPlaced: (@Sendable (_ marginId: String, _ listenerMediaTimeMs: Int) async -> Void)? = nil
+    ) async -> LandmarkPlacementReport {
         var report = LandmarkPlacementReport(outcomes: [:], bytesFetched: 0, stopReason: nil)
         let ordered = requests.sorted { ($0.senderMediaTimeMs, $0.marginId) < ($1.senderMediaTimeMs, $1.marginId) }
         func stop(_ reason: String, from index: Int = 0) -> LandmarkPlacementReport {
@@ -183,6 +188,7 @@ public struct LandmarkStreamPlacer: Sendable {
                 break
             }
             report.outcomes[request.marginId] = outcome
+            if let ms = outcome.listenerMediaTimeMs { await onPlaced?(request.marginId, ms) }
         }
         return report
     }

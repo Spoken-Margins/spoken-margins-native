@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import SessionKit
 import SessionKitAudio
@@ -37,8 +36,8 @@ final class StreamedPodcastLandmarks {
         let totalBytes: Int
     }
 
-    static let algorithmVersion = "landmark-stream.v1"
-    static let clipsFileName = "landmark-clips.json"
+    nonisolated static let algorithmVersion = "landmark-stream.v1"
+    nonisolated static let clipsFileName = "landmark-clips.json"
 
     private let deps: Dependencies
     private(set) var pinned: PinnedCopy?
@@ -57,13 +56,17 @@ final class StreamedPodcastLandmarks {
         work = nil
         pinned = nil
         guard let itemId, let sessionId, let store = deps.store(),
-              let item = try? store.loadItem(id: itemId),
-              item.media?.sourceType == .remoteStream,
-              let original = item.media?.url.flatMap(URL.init(string:)),
-              ["http", "https"].contains(original.scheme?.lowercased() ?? ""),
               deps.localFileURL(itemId) == nil,
               !deps.isConstrained() else { return }
         work = Task { [weak self] in
+            // The Library read stays off the main actor.
+            let original = await Task.detached(priority: .utility) { () -> URL? in
+                guard let item = try? store.loadItem(id: itemId), item.media?.sourceType == .remoteStream,
+                      let url = item.media?.url.flatMap(URL.init(string:)),
+                      ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+                return url
+            }.value
+            guard let original, !Task.isCancelled else { return }
             guard let resolved = await Self.resolve(original) else {
                 self?.deps.recordDiagnostic("landmarkStream:\(itemId)", "not_pinned")
                 return
@@ -76,42 +79,70 @@ final class StreamedPodcastLandmarks {
             }
             let copy = PinnedCopy(itemId: itemId, sessionId: sessionId, url: resolved.url, totalBytes: resolved.totalBytes)
             self.pinned = copy
-            await self.placeFriendMargins(on: copy)
+            await self.placeFriendMargins(on: copy, store: store)
         }
     }
 
-    private func placeFriendMargins(on copy: PinnedCopy) async {
-        guard placedOn[copy.itemId]?.url != copy.url || placedOn[copy.itemId]?.totalBytes != copy.totalBytes,
-              let store = deps.store() else { return }
+    private func placeFriendMargins(on copy: PinnedCopy, store: SQLiteSessionStore) async {
+        guard placedOn[copy.itemId]?.url != copy.url || placedOn[copy.itemId]?.totalBytes != copy.totalBytes else { return }
         let itemId = copy.itemId
-        let work = Self.landmarkWork(store: store, itemId: itemId)
-        guard !work.isEmpty else { return }
-        // Placements from another copy no longer hold: the Margins go back to the sender's time while this one is read.
-        Self.save(store: store, itemId: itemId, edition: Self.editionId(copy), placements: [:])
-        deps.refresh(itemId)
-        let requests = work.flatMap { _, records in
-            records.compactMap { record -> LandmarkPlacementRequest? in
-                guard let pair = record.landmarkClips, let senderMs = record.anchorEvidence.mediaTimeMs else { return nil }
-                return LandmarkFingerprintArtifact.request(
-                    marginId: record.id, senderMediaTimeMs: senderMs,
-                    entry: .init(packageScopedId: record.packageScopedId, clip: pair.clip, after: pair.after))
+        // Placements from another copy no longer hold: those Margins go back to the sender's time while this one is
+        // read. All Library reads and writes run off the main actor.
+        let requests = await Task.detached(priority: .utility) { () -> [LandmarkPlacementRequest] in
+            let work = Self.landmarkWork(store: store, itemId: itemId)
+            guard !work.isEmpty else { return [] }
+            Self.save(store: store, itemId: itemId, placements: [:])
+            return work.flatMap { _, records in
+                records.compactMap { record -> LandmarkPlacementRequest? in
+                    guard Self.isOurs(record), let pair = record.landmarkClips,
+                          let senderMs = record.anchorEvidence.mediaTimeMs else { return nil }
+                    return LandmarkFingerprintArtifact.request(
+                        marginId: record.id, senderMediaTimeMs: senderMs,
+                        entry: .init(packageScopedId: record.packageScopedId, clip: pair.clip, after: pair.after))
+                }
             }
-        }
+        }.value
+        guard !requests.isEmpty, !Task.isCancelled, pinned == copy else { return }
+        deps.refresh(itemId)
         let placer = LandmarkStreamPlacer(
             totalBytes: copy.totalBytes,
             fetch: Self.rangeReader(copy.url, totalBytes: copy.totalBytes),
             decode: { try LandmarkAudioDecoder.decode8k($0) }
         )
-        let report = await Task.detached(priority: .utility) { await placer.place(requests) }.value
+        // Each Margin is saved at its place as soon as it is found, first to last, so the listener reaches it there
+        // even while later Margins are still being read.
+        let found = PlacedSoFar()
+        let refreshIfCurrent: @MainActor @Sendable () -> Void = { [weak self] in
+            guard let self, self.pinned == copy else { return }
+            self.deps.refresh(itemId)
+        }
+        let report = await Task.detached(priority: .utility) {
+            await placer.place(requests) { marginId, ms in
+                let placements = await found.adding(marginId, ms)
+                Self.save(store: store, itemId: itemId, placements: placements)
+                await refreshIfCurrent()
+            }
+        }.value
         guard !Task.isCancelled, pinned == copy else { return }
-        var placements: [String: LandmarkPlacementOutcome] = [:]
-        for (id, outcome) in report.outcomes { placements[id] = outcome }
-        Self.save(store: store, itemId: itemId, edition: Self.editionId(copy), placements: placements)
         placedOn[itemId] = copy
-        let placed = placements.values.filter { $0.listenerMediaTimeMs != nil }.count
+        let placed = report.outcomes.values.filter { $0.listenerMediaTimeMs != nil }.count
         deps.recordDiagnostic("landmarkStream:\(itemId)",
                               "placed \(placed) of \(requests.count), \(report.bytesFetched / 1_024) KB, \(report.stopReason ?? "done")")
-        deps.refresh(itemId)
+    }
+
+    /// The placements found so far in one scan.
+    private actor PlacedSoFar {
+        private var placements: [String: Int] = [:]
+        func adding(_ marginId: String, _ ms: Int) -> [String: Int] {
+            placements[marginId] = ms
+            return placements
+        }
+    }
+
+    /// A Margin this path may place: not yet placed, or placed by an earlier stream scan. One placed another way (a
+    /// downloaded file's pass, the listener moving it) is left as it is.
+    nonisolated static func isOurs(_ record: ImportedCommentaryInterjection) -> Bool {
+        record.resolution.localMediaTimeMs == nil || record.resolution.algorithmVersion == algorithmVersion
     }
 
     /// Imported podcast layers on the item whose Margins carry landmark clips.
@@ -121,15 +152,17 @@ final class StreamedPodcastLandmarks {
             .filter { _, records in records.contains { $0.landmarkClips != nil } }
     }
 
-    /// Writes each placed Margin at its place in this copy, and puts any Margin an earlier copy placed back to the
-    /// sender's time. Margins placed another way (a downloaded file, the listener) are left as they are.
-    nonisolated static func save(store: SQLiteSessionStore, itemId: String, edition: String, placements: [String: LandmarkPlacementOutcome]) {
+    /// Writes each placed Margin at its place in this copy, and puts any Margin an earlier stream scan placed back to
+    /// the sender's time. Margins placed another way are left as they are. The layer's edition is never set here: a
+    /// Margin not placed keeps today's "not placed yet" wording, and a downloaded file's pass still runs.
+    nonisolated static func save(store: SQLiteSessionStore, itemId: String, placements: [String: Int]) {
         for (layer, records) in landmarkWork(store: store, itemId: itemId) {
             var layer = layer
             var changed = false
             let updated = records.map { record -> ImportedCommentaryInterjection in
                 var record = record
-                if let ms = placements[record.id]?.listenerMediaTimeMs {
+                guard isOurs(record) else { return record }
+                if let ms = placements[record.id] {
                     record.resolution = ImportedAnchorResolution(
                         evidenceClass: .acousticVerified, localMediaTimeMs: ms, confidence: 1, algorithmVersion: algorithmVersion)
                     changed = true
@@ -140,17 +173,9 @@ final class StreamedPodcastLandmarks {
                 return record
             }
             guard changed else { continue }
-            layer.resolvedRecipientEditionSHA256 = edition
             layer.sourceResolutionStatus = ImportedPodcastPlacement.layerStatus(for: updated.map(\.resolution))
             _ = try? store.savePlacementResult(of: layer, records: updated)
         }
-    }
-
-    /// Stands for the streamed copy where an edition digest goes, so a later downloaded file never reads as the same
-    /// edition. A hash: the address itself is never stored.
-    nonisolated static func editionId(_ copy: PinnedCopy) -> String {
-        SHA256.hash(data: Data("landmark-stream|\(copy.url.absoluteString)|\(copy.totalBytes)".utf8))
-            .map { String(format: "%02x", $0) }.joined()
     }
 
     // MARK: The listener's own Margins

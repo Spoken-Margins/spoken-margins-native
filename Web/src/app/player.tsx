@@ -24,7 +24,7 @@ import { primeSpeech, readWrittenMargin, speakLine, tone, type Reading } from '.
 import { contextLine, contextText } from './logic/arrival-card.ts';
 import { useRelay, useUi } from './ui.tsx';
 import { seekOffset } from './logic/skip.ts';
-import { isPodcastAudio, pinCopy, rangeReader, savesData, type PinnedCopy } from './logic/pinned-copy.ts';
+import { isPodcastAudio, pinCopy, rangeReader, savesData, swapSource, type PinnedCopy } from './logic/pinned-copy.ts';
 import { recordLandmark as recordLandmarkClips } from './logic/landmark-record.ts';
 import { placedTimes, placementRequests } from './logic/landmark-place.ts';
 import { DEFAULT_BYTE_BUDGET, placeMargins as placeByLandmarks } from '../shared/landmark/placer.ts';
@@ -739,7 +739,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (pendingSeek.current === undefined && Number.isFinite(audio.currentTime) && audio.currentTime > 0) pendingSeek.current = audio.currentTime;
       // The new copy's length is measured again: its ads may make it another length.
       setMeasuredLengthSeconds(undefined);
-      audio.src = pinned.playUrl;
+      swapSource(audio, pinned.playUrl, dataRef.current.settings.playbackRate);
       if (wasPlaying) void audio.play().catch(onPlayRejected);
     }
     setCopyKey((k) => k + 1);
@@ -1118,12 +1118,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (requests.length === 0) return undefined;
     const controller = new AbortController();
     const { totalBytes, playUrl } = loaded;
+    const found = new Map<string, number>();
     placeByLandmarks(requests, {
       totalBytes,
       fetch: rangeReader(playUrl, totalBytes, (url, init) => fetch(url, init), controller.signal),
       decode: decodeAt8k,
       byteBudget: DEFAULT_BYTE_BUDGET,
       signal: controller.signal,
+      // Each Margin plays at its place as soon as it is found, first to last, not only once the whole scan ends.
+      onPlaced: (marginId, listenerMediaTimeMs) => {
+        if (controller.signal.aborted || copy.current !== loaded) return;
+        found.set(marginId, listenerMediaTimeMs / 1000);
+        dataRef.current.setPlacedTimes(new Map(found));
+      },
     })
       .then((report) => {
         if (controller.signal.aborted || copy.current !== loaded) return;
@@ -1216,7 +1223,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             dataRef.current.setPlacedTimes(new Map());
             if (pendingSeek.current === undefined && Number.isFinite(audio.currentTime) && audio.currentTime > 0) pendingSeek.current = audio.currentTime;
             setMeasuredLengthSeconds(undefined);
-            audio.src = loaded.original;
+            swapSource(audio, loaded.original, dataRef.current.settings.playbackRate);
             void audio.play().catch(onPlayRejected);
             return;
           }

@@ -82,6 +82,17 @@ final class LandmarkStreamPlacerTests: XCTestCase {
         XCTAssertLessThan(report.bytesFetched, file.count)
     }
 
+    func testEachMarginIsHandedOverAsSoonAsItIsPlacedFirstToLast() async {
+        let file = fakeMP3([(2, 0, frames(45)), (1, 0, episodeFrames)], id3: 2_000, info: true)
+        let seen = SeenOrder()
+        let report = await placer(file).place([420, 30, 200].map { request("m\($0)", at: $0) }) { id, _ in
+            await seen.add(id)
+        }
+        let order = await seen.ids
+        XCTAssertEqual(order, ["m30", "m200", "m420"])
+        XCTAssertEqual(report.outcomes.values.filter { $0.listenerMediaTimeMs != nil }.count, 3)
+    }
+
     func testAMarginJustAfterAnAdIsNotPlacedOnTheSameAdElsewhere() async {
         let midroll = frames(300)
         let file = fakeMP3([(2, 0, frames(45)), (1, 0, midroll), (3, 0, frames(75)), (1, midroll, episodeFrames - midroll)])
@@ -151,4 +162,9 @@ private final class ByteCounter: @unchecked Sendable {
     private var count = 0
     var total: Int { lock.withLock { count } }
     func add(_ n: Int) { lock.withLock { count += n } }
+}
+
+private actor SeenOrder {
+    private(set) var ids: [String] = []
+    func add(_ id: String) { ids.append(id) }
 }

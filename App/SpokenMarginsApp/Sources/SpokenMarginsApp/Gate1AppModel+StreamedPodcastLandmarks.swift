@@ -32,10 +32,11 @@ extension Gate1AppModel {
     /// afresh each session). A download that finished meanwhile keeps its own override.
     private func playSessionFromPinnedCopy(itemId: String, url: URL) -> Bool {
         guard let engine else { return false }
-        let moved = run { engine in
-            snapshot = try engine.updatePlaybackTransport(itemId: itemId, playbackURL: url.absoluteString, replaceActivePlayback: true)
-        }
-        let plays = moved && engine.mediaSessionPlays(itemId: itemId, playbackURL: url.absoluteString) == true
+        // A background step: a refusal keeps the original playing and never shows the listener an error.
+        guard let moved = try? engine.updatePlaybackTransport(itemId: itemId, playbackURL: url.absoluteString, replaceActivePlayback: true)
+        else { return false }
+        snapshot = moved
+        let plays = engine.mediaSessionPlays(itemId: itemId, playbackURL: url.absoluteString) == true
         let local = importedPodcastRecipientLocalURLs[itemId] ?? podcastDownloadCoordinator?.validatedLocalURL(for: itemId)
         _ = try? engine.updatePlaybackTransport(itemId: itemId, playbackURL: local?.absoluteString, replaceActivePlayback: false)
         return plays

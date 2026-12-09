@@ -51,7 +51,15 @@ const GUARD_SECONDS = 1;
 
 export async function placeMargins(
   requests: PlacementRequest[],
-  options: { totalBytes: number; fetch: Fetch; decode: Decode; byteBudget?: number; signal?: AbortSignal },
+  options: {
+    totalBytes: number;
+    fetch: Fetch;
+    decode: Decode;
+    byteBudget?: number;
+    signal?: AbortSignal;
+    /** Called as each Margin is placed, first to last, so a Margin plays at its place before the whole scan ends. */
+    onPlaced?: (marginId: string, listenerMediaTimeMs: number) => void;
+  },
 ): Promise<PlacementReport> {
   const { totalBytes, fetch, decode } = options;
   const byteBudget = options.byteBudget ?? DEFAULT_BYTE_BUDGET;
@@ -167,6 +175,7 @@ export async function placeMargins(
       break;
     }
     report.outcomes.set(request.marginId, outcome);
+    if (outcome.kind === 'placed') options.onPlaced?.(request.marginId, outcome.listenerMediaTimeMs);
   }
   return report;
 }
