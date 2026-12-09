@@ -192,7 +192,8 @@ export function ArrivalListen(props: ArrivalListenProps) {
           handle.current = undefined;
           const last = cards[p.index] ?? cards[cards.length - 1];
           const again = !only || cards.length === 1;
-          setRun({ state: 'finished', again, line: only ? oneDoneLine(p.index, cards.length, last, sender) : finishedLine(last, sender) });
+          // Until this card has its own answer row (#6054), the line still says how to answer: in the app.
+          setRun({ state: 'finished', again, line: only ? oneDoneLine(p.index, cards.length, last, sender, iphoneStep) : finishedLine(last, sender, iphoneStep) });
           // The whole run heard: the one app card, once per browser (#5802).
           if (!only && offerAfter(browserStorage(), { moment: 'last-margin', inApp })) setAppCard(true);
           if (again) primary.current?.focus();
@@ -206,7 +207,7 @@ export function ArrivalListen(props: ArrivalListenProps) {
         },
       });
     },
-    [cards, steps, sender, inApp, player, soundsNow, storeOnce, markHeard, props.onStart],
+    [cards, steps, sender, iphoneStep, inApp, player, soundsNow, storeOnce, markHeard, props.onStart],
   );
 
   const playingIndex = run.state === 'playing' ? run.index : undefined;

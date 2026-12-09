@@ -58,7 +58,7 @@ test('two authors: each row and each line names its own', () => {
   assert.match(contextLine(cards[0], words, 'T', 'Cole') ?? '', /Cole’s Margin/);
   assert.match(contextLine(cards[1], words, 'T', 'Cole') ?? '', /Ana’s Margin/);
   assert.equal(statusLine('voice', cards[1], 1, 2, words, 'Cole'), 'Ana is speaking · 2 of 2');
-  assert.equal(finishedLine(cards[1], 'Cole'), 'That was Ana’s last Margin.');
+  assert.equal(finishedLine(cards[1], 'Cole', true), 'That was Ana’s last Margin. To answer Ana, add a Margin of your own in Spoken Margins on iPhone.');
 });
 
 test('every row of the kinds table, for a link and a file', () => {
@@ -153,8 +153,8 @@ test('status lines by phase, with no “1 of 1”', () => {
   assert.equal(statusLine('written', card, 2, 3, article, 'Cole'), 'Cole wrote this · 3 of 3');
   assert.equal(statusLine('shown', card, 0, 1, article, 'Cole'), 'Cole wrote this');
   assert.equal(statusLine('context', card, 0, 1, article, 'Cole'), 'The article’s words before Cole’s Margin');
-  assert.equal(oneDoneLine(1, 3, card, 'Cole'), 'That was 2 of 3.');
-  assert.equal(oneDoneLine(0, 1, card, 'Cole'), finishedLine(card, 'Cole'));
+  assert.equal(oneDoneLine(1, 3, card, 'Cole', true), 'That was 2 of 3.');
+  assert.equal(oneDoneLine(0, 1, card, 'Cole', true), finishedLine(card, 'Cole', true));
   assert.equal(waitingLine('Cole'), 'Tap Hear Cole’s Margins to go on.');
   assert.equal(hearButton('Cole', 'ready'), 'Hear Cole’s Margins');
   assert.equal(hearButton('Cole', 'playing'), 'Stop');
@@ -163,7 +163,7 @@ test('status lines by phase, with no “1 of 1”', () => {
 
 test('with no iPhone step (Android), the finished line drops “To answer…”', () => {
   const card: CardMargin = { margin: margin('a', { author: 'Cole' }) };
-  assert.equal(finishedLine(card, 'Cole'), 'That was Cole’s last Margin.');
+  assert.equal(finishedLine(card, 'Cole', false), 'That was Cole’s last Margin.');
   assert.equal(showIphoneStep(false, 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)'), true);
   assert.equal(showIphoneStep(false, 'Mozilla/5.0 (Linux; Android 15; Pixel 9)'), false);
   assert.equal(showIphoneStep(true, 'Mozilla/5.0 (iPhone)'), false);

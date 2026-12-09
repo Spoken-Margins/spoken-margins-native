@@ -69,7 +69,8 @@ for (const kind of kinds) {
     await shot(page, info, `cannot-play-${kind.id}-ready`);
 
     await hearAll(page);
-    await expect(card.getByTestId('listen-status')).toContainText('That was Web fixture’s last Margin.');
+    // The card has no answer row yet (#6054), so its last line still says how to answer.
+    await expect(card.getByTestId('listen-status')).toContainText('To answer Web fixture, add a Margin of your own in Spoken Margins on iPhone.');
     await expect(card.getByRole('button', { name: 'Hear them again' })).toBeVisible();
     // The whole run heard: the one app card follows, with a look at what the app does (#5802).
     await expect(card.getByRole('region', { name: 'Leave Margins on your own podcasts and articles' })).toBeVisible();

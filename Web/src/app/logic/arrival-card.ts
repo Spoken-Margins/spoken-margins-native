@@ -209,16 +209,15 @@ export function contextTitle(name: string, words: Pick<KindWords, 'noun' | 'name
 }
 
 /** The line once a row's own "Hear this one" ends: "That was 2 of 3.", or the last-Margin line for a card of one. */
-export function oneDoneLine(index: number, total: number, last: CardMargin, sender: string | undefined): string {
-  return total > 1 ? `That was ${index + 1} of ${total}.` : finishedLine(last, sender);
+export function oneDoneLine(index: number, total: number, last: CardMargin, sender: string | undefined, iphoneStep: boolean): string {
+  return total > 1 ? `That was ${index + 1} of ${total}.` : finishedLine(last, sender, iphoneStep);
 }
 
-/**
- * The line once the run has played the last Margin, naming its sender. How to answer is no longer a sentence here: the
- * app card follows the run once per browser, with See what it does and Get the app (#5802).
- */
-export function finishedLine(last: CardMargin, sender: string | undefined): string {
-  return `That was ${possessive(cardName(last, sender))} last Margin.`;
+/** The line once the run has played the last Margin, naming its sender, and how to answer when the app is the next step. */
+export function finishedLine(last: CardMargin, sender: string | undefined, iphoneStep: boolean): string {
+  const name = cardName(last, sender);
+  const answer = iphoneStep ? ` To answer ${name}, add a Margin of your own in Spoken Margins on iPhone.` : '';
+  return `That was ${possessive(name)} last Margin.${answer}`;
 }
 
 /** The line while the run waits on a clip the browser refused to start without a new tap. */
