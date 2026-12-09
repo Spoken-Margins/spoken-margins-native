@@ -392,15 +392,17 @@ struct GrowNotesPaper: View {
         .frame(maxWidth: .infinity, minHeight: 232, alignment: .topLeading)
         .background(AppColors.panel, in: Self.corners)
         .overlay { Self.corners.strokeBorder(AppColors.border, lineWidth: 0.75) }
-        .shadow(color: Color.black.opacity(0.09), radius: 13, y: 10)
+        // The mockup's soft shadow is the dark ink at 9%; the fixed evergreen token is that ink, in both appearances.
+        .shadow(color: AppColors.listeningBackground.opacity(0.09), radius: 13, y: 10)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
         .accessibilityIdentifier("growNotes.paper")
     }
 
-    /// Long words fade out over the last line rather than stopping hard.
+    /// Long words fade out over the last line rather than stopping hard. A mask: only its alpha counts, so it is opaque
+    /// (kept) or clear (faded), never a drawn colour.
     private var fade: some View {
-        LinearGradient(stops: [.init(color: .black, location: 0.78), .init(color: .black.opacity(preview.words.count > 220 ? 0 : 1), location: 1)],
+        LinearGradient(stops: [.init(color: .black, location: 0.78), .init(color: preview.words.count > 220 ? .clear : .black, location: 1)],
                        startPoint: .top, endPoint: .bottom)
     }
 
