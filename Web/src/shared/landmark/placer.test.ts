@@ -89,6 +89,18 @@ test('a Margin just after an ad in the sender copy is not placed on the same ad 
   assert.equal(report.outcomes.get('b')!.kind, 'placed');
 });
 
+test('a shift the first window only half covers is placed from the wider window, not given up', async () => {
+  const preroll = frames(30);
+  const file = fakeMP3([
+    { source: AD_A, firstFrame: 0, frames: preroll },
+    { source: EPISODE, firstFrame: 0, frames: episodeFrames },
+  ]);
+  const report = await placeMargins([request('a', 150)], { totalBytes: file.length, fetch: rangeFetch(file), decode: fakeDecode(sources) });
+  const outcome = report.outcomes.get('a')!;
+  assert.equal(outcome.kind, 'placed');
+  if (outcome.kind === 'placed') assert.ok(Math.abs(outcome.listenerMediaTimeMs - (150 + (preroll * SAMPLES_PER_FRAME_8K) / 8000) * 1000) <= 80);
+});
+
 test('a file whose bitrate changes partway is not scanned at all', async () => {
   const changing = fakeMP3([{ source: EPISODE, firstFrame: 0, frames: episodeFrames }], {
     bitrateIndexAt: (i) => (i > episodeFrames / 2 ? 10 : 9),

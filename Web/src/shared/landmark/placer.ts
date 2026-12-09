@@ -150,8 +150,9 @@ export async function placeMargins(
         const afterFound = match(request.after.hashes, searched);
         const afterShift = afterFound ? sliceStart + matchSeconds(afterFound) - request.after.clipStartMs / 1000 : NaN;
         if (!afterFound || !isConfident(afterFound) || !(Math.abs(afterShift - (listenerClipStart - clipStart)) <= AGREEMENT_SECONDS)) {
+          // A wider window may hold the after clip, or the right place for both; if none agrees, it stays unplaced.
           outcome = { kind: 'notPlaced', reason: 'clips_disagree' };
-          break;
+          continue;
         }
       }
       shiftSeconds = listenerClipStart - clipStart;

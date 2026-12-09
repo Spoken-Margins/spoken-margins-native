@@ -170,8 +170,10 @@ public struct LandmarkStreamPlacer: Sendable {
                     let afterShift = afterMatch.map { sliceStart + $0.seconds - Double(after.clipStartMs) / 1_000 }
                     guard let afterMatch, afterMatch.isConfident, let afterShift,
                           abs(afterShift - (listenerClipStart - clipStart)) <= Self.agreementSeconds else {
+                        // A wider window may hold the after clip, or the right place for both; if none agrees, it
+                        // stays unplaced.
                         outcome = .notPlaced(reason: "clips_disagree")
-                        break
+                        continue
                     }
                 }
                 shiftSeconds = listenerClipStart - clipStart

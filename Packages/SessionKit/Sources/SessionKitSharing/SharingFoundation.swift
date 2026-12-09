@@ -48,6 +48,8 @@ public struct ReviewedInterjectionSelection: Sendable {
     /// The length the sender's last share of this Margin carried, or nil if it never carried one. Only used to decide
     /// whether a 20 s choice has to be written out loud (`SenderLeadIn.valueToWrite`).
     public let previousLeadInMs: Int?
+    /// The open fingerprints of the seconds before and after this podcast Margin, for the packet's optional landmark part (#6017).
+    public let landmarkClips: LandmarkClipPair?
 
     public init(
         packageScopedId: String,
@@ -58,8 +60,10 @@ public struct ReviewedInterjectionSelection: Sendable {
         readAloud: Bool = true,
         turnsReadAloudBackOn: Bool = false,
         leadInMs: Int? = nil,
-        previousLeadInMs: Int? = nil
+        previousLeadInMs: Int? = nil,
+        landmarkClips: LandmarkClipPair? = nil
     ) {
+        self.landmarkClips = landmarkClips
         self.packageScopedId = packageScopedId
         self.revision = revision
         self.anchor = anchor
@@ -381,6 +385,26 @@ public enum SpokenMarginsPackageBuilder {
             ))
         }
 
+        // The open fingerprints of the seconds before each podcast Margin (#6017). Only a packet with one gets the part,
+        // so every other packet stays byte for byte what earlier builds write. Optional, no required capability:
+        // shipped builds skip it and place the Margins as they always did.
+        let landmarkEntries = selections.compactMap { selection in
+            selection.landmarkClips.map {
+                LandmarkFingerprintArtifact.Entry(packageScopedId: selection.packageScopedId, clip: $0.clip, after: $0.after)
+            }
+        }
+        if !landmarkEntries.isEmpty {
+            let landmarks = LandmarkFingerprintArtifact(margins: landmarkEntries)
+            artifactData[LandmarkFingerprintArtifact.path] = try encodeArtifact(landmarks)
+            artifacts.append(SpokenMarginsArtifactDescriptor(
+                id: landmarks.id,
+                kind: SpokenMarginsArtifactKind.landmarkFingerprints,
+                schemaVersion: landmarks.schemaVersion,
+                path: LandmarkFingerprintArtifact.path,
+                required: false
+            ))
+        }
+
         var requiredCapabilities = [SharedCommentaryLayerArtifact.schemaVersion]
         if itemTransport.kind == .embeddedText {
             requiredCapabilities.append(EmbeddedTextItemArtifact.schemaVersion)
@@ -496,6 +520,7 @@ public enum SpokenMarginsPackageImporter {
         }
         var generatedIDs: Set<String> = [layerID]
         var importedInterjections: [ImportedCommentaryInterjection] = []
+        let landmarkEntries = contents.landmarkFingerprints?.usableEntries() ?? [:]
         for record in commentary.interjections {
             let localID = makeLocalID("interjection", record.packageScopedId)
             guard !localID.isEmpty,
@@ -537,7 +562,8 @@ public enum SpokenMarginsPackageImporter {
                 shareProvenance: MarginShareProvenance.token(representationID: representation.id),
                 senderReadAloud: record.readAloud,
                 // Clamped to 0 to 5 minutes by the initializer, so a packet can't ask for an absurd run-up.
-                senderLeadInMs: record.leadInMs
+                senderLeadInMs: record.leadInMs,
+                landmarkClips: landmarkEntries[record.packageScopedId].map { LandmarkClipPair(clip: $0.clip, after: $0.after) }
             ))
         }
         let layer = ImportedCommentaryLayer(
