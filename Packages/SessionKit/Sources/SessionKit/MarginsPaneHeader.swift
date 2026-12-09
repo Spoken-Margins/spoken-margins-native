@@ -4,7 +4,7 @@ import Foundation
 ///
 /// On its side the pane repeated the item's title, which the controls column already shows; "Margins: 0" sat beside an
 /// empty pane that told the listener to use "the controls below" while they were to the left; and at accessibility5 the
-/// Autoplay menu and the count's line pushed the first Margin out of a landscape pane. This only decides; the app draws
+/// Autoplay menu under the count pushed the first Margin out of a landscape pane. This only decides; the app draws
 /// (`PlaybackMarginsView`).
 public struct MarginsPaneHeader: Equatable, Sendable {
     /// Where the Autoplay menu goes. It shows only when a friend's Margin is on the item, as the Now tab's switch does.
