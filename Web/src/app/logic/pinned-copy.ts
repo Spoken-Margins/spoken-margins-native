@@ -15,7 +15,7 @@ export interface PinnedCopy {
   playUrl: string;
   /** Whether `playUrl` is a resolved address of its own (and so may fall back to the original once). */
   pinned: boolean;
-  /** The file's length in bytes, when the publisher said it (Content-Range, readable only when exposed by CORS). */
+  /** The file's length in bytes, when the publisher said it (Content-Range, or Content-Length of a plain request). */
   totalBytes?: number;
 }
 
@@ -25,6 +25,12 @@ export function totalFromContentRange(header: string | null): number | undefined
   if (!match) return undefined;
   const total = Number(match[1]);
   return Number.isSafeInteger(total) && total > 0 ? total : undefined;
+}
+
+/** A whole file's length from Content-Length; anything under 4 KB is no episode (a one-byte answer, an error page). */
+export function totalFromContentLength(header: string | null): number | undefined {
+  const total = header && /^\s*\d+\s*$/.test(header) ? Number(header) : NaN;
+  return Number.isSafeInteger(total) && total >= 4096 ? total : undefined;
 }
 
 /**
@@ -46,9 +52,19 @@ export async function pinCopy(url: string, fetchImpl: FetchLike, timeoutMs = PIN
     if (response.status !== 206 && response.status !== 200) return original;
     const finalUrl = response.url || url;
     if (!/^https?:\/\//i.test(finalUrl)) return original;
-    const totalBytes = response.status === 206
+    let totalBytes = response.status === 206
       ? totalFromContentRange(response.headers.get('content-range'))
-      : undefined;
+      : totalFromContentLength(response.headers.get('content-length')); // a 200 is the whole file
+    if (totalBytes === undefined && response.status === 206) {
+      // Most hosts don't expose Content-Range to pages, but Content-Length is always readable: a plain request to the
+      // pinned address says the file's length, and its body is let go at once (#6017).
+      const whole = await Promise.race([
+        fetchImpl(finalUrl, { cache: 'no-store', credentials: 'omit', redirect: 'follow', signal: controller.signal }),
+        new Promise<never>((_, reject) => controller.signal.addEventListener('abort', () => reject(new Error('timeout')), { once: true })),
+      ]);
+      void whole.body?.cancel().catch(() => undefined);
+      if (whole.status === 200 && (whole.url || finalUrl) === finalUrl) totalBytes = totalFromContentLength(whole.headers.get('content-length'));
+    }
     return { playUrl: finalUrl, pinned: finalUrl !== url, ...(totalBytes !== undefined && { totalBytes }) };
   } catch {
     return original;

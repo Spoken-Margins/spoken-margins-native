@@ -28,9 +28,24 @@ test('pinning plays the address the publisher redirects to, with the total from 
   assert.equal(seen[0].init.credentials, 'omit', 'no cookies go to the publisher');
 });
 
-test('a host that hides Content-Range still pins the address, with no total', async () => {
-  const pinned = await pinCopy(ORIGINAL, async () => answer(206, FINAL));
-  assert.deepEqual(pinned, { playUrl: FINAL, pinned: true });
+test('a host that hides Content-Range gives the length through a plain request to the pinned address', async () => {
+  const seen: Array<{ url: string; init: RequestInit }> = [];
+  const pinned = await pinCopy(ORIGINAL, async (url, init) => {
+    seen.push({ url, init });
+    return seen.length === 1 ? answer(206, FINAL, { 'Content-Length': '1' }) : answer(200, FINAL, { 'Content-Length': '61396259' });
+  });
+  assert.deepEqual(pinned, { playUrl: FINAL, pinned: true, totalBytes: 61_396_259 });
+  assert.equal(seen[1].url, FINAL, 'the length is asked of the pinned copy, not the original');
+  assert.equal(seen[1].init.credentials, 'omit');
+  assert.equal((seen[1].init.headers as Record<string, string> | undefined)?.Range, undefined);
+});
+
+test('no length is taken from a plain request that lands on another address or is not a whole file', async () => {
+  for (const second of [answer(200, 'https://cdn.example.net/other.mp3', { 'Content-Length': '61396259' }), answer(206, FINAL, { 'Content-Length': '61396259' }), answer(200, FINAL, { 'Content-Length': '12' })]) {
+    let calls = 0;
+    const pinned = await pinCopy(ORIGINAL, async () => (++calls === 1 ? answer(206, FINAL) : second));
+    assert.deepEqual(pinned, { playUrl: FINAL, pinned: true });
+  }
 });
 
 test('a host that ignores Range (200) pins the address but gives no total', async () => {
