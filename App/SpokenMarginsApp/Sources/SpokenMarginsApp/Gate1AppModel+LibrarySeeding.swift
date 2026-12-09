@@ -123,8 +123,8 @@ extension Gate1AppModel {
             // manifest from an obsolete voice or model identity.
             // The Recently Deleted rows come from this same read: the snapshot already holds deleted items, so a
             // second `listDeletedItemSummaries` pass would read the whole item table again (#2508).
-            let snapshot = try read?.snapshot.get() ?? LibraryReadSnapshot.read(store: store, hiddenSenders: hiddenSenders.current)
-            let launchData = settleCollectionImports(snapshot, store: store) // an import ended mid-way is settled before the first draw (#3769)
+            let libraryRead = try read?.snapshot.get() ?? LibraryReadSnapshot.read(store: store, hiddenSenders: hiddenSenders.current)
+            let launchData = settleCollectionImports(libraryRead, store: store) // an import ended mid-way is settled before the first draw (#3769)
             let rows = LibraryRowBuilder.rows(from: launchData, context: startupAudioContext)
             let deletedRows = Self.recentlyDeletedRows(from: launchData)
             let hadMargin = try reconcileOnboardingEvidence(items: launchData.liveItems, store: store)

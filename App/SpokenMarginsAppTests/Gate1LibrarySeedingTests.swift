@@ -207,7 +207,7 @@ final class Gate1LibrarySeedingTests: XCTestCase {
         XCTAssertEqual(afterwardRuns, 1)
         let items = model.libraryItems.map(\.id)
         await model.launchLibraryRead.settled()
-        for _ in 0..<20 { await Task.yield() } // let the launch's read come back and find it was taken over
+        await model.launchLibraryRead.launchTask?.value // the launch's read came back and found it was taken over
         XCTAssertEqual(afterwardRuns, 1, "the dropped launch read runs nothing")
         XCTAssertEqual(model.libraryItems.map(\.id), items)
     }

@@ -127,7 +127,14 @@ final class ReplyBoxCoordinator: ObservableObject {
     }
 
     /// The store, opened if the Library isn't yet: a check waits for it rather than read an empty list.
-    private func openStore() throws -> SQLiteSessionStore {
+    /// Waits for a cold launch's Library read, which runs off the main thread, instead of taking it over: a check that
+    /// comes as the app turns active would otherwise make that read on the main thread after all (#3752).
+    private func openStore() async throws -> SQLiteSessionStore {
+        await model?.launchLibraryRead.settled()
+        return try openStoreNow()
+    }
+
+    private func openStoreNow() throws -> SQLiteSessionStore {
         guard let model else { throw CancellationError() }
         model.bootstrapLibraryIfNeeded()
         return try model.requireStore()
@@ -140,7 +147,7 @@ final class ReplyBoxCoordinator: ObservableObject {
 
     private func layerIsInLibrary(_ layerId: String) async -> Bool {
         // A store or read that fails answers "still there", so the retention rule keeps the record.
-        guard let store = try? openStore() else { return true }
+        guard let store = try? await openStore() else { return true }
         do {
             let layer = try await StoreReader(store).read { try $0.loadImportedCommentaryLayer(id: layerId) }
             return layer.map { $0.deletedAt == nil } ?? false
@@ -193,7 +200,7 @@ final class ReplyBoxCoordinator: ObservableObject {
     /// A link was made with a box (`ShareLinkSender`): keep its record, off the main thread. A record that can't be saved
     /// leaves the link working; the box's answers are then never collected, and it ends with the link.
     func keep(_ record: ReplyBoxRecord) {
-        guard let store = try? openStore() else { return }
+        guard let store = try? openStoreNow() else { return }
         Task { [weak self] in
             _ = try? await StoreReader(store).read { try $0.saveReplyBox(record) }
             await self?.reloadRecords()

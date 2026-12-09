@@ -26,13 +26,15 @@ final class LaunchLibraryRead {
         let protection: PodcastDownloadCoordinator.ActiveItemPrefetch.Ready?
     }
 
-    private struct Pending {
+    fileprivate struct Pending {
         let id: UUID
         let start: LibraryBootstrapStart
         let afterward: () -> Void
     }
 
     private var pending: Pending?
+    /// The launch's own task, for tests that must know the dropped read came back.
+    private(set) var launchTask: Task<Void, Never>?
     private var waiters: [CheckedContinuation<Void, Never>] = []
     private var afterTakeOver: (() -> Void)?
 
@@ -44,6 +46,8 @@ final class LaunchLibraryRead {
         guard pending != nil || afterTakeOver != nil else { return }
         await withCheckedContinuation { waiters.append($0) }
     }
+
+    fileprivate func setTask(_ task: Task<Void, Never>) { launchTask = task }
 
     fileprivate func begin(_ start: LibraryBootstrapStart, afterward: @escaping () -> Void) -> UUID {
         let id = UUID()
@@ -93,8 +97,17 @@ extension Gate1AppModel {
         }
         let id = launchLibraryRead.begin(start, afterward: afterward)
         let store = start.store, hidden = hiddenSenders.current
-        Task { @MainActor [weak self] in
-            let snapshot = await Self.offMainResult { try LibraryReadSnapshot.read(store: store, hiddenSenders: hidden) }
+        let task = Task { @MainActor [weak self] in
+            // Read again, once, when the Library rows were published while the read ran (a link handed off, a refresh):
+            // the launch then shows what they showed, not an older read.
+            var snapshot: Swift.Result<LibraryReadSnapshot, Error>
+            var attempt = 0
+            repeat {
+                attempt += 1
+                let revision = self?.libraryPresentationRevision
+                snapshot = await Self.offMainResult { try LibraryReadSnapshot.read(store: store, hiddenSenders: hidden) }
+                if self?.libraryPresentationRevision == revision { break }
+            } while attempt < 2
             // The restored podcast's ledger read, which the main thread would otherwise make as it restores the session.
             var protection: PodcastDownloadCoordinator.ActiveItemPrefetch.Ready?
             if let self, case .success(let data) = snapshot,
@@ -109,6 +122,7 @@ extension Gate1AppModel {
             pending.afterward()
             self.launchLibraryRead.resumeWaiters()
         }
+        launchLibraryRead.setTask(task)
     }
 
     /// The item whose session the launch restores, by the rule `finishLibraryBootstrap` uses: the first resumable session

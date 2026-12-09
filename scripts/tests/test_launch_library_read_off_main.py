@@ -9,6 +9,8 @@ What this guard checks (a scan of source text, no compiler):
 2. `bootstrapLibraryAtLaunch` reads the Library and the ledger in detached tasks, not on the main actor.
 3. The main-thread start of the bootstrap makes no full Library read (`loadLibraryRows` / `LibraryReadSnapshot.read`).
 4. The first-run opening waits for the launch's read before it settles.
+5. The answers and book-club checks, which start as the app turns active, wait for the launch's read instead of taking
+   it over (taking it over would make the read on the main thread after all).
 """
 import re
 import unittest
@@ -53,6 +55,13 @@ class LaunchLibraryReadOffMainTests(unittest.TestCase):
         text = _code(APP / "CatalogDrawer.swift")
         modifier = _body(text, r"private struct FirstLaunchWelcomeOrderModifier")
         self.assertRegex(modifier, r"await model\.launchLibraryRead\.settled\(\)\s*drawer\.settleFirstRun")
+
+    def test_the_answers_and_club_checks_wait_for_the_launch_read(self):
+        for name in ("ReplyBoxCoordinator.swift", "ClubCoordinator.swift"):
+            text = _code(APP / name)
+            open_store = _body(text, r"private func openStore\(\) async throws")
+            self.assertIn("await model?.launchLibraryRead.settled()", open_store, name)
+            self.assertNotRegex(text, r"try\?? openStore\(\)", f"{name}: every openStore() call awaits it")
 
 
 if __name__ == "__main__":
