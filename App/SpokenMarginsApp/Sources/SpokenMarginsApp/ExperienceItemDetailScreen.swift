@@ -41,6 +41,9 @@ struct ExperienceItemDetailScreen: View {
     @State private var collectionItem: LibraryItemRow?
     /// The arrival preview (#3216): Play on an item a friend's unheard Margins arrived on, before the listener has a place.
     @State private var showsArrivalPreview = false
+    /// The preview was brought up by a row's ▶ (#5704): its Back goes home, so the page the listener never asked for
+    /// leaves with it.
+    @State private var arrivalOpenedFromRow = false
     /// A Margin with no place, opened from Recent Margins (#4233): it has no moment to show in the Timeline.
     @State private var unplacedMargin: MarginRow?
     /// A friend's Margin opened from the Margins section: its details, as on the Margins tab (#5685).
@@ -380,14 +383,22 @@ struct ExperienceItemDetailScreen: View {
                 showLessTarget = await model.showLessTarget(itemId: model.selectedItem.id)
             }
             .trackedFullScreenCover(isPresented: $showsArrivalPreview) {
-                MarginsArrivalPreviewView(starting: sendingOpenedReceipt).environmentObject(model)
+                MarginsArrivalPreviewView(starting: sendingOpenedReceipt, back: arrivalOpenedFromRow ? { model.openHome() } : nil)
+                    .environmentObject(model)
             }
             // Runs again when the item's Library row arrives, so the entry is not missed on a screen opened before the row.
             .task(id: "\(model.selectedItem.id)|\(model.libraryItems.contains { $0.id == model.selectedItem.id })") {
                 await refreshKeptOriginal()
             }
             .task(id: WrittenMarginReadings.waitingKey(model.selectedItem)) { WrittenMarginReadings.prepare(newSharedMargins) } // readings ready before "Skip to the Margins" (#3365)
-            .task { await sentLinks.load() } // the listener's own links, so opening one never signals it (#5275)
+            .task {
+                await sentLinks.load() // the listener's own links, so opening one never signals it (#5275)
+                // A row's ▶ opened this page because the preview is due (#5704): press Play once the links are read, so
+                // the preview's starts send "Opened".
+                if model.takeRowStartPlay(itemId: model.selectedItem.id) {
+                    playTapped(holdsEarlyTap: !newSharedMargins.isEmpty, fromRow: true)
+                }
+            }
             .onAppear { senderOffer.refresh(model: model, arriving: !newSharedMargins.isEmpty) }
             .onChange(of: senderOfferKey) { senderOffer.refresh(model: model, arriving: !newSharedMargins.isEmpty) }
             .onDisappear {
@@ -750,13 +761,11 @@ struct ExperienceItemDetailScreen: View {
         )
     }
 
-    /// Play. The arrival preview comes first on a fresh item with friends' unheard Margins (#3216); otherwise Play runs as
-    /// before, through the early-tap keeper (#3788).
-    private func playTapped(holdsEarlyTap: Bool) {
-        if MarginsArrivalPreview.shows(
-            MarginsTabSource(model: model).countedRows,
-            resumePlace: model.selectedItemPreferredContinuationSession?.position,
-            hasFinishedSession: hasFinishedSession) {
+    /// Play. The arrival preview comes first on a fresh item with friends' unheard Margins (#3216), by the one decision
+    /// a row's ▶ asks too (#5704); otherwise Play runs as before, through the early-tap keeper (#3788).
+    private func playTapped(holdsEarlyTap: Bool, fromRow: Bool = false) {
+        if model.arrivalPreviewDue(itemId: model.selectedItem.id) {
+            arrivalOpenedFromRow = fromRow
             showsArrivalPreview = true
             return
         }
@@ -842,13 +851,8 @@ struct ExperienceItemDetailScreen: View {
         )
     }
 
-    /// Catch-up (#4785): the item is finished (the Library row's `isCompleted`, which is `ItemFinishedRule.isFinished`)
-    /// and a new Margin answers one of the listener's own. Built from the same list as the intro's count line, the
-    /// Margins that play, with no read of its own; replies that can't play aren't caught up on (#5400).
-    private var catchUp: ConversationCatchUp? {
-        let finished = model.libraryItems.first(where: { $0.id == model.selectedItem.id })?.isCompleted ?? false
-        return ConversationCatchUp.make(isFinished: finished, waiting: newSharedMargins.map(\.waitingMargin))
-    }
+    /// Catch-up (#4785), as the arrival preview's decision reads it.
+    private var catchUp: ConversationCatchUp? { model.selectedItemCatchUp }
 
     @ViewBuilder
     private func secondaryActionButtons(quietMarginsLink: Bool) -> some View {
@@ -906,10 +910,7 @@ struct ExperienceItemDetailScreen: View {
         .onDisappear { [itemId = model.selectedItem.id] in model.leaveChapterSummaries(itemId: itemId) }
     }
 
-    private var hasFinishedSession: Bool {
-        guard let session = model.selectedItemPreferredContinuationSession else { return false }
-        return !SessionContinuation.continueResumes(session)
-    }
+    private var hasFinishedSession: Bool { model.selectedItemHasFinishedSession }
 
     private var overview: some View {
         ExperienceSurface {

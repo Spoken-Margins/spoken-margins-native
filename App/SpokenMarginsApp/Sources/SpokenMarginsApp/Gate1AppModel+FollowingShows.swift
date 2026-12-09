@@ -144,7 +144,7 @@ extension Gate1AppModel {
     /// any other enters the Library as it starts and not before.
     func playNewestEpisode(of row: FollowingShowRow) {
         if let itemID = row.playItemID {
-            startItem(id: itemID)
+            startFromRow(itemId: itemID) { [weak self] in self?.startItem(id: itemID) } // a friend's unstarted item: the preview (#5704)
             return
         }
         guard let id = row.playEntryID, let entry = followingShowEntries.first(where: { $0.id == id }) else { return }

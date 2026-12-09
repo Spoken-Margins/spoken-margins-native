@@ -146,3 +146,21 @@ final class FriendArrivalRowStartTests: XCTestCase {
         check(try build([], friendMargins: false), mightArrive: false, previewShows: false, "no friend's Margins")
     }
 }
+
+/// #5704: the row's ▶ hint is the blue dot in words, for every sender list the tally can hold.
+final class FriendArrivalRowStartHintTests: XCTestCase {
+    private func tally(new: Int, _ names: [String?]) -> SharedMarginTally {
+        let senders = names.enumerated().map { SharedMarginTally.Sender(key: "s\($0.offset)", name: $0.element, count: 1) }
+        return SharedMarginTally(total: max(names.count, 1), new: new, senders: senders)
+    }
+
+    func testTheHintNamesWhoseNewMarginsWait() {
+        XCTAssertNil(FriendArrivalRowStart.playHint(tally(new: 0, ["Ada"])), "no dot, no hint")
+        XCTAssertEqual(FriendArrivalRowStart.playHint(tally(new: 1, ["Ada"])), "Ada's new Margins are waiting.")
+        XCTAssertEqual(FriendArrivalRowStart.playHint(tally(new: 1, [nil])), "A friend's new Margins are waiting.")
+        XCTAssertEqual(FriendArrivalRowStart.playHint(SharedMarginTally(total: 3, new: 2)), "A friend's new Margins are waiting.")
+        XCTAssertEqual(FriendArrivalRowStart.playHint(tally(new: 2, ["Ada", "Sam"])), "Ada and Sam's new Margins are waiting.")
+        XCTAssertEqual(FriendArrivalRowStart.playHint(tally(new: 2, ["Ada", nil])), "Friends' new Margins are waiting.")
+        XCTAssertEqual(FriendArrivalRowStart.playHint(tally(new: 3, ["Ada", "Sam", "Priya"])), "Friends' new Margins are waiting.")
+    }
+}

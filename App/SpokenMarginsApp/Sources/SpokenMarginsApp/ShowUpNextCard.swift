@@ -107,7 +107,7 @@ struct ShowUpNextCard: View {
     /// Following row's ▶ does.
     private func play() {
         if let itemID = upNext.card.libraryItemID {
-            model.startItem(id: itemID)
+            model.startFromRow(itemId: itemID) { model.startItem(id: itemID) } // a friend's unstarted item: the preview (#5704)
         } else {
             model.importFollowedSourceEntry(entry, playWhenFinished: true)
         }

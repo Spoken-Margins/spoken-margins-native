@@ -11,4 +11,17 @@ public enum FriendArrivalRowStart {
         guard row.hasContinuationSession else { return true }
         return (row.continuationMediaTimeMs ?? 0) == 0 && (row.continuationProgressPercent ?? 0) == 0
     }
+
+    /// The row's ▶ hint while its blue dot shows (`new > 0`): the dot in words, "Ada's new Margins are waiting.". It
+    /// promises nothing about what ▶ does, so it holds whether or not the preview then shows.
+    public static func playHint(_ tally: SharedMarginTally) -> String? {
+        guard tally.new > 0 else { return nil }
+        let names = tally.senders.map(\.name)
+        switch names.count {
+        case 0: return "A friend's new Margins are waiting."
+        case 1: return names[0].isEmpty ? "A friend's new Margins are waiting." : "\(names[0])'s new Margins are waiting."
+        case 2 where !names.contains(""): return "\(names[0]) and \(names[1])'s new Margins are waiting."
+        default: return "Friends' new Margins are waiting."
+        }
+    }
 }
