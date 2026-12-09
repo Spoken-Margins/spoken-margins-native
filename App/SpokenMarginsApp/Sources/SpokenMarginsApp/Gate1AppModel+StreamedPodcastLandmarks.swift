@@ -1,6 +1,7 @@
 import Foundation
 import SessionKit
 import SessionKitPersistence
+import SessionKitSharing
 
 /// The model's side of placing a friend's podcast Margins in a streamed copy, and of recording landmark clips for the
 /// listener's own (#6017). The work lives in `StreamedPodcastLandmarks`; this builds it and forwards two moments to it.
