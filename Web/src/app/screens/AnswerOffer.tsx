@@ -131,7 +131,7 @@ export function AnsweredCard({ margin, who }: { margin: Margin; who: string }) {
   }, [margin.id]);
   const name = who.startsWith('your friend') ? 'Your friend' : who;
   return (
-    <section ref={ref} className="answer-card answer-card-still answer-card-answered" aria-label={`Answering ${who}’s Margin`} data-testid="answered-card">
+    <section ref={ref} className="answer-card answer-card-still answer-card-answered" aria-label={`${name}’s Margin, being answered`} data-testid="answered-card">
       <p className="answer-card-words">
         <strong>{name}</strong> {formatClock(margin.atSeconds)}: {margin.text ?? 'A spoken Margin'}
       </p>

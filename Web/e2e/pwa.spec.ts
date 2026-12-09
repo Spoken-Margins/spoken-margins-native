@@ -93,9 +93,9 @@ test('the offline precache leaves out the transcription worker, which is kept on
   // preview (part of #3216) took it from about 0.47 MB to 0.50 MB, later work to just under 0.55 MB, and the reply box
   // (#4675) to about 0.56 MB, later work to about 0.59 MB, and pinning a podcast's copy and placing a friend's Margins on
   // it (#6017; its scan itself loads on demand, outside the shell) to about 0.60 MB, and the answer offer and app card
-  // (#5802; the ink animations load on demand, outside the shell) to about 0.616 MB; 0.62 MB still fails long before a
-  // worker gets in.
-  expect(bytes).toBeLessThan(620_000);
+  // (#5802; the ink animations load on demand, outside the shell) to about 0.616 MB, and its audit's fixes (the level
+  // wave, the file instead, the answered card) to about 0.620 MB; 0.63 MB still fails long before a worker gets in.
+  expect(bytes).toBeLessThan(630_000);
   expect(optIn).toHaveLength(1);
   expect(optIn[0]).toMatch(/^\.\/assets\/opt-in\/worker-[\w-]+\.js$/);
   const worker = optIn[0] as string;
