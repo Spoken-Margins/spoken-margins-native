@@ -22,7 +22,7 @@ import { isStarred } from '../logic/star.ts';
 import { answerLeft, canRunApp, offerAfter, type OfferMoment, type ShareEnd } from '../logic/app-invite.ts';
 import { answerWords, linkSender, markAnswered, shouldOffer } from '../logic/answer-prompt.ts';
 import { answerAsFile, answerFileLabel, answerFitsBox, sendAnswer, type AnswerSent, type ReadyBox } from '../answer-send.ts';
-import { AnswerCard, AppOffer, LevelWave, Pitch, SentCard } from './AnswerOffer.tsx';
+import { AnswerCard, AnsweredCard, AppOffer, LevelWave, Pitch, SentCard } from './AnswerOffer.tsx';
 import { browserStorage } from '../logic/position-mirror.ts';
 import { SENDER_NAME_LIMIT, senderForPacket, senderNameHint, sendFile, sendRefusedNextStep } from '../logic/share-send.ts';
 import { NotSavedError } from '../logic/storage.ts';
@@ -360,7 +360,7 @@ function useAnswerFlow(composerOpen: boolean) {
     setAppDue((due) => due ?? 'answer-sent');
   };
   const who = senderName(sender);
-  return { box, offer: shownOffer, setOffer, sent, onSent, onShareAnswered, appCard, setAppCard, pitch, setPitch, canGetApp, who };
+  return { box, sender, offer: shownOffer, setOffer, sent, onSent, onShareAnswered, appCard, setAppCard, pitch, setPitch, canGetApp, who };
 }
 
 export function NowPlaying({
@@ -381,7 +381,7 @@ export function NowPlaying({
   // Record to "Write instead". `resume`: a friend's clip was stopped to record, so the episode carries on afterwards.
   // `answer`: opened from an answer row or a Reply (#5802): the item pauses where it is, and on a link whose box takes
   // answers the composer's main button is "Send to <sender>".
-  const [composer, setComposer] = useState<{ kind: 'write' | 'record'; at: number; reply?: ReplyChoice; resume?: boolean; answer?: boolean } | null>(null);
+  const [composer, setComposer] = useState<{ kind: 'write' | 'record'; at: number; reply?: ReplyChoice; resume?: boolean; answer?: boolean; parent?: Margin } | null>(null);
   // Which composer just closed, so focus goes back to the button that opened it.
   const [closedKind, setClosedKind] = useState<'write' | 'record'>();
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -498,7 +498,7 @@ export function NowPlaying({
     const resume = player.interruptForRecording().resume || player.playing;
     if (kind === 'write') player.pause();
     const reply = choiceFor(friend);
-    setComposer({ kind, at: friend.atSeconds, answer: true, ...(reply && { reply }), ...(resume && { resume }) });
+    setComposer({ kind, at: friend.atSeconds, answer: true, parent: friend, ...(reply && { reply }), ...(resume && { resume }) });
   };
   const replyFromRow = (friend: Margin) => startAnswer('record', friend);
   const box = flow.box;
@@ -513,9 +513,13 @@ export function NowPlaying({
         onFiled: flow.onShareAnswered,
       }
     : undefined;
-  // The answer row, or after a sent answer the Sent line, where the sender's Margin was (#5802).
+  // The answer row, or after a sent answer the Sent line, where the sender's Margin was (#5802). While the panel is open
+  // on an answer, the answered Margin's card stays there, read-only.
+  const answered = composer?.answer ? composer.parent : undefined;
   const answerSlot = flow.sent ? (
     <SentCard who={flow.who} />
+  ) : answered ? (
+    <AnsweredCard key={answered.id} margin={answered} who={marginSenderName(answered, flow.sender)} />
   ) : flow.offer && !composer ? (
     <AnswerCard
       key={flow.offer.seq}
@@ -685,7 +689,7 @@ export function NowPlaying({
                 onToggleReply={toggleReply}
                 resumeAfterInterrupt={composer.resume === true}
                 onDone={closeComposer('record')}
-                onWriteInstead={() => setComposer({ kind: 'write', at: composer.at, ...(composer.reply && { reply: composer.reply }), ...(composer.answer && { answer: true }) })}
+                onWriteInstead={() => setComposer({ kind: 'write', at: composer.at, ...(composer.reply && { reply: composer.reply }), ...(composer.answer && { answer: true }), ...(composer.parent && { parent: composer.parent }) })}
                 answering={composer.answer === true}
                 {...(sendTo && { sendTo })}
               />

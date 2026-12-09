@@ -118,6 +118,27 @@ export function AnswerCard({
   );
 }
 
+/**
+ * While the panel is open on an answer: the answered Margin's card, scrolled to the top of the page above the panel and
+ * read-only (Design, the panel: no Hear, which would play over the recording, and no Reply), so the friend sees what they
+ * are answering while they speak or type.
+ */
+export function AnsweredCard({ margin, who }: { margin: Margin; who: string }) {
+  const ref = useRef<HTMLElement>(null);
+  // A block body: Chromium's scrollIntoView may return a promise, which React would take for the effect's cleanup.
+  useEffect(() => {
+    ref.current?.scrollIntoView?.({ block: 'start' });
+  }, [margin.id]);
+  const name = who.startsWith('your friend') ? 'Your friend' : who;
+  return (
+    <section ref={ref} className="answer-card answer-card-still answer-card-answered" aria-label={`Answering ${who}’s Margin`} data-testid="answered-card">
+      <p className="answer-card-words">
+        <strong>{name}</strong> {formatClock(margin.atSeconds)}: {margin.text ?? 'A spoken Margin'}
+      </p>
+    </section>
+  );
+}
+
 /** How many bars the wave shows, and how often it reads the microphone. */
 const WAVE_BARS = 28;
 const WAVE_EVERY_MS = 80;

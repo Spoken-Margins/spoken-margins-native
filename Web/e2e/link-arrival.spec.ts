@@ -1015,6 +1015,11 @@ test('the answer offer’s mic pauses the episode where it is, with no jump back
   await card.getByRole('button', { name: 'Answer Web fixture out loud' }).click();
   await expect(card).toHaveCount(0);
   await expect(playing.locator('.reply-row')).toContainText('Replying to Web fixture');
+  // The answered Margin stays in view above the panel, read-only: no Hear, no Reply.
+  const answered = playing.getByTestId('answered-card');
+  await expect(answered).toContainText('This is a web Margin, recorded for the packet test.');
+  await expect(answered).toBeInViewport();
+  await expect(answered.getByRole('button')).toHaveCount(0);
   const at = await audioTime(page);
   // Paused past the Margin's moment (2:05), not moved back to it.
   expect(at).toBeGreaterThan(125);

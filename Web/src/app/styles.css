@@ -3220,6 +3220,11 @@ body:not(:has(.mini-player)) .toasts {
   animation: none;
 }
 
+/* Scrolled to the top while the friend answers it: clear of Now Playing's header. */
+.answer-card-answered {
+  scroll-margin-top: 64px;
+}
+
 @keyframes answer-rise {
   from { transform: translateY(8px); opacity: 0; }
   to { transform: none; opacity: 1; }
