@@ -71,6 +71,18 @@ test('#5802: Get the app only where the app runs: iPhone or iPad on iOS 26+, or 
   assert.equal(canRunApp(iphone18), false);
   assert.equal(canRunApp(android), false);
   assert.equal(canRunApp(''), true);
+  // Safari 26 freezes the OS at 18_6 in its user agent; only Version/26 tells the release (#5802 audit). Chrome on iOS
+  // shows no Version, so an iPhone on 18 or later counts as able and the join page explains; an older OS number is real.
+  const safari26 = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
+  const ipadSafari26 = 'Mozilla/5.0 (iPad; CPU OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1';
+  const chromeFrozen = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/143.0 Mobile/15E148 Safari/604.1';
+  const chromeIos17 = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/143.0 Mobile/15E148 Safari/604.1';
+  const safari17 = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.7 Mobile/15E148 Safari/604.1';
+  assert.equal(canRunApp(safari26), true);
+  assert.equal(canRunApp(ipadSafari26), true);
+  assert.equal(canRunApp(chromeFrozen), true);
+  assert.equal(canRunApp(chromeIos17), false);
+  assert.equal(canRunApp(safari17), false);
 });
 
 test('#5802: the card’s words name the friend’s result; Get the app goes to the join page', () => {

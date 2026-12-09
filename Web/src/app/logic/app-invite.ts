@@ -81,11 +81,20 @@ export function offerAfter(storage: InviteStorage | undefined, event: OfferEvent
  * Whether this device can run the app, from its user agent: an iPhone or iPad on iOS 26 or later, or a desktop (today's
  * rule: the join page explains the rest). Android and older iPhones get the pitch and no TestFlight link. An iPad that
  * reports itself as a Mac counts as a desktop, which the join page handles.
+ *
+ * Safari 26 freezes the OS number in its user agent at 18_6, so on iOS `Version/26` is the release when Safari sends it.
+ * Other iOS browsers send no Version: an OS of 18 or later may be frozen, so it counts as able; an older one is real.
  */
 export function canRunApp(userAgent: string): boolean {
   if (/Android/i.test(userAgent)) return false;
   const ios = /\b(?:iPhone|iPad|iPod)\b.*?\bOS (\d+)[_.]/.exec(userAgent);
-  if (ios) return Number(ios[1]) >= 26;
+  if (ios) {
+    const os = Number(ios[1]);
+    if (os >= 26) return true;
+    if (os < 18) return false;
+    const version = /\bVersion\/(\d+)/.exec(userAgent);
+    return version ? Number(version[1]) >= 26 : true;
+  }
   // Phones and tablets that are neither: no app for them.
   if (/Mobile|Tablet|Silk|KAIOS|BlackBerry|Windows Phone/i.test(userAgent)) return false;
   return true;
