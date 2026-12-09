@@ -10,8 +10,9 @@ Usage:
   scripts/phone-build --no-tests      build origin/main's tip here now, running no tests and skipping the main-t3 gate
 
 --no-tests is the owner's "just build it" button (scripts/phone-build-now.command, his Desktop shortcut, 2026-11-25).
-It always builds on this Mac, builds the exact commit (the tip, or --commit), and runs no host tests, simulator build
-or slow tier and asks main-t3 nothing. The disk, memory and one-build-at-a-time guards still apply, and the signed
+It always builds on this Mac and runs no host tests, simulator build or slow tier. Since #6028 it still builds only a
+commit main-t3 and the Release launch check passed: the newest such commit in the tip's history (and it starts both
+checks on the tip when the tip has none), or a named --commit only when it passed both. The disk, memory and one-build-at-a-time guards still apply, and the signed
 app still gets every check of the .app itself. build.json and the test plan say "NO TESTS RUN" so nobody reads the
 build as tested.
 
@@ -76,7 +77,8 @@ Gates (hourly coalescing, #1329; bugs are fine, crashes the runners would catch 
   merge by hand) gets `verify-tests.py --plan fast` and a simulator build-for-testing here first.
 - A commit that failed once isn't retried by --if-changed; a newer tip is.
 - main-t3 (#4575): a commit goes on the phone only if main's scheduled app tests (main-t3, every app test on a
-  hosted Mac) passed on that exact SHA (scripts/main_t3_gate.py). A trunk build takes the newest commit in the tip's
+  hosted Mac) and its Release launch check (release-launch, #6028: the Release app opened on a simulator held to an
+  iPhone's 1 MB main stack) passed on that exact SHA (scripts/main_t3_gate.py). A trunk build takes the newest commit in the tip's
   history that main-t3 passed and says so when that is not the tip; with none in reach it builds nothing. A named
   commit (--commit), or a hosted build, without a green main-t3 is refused with a line naming the SHA, and a main-t3
   run is started on a named one so a build can follow.
@@ -2293,12 +2295,12 @@ def take_hosted(commit: str | None, if_changed: bool, tip: str = '') -> int:
         else:
             clear_misses()
     sha = hosted['sha']
-    # #4575: a hosted build goes on the phone only when main-t3 passed on its exact commit.
-    state, _, read = main_t3_gate.state_of(gh, REPO, sha)
+    # #4575, #6028: a hosted build goes on the phone only when main-t3 and release-launch passed on its exact commit.
+    state, _, check, read = main_t3_gate.state_and_check(gh, REPO, sha)
     if state != 'success':
-        line = f'refused the hosted build: {main_t3_gate.refusal(sha, state, read)}'
+        line = f'refused the hosted build: {main_t3_gate.refusal(sha, state, read, check)}'
         if commit:
-            line += t3_run_note(sha, state, read, tip)
+            line += t3_run_note(sha, state, read, tip, check)
         say(line)
         return 0 if if_changed else 1
     hosted = {**hosted, 't3_note': 'main-t3 (every app test) passed on this exact commit'}
@@ -2384,7 +2386,7 @@ def is_ancestor(older: str, newer: str) -> bool:
                           capture_output=True).returncode == 0
 
 
-def t3_run_note(sha: str, state, read: bool, tip: str) -> str:
+def t3_run_note(sha: str, state, read: bool, tip: str, check: str = '') -> str:
     """#4575: starts a main-t3 run on a refused commit when one could turn it green, and says what it did.
 
     None while one is going or GitHub can't be read; none for a real failure (main_t3.py already retried it, so another
@@ -2395,8 +2397,18 @@ def t3_run_note(sha: str, state, read: bool, tip: str) -> str:
         return '; started no new run, since it would fail the same way'
     if not (tip and is_ancestor(sha, tip)):
         return f'; started no main-t3 run, since main-t3 tests only commits on {BRANCH}'
-    return ('; started a main-t3 run on it, so a build can follow once it passes'
-            if main_t3_gate.request(gh, REPO, sha) else '; could not start a main-t3 run on it')
+    # #6028: only the Release launch when that is all the commit lacks, never the whole suite again.
+    launch_only = check == main_t3_gate.LAUNCH_CONTEXT
+    name = check if launch_only else 'main-t3'
+    return (f'; started a {name} run on it, so a build can follow once it passes'
+            if main_t3_gate.request(gh, REPO, sha, launch_only=launch_only) else f'; could not start a {name} run on it')
+
+
+def launch_run_note(sha: str, tip: str) -> str:
+    """#6028: the button built an older commit because the tip has not passed both checks; start them on the tip (unless
+    a run is going or one already failed there), so a press after they pass builds it."""
+    state, _, check, read = main_t3_gate.state_and_check(gh, REPO, sha)
+    return t3_run_note(sha, state, read, tip, check) if state != 'success' else ''
 
 
 def t3_pick(sha: str, explicit: bool, tip: str = '') -> tuple[str | None, str]:
@@ -2407,18 +2419,18 @@ def t3_pick(sha: str, explicit: bool, tip: str = '') -> tuple[str | None, str]:
     main-t3 runs every 3 hours and on a push with a 3-hour floor. So a trunk build takes the newest commit in the tip's
     history that main-t3 passed, and says so when that is not the tip."""
     if explicit:
-        state, _, read = main_t3_gate.state_of(gh, REPO, sha)
+        state, _, check, read = main_t3_gate.state_and_check(gh, REPO, sha)
         if state == 'success':
             return sha, ''
-        return None, main_t3_gate.refusal(sha, state, read) + t3_run_note(sha, state, read, tip)
+        return None, main_t3_gate.refusal(sha, state, read, check) + t3_run_note(sha, state, read, tip, check)
     green, read = main_t3_gate.green_in_history(gh, REPO, sha)
     if not read:
         return None, main_t3_gate.refusal(sha, None, read=False)
     if not green:
         return None, (f'nothing to build: none of the last {main_t3_gate.HISTORY_DEPTH} commits on {BRANCH} up to '
-                      f'{sha[:7]} has a green main-t3 (#4575)')
+                      f'{sha[:7]} has a green main-t3 and release-launch (#4575, #6028)')
     if green != sha:
-        return green, f'building {green[:7]}, the newest commit main-t3 passed; the tip {sha[:7]} has no green main-t3 yet (#4575)'
+        return green, f'building {green[:7]}, the newest commit main-t3 and release-launch passed; the tip {sha[:7]} has not passed both yet (#4575, #6028)'
     return sha, ''
 
 
@@ -2430,6 +2442,15 @@ def take_or_build(args, sha: str, tip: str) -> int:
         if reason:
             say(f'skipped: {reason}')
             return EXIT_SKIPPED
+        # #6028: even "just build it" puts nothing on the phone that main-t3 and the Release launch check have not
+        # passed: 35abf02 reached the phone through this button with no app test finished and crashed opening an item.
+        picked, line = t3_pick(sha, explicit=bool(args.commit), tip=tip)
+        if not picked:
+            say(line)
+            return 1
+        if line:
+            say(line + launch_run_note(sha, tip))
+        sha = picked
         clear_work()
         (phone_dir() / 'last-start.json').write_text(json.dumps({
             'sha': sha, 'at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')}) + '\n')

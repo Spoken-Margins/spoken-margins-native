@@ -3583,7 +3583,7 @@
     "design_ref": "#4677 Design 2026-12-03"
    },
    "status": "merged-unproven",
-   "notes": "Settings toggle plus a one-time 'Play over your music?' hint and an 'Over music' chip on Now Playing (PlaybackMusicMix.swift:4). #4677 open (ready).",
+   "notes": "Settings toggle plus a 'Play over your music?' line on Now Playing (every collision while the switch is on, once while it is off) and an 'Over music' chip (PlaybackMusicMix.swift:4). Mixing starts only on the listener's tap for that item; a play start never mixes (#6018). #4677 open (ready).",
    "role": "control"
   },
   {

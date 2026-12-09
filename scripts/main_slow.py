@@ -46,12 +46,7 @@ FAILURES_SHOWN = 40
 
 def should_run(statuses: list, now: datetime.datetime, force: bool = False) -> tuple:
     """main_t3.should_run's rules, for the `main-slow` context."""
-    saved = main_t3.CONTEXT
-    main_t3.CONTEXT = CONTEXT
-    try:
-        return main_t3.should_run(statuses, now, force)
-    finally:
-        main_t3.CONTEXT = saved
+    return main_t3.should_run(statuses, now, force, context=CONTEXT)
 
 
 def results_from_manifest(manifest: dict, exit_code: int) -> tuple:

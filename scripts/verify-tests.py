@@ -146,6 +146,21 @@ def compilation_cache_settings(root=None):
             f'SWIFT_OTHER_PREFIX_MAPPINGS={mapping}', f'CLANG_OTHER_PREFIX_MAPPINGS={mapping}']
 
 
+# What Release changes in how Swift code is compiled (project.yml leaves the rest to Xcode's defaults): the optimiser
+# and whole-module compilation. The Debug configuration's DEBUG condition and testability stay, because the app tests
+# use DEBUG-only seeds and probes; only how the code is optimised, and so how deep its stack frames are, changes.
+OPTIMIZED_SETTINGS = ('SWIFT_OPTIMIZATION_LEVEL=-O', 'SWIFT_COMPILATION_MODE=wholemodule', 'GCC_OPTIMIZATION_LEVEL=s')
+
+
+def optimization_settings(environ=None):
+    """Release's optimiser settings for the app plans when SM_XCODE_OPTIMIZE=1, else nothing (#6028).
+
+    The release launch check (scripts/release_launch.py) runs the app's screen tests on optimised code under the
+    iPhone's 1 MB main-stack guard: a screen's stack depth depends on how it was compiled, and the owner's phone runs
+    Release. The tests can't build in the Release configuration itself (no DEBUG, so no test seeds or probes)."""
+    return list(OPTIMIZED_SETTINGS) if (os.environ if environ is None else environ).get('SM_XCODE_OPTIMIZE') == '1' else []
+
+
 def package_cache_settings(environ=None):
     """`-clonedSourcePackagesDirPath` for the build when SM_SPM_DIR names a folder, else nothing (#4664). A hosted run
     restores the packages it fetched before (main-t3.yml, as hosted-app-macos.yml does), so a build never waits on the
@@ -2433,12 +2448,14 @@ class Run:
             self.command('generate', ['xcodegen', 'generate'])
         identity = input_identity()
         toolchain = capture(['xcodebuild', '-version']) + '\n' + platform.machine() + '\nSDK ' + capture(['xcrun', '--sdk', 'iphonesimulator', '--show-sdk-version'])
-        cache_key = hashlib.sha256(('all-test-plans-v1' + identity + toolchain + runtime + scheme).encode()).hexdigest()
-        derived = ROOT / '.build/verification' / scheme
+        optimized = optimization_settings()
+        cache_key = hashlib.sha256(('all-test-plans-v1' + identity + toolchain + runtime + scheme + ' '.join(optimized)
+                                    ).encode()).hexdigest()
+        derived = ROOT / '.build/verification' / (f'{scheme}-optimized' if optimized else scheme)
         derived.mkdir(parents=True, exist_ok=True)
         stamp = derived / 'scheme.build.json'
         base = ['xcodebuild', '-configuration', 'Debug', '-project', 'SpokenMarginsNative.xcodeproj', '-scheme', scheme,
-                '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath', str(derived)]
+                '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath', str(derived), *optimized]
         self.manifest.update(input_sha256=identity, toolchain=toolchain, build_key=cache_key)
         try:
             reused = not rebuild and json.loads(stamp.read_text()).get('key') == cache_key
@@ -2449,7 +2466,9 @@ class Run:
             if require_build:
                 raise RuntimeError('Prepared Xcode build is missing or stale; refusing to build on a booted T3 device')
             stamp.unlink(missing_ok=True)
-            self.command('build-for-testing', base + package_cache_settings() + compilation_cache_settings() + ['build-for-testing'], timeout=900)
+            self.command('build-for-testing', base + package_cache_settings() + compilation_cache_settings() + ['build-for-testing'],
+                         # An optimised whole-module build gets no hits from the Debug compilation cache (#6028).
+                         timeout=2700 if optimized else 900)
             log = self.output / 'build-for-testing.log'
             self.manifest['compilation_cache'] = compilation_cache_hits(log.read_text(errors='replace')) \
                 if log.is_file() else None
@@ -2507,7 +2526,7 @@ class Run:
             derived, identity = self.xcode_build(plan, chosen['runtime'], rebuild, require_build)
             base = ['xcodebuild', '-configuration', 'Debug', '-project', 'SpokenMarginsNative.xcodeproj', '-scheme',
                     scheme, '-testPlan', name, '-destination', f'id={chosen["udid"]}', '-derivedDataPath', str(derived)
-                    ] + package_cache_settings()  # the build's package folder: xcodebuild resolves packages again (#4664)
+                    ] + optimization_settings() + package_cache_settings()  # the build's package folder: xcodebuild resolves packages again (#4664)
             # A run that boots its own simulator holds a Mac-wide simulator slot until it shuts it down
             # (16 GB Mac: a second simulator job only while memory pressure is normal, #184). A given device
             # someone else booted is theirs, and so is the slot.

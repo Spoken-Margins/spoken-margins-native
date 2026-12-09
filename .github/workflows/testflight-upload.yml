@@ -7,9 +7,10 @@
 #
 # Until now every upload ran on the owner's Mac (the owner overlay's "Releasing a build"), so with the Mac lost or
 # asleep nothing could reach testers. This run does the same steps on GitHub:
-#   1. `check` (environment `phone-build`, GET requests only): refuses a run the owner's login started. Reads the
-#      build number from project.yml, refused if a `testflight/*` tag or App Store Connect already has it, and the
-#      merged PRs since the last upload tag.
+#   1. `check` (environment `phone-build`): refuses a run the owner's login started. Reads the build number from
+#      project.yml, refused if a `testflight/*` tag or App Store Connect already has it, and the merged PRs since the
+#      last upload tag. Refuses a commit without green `main-t3` and `release-launch` statuses (#6028). GET
+#      requests only.
 #   2. `notice` (no environment, no secrets): one comment as github-actions[bot] that @mentions the owner on the PR
 #      behind the commit, saying what would ship and linking this run (scripts/testflight_upload.py notice).
 #   3. `approve` (environment `testflight-upload`: required reviewer uncomposed, prevent self-review, main only). It
@@ -79,6 +80,9 @@ jobs:
     runs-on: ubuntu-latest
     environment: phone-build
     timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: read  # the release gate's commit statuses (#6028)
     outputs:
       build: ${{ steps.plan.outputs.build }}
       version: ${{ steps.plan.outputs.version }}
@@ -97,6 +101,15 @@ jobs:
           SHA: ${{ github.sha }}
           STARTED_BY: ${{ github.triggering_actor }}
         run: python3 scripts/testflight_upload.py plan --sha "$SHA" --share-links "$SHARE_LINKS" --started-by "$STARTED_BY"
+      # #4575, #6028: no upload of a commit main's app tests (main-t3) and the Release launch check (release-launch: the
+      # Release app opened on a simulator held to an iPhone's 1 MB stack) have not both passed. AGENTS.md asked for
+      # this before every upload, but nothing here ran it. Exit 1 names the SHA and the check. Read-only: to get a
+      # result on a commit with none, `scripts/main_t3_gate.py request --sha <sha>` starts both checks.
+      - name: Refuse a commit the app tests and the Release launch check have not passed
+        env:
+          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/main_t3_gate.py check --sha "$SHA"
       - name: Refuse a build number App Store Connect already has
         env:
           BUILD: ${{ steps.plan.outputs.build }}

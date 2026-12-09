@@ -621,13 +621,22 @@ if args[:1] == ["api"] and "/statuses" in args[1]:
                       [{"context": "main-slow", "state": state, "created_at": "2026-11-23T08:00:00Z"}])
                      + ([] if t3 == "none" else
                         [{"context": "main-t3", "state": t3, "created_at": "2026-11-23T09:00:00Z",
-                          "target_url": "https://example/run/1"}])))
+                          "target_url": "https://example/run/1"},
+                         # #6028: the release launch check, which the gate needs green too; it follows FAKE_T3_STATE
+                         # unless FAKE_LAUNCH_STATE says otherwise.
+                         {"context": "release-launch", "state": os.environ.get("FAKE_LAUNCH_STATE", t3),
+                          "created_at": "2026-11-23T09:00:00Z", "target_url": "https://example/run/1"}])))
 elif args[:2] == ["api", "graphql"] and any("main-t3" in a for a in args):
     # #4575: the tip's history with each commit's main-t3 result; FAKE_T3_HISTORY replaces the default (the tip, green).
     if os.environ.get("FAKE_T3_STATE") == "down":
         sys.exit(1)
     nodes = json.loads(os.environ["FAKE_T3_HISTORY"]) if os.environ.get("FAKE_T3_HISTORY") else [
         {"oid": tip, "status": {"context": {"state": "SUCCESS"}}}]
+    # #6028: the gate reads both checks under aliases; a test's one `context` result stands for both.
+    for node in nodes:
+        status = (node or {}).get("status")
+        if isinstance(status, dict) and "context" in status:
+            node["status"] = {"t3": status["context"], "launch": status["context"]}
     print(json.dumps({"data": {"repository": {"object": {"history": {"nodes": nodes}}}}}))
 elif args[:2] == ["workflow", "run"]:
     # #4575: starting a main-t3 run on a refused commit.
@@ -1190,6 +1199,14 @@ class PhoneBuildT3GateTests(unittest.TestCase):
         self.assertIn('started no new run', done.stdout)
         self.assertNotIn('gh workflow run', self.log.read_text())
 
+    def test_a_named_commit_whose_release_launch_crashed_is_refused(self):
+        """#6028: 89e4337 passed main-t3 and still crashed on the phone; the Release launch check must pass too."""
+        done = self.run_build(FAKE_T3_STATE='success', FAKE_LAUNCH_STATE='failure')
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn(f'refused {self.tip}: release-launch failed on it', done.stdout)
+        self.assertNotIn('-configuration Release', self.log.read_text(), 'nothing was built')
+        self.assertFalse((self.phone / 'latest').exists())
+
     def test_a_commit_off_the_trunk_starts_no_run_main_t3_would_drop(self):
         self.git('checkout', '-q', '-b', 'side')
         self.git('commit', '-q', '--allow-empty', '-m', 'off the trunk')
@@ -1237,18 +1254,18 @@ class TrunkT3PickTests(unittest.TestCase):
             return self.module.t3_pick(self.tip, explicit=False)
 
     def test_a_green_tip_is_built(self):
-        self.assertEqual(self.pick([{'oid': self.tip, 'status': {'context': {'state': 'SUCCESS'}}}]), (self.tip, ''))
+        self.assertEqual(self.pick([{'oid': self.tip, 'status': {'t3': {'state': 'SUCCESS'}, 'launch': {'state': 'SUCCESS'}}}]), (self.tip, ''))
 
     def test_an_untested_or_red_tip_falls_back_to_the_newest_green_commit_and_says_so(self):
-        nodes = [{'oid': self.tip, 'status': None}, {'oid': 'c' * 40, 'status': {'context': {'state': 'FAILURE'}}},
-                 {'oid': 'd' * 40, 'status': {'context': {'state': 'PENDING'}}},
-                 {'oid': self.older, 'status': {'context': {'state': 'SUCCESS'}}}]
+        nodes = [{'oid': self.tip, 'status': None}, {'oid': 'c' * 40, 'status': {'t3': {'state': 'FAILURE'}, 'launch': {'state': 'FAILURE'}}},
+                 {'oid': 'd' * 40, 'status': {'t3': {'state': 'PENDING'}, 'launch': {'state': 'PENDING'}}},
+                 {'oid': self.older, 'status': {'t3': {'state': 'SUCCESS'}, 'launch': {'state': 'SUCCESS'}}}]
         sha, line = self.pick(nodes)
         self.assertEqual(sha, self.older)
-        self.assertIn(f'building {self.older[:7]}, the newest commit main-t3 passed; the tip {self.tip[:7]}', line)
+        self.assertIn(f'building {self.older[:7]}, the newest commit main-t3 and release-launch passed; the tip {self.tip[:7]}', line)
 
     def test_no_green_commit_in_reach_builds_nothing(self):
-        sha, line = self.pick([{'oid': self.tip, 'status': {'context': {'state': 'FAILURE'}}}])
+        sha, line = self.pick([{'oid': self.tip, 'status': {'t3': {'state': 'FAILURE'}, 'launch': {'state': 'FAILURE'}}}])
         self.assertIsNone(sha)
         self.assertIn('has a green main-t3', line)
 
@@ -1290,30 +1307,43 @@ class TrunkT3PickTests(unittest.TestCase):
 
 
 class NoTestsBuildTests(unittest.TestCase):
-    """--no-tests (the owner's Desktop shortcut, 2026-11-25): builds the exact commit here, asks main-t3 nothing."""
+    """--no-tests (the owner's Desktop shortcut, 2026-11-25): builds here with no tests; since #6028 only a commit
+    main-t3 and the Release launch check passed."""
 
     def setUp(self):
         self.module = load_phone_build()
         self.phone = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.phone)
 
-    def run_take(self, guard=None):
+    def run_take(self, guard=None, pick_result=None):
         module = self.module
         args = unittest.mock.Mock(source='hosted', commit=None, if_changed=False, no_tests=True)
         with unittest.mock.patch.dict(os.environ, {'SM_PHONE_DIR': str(self.phone)}), \
                 unittest.mock.patch.object(module, 'guard_reason', return_value=guard), \
-                unittest.mock.patch.object(module, 't3_pick') as pick, \
+                unittest.mock.patch.object(module, 't3_pick', return_value=pick_result or ('a' * 40, '')) as pick, \
+                unittest.mock.patch.object(module, 'launch_run_note', return_value='; started a main-t3 run on it'), \
                 unittest.mock.patch.object(module, 'take_hosted') as hosted, \
                 unittest.mock.patch.object(module, 'build', return_value=0) as build:
             code = module.take_or_build(args, 'a' * 40, 'a' * 40)
         return code, pick, hosted, build
 
-    def test_builds_the_tip_here_with_no_main_t3_gate_even_when_the_source_is_hosted(self):
+    def test_builds_a_green_tip_here_even_when_the_source_is_hosted(self):
         code, pick, hosted, build = self.run_take()
         self.assertEqual(code, 0)
         build.assert_called_once_with('a' * 40, no_tests=True)
-        pick.assert_not_called()
+        pick.assert_called_once_with('a' * 40, explicit=False, tip='a' * 40)
         hosted.assert_not_called()
+
+    def test_an_unchecked_tip_builds_the_newest_commit_both_checks_passed(self):
+        """#6028: 35abf02 reached the phone through this button with no app test finished, and crashed."""
+        code, _, _, build = self.run_take(pick_result=('b' * 40, 'building bbbbbbb, the newest commit ...'))
+        self.assertEqual(code, 0)
+        build.assert_called_once_with('b' * 40, no_tests=True)
+
+    def test_nothing_checked_in_reach_builds_nothing(self):
+        code, _, _, build = self.run_take(pick_result=(None, 'nothing to build'))
+        self.assertEqual(code, 1)
+        build.assert_not_called()
 
     def run_main_with_the_lock_held(self, *argv):
         import fcntl

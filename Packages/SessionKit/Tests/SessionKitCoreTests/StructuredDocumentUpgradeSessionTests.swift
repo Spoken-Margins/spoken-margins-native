@@ -213,7 +213,7 @@ final class StructuredDocumentUpgradeSessionTests: XCTestCase {
         let store = try SQLiteSessionStore(path: path)
         let engine = SessionEngine(profile: RuntimeCapabilityProfile(id: "pdf", displayName: "PDF", capabilities: ["sync": ["canonical_persistence"]]), repository: store)
         let source = BrowserTextSource(url: "https://arxiv.org/pdf/2607.28282v1", title: "Paper")
-        let old = try engine.importBrowserTextInBackground(BrowserTextHandoff(captureMode: .markdownFile, source: source, text: "Paper. We measured sleep.", contentFormat: .plainText))
+        let old = try engine.importBrowserTextInBackground(BrowserTextHandoff(captureMode: .markdownFile, source: source, text: "Paper\nWe measured sleep.", contentFormat: .plainText))
         XCTAssertEqual(old.mediaType, "text", "the case: an extension-less PDF link imported without a document")
         let document = StructuredDocumentBuilder.build(lines: [
             StructuredDocumentLine(text: "Paper", role: .title, pageIndex: 0),

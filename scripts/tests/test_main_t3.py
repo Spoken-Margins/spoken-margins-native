@@ -33,6 +33,27 @@ def manifest(passed=(), failed=None, retried=()):
 
 
 class ShouldRunTests(unittest.TestCase):
+    def test_launch_only_still_runs_a_main_t3_that_never_ran_but_never_forces_a_green_one(self):
+        """#6028, audit on a1695ca."""
+        import unittest.mock as mock
+        args = mock.Mock(sha='a' * 40, force=True, retry_of='', launch_only=True)
+        for found, expected in (([status('success'), status('error', context=M.LAUNCH_CONTEXT)], 'false'),
+                                ([status('error', context=M.LAUNCH_CONTEXT)], 'true')):
+            with mock.patch.object(M, 'statuses', return_value=found), \
+                    mock.patch.object(M, 'write_outputs') as out, mock.patch.object(M, 'write_summary'):
+                M.command_decide(args)
+            self.assertEqual(out.call_args.kwargs, {'run': expected, 'launch': 'true'}, found)
+
+    def test_the_release_launch_decides_on_its_own_status(self):
+        """#6028: main-t3 green does not stop a missing, faulted or lost Release launch from running at the next tick."""
+        launch = M.LAUNCH_CONTEXT
+        self.assertTrue(M.should_run([status('success')], NOW, context=launch)[0])
+        self.assertTrue(M.should_run([status('success'), status('error', context=launch)], NOW, context=launch)[0])
+        self.assertFalse(M.should_run([status('success', context=launch)], NOW, context=launch)[0])
+        self.assertTrue(M.should_run([status('pending', 100, context=launch)], NOW, context=launch)[0], 'lost run')
+        self.assertFalse(M.should_run([status('pending', 0.2, context=launch)], NOW, context=launch)[0])
+        self.assertTrue(M.should_run([status('success', context=launch)], NOW)[0], 'main-t3 still runs on its own')
+
     def test_a_commit_with_no_main_t3_status_runs(self):
         self.assertTrue(M.should_run([], NOW)[0])
         self.assertTrue(M.should_run([status('success', context='lane'), status('failure', context='ci')], NOW)[0])
@@ -516,7 +537,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn('push', self.load('main-t3.yml'))
         self.assertEqual(data['concurrency'], {'group': 'main-t3', 'cancel-in-progress': False})
         # The bisect job (#4574) runs in the same run, so the group holds every probe too; no job has a group of its own.
-        self.assertEqual(sorted(data['jobs']), ['bisect', 'decide', 'retry', 't3'])
+        self.assertEqual(sorted(data['jobs']), ['bisect', 'decide', 'release-launch', 'retry', 't3'])  # release-launch: #6028
+        self.assertEqual(data['jobs']['release-launch']['if'], "needs.decide.outputs.launch == 'true'")
+        self.assertIn('launch', data['jobs']['decide']['outputs'])
+        self.assertIn('launch_only', self.load('main-t3.yml')['workflow_dispatch']['inputs'])  # #6028
+        self.assertIn('$LAUNCH_ONLY', (self.ROOT / '.github/workflows/main-t3.yml').read_text())
         self.assertEqual([name for name, job in data['jobs'].items() if 'concurrency' in job], [])
         self.assertEqual(data['jobs']['decide']['permissions'], {'contents': 'read', 'statuses': 'read'})
 

@@ -155,11 +155,8 @@ extension Gate1AppModel {
         defer { try? FileManager.default.removeItem(at: folder) }
         let named = folder.appendingPathComponent((fileName as NSString).lastPathComponent)
         try FileManager.default.copyItem(at: dataURL, to: named)
-        // The id a pick from Files gives (`obsidianItemId`), so a shared Word file is the same kind of item.
-        let base = (named.lastPathComponent as NSString).deletingPathExtension.lowercased()
-            .replacingOccurrences(of: #"[^a-z0-9]+"#, with: "-", options: .regularExpression)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-        let itemId = "item-obsidian-\(Int(Date().timeIntervalSince1970))-0-\(base.isEmpty ? "clip" : base)"
+        // The id a pick from Files gives, so a shared Word file is the same kind of item.
+        let itemId = SourceFileItemBuilder.newItemId(fileName: named.lastPathComponent)
         let batch = await prepareObsidianImports([ObsidianImportRequest(url: named, itemId: itemId)], originalStore: originalStore)
         // A file that can't be read is an answer (the drain refuses it); a store that can't save is not (it keeps the file).
         guard batch.failures.isEmpty, !batch.prepared.isEmpty else {

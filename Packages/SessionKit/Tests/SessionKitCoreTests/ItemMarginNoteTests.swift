@@ -42,11 +42,78 @@ final class ItemMarginNoteTests: XCTestCase {
         XCTAssertEqual(Array(properties.keys).sorted(), ["author", "created", "item_id", "margin_count", "source", "tags", "title"])
 
         // The body is the session export the listener already uses.
-        XCTAssertTrue(note.markdown.contains("\n# Spoken Margins AI Handoff: Episode 12\n"), note.markdown)
+        XCTAssertTrue(note.markdown.contains("\n# Episode 12\n"), note.markdown)
+        XCTAssertFalse(note.markdown.contains("AI Handoff"), note.markdown)
         let first = try XCTUnwrap(note.markdown.range(of: "First thought."))
         let second = try XCTUnwrap(note.markdown.range(of: "Second thought."))
         XCTAssertLessThan(first.lowerBound, second.lowerBound, "Margins in listening order")
         XCTAssertTrue(note.markdown.contains("#### 12:34 — Listener interjection"), note.markdown)
+    }
+
+    /// #6003: notes already in the folder carry the old heading. The heading change alone must not rewrite them, add
+    /// a second copy, or make an untouched note look edited; a real edit stays the listener's, and a later real change
+    /// still updates the same file.
+    func testANoteWrittenUnderTheOldHeadingIsNeitherRewrittenDuplicatedNorTakenForAnEdit() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = root.appendingPathComponent("vault")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let writer = AutomaticMarginWriter(journalURL: root.appendingPathComponent("journal.json"))
+        let margins = [spoken("m1", at: 60_000)]
+        let current = try XCTUnwrap(ItemMarginNote.note(shape: .itemOnCompletion, completedAt: completedAt, exports: [try buildExport(margins: margins)]))
+        let legacyMarkdown = current.markdown.replacingOccurrences(
+            of: "\n# Episode 12\n", with: "\n# Spoken Margins AI Handoff: Episode 12\n")
+        XCTAssertNotEqual(legacyMarkdown, current.markdown, "the fixture really carries the old heading")
+        let file = folder.appendingPathComponent(current.fileName)
+
+        // What the last shipped build did: wrote the note under the old heading.
+        _ = try await writer.deliver([.init(id: current.id, markdown: legacyMarkdown, fileName: current.fileName)], to: folder, destinationID: "vault")
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), legacyMarkdown)
+        let before = try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date
+
+        // The same note under this build: left exactly as it is.
+        let same = try await writer.deliverReportingKeptEdits(
+            [.init(id: current.id, markdown: current.markdown, fileName: current.fileName)], to: folder, destinationID: "vault")
+        XCTAssertEqual(same.summary, MarginNoteDelivery.Summary(saved: 1, keptEdits: 0))
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), legacyMarkdown, "not rewritten")
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date, before)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [current.fileName], "no second copy")
+
+        // A real change to the note still updates the same file, under the new heading.
+        let more = try XCTUnwrap(ItemMarginNote.note(
+            shape: .itemOnCompletion, completedAt: completedAt,
+            exports: [try buildExport(margins: margins + [spoken("m2", at: 120_000)])]))
+        _ = try await writer.deliver([.init(id: more.id, markdown: more.markdown, fileName: more.fileName)], to: folder, destinationID: "vault")
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), more.markdown)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 1)
+    }
+
+    func testAnEditedNoteUnderTheOldHeadingStaysTheListenersEdit() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = root.appendingPathComponent("vault")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let writer = AutomaticMarginWriter(journalURL: root.appendingPathComponent("journal.json"))
+        let current = try XCTUnwrap(ItemMarginNote.note(shape: .itemOnCompletion, completedAt: completedAt, exports: [try buildExport(margins: [spoken("m1", at: 60_000)])]))
+        let legacyMarkdown = current.markdown.replacingOccurrences(
+            of: "\n# Episode 12\n", with: "\n# Spoken Margins AI Handoff: Episode 12\n")
+        let file = folder.appendingPathComponent(current.fileName)
+        _ = try await writer.deliver([.init(id: current.id, markdown: legacyMarkdown, fileName: current.fileName)], to: folder, destinationID: "vault")
+        let edited = legacyMarkdown + "\nMy own line.\n"
+        try Data(edited.utf8).write(to: file)
+
+        let result = try await writer.deliverReportingKeptEdits(
+            [.init(id: current.id, markdown: current.markdown, fileName: current.fileName)], to: folder, destinationID: "vault")
+        XCTAssertEqual(result.keptEditIDs, [current.id])
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), edited)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 1)
+    }
+
+    func testTheLegacyHeadingsAreOnlyTheHeadingsRenderWrites() {
+        let text = "---\ntitle: \"A\"\n---\n# A\n\nbody\n\n# Quoted heading in a line\nnot a heading\n\n# B\n\n## Margin\n"
+        XCTAssertEqual(
+            SessionExportMarkdownRenderer.withLegacyHeadings(text),
+            "---\ntitle: \"A\"\n---\n# Spoken Margins AI Handoff: A\n\nbody\n\n# Quoted heading in a line\nnot a heading\n\n# Spoken Margins AI Handoff: B\n\n## Margin\n")
     }
 
     func testListeningAgainDoesNotChangeTheNote() throws {

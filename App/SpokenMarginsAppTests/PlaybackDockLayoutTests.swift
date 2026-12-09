@@ -355,19 +355,21 @@ final class PlaybackDockLayoutTests: XCTestCase {
         let frame = bar.convert(bar.bounds, to: mounted.window)
         XCTAssertEqual(frame.height, Self.barHeight, accuracy: 0.5,
                        "\(phone): the playback bar must stay one touch target tall; it was \(frame.height) points")
-        // The dock above the bar is the chapter row (44), one 4-point gap and 6 points of top padding: 54 points at
-        // default text size, because the bar reaches into the gap under the chapter row (#430). The pane switch is the
-        // dock's bottom row since #5803, under the bar; counting it here (106) put the bar 52 points "too high" on an
-        // iPhone SE at integration-80f2049 while the Now pane still had 48% of the screen (#5987).
-        // `test_dock_dynamic_type.py` checks this figure against where PlaybackScreen draws the switch.
-        // Allowing 34 points more keeps slack and still asks for a Now pane over 40% of the screen. The build 32 fault
-        // put the bar's top near 130 on any phone.
-        let dockAboveBar: CGFloat = 54
-        let dockTop = frame.minY - dockAboveBar
-        let estimatedDockShare = (size.height - dockTop) / size.height
-        print("PlaybackDockLayout \(phone) \(Int(size.width))x\(Int(size.height)): bar top \(frame.minY), bar height \(frame.height), estimated dock share \(Int((estimatedDockShare * 100).rounded()))%")
-        XCTAssertGreaterThan(dockTop, size.height * 0.4 + 34,
-                             "\(phone): the dock reaches too far up the screen; the bar starts at \(frame.minY) of \(size.height)")
+        // Measure the dock's own top, not a guess from the bar. Until #5803 the test took the dock's top to be 106 pt
+        // above the bar (the pane switch, the chapter row, a gap and the top padding). #5803 moved the switch to the
+        // dock's bottom by design, so the bar is nearer the dock's top and `barTop - 106` overstated how high the dock
+        // reached: the integration run at 80f2049 failed on an iPhone SE (#5987).
+        // The bound is the old one restated for the dock's top: 0.4 of the screen plus 140, less those 106 points.
+        // The build 32 fault put the bar's top near 130 on any phone.
+        let top = try dockTop(in: mounted, phone: phone)
+        let dockShare = (size.height - top) / size.height
+        print("PlaybackDockLayout \(phone) \(Int(size.width))x\(Int(size.height)): dock top \(top), bar top \(frame.minY), bar height \(frame.height), dock share \(Int((dockShare * 100).rounded()))%")
+        XCTAssertGreaterThan(top, size.height * 0.4 + 34,
+                             "\(phone): the dock reaches too far up the screen; it starts at \(top) of \(size.height)")
+        // A check that the measurement found the dock: the bar is inside it, under at most the chapter row and the
+        // switch (the 106 points above it before #5803).
+        XCTAssertGreaterThanOrEqual(frame.minY, top - 0.5, "\(phone): the bar is inside the dock")
+        XCTAssertLessThanOrEqual(frame.minY - top, 106, "\(phone): the measured dock top is far above the bar")
         XCTAssertLessThanOrEqual(frame.maxY, size.height, "\(phone): the bar must stay on screen")
     }
 
@@ -452,6 +454,32 @@ final class PlaybackDockLayoutTests: XCTestCase {
         }
         XCTFail("The mounted playback screen never laid out its playback bar")
         throw BarNotFound()
+    }
+
+    /// The dock's top in the window, read from the pane it sits under: the dock is the pane's bottom safe-area inset, so
+    /// the pane's scroll view reserves exactly the dock's height at its bottom (`adjustedContentInset.bottom`). The
+    /// pane is the widest, tallest scroll view that reserves room at its bottom. The first try read the `playback.controls`
+    /// accessibility container, but a mounted screen in the test host exposes no accessibility tree (branch-t3 on
+    /// 5160607), as the chapter-row tests below found too.
+    private func dockTop(in mounted: Mounted, phone: String) throws -> CGFloat {
+        let window = mounted.window
+        var scrollViews: [UIScrollView] = []
+        Self.collect(UIScrollView.self, in: window, into: &scrollViews)
+        let described = scrollViews.map { view -> String in
+            let frame = view.convert(view.bounds, to: window)
+            return "\(type(of: view)) frame \(frame) inset \(view.adjustedContentInset) hidden \(view.isHidden)"
+        }
+        let pane = scrollViews
+            .filter { !$0.isHidden && $0.window != nil && $0.adjustedContentInset.bottom > 40 }
+            .filter { $0.convert($0.bounds, to: window).width >= window.bounds.width * 0.8 }
+            .max { $0.convert($0.bounds, to: window).height < $1.convert($1.bounds, to: window).height }
+        let found = try XCTUnwrap(pane, "\(phone): no pane scroll view reserves room for the dock; scroll views: \(described)")
+        return found.convert(found.bounds, to: window).maxY - found.adjustedContentInset.bottom
+    }
+
+    private static func collect<T: UIView>(_ type: T.Type, in view: UIView, into found: inout [T]) {
+        if let match = view as? T { found.append(match) }
+        for child in view.subviews { collect(type, in: child, into: &found) }
     }
 
     private static func find<T: UIView>(_ type: T.Type, in view: UIView) -> T? {

@@ -471,7 +471,7 @@ The script for this journey is not written: scripts follow breaks found on the p
 
 ## J19 — Play over music
 
-A listener who likes music under their listening keeps it playing without setting anything up per episode (#4677). Manual: no scripted test.
+A listener who likes music under their listening plays an item over it with one choice per item, and nothing mixes by itself (#4677, #6018). Manual: no scripted test.
 
 **Starting state:** Play over music off (Settings › Listening), the guided start done or never started, the hint not yet seen, a music app installed, and two downloaded podcast episodes queued so one auto-advances into the next.
 
@@ -480,15 +480,15 @@ A listener who likes music under their listening keeps it playing without settin
 2. Tap **Show me**, leave *Music full* selected, and tap **Play over music**.
    - Pass: the sheet closes, the episode plays and the music keeps going; the chip reads "Over music" (`playback.musicChip`).
 3. Let the episode end into the next one (or skip to its end).
-   - Pass: the next episode plays over the music with nothing asked; the chip is still there.
+   - Pass: the next episode starts alone: the music stops, the chip is gone, and the Lock Screen controls are Spoken Margins'. Start the music again: the next episode pauses, and "Play over your music?" shows again because the switch is now on (#6018).
 4. Pause, stop the music app, then Play.
    - Pass: the episode plays alone, the chip is gone and the Lock Screen controls are Spoken Margins'.
-5. While the episode plays alone, start the music app with Spoken Margins in the background.
-   - Pass: the episode pauses, then about 15 s later comes back over the music.
-6. Tap the chip, choose *Music lowered*, then **Stop the music**.
+5. While the episode plays alone, start the music app with Spoken Margins in the background, and wait 30 s.
+   - Pass: the episode pauses and stays paused; it never comes back over the music by itself (#6018). Play in Spoken Margins then resumes it.
+6. Bring the app to the front, tap **Play over your music?**, then **Play over music**. Tap the chip, choose *Music lowered*, then **Stop the music**.
    - Pass: the music lowers at once; Stop the music stops it and the episode plays on alone. Settings still shows Play over music on.
 
-Not testable in a simulator: what is audible (the balance and the duck) and the background takeover in step 5; those are the owner's ears and a device.
+Not testable in a simulator: what is audible (the balance and the duck) and the background interruption in step 5; those are the owner's ears and a device.
 
 The script for this journey is not written: scripts follow breaks found on the phone.
 
