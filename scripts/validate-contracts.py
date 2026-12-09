@@ -69,6 +69,7 @@ PATH_SCHEMA_RULES = [
     ("fixtures/feeds/zotero-api/group-record.json", "zotero-group.schema.json"),
     ("fixtures/feeds/pubmed-rss/*.xml", "pubmed-rss.schema.json", "pubmed-rss"),
     ("fixtures/copy-length-note/cases.json", "copy-length-note-cases.schema.json", "array"),
+    ("fixtures/landmark-fingerprint/cases.json", "landmark-fingerprint-cases.schema.json"),
     ("quiz/find-something.v1.json", "find-something-quiz.schema.json"),
     ("fixtures/find-something/prompt-*.json", "find-something-prompt-fixture.schema.json"),
     ("fixtures/find-something/paste-*.json", "find-something-paste-fixture.schema.json"),
