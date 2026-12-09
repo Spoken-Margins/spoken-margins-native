@@ -2161,11 +2161,11 @@ struct PlaybackScreen: View {
         Set(model.selectedItem.importedCommentaryLayers.filter(\.isStopLayer).map(\.id))
     }
 
-    /// A friend's Margins on the open item, as the Margins tab counts them (#5706): the friend rows of the item's own rows,
-    /// the rule the pane's "4 from Ada" uses, so the two never disagree. Read from the item, not the loaded Margins list,
-    /// so the tab doesn't flicker while the list loads.
+    /// A friend's Margins on the open item, as the Margins tab counts them (#5706): the rule the pane's "4 from Ada" uses,
+    /// so the two never disagree. Read from the item, not the loaded Margins list, so the tab doesn't flicker while the
+    /// list loads, and without building threads, since this redraws on every clock tick.
     private var friendMargins: FriendMargins {
-        MarginsTabList.friendMargins(MarginsControlCenter.rows(item: model.selectedItem, hiddenSenders: model.hiddenSenders.current))
+        MarginsTabList.friendMargins(item: model.selectedItem, hiddenSenders: model.hiddenSenders.current)
     }
 
     private var activeImportedMargins: [ImportedCommentaryInterjection] {

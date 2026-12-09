@@ -73,6 +73,19 @@ public struct MarginsPaneHeader: Equatable, Sendable {
             showsFilterEmptyLine: hasMargins && shownCount <= 0)
     }
 
+    /// The header for the pane's threads and the ones its filter shows: what `PlaybackMarginsView` draws, so the host tests
+    /// read the same numbers (#5706).
+    public static func decide(
+        threads: [MarginsTabList.Thread], shown: [MarginsTabList.Thread], columnNamesItem: Bool, isAccessibilitySize: Bool
+    ) -> MarginsPaneHeader {
+        let shownRows = shown.flatMap { $0.entries.map(\.row) }
+        return decide(
+            totalCount: threads.reduce(0) { $0 + $1.entries.count }, shownCount: shownRows.count,
+            shownFriends: MarginsTabList.friendMargins(shownRows),
+            hasFriendsMargins: threads.contains { $0.entries.contains { !$0.row.isYours } },
+            columnNamesItem: columnNamesItem, isAccessibilitySize: isAccessibilitySize)
+    }
+
     /// "1 Margin", "2 Margins", "0 Margins".
     public static func countWords(_ count: Int) -> String {
         count == 1 ? "1 Margin" : "\(count) Margins"

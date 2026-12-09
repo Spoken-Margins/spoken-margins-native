@@ -16,13 +16,9 @@ struct PlaybackMarginsView: View {
         let source = MarginsTabSource(model: model)
         let threads = MarginsTabList.threads(source.rows)
         let shown = MarginsTabList.filter(threads, filter)
-        let shownRows = shown.flatMap { $0.entries.map(\.row) }
         let header = MarginsPaneHeader.decide(
-            totalCount: threads.reduce(0) { $0 + $1.entries.count },
-            shownCount: shownRows.count,
-            shownFriends: MarginsTabList.friendMargins(shownRows),
-            hasFriendsMargins: source.rows.contains { !$0.isYours },
-            columnNamesItem: columnNamesItem, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+            threads: threads, shown: shown, columnNamesItem: columnNamesItem,
+            isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
         // At accessibility sizes the gaps tighten: with the capped count still under the filter, the first Margin's row
         // ended 10 pt past an iPhone SE's 240 pt list upright (branch-t3 on 77cb2cd).
         let large = dynamicTypeSize.isAccessibilitySize
@@ -160,7 +156,8 @@ struct MarginsCountLine: View {
                                 .motionTransition(.opacity.combined(with: .offset(y: 8)))
                         }
                     }
-                    .motionAnimation(.easeOut(duration: 0.45), value: from?.words)
+                    // Keyed on whether it shows, so a packet landing raises it in, not every change of its words.
+                    .motionAnimation(.easeOut(duration: 0.45), value: from != nil)
                 }
                 if showsAutoplay {
                     if !large { Spacer(minLength: 0) }

@@ -84,16 +84,16 @@ final class FriendMarginsCountTests: XCTestCase {
 
         func pane(_ filter: PlaybackMarginsList.Filter) -> MarginsPaneHeader {
             let threads = MarginsTabList.threads(rows)
-            let shown = MarginsTabList.filter(threads, filter).flatMap { $0.entries.map(\.row) }
             return MarginsPaneHeader.decide(
-                totalCount: rows.count, shownCount: shown.count, shownFriends: MarginsTabList.friendMargins(shown),
-                hasFriendsMargins: rows.contains { !$0.isYours }, columnNamesItem: false, isAccessibilitySize: false)
+                threads: threads, shown: MarginsTabList.filter(threads, filter), columnNamesItem: false, isAccessibilitySize: false)
         }
     }
 
-    private func labels(_ item: ItemDetailState) -> Labels {
+    /// The tab reads `friendMargins(item:)`, which skips building threads; it must count what the rows would.
+    private func labels(_ item: ItemDetailState, file: StaticString = #filePath, line: UInt = #line) -> Labels {
         let rows = MarginsControlCenter.rows(item: item)
-        let friends = MarginsTabList.friendMargins(rows)
+        let friends = MarginsTabList.friendMargins(item: item)
+        XCTAssertEqual(friends, MarginsTabList.friendMargins(rows), "the tab's shortcut and the rows disagree", file: file, line: line)
         return Labels(
             tab: PlaybackMarginsTabLabel.title(receivedCount: friends.count),
             tabSpoken: PlaybackMarginsTabLabel.accessibilityLabel(friends: friends), tabCount: friends.count, rows: rows)
@@ -141,6 +141,43 @@ final class FriendMarginsCountTests: XCTestCase {
         XCTAssertEqual(labels.tabCount, shared.filter { !$0.isYours && !$0.isStop }.count)
         XCTAssertEqual(labels.tabCount, 4)
         XCTAssertEqual(labels.pane(.all).fromWords, "\(labels.tabCount) from Ada")
+    }
+
+    /// The Margins tab fixture: Sam answers two of the listener's Margins, so Mine shows a friend's Margins too, and two
+    /// friends are named.
+    func testMineNamesAFriendsReplyInYourThreadAndTheShortcutMatchesTheSeed() {
+        var item = ItemDetailState()
+        item.id = UITestingLaunchSeed.podcastItemId
+        item.interjections = MarginsTabUITestSeed.ownMargins(createdAt: t0) { "UITestMarginsTab/\($0).caf" }
+        item.importedCommentaryLayers = MarginsTabUITestSeed.layers(importedAt: t0)
+        for layer in item.importedCommentaryLayers {
+            item.importedCommentaryInterjections[layer.id] = MarginsTabUITestSeed.friendMargins(
+                layerId: layer.id, createdAt: t0) { "UITestMarginsTab/\($0).caf" }
+        }
+        let labels = labels(item)
+        XCTAssertEqual(labels.tab, "Margins 7")
+        XCTAssertEqual(labels.tabSpoken, "Margins, 7 from Sam and Rae")
+        XCTAssertEqual(labels.pane(.all).count, "10 Margins")
+        XCTAssertEqual(labels.pane(.all).fromWords, "7 from Sam and Rae")
+        XCTAssertEqual(labels.pane(.mine).count, "5 Margins")
+        XCTAssertEqual(labels.pane(.mine).fromWords, "2 from Sam")
+    }
+
+    /// A hidden sender is out of both counts, through the shortcut too.
+    func testAHiddenSenderLeavesTheTabAndTheShortcut() {
+        let samSender = String(repeating: "5a", count: 16)
+        let sam = Friend(layerId: "layer-sam", digest: String(repeating: "5", count: 64), label: "Sam", count: 2)
+        var item = item(friends: [ada, sam])
+        item.importedCommentaryLayers = item.importedCommentaryLayers.map { layer in
+            var layer = layer
+            if layer.id == "layer-sam" { layer.senderId = samSender }
+            return layer
+        }
+        var hidden = HiddenSenders()
+        XCTAssertTrue(hidden.hide(samSender, displayLabel: "Sam"))
+        let friends = MarginsTabList.friendMargins(item: item, hiddenSenders: hidden)
+        XCTAssertEqual(friends, MarginsTabList.friendMargins(MarginsControlCenter.rows(item: item, hiddenSenders: hidden)))
+        XCTAssertEqual(PlaybackMarginsTabLabel.accessibilityLabel(friends: friends), "Margins, 4 from Ada")
     }
 
     func testOnlyYourOwnMarginsAddNothing() {

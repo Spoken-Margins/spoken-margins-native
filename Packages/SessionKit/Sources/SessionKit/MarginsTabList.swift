@@ -60,6 +60,23 @@ public enum MarginsTabList {
         return FriendMargins(count: friends.count, senders: senders)
     }
 
+    /// The same count straight from the item, for the playback screen's tab, which redraws on every clock tick: the rows
+    /// `MarginsControlCenter.rows(item:hiddenSenders:)` would mark as a friend's, without building their threads.
+    /// `FriendMarginsCountTests` holds the two equal.
+    public static func friendMargins(item: ItemDetailState, hiddenSenders: HiddenSenders = HiddenSenders()) -> FriendMargins {
+        let layers = hiddenSenders.visible(item.importedCommentaryLayers.filter {
+            $0.itemId == item.id && $0.deletedAt == nil && !$0.isStopLayer
+        })
+        var seen = Set<String>()
+        var senders: [SharedMarginTally.Sender] = []
+        for layer in layers {
+            let margins = hiddenSenders.visible(item.importedCommentaryInterjections[layer.id] ?? [])
+            let count = margins.filter { $0.layerId == layer.id && seen.insert($0.id).inserted }.count
+            senders.append(SharedMarginTally.Sender(name: MarginLayerSynthesis.label(layer.displayLabel), count: count))
+        }
+        return FriendMargins(count: seen.count, senders: SharedMarginTally.mergedSenders(senders))
+    }
+
     /// Which way "Jump to this Margin" goes from the playhead: its skip icon points forward or back.
     public enum JumpDirection: Equatable, Sendable {
         case forward
