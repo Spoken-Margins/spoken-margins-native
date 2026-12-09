@@ -222,6 +222,16 @@ final class PendingHandoffRetryPolicyTests: XCTestCase {
         XCTAssertEqual(store.quarantined, ["slow": PendingHandoffRetryPolicy.keptFailingOnlineReason])
         XCTAssertEqual(failures.count(for: "slow"), 0, "a Retry from the Import Inbox starts the count again")
 
+        // The phone's own limits never count, online or not: they wait however often they happen.
+        for code in [URLError.Code.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .callIsActive] {
+            let limited = FakeHandoffStore(pending: ["limited"])
+            for _ in 0..<5 {
+                let pass = await limited.drain(network: .online, failures: failures) { _ in throw URLError(code) }
+                XCTAssertEqual(pass.outcomes.map(\.outcome), [.waitingForNetwork], "\(code.rawValue)")
+            }
+            XCTAssertEqual(failures.count(for: "limited"), 0, "\(code.rawValue)")
+        }
+
         // Without a counter, an online timeout still waits: nothing fails on one try.
         XCTAssertEqual(PendingHandoffRetryPolicy.outcome(for: URLError(.timedOut), network: .online), .waitingForNetwork)
     }

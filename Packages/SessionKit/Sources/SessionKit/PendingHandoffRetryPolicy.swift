@@ -38,6 +38,17 @@ public enum PendingHandoffRetryPolicy {
     /// Import Inbox instead of waiting for a connection it already has (#5640).
     public static let maxOnlineConnectionFailures = 3
 
+    /// The connection failures that count toward `maxOnlineConnectionFailures`: the site didn't answer. The rest
+    /// (no internet, mobile data off, roaming off, a call on a network without simultaneous data) are the phone's
+    /// own limits, so they always wait, online or not.
+    public static let siteDidNotAnswerURLErrorCodes: Set<URLError.Code> = [.timedOut, .cannotConnectToHost, .networkConnectionLost]
+
+    /// True when the device is online and `error` is a failure that counts toward failing the link (#5640).
+    public static func countsAsOnlineFailure(_ error: any Error, network: PendingHandoffNetworkState) -> Bool {
+        guard network == .online, let code = transientCode(error, depth: 0) else { return false }
+        return siteDidNotAnswerURLErrorCodes.contains(code)
+    }
+
     /// The transient URL loading code in `error` or an error it wraps, or nil when it isn't a connection failure.
     static func transientCode(_ error: any Error, depth: Int) -> URLError.Code? {
         guard depth < 6 else { return nil }
@@ -73,7 +84,7 @@ public enum PendingHandoffRetryPolicy {
     /// errors (invalid or missing payload) first, so they keep their existing handling.
     ///
     /// A connection failure waits for the network unless the device is known to be online (#5640): then a host that
-    /// can't be found fails at once, and any other connection failure fails on its `maxOnlineConnectionFailures`th
+    /// can't be found fails at once, and a site that doesn't answer fails on its `maxOnlineConnectionFailures`th
     /// try while online (`onlineFailures` counts this one). Offline, or before the network has reported, it always waits.
     public static func outcome(
         for error: any Error,
@@ -85,7 +96,9 @@ public enum PendingHandoffRetryPolicy {
         if let code = transientCode(error, depth: 0) {
             guard network == .online else { return .waitingForNetwork }
             if hostNotFoundURLErrorCodes.contains(code) { return .quarantined(reason: hostNotFoundReason) }
-            if onlineFailures >= maxOnlineConnectionFailures { return .quarantined(reason: keptFailingOnlineReason) }
+            if siteDidNotAnswerURLErrorCodes.contains(code), onlineFailures >= maxOnlineConnectionFailures {
+                return .quarantined(reason: keptFailingOnlineReason)
+            }
             return .waitingForNetwork
         }
         if let notPlayable = error as? SourceLinkNotPlayableError { return .notPlayable(reason: notPlayable.message) }
@@ -244,7 +257,7 @@ public enum PendingHandoffDrain {
                 // Read after the failure, so a phone that went offline during the download waits.
                 let state = network()
                 var failures = 1
-                if state == .online, PendingHandoffRetryPolicy.isTransientNetworkFailure(error), let onlineFailures {
+                if PendingHandoffRetryPolicy.countsAsOnlineFailure(error, network: state), let onlineFailures {
                     failures = onlineFailures.record(payloadID)
                 }
                 let decided = PendingHandoffRetryPolicy.outcome(
