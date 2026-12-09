@@ -323,6 +323,8 @@ final class AppColorUsageGuardTests: XCTestCase {
         // #5475: Find the good parts. The refused Paste's box has its message on ochre at 0.14 (`tintedFillPairs`); the
         // good-parts strip's hatched segments are a stroke with no text on it.
         "ochre@0.14": .audited, "secondaryText@0.45": .noText,
+        // #6004: Grow your notes. The note paper's soft shadow, the dark ink at 9% under the panel; no text on it.
+        "listeningBackground@0.09": .noText,
         // Fills with text or an icon on them that no pair measures yet.
         // The empty track of the storage bar: the swatches on it carry the meaning. The artwork tile fills
         // (`SMExperienceTypeCover`) are drawn by a view nothing uses yet, so they are left out until it is.

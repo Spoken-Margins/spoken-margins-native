@@ -1690,11 +1690,11 @@
    "control_kind": "button",
    "presentation": "system",
    "file": "PKMSettingsViews.swift",
-   "line": 84,
+   "line": 93,
    "anchor": "Button { choose(.add) } label: {",
    "present_line": 71,
    "condition": "",
-   "notes": ""
+   "notes": "Since #6004 this opens the Grow your notes sheet (Where are your notes?), whose Obsidian and Another folder rows open Files."
   },
   {
    "id": "e033",

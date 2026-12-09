@@ -49,13 +49,19 @@ final class MarginDestinationPresenter: ObservableObject {
             .settleUpgrade(heardFirstMarginAlready: model.isOnboardingStepComplete(.heardFirstMargin))
     }
 
+    /// A grown-notes folder connected in Settings before the first Margin: the sheet still rises once, on the note (#6004).
+    private static func grownNotesConnected(_ model: Gate1AppModel) -> Bool {
+        model.marginOutput.grownDestinations.contains { $0.isEnabled }
+    }
+
     /// Whether the sheet is still owed at all. Cheap: a few UserDefaults reads and the model's stored progress.
     func isOwed(model: Gate1AppModel) -> Bool {
         guard !isSuppressed() else { return false }
         return model.marginDestinationOwedByFirstRun
             && MarginDestinationQuestion(defaults: defaults).shouldPresent(
                 firstMarginHeardColdInstall: true, appActive: true, somethingPresented: false,
-                recording: false, speechAskOutstanding: false, friendShareCardShowing: false)
+                recording: false, speechAskOutstanding: false, friendShareCardShowing: false,
+                grownNotesConnected: Self.grownNotesConnected(model))
     }
 
     /// One check. Presents only after every condition has held for `calmDelay`; any break starts the wait again.
@@ -70,7 +76,8 @@ final class MarginDestinationPresenter: ObservableObject {
                 uiKitPresentation: uiKitPresentation()),
             recording: model.marginDestinationRecording,
             speechAskOutstanding: SpeechAskController.shared.holdsOtherAsks,
-            friendShareCardShowing: model.friendAnswerSavedCard != nil
+            friendShareCardShowing: model.friendAnswerSavedCard != nil,
+            grownNotesConnected: Self.grownNotesConnected(model)
         )
         guard calm else { calmSince = nil; return }
         guard let since = calmSince else { calmSince = now; return }
@@ -166,6 +173,8 @@ final class MarginDestinationSettingsSheet: ObservableObject {
     @Published private(set) var value: String
     private(set) var question: MarginDestinationQuestion
     private(set) var context = MarginDestinationQuestion.Context(fromSettings: true)
+    /// `.note` when Settings' Choose Notes Folder / Add Destination opened it (#6004).
+    private(set) var startAt = MarginDestinationSheet.StartAt.question
     /// What the sheet asked Settings to open once it has gone.
     var pendingAction: MarginDestinationAction?
     private let defaults: UserDefaults
@@ -184,9 +193,10 @@ final class MarginDestinationSettingsSheet: ObservableObject {
     }
 
     /// The row's tap: a new question per sheet, so its one-answer guard is per sheet.
-    func open(model: Gate1AppModel) {
+    func open(model: Gate1AppModel, startAt: MarginDestinationSheet.StartAt = .question) {
         question = MarginDestinationQuestion(defaults: defaults)
         context = model.marginDestinationContext(fromSettings: true)
+        self.startAt = startAt
         pendingAction = nil
         isPresented = true
     }
@@ -235,8 +245,14 @@ private struct MarginDestinationSettingsPresentation: ViewModifier {
                     context: sheet.context,
                     model: model,
                     marginOutput: model.marginOutput,
+                    startAt: sheet.startAt,
                     open: { sheet.pendingAction = $0 }
                 )
+            }
+            // Settings' Choose Notes Folder / Add Destination open the "Grow your notes" screens (#6004).
+            .onReceive(model.marginOutput.$growNotesRequest.dropFirst()) { _ in
+                guard !sheet.isPresented else { return }
+                sheet.open(model: model, startAt: .note)
             }
     }
 }
@@ -257,6 +273,23 @@ struct MarginDestinationSheet: View {
     @ObservedObject var marginOutput: MarginOutputCoordinator
     /// Hands the root a screen to open after the sheet has gone.
     let open: (MarginDestinationAction) -> Void
+    /// `.note` opens on "Your note" (#6004): #6008's Grow your notes and Settings' notes folder buttons, never asking.
+    enum StartAt { case question, note }
+    private let opensOnNotes: Bool
+
+    init(question: MarginDestinationQuestion, context: MarginDestinationQuestion.Context, model: Gate1AppModel,
+         marginOutput: MarginOutputCoordinator, startAt: StartAt = .question, open: @escaping (MarginDestinationAction) -> Void) {
+        self.question = question
+        self.context = context
+        self.model = model
+        self.marginOutput = marginOutput
+        self.open = open
+        // Connected first, then the first Margin heard: the sheet rises once with no question (#6004).
+        let landed = !context.fromSettings && marginOutput.grownDestinations.contains { $0.isEnabled }
+        opensOnNotes = startAt == .note || landed
+        _path = State(initialValue: opensOnNotes ? [.notes] : [])
+        _detent = State(initialValue: opensOnNotes ? .large : .fraction(0.62))
+    }
 
     private enum Step: Hashable {
         case notes
@@ -266,8 +299,9 @@ struct MarginDestinationSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var path: [Step] = []
+    @State private var path: [Step]
     @State private var answered = false
+    @State private var detent: PresentationDetent
 
     static let title = "Where should this go?"
     static let settingsBody = "Pick where your Margins go. Each choice sets up only that."
@@ -312,6 +346,7 @@ struct MarginDestinationSheet: View {
             }
             // Back from a step to the list: the listener may pick again (#5610), so a tap on the list isn't swallowed.
             .onChange(of: path) { _, now in
+                if now.contains(.notes) { detent = .large } // "Your note" on is `.large` (#6004)
                 guard now.isEmpty, answered else { return }
                 answered = false
                 question.backToList()
@@ -319,8 +354,8 @@ struct MarginDestinationSheet: View {
             .navigationDestination(for: Step.self) { step in
                 switch step {
                 case .notes:
-                    MarginDestinationNotesStep(model: model, marginOutput: marginOutput, fromSettings: context.fromSettings,
-                                               done: { dismiss() })
+                    GrowNotesFlow(model: model, marginOutput: marginOutput, fromSettings: context.fromSettings,
+                                  hidesBack: opensOnNotes, done: { dismiss() })
                 case .yourAI:
                     // The same screen as Settings › Your AI, so the answer sets the listener's AI up (#5610).
                     YourAISettingsScreen(model: model)
@@ -333,8 +368,9 @@ struct MarginDestinationSheet: View {
             }
         }
         // 0.62, not medium: both More to try tiles are in view when it opens, and the saved card still shows above it.
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.fraction(0.62), .large])
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize || opensOnNotes ? [.large] : [.fraction(0.62), .large], selection: $detent)
         .presentationDragIndicator(.visible)
+        .onAppear { if dynamicTypeSize.isAccessibilitySize { detent = .large } }
         // A rules reply pasted on Your AI here opens Rules on the tab under this sheet; close it, so the listener lands
         // there instead of on a paste row that says nothing (#4050 audit).
         .onReceive(CollectionLinkRouter.shared.$pending.dropFirst()) { target in
