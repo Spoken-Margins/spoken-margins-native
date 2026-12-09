@@ -159,7 +159,8 @@ final class FriendArrivalRowStartHintTests: XCTestCase {
         XCTAssertEqual(FriendArrivalRowStart.playHint(tally(new: 1, ["Ada"])), "Ada's new Margins are waiting.")
         XCTAssertEqual(FriendArrivalRowStart.playHint(tally(new: 1, [nil])), "A friend's new Margins are waiting.")
         XCTAssertEqual(FriendArrivalRowStart.playHint(SharedMarginTally(total: 3, new: 2)), "A friend's new Margins are waiting.")
-        XCTAssertEqual(FriendArrivalRowStart.playHint(tally(new: 2, ["Ada", "Sam"])), "Ada and Sam's new Margins are waiting.")
+        XCTAssertEqual(FriendArrivalRowStart.playHint(tally(new: 2, ["Ada", "Sam"])), "Friends' new Margins are waiting.",
+                       "the senders are everyone's, so two names could credit the wrong friend")
         XCTAssertEqual(FriendArrivalRowStart.playHint(tally(new: 2, ["Ada", nil])), "Friends' new Margins are waiting.")
         XCTAssertEqual(FriendArrivalRowStart.playHint(tally(new: 3, ["Ada", "Sam", "Priya"])), "Friends' new Margins are waiting.")
     }

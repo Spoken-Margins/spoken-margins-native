@@ -383,7 +383,7 @@ struct ExperienceItemDetailScreen: View {
                 showLessTarget = await model.showLessTarget(itemId: model.selectedItem.id)
             }
             .trackedFullScreenCover(isPresented: $showsArrivalPreview) {
-                MarginsArrivalPreviewView(starting: sendingOpenedReceipt, back: arrivalOpenedFromRow ? { model.openHome() } : nil)
+                MarginsArrivalPreviewView(starting: sendingOpenedReceipt, back: arrivalBack)
                     .environmentObject(model)
             }
             // Runs again when the item's Library row arrives, so the entry is not missed on a screen opened before the row.
@@ -759,6 +759,19 @@ struct ExperienceItemDetailScreen: View {
                 tapped(.skip, holdsEarlyTap: holdsEarlyTap && choices.secondaryAction == .reviewNewMargins(thenContinue: false))
             }
         )
+    }
+
+    /// The preview's Back: home when a row's ▶ opened it, otherwise the preview's own close.
+    private var arrivalBack: (() -> Void)? {
+        guard arrivalOpenedFromRow else { return nil }
+        return { closeToHome() }
+    }
+
+    /// Back on a preview a row's ▶ opened (#5704): the cover closes and the screen goes home in the same update, so the
+    /// page the listener never asked for is not seen on the way out.
+    private func closeToHome() {
+        showsArrivalPreview = false
+        model.openHome() // a row-opened preview's Back
     }
 
     /// Play. The arrival preview comes first on a fresh item with friends' unheard Margins (#3216), by the one decision

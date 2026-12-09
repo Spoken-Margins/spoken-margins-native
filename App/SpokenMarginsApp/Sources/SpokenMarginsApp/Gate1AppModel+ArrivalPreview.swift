@@ -40,5 +40,7 @@ extension Gate1AppModel {
     }
 
     /// The page's side of `startFromRow`: whether the page now showing `itemId` presses Play once. One-shot.
-    func takeRowStartPlay(itemId: String) -> Bool { itemPlayIntent.take(itemId: itemId) }
+    func takeRowStartPlay(itemId: String) -> Bool {
+        itemPlayIntent.take(itemId: itemId) { backgroundRefresh.isCurrentOpen($0) }
+    }
 }

@@ -183,8 +183,8 @@ extension Gate1AppModel {
     ///
     /// `rowStart` is a row's ▶ on a friend's unstarted item (#5704, `startFromRow`): once the item has loaded, the page
     /// shows and presses Play only when the arrival preview is due; otherwise the row's own action runs and the page
-    /// never shows. An open dropped because playback started meanwhile runs the row's action too, so ▶ is never a
-    /// dead tap; any other drop ends it, as for a plain tap.
+    /// never shows. A dropped open ends it, as for a plain tap: a late row action must never start over playback the
+    /// listener or the queue started meanwhile (review on #5704).
     func openItemFromTap(id: String, rowStart: (() -> Void)? = nil) {
         let diagnosticStart = ProcessInfo.processInfo.systemUptime
         recordDeveloperDiagnostic("item.open.begin", ["item": DeveloperDiagnosticRecording.token(id)])
@@ -206,22 +206,16 @@ extension Gate1AppModel {
             defer { self.recordItemOpenEnd(since: diagnosticStart) }
             do {
                 let detail = try await self.loadItemDetailOffMain(id: id, store: store)
-                guard self.stillWantsOpen(generation, from: from, playbackAtTap: playbackAtTap) else {
-                    if let rowStart, self.droppedOnlyForPlayback(generation, from: from, playbackAtTap: playbackAtTap) { rowStart() }
-                    return
-                }
+                guard self.stillWantsOpen(generation, from: from, playbackAtTap: playbackAtTap) else { return }
                 self.hangTelemetry.labels.scoped("openItemFromTap") {
                     guard let rowStart else { return self.showOpenedItem(id: id, detail: detail, store: store) }
                     self.loadOpenedItem(id: id, detail: detail, store: store)
                     guard self.arrivalPreviewDue(itemId: id) else { return rowStart() }
-                    self.itemPlayIntent.arm(itemId: id)
+                    self.itemPlayIntent.arm(itemId: id, generation: generation)
                     self.presentOpenedItem(id: id, store: store)
                 }
             } catch {
-                guard self.stillWantsOpen(generation, from: from, playbackAtTap: playbackAtTap) else {
-                    if let rowStart, self.droppedOnlyForPlayback(generation, from: from, playbackAtTap: playbackAtTap) { rowStart() }
-                    return
-                }
+                guard self.stillWantsOpen(generation, from: from, playbackAtTap: playbackAtTap) else { return }
                 self.reportFailure(error, context: "Open failed")
             }
         })
@@ -244,12 +238,6 @@ extension Gate1AppModel {
     private func stillWantsOpen(_ generation: Int, from: Gate1Screen, playbackAtTap: PlaybackStartMark) -> Bool {
         !Task.isCancelled && backgroundRefresh.isCurrentOpen(generation) && screen == from && !recordingNavigationIsLocked
             && !playbackStartMark.startedSince(playbackAtTap)
-    }
-
-    /// The open was still wanted but for playback starting meanwhile (#3638), as auto-advance does.
-    private func droppedOnlyForPlayback(_ generation: Int, from: Gate1Screen, playbackAtTap: PlaybackStartMark) -> Bool {
-        !Task.isCancelled && backgroundRefresh.isCurrentOpen(generation) && screen == from && !recordingNavigationIsLocked
-            && playbackStartMark.startedSince(playbackAtTap)
     }
 
     private func showOpenedItem(id: String, detail: ItemDetailState, store: SQLiteSessionStore) {
