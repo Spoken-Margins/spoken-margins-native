@@ -43,9 +43,11 @@ struct ObsidianLinksPreview: View {
             if people { revealPerson() }
         }
         .onChange(of: people) { _, now in
+            // `people` here is links && people, so turning links on changes both; the links handler reveals then.
+            guard linked, personShown != now else { return }
             personDrawn = 0
             personShown = false
-            if now && linked { revealPerson() }
+            if now { revealPerson() }
         }
         .accessibilityHidden(true)
     }

@@ -222,7 +222,7 @@ struct MarginDestinationSettingsRow: View {
             sheet.open(model: model)
         } label: {
             LabeledContent {
-                if let value = sheet.value { Text(value) }
+                if let value = sheet.value { Text(value).foregroundStyle(AppColors.secondaryText) }
             } label: {
                 Label("More Places for Margins", systemImage: "arrow.triangle.branch")
                     .foregroundStyle(AppColors.evergreen)

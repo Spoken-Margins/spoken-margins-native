@@ -257,27 +257,12 @@ struct MarginOutputDestinationScreen: View {
         }
     }
 
-    /// Two buttons side by side, stacked at the accessibility sizes. The filled one is what this state needs now.
+    /// Two buttons side by side, stacked at the accessibility sizes. The filled one is what this state needs now
+    /// (`MarginOutputDestinationState.actions`).
     @ViewBuilder
     private func actions(_ row: MarginOutputCoordinator.Row, state: MarginOutputDestinationState) -> some View {
-        let buttons = Group {
-            switch state {
-            case .delivering:
-                statusButton("Send Test Note", filled: false) { sendTestNote() }
-                statusButton("Pause", filled: false) { coordinator.setEnabled(id, false) }
-            case .needsAttention:
-                statusButton("Try Again", filled: true) { tryAgain() }
-                statusButton("Pause", filled: false) { coordinator.setEnabled(id, false) }
-            case .paused:
-                statusButton("Start Delivery", filled: true) { coordinator.setEnabled(id, true) }
-                statusButton("Send Test Note", filled: false) { sendTestNote() }
-            case .needsAccess:
-                statusButton("Reselect Folder", filled: true) { choosingFolder = true }
-                // A paused lost folder can't be started until it is reselected.
-                if row.destination.isEnabled {
-                    statusButton("Pause", filled: false) { coordinator.setEnabled(id, false) }
-                }
-            }
+        let buttons = ForEach(state.actions(isEnabled: row.destination.isEnabled), id: \.self) { action in
+            statusButton(action.title, filled: action.isFilled) { perform(action) }
         }
         if dynamicTypeSize.isAccessibilitySize {
             VStack(spacing: 10) { buttons }
@@ -301,6 +286,17 @@ struct MarginOutputDestinationScreen: View {
                 .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.borderless)
+    }
+
+    private func perform(_ action: MarginOutputDestinationAction) {
+        switch action {
+        case .sendTestNote: sendTestNote()
+        case .pause: coordinator.setEnabled(id, false)
+        case .startDelivery: coordinator.setEnabled(id, true)
+        case .tryAgain: tryAgain()
+        // A lost folder can't be started until it is reselected; the picker is the page's own.
+        case .reselectFolder: choosingFolder = true
+        }
     }
 
     private func sendTestNote() {

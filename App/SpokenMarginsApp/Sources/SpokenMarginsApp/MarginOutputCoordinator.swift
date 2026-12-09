@@ -82,7 +82,8 @@ final class MarginOutputCoordinator: ObservableObject {
         }
     }
 
-    /// Whether Settings shows "Retry Delivery": only when a delivering destination's last attempt failed (#5550).
+    /// Whether a delivering destination's last attempt failed (#5550). Since #5553 Settings has no "Retry Delivery" row; the
+    /// failing folder's row says why and its page leads with Try Again. Kept for the rule's tests.
     var offersRetry: Bool {
         MarginNoteDelivery.offersRetry(rows.map { .init(isDelivering: $0.destination.isEnabled, lastFailed: $0.status.isFailure) })
             || grownRows.contains { $0.destination.isEnabled && $0.status.isFailure }
@@ -525,7 +526,7 @@ final class MarginOutputCoordinator: ObservableObject {
         if !isEnabled { stop() }
     }
 
-    /// Runs one pass for every destination now ("Retry Delivery"). A grown folder whose notes folder went missing may
+    /// Runs one pass for every destination now (a folder page's Try Again, #5553). A grown folder whose notes folder went missing may
     /// make it again (#6004 rule 6, Try Again).
     func retry() async {
         for id in grownFolderMissing { grownRecreate.insert(id); grownPlanners[id] = nil }
@@ -545,7 +546,7 @@ final class MarginOutputCoordinator: ObservableObject {
                 to: folder, destinationID: destination.id
             )
             let file = "Margin-\(ListeningEdition.digest("sample-margin")).md"
-            // A Retry Delivery, a pause or a new folder while the note was writing said something newer: keep that.
+            // A Try Again, a pause or a new folder while the note was writing said something newer: keep that.
             guard statusStamps[id, default: 0] == stamp else { return }
             setStatus(
                 summary.keptEdits > 0

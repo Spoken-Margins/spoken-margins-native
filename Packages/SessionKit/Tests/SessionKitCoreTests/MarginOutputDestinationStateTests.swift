@@ -29,6 +29,25 @@ final class MarginOutputDestinationStateTests: XCTestCase {
         XCTAssertEqual(MarginOutputDestinationState.allCases.filter(\.isProblem), [.paused, .needsAttention, .needsAccess])
     }
 
+    func testStatusButtonsTable() {
+        let rows: [(MarginOutputDestinationState, Bool, [MarginOutputDestinationAction])] = [
+            (.delivering, true, [.sendTestNote, .pause]),
+            (.paused, false, [.startDelivery, .sendTestNote]),
+            (.needsAttention, true, [.tryAgain, .pause]),
+            // A failed test note on a paused folder: it can still be started (review of the first push).
+            (.needsAttention, false, [.tryAgain, .startDelivery]),
+            (.needsAccess, true, [.reselectFolder, .pause]),
+            (.needsAccess, false, [.reselectFolder]),
+        ]
+        for (state, enabled, expected) in rows {
+            XCTAssertEqual(state.actions(isEnabled: enabled), expected, "\(state) enabled \(enabled)")
+            XCTAssertEqual(state.actions(isEnabled: enabled).first?.isFilled, state != .delivering, "\(state)")
+        }
+        XCTAssertEqual(
+            [MarginOutputDestinationAction.sendTestNote, .pause, .startDelivery, .tryAgain, .reselectFolder].map(\.title),
+            ["Send Test Note", "Pause", "Start Delivery", "Try Again", "Reselect Folder"])
+    }
+
     func testRowWordsTable() {
         // (state, scope, links) → line, VoiceOver value.
         let rows: [(MarginOutputDestinationState, MarginOutputDestination.Scope, Bool, String, String)] = [

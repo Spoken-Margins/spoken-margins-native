@@ -30,6 +30,36 @@ public enum MarginOutputDestinationState: String, Equatable, Sendable, CaseItera
 
     /// Whether the row and the page draw this state as a problem (ochre with a symbol, never colour alone).
     public var isProblem: Bool { self != .delivering }
+
+    /// The page's two status buttons, the filled one first. A paused folder can always be started (a failed test
+    /// note on a paused folder reads "Needs attention", and its second button is then Start Delivery, not a Pause
+    /// that would do nothing); a lost folder that is paused can't be, until it is reselected.
+    public func actions(isEnabled: Bool) -> [MarginOutputDestinationAction] {
+        switch self {
+        case .delivering: [.sendTestNote, .pause]
+        case .needsAttention: [.tryAgain, isEnabled ? .pause : .startDelivery]
+        case .paused: [.startDelivery, .sendTestNote]
+        case .needsAccess: isEnabled ? [.reselectFolder, .pause] : [.reselectFolder]
+        }
+    }
+}
+
+/// One button in a notes folder page's status group (#5553).
+public enum MarginOutputDestinationAction: String, Equatable, Sendable {
+    case sendTestNote, pause, startDelivery, tryAgain, reselectFolder
+
+    public var title: String {
+        switch self {
+        case .sendTestNote: "Send Test Note"
+        case .pause: "Pause"
+        case .startDelivery: "Start Delivery"
+        case .tryAgain: "Try Again"
+        case .reselectFolder: "Reselect Folder"
+        }
+    }
+
+    /// Filled: what this state needs now. Pause and Send Test Note are never filled.
+    public var isFilled: Bool { self == .startDelivery || self == .tryAgain || self == .reselectFolder }
 }
 
 /// The words of one notes-folder row on Notes & Files (#5553): the line under its name, and what VoiceOver reads.
