@@ -317,6 +317,22 @@ class BothDirectionsTests(unittest.TestCase):
                     artifacts[path] = fmt.encode_manifest(body)
                 self.assertEqual(verdict(fmt.write_packet(manifest, artifacts, self.assets)), expected)
 
+    def test_landmark_fingerprints_are_an_optional_part_a_bad_one_is_skipped(self):
+        """Sound fingerprints around podcast Margins (#6017) ride in an optional part; one that doesn't decode is
+        skipped, never a reason to refuse the friend's Margins."""
+        entry = {'packageScopedId': 'margin-001', 'clip': {'clipStartMs': 0, 'clipEndMs': 8000, 'hashes': 'AAAAAAA='}}
+        good = {'id': 'landmark-fingerprints', 'schemaVersion': fmt.LANDMARK_FINGERPRINTS_VERSION,
+                'algorithm': 'sm-landmark-v1', 'margins': [entry]}
+        for label, body in (('good', good), ('a clip with no hashes', {**good, 'margins': [{**entry, 'clip': {}}]}),
+                            ('margins missing', {k: v for k, v in good.items() if k != 'margins'})):
+            with self.subTest(label):
+                manifest = json.loads(json.dumps(self.manifest))
+                manifest['artifacts'].append({'id': 'landmark-fingerprints', 'kind': 'landmark_fingerprints',
+                                              'required': False, 'path': 'artifacts/landmark-fingerprints.json',
+                                              'schemaVersion': fmt.LANDMARK_FINGERPRINTS_VERSION})
+                artifacts = {**self.artifacts, 'artifacts/landmark-fingerprints.json': fmt.encode_manifest(body)}
+                self.assertEqual(verdict(fmt.write_packet(manifest, artifacts, self.assets)), 'valid')
+
     def test_an_unknown_representation_kind_is_refused(self):
         layer = self.layer()
         layer['interjections'][0]['representations'][0]['kind'] = 'hologram_and_text'
