@@ -87,7 +87,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// into three 44 pt rows, Autoplay sat under the count, and a row's top line split words into letters. Mounted at the
     /// pane's size on its side (395 × 260, the column naming the item) and upright on an iPhone SE (375 × 240, the least
     /// list the compact dock leaves there), with one own Margin and two friends' so the filter and Autoplay both show, the
-    /// first Margin's row must be wholly in view. Fails on the stacked filter, which alone takes 148 pt.
+    /// first Margin's row must be wholly in view. Fails on the stacked filter, which alone takes 148 pt, and failed on
+    /// branch-t3 (e2e7ea8) with the count's 51 pt line still under the filter: the row ended 20 pt past the pane.
     func testTheMarginsPaneShowsAWholeMarginAtAccessibility5() async throws {
         let panes: [(name: String, size: CGSize, columnNamesItem: Bool)] = [
             ("on its side", CGSize(width: 395, height: 260), true),

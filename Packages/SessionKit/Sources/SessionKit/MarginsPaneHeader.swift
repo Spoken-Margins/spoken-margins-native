@@ -4,7 +4,7 @@ import Foundation
 ///
 /// On its side the pane repeated the item's title, which the controls column already shows; "Margins: 0" sat beside an
 /// empty pane that told the listener to use "the controls below" while they were to the left; and at accessibility5 the
-/// Autoplay menu under the count pushed the first Margin out of a landscape pane. This only decides; the app draws
+/// Autoplay menu and the count's line pushed the first Margin out of a landscape pane. This only decides; the app draws
 /// (`PlaybackMarginsView`).
 public struct MarginsPaneHeader: Equatable, Sendable {
     /// Where the Autoplay menu goes. It shows only when a friend's Margin is on the item, as the Now tab's switch does.
@@ -21,6 +21,9 @@ public struct MarginsPaneHeader: Equatable, Sendable {
     public var showsTitle: Bool
     /// "2 Margins", counting what the filter shows; nil when the item has no Margins at all.
     public var count: String?
+    /// The count at the end of the list, beside Autoplay, instead of under the filter. At accessibility sizes its own
+    /// line left the first Margin's row past a landscape pane and an iPhone SE's list (branch-t3 on e2e7ea8).
+    public var countAtListEnd: Bool
     public var autoplay: Autoplay
     /// The outline of a Margin in place of the list: the item has no Margins yet.
     public var showsEmptyOutline: Bool
@@ -41,6 +44,7 @@ public struct MarginsPaneHeader: Equatable, Sendable {
         return MarginsPaneHeader(
             showsTitle: !columnNamesItem && !isAccessibilitySize,
             count: hasMargins ? countWords(max(shownCount, 0)) : nil,
+            countAtListEnd: hasMargins && isAccessibilitySize,
             autoplay: autoplay,
             showsEmptyOutline: !hasMargins,
             showsFilterEmptyLine: hasMargins && shownCount <= 0)

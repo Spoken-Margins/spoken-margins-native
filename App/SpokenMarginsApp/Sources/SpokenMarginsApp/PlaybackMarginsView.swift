@@ -32,7 +32,9 @@ struct PlaybackMarginsView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
-                MarginsFilterControls(filter: $filter, count: header.count, showsAutoplay: header.autoplay == .countLine)
+                MarginsFilterControls(
+                    filter: $filter, count: header.countAtListEnd ? nil : header.count,
+                    showsAutoplay: header.autoplay == .countLine)
                 if header.showsFilterEmptyLine {
                     Text(MarginsPaneHeader.filterEmptyLine)
                         .foregroundStyle(AppColors.watchSecondary)
@@ -41,8 +43,10 @@ struct PlaybackMarginsView: View {
                 MarginsThreadListView(
                     source: source, threads: shown, mode: .playback,
                     playheadMs: model.snapshot.currentMediaTimeMs ?? 0)
-                // At accessibility sizes Autoplay under the count pushed the first Margin out of a landscape pane.
-                if header.autoplay == .listEnd { MarginsAutoplayMenu() }
+                // At accessibility sizes the count and Autoplay under the filter pushed the first Margin out of a
+                // landscape pane and an iPhone SE's list, so they come after the rows.
+                MarginsCountLine(
+                    count: header.countAtListEnd ? header.count : nil, showsAutoplay: header.autoplay == .listEnd)
                 Button(action: model.openMargins) {
                     Label("All Margins and export", systemImage: "quote.bubble").frame(minHeight: 44).contentShape(Rectangle())
                 }
@@ -108,7 +112,6 @@ struct MarginsEmptyOutline: View {
 /// has a friend's Margin: the same rows the screen draws, so a friend's row is never shown without it (lane T4 on
 /// 5bdcb06, step 4, found it missing while Sam's and Rae's rows showed).
 struct MarginsFilterControls: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Binding var filter: PlaybackMarginsList.Filter
     /// "2 Margins" (`MarginsPaneHeader`); nil draws no count.
     var count: String? = nil
@@ -116,6 +119,17 @@ struct MarginsFilterControls: View {
 
     var body: some View {
         PlaybackMarginsFilterView(selection: $filter)
+        MarginsCountLine(count: count, showsAutoplay: showsAutoplay)
+    }
+}
+
+/// "2 Margins" and Autoplay, side by side, stacked at accessibility sizes; nothing when neither shows.
+struct MarginsCountLine: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let count: String?
+    let showsAutoplay: Bool
+
+    var body: some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
         if count != nil || showsAutoplay {
