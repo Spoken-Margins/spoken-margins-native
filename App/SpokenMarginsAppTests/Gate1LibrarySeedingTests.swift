@@ -236,4 +236,22 @@ final class Gate1LibrarySeedingTests: XCTestCase {
         XCTAssertEqual(model.diagnostics["restoredSessionMode"], "skipped_newer_start")
         XCTAssertFalse(model.libraryItems.isEmpty, "the Library still came in")
     }
+
+    /// #3752 audit: an intent that runs during the launch's read (Record a Margin from the Action Button) sees the model
+    /// only once the Library and the restored session are in, so it never decides on an empty app.
+    func testAnIntentGetsTheModelOnlyAfterTheLaunchRead() async throws {
+        try saveExistingItem()
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: databaseURL)
+        let prior = ListeningEditionShortcutBridge.model
+        ListeningEditionShortcutBridge.model = model
+        defer { ListeningEditionShortcutBridge.model = prior }
+
+        model.bootstrapLibraryAtLaunch {}
+        XCTAssertTrue(model.launchLibraryRead.isReading)
+        let seen = await ListeningEditionShortcutBridge.settledModel()
+
+        XCTAssertTrue(seen === model)
+        XCTAssertFalse(model.launchLibraryRead.isReading)
+        XCTAssertTrue(model.libraryItems.contains { $0.id == "item-existing" })
+    }
 }

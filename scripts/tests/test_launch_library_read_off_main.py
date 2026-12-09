@@ -9,6 +9,8 @@ What this guard checks (a scan of source text, no compiler):
 2. `bootstrapLibraryAtLaunch` reads the Library and the ledger in detached tasks, not on the main actor.
 3. The main-thread start of the bootstrap makes no full Library read (`loadLibraryRows` / `LibraryReadSnapshot.read`).
 4. The first-run opening waits for the launch's read before it settles.
+6. Every Shortcut and App Intent reaches the model through `ListeningEditionShortcutBridge.settledModel()`, which waits
+   for the launch's read: Record a Margin chose a quick session over the restored item when it ran during the read.
 5. The answers and book-club checks, which start as the app turns active, wait for the launch's read instead of taking
    it over (taking it over would make the read on the main thread after all).
 """
@@ -60,6 +62,16 @@ class LaunchLibraryReadOffMainTests(unittest.TestCase):
             open_store = _body(text, r"private func openStore\(\) async throws")
             self.assertIn("await model?.launchLibraryRead.settled()", open_store, name)
             self.assertNotRegex(text, r"try\?? openStore\(\)", f"{name}: every openStore() call awaits it")
+
+    def test_intents_reach_the_model_only_once_the_launch_read_is_in(self):
+        direct = []
+        for path in sorted(APP.glob("*.swift")):
+            for number, line in enumerate(_code(path).splitlines(), 1):
+                if "ListeningEditionShortcutBridge.model" in line and "ListeningEditionShortcutBridge.model = model" not in line:
+                    direct.append(f"{path.name}:{number}")
+        self.assertEqual(direct, [], "use `await ListeningEditionShortcutBridge.settledModel()`")
+        bridge = _body(_code(APP / "AddArticleShortcutIntent.swift"), r"static func settledModel\(\)")
+        self.assertIn("await model?.launchLibraryRead.settled()", bridge)
 
 
 if __name__ == "__main__":

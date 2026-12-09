@@ -64,7 +64,7 @@ struct RecordMarginShortcutIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        guard let model = ListeningEditionShortcutBridge.model else {
+        guard let model = await ListeningEditionShortcutBridge.settledModel() else {
             throw AddMarginShortcutError.libraryUnavailable
         }
         await RecordMarginShortcutAction.perform(in: model)

@@ -104,15 +104,15 @@ extension Gate1AppModel {
             // Read again, once, when the Library rows were published while the read ran (a link handed off, a refresh):
             // the launch then shows what they showed, not an older read.
             var snapshot: Swift.Result<LibraryReadSnapshot, Error>
-            var attempt = 0
+            var attempt = 0, readIsCurrent = false
             repeat {
                 attempt += 1
                 let revision = self?.libraryPresentationRevision
                 snapshot = await Task.detached(priority: .userInitiated) {
                     Swift.Result { try LibraryReadSnapshot.read(store: store, hiddenSenders: hidden) }
                 }.value
-                if self?.libraryPresentationRevision == revision { break }
-            } while attempt < 2
+                readIsCurrent = self?.libraryPresentationRevision == revision
+            } while !readIsCurrent && attempt < 2
             // The restored podcast's ledger read, which the main thread would otherwise make as it restores the session.
             var protection: PodcastDownloadCoordinator.ActiveItemPrefetch.Ready?
             if let self, case .success(let data) = snapshot,
@@ -124,6 +124,8 @@ extension Gate1AppModel {
             MainThreadOperationLabels.shared.scoped("launch.bootstrapLibrary") {
                 self.finishLibraryBootstrap(pending.start, read: LaunchLibraryRead.Result(snapshot: snapshot, protection: protection))
             }
+            // Rows were published during both reads: the launch's may be older than them, so publish a fresh read now.
+            if !readIsCurrent { self.refreshLibraryRowsInBackground(mustPublish: true) }
             pending.afterward()
             self.launchLibraryRead.resumeWaiters()
         }

@@ -179,7 +179,7 @@ struct ImportListeningEditionIntent: AppIntent {
     @Parameter(title: "Listening Edition File") var file: IntentFile?
     @Parameter(title: "Listening Edition JSON Text") var json: String?
     @MainActor func perform() async throws -> some IntentResult {
-        guard let model = ListeningEditionShortcutBridge.model else {
+        guard let model = await ListeningEditionShortcutBridge.settledModel() else {
             throw EditionError.invalid("Spoken Margins could not open its Library. Try the import again.")
         }
         try await model.importListeningEditionDataForShortcut(try ListeningEdition.shortcutInput(file: file?.data, text: json))
@@ -189,6 +189,16 @@ struct ImportListeningEditionIntent: AppIntent {
 
 @MainActor
 enum ListeningEditionShortcutBridge {
+    /// Set by the app at launch. Intents read it through `settledModel()`, never directly.
     static weak var model: Gate1AppModel?
+
+    /// The model once a cold launch's Library read is in (#3752). That read runs off the main thread, and while it runs
+    /// the model has no Library and no restored session yet, so an intent that decided on it then (Record a Margin's
+    /// route, which item a Margin goes to, the Library's entities) would decide on an empty app.
+    @MainActor
+    static func settledModel() async -> Gate1AppModel? {
+        await model?.launchLibraryRead.settled()
+        return model
+    }
 }
 #endif

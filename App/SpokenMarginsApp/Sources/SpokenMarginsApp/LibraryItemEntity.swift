@@ -29,20 +29,20 @@ struct LibraryItemEntity: AppEntity, Identifiable {
 struct LibraryItemEntityQuery: EntityStringQuery {
     @MainActor
     func entities(for identifiers: [String]) async throws -> [LibraryItemEntity] {
-        guard let model = ListeningEditionShortcutBridge.model else { return [] }
+        guard let model = await ListeningEditionShortcutBridge.settledModel() else { return [] }
         let wanted = Set(identifiers)
         return await model.shortcutItemChoices(startedOnly: false).filter { wanted.contains($0.id) }.map { LibraryItemEntity($0) }
     }
 
     @MainActor
     func suggestedEntities() async throws -> [LibraryItemEntity] {
-        guard let model = ListeningEditionShortcutBridge.model else { return [] }
+        guard let model = await ListeningEditionShortcutBridge.settledModel() else { return [] }
         return await model.shortcutItemChoices(startedOnly: true).prefix(25).map { LibraryItemEntity($0) }
     }
 
     @MainActor
     func entities(matching string: String) async throws -> [LibraryItemEntity] {
-        guard let model = ListeningEditionShortcutBridge.model else { return [] }
+        guard let model = await ListeningEditionShortcutBridge.settledModel() else { return [] }
         return await model.shortcutItemChoices(startedOnly: true, matching: string).prefix(25).map { LibraryItemEntity($0) }
     }
 }
