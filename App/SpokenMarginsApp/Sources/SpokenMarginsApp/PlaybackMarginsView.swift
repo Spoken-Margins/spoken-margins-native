@@ -32,9 +32,7 @@ struct PlaybackMarginsView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
-                MarginsFilterControls(
-                    filter: $filter, count: header.countAtListEnd ? nil : header.count,
-                    showsAutoplay: header.autoplay == .countLine)
+                MarginsFilterControls(filter: $filter, count: header.count, showsAutoplay: header.autoplay == .countLine)
                 if header.showsFilterEmptyLine {
                     Text(MarginsPaneHeader.filterEmptyLine)
                         .foregroundStyle(AppColors.watchSecondary)
@@ -43,10 +41,9 @@ struct PlaybackMarginsView: View {
                 MarginsThreadListView(
                     source: source, threads: shown, mode: .playback,
                     playheadMs: model.snapshot.currentMediaTimeMs ?? 0)
-                // At accessibility sizes the count and Autoplay under the filter pushed the first Margin out of a
-                // landscape pane and an iPhone SE's list, so they come after the rows.
-                MarginsCountLine(
-                    count: header.countAtListEnd ? header.count : nil, showsAutoplay: header.autoplay == .listEnd)
+                // At accessibility sizes Autoplay under the count pushed the first Margin out of a landscape pane and an
+                // iPhone SE's list, so it comes after the rows.
+                MarginsCountLine(count: nil, showsAutoplay: header.autoplay == .listEnd)
                 Button(action: model.openMargins) {
                     Label("All Margins and export", systemImage: "quote.bubble").frame(minHeight: 44).contentShape(Rectangle())
                 }
@@ -123,7 +120,9 @@ struct MarginsFilterControls: View {
     }
 }
 
-/// "2 Margins" and Autoplay, side by side, stacked at accessibility sizes; nothing when neither shows.
+/// "2 Margins" and Autoplay, side by side, stacked at accessibility sizes; nothing when neither shows. The count's words
+/// stop growing at the filter's cap: uncapped, its 51 pt line at accessibility5 left the first Margin's row 20 pt past a
+/// landscape pane and an iPhone SE's list (branch-t3 on e2e7ea8), and the Design keeps it under the filter.
 struct MarginsCountLine: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let count: String?
@@ -137,6 +136,7 @@ struct MarginsCountLine: View {
                 if let count {
                     Text(count)
                         .font(.caption)
+                        .dynamicTypeSize(...PlaybackMarginsFilterView.textCap)
                         .foregroundStyle(AppColors.watchSecondary)
                         .accessibilityIdentifier("playback.margins.count")
                 }

@@ -19,11 +19,10 @@ public struct MarginsPaneHeader: Equatable, Sendable {
     /// The item's title over the filter: not when the split's column already names the item, and not at accessibility
     /// sizes, where it took three lines (#5803, #5775).
     public var showsTitle: Bool
-    /// "2 Margins", counting what the filter shows; nil when the item has no Margins at all.
+    /// "2 Margins", counting what the filter shows; nil when the item has no Margins at all. Always under the filter, at
+    /// every size, so "0 Margins" reads above "No Margins in this filter." (audit on 12a86c7). At accessibility sizes the
+    /// app caps its words as it caps the filter's, so it no longer pushes the first Margin out of a short pane.
     public var count: String?
-    /// The count at the end of the list, beside Autoplay, instead of under the filter. At accessibility sizes its own
-    /// line left the first Margin's row past a landscape pane and an iPhone SE's list (branch-t3 on e2e7ea8).
-    public var countAtListEnd: Bool
     public var autoplay: Autoplay
     /// The outline of a Margin in place of the list: the item has no Margins yet.
     public var showsEmptyOutline: Bool
@@ -44,7 +43,6 @@ public struct MarginsPaneHeader: Equatable, Sendable {
         return MarginsPaneHeader(
             showsTitle: !columnNamesItem && !isAccessibilitySize,
             count: hasMargins ? countWords(max(shownCount, 0)) : nil,
-            countAtListEnd: hasMargins && isAccessibilitySize,
             autoplay: autoplay,
             showsEmptyOutline: !hasMargins,
             showsFilterEmptyLine: hasMargins && shownCount <= 0)

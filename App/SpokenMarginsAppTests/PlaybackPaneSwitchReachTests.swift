@@ -88,7 +88,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// pane's size on its side (395 × 260, the column naming the item) and upright on an iPhone SE (375 × 240, the least
     /// list the compact dock leaves there), with one own Margin and two friends' so the filter and Autoplay both show, the
     /// first Margin's row must be wholly in view. Fails on the stacked filter, which alone takes 148 pt, and failed on
-    /// branch-t3 (e2e7ea8) with the count's 51 pt line still under the filter: the row ended 20 pt past the pane.
+    /// branch-t3 (e2e7ea8) with the count's 51 pt line still under the filter: the row ended 20 pt past the pane. The count
+    /// stays above the first Margin, as the Design has it (audit on 12a86c7: 12a86c7 moved it to the list's end instead of
+    /// capping its words).
     func testTheMarginsPaneShowsAWholeMarginAtAccessibility5() async throws {
         let panes: [(name: String, size: CGSize, columnNamesItem: Bool)] = [
             ("on its side", CGSize(width: 395, height: 260), true),
@@ -121,6 +123,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             let viewport = CGRect(origin: .zero, size: pane.size).insetBy(dx: -0.5, dy: -0.5)
             XCTAssertTrue(viewport.contains(first.frame),
                           "\(pane.name), accessibility5: the first Margin at \(first.frame) is not wholly in the \(pane.size) pane")
+            let count = tree.nodes().first { $0.identifier == "playback.margins.count" }?.frame
+            XCTAssertNotNil(count, "\(pane.name), accessibility5: the count is not drawn above the list")
+            if let count {
+                XCTAssertLessThanOrEqual(count.maxY, first.frame.minY + 0.5,
+                                         "\(pane.name), accessibility5: the count at \(count) is not above the first Margin at \(first.frame)")
+            }
         }
     }
 

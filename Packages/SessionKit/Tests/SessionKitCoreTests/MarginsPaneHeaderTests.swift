@@ -32,17 +32,14 @@ final class MarginsPaneHeaderTests: XCTestCase {
         XCTAssertEqual(decide(friends: true, large: true).autoplay, .listEnd)
     }
 
-    /// Branch-t3 on e2e7ea8: at accessibility5 the count's own 51 pt line still left the first Margin's row 20 pt past a
-    /// 260 pt pane on its side and an iPhone SE's 240 pt list upright. At these sizes the count goes to the list's end
-    /// with Autoplay, which the Design moved there for the same reason.
-    func testAtAccessibilitySizesTheCountGoesToTheListsEnd() {
-        XCTAssertFalse(decide().countAtListEnd)
-        XCTAssertFalse(decide(friends: true).countAtListEnd)
-        let large = decide(large: true)
-        XCTAssertTrue(large.countAtListEnd)
-        XCTAssertEqual(large.count, "2 Margins", "the count moves, it isn't dropped")
-        XCTAssertTrue(decide(friends: true, large: true).countAtListEnd)
-        XCTAssertFalse(decide(total: 0, shown: 0, large: true).countAtListEnd, "no count for an item with none")
+    /// The Design keeps the count under the filter at every size; only Autoplay moves at accessibility sizes. The app caps
+    /// the count's words there (audit on 12a86c7), and the hosted look checks it sits above the first Margin.
+    func testAtAccessibilitySizesTheCountStaysAndOnlyAutoplayMoves() {
+        let large = decide(friends: true, large: true)
+        XCTAssertEqual(large.count, "2 Margins")
+        XCTAssertEqual(large.autoplay, .listEnd)
+        XCTAssertEqual(decide(total: 3, shown: 0, large: true).count, "0 Margins", "above \"No Margins in this filter.\"")
+        XCTAssertNil(decide(total: 0, shown: 0, large: true).count, "no count for an item with none")
     }
 
     func testTheCountFollowsTheFilterAndAnEmptyFilterSaysSo() {

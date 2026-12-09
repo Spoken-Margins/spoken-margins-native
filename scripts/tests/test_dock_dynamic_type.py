@@ -55,6 +55,17 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertIn(".minimumScaleFactor(0.75)", chips)
         self.assertIn(".accessibilityShowsLargeContentViewer", chips)
 
+    def test_the_margins_count_stays_under_the_filter_with_its_words_capped(self):
+        # #5623, audit on 12a86c7: the count's uncapped 51 pt line at accessibility5 left the first Margin past a short
+        # pane, and moving it to the list's end departed from the Design. It stays under the filter and stops growing.
+        pane = _strip((APP / "PlaybackMarginsView.swift").read_text())
+        line = pane[pane.index("struct MarginsCountLine"):pane.index("struct MarginsAutoplayMenu")]
+        count = line[line.index("Text(count)"):line.index('.accessibilityIdentifier("playback.margins.count")')]
+        self.assertIn(".dynamicTypeSize(...PlaybackMarginsFilterView.textCap)", count)
+        body = pane[pane.index("struct PlaybackMarginsView"):pane.index("struct MarginsEmptyOutline")]
+        self.assertIn("MarginsFilterControls(filter: $filter, count: header.count,", body)
+        self.assertIn("MarginsCountLine(count: nil,", body)
+
     def test_the_pill_placement_decides_again_whenever_the_column_heights_change(self):
         # #5623, audit on eda0757: settling only while nothing was held kept a column lane after a longer title grew the
         # rows, and the column's scroll hid the lane with the pill in it. PlayerPillPlacementTests covers the decision.
