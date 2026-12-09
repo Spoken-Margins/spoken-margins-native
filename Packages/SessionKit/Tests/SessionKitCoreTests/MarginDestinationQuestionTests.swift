@@ -38,6 +38,30 @@ final class MarginDestinationQuestionTests: XCTestCase {
 
     // MARK: shouldPresent
 
+    /// #6004 "Connected first": My notes picked in Settings before the first Margin still lets the sheet rise once,
+    /// but only while a grown-notes folder is connected, and never after it has been shown or for another answer.
+    func testMyNotesFromSettingsWithAGrownFolderStillRisesOnce() {
+        let defaults = makeDefaults()
+        let settings = MarginDestinationQuestion(defaults: defaults)
+        XCTAssertEqual(settings.answer(.notes, context: Context(fromSettings: true)), .notesStep)
+        let q = MarginDestinationQuestion(defaults: defaults)
+        func rises(_ connected: Bool) -> Bool {
+            q.shouldPresent(firstMarginHeardColdInstall: true, appActive: true, somethingPresented: false,
+                            recording: false, speechAskOutstanding: false, friendShareCardShowing: false,
+                            grownNotesConnected: connected)
+        }
+        XCTAssertFalse(rises(false), "an old notes folder alone keeps the old rule: answered means never asked")
+        XCTAssertTrue(rises(true))
+        q.markPresented()
+        XCTAssertFalse(rises(true), "once only")
+
+        let other = makeDefaults()
+        _ = MarginDestinationQuestion(defaults: other).answer(.keepHere, context: Context(fromSettings: true))
+        XCTAssertFalse(MarginDestinationQuestion(defaults: other).shouldPresent(
+            firstMarginHeardColdInstall: true, appActive: true, somethingPresented: false, recording: false,
+            speechAskOutstanding: false, friendShareCardShowing: false, grownNotesConnected: true))
+    }
+
     func testPresentsWhenEveryConditionHolds() {
         XCTAssertTrue(present(MarginDestinationQuestion(defaults: makeDefaults())))
     }

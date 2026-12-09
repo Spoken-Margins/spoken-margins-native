@@ -79,7 +79,7 @@ public struct NotesPlace: Equatable, Sendable {
 
     /// For a folder inside a vault: the vault's name and the path from it, from an ancestor holding `.obsidian` when it
     /// can be seen, else from the part of the path after Obsidian's Documents folder (iCloud's `iCloud~md~obsidian/
-    /// Documents/<vault>/…`, or the phone's `Obsidian/<vault>/…`). Nil when neither shows it: Open in Obsidian then opens
+    /// Documents/<vault>/…`). Nil when neither shows it: Open in Obsidian then opens
     /// Obsidian without a note.
     static func vaultLocation(of folder: URL, fileManager: FileManager) -> (vault: String, path: String)? {
         let parts = folder.standardizedFileURL.pathComponents
@@ -96,18 +96,14 @@ public struct NotesPlace: Equatable, Sendable {
         return vaultFromPath(parts)
     }
 
+    /// Obsidian's iCloud folder is `iCloud~md~obsidian/Documents/<vault>/…`. Only that exact container name counts: a
+    /// folder the listener named "My Obsidian Notes" says nothing. An on-phone vault's path (`…/Application/<id>/
+    /// Documents/<vault>`) shows no vault, so it gives nil and Open in Obsidian opens Obsidian without a note.
     static func vaultFromPath(_ parts: [String]) -> (vault: String, path: String)? {
-        for (index, part) in parts.enumerated() {
-            let lower = part.lowercased()
-            let afterIndex: Int?
-            if lower.contains("obsidian"), parts.indices.contains(index + 1), parts[index + 1] == "Documents" {
-                afterIndex = index + 2
-            } else if lower == "obsidian" {
-                afterIndex = index + 1
-            } else { afterIndex = nil }
-            if let start = afterIndex, parts.indices.contains(start) {
-                return (parts[start], parts.dropFirst(start + 1).joined(separator: "/"))
-            }
+        for (index, part) in parts.enumerated() where part == "iCloud~md~obsidian" {
+            let start = index + 2
+            guard parts.indices.contains(index + 1), parts[index + 1] == "Documents", parts.indices.contains(start) else { continue }
+            return (parts[start], parts.dropFirst(start + 1).joined(separator: "/"))
         }
         return nil
     }

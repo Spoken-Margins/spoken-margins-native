@@ -124,6 +124,9 @@ final class GrownNotesTests: XCTestCase {
         XCTAssertEqual(url?.absoluteString, "obsidian://open?vault=My%20Vault%20%26%20Co&file=Spoken%20Margins%2FThe%20Quiet%20Engine")
         XCTAssertEqual(GrownNote.obsidianURL(vault: "V", pathInVault: nil)?.absoluteString, "obsidian://open?vault=V")
         XCTAssertEqual(destination().obsidianURL(fileName: "A.md")?.absoluteString, "obsidian://open?vault=My%20Vault&file=Spoken%20Margins%2FA")
+        var unknown = destination()
+        unknown.vaultName = nil
+        XCTAssertEqual(unknown.obsidianURL(fileName: "A.md")?.absoluteString, "obsidian://open", "an unknown vault just opens Obsidian")
     }
 
     // MARK: Where files go
@@ -171,6 +174,8 @@ final class GrownNotesTests: XCTestCase {
         XCTAssertEqual(NotesPlace.vaultFromPath(parts)?.vault, "SM Cloud")
         XCTAssertEqual(NotesPlace.vaultFromPath(parts)?.path, "Inbox")
         XCTAssertNil(NotesPlace.vaultFromPath(URL(fileURLWithPath: "/Users/me/Notes").pathComponents))
+        XCTAssertNil(NotesPlace.vaultFromPath(URL(fileURLWithPath: "/Users/me/My Obsidian Notes/Documents/X").pathComponents))
+        XCTAssertNil(NotesPlace.vaultFromPath(URL(fileURLWithPath: "/Users/me/Obsidian/Vault").pathComponents))
     }
 
     // MARK: The writer
@@ -357,6 +362,34 @@ final class GrownNotesTests: XCTestCase {
         try await writer.forget(destinationID: "dest-1")
         let after = try await writer.hasWritten(destinationID: "dest-1")
         XCTAssertFalse(after)
+    }
+
+    func testSourceNoteLinksToTheListenersNoteOfTheSameNameInsteadOfTakingASuffix() async throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("my own note".utf8).write(to: folder.appendingPathComponent("The Quiet Engine.md"))
+        try await deliver(item([margin("m1", "Idle time")]), destination(shape: .margin))
+        XCTAssertEqual(files(), ["The Quiet Engine – Idle time.md", "The Quiet Engine.md"])
+        XCTAssertEqual(try read("The Quiet Engine.md"), "my own note")
+        XCTAssertTrue(try read("The Quiet Engine – Idle time.md").contains("[[The Quiet Engine]]"))
+    }
+
+    func testClosedPlaceholderMarginNoteSendsItsWordsToALaterNote() async throws {
+        try await deliver(item([margin("m1", nil)]), destination(shape: .margin))
+        let placeholder = "The Quiet Engine – Margin at 12m34s.md"
+        try Data((try read(placeholder) + "mine").utf8).write(to: folder.appendingPathComponent(placeholder))
+        try await deliver(item([margin("m1", "Idle time")]), destination(shape: .margin))
+        XCTAssertTrue(files().contains("The Quiet Engine – Idle time.md"), "the words reach the vault")
+        XCTAssertTrue(try read(placeholder).hasSuffix("mine"), "the edited note is left as it is")
+    }
+
+    func testFolderRemovedAndAddedAgainMakesNoCopy() async throws {
+        let m1 = margin("m1", "One")
+        try await deliver(item([m1]))
+        var again = destination()
+        again.id = "dest-2"
+        try await deliver(item([m1, margin("m2", "Two", ms: 900_000)]), again)
+        XCTAssertEqual(files(), ["The Quiet Engine – more.md", "The Quiet Engine.md"])
+        XCTAssertFalse(try read("The Quiet Engine – more.md").contains("One"), "Margin one stays only in its first note")
     }
 
     // MARK: Storage

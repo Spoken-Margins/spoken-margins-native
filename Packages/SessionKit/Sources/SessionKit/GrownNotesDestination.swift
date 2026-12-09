@@ -93,9 +93,10 @@ public struct GrownNotesDestination: Codable, Equatable, Identifiable, Sendable 
         return sub.split(separator: "/").reduce(picked) { $0.appendingPathComponent(String($1), isDirectory: true) }
     }
 
-    /// The Obsidian link for a file in the notes folder, or the vault alone when the path inside it isn't known.
+    /// The Obsidian link for a file in the notes folder, the vault alone when the path inside it isn't known, or Obsidian
+    /// alone when the vault isn't known ("If the path doesn't show it, Open in Obsidian just opens Obsidian").
     public func obsidianURL(fileName: String?) -> URL? {
-        guard let vaultName else { return nil }
+        guard let vaultName else { return URL(string: "obsidian://open") }
         guard let fileName, let pathInVault else { return GrownNote.obsidianURL(vault: vaultName, pathInVault: nil) }
         return GrownNote.obsidianURL(vault: vaultName, pathInVault: pathInVault.isEmpty ? fileName : pathInVault + "/" + fileName)
     }

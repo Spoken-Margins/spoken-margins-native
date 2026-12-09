@@ -49,13 +49,19 @@ final class MarginDestinationPresenter: ObservableObject {
             .settleUpgrade(heardFirstMarginAlready: model.isOnboardingStepComplete(.heardFirstMargin))
     }
 
+    /// A grown-notes folder connected in Settings before the first Margin: the sheet still rises once, on the note (#6004).
+    private static func grownNotesConnected(_ model: Gate1AppModel) -> Bool {
+        model.marginOutput.grownDestinations.contains { $0.isEnabled }
+    }
+
     /// Whether the sheet is still owed at all. Cheap: a few UserDefaults reads and the model's stored progress.
     func isOwed(model: Gate1AppModel) -> Bool {
         guard !isSuppressed() else { return false }
         return model.marginDestinationOwedByFirstRun
             && MarginDestinationQuestion(defaults: defaults).shouldPresent(
                 firstMarginHeardColdInstall: true, appActive: true, somethingPresented: false,
-                recording: false, speechAskOutstanding: false, friendShareCardShowing: false)
+                recording: false, speechAskOutstanding: false, friendShareCardShowing: false,
+                grownNotesConnected: Self.grownNotesConnected(model))
     }
 
     /// One check. Presents only after every condition has held for `calmDelay`; any break starts the wait again.
@@ -70,7 +76,8 @@ final class MarginDestinationPresenter: ObservableObject {
                 uiKitPresentation: uiKitPresentation()),
             recording: model.marginDestinationRecording,
             speechAskOutstanding: SpeechAskController.shared.holdsOtherAsks,
-            friendShareCardShowing: model.friendAnswerSavedCard != nil
+            friendShareCardShowing: model.friendAnswerSavedCard != nil,
+            grownNotesConnected: Self.grownNotesConnected(model)
         )
         guard calm else { calmSince = nil; return }
         guard let since = calmSince else { calmSince = now; return }

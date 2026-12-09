@@ -64,7 +64,9 @@ struct GrowNotesFlow: View {
             case .question:
                 GrowNotesQuestionScreen(
                     paper: fromSettings ? nil : paper,
-                    margin: fromSettings ? nil : margin,
+                    // The Margin as it is now, not as it was when the screen opened: the wave, "Turn it into text" and the
+                    // paper follow its words and its transcription as they change.
+                    margin: fromSettings ? nil : margin.map(currentMargin),
                     landed: landed,
                     busyRoute: busyRoute,
                     failure: failure,
@@ -129,6 +131,18 @@ struct GrowNotesFlow: View {
             }
             await followPaper()
         }
+        // Read the paper again whenever the Margin's words or transcription change (words arriving after "Turn it into
+        // text", or a failed transcription), so the paper never shows a different note from the one written.
+        .task(id: paperKey) {
+            guard started else { return }
+            await followPaper()
+        }
+    }
+
+    private var paperKey: String {
+        guard let margin else { return "" }
+        let current = currentMargin(margin)
+        return current.transcriptionStatus + "|" + (current.cleanedTranscript ?? current.transcript ?? "")
     }
 
     /// Screen 1's paper, read from the same values the note is written from, and read again while the words are still
@@ -323,7 +337,7 @@ struct GrowNotesQuestionScreen: View {
                 .screenTitle()
                 .padding(.top, 30)
             Button(action: openLanded) {
-                Text(destination.linksNotes && destination.vaultName != nil && MarginOutputCoordinator.obsidianInstalled
+                Text(destination.linksNotes && MarginOutputCoordinator.obsidianInstalled
                      ? "Open in Obsidian" : "Show in Files")
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
@@ -547,7 +561,7 @@ struct GrowNotesWrittenScreen: View {
 
     private var opensInObsidian: Bool {
         guard let destination else { return false }
-        return destination.linksNotes && destination.vaultName != nil && MarginOutputCoordinator.obsidianInstalled
+        return destination.linksNotes && MarginOutputCoordinator.obsidianInstalled
     }
 
     private var title: String {

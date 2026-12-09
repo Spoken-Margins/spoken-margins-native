@@ -103,6 +103,8 @@ public enum GrownNote {
     /// The n-th "– more" note (n from 1) after the item's note was edited, moved or deleted.
     public static func moreNoteID(_ itemID: String, _ n: Int) -> String { "grown:item:\(itemID):more:\(n)" }
     public static func marginNoteID(_ marginID: String) -> String { "grown:margin:" + marginID }
+    /// A Margin's second note, when its first closed (edited, moved or deleted) before its words arrived.
+    public static func laterMarginNoteID(_ marginID: String) -> String { "grown:margin:" + marginID + ":later" }
 
     // MARK: Names
 

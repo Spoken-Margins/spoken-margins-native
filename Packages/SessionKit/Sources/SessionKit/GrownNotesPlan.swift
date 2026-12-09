@@ -89,6 +89,7 @@ public enum GrownNotesPlan {
             openChainIndex = next
         }
 
+        let closedIDs0 = Set(records.filter(\.closed).map(\.noteID))
         var assigned: [String: [GrownMargin]] = [:]
         for margin in margins {
             if let noteID = holder[margin.id] {
@@ -99,7 +100,9 @@ public enum GrownNotesPlan {
             case .item:
                 assigned[openChainID, default: []].append(margin)
             case .margin:
-                assigned[GrownNote.marginNoteID(margin.id), default: []].append(margin)
+                // Its own note closed while it still said "Hear this Margin": the words go to a second note (rule 6).
+                let own = GrownNote.marginNoteID(margin.id)
+                assigned[closedIDs0.contains(own) ? GrownNote.laterMarginNoteID(margin.id) : own, default: []].append(margin)
             }
         }
 
@@ -134,9 +137,10 @@ public enum GrownNotesPlan {
         }
         // Margin notes, in listening order.
         for margin in margins {
-            let noteID = GrownNote.marginNoteID(margin.id)
-            guard !closedIDs.contains(noteID), let held = assigned[noteID], !held.isEmpty else { continue }
-            notes.append(Note(noteID: noteID, part: .margin, moreIndex: nil, marginID: margin.id, margins: held, asSource: false))
+            for noteID in [GrownNote.marginNoteID(margin.id), GrownNote.laterMarginNoteID(margin.id)] {
+                guard !closedIDs.contains(noteID), let held = assigned[noteID], !held.isEmpty else { continue }
+                notes.append(Note(noteID: noteID, part: .margin, moreIndex: nil, marginID: margin.id, margins: held, asSource: false))
+            }
         }
         return notes
     }

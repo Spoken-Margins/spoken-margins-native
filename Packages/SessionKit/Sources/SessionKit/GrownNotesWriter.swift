@@ -160,16 +160,23 @@ public actor GrownNotesWriter {
                 report.waitingForDownload += 1
                 continue
             }
-            let planned = GrownNotesPlan.plan(
-                itemID: item.id, margins: item.margins, records: itemRecords().map(\.planRecord), shape: destination.shape,
-                linksNotes: destination.linksNotes
-            )
-            for note in planned {
-                do {
-                    try write(note, item: item, destination: destination, folder: notesFolder, records: &records, journal: &journal, report: &report)
-                } catch {
-                    report.failures.append(error.localizedDescription)
+            // A second round only when the first found one of the app's own notes from a lost record under a note's name
+            // (rule 10): it is taken as closed, holding its Margins, and the plan is made again around it.
+            for _ in 0..<2 {
+                let planned = GrownNotesPlan.plan(
+                    itemID: item.id, margins: item.margins, records: itemRecords().map(\.planRecord), shape: destination.shape,
+                    linksNotes: destination.linksNotes
+                )
+                var adopted = false
+                for note in planned {
+                    do {
+                        let outcome = try write(note, item: item, destination: destination, folder: notesFolder, records: &records, journal: &journal, report: &report)
+                        if outcome == .adopted { adopted = true }
+                    } catch {
+                        report.failures.append(error.localizedDescription)
+                    }
                 }
+                if !adopted { break }
             }
         }
         journal.destinations[destination.id] = records
@@ -181,10 +188,19 @@ public actor GrownNotesWriter {
         return report
     }
 
+    enum WriteOutcome: Equatable {
+        case done
+        /// The note's name held the app's own file from a lost record; it was taken as closed and nothing was written.
+        case adopted
+        /// A source note whose name is the listener's note: the Margin notes link to theirs, so none is written.
+        case linksToListenersNote
+    }
+
+    @discardableResult
     private func write(
         _ note: GrownNotesPlan.Note, item: GrownItem, destination: GrownNotesDestination, folder: URL,
         records: inout [String: Record], journal: inout Journal, report: inout Report
-    ) throws {
+    ) throws -> WriteOutcome {
         let markdown: String
         let stem: String
         var fromWords: Bool?
@@ -199,7 +215,7 @@ public actor GrownNotesWriter {
             markdown = GrownNote.itemNote(item: item, margins: note.margins, linksNotes: destination.linksNotes, more: n)
             stem = GrownNote.moreStem(title: item.title, n: n)
         case .margin:
-            guard let margin = note.margins.first else { return }
+            guard let margin = note.margins.first else { return .done }
             markdown = GrownNote.marginNote(
                 item: item, margin: margin, linksNotes: destination.linksNotes, includesContext: destination.includesContext
             )
@@ -217,6 +233,25 @@ public actor GrownNotesWriter {
             record?.nameFromWords = true
         }
         if record == nil {
+            let plain = folder.appendingPathComponent(stem + ".md")
+            if SpokenNoteFolderWriter.isTaken(plain), let text = try? String(contentsOf: plain, encoding: .utf8),
+               ListeningEdition.digest(text) != digest {
+                if Self.ownerID(in: text) == note.noteID {
+                    // The app's own note from a lost record (a folder removed and added again, a reinstall): it can't be
+                    // told from one the listener edited, so it is closed, holding the Margins it names. No copy (rule 10).
+                    records[note.noteID] = Record(
+                        noteID: note.noteID, itemID: item.id, part: note.part, moreIndex: note.moreIndex, marginID: note.marginID,
+                        fileName: stem + ".md", nameFromWords: true, intended: ListeningEdition.digest(text), previous: nil,
+                        written: true, holds: Self.marginIDs(in: text), placeholders: [], closed: true
+                    )
+                    return .adopted
+                }
+                if note.asSource {
+                    // Rule 7: a source note never takes " 2". The listener's note of that name is the one the Margin notes
+                    // link to, so none is written.
+                    return .linksToListenersNote
+                }
+            }
             let name = try freeName(stem: stem, noteID: note.noteID, digest: digest, folder: folder, records: records, keeping: nil)
             record = Record(
                 noteID: note.noteID, itemID: item.id, part: note.part, moreIndex: note.moreIndex, marginID: note.marginID,
@@ -224,7 +259,7 @@ public actor GrownNotesWriter {
                 closed: false
             )
         }
-        guard var entry = record else { return }
+        guard var entry = record else { return .done }
         let file = folder.appendingPathComponent(entry.fileName)
         let holds = note.margins.filter { $0.usableWords != nil }.map(\.id)
         let placeholders = note.margins.filter { $0.usableWords == nil }.map(\.id)
@@ -273,18 +308,20 @@ public actor GrownNotesWriter {
         if let error = coordinationError ?? writeError { throw error }
         if skipped {
             if records[entry.noteID]?.closed == true { report.closedThisPass += 1 }
-            return
+            return .done
         }
         if let renamingFrom {
             AutomaticMarginWriter.deleteIfUnchanged(folder.appendingPathComponent(renamingFrom.name), digest: renamingFrom.digest)
         }
         report.saved += 1
         for id in holds + placeholders { report.fileByMargin[id] = entry.fileName }
+        return .done
     }
 
     /// The first free name for a note: `stem.md`, then `stem 2.md`, … skipping names another record of this folder
-    /// holds and files the app didn't write. A file that already holds exactly this note, or that names this note in its
-    /// `spoken_margins_note` property, is taken over (a pass stopped after writing it).
+    /// holds and files the app didn't write. A file that already holds exactly this note is taken over (a pass stopped
+    /// after writing it). A file naming this note in its `spoken_margins_note` property is skipped here: `write` has
+    /// already taken the plain name's one as closed (a lost record), so another such file is never written over.
     func freeName(stem: String, noteID: String, digest: String, folder: URL, records: [String: Record], keeping: String?) throws -> String {
         let reserved = Set(records.values.filter { $0.noteID != noteID }.map { VaultNoteNames.fileKey($0.fileName) })
         let marker = AutomaticMarginWriter.ownerMarker(noteID: noteID)

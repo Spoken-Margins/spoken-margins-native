@@ -1208,7 +1208,7 @@ extension MarginOutputCoordinator {
             // delivered twice.
             destinations = GrownNotesDestinationStore.merged(old: destinations, grown: loaded)
             canSaveGrown = true
-            if !loaded.isEmpty { deliverSoon() }
+            if !loaded.isEmpty { start(); deliverSoon() }
         } catch {
             canSaveGrown = false
         }
