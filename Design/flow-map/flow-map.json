@@ -4810,10 +4810,10 @@
    "control_kind": "link",
    "presentation": "new_tab",
    "file": "Web/src/app/screens/AnswerOffer.tsx",
-   "line": 154,
-   "anchor": "<a className=\"button button-primary\" href={words.href} target=\"_blank\" rel=\"noopener noreferrer\">",
+   "line": 205,
+   "anchor": "<a className=\"button button-primary\" href={words.href} target=\"_blank\" rel=\"noopener noreferrer\" onClick={onDismiss}>",
    "present_line": null,
-   "condition": "An iPhone or iPad on iOS 26 or later, or a desktop",
+   "condition": "An iPhone or iPad on iOS 26 or later (Safari's Version/26; another iOS browser on 18 or later counts), or a desktop. The tap also closes the card.",
    "notes": "",
    "sharing": true
   },
