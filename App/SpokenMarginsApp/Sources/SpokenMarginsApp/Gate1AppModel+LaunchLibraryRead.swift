@@ -105,7 +105,9 @@ extension Gate1AppModel {
             repeat {
                 attempt += 1
                 let revision = self?.libraryPresentationRevision
-                snapshot = await Self.offMainResult { try LibraryReadSnapshot.read(store: store, hiddenSenders: hidden) }
+                snapshot = await Task.detached(priority: .userInitiated) {
+                    Swift.Result { try LibraryReadSnapshot.read(store: store, hiddenSenders: hidden) }
+                }.value
                 if self?.libraryPresentationRevision == revision { break }
             } while attempt < 2
             // The restored podcast's ledger read, which the main thread would otherwise make as it restores the session.
@@ -131,11 +133,5 @@ extension Gate1AppModel {
     nonisolated static func restoredSessionItemId(in data: LibraryReadSnapshot) -> String? {
         let live = Set(data.liveItems.map(\.id))
         return data.sessions.first { SessionContinuation.isResumableSession($0) && live.contains($0.itemId) }?.itemId
-    }
-
-    nonisolated private static func offMainResult<T: Sendable>(
-        _ work: @escaping @Sendable () throws -> T
-    ) async -> Swift.Result<T, Error> {
-        await Task.detached(priority: .userInitiated) { Swift.Result { try work() } }.value
     }
 }

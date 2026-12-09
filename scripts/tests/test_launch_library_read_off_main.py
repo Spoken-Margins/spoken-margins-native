@@ -41,10 +41,8 @@ class LaunchLibraryReadOffMainTests(unittest.TestCase):
 
     def test_the_launch_reads_the_library_and_the_ledger_in_detached_tasks(self):
         launch = _body(_code(APP / "Gate1AppModel+LaunchLibraryRead.swift"), r"func bootstrapLibraryAtLaunch\(")
-        self.assertRegex(launch, r"offMainResult \{ try LibraryReadSnapshot\.read\(")
+        self.assertRegex(launch, r"Task\.detached\(priority: \.userInitiated\) \{\s*Swift\.Result \{ try LibraryReadSnapshot\.read\(")
         self.assertRegex(launch, r"Task\.detached\(priority: \.userInitiated\) \{ prefetch\.read\(\) \}")
-        helper = _body(_code(APP / "Gate1AppModel+LaunchLibraryRead.swift"), r"private static func offMainResult")
-        self.assertIn("Task.detached", helper)
 
     def test_the_main_thread_start_makes_no_full_library_read(self):
         start = _body(_code(APP / "Gate1AppModel+LibrarySeeding.swift"), r"func startLibraryBootstrap\(\)")
