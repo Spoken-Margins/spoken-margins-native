@@ -1,0 +1,104 @@
+// The exact copy of a podcast episode the listener plays (#6017). A podcast with dynamic ads answers each request with
+// another file, so the player asks the publisher once where the episode is (a one-byte Range request that follows the
+// redirects) and plays that final address, and the landmark recording and placement read byte ranges of the same file.
+// The audio itself still comes straight from the publisher. The pinned address lives in memory for this load only: it
+// is never stored, logged, put in a packet, a share link or analytics, since it may carry a signed or per-listener token.
+// Plain TypeScript with no DOM: `fetch` is passed in, so the tests run under Node.
+
+export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+
+/** How long the player waits for the publisher's answer before it plays the original address as before. */
+export const PIN_TIMEOUT_MS = 2500;
+
+export interface PinnedCopy {
+  /** The address the player plays: the final one after redirects, or the original when pinning failed. */
+  playUrl: string;
+  /** Whether `playUrl` is a resolved address of its own (and so may fall back to the original once). */
+  pinned: boolean;
+  /** The file's length in bytes, when the publisher said it (Content-Range, readable only when exposed by CORS). */
+  totalBytes?: number;
+}
+
+/** The total from a `Content-Range: bytes a-b/total` header, or undefined for `*` or anything unreadable. */
+export function totalFromContentRange(header: string | null): number | undefined {
+  const match = header ? /^\s*bytes\s+(?:\d+-\d+|\*)\/(\d+)\s*$/i.exec(header) : null;
+  if (!match) return undefined;
+  const total = Number(match[1]);
+  return Number.isSafeInteger(total) && total > 0 ? total : undefined;
+}
+
+/**
+ * Resolves the address the player should play. Any failure (CORS, a timeout, an answer that isn't 200 or 206, a
+ * non-http address) plays the original as before. Never throws.
+ */
+export async function pinCopy(url: string, fetchImpl: FetchLike, timeoutMs = PIN_TIMEOUT_MS): Promise<PinnedCopy> {
+  const original: PinnedCopy = { playUrl: url, pinned: false };
+  if (!/^https?:\/\//i.test(url)) return original;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await Promise.race([
+      fetchImpl(url, { headers: { Range: 'bytes=0-0' }, cache: 'no-store', credentials: 'omit', redirect: 'follow', signal: controller.signal }),
+      new Promise<never>((_, reject) => controller.signal.addEventListener('abort', () => reject(new Error('timeout')), { once: true })),
+    ]);
+    // Only the address and the length are wanted: the byte (or a whole file, from a host that ignores Range) is let go.
+    void response.body?.cancel().catch(() => undefined);
+    if (response.status !== 206 && response.status !== 200) return original;
+    const finalUrl = response.url || url;
+    if (!/^https?:\/\//i.test(finalUrl)) return original;
+    const totalBytes = response.status === 206
+      ? totalFromContentRange(response.headers.get('content-range'))
+      : undefined;
+    return { playUrl: finalUrl, pinned: finalUrl !== url, ...(totalBytes !== undefined && { totalBytes }) };
+  } catch {
+    return original;
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
+/**
+ * A byte-range reader of the pinned copy, for the landmark recording and placement: `[start, endExclusive)`. It throws
+ * unless the answer is a 206 with exactly the bytes asked for and, when the publisher says the total, the same total,
+ * so bytes of another copy are never read as this one.
+ */
+export function rangeReader(
+  url: string,
+  totalBytes: number,
+  fetchImpl: FetchLike,
+  signal?: AbortSignal,
+): (start: number, endExclusive: number) => Promise<Uint8Array> {
+  return async (start, endExclusive) => {
+    if (!(start >= 0 && endExclusive > start && endExclusive <= totalBytes)) throw new Error('range out of bounds');
+    const response = await fetchImpl(url, {
+      headers: { Range: `bytes=${start}-${endExclusive - 1}` },
+      cache: 'no-store',
+      credentials: 'omit',
+      redirect: 'follow',
+      ...(signal && { signal }),
+    });
+    if (response.status !== 206) {
+      void response.body?.cancel().catch(() => undefined);
+      throw new Error(`range answer ${response.status}`);
+    }
+    const total = totalFromContentRange(response.headers.get('content-range'));
+    if (total !== undefined && total !== totalBytes) {
+      void response.body?.cancel().catch(() => undefined);
+      throw new Error('another copy');
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length !== endExclusive - start) throw new Error('short range');
+    return bytes;
+  };
+}
+
+/** The browser said it wants to save data: no landmark bytes are fetched then. */
+export function savesData(nav: { connection?: { saveData?: boolean } } | undefined): boolean {
+  return nav?.connection?.saveData === true;
+}
+
+/** A podcast's own audio, the only kind pinned: a Substack voice is one file with no ads stitched in. */
+export function isPodcastAudio(episode: { audioUrl?: string; audioOrigin?: string }): boolean {
+  return !!episode.audioUrl && (episode.audioOrigin === undefined || episode.audioOrigin === 'podcast-enclosure');
+}

@@ -5,6 +5,8 @@
 // Logic modules are plain TypeScript run by Node 24's type stripping: erasable syntax only (no `enum`,
 // no `namespace`, no parameter properties), and relative imports carry their `.ts` extension.
 
+import type { LandmarkClip } from './landmark/fingerprint.ts';
+
 /** A podcast or Substack publication the listener follows. */
 export interface Show {
   id: string;
@@ -122,6 +124,24 @@ export interface Margin {
    * line. Kept in this browser only; the packet writer never reads it.
    */
   leadIn?: string;
+  /**
+   * The open fingerprints of the 8 seconds before this podcast Margin and, when the copy had them, the 8 seconds after
+   * (#6017), in the copy it was made on. Recorded on the listener's own Margin after it is saved, read from a friend's
+   * packet's `landmark_fingerprints` part on theirs. Written into the packet's optional part; nothing else reads it.
+   */
+  landmark?: MarginLandmark;
+  /**
+   * Set in memory only, never stored or written into a packet: while a friend's Margin is placed on the copy this
+   * listener plays (#6017), `atSeconds` holds the placed time and this holds the sender's. The data layer and the packet
+   * writer put the sender's time back before anything is kept (logic/landmark-place.ts `withoutPlacement`).
+   */
+  senderAtSeconds?: number;
+}
+
+/** A Margin's landmark clips (#6017): times are milliseconds in the copy the Margin was made on. */
+export interface MarginLandmark {
+  clip: LandmarkClip;
+  after?: LandmarkClip;
 }
 
 /**

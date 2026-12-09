@@ -18,9 +18,11 @@
 import { sha256Hex, utf8 } from './bytes.ts';
 import { PacketError } from './errors.ts';
 import {
-  COMMENTARY_LAYER_VERSION, CONVERSATION_VERSION, FILE_EXTENSION, LIMITS, PACKAGE_VERSION, ROLE_ORIGINAL_VOICE,
+  COMMENTARY_LAYER_VERSION, CONVERSATION_VERSION, FILE_EXTENSION, LANDMARK_FINGERPRINTS_ID, LANDMARK_FINGERPRINTS_KIND,
+  LANDMARK_FINGERPRINTS_PATH, LANDMARK_FINGERPRINTS_VERSION, LIMITS, PACKAGE_VERSION, ROLE_ORIGINAL_VOICE,
   contentDigest, previewMarkdown,
 } from './format.ts';
+import { landmarkArtifact, type LandmarkEntry } from './landmarks.ts';
 import type {
   ArtifactDescriptor, AssetDescriptor, ConversationReply, ItemIdentity, Manifest, MarginRecord,
 } from './format.ts';
@@ -97,7 +99,11 @@ export const TOO_MANY_MARGINS = 'Spoken Margins shares up to 50 Margins at a tim
 
 export async function writePacket(episode: Episode, margins: readonly Margin[], options: WritePacketOptions = {}): Promise<WrittenPacket> {
   const title = swiftTrim(episode.title);
-  const ordered = [...margins].sort((a, b) => a.atSeconds - b.atSeconds);
+  // A friend's Margin placed on this listener's copy (#6017) goes out at the sender's time, which its landmark clips and
+  // the friend's own copy agree with; the placed time belongs to this listen only.
+  const ordered = margins
+    .map((m) => (m.senderAtSeconds === undefined ? m : { ...m, atSeconds: m.senderAtSeconds }))
+    .sort((a, b) => a.atSeconds - b.atSeconds);
   const words = new Map(ordered.map((m) => [m, sharedWords(m, title)]));
   const withText = ordered.filter((m) => words.get(m) !== '');
   const leftOut = ordered.filter((m) => !withText.includes(m)).map((m) => m.id);
@@ -157,6 +163,7 @@ export async function writePacket(episode: Episode, margins: readonly Margin[], 
   const assets: AssetDescriptor[] = [];
   const files = new Map<string, Uint8Array>();
   const replies: ConversationReply[] = [];
+  const landmarks: LandmarkEntry[] = [];
   for (const [index, margin] of withText.entries()) {
     const n = pad(index + 1);
     const scopedId = scopedMarginId(index);
@@ -205,6 +212,9 @@ export async function writePacket(episode: Episode, margins: readonly Margin[], 
       defaultRepresentationId: representation.id,
       representations: [representation],
     });
+    if (margin.landmark) {
+      landmarks.push({ packageScopedId: scopedId, clip: margin.landmark.clip, ...(margin.landmark.after && { after: margin.landmark.after }) });
+    }
     const parent = margin.replyToId ? REPLY_ID.exec(margin.replyToId) : null;
     if (parent) {
       replies.push({
@@ -228,6 +238,12 @@ export async function writePacket(episode: Episode, margins: readonly Margin[], 
   if (replies.length) {
     await addArtifact('margin-conversation', 'conversation', CONVERSATION_VERSION, 'artifacts/margin-conversation.json', false,
       { id: 'margin-conversation', schemaVersion: CONVERSATION_VERSION, replies });
+  }
+  // Only a packet with landmark clips gets the part (#6017). It is optional and adds no required capability, so shipped
+  // builds skip it and place the Margins at the sender's time, as before; every other packet is unchanged.
+  if (landmarks.length) {
+    await addArtifact(LANDMARK_FINGERPRINTS_ID, LANDMARK_FINGERPRINTS_KIND, LANDMARK_FINGERPRINTS_VERSION, LANDMARK_FINGERPRINTS_PATH, false,
+      landmarkArtifact(landmarks));
   }
 
   const sender = options.sender ? [...swiftTrim(options.sender)].slice(0, LIMITS.senderCharacters).join('') : '';

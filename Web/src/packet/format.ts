@@ -12,6 +12,15 @@ export const COMMENTARY_LAYER_VERSION = 'spoken-margins.commentary-layer.v1';
 export const EMBEDDED_TEXT_ITEM_VERSION = 'spoken-margins.embedded-text-item.v1';
 export const CONVERSATION_VERSION = 'spoken-margins.margin-conversation.v1';
 export const MAP_PACKET_CAPABILITY = 'spoken-margins.listening-map-packet.v1';
+/**
+ * The optional landmark fingerprint part (#6017): each podcast Margin's open fingerprint of the seconds before and after
+ * it. `required: false` and no required capability, so builds that don't know it skip it (Swift
+ * LandmarkFingerprintArtifact). Written only when a Margin has clips, so every other packet is byte for byte as before.
+ */
+export const LANDMARK_FINGERPRINTS_VERSION = 'spoken-margins.landmark-fingerprints.v1';
+export const LANDMARK_FINGERPRINTS_KIND = 'landmark_fingerprints';
+export const LANDMARK_FINGERPRINTS_ID = 'landmark-fingerprints';
+export const LANDMARK_FINGERPRINTS_PATH = 'artifacts/landmark-fingerprints.json';
 export const SUPPORTED_REQUIRED_CAPABILITIES: ReadonlySet<string> = new Set([
   COMMENTARY_LAYER_VERSION,
   EMBEDDED_TEXT_ITEM_VERSION,
