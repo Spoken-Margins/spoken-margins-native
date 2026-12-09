@@ -40,17 +40,20 @@ public struct MarginsPaneHeader: Equatable, Sendable {
         public var shortWords: String
         /// The last resort beside Autoplay on a small phone, where even "6 from 2 friends" was cut (hosted look on an
         /// iPhone SE width): the number alone after the friends glyph, as the tab draws it. Only for two or more friends;
-        /// one friend's long name is cut instead, and the rows below name everyone.
+        /// one friend's long name is cut instead, and the rows below name everyone. When every shown Margin is a friend's
+        /// (Shared), the number would repeat the count beside it, so it reads "2 friends" (audit on f7f8619).
         public var tightWords: String
         /// What VoiceOver reads, with whole names: "4 from Ada and Sam".
         public var spoken: String
 
         public init?(friends: FriendMargins, shownCount: Int) {
             guard friends.count > 0 else { return nil }
-            let lead = friends.count >= shownCount ? "from" : "\(friends.count) from"
+            let allShown = friends.count >= shownCount
+            let lead = allShown ? "from" : "\(friends.count) from"
             words = "\(lead) \(friends.who)"
             shortWords = "\(lead) \(friends.whoShort)"
-            tightWords = friends.senders.count >= 2 ? String(friends.count) : shortWords
+            tightWords = friends.senders.count < 2
+                ? shortWords : (allShown ? "\(friends.senders.count) friends" : String(friends.count))
             spoken = "\(lead) \(friends.whoSpoken)"
         }
     }

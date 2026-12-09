@@ -206,6 +206,12 @@ final class FriendMarginsCountTests: XCTestCase {
         XCTAssertEqual(two.pane(.all).fromWords, "6 from Ada and Sam")
         XCTAssertEqual(two.pane(.all).from?.shortWords, "6 from 2 friends")
         XCTAssertEqual(two.pane(.all).from?.tightWords, "6")
+        // Under Shared every row is a friend's, so the number alone would repeat the count: "6 Margins · 👥 6" (audit on
+        // f7f8619). The Design drops the second number there; who sent them stays.
+        XCTAssertEqual(two.pane(.shared).count, "6 Margins")
+        XCTAssertEqual(two.pane(.shared).fromWords, "from Ada and Sam")
+        XCTAssertEqual(two.pane(.shared).from?.tightWords, "2 friends")
+        XCTAssertEqual(labels(item(friends: [ada, sam, rae])).pane(.shared).from?.tightWords, "3 friends")
 
         let three = labels(item(friends: [ada, sam, rae]))
         XCTAssertEqual(three.tabSpoken, "Margins, 7 from 3 friends")
