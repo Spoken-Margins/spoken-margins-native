@@ -33,10 +33,8 @@ extension Gate1AppModel {
     /// preview; otherwise `otherwise`, the row's own action, runs as it always did and the page never shows. Every
     /// other row runs `otherwise` at once.
     func startFromRow(itemId: String, otherwise: @escaping () -> Void) {
-        guard let row = libraryItems.first(where: { $0.id == itemId }), FriendArrivalRowStart.mightArrive(row: row) else {
-            return otherwise()
-        }
-        openItemFromTap(id: itemId, rowStart: otherwise)
+        // MUTATION (#5704 proof, do not merge): the row never opens the item, as before the fix.
+        otherwise()
     }
 
     /// The page's side of `startFromRow`: whether the page now showing `itemId` presses Play once. One-shot.
