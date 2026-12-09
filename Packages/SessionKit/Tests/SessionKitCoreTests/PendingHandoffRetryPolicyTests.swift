@@ -150,6 +150,82 @@ final class PendingHandoffRetryPolicyTests: XCTestCase {
         XCTAssertEqual(PendingHandoffRetryPolicy.readableReason(for: URLError(.badURL)), URLError(.badURL).localizedDescription)
     }
 
+    /// #5640: a link to a host that doesn't exist waited "for a connection" forever with the simulator online.
+    /// With the device online it fails at once with a plain reason; offline, or before the network reports, it waits.
+    @MainActor
+    func testUnknownHostFailsOnlineAndWaitsOffline() async {
+        let unknownHosts: [any Error] = [
+            URLError(.cannotFindHost),
+            URLError(.dnsLookupFailed),
+            NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotFindHost),
+            NSError(domain: "Loader", code: 1, userInfo: [NSUnderlyingErrorKey: URLError(.cannotFindHost) as NSError]),
+            LinkArticleFallbackError(extractorFailure: "host", extractorError: URLError(.cannotFindHost))
+        ]
+        for error in unknownHosts {
+            let online = FakeHandoffStore(pending: ["example-invalid"])
+            let onlinePass = await online.drain(network: .online) { _ in throw error }
+            XCTAssertEqual(
+                onlinePass.outcomes.map(\.outcome),
+                [.quarantined(reason: PendingHandoffRetryPolicy.hostNotFoundReason)], "\(error)"
+            )
+            XCTAssertEqual(onlinePass.announcedFailures, [PendingHandoffRetryPolicy.hostNotFoundReason])
+            XCTAssertEqual(online.quarantined, ["example-invalid": PendingHandoffRetryPolicy.hostNotFoundReason])
+            XCTAssertEqual(onlinePass.waitingCount, 0)
+
+            for state in [PendingHandoffNetworkState.offline, .unknown] {
+                let store = FakeHandoffStore(pending: ["example-invalid"])
+                let pass = await store.drain(network: state) { _ in throw error }
+                XCTAssertEqual(pass.outcomes.map(\.outcome), [.waitingForNetwork], "\(state) \(error)")
+                XCTAssertEqual(store.pending, ["example-invalid"])
+                XCTAssertTrue(store.quarantined.isEmpty)
+                XCTAssertEqual(pass.undecidedWaitingCount, state == .unknown ? 1 : 0)
+            }
+        }
+    }
+
+    /// Offline sharing (#1546) still works with the network known: offline waits, and back online it imports.
+    @MainActor
+    func testOfflineLinkStillWaitsWithTheNetworkKnownThenImports() async {
+        let store = FakeHandoffStore(pending: ["offline"])
+        let failures = PendingHandoffOnlineFailures()
+        var online = false
+        let importPayload: (String) async throws -> Void = { _ in
+            guard online else { throw URLError(.notConnectedToInternet) }
+        }
+        for _ in 0..<5 {
+            let pass = await store.drain(network: .offline, failures: failures, importPayload)
+            XCTAssertEqual(pass.outcomes.map(\.outcome), [.waitingForNetwork])
+        }
+        XCTAssertEqual(failures.count(for: "offline"), 0, "offline failures never count toward failing the link")
+        online = true
+        let pass = await store.drain(network: .online, failures: failures, importPayload)
+        XCTAssertEqual(pass.outcomes.map(\.outcome), [.imported])
+        XCTAssertTrue(store.quarantined.isEmpty)
+    }
+
+    /// Another connection failure with the device online waits twice, then fails on the third try.
+    @MainActor
+    func testRepeatedOnlineConnectionFailureFailsOnTheThirdTry() async {
+        XCTAssertEqual(PendingHandoffRetryPolicy.maxOnlineConnectionFailures, 3)
+        let store = FakeHandoffStore(pending: ["slow"])
+        let failures = PendingHandoffOnlineFailures()
+        let fail: (String) async throws -> Void = { _ in throw URLError(.timedOut) }
+
+        let first = await store.drain(network: .online, failures: failures, fail)
+        let offline = await store.drain(network: .offline, failures: failures, fail)
+        let second = await store.drain(network: .online, failures: failures, fail)
+        XCTAssertEqual([first, offline, second].flatMap { $0.outcomes.map(\.outcome) }, Array(repeating: .waitingForNetwork, count: 3))
+        XCTAssertEqual(failures.count(for: "slow"), 2)
+
+        let third = await store.drain(network: .online, failures: failures, fail)
+        XCTAssertEqual(third.outcomes.map(\.outcome), [.quarantined(reason: PendingHandoffRetryPolicy.keptFailingOnlineReason)])
+        XCTAssertEqual(store.quarantined, ["slow": PendingHandoffRetryPolicy.keptFailingOnlineReason])
+        XCTAssertEqual(failures.count(for: "slow"), 0, "a Retry from the Import Inbox starts the count again")
+
+        // Without a counter, an online timeout still waits: nothing fails on one try.
+        XCTAssertEqual(PendingHandoffRetryPolicy.outcome(for: URLError(.timedOut), network: .online), .waitingForNetwork)
+    }
+
     @MainActor
     func testStoreErrorsKeepTheirHandling() async {
         let store = FakeHandoffStore(pending: ["invalid", "missing"])
@@ -177,6 +253,8 @@ private final class FakeHandoffStore {
 
     func drain(
         storeOutcome: @escaping (any Error) -> PendingHandoffOutcome? = { _ in nil },
+        network: PendingHandoffNetworkState = .unknown,
+        failures: PendingHandoffOnlineFailures? = nil,
         _ importPayload: (String) async throws -> Void
     ) async -> PendingHandoffDrain.Report {
         await PendingHandoffDrain.run(
@@ -187,7 +265,9 @@ private final class FakeHandoffStore {
                 self.quarantined[id] = reason
                 self.pending.removeAll { $0 == id }
             },
-            storeOutcome: storeOutcome
+            storeOutcome: storeOutcome,
+            network: { network },
+            onlineFailures: failures
         )
     }
 }

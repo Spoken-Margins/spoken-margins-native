@@ -27,39 +27,67 @@ public enum PendingHandoffRetryPolicy {
     /// True when `error`, or an error it wraps, is a connection failure. Follows `NSUnderlyingErrorKey`
     /// chains and the article extractor's wrapped error, a few levels deep.
     public static func isTransientNetworkFailure(_ error: any Error) -> Bool {
-        isTransient(error, depth: 0)
+        transientCode(error, depth: 0) != nil
     }
 
-    private static func isTransient(_ error: any Error, depth: Int) -> Bool {
-        guard depth < 6 else { return false }
+    /// URL loading codes that mean the link's host doesn't exist: the name can't be looked up. Offline that is
+    /// what a phone with no connection can say too, so it waits; with a working connection the link is wrong (#5640).
+    public static let hostNotFoundURLErrorCodes: Set<URLError.Code> = [.cannotFindHost, .dnsLookupFailed]
+
+    /// With a working connection, a link that fails with a connection error this many times goes to the
+    /// Import Inbox instead of waiting for a connection it already has (#5640).
+    public static let maxOnlineConnectionFailures = 3
+
+    /// The transient URL loading code in `error` or an error it wraps, or nil when it isn't a connection failure.
+    static func transientCode(_ error: any Error, depth: Int) -> URLError.Code? {
+        guard depth < 6 else { return nil }
         if let urlError = error as? URLError {
-            return transientURLErrorCodes.contains(urlError.code)
+            return transientURLErrorCodes.contains(urlError.code) ? urlError.code : nil
         }
         if let wrapped = error as? LinkArticleFallbackError, let inner = wrapped.extractorError {
-            return isTransient(inner, depth: depth + 1)
+            return transientCode(inner, depth: depth + 1)
         }
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain {
-            return transientURLErrorCodes.contains { $0.rawValue == nsError.code }
+            return transientURLErrorCodes.first { $0.rawValue == nsError.code }
         }
         if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? any Error,
-           isTransient(underlying, depth: depth + 1) {
-            return true
+           let code = transientCode(underlying, depth: depth + 1) {
+            return code
         }
         if let many = nsError.userInfo[multipleUnderlyingErrorsKey] as? [any Error] {
-            return many.contains { isTransient($0, depth: depth + 1) }
+            for inner in many {
+                if let code = transientCode(inner, depth: depth + 1) { return code }
+            }
         }
-        return false
+        return nil
     }
+
+    /// The Import Inbox's reason for a link whose host can't be found while the device is online.
+    public static let hostNotFoundReason = "The link's website couldn't be found. Check the address, then Retry or remove it."
+
+    /// The Import Inbox's reason for a link that kept failing to connect while the device was online.
+    public static let keptFailingOnlineReason = "The link's website didn't answer, though the connection was working. Retry later or remove it."
 
     /// What to do with a payload whose import threw `error`. `storeOutcome` maps the handoff store's own
     /// errors (invalid or missing payload) first, so they keep their existing handling.
+    ///
+    /// A connection failure waits for the network unless the device is known to be online (#5640): then a host that
+    /// can't be found fails at once, and any other connection failure fails on its `maxOnlineConnectionFailures`th
+    /// try while online (`onlineFailures` counts this one). Offline, or before the network has reported, it always waits.
     public static func outcome(
         for error: any Error,
+        network: PendingHandoffNetworkState = .unknown,
+        onlineFailures: Int = 1,
         storeOutcome: (any Error) -> PendingHandoffOutcome? = { _ in nil }
     ) -> PendingHandoffOutcome {
         if let mapped = storeOutcome(error) { return mapped }
-        if isTransientNetworkFailure(error) { return .waitingForNetwork }
+        if let code = transientCode(error, depth: 0) {
+            guard network == .online else { return .waitingForNetwork }
+            if hostNotFoundURLErrorCodes.contains(code) { return .quarantined(reason: hostNotFoundReason) }
+            if onlineFailures >= maxOnlineConnectionFailures { return .quarantined(reason: keptFailingOnlineReason) }
+            return .waitingForNetwork
+        }
         if let notPlayable = error as? SourceLinkNotPlayableError { return .notPlayable(reason: notPlayable.message) }
         if let privateDoc = error as? GoogleDocNeedsSignInError { return .needsSignIn(documentURL: privateDoc.documentURL) }
         return .quarantined(reason: readableReason(for: error))
@@ -99,6 +127,33 @@ public struct GoogleDocNeedsSignInError: Error, Equatable, LocalizedError, Senda
     public var errorDescription: String? { "That Google Doc is private, so it wasn't added." }
 }
 
+/// What the device's network looked like when a pending link failed (#5640). `unknown` is before the app's
+/// connectivity monitor has reported: nothing is failed on a guess, so it is treated like offline.
+public enum PendingHandoffNetworkState: Equatable, Sendable {
+    case unknown
+    case offline
+    case online
+}
+
+/// How many times each pending link has failed to connect while the device was online (#5640). Kept for
+/// the app's run by its model; a link's count clears when it imports or leaves the pending folder.
+public final class PendingHandoffOnlineFailures {
+    private var counts: [String: Int] = [:]
+
+    public init() {}
+
+    /// Adds one failure for `payloadID` and returns its new count.
+    public func record(_ payloadID: String) -> Int {
+        let count = (counts[payloadID] ?? 0) + 1
+        counts[payloadID] = count
+        return count
+    }
+
+    public func clear(_ payloadID: String) { counts[payloadID] = nil }
+
+    public func count(for payloadID: String) -> Int { counts[payloadID] ?? 0 }
+}
+
 public enum PendingHandoffOutcome: Equatable, Sendable {
     case imported
     /// Left pending: the next activation, or the network coming back, retries it.
@@ -132,6 +187,8 @@ public enum PendingHandoffOutcome: Equatable, Sendable {
 public enum PendingHandoffDrain {
     public struct Report: Equatable, Sendable {
         public var outcomes: [(id: String, outcome: PendingHandoffOutcome)]
+        /// Links left waiting only because the network hadn't reported yet, so nobody knew if the phone was online (#5640).
+        public var undecidedWaitingCount = 0
         public var waitingCount: Int { outcomes.filter { $0.outcome == .waitingForNetwork }.count }
         public var quarantinedCount: Int {
             outcomes.filter {
@@ -172,6 +229,8 @@ public enum PendingHandoffDrain {
         deletePayload: (String) async throws -> Void,
         quarantine: (String, String) async throws -> Void,
         storeOutcome: (any Error) -> PendingHandoffOutcome? = { _ in nil },
+        network: () -> PendingHandoffNetworkState = { .unknown },
+        onlineFailures: PendingHandoffOnlineFailures? = nil,
         record: (String, PendingHandoffOutcome) -> Void = { _, _ in }
     ) async -> Report {
         var report = Report()
@@ -182,7 +241,15 @@ public enum PendingHandoffDrain {
                 try await deletePayload(payloadID)
                 outcome = .imported
             } catch {
-                let decided = PendingHandoffRetryPolicy.outcome(for: error, storeOutcome: storeOutcome)
+                // Read after the failure, so a phone that went offline during the download waits.
+                let state = network()
+                var failures = 1
+                if state == .online, PendingHandoffRetryPolicy.isTransientNetworkFailure(error), let onlineFailures {
+                    failures = onlineFailures.record(payloadID)
+                }
+                let decided = PendingHandoffRetryPolicy.outcome(
+                    for: error, network: state, onlineFailures: failures, storeOutcome: storeOutcome
+                )
                 switch decided {
                 case .deletedInvalidPayload, .needsSignIn:
                     try? await deletePayload(payloadID)
@@ -191,8 +258,10 @@ public enum PendingHandoffDrain {
                 case .imported, .waitingForNetwork, .missing:
                     break
                 }
+                if decided == .waitingForNetwork, state == .unknown { report.undecidedWaitingCount += 1 }
                 outcome = decided
             }
+            if outcome != .waitingForNetwork { onlineFailures?.clear(payloadID) }
             record(payloadID, outcome)
             report.outcomes.append((payloadID, outcome))
         }
