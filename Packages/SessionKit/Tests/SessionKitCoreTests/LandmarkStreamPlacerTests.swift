@@ -7,13 +7,13 @@ import XCTest
 final class LandmarkStreamPlacerTests: XCTestCase {
     private static let frameBytes = 576
     private static let samplesPerFrame = 288 // at 8 kHz
-    private let episode = LandmarkTestAudio.tones(seed: 1_234, seconds: 600)
-    private lazy var sources: [UInt8: [Float]] = [1: episode, 2: LandmarkTestAudio.tones(seed: 777, seconds: 120), 3: LandmarkTestAudio.tones(seed: 888, seconds: 120)]
+    let episode = LandmarkTestAudio.tones(seed: 1_234, seconds: 600)
+    lazy var sources: [UInt8: [Float]] = [1: episode, 2: LandmarkTestAudio.tones(seed: 777, seconds: 120), 3: LandmarkTestAudio.tones(seed: 888, seconds: 120)]
 
     private func frames(_ seconds: Double) -> Int { Int((seconds * 8_000 / Double(Self.samplesPerFrame)).rounded()) }
     private var episodeFrames: Int { episode.count / Self.samplesPerFrame }
 
-    private func fakeMP3(_ pieces: [(source: UInt8, first: Int, count: Int)], id3: Int = 0, info: Bool = false, bitrateIndex: (Int) -> UInt8 = { _ in 9 }) -> [UInt8] {
+    func fakeMP3(_ pieces: [(source: UInt8, first: Int, count: Int)], id3: Int = 0, info: Bool = false, bitrateIndex: (Int) -> UInt8 = { _ in 9 }) -> [UInt8] {
         var out: [UInt8] = []
         if id3 > 0 {
             out += [0x49, 0x44, 0x33, 4, 0, 0, UInt8((id3 >> 21) & 0x7F), UInt8((id3 >> 14) & 0x7F), UInt8((id3 >> 7) & 0x7F), UInt8(id3 & 0x7F)]
@@ -33,7 +33,7 @@ final class LandmarkStreamPlacerTests: XCTestCase {
         return out
     }
 
-    private func placer(_ file: [UInt8], budget: Int = LandmarkStreamPlacer.defaultByteBudget) -> LandmarkStreamPlacer {
+    func placer(_ file: [UInt8], budget: Int = LandmarkStreamPlacer.defaultByteBudget) -> LandmarkStreamPlacer {
         let sources = self.sources
         return LandmarkStreamPlacer(
             totalBytes: file.count, byteBudget: budget,
@@ -114,4 +114,41 @@ final class LandmarkStreamPlacerTests: XCTestCase {
         XCTAssertEqual(c.outcomes["b"], .notPlaced(reason: "byte_budget"))
         XCTAssertLessThanOrEqual(c.bytesFetched, 4_000_000)
     }
+}
+
+/// The app's clip recording (#6017) cuts the before and after clips from small ranges of the copy, and they place the
+/// Margin in a friend's copy with ads the sender never heard.
+extension LandmarkStreamPlacerTests {
+    func testRecordedClipsPlaceTheMarginInAFriendsCopyWithAPreRoll() async throws {
+        let sender = fakeMP3([(1, 0, episode.count / 288)], info: true)
+        let decode = placer([]).decode
+        let recorded = await LandmarkClipRecorder.record(atMs: 150_000, totalBytes: sender.count, fetch: { Array(sender[$0]) }, decode: decode)
+        let pair = try XCTUnwrap(recorded)
+        XCTAssertEqual(Double(pair.clip.clipEndMs), 150_000, accuracy: 40)
+        XCTAssertNotNil(pair.after)
+        let counter = ByteCounter()
+        _ = await LandmarkClipRecorder.record(atMs: 150_000, totalBytes: sender.count, fetch: { counter.add($0.count); return Array(sender[$0]) }, decode: decode)
+        XCTAssertLessThanOrEqual(counter.total, LandmarkClipRecorder.byteBudget)
+
+        let listener = fakeMP3([(2, 0, 834), (1, 0, episode.count / 288)]) // a 30 s pre-roll
+        let request = try XCTUnwrap(LandmarkFingerprintArtifact.request(
+            marginId: "a", senderMediaTimeMs: 150_000, entry: .init(packageScopedId: "a", clip: pair.clip, after: pair.after)))
+        let report = await placer(listener).place([request])
+        XCTAssertEqual(Double(report.outcomes["a"]?.listenerMediaTimeMs ?? 0), 150_000 + 834 * 36, accuracy: 80)
+    }
+
+    func testNoClipsNearTheStartOrFromAFileThatIsNotMP3() async {
+        let notMP3 = [UInt8](repeating: 7, count: 200_000)
+        let none = await LandmarkClipRecorder.record(atMs: 60_000, totalBytes: notMP3.count, fetch: { Array(notMP3[$0]) }, decode: { _ in [] })
+        XCTAssertNil(none)
+        let early = await LandmarkClipRecorder.record(atMs: 2_000, totalBytes: 10_000_000, fetch: { _ in [] }, decode: { _ in [] })
+        XCTAssertNil(early)
+    }
+}
+
+private final class ByteCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var total: Int { lock.withLock { count } }
+    func add(_ n: Int) { lock.withLock { count += n } }
 }

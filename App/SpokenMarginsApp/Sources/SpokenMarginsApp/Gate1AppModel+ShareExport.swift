@@ -86,7 +86,8 @@ extension Gate1AppModel {
                 includesAcousticEvidence: includesAcousticEvidence,
                 isNativeAudio: selectedItem.isNativeAudio,
                 mediaChapters: selectedItem.mediaChapters,
-                originalVoice: { self.shareOriginalVoice(of: $0, durations: originalVoiceDurations) }
+                originalVoice: { self.shareOriginalVoice(of: $0, durations: originalVoiceDurations) },
+                landmarkClips: { self.savedLandmarkClips(for: $0) }
             )
             var machineEvidence = built.machineEvidence
             let selections = built.selections

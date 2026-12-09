@@ -69,7 +69,8 @@ extension Gate1AppModel {
             includesAcousticEvidence: includesAcousticEvidence,
             isNativeAudio: detail.isNativeAudio,
             mediaChapters: detail.mediaChapters,
-            originalVoice: { self.shareOriginalVoice(of: $0, durations: originalVoiceDurations) }
+            originalVoice: { self.shareOriginalVoice(of: $0, durations: originalVoiceDurations) },
+            landmarkClips: { self.savedLandmarkClips(for: $0) }
         )
         var machineEvidence = built.machineEvidence
         let mapProposals = SharePacketBuilder.mapProposals(

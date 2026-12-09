@@ -80,8 +80,8 @@ public struct LandmarkStreamPlacer: Sendable {
 
     public let totalBytes: Int
     public let byteBudget: Int
-    let fetch: Fetch
-    let decode: Decode
+    public let fetch: Fetch
+    public let decode: Decode
 
     public init(totalBytes: Int, byteBudget: Int = Self.defaultByteBudget, fetch: @escaping Fetch, decode: @escaping Decode) {
         self.totalBytes = totalBytes
@@ -231,5 +231,72 @@ public enum LandmarkResampler {
             output[n] = weight > 0 ? Float(sum / weight) : 0
         }
         return output
+    }
+}
+
+/// Records the landmark clips of the listener's own podcast Margin (#6017): the 8 seconds before it and the 8 after,
+/// from two small byte ranges of the exact copy they heard. The web mirror is `Web/src/app/logic/landmark-record.ts`.
+public enum LandmarkClipRecorder {
+    /// The most bytes one Margin's recording may read.
+    public static let byteBudget = 2 * 1_024 * 1_024
+    static let guardSeconds = 1.0
+
+    /// The clips of a Margin at `atMs` in the copy `fetch` reads, or nil when the copy can't give them: too near the
+    /// start, not a constant-bitrate MP3, a fetch or decode that fails, or more than the budget.
+    public static func record(
+        atMs: Int, totalBytes: Int,
+        fetch: @escaping LandmarkStreamPlacer.Fetch, decode: @escaping LandmarkStreamPlacer.Decode,
+        byteBudget: Int = Self.byteBudget
+    ) async -> LandmarkClipPair? {
+        let rate = LandmarkFingerprint.sampleRate
+        let at = Double(atMs) / 1_000
+        let clipSeconds = Double(LandmarkFingerprint.clipDurationMs) / 1_000
+        let minimumSamples = LandmarkFingerprint.minimumClipDurationMs * rate / 1_000
+        guard atMs >= LandmarkFingerprint.minimumClipDurationMs, totalBytes > LandmarkStreamPlacer.prefixBytes else { return nil }
+        var spent = 0
+        func read(_ range: Range<Int>) async throws -> [UInt8] {
+            spent += range.count
+            guard spent <= byteBudget else { throw CancellationError() }
+            return try await fetch(range)
+        }
+        do {
+            var layout: MP3StreamLayout?
+            var prefixLength = LandmarkStreamPlacer.prefixBytes
+            for _ in 0..<2 where layout == nil {
+                switch MP3StreamLayout.parse(prefix: try await read(0..<min(totalBytes, prefixLength))) {
+                case .layout(let parsed): layout = parsed
+                case .needsPrefix(let length): prefixLength = length
+                case .unsupported: return nil
+                }
+            }
+            guard let layout else { return nil }
+            let from = max(layout.audioStart, layout.byte(atSeconds: at - clipSeconds - guardSeconds))
+            let to = min(totalBytes, layout.byte(atSeconds: at + clipSeconds + guardSeconds))
+            guard to > from else { return nil }
+            let bytes = try await read(from..<to)
+            guard let first = MP3StreamLayout.firstFrame(in: bytes, from: 0),
+                  layout.checkedFrames(in: bytes, from: first.offset) != nil else { return nil }
+            let sliceStart = layout.seconds(atByte: from + first.offset)
+            let samples = try await decode(Array(bytes[first.offset...]))
+            func index(_ seconds: Double) -> Int {
+                max(0, min(samples.count, Int(((seconds - sliceStart) * Double(rate)).rounded())))
+            }
+            let endIndex = index(at)
+            let startIndex = index(max(0, at - clipSeconds, sliceStart))
+            guard endIndex - startIndex >= minimumSamples,
+                  let clip = LandmarkClip.make(
+                    samples: Array(samples[startIndex..<endIndex]),
+                    startMs: Int(((sliceStart + Double(startIndex) / Double(rate)) * 1_000).rounded())
+                  ) else { return nil }
+            let afterEnd = min(samples.count, endIndex + LandmarkFingerprint.clipDurationMs * rate / 1_000)
+            let after = afterEnd - endIndex >= minimumSamples
+                ? LandmarkClip.make(
+                    samples: Array(samples[endIndex..<afterEnd]),
+                    startMs: Int(((sliceStart + Double(endIndex) / Double(rate)) * 1_000).rounded()))
+                : nil
+            return LandmarkClipPair(clip: clip, after: after)
+        } catch {
+            return nil
+        }
     }
 }

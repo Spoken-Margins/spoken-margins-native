@@ -29,7 +29,8 @@ enum SharePacketBuilder {
         includesAcousticEvidence: Bool,
         isNativeAudio: Bool,
         mediaChapters: [MediaTimelineChapter],
-        originalVoice: (ShareInterjectionDraft) -> (url: URL, durationMs: Int)?
+        originalVoice: (ShareInterjectionDraft) -> (url: URL, durationMs: Int)?,
+        landmarkClips: (ShareInterjectionDraft) -> LandmarkClipPair? = { _ in nil }
     ) throws -> Selections {
         var machineEvidence: [ReviewedMachineEvidenceAsset] = []
         var selections: [ReviewedInterjectionSelection] = []
@@ -101,7 +102,9 @@ enum SharePacketBuilder {
                 readAloud: draft.readAloud,
                 turnsReadAloudBackOn: draft.readAloud && draft.previousReadAloud == false,
                 leadInMs: draft.leadInMs,
-                previousLeadInMs: draft.previousLeadInMs
+                previousLeadInMs: draft.previousLeadInMs,
+                // The open landmark clips go where the acoustic evidence goes, and only for a podcast Margin (#6017).
+                landmarkClips: includesAcousticEvidence && isNativeAudio && anchor.mediaTimeMs != nil ? landmarkClips(draft) : nil
             ))
         }
         return Selections(selections: selections, revisions: revisions, machineEvidence: machineEvidence)
