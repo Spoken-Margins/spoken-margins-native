@@ -57,11 +57,14 @@ final class StreamedPodcastLandmarks {
     /// (Low Data Mode, a refused pin or a download change nothing else). Only a fresh pin of the same copy, or a new
     /// scan, places them again.
     func sessionChanged(itemId: String?, sessionId: String?) {
-        work?.cancel()
+        let previous = work
+        previous?.cancel()
         work = nil
         pinned = nil
         guard let itemId, let sessionId, let store = deps.store() else { return }
         work = Task { [weak self] in
+            // The earlier session's scan is cancelled; a save it had already begun lands before this reset, never after.
+            await previous?.value
             // The Library reads and writes stay off the main actor.
             let (cleared, original) = await Task.detached(priority: .userInitiated) { () -> (Bool, URL?) in
                 let cleared = Self.save(store: store, itemId: itemId, placements: [:])
@@ -142,7 +145,9 @@ final class StreamedPodcastLandmarks {
         }
         let report = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
         guard !Task.isCancelled, isCurrent() else { return }
-        placedOn[itemId] = (copy, await found.all)
+        // Only a scan that read to the end is kept for the same copy: one cut short (a network error, the byte cap) scans
+        // again next session.
+        if report.stopReason == nil { placedOn[itemId] = (copy, await found.all) }
         let placed = report.outcomes.values.filter { $0.listenerMediaTimeMs != nil }.count
         deps.recordDiagnostic("landmarkStream:\(itemId)",
                               "placed \(placed) of \(requests.count), \(report.bytesFetched / 1_024) KB, \(report.stopReason ?? "done")")
