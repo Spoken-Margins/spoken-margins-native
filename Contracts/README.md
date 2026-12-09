@@ -21,6 +21,7 @@
 | Sender identity (a random id so a listener can hide one sender, inside a packet; optional) | `spoken-margins.sender-identity.v1` | none yet |
 | Embedded text item (inside a packet) | `spoken-margins.embedded-text-item.v1` | none yet; rules in the reader |
 | Episode fingerprint spine, transcript phrase sketch (inside a packet) | `spoken-margins.edition-fingerprint-spine.v1`, `spoken-margins.transcript-phrase-sketch.v1` | none yet; rules in the Swift reader |
+| Landmark fingerprints (an 8-second sound fingerprint before and after each podcast Margin, so a friend's copy with other ads can place it; inside a packet; optional, never a required capability, #6017) | `spoken-margins.landmark-fingerprints.v1` | none yet; rules in `docs/landmark-fingerprint.md`, shared cases in `fixtures/landmark-fingerprint/cases.json` |
 | Session export (JSON, with a Markdown twin) | `spoken-margins.export.v1` | `session-export.schema.json` |
 | Listening Edition | `spoken-margins.listening-edition.v1` | `listening-edition.schema.json` |
 | Review file for the listener's own AI (the JSON block inside the Markdown it shares, #4050) | `spokenmargins.review` version 1 | `listening-review.schema.json` |
