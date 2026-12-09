@@ -21,7 +21,7 @@ import { choiceFor, hasReplyChoice, parentOf, replyRow, toggleReplying, withRepl
 import { isStarred } from '../logic/star.ts';
 import { answerLeft, canRunApp, offerAfter, type OfferMoment, type ShareEnd } from '../logic/app-invite.ts';
 import { answerWords, linkSender, markAnswered, shouldOffer } from '../logic/answer-prompt.ts';
-import { answerFitsBox, sendAnswer, type AnswerSent, type ReadyBox } from '../answer-send.ts';
+import { answerAsFile, answerFileLabel, answerFitsBox, sendAnswer, type AnswerSent, type ReadyBox } from '../answer-send.ts';
 import { AnswerCard, AppOffer, Pitch, SentCard } from './AnswerOffer.tsx';
 import { browserStorage } from '../logic/position-mirror.ts';
 import { SENDER_NAME_LIMIT, senderForPacket, senderNameHint, sendFile, sendRefusedNextStep } from '../logic/share-send.ts';
@@ -259,6 +259,11 @@ export interface SendTo {
   send(margin: Margin, name: string | undefined): Promise<AnswerSent>;
   /** Called once an answer went: the Sent line, no more offers, then the app card. */
   onSent(margin: Margin): void;
+  /** After a failed send: "Send as a file instead" (or this page's way to hand over a file), and what it does. */
+  fileLabel: string;
+  asFile(margin: Margin, name: string | undefined): Promise<ShareEnd>;
+  /** Called once the file went: no more offers, then the app card, as a reply file from the Share section. */
+  onFiled(): void;
 }
 
 /**
@@ -503,6 +508,9 @@ export function NowPlaying({
         fits: (m) => answerFitsBox(m, box),
         send: (m, name) => sendAnswer(data, episode, show, m, box, name),
         onSent: flow.onSent,
+        fileLabel: answerFileLabel(),
+        asFile: (m, name) => answerAsFile(data, episode, show, m, name),
+        onFiled: flow.onShareAnswered,
       }
     : undefined;
   // The answer row, or after a sent answer the Sent line, where the sender's Margin was (#5802).
@@ -1140,15 +1148,20 @@ function useSendAnswer(sendTo: SendTo | undefined, typedName: string | undefined
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<ReplyFailure>();
   const busy = useRef(false);
+  /** The typed name is kept first, as the Share section keeps it, and goes on the packet. */
+  const keptName = async (): Promise<string> => {
+    const name = typedName ?? data.settings.senderName;
+    const kept = senderForPacket(name) ?? '';
+    if (kept !== data.settings.senderName) await data.setSetting('senderName', kept).catch(() => undefined);
+    return name;
+  };
   const send = async (margin: Margin): Promise<boolean> => {
     if (!sendTo || busy.current) return false;
     busy.current = true;
     setSending(true);
     setFailure(undefined);
     try {
-      const name = typedName ?? data.settings.senderName;
-      const kept = senderForPacket(name) ?? '';
-      if (kept !== data.settings.senderName) await data.setSetting('senderName', kept).catch(() => undefined);
+      const name = await keptName();
       const result = await sendTo.send(margin, name);
       if (result.kind === 'failed') {
         setFailure(result.failure);
@@ -1165,7 +1178,25 @@ function useSendAnswer(sendTo: SendTo | undefined, typedName: string | undefined
       setSending(false);
     }
   };
-  return { sending, failure, send };
+  /** "Send as a file instead" after a failed send: true once the file was shared or saved; a closed sheet leaves the panel. */
+  const sendAsFile = async (margin: Margin): Promise<boolean> => {
+    if (!sendTo || busy.current) return false;
+    busy.current = true;
+    setSending(true);
+    try {
+      const outcome = await sendTo.asFile(margin, await keptName());
+      if (outcome !== 'shared' && outcome !== 'saved') return false;
+      sendTo.onFiled();
+      return true;
+    } catch (error) {
+      toast(`Your answer wasn’t shared. It is kept here. ${plainError(error)}`, 'problem');
+      return false;
+    } finally {
+      busy.current = false;
+      setSending(false);
+    }
+  };
+  return { sending, failure, send, sendAsFile };
 }
 
 /** "Your name (optional)", only while no name is kept: an unnamed answer reaches the sender as "A friend" (#5802). */
@@ -1186,11 +1217,11 @@ function AnswerNameField({ who, value, onChange }: { who: string; value: string;
   );
 }
 
-/** The panel's line after a failed send: the answer is saved here; the Share section below can send it as a file. */
+/** The panel's line after a failed send: the answer is saved here, and the panel's file button sends it as a file. */
 function AnswerFailure({ failure, who }: { failure: ReplyFailure | undefined; who: string }) {
   return (
     <div role="status" className="answer-failure">
-      {failure && <p className="muted">{failureLine(failure, who.startsWith('your friend') ? undefined : who)} Your answer is saved here, and Share at the end of the list sends it as a file.</p>}
+      {failure && <p className="muted">{failureLine(failure, who.startsWith('your friend') ? undefined : who)} Your answer is saved here.</p>}
     </div>
   );
 }
@@ -1270,6 +1301,9 @@ function WriteMargin({
     }
   };
   const who = sendTo?.who ?? 'your friend';
+  const fileInstead = async () => {
+    if (savedRef.current && (await sender.sendAsFile(savedRef.current))) finish();
+  };
 
   return (
     <form
@@ -1299,6 +1333,11 @@ function WriteMargin({
         <button type="button" className="button" onClick={finish}>
           {savedRef.current ? 'Done' : 'Cancel'}
         </button>
+        {oneTap && sender.failure && savedRef.current && (
+          <button type="button" className="button" disabled={sender.sending} onClick={() => void fileInstead()}>
+            {sendTo.fileLabel}
+          </button>
+        )}
         {!(oneTap && sender.failure === 'ended') && (
           <button type="submit" className="button button-primary" disabled={!text.trim() || sender.sending}>
             {!oneTap ? 'Save Margin' : sender.sending ? REPLY_SEND_WORDS.sending : sender.failure ? REPLY_SEND_WORDS.tryAgain : answerWords(who).send}
@@ -1571,6 +1610,12 @@ function RecordMargin({
     else setOneTapPhase('failed');
   };
 
+  /** "Send as a file instead" after a failed one-tap send: the saved answer as a file, then the panel closes. */
+  const fileInstead = async () => {
+    const current = saved.current;
+    if (current && (await sender.sendAsFile(current))) close();
+  };
+
   const retrySend = async () => {
     const current = saved.current;
     if (!current) return;
@@ -1658,6 +1703,9 @@ function RecordMargin({
           <div className="composer-actions">
             <button type="button" className="button" onClick={close}>
               Done
+            </button>
+            <button type="button" className="button" disabled={sender.sending} onClick={() => void fileInstead()}>
+              {sendTo.fileLabel}
             </button>
             {sender.failure !== 'ended' && (
               <button type="button" className="button button-primary" onClick={() => void retrySend()}>

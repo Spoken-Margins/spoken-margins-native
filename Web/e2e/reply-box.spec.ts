@@ -166,6 +166,32 @@ test('one tap on Send to the sender from the answer offer posts the answer to th
   await context.close();
 });
 
+test('a one-tap answer that can’t go keeps the answer and offers Try again and the file instead, which carries the reply (#5802)', async ({ browser }) => {
+  const context = await newContext(browser);
+  const page = await friendPage(context);
+  await page.goto(linkTo('replyvoice01'));
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await hearSpokenMargin(page);
+  await playing.getByRole('region', { name: `Answer ${SENDER}` }).getByRole('button', { name: `Type an answer to ${SENDER}` }).click();
+  await playing.getByLabel(`Answering ${SENDER}`).fill('Offline answer.');
+  await page.route(`${STUB}/api/v1/clubs/**`, (route) => route.abort('internetdisconnected'));
+  await playing.getByRole('button', { name: `Send to ${SENDER}` }).click();
+  const panel = playing.locator('.np-composer');
+  await expect(panel.locator('.answer-failure')).toContainText(`${RETRY} Your answer is saved here.`);
+  await expect(panel.getByRole('button', { name: 'Try again' })).toBeEnabled();
+  const downloading = page.waitForEvent('download');
+  await panel.getByRole('button', { name: FILE_BUTTON }).click();
+  const file = await downloading;
+  const answer = await readPacket(new Uint8Array(readFileSync(await file.path())));
+  expect(answer.margins.map((m) => m.text)).toEqual(['Offline answer.']);
+  expect(answer.margins[0].replyToId).toMatch(/^packet:[0-9a-f]{64}:margin-0002$/);
+  // The file went: the panel closes, and the app card follows as after any answer that left.
+  await expect(panel).toHaveCount(0);
+  await expect(playing.getByRole('region', { name: 'Leave Margins on your own podcasts and articles' })).toBeVisible();
+  await context.close();
+});
+
 /** Waits until every settings and Margins write the page already started has landed, so a reload can't cut one off. */
 const settleWrites = (page: Page) =>
   page.evaluate(
