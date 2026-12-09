@@ -268,6 +268,8 @@ final class SourceLinkShareFallbackTests: XCTestCase {
         XCTAssertFalse(fallback.contains("HTTP 404"), "the export carries no error text: \(fallback)")
         XCTAssertEqual(try store.failedHandoffs().first?.handoff, handoff)
         XCTAssertTrue(try XCTUnwrap(store.failedHandoffs().first).reason.contains("HTTP 404"))
+        // The Import Inbox row says the page wasn't found, without the "no podcast audio" preface (#5644).
+        XCTAssertEqual(try XCTUnwrap(store.failedHandoffs().first).reason, "Page not found: the site answered HTTP 404.")
         XCTAssertEqual(model.libraryItems.map(\.id), itemsBefore)
     }
 
