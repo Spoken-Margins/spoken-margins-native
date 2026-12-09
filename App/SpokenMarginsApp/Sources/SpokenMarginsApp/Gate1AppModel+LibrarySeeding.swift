@@ -102,11 +102,9 @@ extension Gate1AppModel {
                     forKey: Self.welcomeSampleSeedVersionKey
                 )
             }
-            if engine == nil {
-                installEngine(try makeEngine(store: store))
-            }
+            // The engine is installed in `finishLibraryBootstrap`, after the Library read: installing it turns on the
+            // Lock Screen and Live Activity command queue, whose commands must find the restored session (#3752).
             let recordingDraftNotice = reconcileRecordingDrafts(store: store)
-            sweepMarginEndTailBackups() // an Undo the app was killed before finishing: the removal stands (#5593)
             return LibraryBootstrapStart(store: store, recordingDraftNotice: recordingDraftNotice, activeItemIdAtStart: activeItemId)
         } catch {
             failLibraryBootstrap(error)
@@ -118,6 +116,10 @@ extension Gate1AppModel {
     func finishLibraryBootstrap(_ start: LibraryBootstrapStart, read: LaunchLibraryRead.Result?) {
         let store = start.store, recordingDraftNotice = start.recordingDraftNotice
         do {
+            if engine == nil {
+                installEngine(try makeEngine(store: store))
+            }
+            sweepMarginEndTailBackups() // an Undo the app was killed before finishing: the removal stands (#5593)
             // Installing the Supertonic client establishes the current render
             // signature. Re-project rows so startup readiness never reuses a
             // manifest from an obsolete voice or model identity.

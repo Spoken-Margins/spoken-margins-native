@@ -11,6 +11,8 @@ What this guard checks (a scan of source text, no compiler):
 4. The first-run opening waits for the launch's read before it settles.
 6. Every Shortcut and App Intent reaches the model through `ListeningEditionShortcutBridge.settledModel()`, which waits
    for the launch's read: Record a Margin chose a quick session over the restored item when it ran during the read.
+7. The engine, which turns on the Lock Screen and Live Activity command queue, is installed only after the read, in
+   `finishLibraryBootstrap`, so a command queued by a card tap that launched the app finds the restored session.
 5. The answers and book-club checks, which start as the app turns active, wait for the launch's read instead of taking
    it over (taking it over would make the read on the main thread after all).
 """
@@ -72,6 +74,12 @@ class LaunchLibraryReadOffMainTests(unittest.TestCase):
         self.assertEqual(direct, [], "use `await ListeningEditionShortcutBridge.settledModel()`")
         bridge = _body(_code(APP / "AddArticleShortcutIntent.swift"), r"static func settledModel\(\)")
         self.assertIn("await model?.launchLibraryRead.settled()", bridge)
+
+    def test_the_engine_is_installed_after_the_launch_read(self):
+        text = _code(APP / "Gate1AppModel+LibrarySeeding.swift")
+        self.assertNotIn("installEngine", _body(text, r"func startLibraryBootstrap\(\)"))
+        finish = _body(text, r"func finishLibraryBootstrap\(")
+        self.assertLess(finish.index("installEngine"), finish.index("LibraryRowBuilder.rows"))
 
 
 if __name__ == "__main__":
