@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib.util
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import time
@@ -123,8 +124,38 @@ class VerifyTestsOptimizationTests(unittest.TestCase):
         V = load_verify_tests()
         self.assertEqual(V.optimization_settings({}), [])
         self.assertEqual(V.optimization_settings({'SM_XCODE_OPTIMIZE': '0'}), [])
-        self.assertEqual(V.optimization_settings({'SM_XCODE_OPTIMIZE': '1'}),
-                         ['SWIFT_OPTIMIZATION_LEVEL=-O', 'SWIFT_COMPILATION_MODE=wholemodule', 'GCC_OPTIMIZATION_LEVEL=s'])
+        settings = V.optimization_settings({'SM_XCODE_OPTIMIZE': '1'})
+        self.assertIn('GCC_OPTIMIZATION_LEVEL=s', settings)
+        self.assertEqual(self.evaluate(settings, 'SpokenMarginsApp'),
+                         {'SWIFT_OPTIMIZATION_LEVEL': '-O', 'SWIFT_COMPILATION_MODE': 'wholemodule'})
+        self.assertEqual(self.evaluate(settings, 'SessionKitAudio'),
+                         {'SWIFT_OPTIMIZATION_LEVEL': '-O', 'SWIFT_COMPILATION_MODE': 'wholemodule'})
+
+    @staticmethod
+    def evaluate(settings, target):
+        """The two Swift settings as Xcode would evaluate them in `target`: `$(A_$(TARGET_NAME):default=X)` reads the
+        target's own entry, else X (swift-build's MacroEvaluationTests cover the composed name and `default`)."""
+        table = dict(s.split('=', 1) for s in settings)
+        out = {}
+        for key in ('SWIFT_OPTIMIZATION_LEVEL', 'SWIFT_COMPILATION_MODE'):
+            match = re.fullmatch(r'\$\((\w+)_\$\(TARGET_NAME\):default=([^)]+)\)', table[key])
+            assert match, table[key]
+            out[key] = table.get(f'{match.group(1)}_{target}', match.group(2))
+        return out
+
+    def test_test_bundles_compile_as_in_debug_so_the_build_fits_its_limit(self):
+        """#6050: a whole-module -O compile of SpokenMarginsAppTests ran past the build's limit three runs in a row,
+        after the optimised app itself had compiled and linked. The app and packages stay optimised; the tests don't."""
+        V = load_verify_tests()
+        settings = V.optimization_settings({'SM_XCODE_OPTIMIZE': '1'})
+        project = (SCRIPTS.parent / 'project.yml').read_text()
+        for bundle in V.OPTIMIZED_TEST_BUNDLES:
+            self.assertRegex(project, rf'(?m)^  {bundle}:\n    type: bundle\.', f'{bundle} is a test bundle in project.yml')
+            self.assertEqual(self.evaluate(settings, bundle),
+                             {'SWIFT_OPTIMIZATION_LEVEL': '-Onone', 'SWIFT_COMPILATION_MODE': 'singlefile'})
+        bundles = re.findall(r'(?m)^  (\w+):\n    type: bundle\.', project)
+        self.assertEqual(sorted(bundles), sorted(V.OPTIMIZED_TEST_BUNDLES), 'every test bundle in project.yml is listed')
+        self.assertGreater(V.OPTIMIZED_BUILD_TIMEOUT, 2700)
 
     def test_the_app_plans_still_build_debug(self):
         text = (SCRIPTS / 'verify-tests.py').read_text()
