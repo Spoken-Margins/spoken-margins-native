@@ -2,18 +2,24 @@ import XCTest
 @testable import SessionKit
 
 final class PlaybackMarginsTabLabelTests: XCTestCase {
+    private func ada(_ count: Int) -> FriendMargins {
+        FriendMargins(count: count, senders: [SharedMarginTally.Sender(name: "Ada", count: count)])
+    }
+
     func testNothingReceivedLeavesTheTabPlain() {
         for count in [0, -1] {
             XCTAssertEqual(PlaybackMarginsTabLabel.title(receivedCount: count), "Margins")
-            XCTAssertEqual(PlaybackMarginsTabLabel.accessibilityLabel(receivedCount: count), "Margins")
         }
+        XCTAssertEqual(PlaybackMarginsTabLabel.accessibilityLabel(friends: .none), "Margins")
+        XCTAssertEqual(PlaybackMarginsTabLabel.largeContentTitle(friends: .none), "Margins")
     }
 
-    func testReceivedMarginsAreCountedInWords() {
+    func testAFriendsMarginsAreCountedAndVoiceOverSaysWhose() {
         XCTAssertEqual(PlaybackMarginsTabLabel.title(receivedCount: 1), "Margins 1")
         XCTAssertEqual(PlaybackMarginsTabLabel.title(receivedCount: 7), "Margins 7")
-        XCTAssertEqual(PlaybackMarginsTabLabel.accessibilityLabel(receivedCount: 1), "Margins, 1 received")
-        XCTAssertEqual(PlaybackMarginsTabLabel.accessibilityLabel(receivedCount: 7), "Margins, 7 received")
+        XCTAssertEqual(PlaybackMarginsTabLabel.accessibilityLabel(friends: ada(1)), "Margins, 1 from Ada")
+        XCTAssertEqual(PlaybackMarginsTabLabel.accessibilityLabel(friends: ada(4)), "Margins, 4 from Ada")
+        XCTAssertEqual(PlaybackMarginsTabLabel.largeContentTitle(friends: ada(4)), "Margins · 4 from Ada")
     }
 
     func testLargeCountsStopAtTheCapSoTheTabKeepsItsWidth() {
@@ -21,7 +27,7 @@ final class PlaybackMarginsTabLabelTests: XCTestCase {
         XCTAssertEqual(PlaybackMarginsTabLabel.title(receivedCount: 100), "Margins 99+")
         XCTAssertEqual(PlaybackMarginsTabLabel.title(receivedCount: 4_000), "Margins 99+")
         // VoiceOver is not width-bound, so it reads the real number.
-        XCTAssertEqual(PlaybackMarginsTabLabel.accessibilityLabel(receivedCount: 4_000), "Margins, 4000 received")
+        XCTAssertEqual(PlaybackMarginsTabLabel.accessibilityLabel(friends: ada(4_000)), "Margins, 4000 from Ada")
     }
 
     func testTheIconOnlyTabGetsJustTheNumber() {
