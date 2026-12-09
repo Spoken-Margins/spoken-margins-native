@@ -13,7 +13,7 @@ import WidgetKit
 struct LiveSessionActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: LiveSessionActivityAttributes.self) { context in
-            LiveSessionActivityCard(
+            LiveSessionActivityContent(
                 state: context.state, sessionStartedAt: context.attributes.sessionStartedAt, isStale: context.isStale
             )
             .widgetURL(LiveSessionDeepLink.url())
@@ -70,6 +70,10 @@ struct LiveSessionActivityWidget: Widget {
             }
             .widgetURL(LiveSessionDeepLink.url())
         }
+        // The Watch's own size (#6063). Without it the card reached the Watch only as the system's copy of the
+        // Dynamic Island, and a tap there showed "open on iPhone" instead of the Watch app's Record button. The
+        // playback card has offered it since #3249; `test_live_activity_watch_family` holds every Live Activity to it.
+        .supplementalActivityFamilies([.small])
     }
 
     private func markLabel(_ count: Int) -> String { liveSessionMarkLabel(count) }
@@ -77,6 +81,82 @@ struct LiveSessionActivityWidget: Widget {
 
 private func liveSessionMarkLabel(_ count: Int) -> String {
     count == 1 ? "1 Mark" : "\(count) Marks"
+}
+
+/// Picks the card for where the system draws it: the Watch Smart Stack gets the small card, the Lock Screen and the
+/// iPhone's StandBy the full one (#6063).
+private struct LiveSessionActivityContent: View {
+    @Environment(\.activityFamily) private var activityFamily
+    let state: LiveSessionActivityAttributes.ContentState
+    let sessionStartedAt: Date
+    let isStale: Bool
+
+    var body: some View {
+        switch activityFamily {
+        case .small:
+            LiveSessionActivitySmallCard(state: state, sessionStartedAt: sessionStartedAt)
+        case .medium:
+            LiveSessionActivityCard(state: state, sessionStartedAt: sessionStartedAt, isStale: isStale)
+        @unknown default:
+            LiveSessionActivityCard(state: state, sessionStartedAt: sessionStartedAt, isStale: isStale)
+        }
+    }
+}
+
+/// The Watch Smart Stack card (#6063): what is running and for how long, and whether a Margin is recording, with no
+/// buttons. A tap anywhere opens the Watch app on its Record button (`WKSupportsLiveActivityLaunchAttributeTypes`), so
+/// a Margin is one more tap away; Mark, Write, Speak and Photo stay on the phone's card.
+private struct LiveSessionActivitySmallCard: View {
+    /// The state glyph and its frame follow the text size, never below the default, as on the playback card (#1940).
+    @ScaledMetric(relativeTo: .caption) private var glyphSize: CGFloat = 16
+    @ScaledMetric(relativeTo: .caption) private var glyphFrame: CGFloat = 22
+    let state: LiveSessionActivityAttributes.ContentState
+    let sessionStartedAt: Date
+
+    private var glyph: String {
+        state.hasEnded ? "stop.circle" : state.isRecordingNow ? "waveform" : "bookmark"
+    }
+
+    private var statusLine: String {
+        if state.hasEnded { return "Ended" }
+        return state.isRecordingNow ? "Recording a Margin" : liveSessionMarkLabel(state.markCount)
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Image(systemName: glyph)
+                .font(.system(size: glyphSize, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: glyphFrame, height: glyphFrame)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(state.clockTitle ?? "Live session")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.76)
+                Group {
+                    if let stopped = state.endedAt {
+                        Text(stopped, style: .time)
+                    } else {
+                        Text(state.clockOrigin ?? sessionStartedAt, style: .timer)
+                    }
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                Text(statusLine)
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.8))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.76)
+            }
+            Spacer(minLength: 4)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .accessibilityElement(children: .combine)
+    }
 }
 
 /// How the Lock Screen card behaves as text grows (#3722). The system may cut off a Live Activity taller than 160 pt, so
