@@ -4799,8 +4799,8 @@
    "control_kind": "auto",
    "presentation": "in_place",
    "file": "Web/src/app/screens/NowPlaying.tsx",
-   "anchor": "setOffer(offered ? { margin, seq: ended.seq } : undefined);",
-   "line": 307
+   "anchor": "setOffer(offered && !appCard && !pitch ? { margin, seq: ended.seq } : undefined);",
+   "line": 309
   },
   {
    "id": "s090",
