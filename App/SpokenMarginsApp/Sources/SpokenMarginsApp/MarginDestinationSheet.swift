@@ -169,8 +169,9 @@ extension View {
 @MainActor
 final class MarginDestinationSettingsSheet: ObservableObject {
     @Published var isPresented = false
-    /// The row's value, read again when the sheet closes.
-    @Published private(set) var value: String
+    /// The "More Places for Margins" row's value, read again when the sheet closes; nil for a notes folder or no
+    /// answer (#5553).
+    @Published private(set) var value: String?
     private(set) var question: MarginDestinationQuestion
     private(set) var context = MarginDestinationQuestion.Context(fromSettings: true)
     /// `.note` when Settings' Choose Notes Folder / Add Destination opened it (#6004).
@@ -183,12 +184,12 @@ final class MarginDestinationSettingsSheet: ObservableObject {
         self.defaults = defaults
         let question = MarginDestinationQuestion(defaults: defaults)
         self.question = question
-        value = question.settingsValue
+        value = question.morePlacesValue
     }
 
     /// The row came on screen: the first-run sheet may have stored an answer since.
     func refresh() {
-        let now = MarginDestinationQuestion(defaults: defaults).settingsValue
+        let now = MarginDestinationQuestion(defaults: defaults).morePlacesValue
         if now != value { value = now }
     }
 
@@ -203,14 +204,15 @@ final class MarginDestinationSettingsSheet: ObservableObject {
 
     /// The sheet went: the row shows the stored answer, and an answer's root-level screen opens.
     func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel) {
-        value = MarginDestinationQuestion(defaults: defaults).settingsValue
+        value = MarginDestinationQuestion(defaults: defaults).morePlacesValue
         if let action = pendingAction { model.runMarginDestinationAction(action, drawer: drawer) }
         pendingAction = nil
     }
 }
 
-/// "Where your Margins go", first in Import & Export. It reopens the sheet in its Settings state for everyone. The
-/// row only asks: Settings presents the sheet (`marginDestinationSettingsSheet`).
+/// "More Places for Margins", last of Notes & Files' actions (#5553; was the "Where your Margins go" value row, which
+/// read like a folder row). It reopens the sheet in its Settings state for everyone, and shows the sheet's answer only
+/// when it isn't a notes folder. The row only asks: Settings presents the sheet (`marginDestinationSettingsSheet`).
 struct MarginDestinationSettingsRow: View {
     let model: Gate1AppModel
     @ObservedObject var sheet: MarginDestinationSettingsSheet
@@ -219,12 +221,14 @@ struct MarginDestinationSettingsRow: View {
         Button {
             sheet.open(model: model)
         } label: {
-            LabeledContent("Where your Margins go") {
-                Text(sheet.value)
+            LabeledContent {
+                if let value = sheet.value { Text(value) }
+            } label: {
+                Label("More Places for Margins", systemImage: "arrow.triangle.branch")
+                    .foregroundStyle(AppColors.evergreen)
             }
             .contentShape(Rectangle())
         }
-        .foregroundStyle(.primary)
         .accessibilityIdentifier("settings.marginDestination.row")
         .onAppear { sheet.refresh() }
     }

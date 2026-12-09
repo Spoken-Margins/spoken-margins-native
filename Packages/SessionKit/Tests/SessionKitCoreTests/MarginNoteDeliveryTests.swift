@@ -21,27 +21,27 @@ final class MarginNoteDeliveryTests: XCTestCase {
     func testAPassWithAnEditedNoteReadsCalm() {
         let summary = MarginNoteDelivery.Summary(saved: 1, keptEdits: 1)
         XCTAssertNil(MarginNoteDelivery.failureMessage(summary))
-        let line = MarginNoteDelivery.statusLine(summary, folderName: "Vault", checkedAt: "3:04 PM")
-        XCTAssertEqual(line, "1 Margin saved to Vault. 1 note you edited was left as is. Last checked 3:04 PM.")
+        let line = MarginNoteDelivery.statusLine(summary, checkedAt: "3:04 PM")
+        XCTAssertEqual(line, "1 Margin saved. 1 note you edited was left as is. Last checked 3:04 PM.")
         XCTAssertFalse(line.contains("attention"))
         XCTAssertFalse(line.contains("Choose another output folder"))
     }
 
     func testCountsReadRightForOneAndMany() {
         XCTAssertEqual(
-            MarginNoteDelivery.statusLine(.init(saved: 3), folderName: "Vault", checkedAt: "9:00 AM"),
-            "3 Margins saved to Vault. Last checked 9:00 AM."
+            MarginNoteDelivery.statusLine(.init(saved: 3), checkedAt: "9:00 AM"),
+            "3 Margins saved. Last checked 9:00 AM."
         )
         XCTAssertEqual(
-            MarginNoteDelivery.statusLine(.init(saved: 0, keptEdits: 2), folderName: "Vault", checkedAt: "9:00 AM"),
-            "0 Margins saved to Vault. 2 notes you edited were left as is. Last checked 9:00 AM."
+            MarginNoteDelivery.statusLine(.init(saved: 0, keptEdits: 2), checkedAt: "9:00 AM"),
+            "0 Margins saved. 2 notes you edited were left as is. Last checked 9:00 AM."
         )
     }
 
     func testAnItemNoteFolderCountsItemNotes() {
         XCTAssertEqual(
-            MarginNoteDelivery.statusLine(.init(saved: 1), folderName: "Vault", checkedAt: "9:00 AM", noun: ("item note", "item notes")),
-            "1 item note saved to Vault. Last checked 9:00 AM."
+            MarginNoteDelivery.statusLine(.init(saved: 1), checkedAt: "9:00 AM", noun: ("item note", "item notes")),
+            "1 item note saved. Last checked 9:00 AM."
         )
     }
 
