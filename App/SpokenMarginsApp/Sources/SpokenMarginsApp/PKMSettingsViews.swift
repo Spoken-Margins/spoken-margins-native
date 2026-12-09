@@ -88,7 +88,7 @@ struct MarginOutputDestinationsSection<Leading: View>: View {
             // takes the whole row's taps).
             SettingsExplained(
                 topic: .notesFolder, info: $info,
-                explanation: MarginNoteCoverage.notesFolderLead + " Add more than one to send different Margins to different places. It doesn’t change how Margins play. Notes are written while the app is active and retried when you return. Existing Margins are included. Audio recordings and full source text are not part of Margin notes. A spoken note you mark complete is saved here as an audio file and a text file. Your folder provider may sync files to its cloud."
+                explanation: MarginNoteCoverage.notesFolderLead + " Add more than one to send different Margins to different places. It doesn’t change how Margins play. Notes are written while the app is active and retried when you return. Earlier Margins go too only if you tick them when you add the folder. Audio recordings and full source text are not part of Margin notes. A spoken note you mark complete is saved here as an audio file and a text file. Your folder provider may sync files to its cloud."
             ) {
                 Button { choose(.add) } label: {
                     Label(coordinator.destinations.isEmpty && coordinator.grownDestinations.isEmpty ? "Choose Notes Folder" : "Add Destination", systemImage: "folder.badge.plus")
@@ -168,7 +168,7 @@ struct MarginOutputDestinationScreen: View {
                 Section("Notes") {
                     // #6004: the two pictures above the Shape rows, neither ticked. Picking one switches this folder over
                     // to grown notes; it keeps writing where it did and the choice applies to later Margins only.
-                    GrowNotesShapeChoice(selected: nil) { coordinator.switchOldToGrown(id, shape: $0) }
+                    GrowNotesShapeChoice(selected: nil) { shape in Task { await coordinator.switchOldToGrown(id, shape: shape) } }
                         .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                         .listRowBackground(Color.clear)
                     Picker("Shape", selection: Binding(

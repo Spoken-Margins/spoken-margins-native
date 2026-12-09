@@ -782,7 +782,7 @@ struct GrownNotesDestinationSections: View {
             }
             .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
                 switch result {
-                case .success(let url): coordinator.replaceGrownFolder(of: id, with: url)
+                case .success(let url): Task { await coordinator.replaceGrownFolder(of: id, with: url) }
                 case .failure(let error): coordinator.reportFolderPickFailure(error)
                 }
             }

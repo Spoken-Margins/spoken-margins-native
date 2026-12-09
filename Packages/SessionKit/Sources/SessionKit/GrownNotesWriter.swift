@@ -230,13 +230,29 @@ public actor GrownNotesWriter {
         let placeholders = note.margins.filter { $0.usableWords == nil }.map(\.id)
 
         var writeError: Error?
+        var skipped = false
         let coordinationError = AutomaticMarginWriter.coordinateWriting(at: file) { coordinated in
             do {
                 let current = AutomaticMarginWriter.textDigest(at: coordinated)
+                let exists = SpokenNoteFolderWriter.isTaken(coordinated)
                 if current == digest {
+                    if entry.written, entry.intended == digest, entry.holds == holds, entry.placeholders == placeholders {
+                        return // Already current: nothing to write or record.
+                    }
                     entry.previous = entry.written ? entry.intended : current
                     entry.intended = digest
                     entry.written = true
+                } else if entry.written, exists, current == nil || (current != entry.intended && current != entry.previous) {
+                    // Changed since this pass looked (an edit, or iCloud bringing another phone's copy): it is theirs.
+                    entry.closed = true
+                    records[entry.noteID] = entry
+                    skipped = true
+                    return
+                } else if !entry.written, exists {
+                    // A file appeared under the free name since it was chosen: never written over. The next pass picks
+                    // another name.
+                    skipped = true
+                    return
                 } else {
                     // Saved before the write: a write stopped halfway finishes on the next pass with no copy, because
                     // either the old bytes (`previous`) or the new ones (`intended`) are the app's own.
@@ -250,12 +266,15 @@ public actor GrownNotesWriter {
                 }
                 entry.holds = holds
                 entry.placeholders = placeholders
+                // Saved with the pass's journal at its end; only the write itself saves before (above).
                 records[entry.noteID] = entry
-                journal.destinations[destination.id] = records
-                try self.save(journal)
             } catch { writeError = error }
         }
         if let error = coordinationError ?? writeError { throw error }
+        if skipped {
+            if records[entry.noteID]?.closed == true { report.closedThisPass += 1 }
+            return
+        }
         if let renamingFrom {
             AutomaticMarginWriter.deleteIfUnchanged(folder.appendingPathComponent(renamingFrom.name), digest: renamingFrom.digest)
         }
@@ -278,6 +297,15 @@ public actor GrownNotesWriter {
             if text.components(separatedBy: .newlines).prefix(20).contains(marker) { continue }
         }
         throw EditionError.invalid("No free name for \(stem) in \(folder.lastPathComponent).")
+    }
+
+    /// Whether `notesFolder` holds any file this folder's record names (rule 9's "holds any of this destination's
+    /// files"). Checks those names only: nothing is listed or read.
+    public func holdsFiles(of destinationID: String, in notesFolder: URL, access: URL) throws -> Bool {
+        let records = try load().destinations[destinationID]?.values.filter(\.written) ?? []
+        let granted = AutomaticMarginWriter.beginAccess(to: access)
+        defer { if granted { AutomaticMarginWriter.endAccess(to: access) } }
+        return records.contains { SpokenNoteFolderWriter.isTaken(notesFolder.appendingPathComponent($0.fileName)) }
     }
 
     /// Change Folder into a folder holding none of this folder's notes (rule 9): its record starts afresh, so every

@@ -27,6 +27,9 @@ public struct GrownNotesDestination: Codable, Equatable, Identifiable, Sendable 
     public var marginsSince: Date?
     public var includesContext: Bool
     public var isEnabled: Bool
+    /// True from the pick until the first note is written or delivery starts. A folder still marked so at launch was
+    /// made by a pick the app ended during, and is removed (only a pick-made folder ever carries it).
+    public var awaitingFirstNote = false
 
     public init(
         id: String = UUID().uuidString, name: String, bookmark: Data, notesSubfolder: String?, linksNotes: Bool,
@@ -56,6 +59,7 @@ public struct GrownNotesDestination: Codable, Equatable, Identifiable, Sendable 
 
     private enum CodingKeys: String, CodingKey {
         case id, name, bookmark, notesSubfolder, linksNotes, vaultName, pathInVault, shape, shapeChosen, marginsSince, includesContext, isEnabled
+        case awaitingFirstNote
     }
 
     /// As `MarginOutputDestination`: a missing field takes its default; one present but unreadable (a newer build's
@@ -79,6 +83,7 @@ public struct GrownNotesDestination: Codable, Equatable, Identifiable, Sendable 
         marginsSince = value(.marginsSince, default: Date?.none)
         includesContext = value(.includesContext, default: true)
         isEnabled = value(.isEnabled, default: true)
+        awaitingFirstNote = value(.awaitingFirstNote, default: false)
         if unreadable { isEnabled = false }
     }
 

@@ -169,6 +169,12 @@ final class MarginOutputCoordinator: ObservableObject {
         }
         do {
             grownDestinations = try grownStore.load()
+            // A folder whose first note never finished (the app ended between the pick and the write) was made by that
+            // pick, so it goes again rather than sit paused in Settings.
+            if grownDestinations.contains(where: \.awaitingFirstNote) {
+                grownDestinations.removeAll(where: \.awaitingFirstNote)
+                try grownStore.save(grownDestinations)
+            }
             // A folder switched over is in both files until the switch finishes: the new file wins, so it is never
             // delivered twice.
             destinations = GrownNotesDestinationStore.merged(old: destinations, grown: grownDestinations)
@@ -737,20 +743,17 @@ extension MarginOutputCoordinator {
             guard let oldFolder = try? folders.resolve(old.bookmark).url else { continue }
             let oldPath = oldFolder.standardizedFileURL.path
             guard oldPath == notesPath || oldPath == pickedPath else { continue }
-            // An older folder picked again keeps writing where it did; the next screen's choice is for later Margins.
-            do {
-                let switched = try switchOver(old, writingIn: oldFolder, samePicked: oldPath == pickedPath, place: place)
-                return .picked(GrownPick(destinationID: switched.id, created: false, name: switched.name,
-                                         notesFolderName: oldFolder.lastPathComponent, alreadyWriting: true))
-            } catch {
-                return .failed(ListenerErrorText.line(prefix: "Couldn't use that folder:", error: error))
-            }
+            // An older folder picked again keeps writing where it did, with its own shape and writer. The next screen shows
+            // the two pictures, neither ticked; only tapping one switches it over, for later Margins (rule 8).
+            return .picked(GrownPick(destinationID: old.id, created: false, name: old.name,
+                                     notesFolderName: oldFolder.lastPathComponent, alreadyWriting: true))
         }
         do {
             var destination = GrownNotesDestination(
                 place: place, name: name, bookmark: try folders.makeBookmark(url), marginsSince: marginsSince
             )
             destination.isEnabled = false
+            destination.awaitingFirstNote = true
             grownDestinations.append(destination)
             guard persistGrown() else {
                 grownDestinations.removeAll { $0.id == destination.id }
@@ -758,7 +761,11 @@ extension MarginOutputCoordinator {
             }
             folderNames[destination.id] = url.lastPathComponent
             // Rule 10: a reinstall or a lost record. The app's own notes already there are taken as closed, never copied.
-            try? await currentGrownWriter().adopt(notesFolder: notesFolder, access: url, destinationID: destination.id)
+            // Only in a "Spoken Margins" folder, which holds the app's notes alone: a folder of the listener's own notes
+            // is never read through (rule 4), and the first note must not wait on it.
+            if place.notesSubfolder != nil {
+                try? await currentGrownWriter().adopt(notesFolder: notesFolder, access: url, destinationID: destination.id)
+            }
             return .picked(GrownPick(destinationID: destination.id, created: true, name: name,
                                      notesFolderName: notesFolderName, alreadyWriting: false))
         } catch {
@@ -780,7 +787,7 @@ extension MarginOutputCoordinator {
 
     /// Switches an older folder over: it keeps writing in the folder it wrote in, and Margins already written stay
     /// where they are (rules 3, 8 and 10).
-    private func switchOver(_ old: MarginOutputDestination, writingIn folder: URL, samePicked: Bool, place: NotesPlace) throws -> GrownNotesDestination {
+    private func switchOver(_ old: MarginOutputDestination, writingIn folder: URL, samePicked: Bool, place: NotesPlace) async throws -> GrownNotesDestination {
         // The picked folder was the old one: its vault is known only when the old folder is the vault itself or lies in one.
         let inChildVault = place.notesSubfolder?.contains("/") == true
         let vaultName = samePicked && inChildVault ? nil : place.vaultName
@@ -790,34 +797,37 @@ extension MarginOutputCoordinator {
             return place.notesSubfolder == nil ? place.pathInVault : ""
         }()
         let keep = NotesPlace(notesSubfolder: nil, linksNotes: old.linksNotes || place.linksNotes, vaultName: vaultName, pathInVault: pathInVault)
+        // The old notes are adopted first, awaited, so the first pass can't write a copy of one beside it (rule 10).
+        try? await currentGrownWriter().adopt(notesFolder: folder, access: folder, destinationID: old.id)
         let switched = try grownStore.switchOver(old, oldStore: destinationStore, place: keep)
         grownDestinations = try grownStore.load()
         destinations.removeAll { $0.id == old.id }
         planners[old.id] = nil
         linkCaches[old.id] = nil
         folderNames[switched.id] = folder.lastPathComponent
-        let writer = try currentGrownWriter()
-        let id = switched.id
-        Task { try? await writer.adopt(notesFolder: folder, access: folder, destinationID: id) }
         return switched
     }
 
     /// Settings: one of the two pictures on an older folder's page. It switches over and the choice applies to later
     /// Margins only.
-    func switchOldToGrown(_ id: String, shape: GrownNotesShape) {
+    func switchOldToGrown(_ id: String, shape: GrownNotesShape) async {
         guard let old = destination(id) else { return }
         do {
-            let folder = try resolveFolder(of: old)
-            let place = NotesPlace(notesSubfolder: nil, linksNotes: old.linksNotes, vaultName: nil, pathInVault: nil)
-            let resolved: NotesPlace
-            if NotesPlace.isVault(folder) {
-                resolved = NotesPlace(notesSubfolder: nil, linksNotes: true, vaultName: folder.lastPathComponent, pathInVault: "")
-            } else if old.linksNotes, case .place(let inVault) = NotesPlace.resolve(picked: folder, route: .obsidian), inVault.notesSubfolder == nil {
-                resolved = inVault
-            } else {
-                resolved = place
-            }
-            _ = try switchOver(old, writingIn: folder, samePicked: true, place: resolved)
+            let folder = try MainThreadOperationLabels.shared.scoped("grownNotesResolveFolder") { try resolveFolder(of: old) }
+            let linked = old.linksNotes
+            // Looking for `.obsidian` (and up the folder's parents) stays off the main thread.
+            let resolved = await Task.detached(priority: .userInitiated) { () -> NotesPlace in
+                let granted = folder.startAccessingSecurityScopedResource()
+                defer { if granted { folder.stopAccessingSecurityScopedResource() } }
+                if NotesPlace.isVault(folder) {
+                    return NotesPlace(notesSubfolder: nil, linksNotes: true, vaultName: folder.lastPathComponent, pathInVault: "")
+                }
+                if linked, case .place(let inVault) = NotesPlace.resolve(picked: folder, route: .obsidian), inVault.notesSubfolder == nil {
+                    return inVault
+                }
+                return NotesPlace(notesSubfolder: nil, linksNotes: linked, vaultName: nil, pathInVault: nil)
+            }.value
+            _ = try await switchOver(old, writingIn: folder, samePicked: true, place: resolved)
             setGrownShape(of: id, shape)
             grownPlanners[id] = nil
             deliverSoon()
@@ -832,6 +842,11 @@ extension MarginOutputCoordinator {
     /// Rule 4: the first note is composed from that one item and written before delivery is switched on. Delivery starts
     /// as soon as it is written. On failure the line says why; the caller removes a destination this pick created.
     func writeFirstGrownNote(_ pick: GrownPick, itemID: String, marginID: String) async -> Result<String?, GrownFirstWriteFailure> {
+        // An older folder picked again: its own pass delivers the Margin, as it always did.
+        if grownDestination(pick.destinationID) == nil, destination(pick.destinationID) != nil {
+            deliverSoon()
+            return .success(nil)
+        }
         guard let store = store(), let destination = grownDestination(pick.destinationID) else {
             return .failure(GrownFirstWriteFailure(message: "Couldn't write the note. Your Margin is safe in the Library."))
         }
@@ -873,11 +888,17 @@ extension MarginOutputCoordinator {
     @discardableResult
     func finishGrown(_ id: String, shape: GrownNotesShape?, firstWrite: Bool, sendEarlier: Bool? = nil,
                      itemID: String? = nil, marginID: String? = nil) async -> GrownOpenTarget {
-        guard let destination = grownDestination(id) else { return GrownOpenTarget() }
+        guard let destination = grownDestination(id) else {
+            // An older folder: a tapped picture switches it over for later Margins; leaving without one changes nothing.
+            if self.destination(id) != nil {
+                if let shape { await switchOldToGrown(id, shape: shape) } else { deliverSoon() }
+            }
+            return GrownOpenTarget()
+        }
         var target = GrownOpenTarget()
         let changed = shape.map { $0 != destination.shape } ?? false
         do {
-            let access = try resolveGrownFolder(of: destination)
+            let access = try MainThreadOperationLabels.shared.scoped("grownNotesResolveFolder") { try resolveGrownFolder(of: destination) }
             let notesFolder = destination.notesFolder(in: access)
             let writer = try currentGrownWriter()
             if firstWrite, changed, let shape {
@@ -887,6 +908,7 @@ extension MarginOutputCoordinator {
                 if let shape { $0.shape = shape; $0.shapeChosen = true }
                 if let sendEarlier { $0.marginsSince = sendEarlier ? nil : ($0.marginsSince ?? Date()) }
                 $0.isEnabled = true
+                $0.awaitingFirstNote = false
             }
             grownPlanners[id] = nil
             if let marginID {
@@ -910,6 +932,7 @@ extension MarginOutputCoordinator {
             updateGrown(id, save: true) {
                 if let shape { $0.shape = shape; $0.shapeChosen = true }
                 $0.isEnabled = true
+                $0.awaitingFirstNote = false
             }
         }
         writeStatus(nil, for: id)
@@ -924,7 +947,10 @@ extension MarginOutputCoordinator {
     // MARK: Settings
 
     func setGrownEnabled(_ id: String, _ enabled: Bool) {
-        updateGrown(id, save: true) { $0.isEnabled = enabled }
+        updateGrown(id, save: true) {
+            $0.isEnabled = enabled
+            if enabled { $0.awaitingFirstNote = false }
+        }
         if enabled {
             writeStatus(nil, for: id)
             start()
@@ -964,12 +990,18 @@ extension MarginOutputCoordinator {
 
     /// Change Folder (rule 9): a new folder holding any of the app's notes carries on; one holding none starts afresh,
     /// with its record forgotten, with the Margins this folder covers (`marginsSince` is kept).
-    func replaceGrownFolder(of id: String, with url: URL) {
+    func replaceGrownFolder(of id: String, with url: URL) async {
         guard canSaveGrown, let current = grownDestination(id) else { return }
         do {
             let bookmark = try folders.makeBookmark(url)
             let notesFolder = current.notesFolder(in: url)
-            let carriesOn = Self.holdsAppNotes(notesFolder, access: url)
+            let writer = try currentGrownWriter()
+            // This folder's own notes, by the names its record holds: no listing, no reading, off the main thread.
+            let carriesOn = try await writer.holdsFiles(of: id, in: notesFolder, access: url)
+            // Forgotten before the new folder is saved, so no pass can see the old records against the new folder and
+            // close them all as deleted.
+            if !carriesOn { try await writer.forget(destinationID: id) }
+            guard let current = grownDestination(id) else { return }
             var moved = current
             moved.bookmark = bookmark
             guard let index = grownDestinations.firstIndex(where: { $0.id == id }) else { return }
@@ -981,30 +1013,9 @@ extension MarginOutputCoordinator {
             grownFolderMissing.remove(id)
             grownPlanners[id] = nil
             writeStatus(MarginOutputStatus("Folder set to \(url.lastPathComponent)."), for: moved.id)
-            if carriesOn {
-                deliverSoon()
-            } else {
-                // Same id, fresh record: the new folder gets every Margin this folder covers.
-                let writer = try currentGrownWriter()
-                Task { [weak self] in
-                    try? await writer.forget(destinationID: id)
-                    self?.deliverSoon()
-                }
-            }
+            deliverSoon()
         } catch {
             writeStatus(MarginOutputStatus.failure(ListenerErrorText.line(prefix: "Couldn't use that folder:", error: error)), for: id)
-        }
-    }
-
-    /// Whether the folder holds a note carrying the app's owner marker. Lists that one folder only, never a vault scan.
-    nonisolated static func holdsAppNotes(_ folder: URL, access: URL) -> Bool {
-        let granted = access.startAccessingSecurityScopedResource()
-        defer { if granted { access.stopAccessingSecurityScopedResource() } }
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        return names.contains { name in
-            guard name.hasSuffix(".md"), !name.hasPrefix("."),
-                  let text = try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8) else { return false }
-            return text.contains("spoken_margins_note:")
         }
     }
 
@@ -1064,6 +1075,12 @@ extension MarginOutputCoordinator {
                 }
                 grownFolderMissing.remove(destination.id)
                 setGrownStatus(Self.grownStatus(report, name: destination.name), for: destination.id)
+                // An item left for iCloud's download, or a note that failed, must come round on the next pass, not the
+                // 30-minute repair pass: the pass is not committed.
+                if report.waitingForDownload > 0 || !report.failures.isEmpty {
+                    grownPlanners[destination.id] = nil
+                    return
+                }
             } else if statuses[destination.id] == nil {
                 setGrownStatus(Self.grownStatus(GrownNotesWriter.Report(), name: destination.name), for: destination.id)
             }
