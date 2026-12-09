@@ -162,3 +162,28 @@ struct NextMarginPillLane: View {
         .accessibilityIdentifier("playback.pillLane")
     }
 }
+
+/// The Next Margin pill's lane in the landscape split's controls column (#5623): on Timeline and Margins the column's
+/// middle stood empty while the pill floated over the pane's last rows. Here it sits right above the progress line, 12 pt
+/// clear of it (its own 6 pt and 6 more), its right edge flush with the column's. No background: nothing scrolls under it.
+struct NextMarginPillColumnLane: View {
+    var body: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            // Keeps its last shape while the lane fades out, so the pill fades with it.
+            NextMarginPill(holdsLastShapeWhileHidden: true, trailingMargin: 0)
+        }
+        .padding(.bottom, 6)
+        .motionTransition(.opacity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("playback.columnPillLane")
+    }
+}
+
+/// The split column's measured heights the player's pill placement settles from (`PlayerPillPlacement.Hold`, #5623),
+/// with the room they leave for the lane.
+struct PillPlacementHeights: Equatable {
+    var columnHeight: CGFloat
+    var dockHeight: CGFloat
+    var room: CGFloat
+}

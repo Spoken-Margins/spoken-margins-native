@@ -6,6 +6,7 @@ import SessionKit
 /// row. The list and its rules are `MarginsControlCenter` and `MarginsTabList`; this only draws them.
 struct PlaybackMarginsView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.marginsPaneColumnNamesItem) private var columnNamesItem
     @EnvironmentObject private var model: Gate1AppModel
     @State private var filter: PlaybackMarginsList.Filter = .all
     @State private var playbackTick = 0 // the jump icons follow the playhead (#2074)
@@ -15,30 +16,37 @@ struct PlaybackMarginsView: View {
         let source = MarginsTabSource(model: model)
         let threads = MarginsTabList.threads(source.rows)
         let shown = MarginsTabList.filter(threads, filter)
+        let header = MarginsPaneHeader.decide(
+            totalCount: threads.reduce(0) { $0 + $1.entries.count },
+            shownCount: shown.reduce(0) { $0 + $1.entries.count },
+            hasFriendsMargins: source.rows.contains { !$0.isYours },
+            columnNamesItem: columnNamesItem, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+        // At accessibility sizes the gaps tighten: with the capped count still under the filter, the first Margin's row
+        // ended 10 pt past an iPhone SE's 240 pt list upright (branch-t3 on 77cb2cd).
+        let large = dynamicTypeSize.isAccessibilitySize
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 8) {
-                // Not at accessibility sizes: there the title took three lines and pushed the first Margin off the
-                // screen, and Now already names the item (#5803, #5775).
-                if !dynamicTypeSize.isAccessibilitySize {
+            LazyVStack(alignment: .leading, spacing: large ? 4 : 8) {
+                // Not at accessibility sizes, where it took three lines and pushed the first Margin off the screen, and
+                // not on its side, where the controls column already names the item (#5803, #5775, #5623).
+                if header.showsTitle {
                     Text(model.selectedItem.title)
                         .font(.subheadline)
                         .foregroundStyle(AppColors.watchSecondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
-                MarginsFilterControls(filter: $filter, hasFriendsMargins: source.rows.contains { !$0.isYours }) {
-                    Text("Margins: \(shown.reduce(0) { $0 + $1.entries.count })")
-                        .font(.caption)
-                        .foregroundStyle(AppColors.watchSecondary)
-                        .accessibilityIdentifier("playback.margins.count")
-                }
-                if shown.isEmpty {
-                    Text(source.rows.isEmpty ? "No Margins yet. Record or write one using the controls below." : "No Margins in this filter.")
+                MarginsFilterControls(filter: $filter, count: header.count, showsAutoplay: header.autoplay == .countLine)
+                if header.showsFilterEmptyLine {
+                    Text(MarginsPaneHeader.filterEmptyLine)
                         .foregroundStyle(AppColors.watchSecondary)
                 }
+                if header.showsEmptyOutline { MarginsEmptyOutline() }
                 MarginsThreadListView(
                     source: source, threads: shown, mode: .playback,
                     playheadMs: model.snapshot.currentMediaTimeMs ?? 0)
+                // At accessibility sizes Autoplay under the count pushed the first Margin out of a landscape pane and an
+                // iPhone SE's list, so it comes after the rows.
+                MarginsCountLine(count: nil, showsAutoplay: header.autoplay == .listEnd)
                 Button(action: model.openMargins) {
                     Label("All Margins and export", systemImage: "quote.bubble").frame(minHeight: 44).contentShape(Rectangle())
                 }
@@ -46,7 +54,8 @@ struct PlaybackMarginsView: View {
                 .accessibilityIdentifier("playback.margins.collection.button")
             }
             .padding(.horizontal, 22)
-            .padding(.vertical, 18)
+            .padding(.top, large ? 8 : 18)
+            .padding(.bottom, 18)
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
         }
@@ -56,40 +65,91 @@ struct PlaybackMarginsView: View {
     }
 }
 
-/// The Margins filter across the whole line, as the Now / Timeline / Margins switch is drawn, and under it a line with
-/// `leading` (the Margins tab's count) and the Autoplay menu at its end. At accessibility sizes that line stacks.
+/// The empty Margins pane (#5623 Design): the outline of a Margin holding the Record and pencil glyphs, a picture of the
+/// two buttons in the controls rather than buttons, and one line that points nowhere, so it is true upright and on its
+/// side. The sentence it replaces said "using the controls below" while, on its side, they were to the left.
+struct MarginsEmptyOutline: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 14) {
+                Image(systemName: "mic.fill")
+                Image(systemName: "pencil")
+            }
+            .font(.system(size: 22, weight: .semibold))
+            .foregroundStyle(AppColors.listeningAccent)
+            Text(MarginsPaneHeader.emptyOutlineLine)
+                .font(.callout)
+                .foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.leading, 17)
+        .padding([.trailing, .vertical], 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(AppColors.listeningAccent.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+        }
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(AppColors.listeningAccent)
+                .frame(width: 3)
+                .padding(.vertical, 10)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(MarginsPaneHeader.emptyOutlineSpoken)
+        .accessibilityIdentifier("playback.margins.empty")
+    }
+}
+
+/// The Margins filter across the whole line, as the Now / Timeline / Margins switch is drawn, and under it a line with the
+/// Margins pane's count and, when the list has a friend's Margin, the Autoplay menu at its end. That line is drawn only
+/// when it holds something (the arrival screen has no count, and the pane none for an item with no Margins), and it stacks
+/// at accessibility sizes.
 ///
 /// The filter used to share one line with the menu, fixed to its ideal width so the menu fitted beside it. Its chips are
 /// drawn to fill their share of the line, so at their ideal width they shrank to their words: the selected pill hugged
 /// "✓ All" with no room around it and "Mine" ran into "Shared" (#5773). The menu shows when the list
 /// has a friend's Margin: the same rows the screen draws, so a friend's row is never shown without it (lane T4 on
 /// 5bdcb06, step 4, found it missing while Sam's and Rae's rows showed).
-struct MarginsFilterControls<Leading: View>: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+struct MarginsFilterControls: View {
     @Binding var filter: PlaybackMarginsList.Filter
-    let hasFriendsMargins: Bool
-    @ViewBuilder var leading: () -> Leading
+    /// "2 Margins" (`MarginsPaneHeader`); nil draws no count.
+    var count: String? = nil
+    let showsAutoplay: Bool
 
     var body: some View {
         PlaybackMarginsFilterView(selection: $filter)
+        MarginsCountLine(count: count, showsAutoplay: showsAutoplay)
+    }
+}
+
+/// "2 Margins" and Autoplay, side by side, stacked at accessibility sizes; nothing when neither shows. The count's words
+/// stop growing at the filter's cap: uncapped, its 51 pt line at accessibility5 left the first Margin's row 20 pt past a
+/// landscape pane and an iPhone SE's list (branch-t3 on e2e7ea8), and the Design keeps it under the filter.
+struct MarginsCountLine: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let count: String?
+    let showsAutoplay: Bool
+
+    var body: some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
-        // The arrival screen has no count: without a friend's Margin it draws no second line, not an empty one.
-        if Leading.self != EmptyView.self || hasFriendsMargins {
+        if count != nil || showsAutoplay {
             layout {
-                leading()
-                if hasFriendsMargins {
+                if let count {
+                    Text(count)
+                        .font(.caption)
+                        .dynamicTypeSize(...PlaybackMarginsFilterView.textCap)
+                        .foregroundStyle(AppColors.watchSecondary)
+                        .accessibilityIdentifier("playback.margins.count")
+                }
+                if showsAutoplay {
                     if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
                     MarginsAutoplayMenu()
                 }
             }
         }
-    }
-}
-
-extension MarginsFilterControls where Leading == EmptyView {
-    init(filter: Binding<PlaybackMarginsList.Filter>, hasFriendsMargins: Bool) {
-        self.init(filter: filter, hasFriendsMargins: hasFriendsMargins) { EmptyView() }
     }
 }
 

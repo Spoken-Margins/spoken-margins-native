@@ -16,11 +16,15 @@ struct NextMarginPill: View {
     /// playback clock itself, so it turned empty a frame before the lane's fade began and the pill vanished in one frame
     /// (Test Desk on f6c8651, 4 of 4). The held pill takes no taps and VoiceOver skips it.
     let holdsLastShapeWhileHidden: Bool
+    /// The gap on its right: 16 pt from the screen's edge, and none in the split's column, whose right edge it shares
+    /// with the pencil and the progress line (#5623).
+    let trailingMargin: CGFloat
     @State private var lastShown: NextMarginPillState = .hidden
 
     /// Spelled out: the private state above would make the memberwise initializer private.
-    init(holdsLastShapeWhileHidden: Bool = false) {
+    init(holdsLastShapeWhileHidden: Bool = false, trailingMargin: CGFloat = NextMarginPillFrame.edgeMargin) {
         self.holdsLastShapeWhileHidden = holdsLastShapeWhileHidden
+        self.trailingMargin = trailingMargin
     }
 
     /// The morph between the shapes: 0.25 s, instant under Reduce Motion (`withMotion`, `motionAnimation`).
@@ -42,7 +46,7 @@ struct NextMarginPill: View {
         .motionAnimation(Self.morph, value: Self.shape(state))
         .allowsHitTesting(state == live)
         .accessibilityHidden(state != live)
-        .modifier(NextMarginPillFrame())
+        .modifier(NextMarginPillFrame(trailing: trailingMargin))
         .padding(.bottom, 6)
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
         .onChange(of: live, initial: true) { _, shown in
@@ -161,15 +165,18 @@ struct NextMarginPill: View {
 /// Where the pill sits and how large its words grow (#5896). It floats over the tab's content like a bar, so its words stop
 /// growing at `textCap` and a long press shows them full size in the Large Content Viewer, as the pinned main button does
 /// (`ItemStartControls.pinnedMainButtonTextCap`). Uncapped, at accessibility5 on an iPhone SE "Skip to Sam's Margins"
-/// took the screen's width and three lines and covered the item's title. It keeps 16 pt from both screen edges.
+/// took the screen's width and three lines and covered the item's title. It keeps 16 pt from both screen edges, or from
+/// its left only in the split's column (`trailing`).
 struct NextMarginPillFrame: ViewModifier {
     static let textCap = DynamicTypeSize.xxxLarge
     static let edgeMargin: CGFloat = 16
+    var trailing: CGFloat = Self.edgeMargin
 
     func body(content: Content) -> some View {
         content
             .dynamicTypeSize(...Self.textCap)
-            .padding(.horizontal, Self.edgeMargin)
+            .padding(.leading, Self.edgeMargin)
+            .padding(.trailing, trailing)
     }
 }
 

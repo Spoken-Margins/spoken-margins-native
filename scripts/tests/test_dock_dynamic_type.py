@@ -45,6 +45,36 @@ class DockDynamicTypeTests(unittest.TestCase):
         # Otherwise one footer outside the bounded/unbounded branches, so folding the dock never rebuilds the switch.
         self.assertIn("if !(isActive && yieldsToCard) { measuredFooter }", dock)
 
+    def test_the_margins_filter_stays_one_row_with_its_words_capped(self):
+        # #5623, #5775: at accessibility sizes the filter stacked into three 44 pt rows and took half a landscape pane.
+        chips = _strip((APP / "PlaybackMarginsFilterView.swift").read_text())
+        self.assertNotIn("VStackLayout", chips)
+        self.assertIn("HStack(spacing: 4)", chips)
+        self.assertIn(".dynamicTypeSize(...Self.textCap)", chips)
+        self.assertIn("static let textCap = NextMarginPillFrame.textCap", chips)
+        self.assertIn(".minimumScaleFactor(0.75)", chips)
+        self.assertIn(".accessibilityShowsLargeContentViewer", chips)
+
+    def test_the_margins_count_stays_under_the_filter_with_its_words_capped(self):
+        # #5623, audit on 12a86c7: the count's uncapped 51 pt line at accessibility5 left the first Margin past a short
+        # pane, and moving it to the list's end departed from the Design. It stays under the filter and stops growing.
+        pane = _strip((APP / "PlaybackMarginsView.swift").read_text())
+        line = pane[pane.index("struct MarginsCountLine"):pane.index("struct MarginsAutoplayMenu")]
+        count = line[line.index("Text(count)"):line.index('.accessibilityIdentifier("playback.margins.count")')]
+        self.assertIn(".dynamicTypeSize(...PlaybackMarginsFilterView.textCap)", count)
+        body = pane[pane.index("struct PlaybackMarginsView"):pane.index("struct MarginsEmptyOutline")]
+        self.assertIn("MarginsFilterControls(filter: $filter, count: header.count,", body)
+        self.assertIn("MarginsCountLine(count: nil,", body)
+
+    def test_the_pill_placement_decides_again_whenever_the_column_heights_change(self):
+        # #5623, audit on eda0757: settling only while nothing was held kept a column lane after a longer title grew the
+        # rows, and the column's scroll hid the lane with the pill in it. PlayerPillPlacementTests covers the decision.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        handler = playback[playback.index(".onChange(of: pillPlacementHeights)"):]
+        handler = handler[:handler.index("\n")]
+        self.assertIn("settlePillPlacementSoon()", handler)
+        self.assertNotIn("heldPillPlacement", handler)
+
     def test_the_compact_transport_glyphs_stop_growing_inside_their_circles(self):
         # #5803, Test Desk on 8de22e4: the compact dock's 44 pt circles stay that size at every text size, and at
         # accessibility5 the growing glyph was clipped to "15", so back and forward looked the same.

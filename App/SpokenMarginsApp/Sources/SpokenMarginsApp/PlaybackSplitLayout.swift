@@ -45,6 +45,9 @@ extension EnvironmentValues {
     /// In the landscape split, the tallest a friend's card's words and buttons may be: 75% of the pane, padding included
     /// (`PlayerSplitLayout.pinnedCardMaxContentHeight`, #5490 Design). Nil elsewhere, where the card keeps its own cap.
     @Entry var pinnedCardSplitCap: CGFloat?
+    /// True when the landscape split's controls column shows the item's title, so the Margins pane leaves its own out
+    /// (#5623). False upright, on an iPad, and while the column draws the show's compact line instead.
+    @Entry var marginsPaneColumnNamesItem = false
 }
 
 /// The landscape split's sizes for the controls column's buttons (#5490 Design, Default 11).
