@@ -36,7 +36,40 @@ export function AnswerCard({
   onLeave: () => void;
 }) {
   const words = answerWords(who);
-  const ref = useRef<HTMLElement>(null);
+  const reduced = prefersReducedMotion();
+  return (
+    <section
+      className={`answer-card${reduced ? ' answer-card-still' : ''}`}
+      aria-label={words.title}
+      data-testid="answer-card"
+      data-counts-after={ANSWER_OFFER_COUNTS_AFTER_MS}
+    >
+      <p className="answer-card-words">
+        <strong>{who.startsWith('your friend') ? 'Your friend' : who}</strong> {formatClock(margin.atSeconds)}: {margin.text ?? 'A spoken Margin'}
+      </p>
+      <AnswerOfferRow who={who} onSpeak={onSpeak} onType={onType} onLeave={onLeave} />
+    </section>
+  );
+}
+
+/**
+ * The answer row itself, "Answer Maya" with Aa and a microphone, and its draining bar: in the sender's card in Now
+ * Playing, and on the sender's row of the listen-here card (#6054). The 8 seconds stop while a finger, the pointer or
+ * focus is in the row; it counts as one of the browser's two offers once at least half of it has been on screen for 3 s.
+ */
+export function AnswerOfferRow({
+  who,
+  onSpeak,
+  onType,
+  onLeave,
+}: {
+  who: string;
+  onSpeak: () => void;
+  onType: () => void;
+  onLeave: () => void;
+}) {
+  const words = answerWords(who);
+  const ref = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState(false);
   const left = useRef(ANSWER_OFFER_MS);
   const [shownLeft, setShownLeft] = useState(ANSWER_OFFER_MS);
@@ -44,11 +77,11 @@ export function AnswerCard({
   const counted = useRef(false);
   const [onScreen, setOnScreen] = useState(true);
   const reduced = prefersReducedMotion();
-  // Now Playing re-renders with every clock tick, so its callback is read from a ref: a new one never restarts the clock.
+  // The page around it re-renders with every clock tick, so its callback is read from a ref: a new one never restarts the clock.
   const onLeaveRef = useRef(onLeave);
   onLeaveRef.current = onLeave;
 
-  // On screen: at least half of the card, while the page shows. A browser with no IntersectionObserver counts it seen.
+  // On screen: at least half of the row, while the page shows. A browser with no IntersectionObserver counts it seen.
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
@@ -88,16 +121,7 @@ export function AnswerCard({
     setHeld(false);
   };
   return (
-    <section
-      ref={ref}
-      className={`answer-card${reduced ? ' answer-card-still' : ''}`}
-      aria-label={words.title}
-      data-testid="answer-card"
-      data-counts-after={ANSWER_OFFER_COUNTS_AFTER_MS}
-    >
-      <p className="answer-card-words">
-        <strong>{who.startsWith('your friend') ? 'Your friend' : who}</strong> {formatClock(margin.atSeconds)}: {margin.text ?? 'A spoken Margin'}
-      </p>
+    <div ref={ref} className="answer-offer">
       {/* Announced once, politely; focus stays where it was. */}
       <p className="visually-hidden" role="status">
         {words.announce}
@@ -114,7 +138,7 @@ export function AnswerCard({
         </span>
       </div>
       {!reduced && <span className="answer-drain" style={{ width: `${fraction * 100}%` }} aria-hidden="true" />}
-    </section>
+    </div>
   );
 }
 
