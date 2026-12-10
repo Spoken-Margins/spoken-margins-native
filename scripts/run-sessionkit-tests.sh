@@ -46,19 +46,36 @@ if [[ -n "${CODEX_SANDBOX:-}" ]]; then
 fi
 CORE='^SessionKitCoreTests\.'
 REST='^(SessionKitTests|SessionKitTraceTests)\.'
+# #6075: run without --parallel, SwiftPM hands xctest every selected test name in one argument list, and macOS refuses
+# a list over 1 MiB (posix_spawn "Argument list too long"). SessionKitCoreTests passed that at 11,697 tests (1.1 MB),
+# so its serial run (the fallback that decides a failed parallel run) never started. Serial runs of the core tests go
+# in shards by the first letter of the test class, each well under the limit; together they cover every class once.
+# scripts/tests/test_sessionkit_steps.py checks the shards still fit as tests are added.
+CORE_SHARDS=('^SessionKitCoreTests\.[A-K]' '^SessionKitCoreTests\.[L-O]' '^SessionKitCoreTests\.[P-R]' '^SessionKitCoreTests\.[^A-R]')
+# Runs `swift test --skip-build` once per filter, every one even after a failure, and exits with the first failure.
+serial_runs() {
+  local status=0 filter
+  for filter in "$@"; do
+    "$ROOT/scripts/host-test-lane" swift test --skip-build --filter "$filter" ${SKIP[@]+"${SKIP[@]}"} ${SANDBOX[@]+"${SANDBOX[@]}"} || {
+      local code=$?; [[ $status -ne 0 ]] || status=$code; }
+  done
+  return "$status"
+}
 WORKERS=4  # the Mac also runs builds and other jobs: leave it room
 case "${1:-}" in
   --core-parallel)
     [[ -n "${2:-}" ]] || { echo "usage: $0 --core-parallel <xunit file>" >&2; exit 2; }
     exec "$ROOT/scripts/host-test-lane" swift test --skip-build --parallel --num-workers "$WORKERS" --filter "$CORE" --xunit-output "$2" ${SKIP[@]+"${SKIP[@]}"} ${SANDBOX[@]+"${SANDBOX[@]}"} ;;
-  --core-serial) exec "$ROOT/scripts/host-test-lane" swift test --skip-build --filter "$CORE" ${SKIP[@]+"${SKIP[@]}"} ${SANDBOX[@]+"${SANDBOX[@]}"} ;;
+  --core-serial) serial_runs "${CORE_SHARDS[@]}"; exit $? ;;
   --rest) exec "$ROOT/scripts/host-test-lane" swift test --skip-build --filter "$REST" ${SKIP[@]+"${SKIP[@]}"} ${SANDBOX[@]+"${SANDBOX[@]}"} ;;
   --only)
     [[ -n "${2:-}" ]] || { echo "usage: $0 --only <regex>" >&2; exit 2; }
     exec "$ROOT/scripts/host-test-lane" swift test --skip-build --filter "$2" ${SANDBOX[@]+"${SANDBOX[@]}"} ;;
   --build-only) exec "$ROOT/scripts/host-test-lane" swift build --build-tests ${SANDBOX[@]+"${SANDBOX[@]}"} ;;
   --tools) bash "$ROOT/scripts/seed-sessionkit-tools-state.sh" "$PACKAGE"; exec "$ROOT/scripts/host-test-lane" swift test --package-path "$ROOT/Packages/SessionKitTools" --scratch-path "$PACKAGE/.build/tools" ${SANDBOX[@]+"${SANDBOX[@]}"} ;;
-  --skip-build) exec "$ROOT/scripts/host-test-lane" swift test --skip-build ${SANDBOX[@]+"${SANDBOX[@]}"} ;;
-  "") exec "$ROOT/scripts/host-test-lane" swift test ${SANDBOX[@]+"${SANDBOX[@]}"} ;;
+  # Every test serially: the other two targets, then the core shards (one list of every test is over the limit).
+  --skip-build) serial_runs "$REST" "${CORE_SHARDS[@]}"; exit $? ;;
+  "") "$ROOT/scripts/host-test-lane" swift build --build-tests ${SANDBOX[@]+"${SANDBOX[@]}"}
+      serial_runs "$REST" "${CORE_SHARDS[@]}"; exit $? ;;
   *) echo "usage: $0 [--build-only | --skip-build | --core-parallel <xunit file> | --core-serial | --rest | --only <regex> | --tools] [--skip <regex>]" >&2; exit 2 ;;
 esac

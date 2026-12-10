@@ -1183,25 +1183,38 @@ class VerificationTests(unittest.TestCase):
 
     def test_the_sessionkit_script_builds_and_tests_with_no_argument_and_splits_the_two_steps(self):
         package = 'Packages/SessionKit'
-        for args, command in (((), ['swift', 'test']), (('--build-only',), ['swift', 'build', '--build-tests']),
-                              (('--skip-build',), ['swift', 'test', '--skip-build'])):
+        # #6075: every test serially is the other two targets, then the core tests in shards (one list is too long).
+        shards = re.findall(r"'([^']+)'", re.search(r'^CORE_SHARDS=\((.*)\)$',
+                                                    (SCRIPTS / 'run-sessionkit-tests.sh').read_text(), re.M).group(1))
+        tests = [['swift', 'test', '--skip-build', '--filter', group]
+                 for group in ['^(SessionKitTests|SessionKitTraceTests)\\.', *shards]]
+        for args, commands in (((), [['swift', 'build', '--build-tests'], *tests]),
+                               (('--build-only',), [['swift', 'build', '--build-tests']]),
+                               (('--skip-build',), tests)):
             with self.subTest(args=args):
                 done, calls = self.run_sessionkit_script(*args)
-                self.assertEqual((done.returncode, calls), (0, [(package, command)]), done.stderr)  # run in the package
+                # The fake lane joins arguments with "|", so the rest filter's own "|" splits it the same way here.
+                self.assertEqual((done.returncode, calls),
+                                 (0, [(package, '|'.join(command).split('|')) for command in commands]),
+                                 done.stderr)  # run in the package
 
     def test_the_sessionkit_script_passes_on_the_exit_code_and_refuses_an_unknown_argument(self):
         done, calls = self.run_sessionkit_script('--skip-build', exit_code=3)
-        self.assertEqual((done.returncode, len(calls)), (3, 1))  # a failing `swift test` fails the step
+        self.assertEqual((done.returncode, len(calls)), (3, 5))  # a failing `swift test` fails the step; all still run
         done, calls = self.run_sessionkit_script('--everything')
         self.assertEqual((done.returncode, calls), (2, []))  # nothing ran
         self.assertIn('usage:', done.stderr)
 
     def test_inside_the_codex_sandbox_the_sessionkit_script_disables_swiftpm_s_own_sandbox(self):
-        for args, command in (((), ['swift', 'test']), (('--build-only',), ['swift', 'build', '--build-tests']),
+        # #6075: a full serial run is several calls (the other targets, then the core shards); each carries the flag.
+        for args, command in (((), ['swift', 'build', '--build-tests']), (('--build-only',), ['swift', 'build', '--build-tests']),
                               (('--skip-build',), ['swift', 'test', '--skip-build'])):
             with self.subTest(args=args):
                 done, calls = self.run_sessionkit_script(*args, CODEX_SANDBOX='seatbelt')
-                self.assertEqual(calls, [('Packages/SessionKit', command + ['--disable-sandbox'])], done.stderr)
+                self.assertTrue(calls, done.stderr)
+                self.assertEqual(calls[0][1][:len(command)], command, done.stderr)
+                for directory, call in calls:
+                    self.assertEqual((directory, call[-1]), ('Packages/SessionKit', '--disable-sandbox'), call)
 
     def test_ops_files_count_as_verification_inputs(self):
         with patch.object(verification, 'capture', return_value='ops/dial/dial_gate.py\n'), \
