@@ -10,9 +10,6 @@ public enum ShareExportSwitch {
     /// The Export screen's button to Share Margins.
     public static let shareButtonTitle = "Share"
     public static let shareButtonHint = "Sends your Margins here to a friend, instead of exporting a file"
-    /// The Export screen's line under its title.
-    public static let exportScreenIntro =
-        "Take a session out for yourself or your tools, as Markdown or JSON. To send Margins to a friend, tap Share."
 
     /// Whether the Share Margins sheet offers Export. A reply sheet ("Share replies with <friend>") is a receipt of what
     /// goes back to that friend, so it stays as it is and offers no Export.
