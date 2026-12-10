@@ -21,6 +21,9 @@ final class PhononUtteranceTests: XCTestCase {
             ("She said \"stop.\" Up?", ["She said \"stop.\"", "Up?"]),
             ("Done (see above.) Up.", ["Done (see above.)", "Up."]),
             ("First one. Second one.  Ok.  ", ["First one. Second one.", "Ok."]),
+            ("see section 4.1. C.", ["see section 4.1.", "C."]),
+            // The first piece keeps the chunk's own spacing and line breaks.
+            ("One.\n\nTwo  words. B.", ["One.\n\nTwo  words.", "B."]),
         ]
         for (text, expected) in rows {
             XCTAssertEqual(PhononUtterance.pieces(of: text), expected, text)
@@ -42,6 +45,11 @@ final class PhononUtteranceTests: XCTestCase {
             "See the U.S. now.",
             "That is, e.g. me.",
             "He came back. Twice.",
+            // Punctuation alone: Phonon may say nothing for it, and silence would fail the output check.
+            "Hello. \u{2014}.",
+            "He paused. \u{2026}",
+            "Hello. ...",
+            "Done. \u{201D}",
             "It costs $3.50, then stops",
             "One sentence with no stop",
             String(repeating: "A long sentence goes on. ", count: 8) + "And ends here.",

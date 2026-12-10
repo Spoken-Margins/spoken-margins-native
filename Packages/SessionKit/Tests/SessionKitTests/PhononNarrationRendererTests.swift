@@ -60,6 +60,7 @@ final class PhononNarrationRendererTests: XCTestCase {
         XCTAssertTrue(try endsInSilence(result.audioURL), "no noise runs on past the last word")
         XCTAssertEqual(result.duration, 2 * 0.67 + PhononUtterance.pieceGapSeconds, accuracy: 0.02,
                        "two trimmed tones (0.5 s + pads) and Phonon's own pause between them")
+        XCTAssertEqual(result.trimmedSilence, 2 * (1.1 - 0.67), accuracy: 0.02, "the pause put between them is not trimmed silence")
     }
 
     func testARenderThatMissesItsEndIsSpokenAgainOneSentenceAtATime() async throws {

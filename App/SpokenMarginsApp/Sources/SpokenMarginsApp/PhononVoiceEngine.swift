@@ -50,6 +50,12 @@ final class PhononDownloadedVoiceRenderer: SupertonicRendering, @unchecked Senda
         lock.withLock { eventSink = sink }
     }
 
+    /// The sink set last: the renderer may already exist when a rebuilt player client sets a new one, since
+    /// background preparation shares it.
+    private func currentEventSink() -> @Sendable (String, [String: String]) -> Void {
+        lock.withLock { eventSink }
+    }
+
     func render(text: String, voice: SupertonicVoiceID, language: String, speed: Float, synthesisSteps: Int) async throws -> SupertonicNarrationResult {
         let renderer = try currentRenderer()
         return try await renderer.render(text: text)
@@ -76,7 +82,6 @@ final class PhononDownloadedVoiceRenderer: SupertonicRendering, @unchecked Senda
         guard let folder = installedFolder() else { throw PhononModelError.missingAsset(PhononVoice.catalogId) }
         return try lock.withLock {
             if let cached, cached.folder == folder { return cached.renderer }
-            let sink = eventSink
             let previous = cached?.renderer
             if let previous { Task { await previous.unload() } }
             let renderer = try PhononNarrationRenderer(
@@ -85,7 +90,7 @@ final class PhononDownloadedVoiceRenderer: SupertonicRendering, @unchecked Senda
                 outputDirectory: FileManager.default.temporaryDirectory.appending(path: "PhononNarration", directoryHint: .isDirectory),
                 governor: .app,
                 load: PhononTTSEngine.load,
-                events: { kind, fields in sink(kind, fields) }
+                events: { [weak self] kind, fields in self?.currentEventSink()(kind, fields) }
             )
             cached = Cached(folder: folder, renderer: renderer)
             return renderer

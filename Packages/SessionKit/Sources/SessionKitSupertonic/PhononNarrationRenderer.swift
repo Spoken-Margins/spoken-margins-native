@@ -96,14 +96,24 @@ public actor PhononNarrationRenderer {
         let phonon = try await loadIfNeeded()
         let wallStart = ProcessInfo.processInfo.systemUptime
         let cpuStart = OnDeviceVoiceGovernor.processCPUTime()
-        let speech = try await speak(PDFMathSpeech.voiceSafe(spoken), with: phonon)
-        let cpu = OnDeviceVoiceGovernor.processCPUTime() - cpuStart
-        let cost = OnDeviceVoiceGovernor.InferenceCost(wall: max(0, ProcessInfo.processInfo.systemUptime - wallStart), cpu: cpu > 0 ? cpu : nil)
-        nextInferenceNotBefore = governor.nextInference(after: cost, pacing: pacing)
+        func recordCost() {
+            let cpu = OnDeviceVoiceGovernor.processCPUTime() - cpuStart
+            let cost = OnDeviceVoiceGovernor.InferenceCost(wall: max(0, ProcessInfo.processInfo.systemUptime - wallStart), cpu: cpu > 0 ? cpu : nil)
+            nextInferenceNotBefore = governor.nextInference(after: cost, pacing: pacing)
+        }
+        let speech: (kept: [Float], generatedCount: Int, gapCount: Int)
+        do {
+            speech = try await speak(PDFMathSpeech.voiceSafe(spoken), with: phonon)
+        } catch {
+            // Output that fails its checks still cost an inference, so the next one still rests.
+            if !(error is CancellationError) { recordCost() }
+            throw error
+        }
+        recordCost()
 
         let rate = Self.sampleRate
         let kept = speech.kept
-        let trimmedSilence = TimeInterval(speech.generatedCount - kept.count) / TimeInterval(rate)
+        let trimmedSilence = TimeInterval(speech.generatedCount - (kept.count - speech.gapCount)) / TimeInterval(rate)
         let audioURL = outputDirectory.appending(path: "phonon-\(UUID().uuidString).wav")
         try writeWavFile(audioURL.path, kept, rate)
         DiskWriteLedgerStore.shared.record(fileAt: audioURL, source: .speechRender)
@@ -122,13 +132,17 @@ public actor PhononNarrationRenderer {
     /// Speaks `text` in the pieces `PhononUtterance` names, each trimmed to its speech, joined by Phonon's own
     /// pause. A piece that runs to the end of its buffer missed its end (#5598) and is spoken again one sentence
     /// at a time; one that can't be split further is kept, and both outcomes are reported.
-    private func speak(_ text: String, with phonon: any PhononSynthesizing) async throws -> (kept: [Float], generatedCount: Int) {
+    private func speak(_ text: String, with phonon: any PhononSynthesizing) async throws -> (kept: [Float], generatedCount: Int, gapCount: Int) {
         let rate = Self.sampleRate
         let gap = [Float](repeating: 0, count: Int((Double(rate) * PhononUtterance.pieceGapSeconds).rounded()))
         var kept: [Float] = []
         var generatedCount = 0
+        var gapCount = 0
         func append(_ samples: [Float]) {
-            if !kept.isEmpty { kept += gap }
+            if !kept.isEmpty {
+                kept += gap
+                gapCount += gap.count
+            }
             kept += SpeechSilenceTrim.speechRange(in: samples, sampleRate: rate).map { Array(samples[$0]) } ?? samples
             generatedCount += samples.count
         }
@@ -153,7 +167,7 @@ public actor PhononNarrationRenderer {
             events("phonon_runaway", ["outcome": "resplit", "characters": "\(piece.count)", "sentences": "\(sentences.count)"])
             for sentence in sentences { append(try await synthesize(sentence)) }
         }
-        return (kept, generatedCount)
+        return (kept, generatedCount, gapCount)
     }
 
     /// The governor's wait sleeps its thread, so it runs on a background queue, not on the actor.
