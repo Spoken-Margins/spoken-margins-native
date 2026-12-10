@@ -60,8 +60,11 @@ final class TimelineFigureRowTests: XCTestCase {
         let item = item()
         let row = try XCTUnwrap(figureRows(try clips(saving: [floatId]), item: item).first)
         XCTAssertEqual(row.id, "source.figure.\(floatId)")
-        XCTAssertEqual(row.title, "Figure 3")
-        XCTAssertEqual(row.detail, "Figure 3. Micrographs of treated cells.")
+        // The kind line names the figure once; the words are its caption without the label (#5624).
+        XCTAssertEqual(row.provenanceLabel, "Figure 3")
+        XCTAssertEqual(row.provenanceSystemImage, "photo")
+        XCTAssertEqual(row.title, "Micrographs of treated cells.")
+        XCTAssertEqual(row.detail, "")
         XCTAssertEqual(row.provenance, .source)
         guard case .sourceText(let entry) = row.action else { return XCTFail("a source text row") }
         XCTAssertEqual(entry.floatId, floatId)
