@@ -6,28 +6,32 @@ import XCTest
 
 /// Verification of #3597's last Done-when item: the pinned Margin card is checked for each stage, at the default and at a
 /// large Dynamic Type size (#1933). `PinnedMarginCardBody` is drawn with no model, one card per stage `PinnedMarginCard`
-/// can produce, at the phone's 393 pt width. For each:
+/// can produce, at the 393 pt phone's width and the 375 pt iPhone SE's. For each:
 ///
-/// - every button's accessibility label is its action's title (the words and the buttons agree on screen too);
+/// - the buttons' accessibility labels are the actions' titles (the words and the buttons agree on screen too);
 /// - the headline and the detail are not empty;
 /// - the card stays under a height budget that leaves room for the rest of the Now screen;
 /// - every button is whole inside the card, so a capped card never hides a button below its edge;
-/// - every button is at least 44 pt tall.
+/// - every button is at least 44 pt tall;
+/// - no button title and no headline is cut or shrunk (#5707).
 ///
 /// SwiftUI vends its accessibility tree only when an assistive client runs, so the class turns accessibility automation
 /// on first, as `AccessibilityFixProofTests` does. The test runs in a simulator only.
 @MainActor
 final class PinnedMarginCardLayoutTests: XCTestCase {
-    private static let width: CGFloat = 393
+    private static let widths: [CGFloat] = [393, 375]
     private static let windowHeight: CGFloat = 852
+    /// The card's padding on each side: 22 pt outside its background and 12 pt inside it. A button row is the width less twice this.
+    private static let cardInset: CGFloat = 34
     /// The card sits above the title, the transport and the Auto-play row, which together need about half the 852 pt screen
     /// at the largest sizes it is meant to hold (the transport is two 44 pt rows with a scrubber, the Auto-play row about 60 pt,
-    /// the title block and the safe areas the rest). So the card gets 200 pt at the default size, where it is one headline line,
-    /// two detail lines and one 44 pt row (about 160 pt measured by hand, 40 pt of slack), and 430 pt (half the screen) at
-    /// accessibility3, where the buttons stack and the words wrap. Uncapped, a long name there drew the card 920 pt tall
-    /// (first lane run, 2026-11-10); the words now scroll inside `PinnedMarginCardBody.maxContentHeight`.
+    /// the title block and the safe areas the rest). At the default size the card was one headline line, two detail lines
+    /// and one 44 pt row in 200 pt; since #5707 nothing is cut, so a friend's run-up takes two rows of buttons and a long
+    /// name three, under a headline that wraps: 320 pt, about 38% of the screen. At accessibility3, where the buttons stack
+    /// and the words wrap, it gets 430 pt (half the screen). Uncapped, a long name there drew the card 920 pt tall (first
+    /// lane run, 2026-11-10); the words now scroll inside `PinnedMarginCardBody.maxContentHeight`.
     private static let budgets: [(size: DynamicTypeSize, label: String, maxHeight: CGFloat)] = [
-        (.large, "large", 200),
+        (.large, "large", 320),
         (.accessibility3, "accessibility3", 430),
     ]
     private static let minimumTap: CGFloat = 44
@@ -45,10 +49,10 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
     }
 
     /// Every stage, for the friend's Margin with a short name, for a long name, for a review and for the listener's own.
-    private static func cards() -> [(name: String, card: PinnedMarginCard, isReview: Bool)] {
+    private static func cards(name: String = "Cole") -> [(name: String, card: PinnedMarginCard, isReview: Bool)] {
         let seek = NextMarginPress.seekToLeadIn(mediaTimeMs: 60_000)
         var found: [(String, PinnedMarginCard, Bool)] = []
-        for (who, subject) in [("short", PinnedMarginCard.Subject.friend("Cole")), ("long", .friend(longName)), ("own", .yours)] {
+        for (who, subject) in [("short", PinnedMarginCard.Subject.friend(name)), ("long", .friend(longName)), ("own", .yours)] {
             let stages: [(String, PinnedMarginCard.Stage, PinnedMarginCard.Run, NextMarginPress)] = [
                 ("speaking", .speaking, .none, .unavailable),
                 ("reading", .reading, .none, .unavailable),
@@ -83,14 +87,14 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
                 found.append(("\(who) \(stageName)", card, run == .review))
             }
         }
-        return found.map { (name: $0.0, card: $0.1, isReview: $0.2) } + startEarlierCards()
+        return found.map { (name: $0.0, card: $0.1, isReview: $0.2) } + startEarlierCards(name: name)
     }
 
     /// The stages that carry "Start a minute earlier" (#4171), for a friend with a short and a long name. The listener's own
     /// Margin never has it, so it has no rows here.
-    private static func startEarlierCards() -> [(name: String, card: PinnedMarginCard, isReview: Bool)] {
+    private static func startEarlierCards(name: String = "Cole") -> [(name: String, card: PinnedMarginCard, isReview: Bool)] {
         var found: [(name: String, card: PinnedMarginCard, isReview: Bool)] = []
-        for (who, subject) in [("short", PinnedMarginCard.Subject.friend("Cole")), ("long", .friend(longName))] {
+        for (who, subject) in [("short", PinnedMarginCard.Subject.friend(name)), ("long", .friend(longName))] {
             let stages: [(String, PinnedMarginCard.Stage, PinnedMarginCard.Run, NextMarginPress)] = [
                 ("speaking", .speaking, .none, .unavailable),
                 ("moment speaking", .speaking, .moment, .skipVoice),
@@ -111,35 +115,41 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
     func testEveryStageHoldsItsWordsButtonsAndHeightAtDefaultAndLargeText() async throws {
         let cards = Self.cards()
         XCTAssertGreaterThan(cards.count, 40, "the stage table shrank")
-        for (size, sizeLabel, maxHeight) in Self.budgets {
-            for (name, card, isReview) in cards {
-                let context = "\(name) at \(sizeLabel)"
-                let detail = card.detail
-                XCTAssertFalse(card.headline.isEmpty, "\(context): the headline is empty")
-                XCTAssertFalse(detail.isEmpty, "\(context): the detail is empty")
-                let body = PinnedMarginCardBody(
-                    card: card, detail: detail, isReview: isReview, navigationLocked: false, perform: { _ in })
-                let height = Self.height(of: body, size: size)
-                XCTAssertLessThanOrEqual(height, maxHeight, "\(context): the card is \(height) pt tall; the budget is \(maxHeight) pt")
+        for width in Self.widths {
+            for (size, sizeLabel, maxHeight) in Self.budgets {
+                for (name, card, isReview) in cards {
+                    let context = "\(name) at \(sizeLabel), \(Int(width)) pt"
+                    let detail = card.detail
+                    XCTAssertFalse(card.headline.isEmpty, "\(context): the headline is empty")
+                    XCTAssertFalse(detail.isEmpty, "\(context): the detail is empty")
+                    let body = PinnedMarginCardBody(
+                        card: card, detail: detail, isReview: isReview, navigationLocked: false, perform: { _ in })
+                    let height = Self.height(of: body, size: size, width: width)
+                    XCTAssertLessThanOrEqual(height, maxHeight, "\(context): the card is \(height) pt tall; the budget is \(maxHeight) pt")
 
-                let mounted = try mount(body, size: size)
-                defer { mounted.close() }
-                let detailNode = try await mounted.waitForNode("\(context): the detail line") { $0.identifier == "marginCard.detail" }
-                // The saved-answer card draws an inline share icon in its detail (#3905); VoiceOver still reads the shipped words.
-                XCTAssertEqual(detailNode.label, detail, "\(context): the detail's spoken label is not the card's plain words")
-                let buttons = mounted.nodes().filter { $0.traits.contains(.button) }
-                    .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
-                // At accessibility3 "Start a minute earlier" is left off (#4171): the card draws `shownActions`, not every action.
-                XCTAssertEqual(buttons.map { $0.label ?? "" }, card.shownActions(atAccessibility3OrLarger: size >= .accessibility3).map(\.title),
-                               "\(context): the buttons' labels differ from the actions' titles")
-                for button in buttons {
-                    // `mount` draws the card from the window's top, so the card spans 0 to `height`.
-                    XCTAssertLessThanOrEqual(button.frame.maxY, height + 1,
-                                             "\(context): \"\(button.label ?? "")\" ends at \(button.frame.maxY) pt, below the \(height) pt card")
-                    XCTAssertAtLeastPoints(button.frame.height, Self.minimumTap,
-                                           "\(context): \"\(button.label ?? "")\" is \(button.frame.height) pt tall")
-                    XCTAssertAtLeastPoints(button.frame.width, Self.minimumTap,
-                                           "\(context): \"\(button.label ?? "")\" is \(button.frame.width) pt wide")
+                    let mounted = try mount(body, size: size, width: width)
+                    defer { mounted.close() }
+                    let detailNode = try await mounted.waitForNode("\(context): the detail line") { $0.identifier == "marginCard.detail" }
+                    // The saved-answer card draws an inline share icon in its detail (#3905); VoiceOver still reads the shipped words.
+                    XCTAssertEqual(detailNode.label, detail, "\(context): the detail's spoken label is not the card's plain words")
+                    let buttons = mounted.nodes().filter { $0.traits.contains(.button) }
+                        .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+                    // At accessibility3 "Start a minute earlier" is left off (#4171): the card draws `shownActions`, not every action.
+                    // The rows can put a quiet exit beside the main button (#5707), so the order on screen may differ from
+                    // `shownActions`, but the main button always comes first.
+                    let shown = card.shownActions(atAccessibility3OrLarger: size >= .accessibility3).map(\.title)
+                    XCTAssertEqual(buttons.map { $0.label ?? "" }.sorted(), shown.sorted(),
+                                   "\(context): the buttons' labels differ from the actions' titles")
+                    XCTAssertEqual(buttons.first?.label, shown.first, "\(context): the first button drawn is not the card's main one")
+                    for button in buttons {
+                        // `mount` draws the card from the window's top, so the card spans 0 to `height`.
+                        XCTAssertLessThanOrEqual(button.frame.maxY, height + 1,
+                                                 "\(context): \"\(button.label ?? "")\" ends at \(button.frame.maxY) pt, below the \(height) pt card")
+                        XCTAssertAtLeastPoints(button.frame.height, Self.minimumTap,
+                                               "\(context): \"\(button.label ?? "")\" is \(button.frame.height) pt tall")
+                        XCTAssertAtLeastPoints(button.frame.width, Self.minimumTap,
+                                               "\(context): \"\(button.label ?? "")\" is \(button.frame.width) pt wide")
+                    }
                 }
             }
         }
@@ -159,12 +169,14 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
             !$0.name.hasPrefix("own") && ($0.name.hasSuffix("upNext playsByItself") || $0.name.hasSuffix("upNext toneThenTap"))
         }
         XCTAssertEqual(cards.count, 4, "the countdown stages the note can appear on")
-        for (size, sizeLabel, maxHeight) in Self.budgets {
-            for (name, card, isReview) in cards {
-                let body = PinnedMarginCardBody(
-                    card: card, detail: note, isReview: isReview, navigationLocked: false, perform: { _ in })
-                let height = Self.height(of: body, size: size)
-                XCTAssertLessThanOrEqual(height, maxHeight, "\(name) at \(sizeLabel) with the longest note: \(height) pt; the budget is \(maxHeight) pt")
+        for width in Self.widths {
+            for (size, sizeLabel, maxHeight) in Self.budgets {
+                for (name, card, isReview) in cards {
+                    let body = PinnedMarginCardBody(
+                        card: card, detail: note, isReview: isReview, navigationLocked: false, perform: { _ in })
+                    let height = Self.height(of: body, size: size, width: width)
+                    XCTAssertLessThanOrEqual(height, maxHeight, "\(name) at \(sizeLabel), \(Int(width)) pt, with the longest note: \(height) pt; the budget is \(maxHeight) pt")
+                }
             }
         }
     }
@@ -175,13 +187,79 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
     func testTheStartEarlierRowsFitAtTheLargestTextSizeThatStillShowsIt() throws {
         let cards = Self.startEarlierCards()
         XCTAssertEqual(cards.count, 10)
-        for (name, card, isReview) in cards {
-            XCTAssertTrue(card.shownActions(atAccessibility3OrLarger: false).contains { $0.job == .startEarlier }, name)
-            XCTAssertFalse(card.shownActions(atAccessibility3OrLarger: true).contains { $0.job == .startEarlier }, name)
-            let body = PinnedMarginCardBody(card: card, detail: card.detail, isReview: isReview, navigationLocked: false, perform: { _ in })
-            let height = Self.height(of: body, size: .xxxLarge)
-            XCTAssertLessThanOrEqual(height, 430, "\(name) at xxxLarge: \(height) pt; the budget is 430 pt")
+        for width in Self.widths {
+            for (name, card, isReview) in cards {
+                XCTAssertTrue(card.shownActions(atAccessibility3OrLarger: false).contains { $0.job == .startEarlier }, name)
+                XCTAssertFalse(card.shownActions(atAccessibility3OrLarger: true).contains { $0.job == .startEarlier }, name)
+                let body = PinnedMarginCardBody(card: card, detail: card.detail, isReview: isReview, navigationLocked: false, perform: { _ in })
+                let height = Self.height(of: body, size: .xxxLarge, width: width)
+                XCTAssertLessThanOrEqual(height, 430, "\(name) at xxxLarge, \(Int(width)) pt: \(height) pt; the budget is 430 pt")
+            }
         }
+    }
+
+    /// #5707: in a friend's run-up the one row cut "Skip to Cole now" and "Start a minute earlier" to "Skip t…" and
+    /// "Start…", and a long name cut the headline. For every stage, three names, both widths and the default and the
+    /// largest non-accessibility size: each button is as wide as its title on one line, or spans its row and is as tall as
+    /// its title wrapped to that width; the headline is as tall as its words wrapped to its width. A shrunk title fails too.
+    func testNoButtonOrHeadlineIsCut() async throws {
+        let cards = Self.cards(name: "Sam") + Self.cards(name: "Sam (synthetic)").filter { $0.name.hasPrefix("short") }
+        for width in Self.widths {
+            let rowWidth = width - 2 * Self.cardInset
+            for (size, sizeLabel) in [(DynamicTypeSize.large, "large"), (.xxxLarge, "xxxLarge")] {
+                for (name, card, isReview) in cards {
+                    let context = "\(name), \"\(card.headline)\", at \(sizeLabel), \(Int(width)) pt"
+                    let body = PinnedMarginCardBody(
+                        card: card, detail: card.detail, isReview: isReview, navigationLocked: false, perform: { _ in })
+                    let mounted = try mount(body, size: size, width: width)
+                    defer { mounted.close() }
+                    let headline = try await mounted.waitForNode("\(context): the headline") { $0.label == card.headline }
+                    let wrappedHeadline = Self.size(of: Text(card.headline).font(.headline), size: size, width: headline.frame.width + 1)
+                    XCTAssertAtLeastPoints(headline.frame.height + 0.5, wrappedHeadline.height,
+                                           "\(context): the headline is \(headline.frame.height) pt tall; its words need \(wrappedHeadline.height) pt: cut")
+
+                    let actions = card.shownActions(atAccessibility3OrLarger: size >= .accessibility3)
+                    for button in mounted.nodes().filter({ $0.traits.contains(.button) }) {
+                        let title = button.label ?? ""
+                        guard let action = actions.first(where: { $0.title == title }) else {
+                            XCTFail("\(context): a button \"\(title)\" that is not one of the card's actions")
+                            continue
+                        }
+                        let oneLine = Self.size(of: Self.title(action), size: size).width
+                        if PointSizeCheck.meets(button.frame.width + 0.5, atLeast: oneLine) { continue }
+                        XCTAssertAtLeastPoints(button.frame.width + 0.5, rowWidth,
+                                               "\(context): \"\(title)\" is \(button.frame.width) pt wide, its title needs \(oneLine) pt, and it does not span its \(rowWidth) pt row: cut")
+                        let wrapped = Self.size(of: Self.title(action), size: size, width: button.frame.width).height
+                        XCTAssertAtLeastPoints(button.frame.height + 0.5, wrapped,
+                                               "\(context): \"\(title)\" is \(button.frame.height) pt tall; its title wrapped needs \(wrapped) pt: cut")
+                    }
+                }
+            }
+        }
+    }
+
+    /// #5707 Design: "Start a minute earlier" stays in one place when the run-up becomes the voice, so the listener's finger
+    /// finds it in both. The two cards get the same detail line, so only the buttons can move it.
+    func testStartEarlierKeepsItsPlaceFromTheRunUpToTheVoice() async throws {
+        let sam = PinnedMarginCard.Subject.friend("Sam")
+        let runUp = PinnedMarginCard(
+            subject: sam, stage: .comingUp(msRemaining: 18_000), position: "2 of 3", voiceTime: "0:14 of 0:41", noun: .episode,
+            nextPress: .playMarginNow, run: .review, canStartEarlier: true)
+        let speaking = PinnedMarginCard(
+            subject: sam, stage: .speaking, position: "2 of 3", voiceTime: "0:14 of 0:41", noun: .episode,
+            nextPress: .skipVoice, run: .review, canStartEarlier: true)
+        var frames: [CGRect] = []
+        for card in [runUp, speaking] {
+            let body = PinnedMarginCardBody(card: card, detail: speaking.detail, isReview: true, navigationLocked: false, perform: { _ in })
+            let mounted = try mount(body, size: .large, width: 393)
+            defer { mounted.close() }
+            frames.append(try await mounted.waitForNode("Start a minute earlier on \"\(card.headline)\"") {
+                $0.identifier == "marginCard.startEarlier"
+            }.frame)
+        }
+        XCTAssertEqual(frames[0].minY, frames[1].minY, accuracy: 1, "the run-up's \(frames[0]) and the voice's \(frames[1])")
+        XCTAssertEqual(frames[0].minX, frames[1].minX, accuracy: 1, "the run-up's \(frames[0]) and the voice's \(frames[1])")
+        XCTAssertEqual(frames[0].width, frames[1].width, accuracy: 1, "the run-up's \(frames[0]) and the voice's \(frames[1])")
     }
 
     /// #3984: iOS 26.5 measured a 44 pt button as 43.999999999999986. The check forgives that rounding and nothing more.
@@ -197,19 +275,39 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
 
     // MARK: - Drawing
 
-    private static func height(of body: PinnedMarginCardBody, size: DynamicTypeSize) -> CGFloat {
+    private static func height(of body: PinnedMarginCardBody, size: DynamicTypeSize, width: CGFloat) -> CGFloat {
         UIHostingController(rootView: body.environment(\.dynamicTypeSize, size))
             .sizeThatFits(in: CGSize(width: width, height: 4_000)).height
     }
 
-    private func mount(_ body: PinnedMarginCardBody, size: DynamicTypeSize) throws -> MountedTree {
+    /// The size a view takes when offered `width` (or, by default, all the room it wants: its one-line size).
+    private static func size(of view: some View, size: DynamicTypeSize, width: CGFloat = 10_000) -> CGSize {
+        UIHostingController(rootView: view.environment(\.dynamicTypeSize, size))
+            .sizeThatFits(in: CGSize(width: width, height: 10_000))
+    }
+
+    /// A button's title as its style draws it, padding included: what has to fit for the title to be whole.
+    @ViewBuilder
+    private static func title(_ action: PinnedMarginCard.Action) -> some View {
+        switch action.prominence {
+        case .quiet:
+            Text(action.title).font(PinnedMarginCardBody.quietFont)
+        case .primary, .secondary:
+            Label(action.title, systemImage: PinnedMarginCardBody.symbol(action.job))
+                .font(.body.weight(.semibold))
+                .padding(.horizontal, action.prominence == .primary
+                         ? ListeningButtonMetrics.primarySidePadding : ListeningButtonMetrics.secondarySidePadding)
+        }
+    }
+
+    private func mount(_ body: PinnedMarginCardBody, size: DynamicTypeSize, width: CGFloat) throws -> MountedTree {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
         let host = UIHostingController(rootView: AnyView(
             body.environment(\.dynamicTypeSize, size).frame(maxHeight: .infinity, alignment: .top)))
         host.safeAreaRegions = []
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: Self.width, height: Self.windowHeight)
+        window.frame = CGRect(x: 0, y: 0, width: width, height: Self.windowHeight)
         window.rootViewController = host
         window.makeKeyAndVisible()
         return MountedTree(window: window, previousKeyWindow: previousKeyWindow)

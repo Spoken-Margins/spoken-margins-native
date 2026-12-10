@@ -3,8 +3,9 @@ import SessionKit
 
 /// The card for a friend's Margin (or a review of new Margins) that sits in a fixed slot above the title on the Now
 /// screen (#3220). It is pinned in a safe-area inset, not a child of the scroll view, so it never scrolls away. Every
-/// stage has the same three parts (headline, one line of explanation, one row of buttons), and the card is as tall as
-/// its words: no blank row (#3597). The words and the buttons are `PinnedMarginCard`; this only draws them.
+/// stage has the same three parts (headline, a line of explanation, its buttons), and the card is as tall as its words:
+/// no blank row (#3597). The buttons take the flattest rows that keep every title whole (#5707). The words and the
+/// buttons are `PinnedMarginCard`; this only draws them.
 struct PinnedMarginCardView: View {
     @EnvironmentObject private var model: Gate1AppModel
     @State private var playbackTick = 0 // bumped by each progress tick: the countdown follows the playhead (#2074)
@@ -129,7 +130,7 @@ struct PinnedMarginCardBody: View {
         case button(PinnedMarginCard.Action.Job)
     }
 
-    /// At the accessibility text sizes the headline and the buttons wrap and stack instead of clipping (#1933).
+    /// From `.xLarge` up the buttons always stack, one to a row (#1933), and the detail line is not capped at two lines.
     private var isLargeText: Bool { dynamicTypeSize >= .xLarge }
 
     /// The tallest the card's words and buttons may be, inside its padding: with the padding the card stays under half
@@ -187,10 +188,8 @@ struct PinnedMarginCardBody: View {
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                     .foregroundStyle(.white)
-                    // One line at regular sizes, shrunk before it is cut, so a long name does not make the card taller
-                    // when a lead-in becomes a voice. It wraps at the larger sizes (#3597).
-                    .lineLimit(isLargeText ? nil : 1)
-                    .minimumScaleFactor(isLargeText ? 1 : 0.8)
+                    // Wraps at every size: the one-line rule (#3597) shrank and then cut a long name (#5707). A long
+                    // name can add a line between stages; a cut one was worse.
                     .fixedSize(horizontal: false, vertical: true)
                     .numericTextTransition()
                     .accessibilityFocused($focusedPart, equals: .headline)
@@ -249,52 +248,84 @@ struct PinnedMarginCardBody: View {
         return "marginCard.headline"
     }
 
-    /// One row, one button per job; a stage with nowhere to go draws no row at all. At accessibility3 and above "Start a
-    /// minute earlier" is left off, so the stacked card keeps within its height budget (#4171).
+    /// One button per job, in the first of `PinnedMarginCard.buttonArrangements` where every title fits whole on one line
+    /// (#5707); from `.xLarge` up, the last, one to a row. A title wider than its row wraps inside its button, never cut.
+    /// A stage with nowhere to go draws no row at all. At accessibility3 and above "Start a minute earlier" is left off,
+    /// so the stacked card keeps within its height budget (#4171).
     @ViewBuilder
     private var buttons: some View {
-        let actions = card.shownActions(atAccessibility3OrLarger: dynamicTypeSize >= .accessibility3)
-        if !actions.isEmpty {
-            let row = isLargeText ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-            row { ForEach(actions, id: \.job) { button($0) } }
+        let arrangements = card.buttonArrangements(atAccessibility3OrLarger: dynamicTypeSize >= .accessibility3)
+        if let stacked = arrangements.last {
+            if isLargeText || arrangements.count == 1 {
+                rows(stacked)
+            } else {
+                // Each arrangement's ideal width is its titles on one line, so the first that fits is the first that draws
+                // every title whole.
+                ViewThatFits(in: .horizontal) {
+                    ForEach(arrangements.indices, id: \.self) { rows(arrangements[$0]) }
+                }
+            }
         }
     }
 
-    private func button(_ action: PinnedMarginCard.Action) -> some View {
-        // Held for a moment while a Margin is being recorded: dimmed, not hidden, and `SecondaryButtonStyle` has no disabled look.
+    private func rows(_ arrangement: [[PinnedMarginCard.Action]]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(arrangement.indices, id: \.self) { index in
+                let row = arrangement[index]
+                // A quiet button on a row of its own under the others is centred, like a "Not now" under a sheet's buttons.
+                let centred = index > 0 && row.allSatisfy { $0.prominence == .quiet }
+                HStack(spacing: 8) {
+                    ForEach(row, id: \.job) { button($0, fills: fills($0, in: row)) }
+                }
+                .frame(maxWidth: centred ? .infinity : nil, alignment: .center)
+            }
+        }
+    }
+
+    /// The button that takes the rest of its row: the first non-quiet one that isn't Retry, or a non-quiet button alone on
+    /// its row. Every other button sits at its own width, so an arrangement draws at the width `ViewThatFits` measured.
+    private func fills(_ action: PinnedMarginCard.Action, in row: [PinnedMarginCard.Action]) -> Bool {
+        guard action.prominence != .quiet else { return false }
+        if row.count == 1 { return true }
+        return row.first { $0.prominence != .quiet && $0.job != .retry }?.job == action.job
+    }
+
+    private func button(_ action: PinnedMarginCard.Action, fills: Bool) -> some View {
+        // Held for a moment while a Margin is being recorded: dimmed by its style, not hidden.
         let held = action.job.followsNavigationLock && navigationLocked
         // The identifier goes on the button itself, not on a container around the switch (#2898).
-        return styledButton(action)
+        return styledButton(action, fills: fills)
             .disabled(held)
-            .opacity(held ? 0.45 : 1)
             .accessibilityFocused($focusedPart, equals: .button(action.job))
             .accessibilityHint(action.hint)
             .accessibilityIdentifier(identifier(action.job))
     }
 
+    /// The arrival preview's two looks (#5707): lime for the main button, dark with a hairline for the others.
     @ViewBuilder
-    private func styledButton(_ action: PinnedMarginCard.Action) -> some View {
+    private func styledButton(_ action: PinnedMarginCard.Action, fills: Bool) -> some View {
         switch action.prominence {
         case .primary:
-            Button { perform(action.job) } label: { wide(action.title, symbol(action.job), shares: action.job != .retry) }
-                .buttonStyle(PrimaryButtonStyle())
+            Button { perform(action.job) } label: { label(action, fills: fills) }
+                .buttonStyle(ListeningPrimaryButtonStyle())
         case .secondary:
-            Button { perform(action.job) } label: { wide(action.title, symbol(action.job), shares: action.job != .retry) }
-                .buttonStyle(SecondaryButtonStyle())
+            Button { perform(action.job) } label: { label(action, fills: fills) }
+                .buttonStyle(ListeningSecondaryButtonStyle())
         case .quiet:
-            Button { perform(action.job) } label: { Text(action.title).minimumTapTarget() }
-                .font(.subheadline.weight(.semibold))
+            Button { perform(action.job) } label: { Text(action.title).multilineTextAlignment(.center).minimumTapTarget() }
+                .font(Self.quietFont)
                 .foregroundStyle(.white.opacity(0.85))
         }
     }
 
-    /// Retry keeps the room its word needs; the other button takes the rest of the row, so "Skip this Margin" fits.
-    private func wide(_ title: String, _ systemImage: String, shares: Bool = true) -> some View {
-        Label(title, systemImage: systemImage)
-            .lineLimit(isLargeText ? nil : 1)
-            .minimumScaleFactor(isLargeText ? 1 : 0.8)
-            .frame(maxWidth: shares ? .infinity : nil)
-            .layoutPriority(shares ? 0 : 1)
+    static let quietFont = Font.subheadline.weight(.semibold)
+
+    /// No line limit and no shrinking: a title wider than its button wraps, centred.
+    private func label(_ action: PinnedMarginCard.Action, fills: Bool) -> some View {
+        Label(action.title, systemImage: Self.symbol(action.job))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: fills ? .infinity : nil)
+            .layoutPriority(fills ? 0 : 1)
     }
 
     /// The identifiers the UI tests already look for, kept on the same jobs.
@@ -314,7 +345,7 @@ struct PinnedMarginCardBody: View {
         }
     }
 
-    private func symbol(_ job: PinnedMarginCard.Action.Job) -> String {
+    static func symbol(_ job: PinnedMarginCard.Action.Job) -> String {
         switch job {
         case .goToNextMargin: "forward.end.alt.fill"
         case .skipThisMargin: "forward.end.fill"
