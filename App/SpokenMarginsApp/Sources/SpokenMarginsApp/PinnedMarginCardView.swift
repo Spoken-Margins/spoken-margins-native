@@ -190,6 +190,8 @@ struct PinnedMarginCardBody: View {
                     .foregroundStyle(.white)
                     // Wraps at every size: the one-line rule (#3597) shrank and then cut a long name (#5707). A long
                     // name can add a line between stages; a cut one was worse.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .fixedSize(horizontal: false, vertical: true)
                     .numericTextTransition()
                     .accessibilityFocused($focusedPart, equals: .headline)
@@ -256,7 +258,13 @@ struct PinnedMarginCardBody: View {
     private var buttons: some View {
         let arrangements = card.buttonArrangements(atAccessibility3OrLarger: dynamicTypeSize >= .accessibility3)
         if let stacked = arrangements.last {
-            if isLargeText || arrangements.count == 1 {
+            if true {
+                // MUTATION (#5707 proof): the old one row below .xLarge.
+                let all = arrangements.first!.flatMap { $0 }
+                if isLargeText { rows(stacked) } else {
+                    HStack(spacing: 8) { ForEach(all, id: \.job) { button($0, fills: $0.prominence != .quiet && $0.job != .retry) } }
+                }
+            } else if isLargeText || arrangements.count == 1 {
                 rows(stacked)
             } else {
                 // Each arrangement's ideal width is its titles on one line, so the first that fits is the first that draws
@@ -324,6 +332,8 @@ struct PinnedMarginCardBody: View {
     private func label(_ action: PinnedMarginCard.Action, fills: Bool) -> some View {
         Label(action.title, systemImage: Self.symbol(action.job))
             .multilineTextAlignment(.center)
+            .lineLimit(isLargeText ? nil : 1)
+            .minimumScaleFactor(isLargeText ? 1 : 0.8)
             .frame(maxWidth: fills ? .infinity : nil)
             .layoutPriority(fills ? 0 : 1)
     }
