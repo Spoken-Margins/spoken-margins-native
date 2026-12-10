@@ -662,7 +662,7 @@ struct ExportIncludeSection: View {
                 ExportIncludeIcon(toggle: toggle)
             }
         }
-        .tint(AppColors.primaryAction)
+        .tint(AppColors.evergreen)
         .accessibilityHint(toggle.hint)
     }
 }
