@@ -101,8 +101,9 @@ extension Gate1AppModel {
 
 extension Gate1AppModel {
     /// The sleep timer has paused playback: the banner and one soft tap, for a listener whose phone is face down (#1978).
+    /// End of Item gets the banner and no tap: the item ended on its own, and a tap could wake the sleeper (#5736).
     func sleepTimerExpired(_ mode: SleepTimerMode) {
-        AppHaptics.play(.ended)
-        reportConfirmation(SleepTimerPolicy.expiryConfirmation(mode: mode))
+        if mode != .endOfItem { AppHaptics.play(.ended) }
+        reportConfirmation(SleepTimerPolicy.expiryConfirmation(mode: mode, noun: sleepTimerNoun))
     }
 }

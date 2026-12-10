@@ -1592,7 +1592,7 @@ final class Gate1AppModel: ObservableObject {
         followedPlayIntent.cancel() // the listener moved on: a pending Play now must not take over (#2124)
         applyMusicMixDecision(at: "start_new")
         cancelSkimBridge(restoringOrigin: true, resumeSource: false)
-        cancelSleepTimer()
+        cancelSleepTimerUnlessCarried(into: id) // a minutes timer the queue carried into this item keeps running (#5736)
         sharedMarginOffers.removeAll()
         pendingImportedCommentary = nil
         stopSpeechPreviews()
@@ -1643,7 +1643,7 @@ final class Gate1AppModel: ObservableObject {
         noteCatchUp(.otherItemOpened)
         followedPlayIntent.cancel() // the listener moved on: a pending Play now must not take over (#2124)
         applyMusicMixDecision(at: "resume_session")
-        cancelSleepTimer()
+        cancelSleepTimerUnlessCarried(into: session.itemId) // #5736, as in `startNewSession`
         sharedMarginOffers.removeAll()
         pendingImportedCommentary = nil
         guard !requireTermsDecisionBeforePlayback(.resumeSession(session.id)) else { return }

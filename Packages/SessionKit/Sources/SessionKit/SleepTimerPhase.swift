@@ -23,6 +23,7 @@ extension SleepTimerPolicy {
 
     /// The phase at `now`. A timer by minutes counts down to its deadline. "End of chapter" counts down the media
     /// time left in the chapter, so it also warns and fades; it reads `running` when the chapter can't be found.
+    /// "End of item" always reads `running`: it has no cue and no fade (#5736).
     public static func phase(
         state: SleepTimerState, now: Date, currentMediaTimeMs: Int?, chapters: [MediaTimelineChapter]
     ) -> SleepTimerPhase {
@@ -31,6 +32,9 @@ extension SleepTimerPolicy {
             return .inactive
         case .expiryDeferred:
             return .ended
+        case .armed(.endOfItem, _, _):
+            // The item ends on its own: no cue and no fade that could wake a sleeper (#5736).
+            return .running
         case .armed(_, let deadline?, _):
             return phase(secondsLeft: deadline.timeIntervalSince(now))
         case .armed(_, nil, let chapterId):

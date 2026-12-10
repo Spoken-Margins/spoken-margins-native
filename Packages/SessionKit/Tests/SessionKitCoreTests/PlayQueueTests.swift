@@ -105,6 +105,36 @@ final class PlayQueueTests: XCTestCase {
         XCTAssertFalse(PlayQueueAdvance.shouldAdvance(from: finished, to: finished))
     }
 
+    /// #5736: what a sleep timer means at an item's end. End of Item, End of Chapter, a deferred expiry and minutes
+    /// whose time is up stop here, checked before the queue; minutes with time left carry on into the next item.
+    func testASleepTimerAtTheFinishEdgeStopsOrCarriesOn() {
+        var playing = snapshot(session: "s1", item: "a", phase: .itemPlayback)
+        playing.status = .playing
+        var finished = playing
+        finished.phase = .finished
+        finished.status = .paused
+        finished.currentPlaybackProgressPercent = 100
+        let rows: [(SleepTimerQueueGate, Bool, PlayQueueAdvance.Decision, String)] = [
+            (.none, true, .advance, "no timer"),
+            (.carryOn, true, .advanceCarryingSleepTimer, "minutes with time left"),
+            (.carryOn, false, .skipped(.queueEmpty), "minutes with time left, nothing queued"),
+            (.stopHere(.endOfItem), true, .skipped(.sleepTimerEndOfItem), "end of item"),
+            (.stopHere(.endOfItem), false, .skipped(.sleepTimerEndOfItem), "end of item, nothing queued"),
+            (.stopHere(.expired), true, .skipped(.sleepTimerExpired), "minutes at the deadline"),
+            (.stopHere(.deferred), true, .skipped(.sleepTimerDeferred), "deferred by a recording"),
+            (.stopHere(.chapter), true, .skipped(.sleepTimerChapter), "end of chapter"),
+        ]
+        for (gate, hasNext, expected, label) in rows {
+            let decision = PlayQueueAdvance.decision(from: playing, to: finished, gate: gate, queueHasNext: hasNext)
+            XCTAssertEqual(decision, expected, label)
+            XCTAssertEqual(decision?.advances, expected == .advance || expected == .advanceCarryingSleepTimer, label)
+        }
+        XCTAssertEqual(PlayQueueAdvance.Decision.skipped(.sleepTimerEndOfItem).diagnosticFields,
+                       ["outcome": "skipped", "reason": "sleep_timer_end_of_item"])
+        // A timer never turns an ordinary change into an end.
+        XCTAssertNil(PlayQueueAdvance.decision(from: playing, to: playing, gate: .stopHere(.endOfItem), queueHasNext: true))
+    }
+
     /// #5358: every end gets one decision, for the advance and for Diagnostics; an ordinary change gets none.
     func testEachEndGetsOneDecisionWithItsReason() {
         var playing = snapshot(session: "s1", item: "a", phase: .itemPlayback)
@@ -114,28 +144,30 @@ final class PlayQueueTests: XCTestCase {
         finished.phase = .finished
         finished.status = .paused
         finished.currentPlaybackProgressPercent = 100
-        XCTAssertEqual(PlayQueueAdvance.decision(from: playing, to: finished, sleepTimerActive: false, queueHasNext: true), .advance)
-        XCTAssertEqual(PlayQueueAdvance.decision(from: playing, to: finished, sleepTimerActive: true, queueHasNext: true),
-                       .skipped(.sleepTimer))
-        XCTAssertEqual(PlayQueueAdvance.decision(from: playing, to: finished, sleepTimerActive: false, queueHasNext: false),
+        XCTAssertEqual(PlayQueueAdvance.decision(from: playing, to: finished, gate: .none, queueHasNext: true), .advance)
+        XCTAssertEqual(PlayQueueAdvance.decision(from: playing, to: finished, gate: .stopHere(.endOfItem), queueHasNext: true),
+                       .skipped(.sleepTimerEndOfItem))
+        XCTAssertEqual(PlayQueueAdvance.decision(from: playing, to: finished, gate: .none, queueHasNext: false),
                        .skipped(.queueEmpty))
-        XCTAssertNil(PlayQueueAdvance.decision(from: finished, to: finished, sleepTimerActive: false, queueHasNext: true))
+        XCTAssertNil(PlayQueueAdvance.decision(from: finished, to: finished, gate: .none, queueHasNext: true))
 
         // Stopped at its end without the finish edge: what a skip to the end of an article used to do.
         var stoppedAtEnd = finished
         stoppedAtEnd.phase = .itemPlayback
-        XCTAssertEqual(PlayQueueAdvance.decision(from: playing, to: stoppedAtEnd, sleepTimerActive: false, queueHasNext: true),
+        XCTAssertEqual(PlayQueueAdvance.decision(from: playing, to: stoppedAtEnd, gate: .none, queueHasNext: true),
                        .skipped(.noFinishEdge))
         // A pause in the middle is no end.
         var pausedMidway = stoppedAtEnd
         pausedMidway.currentPlaybackProgressPercent = 40
-        XCTAssertNil(PlayQueueAdvance.decision(from: playing, to: pausedMidway, sleepTimerActive: false, queueHasNext: true))
+        XCTAssertNil(PlayQueueAdvance.decision(from: playing, to: pausedMidway, gate: .none, queueHasNext: true))
         // Nor is a change of session or of target (a Margin's playback ending, a new item starting).
         var otherTarget = stoppedAtEnd
         otherTarget.targetId = "turn-1"
-        XCTAssertNil(PlayQueueAdvance.decision(from: playing, to: otherTarget, sleepTimerActive: false, queueHasNext: true))
+        XCTAssertNil(PlayQueueAdvance.decision(from: playing, to: otherTarget, gate: .none, queueHasNext: true))
 
         XCTAssertEqual(PlayQueueAdvance.Decision.advance.diagnosticFields, ["outcome": "advanced"])
+        XCTAssertEqual(PlayQueueAdvance.Decision.advanceCarryingSleepTimer.diagnosticFields,
+                       ["outcome": "advanced", "timer": "carried"])
         XCTAssertEqual(PlayQueueAdvance.Decision.skipped(.noFinishEdge).diagnosticFields,
                        ["outcome": "skipped", "reason": "no_finish_edge"])
     }

@@ -130,16 +130,21 @@ public enum PlayQueueAdvance {
     /// change that is no end at all, so Diagnostics gets one line per end, never one per tick.
     ///
     /// - `advance`: the finish edge with a queued item ready, and no sleep timer running.
-    /// - `skipped(.sleepTimer)`: the finish edge while a sleep timer runs; the listener asked for the audio to stop.
+    /// - `advanceCarryingSleepTimer`: the same, while a minutes timer still has time left (#5736); the timer keeps its
+    ///   deadline in the next item.
+    /// - `skipped(<sleep timer reason>)`: the finish edge while the sleep timer says stop here: End of Item, End of
+    ///   Chapter, a deferred expiry, or minutes whose time is up (#5736). Checked before the queue, so End of Item
+    ///   stops the same way with nothing queued.
     /// - `skipped(.queueEmpty)`: the finish edge with nothing available in the queue.
     /// - `skipped(.noFinishEdge)`: the same session stopped at its end (paused, at the end percent) without moving
     ///   into `.finished`, so the queue could not see a finish. This was the #5358 skip to the end of an article.
     public static func decision(
-        from previous: SessionSnapshot, to current: SessionSnapshot, sleepTimerActive: Bool, queueHasNext: Bool
+        from previous: SessionSnapshot, to current: SessionSnapshot, gate: SleepTimerQueueGate, queueHasNext: Bool
     ) -> Decision? {
         if shouldAdvance(from: previous, to: current) {
-            if sleepTimerActive { return .skipped(.sleepTimer) }
-            return queueHasNext ? .advance : .skipped(.queueEmpty)
+            if case .stopHere(let reason) = gate { return .skipped(SkipReason(reason)) }
+            guard queueHasNext else { return .skipped(.queueEmpty) }
+            return gate == .carryOn ? .advanceCarryingSleepTimer : .advance
         }
         guard previous.status.isPlaybackActive, current.status == .paused, current.phase != .finished,
               current.currentPlaybackProgressPercent >= ItemFinishedRule.atEndPercent,
@@ -151,24 +156,51 @@ public enum PlayQueueAdvance {
 
     public enum Decision: Equatable, Sendable {
         case advance
+        /// An advance while a minutes sleep timer still has time left: it keeps running in the next item (#5736).
+        case advanceCarryingSleepTimer
         case skipped(SkipReason)
+
+        /// True when the next queued item starts.
+        public var advances: Bool {
+            switch self {
+            case .advance, .advanceCarryingSleepTimer: return true
+            case .skipped: return false
+            }
+        }
 
         /// The Diagnostics fields: the outcome and, for a skip, its reason. No ids or titles.
         public var diagnosticFields: [String: String] {
             switch self {
             case .advance: return ["outcome": "advanced"]
+            case .advanceCarryingSleepTimer: return ["outcome": "advanced", "timer": "carried"]
             case .skipped(let reason): return ["outcome": "skipped", "reason": reason.rawValue]
             }
         }
     }
 
     public enum SkipReason: String, Equatable, Sendable {
-        case sleepTimer = "sleep_timer"
+        /// End of Item: the item ended where the listener asked to stop (#5736).
+        case sleepTimerEndOfItem = "sleep_timer_end_of_item"
+        /// A minutes timer whose time was up at the end (#5736).
+        case sleepTimerExpired = "sleep_timer_expired"
+        /// A timer whose time was up during a recording, waiting for it to finish.
+        case sleepTimerDeferred = "sleep_timer_deferred"
+        /// End of Chapter, with the item ending first.
+        case sleepTimerChapter = "sleep_timer_chapter"
         case queueEmpty = "queue_empty"
         case noFinishEdge = "no_finish_edge"
         /// The queued item was taken off the queue but did not start (recording a Margin, an episode that can't
         /// play offline). Recorded by the app after its start, not by `decision`.
         case startRefused = "start_refused"
+
+        init(_ reason: SleepTimerQueueGate.StopReason) {
+            switch reason {
+            case .endOfItem: self = .sleepTimerEndOfItem
+            case .expired: self = .sleepTimerExpired
+            case .deferred: self = .sleepTimerDeferred
+            case .chapter: self = .sleepTimerChapter
+            }
+        }
     }
 }
 
