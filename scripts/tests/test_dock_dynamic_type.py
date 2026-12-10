@@ -90,7 +90,8 @@ class DockDynamicTypeTests(unittest.TestCase):
         settle = playback[playback.index("private func settleColumnPlanSoon()"):playback.index("private var columnLayoutProbeView")]
         self.assertNotIn("layoutPassed", settle)
         self.assertNotIn("pass:", settle)
-        self.assertIn("if columnSettler.wantsSettleAfterLayout { columnLayoutProbe &+= 1 }", settle)
+        self.assertIn("if columnSettler.wantsSettleAfterLayout, !columnLayoutProbePending {", settle)
+        self.assertIn("columnLayoutProbePending = false", action, "the pending request clears when its pass arrives")
         tail = settle[settle.index("columnSettler.settle("):]
         self.assertNotIn("settleColumnPlanSoon()", tail, "a re-settle waits for the probe, not the next turn")
         self.assertIn("{ columnLayoutProbeView }", playback, "the probe is drawn in the column")

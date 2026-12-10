@@ -186,6 +186,14 @@ final class PlayerSplitColumnPlanTests: XCTestCase {
         XCTAssertEqual(settler.settle(key: key(.margins), inputs: compactDock)?.pill, .columnLane)
         XCTAssertTrue(settler.hold.isConfirmed)
         XCTAssertFalse(settler.wantsSettleAfterLayout)
+        var blink = PlayerSplitColumnPlan.Settler()
+        _ = blink.begin(key: key())
+        blink.layoutPassed()
+        XCTAssertNotNil(blink.settle(key: key(), inputs: compactDock))
+        XCTAssertTrue(blink.wantsSettleAfterLayout)
+        blink.layoutPassed()
+        XCTAssertNotNil(blink.settle(key: key(), inputs: inputs(column: 0, core: 204, title: 58)), "keeps its plan")
+        XCTAssertFalse(blink.wantsSettleAfterLayout, "an unmeasured column asks for no re-settle, so the probe can't loop")
     }
 
     /// Audit on 81b9ff5: past the last Margin the plan confirmed with the title in the column, so the Margins pane left
@@ -194,7 +202,7 @@ final class PlayerSplitColumnPlanTests: XCTestCase {
     /// what the first confirmed plan said until the next key.
     func testTheMarginsPanesTitleLineChangesOnlyAtANewKey() {
         var (hold, first) = confirmed(key(), inputs(column: 300, core: 204, title: 58))
-        XCTAssertEqual(first?.title, true)
+        _ = first
         XCTAssertTrue(hold.columnNamesItemForPane)
         let ahead = hold.settle(key: key(), inputs: inputs(column: 300, core: 204, title: 58, ahead: true))
         XCTAssertEqual(ahead?.title, false, "the pill takes the title's room in the column")

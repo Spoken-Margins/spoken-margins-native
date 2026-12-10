@@ -135,6 +135,9 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
         private var provisionalSettles = 0
         /// The column's title as the first confirmed plan under this key had it (audit on 81b9ff5).
         private var titleAtConfirm: Bool?
+        /// The last settle under this key had the column, its core and Now's row measured. One that didn't changed
+        /// nothing, so it asks for no re-settle: the heights' own change settles again (review on 9017661).
+        public private(set) var lastSettleMeasured = false
         /// After this many provisional settles the plan is confirmed anyway, so a height that wobbles can't keep it open.
         static let provisionalLimit = 8
 
@@ -153,6 +156,7 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
             lastPass = nil
             provisionalSettles = 0
             titleAtConfirm = nil
+            lastSettleMeasured = false
             return nil
         }
 
@@ -164,9 +168,12 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
         /// `pass` names the layout pass the inputs were read in: a settle with the pass of the last provisional settle
         /// decides afresh but neither confirms nor counts toward `provisionalLimit`. Nil is a pass of its own.
         public mutating func settle(key: Key, inputs: Inputs, pass: Int? = nil) -> PlayerSplitColumnPlan? {
-            guard key == self.key, inputs.column > 0, inputs.core > 0, key.pane != .now || inputs.nowRow > 0 else {
+            guard key == self.key else { return plan }
+            guard inputs.column > 0, inputs.core > 0, key.pane != .now || inputs.nowRow > 0 else {
+                lastSettleMeasured = false
                 return plan
             }
+            lastSettleMeasured = true
             let wasConfirmed = isConfirmed
             let samePass = pass != nil && pass == lastPass && provisionalSettles > 0
             if !wasConfirmed, !samePass {
@@ -224,7 +231,7 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
         }
 
         /// The plan is still provisional: settle again once the next layout pass has been delivered.
-        public var wantsSettleAfterLayout: Bool { hold.plan != nil && !hold.isConfirmed }
+        public var wantsSettleAfterLayout: Bool { hold.plan != nil && !hold.isConfirmed && hold.lastSettleMeasured }
 
         public var columnNamesItemForPane: Bool { hold.columnNamesItemForPane }
     }

@@ -84,6 +84,9 @@ struct PlaybackScreen: View {
     /// action runs once that layout pass is delivered, and only that action moves the settler's layout pass (audit on
     /// 81b9ff5: a pass counted per settle let a re-settle that ran before any new layout confirm stale heights).
     @State private var columnLayoutProbe = 0
+    /// A probe request waits for its layout pass. The width is 0 or 1 pt, so a second bump before that pass would put it
+    /// back and the pass would never be delivered (review on 9017661): one request at a time.
+    @State private var columnLayoutProbePending = false
     /// Ties the full and compact docks' back, play and forward together, so the transport moves between them (#5803).
     @Namespace private var transportNamespace
     @State private var splitTitleHeights = PlayerSplitColumnTitleHeights()
@@ -756,7 +759,10 @@ struct PlaybackScreen: View {
             heldColumnPlan = plan
             columnPlanSettled = true
             // A provisional plan settles again once its own layout has been delivered: the probe's geometry action.
-            if columnSettler.wantsSettleAfterLayout { columnLayoutProbe &+= 1 }
+            if columnSettler.wantsSettleAfterLayout, !columnLayoutProbePending {
+                columnLayoutProbePending = true
+                columnLayoutProbe &+= 1
+            }
         }
     }
 
@@ -767,6 +773,7 @@ struct PlaybackScreen: View {
         Color.clear
             .frame(width: CGFloat(columnLayoutProbe & 1), height: 0)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
+                columnLayoutProbePending = false
                 columnSettler.layoutPassed()
                 settleColumnPlanSoon()
             }
