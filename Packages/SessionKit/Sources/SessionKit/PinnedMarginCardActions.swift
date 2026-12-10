@@ -1,6 +1,7 @@
 import Foundation
 
-/// The buttons on the pinned Margin card (#3597): one row, one button per job, and none that has nowhere to go. Titles
+/// The buttons on the pinned Margin card (#3597): one button per job, none that has nowhere to go, in the flattest rows
+/// that keep every title whole (#5707). Titles
 /// and VoiceOver hints come from the stage and the press the Next Margin button would make, so a button never says
 /// something its tap does not do. The view maps each `Job` to the model call it already had.
 extension PinnedMarginCard {
@@ -52,6 +53,28 @@ extension PinnedMarginCard {
     /// layout test both read this, so they can't disagree about which buttons are on the card.
     public func shownActions(atAccessibility3OrLarger large: Bool) -> [Action] {
         large ? actions.filter { $0.job != .startEarlier } : actions
+    }
+
+    /// The ways the card may lay out `shownActions` in rows, flattest first (#5707). The view draws the first one in which
+    /// every button's whole title fits on one line, and the last one from `.xLarge` up, so no button is ever cut:
+    /// 1. one row, every button;
+    /// 2. the first non-quiet button with every quiet button, then each other button on a row of its own;
+    /// 3. each non-quiet button on a row of its own, then the quiet buttons on the last row.
+    /// A card with no non-quiet button has only the first. Repeats are dropped (a main button and its quiet exit make
+    /// the first two the same). Empty when the card draws no buttons.
+    public func buttonArrangements(atAccessibility3OrLarger large: Bool) -> [[[Action]]] {
+        let shown = shownActions(atAccessibility3OrLarger: large)
+        guard !shown.isEmpty else { return [] }
+        let loud = shown.filter { $0.prominence != .quiet }
+        let quiet = shown.filter { $0.prominence == .quiet }
+        var candidates = [[shown]]
+        if let first = loud.first {
+            candidates.append([[first] + quiet] + loud.dropFirst().map { [$0] })
+            candidates.append(loud.map { [$0] } + (quiet.isEmpty ? [] : [quiet]))
+        }
+        return candidates.reduce(into: []) { kept, rows in
+            if !kept.contains(rows) { kept.append(rows) }
+        }
     }
 
     /// "Start a minute earlier", where the card offers it: a friend's Margin (never the listener's own), a listening with a
