@@ -133,6 +133,13 @@ final class ZoteroNoteSync: ObservableObject {
         return try? JSONDecoder().decode(ZoteroKeyAccess.self, from: data)
     }
 
+    /// Sending to Zotero is switched on for a connected key, read from UserDefaults alone, so "Where your Margins go"
+    /// counts Zotero as a place Margins go without waking the sync (#4342 audit on e10e4ac, the sibling of Readwise's
+    /// `ReadwiseHighlightSync.isEnabledStored`). A paused key still counts: the row says "Zotero paused", never "In the app".
+    nonisolated static func isSendingStored(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: enabledKey) && storedAccess(in: defaults) != nil
+    }
+
     nonisolated static func store(access: ZoteroKeyAccess?, in defaults: UserDefaults) {
         if let access, let data = try? JSONEncoder().encode(access) {
             defaults.set(data, forKey: keyAccessKey)

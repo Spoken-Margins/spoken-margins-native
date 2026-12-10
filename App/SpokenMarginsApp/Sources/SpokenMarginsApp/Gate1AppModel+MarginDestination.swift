@@ -136,6 +136,10 @@ final class MarginDestinationReopen: ObservableObject {
 
 extension MarginOutputCoordinator {
     /// A notes app takes the listener's Margins: a delivery destination, a grown-notes folder (#5554 Design, Screen 5), or
-    /// Readwise, which My notes also connects (#5554 audit on bd41be3: Readwise then read "Kept in your Margins tab.").
-    var hasNotesFolder: Bool { !destinations.isEmpty || !grownDestinations.isEmpty || ReadwiseHighlightSync.isEnabledStored }
+    /// Readwise, which My notes also connects (#5554 audit on bd41be3: Readwise then read "Kept in your Margins tab."), or
+    /// Zotero sending notes (#4342 audit on e10e4ac: Settings read "In the app" under a Zotero row).
+    var hasNotesFolder: Bool {
+        !destinations.isEmpty || !grownDestinations.isEmpty || ReadwiseHighlightSync.isEnabledStored
+            || ZoteroNoteSync.isSendingStored()
+    }
 }
