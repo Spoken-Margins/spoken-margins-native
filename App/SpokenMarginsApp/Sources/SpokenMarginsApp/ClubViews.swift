@@ -39,13 +39,52 @@ struct ClubFaceView: View {
         : UIColor(red: 0x4E / 255, green: 0x5F / 255, blue: 0x57 / 255, alpha: 1) })
 }
 
-/// A club's avatar: a soft green circle holding up to three of the latest posters' faces. An empty club shows the
-/// listener's own face.
-struct ClubAvatarView: View {
+/// How far a club's faces grow with Dynamic Type (#5782): with the text, but never past `cap` times their default size,
+/// so a faces line or a row never runs off the screen.
+enum ClubFaceScale {
+    /// The faces lines beside a sentence: 26 pt grows to about 47 pt.
+    static let lineCap: CGFloat = 1.8
+    /// The avatar on Following and the Follow sheet: 56 pt grows to 84 pt.
+    static let avatarCap: CGFloat = 1.5
+
+    static func size(_ base: CGFloat, scale: CGFloat, cap: CGFloat) -> CGFloat {
+        base * min(scale, cap)
+    }
+}
+
+/// Up to three overlapping faces, as the club screen's header and the Post sheet draw them, growing with the text
+/// around them up to `ClubFaceScale.lineCap` (#5782).
+struct ClubFacesLine: View {
     let faces: [ClubFeed.Face]
-    var size: CGFloat = 56
+    /// How much each face covers the one before it at the default size; it grows with the faces.
+    var overlap: CGFloat = 7
+    @ScaledMetric(relativeTo: .subheadline) private var scale: CGFloat = 1
 
     var body: some View {
+        let size = ClubFaceScale.size(26, scale: scale, cap: ClubFaceScale.lineCap)
+        HStack(spacing: -overlap * size / 26) {
+            ForEach(Array(faces.prefix(3).enumerated()), id: \.offset) { _, face in
+                ClubFaceView(face: face, size: size)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A club's avatar: a soft green circle holding up to three of the latest posters' faces. An empty club shows the
+/// listener's own face. It grows with Dynamic Type up to `ClubFaceScale.avatarCap` (#5782).
+struct ClubAvatarView: View {
+    let faces: [ClubFeed.Face]
+    private let baseSize: CGFloat
+    @ScaledMetric(relativeTo: .headline) private var scale: CGFloat = 1
+
+    init(faces: [ClubFeed.Face], size: CGFloat = 56) {
+        self.faces = faces
+        baseSize = size
+    }
+
+    var body: some View {
+        let size = ClubFaceScale.size(baseSize, scale: scale, cap: ClubFaceScale.avatarCap)
         ZStack {
             Circle().fill(AppColors.softGreen)
             let shown = faces.isEmpty ? [ClubFeed.Face.you] : Array(faces.prefix(3))
