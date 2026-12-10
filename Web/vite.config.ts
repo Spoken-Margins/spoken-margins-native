@@ -7,12 +7,18 @@
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { e2eSilence } from './e2e/silence/silence-plugin.ts';
 
 /** Build files only a listener who turns transcription on needs: the transcription worker and its chunks. */
 const OPT_IN_DIR = 'assets/opt-in/';
+/**
+ * Build files that need the network to do anything, so the offline shell leaves them out and the service worker fetches
+ * them as any other request: the landmark scan of a streamed podcast (#6017, src/app/landmark-runtime.ts), and the ink
+ * animations a friend opens from the app card (#5802, src/app/screens/AnswerOffer.tsx).
+ */
+const ONLINE_DIR = 'assets/online/';
 
 /**
  * The Margins tab's constants and control labels, from the cases file SessionKit also runs (part of #3216), so the web
@@ -36,7 +42,7 @@ function serviceWorker(): Plugin {
       // The transcription worker (about 546 KB) is opt-in too (#2977): the service worker keeps it only once a
       // listener who turned transcription on has loaded it, so it still works offline after that.
       const optIn = files.filter((name) => name.startsWith(OPT_IN_DIR));
-      const shellFiles = files.filter((name) => !name.startsWith(OPT_IN_DIR));
+      const shellFiles = files.filter((name) => !name.startsWith(OPT_IN_DIR) && !name.startsWith(ONLINE_DIR));
       const shell = ['./', ...shellFiles.map((name) => `./${name}`), './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
       const version = createHash('sha256').update(files.sort().join('\n')).digest('hex').slice(0, 12);
       const code = readFileSync(source, 'utf8')
@@ -53,7 +59,16 @@ export default defineConfig({
   // e2eSilence() adds nothing unless VITE_E2E_SILENT=1, which only the Playwright web servers set (#3375).
   plugins: [react(), serviceWorker(), e2eSilence()],
   define: { __MARGINS_CONTROL_CENTER_WORDS__: marginsControlCenterWords() },
-  build: { target: 'es2022', sourcemap: false },
+  build: {
+    target: 'es2022',
+    sourcemap: false,
+    rolldownOptions: {
+      output: {
+        // The ink animations behind "See what it does" (#5802) load when a friend opens them, so they stay out of the shell too.
+        chunkFileNames: (chunk) => (chunk.name === 'landmark-runtime' || chunk.name === 'ink-journeys' ? `${ONLINE_DIR}[name]-[hash].js` : 'assets/[name]-[hash].js'),
+      },
+    },
+  },
   // The transcription worker (src/transcribe/worker.ts) loads transformers.js, which splits into chunks. They are
   // written under OPT_IN_DIR, so the service worker leaves them out of the shell everyone downloads.
   worker: {
@@ -61,4 +76,7 @@ export default defineConfig({
     rolldownOptions: { output: { entryFileNames: `${OPT_IN_DIR}[name]-[hash].js`, chunkFileNames: `${OPT_IN_DIR}[name]-[hash].js` } },
   },
   preview: { port: 4173, strictPort: true },
+  // The friend's "See what it does" (#5802) plays the owner-approved ink animations as they are, imported `?raw` from
+  // Design/ink-journeys/, which sits outside this folder: the dev server may serve that one folder too.
+  server: { fs: { allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL('../Design/ink-journeys/', import.meta.url))] } },
 });

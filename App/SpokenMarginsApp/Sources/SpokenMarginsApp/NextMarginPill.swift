@@ -12,6 +12,20 @@ import SwiftUI
 struct NextMarginPill: View {
     @EnvironmentObject private var model: Gate1AppModel
     @State private var playbackTick = 0 // the countdown follows the playhead (#2074)
+    /// In the compact dock's lane (#5803) the pill keeps its last shape while the lane fades out. The pill follows the
+    /// playback clock itself, so it turned empty a frame before the lane's fade began and the pill vanished in one frame
+    /// (Test Desk on f6c8651, 4 of 4). The held pill takes no taps and VoiceOver skips it.
+    let holdsLastShapeWhileHidden: Bool
+    /// The gap on its right: 16 pt from the screen's edge, and none in the split's column, whose right edge it shares
+    /// with the pencil and the progress line (#5623).
+    let trailingMargin: CGFloat
+    @State private var lastShown: NextMarginPillState = .hidden
+
+    /// Spelled out: the private state above would make the memberwise initializer private.
+    init(holdsLastShapeWhileHidden: Bool = false, trailingMargin: CGFloat = NextMarginPillFrame.edgeMargin) {
+        self.holdsLastShapeWhileHidden = holdsLastShapeWhileHidden
+        self.trailingMargin = trailingMargin
+    }
 
     /// The morph between the shapes: 0.25 s, instant under Reduce Motion (`withMotion`, `motionAnimation`).
     private static let morph = Animation.easeInOut(duration: 0.25)
@@ -19,7 +33,8 @@ struct NextMarginPill: View {
     var body: some View {
         let _ = playbackTick
         let source = MarginsTabSource(model: model)
-        let state: NextMarginPillState = model.recordingNavigationIsLocked ? .hidden : source.pillState(model: model)
+        let live: NextMarginPillState = model.recordingNavigationIsLocked ? .hidden : source.pillState(model: model)
+        let state: NextMarginPillState = live == .hidden && holdsLastShapeWhileHidden ? lastShown : live
         Group {
             switch state {
             case .off: offPill(source)
@@ -29,9 +44,23 @@ struct NextMarginPill: View {
             }
         }
         .motionAnimation(Self.morph, value: Self.shape(state))
-        .modifier(NextMarginPillFrame())
+        .allowsHitTesting(state == live)
+        .accessibilityHidden(state != live)
+        .modifier(NextMarginPillFrame(trailing: trailingMargin))
         .padding(.bottom, 6)
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
+        .onChange(of: live, initial: true) { _, shown in
+            if holdsLastShapeWhileHidden, shown != .hidden { lastShown = shown }
+        }
+    }
+
+    /// Whether the pill draws anything. On Timeline and Margins it sits in a lane of its own above the compact dock,
+    /// which is there only while this is true, so the list ends above the pill instead of under it (#5803, #5775).
+    @MainActor
+    static func isShowing(model: Gate1AppModel) -> Bool {
+        guard !model.recordingNavigationIsLocked else { return false }
+        if case .hidden = MarginsTabSource(model: model).pillState(model: model) { return false }
+        return true
     }
 
     /// Which shape, for the morph: the countdown ticking is not a change of shape.
@@ -136,15 +165,18 @@ struct NextMarginPill: View {
 /// Where the pill sits and how large its words grow (#5896). It floats over the tab's content like a bar, so its words stop
 /// growing at `textCap` and a long press shows them full size in the Large Content Viewer, as the pinned main button does
 /// (`ItemStartControls.pinnedMainButtonTextCap`). Uncapped, at accessibility5 on an iPhone SE "Skip to Sam's Margins"
-/// took the screen's width and three lines and covered the item's title. It keeps 16 pt from both screen edges.
+/// took the screen's width and three lines and covered the item's title. It keeps 16 pt from both screen edges, or from
+/// its left only in the split's column (`trailing`).
 struct NextMarginPillFrame: ViewModifier {
     static let textCap = DynamicTypeSize.xxxLarge
     static let edgeMargin: CGFloat = 16
+    var trailing: CGFloat = Self.edgeMargin
 
     func body(content: Content) -> some View {
         content
             .dynamicTypeSize(...Self.textCap)
-            .padding(.horizontal, Self.edgeMargin)
+            .padding(.leading, Self.edgeMargin)
+            .padding(.trailing, trailing)
     }
 }
 

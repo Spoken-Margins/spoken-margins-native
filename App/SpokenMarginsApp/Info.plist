@@ -108,6 +108,7 @@
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>googledocs</string>
+		<string>obsidian</string>
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>

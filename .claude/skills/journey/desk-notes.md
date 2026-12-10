@@ -112,8 +112,9 @@ to the requested names before uploading.
   `scripts/lane-sim-boot <udid>`; `--done` deletes it.
 - 2026-12-06, #5601: `PlaybackPaneSwitchReachTests` can fail while the live player looks right at the same size. Its
   "scrolled out of view" means the dock is taller than its cap, not that the switch is off screen. Report both results.
-- 2026-12-06, #5601: after the first written Margin a "Where should this go?" sheet can open over the player and take the
-  next tap. Look for `marginDestination.notNow` and tap it. With the keyboard up, save with `writtenMargin.save.keyboard.button`.
+- 2026-12-06, #5601: after the first written Margin a "Where should your Margins go?" sheet can open over the player and
+  take the next tap. Since #5554 it has no Not now: tap the "In the app" row (`marginDestination.answer.keep_here`) or
+  swipe the sheet down; the card then says "Kept in your Margins tab." for 45 s. With the keyboard up, save with `writtenMargin.save.keyboard.button`.
 - 2026-12-06, #5601: `simctl openurl file://` is refused for a packet under `~/Documents` and works from the scratchpad.
 - 2026-12-06, #5601: a friend's reply on one device: Share > Send as a file writes the packet to the app's
   `Library/Application Support/SpokenMargins/SharedPackages/`; copy it out, build a `coop-packet` plan whose `replyTo`
@@ -181,6 +182,25 @@ to the requested names before uploading.
   One at the lowest place looks the same either way.
 - Never tap `playback.interject.button` or a Record button without a fresh `sim_input_guard.py` pass chained in the
   same command (SKILL.md step 3a).
+- 2026-12-09, #6017: on the simulator's Wi-Fi, opening or "Play now" on a podcast episode also downloads it, so the
+  streamed-episode path (StreamedPodcastLandmarks, landmark clips in a packet) never runs on the desk. Say so, don't fake it.
+- 2026-12-09: Diagnostics is Settings › Developer › expand "Developer tools", then `settings.diagnostics.button`.
+- 2026-12-09, #5535/#6071: an image caption merges with the sentence after it, so "Next sentence" from a caption skips one.
+  Pick a start sentence away from captions when checking step sizes.
+- 2026-12-09, #5449: the Add drawer's episode search lives at Following › `sources.manageFeeds` › Browse; the first
+  `sources.manageFeeds` tap often does nothing, so check the sheet and tap once more. With the Library search field
+  focused, tab-bar id taps fail; dismiss the keyboard first. A query named in an issue can age out of the feed: check
+  the feed and Apple's search, then use a current episode of the same shape and say so in the proof.
+- 2026-12-10, PR 6092: a thread session's write guard refuses a separate `.claude/worktrees/lane-<id>` worktree; build
+  in the thread's own worktree at the PR head instead.
+- 2026-12-10: after `simctl install` and `launch`, `scripts/ax-look` can print nothing until a UI test touches the app.
+  Running any XCUITest once (the rotate test) brings the tree back.
+- 2026-12-10: Add to Library refuses `127.0.0.1` and `localhost` links, so a local stall server can't fake a start that
+  gives up. Say the give-up line was not reproduced.
+- 2026-12-10: "Preparing voice…" with the iOS voice lasts about 0.6 s, too short for ax polling. Catch it with
+  `xcrun simctl io <udid> recordVideo` and ffmpeg frames at 15 fps.
+- 2026-12-10: taps made while the "Your Margin is saved" card is up after Save & resume can open "Send it to
+  someone". Swipe the sheet down; never tap Send this Margin.
 
 ## Queue state
 

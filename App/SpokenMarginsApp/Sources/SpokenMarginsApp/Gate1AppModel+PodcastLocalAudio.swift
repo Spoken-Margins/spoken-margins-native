@@ -110,7 +110,8 @@ extension Gate1AppModel {
         return resolvedApplicationSupportAssetURL(for: savedURL.path)
     }
 
-    func prepareSourceMediaPlayback(itemId: String) throws {
+    /// `protection`: the ledger read for this item, made off the main thread by a cold launch (#3752); nil reads it here.
+    func prepareSourceMediaPlayback(itemId: String, protection: PodcastDownloadCoordinator.ActiveItemPrefetch.Ready? = nil) throws {
         // A missing item throws, as the whole-item read did.
         let summary = try store.map { store -> LibraryItemSummary in
             guard let summary = try store.loadItemSummary(id: itemId) else { throw SessionKitError.missingFixture("item:\(itemId)") }
@@ -136,7 +137,7 @@ extension Gate1AppModel {
         }
         guard let coordinator = podcastDownloadCoordinator else { return }
         // Its offline-asset writes run here on purpose (#287), and so can wait behind a background write: name them.
-        hangTelemetry.labels.scoped("start.offlineAssets") { coordinator.configureActiveItem(itemId) }
+        hangTelemetry.labels.scoped("start.offlineAssets") { coordinator.configureActiveItem(itemId, prefetched: protection) }
         if let record = podcastDownloadRecords[itemId], record.state == .evicted,
            coordinator.networkTransport == .wifi,
            let remoteURL = URL(string: record.remoteURL) {

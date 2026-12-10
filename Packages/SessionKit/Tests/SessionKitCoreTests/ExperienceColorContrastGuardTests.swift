@@ -323,6 +323,8 @@ final class AppColorUsageGuardTests: XCTestCase {
         // #5475: Find the good parts. The refused Paste's box has its message on ochre at 0.14 (`tintedFillPairs`); the
         // good-parts strip's hatched segments are a stroke with no text on it.
         "ochre@0.14": .audited, "secondaryText@0.45": .noText,
+        // #6004: Grow your notes. The note paper's soft shadow, the dark ink at 9% under the panel; no text on it.
+        "listeningBackground@0.09": .noText,
         // Fills with text or an icon on them that no pair measures yet.
         // The empty track of the storage bar: the swatches on it carry the meaning. The artwork tile fills
         // (`SMExperienceTypeCover`) are drawn by a view nothing uses yet, so they are left out until it is.
@@ -336,7 +338,9 @@ final class AppColorUsageGuardTests: XCTestCase {
         // The playback card's plates and the pressed states of the buttons: `pressedFillPairs` (#3739 slice 3).
         "watchControl@0.8": .audited, "watchControl@0.72": .audited, "panel@0.75": .audited,
         "listeningAccent@0.75": .audited, "captureBackground@0.78": .audited,
-        "primaryAction@0.78": .audited, "softGreen@0.7": .audited
+        "primaryAction@0.78": .audited, "softGreen@0.7": .audited,
+        // #5623: the empty Margins pane's dashed outline; its words sit inside on white at 10%, not on the dashes.
+        "listeningAccent@0.55": .noText
     ]
 
     func testEveryTintTheAppDrawsIsClassified() throws {
@@ -571,13 +575,15 @@ final class AppColorUsageGuardTests: XCTestCase {
     /// LiveSessionLineUpPicture: the speaker circle, white at 16%, behind a white letter (#4678); LiveSessionDock: the
     /// practice ring's empty track, white at 14%, with no text on it (#4678).
     /// SafariShareStepsPicture: the app icon's drop shadow in Help, black at 18%, with no text on it (#5527).
+    /// PlaybackMarginsView: the empty pane's outline of a Margin, white at 10% behind white words, as the footnote card
+    /// (#5623).
     private static let systemColorBaseline: [String: Int] = [
         "AppTopBanners.swift": 1, "EdgeSwipeBackTransition.swift": 1, "MarginRecordingScreen.swift": 2,
         "FirstMarginPromptCard.swift": 2, "FootnoteCardView.swift": 2, "Gate1RootView.swift": 1, "Gate2LiveActivityWidget.swift": 14,
         "ListeningOptionsLayout.swift": 1, "LiveActivityTourPreview.swift": 1, "LiveSessionActivityWidget.swift": 8,
         "LiveSessionDock.swift": 1, "LiveSessionLineUpPicture.swift": 1, "MiniPlayer.swift": 1,
         "PinnedMarginCardView.swift": 4, "PlaybackFeedbackTagView.swift": 3, "PlaybackLivePassageView.swift": 1,
-        "PlaybackMarginRowView.swift": 1, "PlaybackMarginTranscriptionStatusView.swift": 1, "PlaybackPositionSlider.swift": 1,
+        "PlaybackMarginRowView.swift": 1, "PlaybackMarginsView.swift": 1, "PlaybackMarginTranscriptionStatusView.swift": 1, "PlaybackPositionSlider.swift": 1,
         "PlaybackScreen.swift": 5, "PlaybackSpokenNoteAudioVersion.swift": 1, "SafariShareStepsPicture.swift": 1,
         "SpeechAskCardView.swift": 3, "WatchUntetheredView.swift": 28
     ]
@@ -631,9 +637,9 @@ final class AppColorUsageGuardTests: XCTestCase {
     /// The follow lists' alerts (#4046) are four of them: New list in the "Lists for <show>" sheet, New list on the Lists
     /// screen, and Rename and Include a list by link on a list's screen. Outside books (#1989) add five: Edit Title and
     /// Author (two fields) on the book page, Change Where I Stopped, and the New book alerts on the End sheet and the
-    /// finish card.
+    /// finish card. Skipped's Add DOI alert (#4342) is one more.
     private static let plainFieldAllowed: [String: Int] = [
-        "ExperienceDesignSystem.swift": 3, "ExperienceItemDetailScreen.swift": 3, "ItemCollectionSheet.swift": 1,
+        "ZoteroSkippedScreen.swift": 1, "ExperienceDesignSystem.swift": 3, "ExperienceItemDetailScreen.swift": 3, "ItemCollectionSheet.swift": 1,
         "LiveSessionStartSheet.swift": 1, "OutsideBookPage.swift": 1, "LiveSessionView.swift": 1,
         "SpokenNoteRenameAlert.swift": 1, "FollowListPickerSheet.swift": 1, "FollowListsScreen.swift": 1, "FollowListScreen.swift": 2
     ]

@@ -28,7 +28,9 @@ struct YourAISettingsScreen: View {
     /// The tiles rise in once, the first time the screen opens (Design 2026-12-03); still under Reduce Motion.
     @AppStorage("yourAITilesRoseV1") private var tilesRose = false
     @State private var paste = PasteRow.idle
-    @State private var isChoosingFile = false
+    /// Presents Choose a File… and the Quick Folder picker in "2 · Bring the list back" from outside the Form (#5615):
+    /// pickers on those rows closed whenever the Form re-hosted them. The screen's one `.fileImporter` is this one's.
+    @StateObject private var rowPresenter = ListRowPresenter()
     /// The job whose sheet is open (#5604): its questions, the brief, and the Paste that brings the reply back.
     @State private var briefTile: AIBriefJob.Tile?
     /// A pasted collection's follow preview, pushed on this screen's own stack (#5474). Not the catalog drawer: this
@@ -53,6 +55,7 @@ struct YourAISettingsScreen: View {
             jobsSection
             bringBackSection
         }
+        .listRowPresenterHost(rowPresenter)
         .navigationTitle("Your AI")
         .navigationBarTitleDisplayMode(.large)
         .background {
@@ -70,10 +73,6 @@ struct YourAISettingsScreen: View {
                 case .reading: break
                 }
             }
-        }
-        .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: [.json, .plainText]) { result in
-            guard case .success(let url) = result else { return }
-            begin(model.importAIReplyFile(url))
         }
         // A sheet with the large detent covers the mini-player and the tab bar, so its pinned buttons stay clear.
         .navigationDestination(isPresented: Binding(
@@ -226,7 +225,10 @@ struct YourAISettingsScreen: View {
         return Section {
             pasteRow
             Button {
-                isChoosingFile = true
+                rowPresenter.pickFiles([.json, .plainText]) { result in
+                    guard case .success(let urls) = result, let url = urls.first else { return }
+                    begin(model.importAIReplyFile(url))
+                }
             } label: {
                 Label(YourAIWords.chooseFile, systemImage: "doc")
                     .fixedSize(horizontal: false, vertical: true)

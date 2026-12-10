@@ -39,6 +39,7 @@
 //   replyfull503   503 full                   replyoff0503  503 disabled       replybig0413  413 too_large
 //   replyrate429   429 rate_limited           replybusy503  503 busy
 //   replyslow001   201, but its reply part answers only after 8 seconds: the page has given up by then (5 s)
+//   replyessay01   201, with vectorarticle1's essay packet: the listen-here card's answer row (#6054)
 // `GET /__stub/reply/<link id>` gives a spec the box id of a link (test-only).
 // Run: node e2e/link-stub-server.ts (Node 24 strips the types). Port 4174, or SM_LINK_STUB_PORT.
 import { createHash } from 'node:crypto';
@@ -250,13 +251,16 @@ const REPLY_LINKS: Record<string, BoxAnswer[]> = {
   replybusy503: [{ status: 503, error: 'busy' }],
   [SLOW_REPLY]: [],
 };
+// Reply links whose packet isn't vectorvoice01's: an article the browser can't play, for the listen-here card's answer row (#6054).
+const REPLY_PACKETS: Record<string, Uint8Array> = { replyessay01: essayPacket };
+REPLY_LINKS.replyessay01 = [];
 for (const [id, answers] of Object.entries(REPLY_LINKS)) {
   const box = createHash('sha256').update(id).digest('hex').slice(0, 32);
   const seal = Buffer.from(SEAL_KEY).toString('base64url');
   const part = new TextEncoder().encode(JSON.stringify({ v: 1, box, post: POST_PROOF, seal }));
   links.set(id, {
     preview: await sealPart(b64(vector.preview.plaintextBase64), PART.preview, vectorKey),
-    packet: await sealPart(await voicePacketOfLength(SERVED_EPISODE_MS), PART.packet, vectorKey),
+    packet: await sealPart(REPLY_PACKETS[id] ?? await voicePacketOfLength(SERVED_EPISODE_MS), PART.packet, vectorKey),
     reply: await sealPart(part, REPLY_PART, vectorKey),
   });
   // Error rows repeat for every post; the retry row answers its error once, then takes posts.

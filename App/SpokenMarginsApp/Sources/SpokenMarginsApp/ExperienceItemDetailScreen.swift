@@ -41,6 +41,9 @@ struct ExperienceItemDetailScreen: View {
     @State private var collectionItem: LibraryItemRow?
     /// The arrival preview (#3216): Play on an item a friend's unheard Margins arrived on, before the listener has a place.
     @State private var showsArrivalPreview = false
+    /// The preview was brought up by a row's ▶ (#5704): its Back goes home, so the page the listener never asked for
+    /// leaves with it.
+    @State private var arrivalOpenedFromRow = false
     /// A Margin with no place, opened from Recent Margins (#4233): it has no moment to show in the Timeline.
     @State private var unplacedMargin: MarginRow?
     /// A friend's Margin opened from the Margins section: its details, as on the Margins tab (#5685).
@@ -118,251 +121,296 @@ struct ExperienceItemDetailScreen: View {
             document: document)
     }
 
+    // The page is built in stages, each behind its own `AnyView` (#5993). A `some View` body is one concrete type made of
+    // every stack, modifier and `some View` helper it uses, and SwiftUI and the Swift runtime build a newly shown screen by
+    // recursing through that whole type in one call stack. As one type this page took 1,328 KB of main-thread stack to open
+    // from a Library row, and an iPhone has 1 MB, so Build 39 crashed there (a simulator has 8 MB). `AnyView` ends the
+    // recursion: what it holds is built later, from a shallow stack. `ScreenStackBudgetTests` opens this page from the
+    // app's root and holds it to a budget well under the phone's limit.
     var body: some View {
         NavigationStack {
-            ScrollView {
-                // A plain stack, not a lazy one: on a friend's item the lazy stack's placement and its on-screen
-                // bookkeeping fed each other and never settled, freezing the screen on scroll (#3781). The sections are short.
-                VStack(alignment: .leading, spacing: 22) {
-                  if let bookKind = outsideBookKind {
-                    // An outside book's page (#1989): the hero and its sessions. Description, completion, structure,
-                    // Listening Map, download and "Skip to your Margins" don't apply to a book played or read elsewhere.
-                    OutsideBookPageContent(
-                        itemId: model.selectedItem.id, kind: bookKind, title: model.selectedItem.title,
-                        author: bookShelf.entry(itemId: model.selectedItem.id)?.author,
-                        margins: itemMargins,
-                        onOpen: { unplacedMargin = $0 },
-                        onReadAll: { showsReadingView = true },
-                        onChangeStop: { sessionId, text in
-                            let itemId = model.selectedItem.id
-                            Task { await model.changeOutsideBookStop(itemId: itemId, sessionId: sessionId, kind: bookKind, text: text) }
-                        }
-                    )
-                  } else {
-                    // A friend's waiting Margins lead: who sent them, then the title, then how many and what a
-                    // Margin is (#3219), whether or not they can play yet (#5400). Mark complete stays in the options
-                    // menu until the ones that play are heard (2026-11-02).
-                    let friendIntro = self.friendIntro
-                    let introHasPlayable = (friendIntro?.playableCount ?? 0) > 0
-                    if let friendIntro { FriendMarginsSenderLine(intro: friendIntro) }
-                    friendLinkNotice
-                    // "Draft 2 of 2 ›" sits at the top of the scroll, right above the title (#5523).
-                    DraftLine(drafts: model.selectedItem.drafts) { showsDrafts = true }
-                    hero
-                    if let question = model.selectedItem.drafts.question {
-                        DraftQuestionPanel(
-                            itemId: model.selectedItem.id, question: question,
-                            thisAddedAt: model.libraryItems.first { $0.id == model.selectedItem.id }?.addedAt,
-                            thisTextCharacterCount: model.selectedItem.lengthTextCharacterCount)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
-                    // At the accessibility text sizes the status lines and the second choice sit here, under the
-                    // title, and only the main button stays pinned, so the pinned area leaves room to read (#5110).
-                    // Below those sizes the layout pins every part, so the choices aren't worked out a second time.
-                    if ItemStartControlsLayout(accessibilityTextSize: dynamicTypeSize.isAccessibilitySize) != .allPinned {
-                        let inlineStart = startControls(.inline)
-                        if inlineStart.drawsAnything {
-                            VStack(alignment: .leading, spacing: 8) { inlineStart }
-                        }
-                    }
-                    if let friendIntro { FriendMarginsSummary(intro: friendIntro, receipt: sharingCoordinator.introReceipt) }
-                    SenderCollectionOfferRow(presenter: senderOffer)
-                    if let description = model.selectedItem.descriptionText {
-                        ItemDescriptionPreview(text: description).id(model.selectedItem.id)
-                    }
-                    secondaryActions
-                    // An intro with nothing that plays doesn't hold Mark complete back: an unplaced Margin the friend
-                    // never taps would hide it for good (#5400).
-                    if !introHasPlayable { completionControl }
-                    downloadRecovery
-                    ItemLastFailureCard(itemId: model.selectedItem.id)
-                    if !sharingCoordinator.importedLayers.isEmpty {
-                        Build23ImportedMarginPresentation(
-                            coordinator: sharingCoordinator, hidesHeading: friendIntro != nil, friendIntroShowing: friendIntro != nil
-                        )
-                    }
-                    reactionsEntry
-                    SourceFollowSuggestionCard()
-                    ManualSourceFollowButton()
-                    if !model.selectedItem.overview.isEmpty { overview }
-                    // A PDF's Paper note: purpose, findings and evidence from the listener's own Margins (#4340).
-                    if model.offersPaperNote(itemId: model.selectedItem.id) { PaperNoteSection() }
-                    sessions
-                    structure
-                    if let edition = model.selectedListeningEdition { ListeningEditionScenes(edition: edition) }
-                    // A map that follows the publisher's chapters shows on the chapter rows, not as a second list (#2060).
-                    if !model.selectedItem.listeningMapScenes.isEmpty, !model.selectedItem.listeningMapFollowsChapters { listeningMap }
-                    recentMargins
-                    EarlierDraftMarginsRows(drafts: model.selectedItem.drafts) { earlierDraftMargins = $0 }
-                    itemLinks
-                    advanced
-                  }
-                }
-                .padding(.horizontal, horizontalSizeClass == .regular ? 30 : 18)
-                .padding(.vertical, 22)
-                .frame(maxWidth: 900)
-                .frame(maxWidth: .infinity)
+            AnyView(presentations(AnyView(lifecycle(AnyView(chrome)))))
+                .miniPlayerKeepOut()
+        }
+    }
+
+    /// The scrolling page, its pinned start controls and its header.
+    private var chrome: some View {
+        ScrollView {
+            // A plain stack, not a lazy one: on a friend's item the lazy stack's placement and its on-screen
+            // bookkeeping fed each other and never settled, freezing the screen on scroll (#3781). The sections are short.
+            AnyView(
+            VStack(alignment: .leading, spacing: 22) {
+                pageSections
             }
-            // The main listening button stays pinned at the bottom, within thumb reach, above the mini player (#149).
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(alignment: .leading, spacing: 8) {
-                    if outsideBookKind != nil { bookStartButton } else { startControls(.pinned) }
+            .padding(.horizontal, horizontalSizeClass == .regular ? 30 : 18)
+            .padding(.vertical, 22)
+            .frame(maxWidth: 900)
+            .frame(maxWidth: .infinity)
+            )
+        }
+        // The main listening button stays pinned at the bottom, within thumb reach, above the mini player (#149).
+        .safeAreaInset(edge: .bottom, spacing: 0) { AnyView(pinnedStart) }
+        .background(AppColors.bone)
+        // A container, not a stamp: a bare identifier here is copied onto the pinned Play and "Skip to"
+        // buttons in the inset above and replaces their own, so tests and journeys can't find them (#3818).
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("item.screen")
+        .announcesScreenChange()
+        .navigationTitle(outsideBookKind != nil ? "Book" : model.selectedItem.sourceNoun.capitalized)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button(action: model.openHome) {
+                    Label(backTitle, systemImage: "arrow.left")
                 }
-                    .padding(.horizontal, horizontalSizeClass == .regular ? 30 : 18)
-                    .padding(.vertical, 10)
-                    .frame(maxWidth: 900)
-                    .frame(maxWidth: .infinity)
-                    .background(AppColors.bone)
-                    // A bone fade 22 pt above the pinned buttons, so rows no longer show around them (#2060, Defaults taken 15).
-                    .background(alignment: .top) {
-                        LinearGradient(colors: [AppColors.bone.opacity(0), AppColors.bone], startPoint: .top, endPoint: .bottom)
-                            .frame(height: 22)
-                            .offset(y: -22)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
+                .accessibilityLabel("Back to \(backTitle)")
+                .accessibilityIdentifier("item.home.button")
             }
-            .background(AppColors.bone)
-            // A container, not a stamp: a bare identifier here is copied onto the pinned Play and "Skip to"
-            // buttons in the inset above and replaces their own, so tests and journeys can't find them (#3818).
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("item.screen")
-            .announcesScreenChange()
-            .navigationTitle(outsideBookKind != nil ? "Book" : model.selectedItem.sourceNoun.capitalized)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(action: model.openHome) {
-                        Label(backTitle, systemImage: "arrow.left")
-                    }
-                    .accessibilityLabel("Back to \(backTitle)")
-                    .accessibilityIdentifier("item.home.button")
-                }
-                // Share sits before the options menu, so the header reads back, title, Share, options (#4229). It is the
-                // friend sheet the player opens; Export, in the menu, takes text out for yourself.
-                if !model.selectedItem.id.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(action: share) {
-                            Label("Share Margins", systemImage: "square.and.arrow.up")
-                                .labelStyle(.iconOnly)
-                                .frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel("Share Margins")
-                        .accessibilityHint("Sends your Margins here to a friend")
-                        .accessibilityIdentifier("item.share.button")
-                    }
-                }
+            // Share sits before the options menu, so the header reads back, title, Share, options (#4229). It is the
+            // friend sheet the player opens; Export, in the menu, takes text out for yourself.
+            if !model.selectedItem.id.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        if !model.selectedItem.id.isEmpty {
-                            Button("Share Margins", systemImage: "square.and.arrow.up", action: share)
-                                .accessibilityIdentifier("item.menu.share.button")
-                        }
-                      if outsideBookKind != nil {
-                        bookMenuItems
-                      } else {
-                        Button("Export", systemImage: "doc.text") {
-                            model.openExport(sessionId: model.selectedItem.sessions.first?.id)
-                        }
-                        .disabled(model.selectedItem.sessions.isEmpty)
-                        // A copy of the PDF with the listener's own Margins as comments (#4338). For every PDF item: with no
-                        // copy on this iPhone the sheet asks for the file. Off while the item has no Margin of the listener's own.
-                        if isPDFItem {
-                            Button(PDFCommentExportState.Document.pdf.menuTitle, systemImage: "doc.richtext", action: openPDFExport)
-                                .disabled(model.ownMargins(itemId: model.selectedItem.id).isEmpty)
-                                .accessibilityIdentifier("item.menu.exportPDF.button")
-                        }
-                        // The same for a Word document: a copy with the listener's own Margins as real Word comments (#4595).
-                        if keptWordOriginal != nil {
-                            Button(PDFCommentExportState.Document.word.menuTitle, systemImage: "doc.text", action: openWordExport)
-                                .disabled(model.ownMargins(itemId: model.selectedItem.id).isEmpty)
-                                .accessibilityIdentifier("item.menu.exportWord.button")
-                        }
-                        quickActionButtons
-                        // Find the good parts (#5475): Labs on, a long text item.
-                        if GoodPartsLabs.offers(labsOn: goodPartsLabsOn, item: model.selectedItem) {
-                            Button(GoodPartsSheetWords.menuTitle, systemImage: GoodPartsSheetWords.menuSymbol) { model.openFindGoodParts() }
-                                .accessibilityIdentifier("item.menu.findGoodParts")
-                        }
-                        // A missed match (a renamed file, a heavy rewrite) is linked by hand (#5523).
-                        if offersMakeDraftOf {
-                            Button("Make it a draft of…", systemImage: "doc.on.doc") { makesDraftOf = true }
-                                .accessibilityIdentifier("item.menu.makeDraftOf.button")
-                        }
-                        // An episode or post from a followed show (#4046 PR 12): the same mark the Show screen writes.
-                        if let target = showLessTarget {
-                            let marked = model.showLessMark(entryId: target.entryId, itemId: target.item.id) != nil
-                            Button(ShowLessWords.menuTitle(isMarked: marked), systemImage: ShowLessWords.symbol) {
-                                Task {
-                                    if marked {
-                                        await model.unmarkShowLess(entryId: target.entryId, itemId: target.item.id)
-                                    } else {
-                                        await model.markShowLess(target.mark)
-                                    }
-                                }
-                            }
-                            .accessibilityIdentifier("item.menu.showLess.button")
-                        }
-                        if episodeLinkStatus.canLink && !episodeLinkStatus.canChange {
-                            Button("Episode can't change: friends' Margins are on it", systemImage: "link") {}
-                                .disabled(true)
-                        }
-                        if episodeLinkStatus.canLink && episodeLinkStatus.canChange {
-                            Button(
-                                episodeLinkStatus.episodeTitle == nil ? "This is a podcast episode…" : "Change linked episode…",
-                                systemImage: "link.badge.plus"
-                            ) {
-                                episodeLinkText = ""
-                                asksForEpisodeLink = true
-                            }
-                            .disabled(isChangingEpisodeLink)
-                            .accessibilityIdentifier("item.linkEpisode.button")
-                            if episodeLinkStatus.episodeTitle != nil {
-                                Button("Unlink episode", systemImage: "minus.circle") { unlinkEpisode() }
-                                    .disabled(isChangingEpisodeLink)
-                            }
-                        }
-                        // A friend's link opens its share page, where the report form is; no account and no key (#2239).
-                        ForEach(sharingCoordinator.reportEntries) { entry in
-                            Link(destination: entry.url) {
-                                Label(entry.title, systemImage: "flag")
-                            }
-                            .accessibilityHint("Opens the share page in your browser, where you can report this link.")
-                            .accessibilityIdentifier("item.reportLink.\(entry.id)")
-                        }
-                        if !model.selectedItem.id.isEmpty {
-                            Button("Move to Recently Deleted", systemImage: "trash", role: .destructive) {
-                                confirmsTrash = true
-                            }
-                            .accessibilityIdentifier("item.delete.button")
-                        }
-                      }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
+                    Button(action: share) {
+                        Label("Share Margins", systemImage: "square.and.arrow.up")
+                            .labelStyle(.iconOnly)
                             .frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel("\(model.selectedItem.sourceNoun.capitalized) options")
+                    .accessibilityLabel("Share Margins")
+                    .accessibilityHint("Sends your Margins here to a friend")
+                    .accessibilityIdentifier("item.share.button")
                 }
             }
+            ToolbarItem(placement: .topBarTrailing) { AnyView(optionsMenu) }
+        }
+    }
+
+    /// The page's sections, inside its plain stack.
+    @ViewBuilder
+    private var pageSections: some View {
+        // Each section is its own `AnyView` too, so no one stack holds every section's type at once (#5993).
+        if let bookKind = outsideBookKind {
+          // An outside book's page (#1989): the hero and its sessions. Description, completion, structure,
+          // Listening Map, download and "Skip to your Margins" don't apply to a book played or read elsewhere.
+          OutsideBookPageContent(
+              itemId: model.selectedItem.id, kind: bookKind, title: model.selectedItem.title,
+              author: bookShelf.entry(itemId: model.selectedItem.id)?.author,
+              margins: itemMargins,
+              onOpen: { unplacedMargin = $0 },
+              onReadAll: { showsReadingView = true },
+              onChangeStop: { sessionId, text in
+                  let itemId = model.selectedItem.id
+                  Task { await model.changeOutsideBookStop(itemId: itemId, sessionId: sessionId, kind: bookKind, text: text) }
+              }
+          )
+        } else {
+          // A friend's waiting Margins lead: who sent them, then the title, then how many and what a
+          // Margin is (#3219), whether or not they can play yet (#5400). Mark complete stays in the options
+          // menu until the ones that play are heard (2026-11-02).
+          let friendIntro = self.friendIntro
+          let introHasPlayable = (friendIntro?.playableCount ?? 0) > 0
+          if let friendIntro { FriendMarginsSenderLine(intro: friendIntro) }
+          AnyView(friendLinkNotice)
+          // "Draft 2 of 2 ›" sits at the top of the scroll, right above the title (#5523).
+          DraftLine(drafts: model.selectedItem.drafts) { showsDrafts = true }
+          AnyView(hero)
+          if let question = model.selectedItem.drafts.question {
+              DraftQuestionPanel(
+                  itemId: model.selectedItem.id, question: question,
+                  thisAddedAt: model.libraryItems.first { $0.id == model.selectedItem.id }?.addedAt,
+                  thisTextCharacterCount: model.selectedItem.lengthTextCharacterCount)
+              .transition(.opacity.combined(with: .move(edge: .top)))
+          }
+          // At the accessibility text sizes the status lines and the second choice sit here, under the
+          // title, and only the main button stays pinned, so the pinned area leaves room to read (#5110).
+          // Below those sizes the layout pins every part, so the choices aren't worked out a second time.
+          if ItemStartControlsLayout(accessibilityTextSize: dynamicTypeSize.isAccessibilitySize) != .allPinned {
+              let inlineStart = startControls(.inline)
+              if inlineStart.drawsAnything {
+                  VStack(alignment: .leading, spacing: 8) { inlineStart }
+              }
+          }
+          if let friendIntro { FriendMarginsSummary(intro: friendIntro, receipt: sharingCoordinator.introReceipt) }
+          SenderCollectionOfferRow(presenter: senderOffer)
+          if let description = model.selectedItem.descriptionText {
+              ItemDescriptionPreview(text: description).id(model.selectedItem.id)
+          }
+          AnyView(secondaryActions)
+          // An intro with nothing that plays doesn't hold Mark complete back: an unplaced Margin the friend
+          // never taps would hide it for good (#5400).
+          if !introHasPlayable { AnyView(completionControl) }
+          AnyView(downloadRecovery)
+          ItemLastFailureCard(itemId: model.selectedItem.id)
+          if !sharingCoordinator.importedLayers.isEmpty {
+              Build23ImportedMarginPresentation(
+                  coordinator: sharingCoordinator, hidesHeading: friendIntro != nil, friendIntroShowing: friendIntro != nil
+              )
+          }
+          AnyView(reactionsEntry)
+          SourceFollowSuggestionCard()
+          ManualSourceFollowButton()
+          if !model.selectedItem.overview.isEmpty { AnyView(overview) }
+          // A PDF's Paper note: purpose, findings and evidence from the listener's own Margins (#4340).
+          if model.offersPaperNote(itemId: model.selectedItem.id) { PaperNoteSection() }
+          AnyView(sessions)
+          AnyView(structure)
+          if let edition = model.selectedListeningEdition { ListeningEditionScenes(edition: edition) }
+          // A map that follows the publisher's chapters shows on the chapter rows, not as a second list (#2060).
+          if !model.selectedItem.listeningMapScenes.isEmpty, !model.selectedItem.listeningMapFollowsChapters { AnyView(listeningMap) }
+          AnyView(recentMargins)
+          EarlierDraftMarginsRows(drafts: model.selectedItem.drafts) { earlierDraftMargins = $0 }
+          AnyView(itemLinks)
+          AnyView(advanced)
+        }
+    }
+
+    private var pinnedStart: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if outsideBookKind != nil { bookStartButton } else { startControls(.pinned) }
+        }
+        .padding(.horizontal, horizontalSizeClass == .regular ? 30 : 18)
+        .padding(.vertical, 10)
+        .frame(maxWidth: 900)
+        .frame(maxWidth: .infinity)
+        .background(AppColors.bone)
+        // A bone fade 22 pt above the pinned buttons, so rows no longer show around them (#2060, Defaults taken 15).
+        .background(alignment: .top) {
+            LinearGradient(colors: [AppColors.bone.opacity(0), AppColors.bone], startPoint: .top, endPoint: .bottom)
+                .frame(height: 22)
+                .offset(y: -22)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var optionsMenu: some View {
+        Menu {
+            if !model.selectedItem.id.isEmpty {
+                Button("Share Margins", systemImage: "square.and.arrow.up", action: share)
+                    .accessibilityIdentifier("item.menu.share.button")
+            }
+          if outsideBookKind != nil {
+            bookMenuItems
+          } else {
+            Button("Export", systemImage: "doc.text") {
+                model.openExport(sessionId: model.selectedItem.sessions.first?.id)
+            }
+            .disabled(model.selectedItem.sessions.isEmpty)
+            // A copy of the PDF with the listener's own Margins as comments (#4338). For every PDF item: with no
+            // copy on this iPhone the sheet asks for the file. Off while the item has no Margin of the listener's own.
+            if isPDFItem {
+                Button(PDFCommentExportState.Document.pdf.menuTitle, systemImage: "doc.richtext", action: openPDFExport)
+                    .disabled(model.ownMargins(itemId: model.selectedItem.id).isEmpty)
+                    .accessibilityIdentifier("item.menu.exportPDF.button")
+            }
+            // The same for a Word document: a copy with the listener's own Margins as real Word comments (#4595).
+            if keptWordOriginal != nil {
+                Button(PDFCommentExportState.Document.word.menuTitle, systemImage: "doc.text", action: openWordExport)
+                    .disabled(model.ownMargins(itemId: model.selectedItem.id).isEmpty)
+                    .accessibilityIdentifier("item.menu.exportWord.button")
+            }
+            quickActionButtons
+            // Find the good parts (#5475): Labs on, a long text item.
+            if GoodPartsLabs.offers(labsOn: goodPartsLabsOn, item: model.selectedItem) {
+                Button(GoodPartsSheetWords.menuTitle, systemImage: GoodPartsSheetWords.menuSymbol) { model.openFindGoodParts() }
+                    .accessibilityIdentifier("item.menu.findGoodParts")
+            }
+            // A missed match (a renamed file, a heavy rewrite) is linked by hand (#5523).
+            if offersMakeDraftOf {
+                Button("Make it a draft of…", systemImage: "doc.on.doc") { makesDraftOf = true }
+                    .accessibilityIdentifier("item.menu.makeDraftOf.button")
+            }
+            // An episode or post from a followed show (#4046 PR 12): the same mark the Show screen writes.
+            if let target = showLessTarget {
+                let marked = model.showLessMark(entryId: target.entryId, itemId: target.item.id) != nil
+                Button(ShowLessWords.menuTitle(isMarked: marked), systemImage: ShowLessWords.symbol) {
+                    Task {
+                        if marked {
+                            await model.unmarkShowLess(entryId: target.entryId, itemId: target.item.id)
+                        } else {
+                            await model.markShowLess(target.mark)
+                        }
+                    }
+                }
+                .accessibilityIdentifier("item.menu.showLess.button")
+            }
+            if episodeLinkStatus.canLink && !episodeLinkStatus.canChange {
+                Button("Episode can't change: friends' Margins are on it", systemImage: "link") {}
+                    .disabled(true)
+            }
+            if episodeLinkStatus.canLink && episodeLinkStatus.canChange {
+                Button(
+                    episodeLinkStatus.episodeTitle == nil ? "This is a podcast episode…" : "Change linked episode…",
+                    systemImage: "link.badge.plus"
+                ) {
+                    episodeLinkText = ""
+                    asksForEpisodeLink = true
+                }
+                .disabled(isChangingEpisodeLink)
+                .accessibilityIdentifier("item.linkEpisode.button")
+                if episodeLinkStatus.episodeTitle != nil {
+                    Button("Unlink episode", systemImage: "minus.circle") { unlinkEpisode() }
+                        .disabled(isChangingEpisodeLink)
+                }
+            }
+            // A friend's link opens its share page, where the report form is; no account and no key (#2239).
+            ForEach(sharingCoordinator.reportEntries) { entry in
+                Link(destination: entry.url) {
+                    Label(entry.title, systemImage: "flag")
+                }
+                .accessibilityHint("Opens the share page in your browser, where you can report this link.")
+                .accessibilityIdentifier("item.reportLink.\(entry.id)")
+            }
+            if !model.selectedItem.id.isEmpty {
+                Button("Move to Recently Deleted", systemImage: "trash", role: .destructive) {
+                    confirmsTrash = true
+                }
+                .accessibilityIdentifier("item.delete.button")
+            }
+          }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("\(model.selectedItem.sourceNoun.capitalized) options")
+    }
+
+    /// The tasks and observers that follow the item shown.
+    private func lifecycle(_ content: AnyView) -> some View {
+        content
             .task(id: model.selectedItem.id) { await refreshEpisodeLinkStatus() }
             .task(id: "\(model.selectedItem.id)|\(model.feedSubscriptions.count)") {
                 showLessTarget = await model.showLessTarget(itemId: model.selectedItem.id)
             }
             .trackedFullScreenCover(isPresented: $showsArrivalPreview) {
-                MarginsArrivalPreviewView(starting: sendingOpenedReceipt).environmentObject(model)
+                MarginsArrivalPreviewView(starting: sendingOpenedReceipt, back: arrivalBack)
+                    .environmentObject(model)
             }
             // Runs again when the item's Library row arrives, so the entry is not missed on a screen opened before the row.
             .task(id: "\(model.selectedItem.id)|\(model.libraryItems.contains { $0.id == model.selectedItem.id })") {
                 await refreshKeptOriginal()
             }
             .task(id: WrittenMarginReadings.waitingKey(model.selectedItem)) { WrittenMarginReadings.prepare(newSharedMargins) } // readings ready before "Skip to the Margins" (#3365)
-            .task { await sentLinks.load() } // the listener's own links, so opening one never signals it (#5275)
+            .task {
+                await sentLinks.load() // the listener's own links, so opening one never signals it (#5275)
+                // A row's ▶ opened this page because the preview is due (#5704): press Play once the links are read, so
+                // the preview's starts send "Opened". A page gone while the links were read presses nothing.
+                guard !Task.isCancelled else { return }
+                if model.takeRowStartPlay(itemId: model.selectedItem.id) {
+                    playTapped(holdsEarlyTap: !newSharedMargins.isEmpty, fromRow: true)
+                }
+            }
             .onAppear { senderOffer.refresh(model: model, arriving: !newSharedMargins.isEmpty) }
             .onChange(of: senderOfferKey) { senderOffer.refresh(model: model, arriving: !newSharedMargins.isEmpty) }
             .onDisappear {
                 WrittenMarginReadings.leftItemScreen(model.selectedItem.id)
                 arrival.cancel()
             }
+    }
+
+    /// The sheets, alerts and offers the page presents.
+    private func presentations(_ content: AnyView) -> some View {
+        AnyView(content
             .trackedSheet(item: $pdfExport) { export in
                 PDFCommentExportSheet(export: export) { count in
                     model.presentFeedback(UserFeedbackEvent(kind: .success, message: PDFCommentExportState.doneMessage(count: count)))
@@ -395,6 +443,7 @@ struct ExperienceItemDetailScreen: View {
                 MakeDraftOfSheet(itemId: model.selectedItem.id).environmentObject(model)
             }
             .trackedSheet(item: $helpTopic) { FriendHelpScreen(focus: $0) }
+        )
             .alert("Which episode is this?", isPresented: $asksForEpisodeLink) {
                 TextField("Episode link", text: $episodeLinkText)
                     .textInputAutocapitalization(.never)
@@ -409,7 +458,7 @@ struct ExperienceItemDetailScreen: View {
                 shareExplanation?.title ?? "",
                 isPresented: Binding(get: { shareExplanation != nil }, set: { if !$0 { shareExplanation = nil } }),
                 presenting: shareExplanation
-            ) { _ in
+        ) { _ in
                 Button("OK", role: .cancel) {}
             } message: { explanation in
                 Text(explanation.message)
@@ -435,8 +484,6 @@ struct ExperienceItemDetailScreen: View {
                 Text("Your existing listening position and Margins remain in their current session.")
             }
             .newMarginsOffer($pendingNewMarginsOffer)
-            .miniPlayerKeepOut()
-        }
     }
 
     private var hero: some View {
@@ -715,13 +762,24 @@ struct ExperienceItemDetailScreen: View {
         )
     }
 
-    /// Play. The arrival preview comes first on a fresh item with friends' unheard Margins (#3216); otherwise Play runs as
-    /// before, through the early-tap keeper (#3788).
-    private func playTapped(holdsEarlyTap: Bool) {
-        if MarginsArrivalPreview.shows(
-            MarginsTabSource(model: model).countedRows,
-            resumePlace: model.selectedItemPreferredContinuationSession?.position,
-            hasFinishedSession: hasFinishedSession) {
+    /// The preview's Back: home when a row's ▶ opened it, otherwise the preview's own close.
+    private var arrivalBack: (() -> Void)? {
+        guard arrivalOpenedFromRow else { return nil }
+        return { closeToHome() }
+    }
+
+    /// Back on a preview a row's ▶ opened (#5704): the cover closes and the screen goes home in the same update, so the
+    /// page the listener never asked for is not seen on the way out.
+    private func closeToHome() {
+        showsArrivalPreview = false
+        model.openHome() // a row-opened preview's Back
+    }
+
+    /// Play. The arrival preview comes first on a fresh item with friends' unheard Margins (#3216), by the one decision
+    /// a row's ▶ asks too (#5704); otherwise Play runs as before, through the early-tap keeper (#3788).
+    private func playTapped(holdsEarlyTap: Bool, fromRow: Bool = false) {
+        if model.arrivalPreviewDue(itemId: model.selectedItem.id) {
+            arrivalOpenedFromRow = fromRow
             showsArrivalPreview = true
             return
         }
@@ -807,13 +865,8 @@ struct ExperienceItemDetailScreen: View {
         )
     }
 
-    /// Catch-up (#4785): the item is finished (the Library row's `isCompleted`, which is `ItemFinishedRule.isFinished`)
-    /// and a new Margin answers one of the listener's own. Built from the same list as the intro's count line, the
-    /// Margins that play, with no read of its own; replies that can't play aren't caught up on (#5400).
-    private var catchUp: ConversationCatchUp? {
-        let finished = model.libraryItems.first(where: { $0.id == model.selectedItem.id })?.isCompleted ?? false
-        return ConversationCatchUp.make(isFinished: finished, waiting: newSharedMargins.map(\.waitingMargin))
-    }
+    /// Catch-up (#4785), as the arrival preview's decision reads it.
+    private var catchUp: ConversationCatchUp? { model.selectedItemCatchUp }
 
     @ViewBuilder
     private func secondaryActionButtons(quietMarginsLink: Bool) -> some View {
@@ -871,10 +924,7 @@ struct ExperienceItemDetailScreen: View {
         .onDisappear { [itemId = model.selectedItem.id] in model.leaveChapterSummaries(itemId: itemId) }
     }
 
-    private var hasFinishedSession: Bool {
-        guard let session = model.selectedItemPreferredContinuationSession else { return false }
-        return !SessionContinuation.continueResumes(session)
-    }
+    private var hasFinishedSession: Bool { model.selectedItemHasFinishedSession }
 
     private var overview: some View {
         ExperienceSurface {

@@ -1,7 +1,7 @@
 import Foundation
 import SessionKit
 
-/// "Where should this go?" (#4672): call sites only. The rules are `MarginDestinationQuestion` in SessionKit; the sheet
+/// "Where should your Margins go?" (#4672, #5554): call sites only. The rules are `MarginDestinationQuestion` in SessionKit; the sheet
 /// and its presenter are `MarginDestinationSheet.swift`. Nothing here is stored on the model.
 extension Gate1AppModel {
     /// Condition 1: "first Margin heard" on a cold install that no friend's file, link or club invite opened.
@@ -43,11 +43,54 @@ extension Gate1AppModel {
         )
     }
 
+    /// The written card is on screen: the saved card is that `.savedHere` card and the Now pane, where it is drawn, is
+    /// showing (#5554 Design, Screen 1). One test for the save banner and for the kept news.
+    ///
+    /// The written Margin screen replaces the playback screen while the draft is open, so at the save the playback screen
+    /// is gone. A fresh one opens on Now (`PlaybackScreen.selectedPane`), so a gone screen counts as Now (audit on bd41be3).
+    var savedCardIsOnScreen: Bool {
+        let panes = PlaybackPaneVisibility.shared
+        guard screen == .playback, writtenMarginDraft == nil, !snapshot.isRecording,
+              panes.screenShowing ? panes.nowShowing : true,
+              case .savedHere? = pinnedMarginCard?.stage else { return false }
+        return true
+    }
+
+    /// The first-run question closed with the Margins kept in the app (#5554 Design, Screen 4): the saved card says
+    /// "Kept in your Margins tab." with Change, or, when that card can't be on screen, the success banner says it. Never both.
+    func showKeptInApp() {
+        let itemId = snapshot.itemId ?? selectedItem.id
+        // The written card's place, when it is up, so its headline never changes under the listener.
+        var atMs: Int?
+        if case .savedHere(let ms, _)? = hearItLandWrittenCard?.stage { atMs = ms }
+        HearItLandState.shared.aftermath.keptInApp(itemId: itemId, atMs: atMs, at: Date())
+        objectWillChange.send()
+        if savedCardIsOnScreen, case .savedHere(_, .keptInApp)? = pinnedMarginCard?.stage { return }
+        let banner = UserFeedbackEvent(
+            kind: .success, message: PinnedMarginCard.keptInAppDetail,
+            action: .init(title: "Change", accessibilityLabel: "Change where your Margins go",
+                          identifier: "app.feedback.changeMarginDestination",
+                          perform: { [weak self] in self?.reopenMarginDestination() }),
+            symbol: "tray.full")
+        presentFeedback(banner)
+        // Never both, never neither: the card forgets the news only once the banner took it. A banner that refused the
+        // replacement (an error still up) leaves the card to say it when the Now pane shows.
+        if feedbackEvent?.id == banner.id { HearItLandState.shared.aftermath.forgetKept() }
+    }
+
+    /// "Change" on the kept card or banner: the root presents "Where should your Margins go?" in its Settings form over
+    /// Now Playing (`MarginDestinationQuestionPresentation` watches the token). Cancel there records nothing.
+    func reopenMarginDestination() {
+        MarginDestinationReopen.shared.request += 1
+    }
+
     /// An answer's root-level screen, run after the sheet has gone (a sheet can't present over another root sheet).
     func runMarginDestinationAction(_ action: MarginDestinationAction, drawer: CatalogDrawerModel) {
         switch action {
         case .keepHere:
-            reportConfirmation("Your Margins stay here. You can change this in Settings.")
+            // The first-run presenter shows the kept news itself (`showsKeptNews`); from Settings the row's value is the
+            // confirmation (#5554 Design, Screen 4).
+            break
         case .bringMyShows:
             drawer.present()
         case .sendMargin(let margin):
@@ -70,4 +113,33 @@ enum MarginDestinationAction: Equatable {
     case club
     /// "Meetings and calls" (#4678).
     case meetings
+}
+
+/// Whether the playback screen and its Now pane are showing (#5554). `selectedPane` is the screen's view state, so the
+/// screen writes it here; not a `Gate1AppModel` property.
+@MainActor
+final class PlaybackPaneVisibility {
+    static let shared = PlaybackPaneVisibility()
+    /// The playback screen is on screen. While it is gone (the written Margin screen or a recording replaces it), the next
+    /// one opens on Now.
+    var screenShowing = false
+    var nowShowing = false
+}
+
+/// The kept card's and banner's "Change" (#5554): a token the root's presenter observes, so the sheet opens over Now
+/// Playing from the root and never from Settings' presenter. Not on `Gate1AppModel`.
+@MainActor
+final class MarginDestinationReopen: ObservableObject {
+    static let shared = MarginDestinationReopen()
+    @Published var request = 0
+}
+
+extension MarginOutputCoordinator {
+    /// A notes app takes the listener's Margins: a delivery destination, a grown-notes folder (#5554 Design, Screen 5), or
+    /// Readwise, which My notes also connects (#5554 audit on bd41be3: Readwise then read "Kept in your Margins tab."), or
+    /// Zotero sending notes (#4342 audit on e10e4ac: Settings read "In the app" under a Zotero row).
+    var hasNotesFolder: Bool {
+        !destinations.isEmpty || !grownDestinations.isEmpty || ReadwiseHighlightSync.isEnabledStored
+            || ZoteroNoteSync.isSendingStored()
+    }
 }

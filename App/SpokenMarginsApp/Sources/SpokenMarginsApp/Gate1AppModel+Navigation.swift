@@ -167,6 +167,7 @@ extension Gate1AppModel {
         defer { recordItemOpenEnd(since: diagnosticStart) }
         guard !rejectNavigationOrSessionMutationWhileRecording("open_item") else { return }
         followedPlayIntent.cancel() // the listener moved on: a pending Play now must not take over (#2124)
+        itemPlayIntent.cancel() // nor a row's ▶ waiting on a page Play (#5704)
         _ = backgroundRefresh.beginOpen() // a tap's open still reading must not land over this one
         do {
             let store = try requireStore()
@@ -179,11 +180,17 @@ extension Gate1AppModel {
     /// A listener's tap on an item (#2505). The item is read off the main thread, and the screen the tap came from
     /// stays until it is ready, so opening a large item no longer freezes the tap. A newer open, leaving that screen,
     /// a recording starting, or playback starting by any route (#3638) meanwhile drops it.
-    func openItemFromTap(id: String) {
+    ///
+    /// `rowStart` is a row's ▶ on a friend's unstarted item (#5704, `startFromRow`): once the item has loaded, the page
+    /// shows and presses Play only when the arrival preview is due; otherwise the row's own action runs and the page
+    /// never shows. A dropped open ends it, as for a plain tap: a late row action must never start over playback the
+    /// listener or the queue started meanwhile (review on #5704).
+    func openItemFromTap(id: String, rowStart: (() -> Void)? = nil) {
         let diagnosticStart = ProcessInfo.processInfo.systemUptime
         recordDeveloperDiagnostic("item.open.begin", ["item": DeveloperDiagnosticRecording.token(id)])
         guard !rejectNavigationOrSessionMutationWhileRecording("open_item") else { return }
         followedPlayIntent.cancel() // the listener moved on: a pending Play now must not take over (#2124)
+        itemPlayIntent.cancel()
         let store: SQLiteSessionStore
         do {
             store = try requireStore()
@@ -200,7 +207,13 @@ extension Gate1AppModel {
             do {
                 let detail = try await self.loadItemDetailOffMain(id: id, store: store)
                 guard self.stillWantsOpen(generation, from: from, playbackAtTap: playbackAtTap) else { return }
-                self.hangTelemetry.labels.scoped("openItemFromTap") { self.showOpenedItem(id: id, detail: detail, store: store) }
+                self.hangTelemetry.labels.scoped("openItemFromTap") {
+                    guard let rowStart else { return self.showOpenedItem(id: id, detail: detail, store: store) }
+                    self.loadOpenedItem(id: id, detail: detail, store: store)
+                    guard self.arrivalPreviewDue(itemId: id) else { return rowStart() }
+                    self.itemPlayIntent.arm(itemId: id, generation: generation)
+                    self.presentOpenedItem(id: id, store: store)
+                }
             } catch {
                 guard self.stillWantsOpen(generation, from: from, playbackAtTap: playbackAtTap) else { return }
                 self.reportFailure(error, context: "Open failed")
@@ -228,6 +241,12 @@ extension Gate1AppModel {
     }
 
     private func showOpenedItem(id: String, detail: ItemDetailState, store: SQLiteSessionStore) {
+        loadOpenedItem(id: id, detail: detail, store: store)
+        presentOpenedItem(id: id, store: store)
+    }
+
+    /// The open item, without changing the screen: a row's ▶ asks it the page's condition before the page shows (#5704).
+    private func loadOpenedItem(id: String, detail: ItemDetailState, store: SQLiteSessionStore) {
         activeItemId = id
         selectedItem = detail
         prepareImportedLocalAudioBridges(itemId: id)
@@ -235,6 +254,9 @@ extension Gate1AppModel {
         resumeLinkedPageTranscript(itemId: id, store: store)
         prewarmPlaybackProjection(itemId: id, store: store) // off main, so a Play does not project the text (#2256)
         listeningMapJSON = ""
+    }
+
+    private func presentOpenedItem(id: String, store: SQLiteSessionStore) {
         screen = .item
         discoverFollowOfferIfEligible(itemId: id, store: store)
         offerFollowSuggestionIfEligible(itemId: id, store: store)

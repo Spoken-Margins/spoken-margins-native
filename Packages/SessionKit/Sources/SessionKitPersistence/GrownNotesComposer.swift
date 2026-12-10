@@ -1,0 +1,78 @@
+import Foundation
+import SessionKit
+
+/// Gathers the items and Margins a grown-notes folder (#6004) writes, from SQLite.
+///
+/// Every Margin with something to hold (every spoken one, written ones with words) is gathered, in listening order:
+/// placed source Margins by place, then unplaced ones in the order recorded, then Margins on an AI reply.
+public enum GrownNotesComposer {
+    /// `sessionIds` nil reads every session; a set reads only those. `marginsSince` keeps only Margins recorded from then
+    /// on. `onlyItemID` gathers just that item (the first note, written before delivery is switched on).
+    public static func items(
+        store: SQLiteSessionStore, sessionIds: Set<String>? = nil, marginsSince: Date? = nil, onlyItemID: String? = nil
+    ) throws -> [GrownItem] {
+        let engine = SessionEngine(
+            profile: RuntimeCapabilityProfile(id: "grown-notes", displayName: "Grown notes", capabilities: [:]),
+            repository: store
+        )
+        let sessions: [Session]
+        if let onlyItemID {
+            sessions = try store.loadSessions(itemId: onlyItemID)
+        } else if let sessionIds {
+            sessions = try sessionIds.sorted().compactMap { try store.loadSession(id: $0) }
+        } else {
+            sessions = try store.loadSessions()
+        }
+        var itemOrder: [String] = []
+        var seen: Set<String> = []
+        for session in sessions where seen.insert(session.itemId).inserted { itemOrder.append(session.itemId) }
+        var items: [GrownItem] = []
+        for itemId in itemOrder {
+            try Task.checkCancellation()
+            guard let item = try? store.loadItem(id: itemId), item.deletedAt == nil else { continue }
+            // All the item's sessions, not only the ones in scope: the item's note holds every Margin.
+            let itemSessions = try store.loadSessions(itemId: itemId).sorted {
+                ($0.createdAt ?? .distantPast, $0.id) < ($1.createdAt ?? .distantPast, $1.id)
+            }
+            var placed: [(margin: GrownMargin, ms: Int?, percent: Int, offset: Int?, index: Int)] = []
+            var unplaced: [GrownMargin] = []
+            var onReplies: [GrownMargin] = []
+            var index = 0
+            for session in itemSessions {
+                let stored = try store.loadInterjections(sessionId: session.id).filter { $0.status == "active" }
+                guard !stored.isEmpty else { continue }
+                let export = try engine.buildExport(options: MarginNoteComposer.itemNoteOptions(sessionId: session.id))
+                let exported = Dictionary(export.interjections.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                for margin in stored.sorted(by: { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }) {
+                    let words = margin.cleanedTranscript ?? margin.transcript
+                    guard SessionExportMarkdownRenderer.writesMarginNote(captureKind: margin.captureKind, text: words) else { continue }
+                    if let marginsSince, margin.recordedAt(in: session) < marginsSince { continue }
+                    let exportedMargin = exported[margin.id]
+                    let grown = GrownMargin(
+                        id: margin.id, sessionId: session.id, words: words, hasPlace: margin.hasPlace,
+                        mediaTimeMs: exportedMargin?.mediaTimeMs, roughPercent: margin.roughPercent,
+                        onSource: margin.targetType == .item,
+                        contextBefore: exportedMargin?.anchorBefore ?? ""
+                    )
+                    index += 1
+                    if !grown.onSource { onReplies.append(grown) }
+                    else if !grown.hasPlace { unplaced.append(grown) }
+                    else { placed.append((grown, exportedMargin?.mediaTimeMs, margin.roughPercent, exportedMargin?.sourceCharOffset, index)) }
+                }
+            }
+            let ordered = placed.sorted { a, b in
+                if let am = a.ms, let bm = b.ms, am != bm { return am < bm }
+                if a.ms == nil || b.ms == nil, a.percent != b.percent { return a.percent < b.percent }
+                if let ao = a.offset, let bo = b.offset, ao != bo { return ao < bo }
+                return a.index < b.index
+            }.map(\.margin) + unplaced + onReplies
+            guard !ordered.isEmpty else { continue }
+            items.append(GrownItem(
+                id: item.id, title: item.title, source: item.externalReference,
+                publisher: VaultNoteNames.publisher(showTitle: item.showTitle, sourceTitle: item.sourceTitle, externalReference: item.externalReference),
+                margins: ordered
+            ))
+        }
+        return items
+    }
+}

@@ -4,11 +4,14 @@ import SessionKit
 /// The top of Settings (#5609): one picture of where files come in from and where Margins go out to, each side
 /// labeled, with a failed import said in words on the card. It opens Notes & Files.
 ///
-/// It watches the Quick Folders and the notes destinations itself, so Settings' own feed stays as narrow as it was
-/// (#4028): a folder check redraws this card, not the form.
+/// It watches the Quick Folders, the notes destinations and the Zotero and Readwise syncs itself, never the model, so
+/// Settings' own feed stays as narrow as it was (#4028): a folder check or a pass redraws this card, not the form.
 struct SettingsNotesFlowCard: View {
     @ObservedObject var quickAccess: QuickAccessFolderState
     @ObservedObject var marginOutput: MarginOutputCoordinator
+    /// #4342: Zotero and Readwise go out too, after the folders, each while it is sending.
+    @ObservedObject var readwise: ReadwiseHighlightSync
+    @ObservedObject var zotero: ZoteroNoteSync
     /// The listener-facing reason of each failed share in the Import Inbox.
     let failureReasons: [String]
 
@@ -18,14 +21,20 @@ struct SettingsNotesFlowCard: View {
             guard status.hasFolder else { return nil }
             return SettingsNotesFlow.Folder(name: status.displayName, location: status.settingsLocationLine)
         }
-        let outgoing = marginOutput.rows.map { row in
+        var outgoing = marginOutput.rows.map { row in
             SettingsNotesFlow.Folder(
                 name: row.folderName,
                 location: row.destination.name == row.folderName ? nil : row.destination.name)
         }
+        let zoteroSnapshot = zotero.snapshot
+        if zoteroSnapshot.isOn { outgoing.append(.zotero) }
+        if readwise.enabled { outgoing.append(.readwise) }
+        // "Margins stay: In the app" when no folder takes them and the answer keeps them in the app (#5554).
+        let kept = MarginDestinationQuestion().displayedAnswer(hasNotesFolder: marginOutput.hasNotesFolder) == .keepHere
         return SettingsNotesFlow(
             incoming: incoming, outgoing: outgoing,
-            failedImports: failureReasons.count, failureReasons: failureReasons)
+            failedImports: failureReasons.count, failureReasons: failureReasons,
+            zoteroPaused: zoteroSnapshot.isPaused, keptInApp: kept)
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -36,14 +45,14 @@ struct SettingsNotesFlowCard: View {
             // One column, in above out, joined by a line: it never squeezes a label to "Files com…", at any text size.
             VStack(alignment: .leading, spacing: 0) {
                 side(label: SettingsNotesFlow.inLabel, symbol: "arrow.down",
-                     title: flow.inTitle, detail: flow.inDetail, isEmpty: flow.incoming.isEmpty)
+                     title: flow.inTitle, detail: flow.inDetail, isEmpty: flow.incoming.isEmpty, entrySymbol: "folder")
                 if compact {
                     Spacer().frame(height: 12)
                 } else {
                     connector
                 }
-                side(label: SettingsNotesFlow.outLabel, symbol: "arrow.up",
-                     title: flow.outTitle, detail: flow.outDetail, isEmpty: flow.outgoing.isEmpty)
+                side(label: flow.outSideLabel, symbol: "arrow.up",
+                     title: flow.outTitle, detail: flow.outDetail, isEmpty: flow.outgoing.isEmpty, entrySymbol: flow.outSymbol)
                 if let problem = flow.problemLine {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -78,7 +87,8 @@ struct SettingsNotesFlowCard: View {
     /// slivers, and the width they took split "Clippings" into "Clip-pings". The labels still say which side is which.
     private var compact: Bool { dynamicTypeSize.isAccessibilitySize }
 
-    private func side(label: String, symbol: String, title: String, detail: String?, isEmpty: Bool) -> some View {
+    /// `entrySymbol` is the first entry's: a folder is drawn filled, as before #4342; Zotero and Readwise use their own.
+    private func side(label: String, symbol: String, title: String, detail: String?, isEmpty: Bool, entrySymbol: String) -> some View {
         HStack(alignment: .center, spacing: 12) {
             if !compact {
                 badgeView(symbol: symbol, isEmpty: isEmpty)
@@ -89,7 +99,7 @@ struct SettingsNotesFlowCard: View {
                     .foregroundStyle(AppColors.secondaryText)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if !compact {
-                        Image(systemName: isEmpty ? "folder.badge.plus" : "folder.fill")
+                        Image(systemName: isEmpty ? "folder.badge.plus" : (entrySymbol == "folder" ? "folder.fill" : entrySymbol))
                             .foregroundStyle(AppColors.evergreen)
                             .accessibilityHidden(true)
                     }
@@ -159,18 +169,29 @@ struct SettingsGroupRow: View {
 
     private var regularRow: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.body.weight(.medium))
-                .foregroundStyle(.white)
-                .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(tint))
-                .accessibilityHidden(true)
+            SettingsTile(symbol: symbol, tint: tint)
             LabeledContent {
                 if let value { Text(value).lineLimit(1) }
             } label: {
                 Text(title).foregroundStyle(AppColors.text)
             }
         }
+    }
+}
+
+/// The Settings list's tinted icon tile: 30 pt, white glyph. Shared by the group rows and the notes-folder rows on Notes
+/// & Files (#5553). Callers leave it out at the accessibility sizes, where its square clipped the icon.
+struct SettingsTile: View {
+    let symbol: String
+    let tint: Color
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.body.weight(.medium))
+            .foregroundStyle(.white)
+            .frame(width: 30, height: 30)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(tint))
+            .accessibilityHidden(true)
     }
 }
 

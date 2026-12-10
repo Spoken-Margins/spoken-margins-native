@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "landmark-fingerprint-cases.schema.json",
+  "title": "Landmark fingerprint shared cases (#6017)",
+  "description": "Clips of generated tones with the hashes the sm-landmark-v1 fingerprint must give, and match cases with the frame the match must find. The web test and SessionKit's test both read it, so the two implementations can't drift. Rules: docs/landmark-fingerprint.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["generator", "algorithm", "note", "clips", "matches"],
+  "$defs": {
+    "segment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seed", "seconds"],
+      "properties": {
+        "seed": {"type": "integer"},
+        "seconds": {"type": "integer", "minimum": 1, "maximum": 600}
+      }
+    }
+  },
+  "properties": {
+    "generator": {"const": "lcg-tones-v1"},
+    "algorithm": {"const": "sm-landmark-v1"},
+    "note": {"type": "string", "minLength": 1},
+    "clips": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "seed", "seconds", "hashCount", "hashes"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "seed": {"type": "integer"},
+          "seconds": {"type": "integer", "minimum": 1, "maximum": 60},
+          "hashCount": {"type": "integer", "minimum": 1},
+          "hashes": {"type": "string", "pattern": "^[A-Za-z0-9+/]+={0,2}$"}
+        }
+      }
+    },
+    "matches": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "clip", "haystack", "expectedFrame", "expectConfident"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "clip": {"$ref": "#/$defs/segment"},
+          "haystack": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/segment"}},
+          "expectedFrame": {"type": ["integer", "null"], "minimum": 0},
+          "expectConfident": {"type": "boolean"}
+        }
+      }
+    }
+  }
+}

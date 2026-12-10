@@ -44,8 +44,7 @@ PINNED_FOOTNOTE = {
     # pinned in test_share_review_card_words.py (#3839).
     # SharingExperience.swift held four pinned sentences, all in the old InterjectionSharingView, deleted in #3839.
     'Gate1RootView.swift': ['This note helps you choose what to send.'],
-    # ExportScreen.swift: the audio-source caption now comes from ExportToggle.sourceTextUnavailableCaption in
-    # SessionKit's ExportOptionWords.swift and shows in ExportContentsOptions.toggleRow at `.footnote` (#4956).
+    # ExportScreen.swift: the audio-source caption is gone; a podcast or audio file draws no Source Text row (#5605).
     # SettingsScreen.swift: the Share Diagnostics and Listening Signals sentences moved behind ⓘ (#5339). They are drawn
     # by SettingsExplained in SettingsInfo.swift, whose `.footnote` is pinned in test_settings_info.py.
 }

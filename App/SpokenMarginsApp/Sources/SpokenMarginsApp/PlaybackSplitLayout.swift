@@ -39,9 +39,52 @@ extension EnvironmentValues {
     /// smaller there, every target still 44 pt or more: in a 300 pt column portrait's 62 / 76 pt buttons and 52 pt
     /// Margin row took room the pane needs, and the owner calls the portrait controls "far too bulky" (Design/brief.md).
     @Entry var playerSplitColumn = false
+    /// True where the transport draws the split column's smaller 44 / 56 pt buttons: the split's column, and the compact
+    /// dock on Timeline and Margins (#5803). The Margin row keeps its own size in the compact dock.
+    @Entry var playerCompactTransport = false
     /// In the landscape split, the tallest a friend's card's words and buttons may be: 75% of the pane, padding included
     /// (`PlayerSplitLayout.pinnedCardMaxContentHeight`, #5490 Design). Nil elsewhere, where the card keeps its own cap.
     @Entry var pinnedCardSplitCap: CGFloat?
+    /// True when the landscape split's controls column shows the item's title, so the Margins pane leaves its own out
+    /// (#5623). False upright, on an iPad, and while the column draws the show's compact line instead.
+    @Entry var marginsPaneColumnNamesItem = false
+    /// On its side, Now's waiting text ("Preparing voice…", or why a start gave up, #5905) while it lasts: the scrubber
+    /// row draws it in the times' place, under the bar, as the compact dock does (#5623 Design §5). Nil elsewhere.
+    @Entry var playbackScrubberStatus: PlaybackScrubberStatus?
+    /// The window the player opens in, read by `PlaybackScreenHost` in the same layout pass that draws the player, so
+    /// the player's first frame already knows whether to split (#6098). `.unknown` where no host gives it (a test that
+    /// mounts `PlaybackScreen` alone), and the player falls back to its own measurement.
+    @Entry var playbackOpeningWindow = PlaybackSplitWindow.unknown
+    /// Hears, on each evaluation of the player's body, whether it draws the split: a test's view of the player's first
+    /// frame (#6098). Nil in the app.
+    @Entry var playbackSplitProbe: PlaybackSplitProbe?
+}
+
+/// What `playbackSplitProbe` heard: one entry per evaluation of the player's body, true where it drew the split.
+@MainActor
+final class PlaybackSplitProbe {
+    private(set) var drawsSplit: [Bool] = []
+    init() {}
+    func heard(_ split: Bool) { drawsSplit.append(split) }
+}
+
+/// The player as the app shows it: inside a `GeometryReader`, which hands the player its window during layout, before
+/// the first frame is drawn (#6098). The player's own `onGeometryChange` reaches it only after that frame, so opening it
+/// on its side drew the upright layout for about 130 ms and then cross-faded into the split (Test Desk on #6092).
+struct PlaybackScreenHost: View {
+    var body: some View {
+        GeometryReader { geometry in
+            PlaybackScreen()
+                .environment(\.playbackOpeningWindow, PlaybackSplitWindow(size: geometry.size, safeArea: geometry.safeAreaInsets))
+        }
+    }
+}
+
+/// The start's status the split column's scrubber row draws in place of its times (`playbackScrubberStatus`).
+struct PlaybackScrubberStatus: Equatable {
+    let text: String
+    /// The start ended without sound: the line leads with a warning symbol and has the gave-up identifier.
+    let gaveUp: Bool
 }
 
 /// The landscape split's sizes for the controls column's buttons (#5490 Design, Default 11).
@@ -73,60 +116,69 @@ enum PlayerSplitColumnTitle {
         return UIFont(descriptor: serif ? (base.withDesign(.serif) ?? base) : base, size: points)
     }
 
-    /// Whether the title block (the title, the show line under it for a podcast, and the sleep tag when a timer runs)
-    /// fits whole in `room`, the column's height left above its rows, at `width`.
-    static func fits(title: String, showLine: String?, sleepTag: String?, width: CGFloat, room: CGFloat,
-                     size: DynamicTypeSize, compact: Bool = false) -> Bool {
-        guard width > 0, room > 0 else { return false }
+    /// The title block's height in the column, the space under it included, or nil when it can't be drawn whole there
+    /// (#5623 Design): the title, the show's name under it for a podcast when `showLine` is given, and the sleep tag
+    /// when a timer runs, at `width`. The full title is whole in at most `maxLines` lines. While a friend's card is
+    /// pinned the title is one compact line (`PlaybackTitleMode.compactLine`), which is whole only when that line, as
+    /// drawn, needs no truncation: a cut "The long road t…" names nothing.
+    static func wholeHeight(text: String, showLine: String?, sleepTag: String?, width: CGFloat, size: DynamicTypeSize,
+                            compact: Bool) -> CGFloat? {
+        guard width > 0 else { return nil }
+        var height: CGFloat
         if compact {
-            // While a friend's card is pinned the title is today's one small line (`PlaybackTitleMode.compact`), cut to
-            // one line by design with the full title read by VoiceOver, and no separate show line.
-            var height = font(.subheadline, size: size, weight: .regular, serif: false).lineHeight
-            if sleepTag != nil { height += 4 + font(.caption1, size: size, weight: .medium, serif: false).lineHeight }
-            return PlayerSplitLayout.columnTitleFits(
-                titleLines: 1, maxLines: maxLines, blockHeight: Double(height + spacingBelow), room: Double(room))
-        }
-        let titleFont = measuringFont(size)
-        let titleLines = PlaybackTitleFit.lineCount(of: title, font: titleFont, width: width)
-        var height = CGFloat(titleLines) * titleFont.lineHeight
-        if let showLine, !showLine.isEmpty {
-            let footnote = font(.footnote, size: size, weight: .regular, serif: false)
-            height += 4 + CGFloat(PlaybackTitleFit.lineCount(of: showLine, font: footnote, width: width)) * footnote.lineHeight
+            let line = font(.subheadline, size: size, weight: .regular, serif: false)
+            guard PlaybackTitleFit.lineCount(of: text, font: line, width: width) == 1 else { return nil }
+            height = line.lineHeight
+        } else {
+            let titleFont = measuringFont(size)
+            let titleLines = PlaybackTitleFit.lineCount(of: text, font: titleFont, width: width)
+            guard titleLines > 0, titleLines <= maxLines else { return nil }
+            height = CGFloat(titleLines) * titleFont.lineHeight
+            if let showLine, !showLine.isEmpty {
+                let footnote = font(.footnote, size: size, weight: .regular, serif: false)
+                height += 4 + CGFloat(PlaybackTitleFit.lineCount(of: showLine, font: footnote, width: width)) * footnote.lineHeight
+            }
         }
         if sleepTag != nil {
             height += 4 + font(.caption1, size: size, weight: .medium, serif: false).lineHeight
         }
-        return PlayerSplitLayout.columnTitleFits(
-            titleLines: titleLines, maxLines: maxLines, blockHeight: Double(height + spacingBelow), room: Double(room))
+        return (height + spacingBelow).rounded(.up)
     }
 }
 
-/// Remembers the last title fit, so the screen measures the title with TextKit only when something it depends on
+/// Remembers the last title heights, so the screen measures the title with TextKit only when something it depends on
 /// changes, not on every playback tick that redraws the screen.
 @MainActor
-final class PlayerSplitColumnTitleFitCache {
+final class PlayerSplitColumnTitleHeights {
+    struct Measured: Equatable {
+        /// The title alone and with the show's name under it; nil when not whole, or with no show to add.
+        var titleOnly: CGFloat?
+        var titleWithShow: CGFloat?
+    }
+
     private struct Key: Equatable {
-        var title: String
+        var text: String
         var showLine: String?
         var sleepTag: String?
         var width: CGFloat
-        var room: CGFloat
         var size: DynamicTypeSize
         var compact: Bool
     }
 
-    private var last: (key: Key, fits: Bool)?
+    private var last: (key: Key, measured: Measured)?
 
-    func fits(title: String, showLine: String?, sleepTag: String?, width: CGFloat, room: CGFloat,
-              size: DynamicTypeSize, compact: Bool) -> Bool {
-        // Whole points, so a half-point wobble in a measured height never flips the title between places.
-        let key = Key(title: title, showLine: showLine, sleepTag: sleepTag, width: width.rounded(), room: room.rounded(),
-                      size: size, compact: compact)
-        if let last, last.key == key { return last.fits }
-        let fits = PlayerSplitColumnTitle.fits(title: title, showLine: showLine, sleepTag: sleepTag, width: key.width,
-                                               room: key.room, size: size, compact: compact)
-        last = (key, fits)
-        return fits
+    func measure(text: String, showLine: String?, sleepTag: String?, width: CGFloat, size: DynamicTypeSize,
+                 compact: Bool) -> Measured {
+        let key = Key(text: text, showLine: showLine, sleepTag: sleepTag, width: width.rounded(), size: size,
+                      compact: compact)
+        if let last, last.key == key { return last.measured }
+        let titleOnly = PlayerSplitColumnTitle.wholeHeight(
+            text: text, showLine: nil, sleepTag: sleepTag, width: key.width, size: size, compact: compact)
+        let withShow = compact || showLine?.isEmpty ?? true ? nil : PlayerSplitColumnTitle.wholeHeight(
+            text: text, showLine: showLine, sleepTag: sleepTag, width: key.width, size: size, compact: false)
+        let measured = Measured(titleOnly: titleOnly, titleWithShow: titleOnly == nil ? nil : withShow)
+        last = (key, measured)
+        return measured
     }
 }
 
@@ -156,15 +208,44 @@ struct PlaybackScrubberRow<Leading: View, Bar: View, Trailing: View>: View {
         self.trailing = trailing()
     }
 
+    @Environment(\.playbackScrubberStatus) private var status
+
     var body: some View {
-        PlaybackScrubberRowLayout(labelsUnderBar: labelsUnderBar) {
-            leading
-            bar
-            trailing
-            // Measured only, never drawn or spoken: the labels' widest, in the row's own font.
-            Text(widestLeading).hidden().accessibilityHidden(true)
-            Text(widestTrailing).hidden().accessibilityHidden(true)
+        if let status {
+            // The status takes the times' place while it lasts (#5623 Design §5): the bar keeps the row's width, and the
+            // words wrap under it rather than being cut ("Tap Play to try again" must stay, audit on 342df1f).
+            VStack(spacing: 6) {
+                bar
+                PlaybackScrubberStatusLine(status: status)
+            }
+        } else {
+            PlaybackScrubberRowLayout(labelsUnderBar: labelsUnderBar) {
+                leading
+                bar
+                trailing
+                // Measured only, never drawn or spoken: the labels' widest, in the row's own font.
+                Text(widestLeading).hidden().accessibilityHidden(true)
+                Text(widestTrailing).hidden().accessibilityHidden(true)
+            }
         }
+    }
+}
+
+/// The start's status in the times' place: the compact dock's words and style (`PlaybackCompactDock`), whole, centred.
+struct PlaybackScrubberStatusLine: View {
+    let status: PlaybackScrubberStatus
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if status.gaveUp { Image(systemName: "exclamationmark.circle").accessibilityHidden(true) }
+            Text(status.text)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(status.gaveUp ? "playback.startGaveUp.label" : "playback.starting.label")
+        }
+        .font(.subheadline)
+        .foregroundStyle(AppColors.watchSecondary)
+        .frame(maxWidth: .infinity)
     }
 }
 

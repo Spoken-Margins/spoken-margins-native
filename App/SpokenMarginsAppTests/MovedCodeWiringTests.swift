@@ -130,6 +130,49 @@ final class MovedCodeWiringTests: XCTestCase {
         try await waitFor("the retried drain to finish") { !model.isImportingPendingSourceLinkHandoffs }
     }
 
+    // MARK: a link to a host that doesn't exist fails while online (#5640)
+
+    /// A link to `example.invalid` stayed "1 link waiting for a connection" forever with the simulator online. Through
+    /// the model's own drain and monitor: online, it goes to the Import Inbox with a plain reason; offline, it waits.
+    func testALinkWhoseHostCantBeFoundFailsOnlineAndWaitsOffline() async throws {
+        for offline in [false, true] {
+            let directory = try makeDirectory("unknown-host-\(offline ? "offline" : "online")")
+            let handoffStore = SourceLinkHandoffStore(baseDirectory: directory)
+            try handoffStore.save(SourceLinkHandoff(
+                id: "payload-unknown-host",
+                inputURL: "https://example.invalid/x",
+                sourceSurface: "share_sheet",
+                startSession: false
+            ))
+            let model = Gate1AppModel(
+                sourceLinkResolver: UnknownHostLinkResolver(),
+                sourceLinkHandoffStore: handoffStore,
+                browserTextHandoffStore: Gate5BrowserTextHandoffStore(baseDirectory: directory.appendingPathComponent("browser-text")),
+                audioPlaybackClient: NoopAudioPlaybackClient(),
+                databaseURLOverride: directory.appendingPathComponent("library.sqlite")
+            )
+            model.connectivity.start()
+            try await waitFor("the monitor's first report") { model.connectivity.hasReported }
+            model.connectivity.update(transport: offline ? .unavailable : .wifi, isOffline: offline)
+
+            model.importPendingSourceLinkHandoffs()
+            if offline {
+                try await waitFor("the link to be left waiting") {
+                    model.sourceLinksWaitingForNetwork == 1 && !model.isImportingPendingSourceLinkHandoffs
+                }
+                XCTAssertEqual(try handoffStore.pendingPayloadIDs(), ["payload-unknown-host"])
+                XCTAssertTrue(try handoffStore.failedHandoffs().isEmpty, "offline, a missing host is not a failure yet")
+            } else {
+                try await waitFor("the link to fail") {
+                    (try? handoffStore.failedHandoffs().count) == 1 && !model.isImportingPendingSourceLinkHandoffs
+                }
+                XCTAssertEqual(try handoffStore.failedHandoffs().first?.reason, PendingHandoffRetryPolicy.hostNotFoundReason)
+                XCTAssertTrue(try handoffStore.pendingPayloadIDs().isEmpty)
+                XCTAssertEqual(model.sourceLinksWaitingForNetwork, 0)
+            }
+        }
+    }
+
     // MARK: starting a Margin stops queued speech
 
     /// `StreamingSpeechQueueTests` calls `pauseForInterjection` itself. This starts the Margin through the model.
@@ -210,6 +253,13 @@ private final class OfflineLinkResolver: LinkResolutionClient, @unchecked Sendab
     func resolve(_ request: LinkResolutionRequest) throws -> LinkResolutionResult {
         lock.withLock { calls += 1 }
         throw URLError(.notConnectedToInternet)
+    }
+}
+
+/// A link whose host name can't be looked up, as `example.invalid` answers (#5640).
+private final class UnknownHostLinkResolver: LinkResolutionClient, @unchecked Sendable {
+    func resolve(_ request: LinkResolutionRequest) throws -> LinkResolutionResult {
+        throw URLError(.cannotFindHost)
     }
 }
 

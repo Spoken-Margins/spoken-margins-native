@@ -1,76 +1,61 @@
 import XCTest
 import SessionKit
 
-/// #4956: the Export screen named its choices "AI Handoff Markdown", "Full JSON Archive", "Scope" and "AI Turns" with
-/// no caption, so a listener couldn't tell what their notes app reads or what a toggle adds, and a toggle the scope
-/// overrode still showed on. These pin the words both export screens show and the rule that dims an overridden toggle.
+/// #4956 named the export choices in plain words; #5605 cut the captions from the screen and folded the Contents picker
+/// into two switches. These pin the words both export screens show or read to VoiceOver, and how saved values read.
 final class ExportOptionWordsTests: XCTestCase {
     func testFormatWords() {
         XCTAssertEqual(ExportFormatChoice.heading, "Format")
         XCTAssertEqual(ExportFormatChoice.allCases.map(\.label), ["Markdown", "JSON"])
         XCTAssertEqual(ExportFormatChoice.allCases.map(\.rawValue), ["markdown", "json"])
+        XCTAssertEqual(ExportFormatChoice.markdown.footnote, "For notes apps and AI chats.")
+        XCTAssertEqual(ExportFormatChoice.json.footnote, "For scripts. Spoken Margins can't import it back.")
         XCTAssertEqual(
             ExportFormatChoice.markdown.caption,
             "A text file with headings, for notes apps such as Obsidian, or to paste into an AI chat."
         )
-        XCTAssertEqual(
-            ExportFormatChoice.json.caption,
-            "Structured data for scripts and developer tools. Spoken Margins can't import it back."
-        )
         // JSON is not a backup: nothing imports it and no recording goes in it.
-        XCTAssertTrue(ExportFormatChoice.json.caption.contains("can't import it back"))
-        XCTAssertFalse(ExportFormatChoice.json.caption.lowercased().contains("backup"))
-    }
-
-    func testContentsWords() {
-        XCTAssertEqual(ExportContents.heading, "Contents")
-        XCTAssertEqual(ExportContents.allCases.map(\.label), ["No Margins", "My Margins", "Everything"])
-        XCTAssertEqual(ExportContents.allCases.map(\.tag), ["original", "source_interjections", "full_session"])
-        XCTAssertEqual(
-            ExportContents.noMargins.caption,
-            "The source's details, without your Margins or Reflect on this session."
-        )
-        XCTAssertEqual(
-            ExportContents.myMargins.caption,
-            "Your Margins on the source, each with what you were hearing. Leaves out Reflect on this session and Margins on it."
-        )
-        XCTAssertEqual(
-            ExportContents.everything.caption,
-            "Your Margins, plus summaries and AI replies from Reflect on this session, with any Margins on them."
-        )
+        for words in [ExportFormatChoice.json.caption, ExportFormatChoice.json.footnote] {
+            XCTAssertTrue(words.contains("can't import it back"))
+            XCTAssertFalse(words.lowercased().contains("backup"))
+        }
     }
 
     func testToggleWords() {
-        let expected: [(ExportToggle, String, String)] = [
-            (.sourceText, "Source Text", "The full text of the article, PDF or document."),
-            (.spokenNoteText, "Spoken Note Text", "Your note's own words, from each recording."),
-            (.sourceLink, "Source Link", "The web address, and a PDF's citation, so you can find the original."),
-            (.listeningMap, "Listening Map", "The source's overview and chapters."),
-            (.margins, "Margins", "What you said or wrote, each with what you were hearing."),
-            (.reflections, "Summaries and AI Replies", "Summaries and pasted AI answers from Reflect on this session.")
+        let expected: [(ExportToggle, String, String, String)] = [
+            (.sourceText, "Source Text", "The full text of the article, PDF or document.", "text.justify.left"),
+            (.spokenNoteText, "Spoken Note Text", "Your note's own words, from each recording.", "waveform"),
+            (.sourceLink, "Source Link", "The web address, and a PDF's citation, so you can find the original.", "link"),
+            (.listeningMap, "Listening Map", "The source's overview and chapters.", "map"),
+            (.margins, "Margins",
+             "What you said or wrote, each with what you were hearing. Includes Margins on summaries and AI replies.",
+             "text.alignleft"),
+            (.reflections, "Summaries and AI Replies", "Summaries and pasted AI answers from Reflect on this session.", "sparkles")
         ]
         XCTAssertEqual(ExportToggle.allCases.count, expected.count)
-        for (toggle, title, caption) in expected {
+        for (toggle, title, hint, symbol) in expected {
             XCTAssertEqual(toggle.title, title)
-            XCTAssertEqual(toggle.caption, caption, title)
+            XCTAssertEqual(toggle.hint, hint, title)
+            XCTAssertEqual(toggle.symbolName, symbol, title)
         }
-        XCTAssertEqual(
-            ExportToggle.sourceTextUnavailableCaption,
-            "Podcasts and audio files don't export their full transcript. Each Margin still brings a short stretch of what you were hearing, when there is a transcript."
-        )
+        XCTAssertEqual(ExportToggle.screenOrder, [.margins, .reflections, .sourceLink, .listeningMap])
         XCTAssertEqual(ExportScreenWords.batchHeading, "What to Include")
         XCTAssertEqual(ExportScreenWords.batchJumpHint, "Jumps to What to Include and the Export button.")
     }
 
+    func testTheFifthRowFollowsTheItem() {
+        XCTAssertEqual(ExportSourceTextRow.sourceText(available: true).toggles, [.sourceText])
+        // A podcast or audio file draws no Source Text row, instead of a dimmed one with two sentences (#5605).
+        XCTAssertEqual(ExportSourceTextRow.sourceText(available: false).toggles, [])
+        XCTAssertEqual(ExportSourceTextRow.spokenNoteText.toggles, [.spokenNoteText])
+        XCTAssertEqual(ExportSourceTextRow.sourceTextAndSpokenNote(showsSpokenNote: false).toggles, [.sourceText])
+        XCTAssertEqual(ExportSourceTextRow.sourceTextAndSpokenNote(showsSpokenNote: true).toggles, [.sourceText, .spokenNoteText])
+    }
+
     func testNoShownWordIsAnInternalName() {
-        var shown: [String] = [ExportFormatChoice.heading, ExportContents.heading,
-                               ExportToggle.sourceTextUnavailableCaption,
-                               ExportScreenWords.batchHeading, ExportScreenWords.batchJumpHint]
-        shown += ExportFormatChoice.allCases.flatMap { [$0.label, $0.caption] }
-        shown += ExportContents.allCases.flatMap { [$0.label, $0.caption] }
-        shown += ExportToggle.allCases.flatMap { toggle in
-            [toggle.title, toggle.caption] + ExportContents.allCases.compactMap { toggle.overriddenCaption(by: $0) }
-        }
+        var shown: [String] = [ExportFormatChoice.heading, ExportScreenWords.batchHeading, ExportScreenWords.batchJumpHint]
+        shown += ExportFormatChoice.allCases.flatMap { [$0.label, $0.caption, $0.footnote] }
+        shown += ExportToggle.allCases.flatMap { [$0.title, $0.hint] }
         let banned = ["AI Handoff", "Archive", "Turns", "Interjection", "Native audio", "bounded", "Scope",
                       "Included Material"]
         for text in shown {
@@ -80,14 +65,14 @@ final class ExportOptionWordsTests: XCTestCase {
         }
     }
 
-    func testSavedValuesMapToWhatTheScreenShows() {
+    func testSavedValuesRead() {
         let scopes: [(String, ExportContents)] = [
             ("original", .noMargins), ("source_only", .noMargins),
             ("source_interjections", .myMargins), ("original_with_interjections", .myMargins),
             ("full_session", .everything), ("", .everything), ("unknown", .everything)
         ]
-        for (stored, shown) in scopes {
-            XCTAssertEqual(ExportContents(storedScope: stored), shown, stored)
+        for (stored, read) in scopes {
+            XCTAssertEqual(ExportContents(storedScope: stored), read, stored)
         }
         let formats: [(String, ExportFormatChoice)] = [
             ("markdown", .markdown), ("json", .json), ("", .markdown), ("unknown", .markdown)
@@ -97,24 +82,38 @@ final class ExportOptionWordsTests: XCTestCase {
         }
     }
 
-    func testAToggleTheContentsChoiceLeavesOutShowsOffAndSaysWhy() {
-        for contents in ExportContents.allCases {
-            for toggle in ExportToggle.allCases {
-                let expectedCaption: String?
-                switch (toggle, contents) {
-                case (.margins, .noMargins): expectedCaption = "Left out by No Margins above."
-                case (.reflections, .noMargins), (.reflections, .myMargins):
-                    expectedCaption = "Only Everything includes these."
-                default: expectedCaption = nil
-                }
-                let label = "\(toggle) under \(contents)"
-                XCTAssertEqual(toggle.overriddenCaption(by: contents), expectedCaption, label)
-                XCTAssertEqual(toggle.shownOn(stored: true, contents: contents), expectedCaption == nil, label)
-                XCTAssertFalse(toggle.shownOn(stored: false, contents: contents), label)
+    func testTheTwoSwitchesShowWhatTheStoredValuesExport() {
+        // First run: everything, both on.
+        XCTAssertEqual(
+            ExportInclusion.shown(storedScope: "full_session", storedMargins: true, storedReflections: true),
+            ExportInclusion(margins: true, reflections: true)
+        )
+        // An older build's No Margins with Margins on: Margins shows off.
+        XCTAssertEqual(
+            ExportInclusion.shown(storedScope: "original", storedMargins: true, storedReflections: true),
+            ExportInclusion(margins: false, reflections: false)
+        )
+        // An older build's My Margins with AI on: AI shows off, Margins on.
+        XCTAssertEqual(
+            ExportInclusion.shown(storedScope: "source_interjections", storedMargins: true, storedReflections: true),
+            ExportInclusion(margins: true, reflections: false)
+        )
+        XCTAssertEqual(
+            ExportInclusion.shown(storedScope: "full_session", storedMargins: false, storedReflections: true),
+            ExportInclusion(margins: false, reflections: true)
+        )
+        // Every flip writes everything with the two booleans as given.
+        for margins in [false, true] {
+            for reflections in [false, true] {
+                let stored = ExportInclusion.write(margins: margins, reflections: reflections)
+                XCTAssertEqual(stored.scope, "full_session")
+                XCTAssertEqual(stored.margins, margins)
+                XCTAssertEqual(stored.reflections, reflections)
+                XCTAssertEqual(
+                    ExportInclusion.shown(storedScope: stored.scope, storedMargins: stored.margins, storedReflections: stored.reflections),
+                    ExportInclusion(margins: margins, reflections: reflections)
+                )
             }
         }
-        // First run: Everything, nothing overridden.
-        XCTAssertEqual(ExportContents(storedScope: "full_session"), .everything)
-        XCTAssertTrue(ExportToggle.allCases.allSatisfy { $0.overriddenCaption(by: .everything) == nil })
     }
 }

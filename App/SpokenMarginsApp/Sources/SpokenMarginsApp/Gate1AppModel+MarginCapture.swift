@@ -440,6 +440,7 @@ extension Gate1AppModel {
             labels.scoped("marginSave.onboarding") { recordSavedInterjectionForOnboarding() }
             labels.scoped("marginSave.transcription") { transcribeAndRecordSavedSpokenMargin(endedByPhrase: endedByPhrase, hearItLandWillRun: willPlayBack) }
             labels.scoped("marginSave.report") { reportMarginSaved(verdict) }
+            recordLandmarkClipsForNewestMargin() // #6017
         }
         if !snapshot.isRecording {
             clearRecordingPresentation()
@@ -574,13 +575,15 @@ extension Gate1AppModel {
             if draft.priorWasPlaying { streamingSpeechQueue.resumeAfterInterjection() }
             refreshSelectedItemInBackground()
             refreshMarginRowsInBackground(forItem: draft.capture.itemId)
+            recordLandmarkClipsForNewestMargin() // #6017
             hearItLandAfterWrittenSave(itemId: draft.capture.itemId, atMs: draft.capture.anchor.mediaTimeMs) // card + "first Margin heard" (#4713, #4711)
             if draft.priorWasPlaying && snapshot.status == .paused {
                 AppHaptics.play(.warning)
                 reportWarning("Margin saved. Playback is paused; tap Play to continue.", savesMargin: true)
             } else {
                 AppHaptics.play(.saved)
-                reportConfirmation("Written Margin saved.", savesMargin: true)
+                // The saved card already says "Your Margin is saved" when it is on screen: no second line on top (#5554).
+                if !savedCardIsOnScreen { reportConfirmation("Written Margin saved.", savesMargin: true) }
             }
         } catch {
             marginCapture.setDraftText(text)

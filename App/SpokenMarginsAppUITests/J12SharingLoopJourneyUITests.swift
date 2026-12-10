@@ -127,7 +127,8 @@ final class J12SharingLoopJourneyUITests: XCTestCase {
             XCTAssertTrue(friends.waitForExistence(timeout: 8), "The friend's Margin is not on the Margins tab")
             let count = element("playback.margins.count")
             XCTAssertTrue(count.waitForExistence(timeout: 5), "The Margins count is missing")
-            XCTAssertTrue(count.label.hasPrefix("Margins:") && !count.label.hasSuffix(" 0"), "The Margins tab says none: \(count.label)")
+            XCTAssertTrue(count.label.hasSuffix(" Margin") || (count.label.hasSuffix(" Margins") && !count.label.hasPrefix("0 ")),
+                          "The Margins tab says none: \(count.label)")
             note("Margins tab: \(count.label)")
         }
     }
@@ -390,8 +391,9 @@ final class J12SharingLoopJourneyUITests: XCTestCase {
         tap("playback.margins.filter.mine")
         let count = element("playback.margins.count")
         XCTAssertTrue(count.waitForExistence(timeout: 5), "The Margins count is missing")
-        waitUntil("The Margins tab does not count \(expected) of your Margins") { count.label == "Margins: \(expected)" }
-        XCTAssertEqual(count.label, "Margins: \(expected)", "The Margins tab miscounts your Margins")
+        let words = expected == 1 ? "1 Margin" : "\(expected) Margins"
+        waitUntil("The Margins tab does not count \(expected) of your Margins") { count.label == words }
+        XCTAssertEqual(count.label, words, "The Margins tab miscounts your Margins")
         let ownRows = app.buttons.matching(NSPredicate(
             format: "identifier BEGINSWITH %@ AND NOT (identifier ENDSWITH %@)", "margins.row.", ".play"
         ))

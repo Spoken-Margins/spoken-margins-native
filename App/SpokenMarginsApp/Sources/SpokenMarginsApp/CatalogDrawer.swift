@@ -1692,6 +1692,7 @@ private struct FirstLaunchWelcomeOrderModifier: ViewModifier {
         content
             .task {
                 try? await Task.sleep(for: .milliseconds(500))
+                await model.launchLibraryRead.settled() // the launch's Library read runs off the main thread (#3752)
                 drawer.settleFirstRun(at: place)
             }
             .onChange(of: place) { _, place in drawer.listenerMoved(to: place) }

@@ -146,6 +146,43 @@ def compilation_cache_settings(root=None):
             f'SWIFT_OTHER_PREFIX_MAPPINGS={mapping}', f'CLANG_OTHER_PREFIX_MAPPINGS={mapping}']
 
 
+# What Release changes in how Swift code is compiled (project.yml leaves the rest to Xcode's defaults): the optimiser
+# and whole-module compilation. The Debug configuration's DEBUG condition and testability stay, because the app tests
+# use DEBUG-only seeds and probes; only how the code is optimised, and so how deep its stack frames are, changes.
+#
+# Every target gets Release's optimiser except the test bundles (#6050). The app, its extensions and its packages are
+# what an iPhone runs, so they compile -O whole-module as in Release. A test bundle's own code is not on the phone, and
+# a whole-module -O compile of SpokenMarginsAppTests (thousands of tests) ran past the build's 45-minute limit in all
+# three release-launch runs on 2026-12-09 (killed while compiling it, after the app had compiled). The test bundles
+# compile as in Debug: their few frames sit at the bottom of the main thread's stack, under the app's optimised screens
+# that the 1 MB guard is there to measure, and an unoptimised frame is as large or larger, so it adds margin, not slack.
+# Xcode evaluates `$(NAME_$(TARGET_NAME):default=X)` in each target (swift-build's macro parser: a name composed from
+# another setting, then the `default` operator), so a test bundle reads its own entry and every other target reads X.
+OPTIMIZED_TEST_BUNDLES = ('SpokenMarginsAppTests', 'SpokenMarginsAppUITests')
+OPTIMIZED_SETTINGS = (
+    'SWIFT_OPTIMIZATION_LEVEL=$(SM_SWIFT_OPTIMIZATION_$(TARGET_NAME):default=-O)',
+    'SWIFT_COMPILATION_MODE=$(SM_SWIFT_COMPILATION_MODE_$(TARGET_NAME):default=wholemodule)',
+    'GCC_OPTIMIZATION_LEVEL=s',
+    *[f'SM_SWIFT_OPTIMIZATION_{name}=-Onone' for name in OPTIMIZED_TEST_BUNDLES],
+    *[f'SM_SWIFT_COMPILATION_MODE_{name}=singlefile' for name in OPTIMIZED_TEST_BUNDLES],
+)
+# The optimised app compiles in about the time the Release build takes (38 to 40 minutes on a hosted Mac, #6050);
+# the Debug-mode test bundle adds minutes. The limit is a ceiling, not the plan: release-launch's 120-minute job holds
+# about 4 minutes of setup, 40 of Release build, this build, the screen tests and the launch, so it has room while this
+# build stays near 50 minutes. Its measured minutes are in each run's release-launch.json; one near the limit is the
+# signal to move the screen tests to their own job.
+OPTIMIZED_BUILD_TIMEOUT = 3600
+
+
+def optimization_settings(environ=None):
+    """Release's optimiser settings for the app plans when SM_XCODE_OPTIMIZE=1, else nothing (#6028).
+
+    The release launch check (scripts/release_launch.py) runs the app's screen tests on optimised code under the
+    iPhone's 1 MB main-stack guard: a screen's stack depth depends on how it was compiled, and the owner's phone runs
+    Release. The tests can't build in the Release configuration itself (no DEBUG, so no test seeds or probes)."""
+    return list(OPTIMIZED_SETTINGS) if (os.environ if environ is None else environ).get('SM_XCODE_OPTIMIZE') == '1' else []
+
+
 def package_cache_settings(environ=None):
     """`-clonedSourcePackagesDirPath` for the build when SM_SPM_DIR names a folder, else nothing (#4664). A hosted run
     restores the packages it fetched before (main-t3.yml, as hosted-app-macos.yml does), so a build never waits on the
@@ -1095,6 +1132,10 @@ MEASURE_ON_REQUEST_SKIPS = frozenset({
     'SessionKitCoreTests/PlayAndRecordStartCostTests/testPrintTheStartCostsAtLibrarySize',
     # Writes the transcript fixture files for the journey only when WRITE_TRANSCRIPT_FIXTURES=1 (#2997).
     'SessionKitCoreTests/TranscriptFixtureFilesTests/testWriteTheFixtureFilesForTheJourney',
+    # Reads a real Google Docs export only when GOOGLE_DOC_EXPORT=<path> (#2998); the file can't be committed. Missing
+    # here, it failed main-slow's serial run as an "Unexpected skip" (#6087). scripts/tests/test_core_env_skips.py fails
+    # when a SessionKitCoreTests test that skips on an environment variable is not in CORE_ALLOWED_SKIPS.
+    'SessionKitCoreTests/TranscriptHandoffDrainTests/testARealGoogleDocsExportIsAddedAsADocument',
 })
 CORE_ALLOWED_SKIPS = HANG_PROBE_TIMING_TESTS | READ_METER_SKIPS | MEASURE_ON_REQUEST_SKIPS
 
@@ -2433,12 +2474,14 @@ class Run:
             self.command('generate', ['xcodegen', 'generate'])
         identity = input_identity()
         toolchain = capture(['xcodebuild', '-version']) + '\n' + platform.machine() + '\nSDK ' + capture(['xcrun', '--sdk', 'iphonesimulator', '--show-sdk-version'])
-        cache_key = hashlib.sha256(('all-test-plans-v1' + identity + toolchain + runtime + scheme).encode()).hexdigest()
-        derived = ROOT / '.build/verification' / scheme
+        optimized = optimization_settings()
+        cache_key = hashlib.sha256(('all-test-plans-v1' + identity + toolchain + runtime + scheme + ' '.join(optimized)
+                                    ).encode()).hexdigest()
+        derived = ROOT / '.build/verification' / (f'{scheme}-optimized' if optimized else scheme)
         derived.mkdir(parents=True, exist_ok=True)
         stamp = derived / 'scheme.build.json'
         base = ['xcodebuild', '-configuration', 'Debug', '-project', 'SpokenMarginsNative.xcodeproj', '-scheme', scheme,
-                '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath', str(derived)]
+                '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath', str(derived), *optimized]
         self.manifest.update(input_sha256=identity, toolchain=toolchain, build_key=cache_key)
         try:
             reused = not rebuild and json.loads(stamp.read_text()).get('key') == cache_key
@@ -2449,7 +2492,9 @@ class Run:
             if require_build:
                 raise RuntimeError('Prepared Xcode build is missing or stale; refusing to build on a booted T3 device')
             stamp.unlink(missing_ok=True)
-            self.command('build-for-testing', base + package_cache_settings() + compilation_cache_settings() + ['build-for-testing'], timeout=900)
+            self.command('build-for-testing', base + package_cache_settings() + compilation_cache_settings() + ['build-for-testing'],
+                         # An optimised whole-module build gets no hits from the Debug compilation cache (#6028).
+                         timeout=OPTIMIZED_BUILD_TIMEOUT if optimized else 900)
             log = self.output / 'build-for-testing.log'
             self.manifest['compilation_cache'] = compilation_cache_hits(log.read_text(errors='replace')) \
                 if log.is_file() else None
@@ -2507,7 +2552,7 @@ class Run:
             derived, identity = self.xcode_build(plan, chosen['runtime'], rebuild, require_build)
             base = ['xcodebuild', '-configuration', 'Debug', '-project', 'SpokenMarginsNative.xcodeproj', '-scheme',
                     scheme, '-testPlan', name, '-destination', f'id={chosen["udid"]}', '-derivedDataPath', str(derived)
-                    ] + package_cache_settings()  # the build's package folder: xcodebuild resolves packages again (#4664)
+                    ] + optimization_settings() + package_cache_settings()  # the build's package folder: xcodebuild resolves packages again (#4664)
             # A run that boots its own simulator holds a Mac-wide simulator slot until it shuts it down
             # (16 GB Mac: a second simulator job only while memory pressure is normal, #184). A given device
             # someone else booted is theirs, and so is the slot.

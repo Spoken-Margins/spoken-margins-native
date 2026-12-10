@@ -19,7 +19,11 @@ import {
 import { plainError } from '../logic/messages.ts';
 import { choiceFor, hasReplyChoice, parentOf, replyRow, toggleReplying, withReplyChoice, type ReplyChoice } from '../logic/reply-choice.ts';
 import { isStarred } from '../logic/star.ts';
-import { APP_INVITE_WORDS, inviteAfterShare, markInviteSeen, type ShareEnd } from '../logic/app-invite.ts';
+import { answerLeft, canRunApp, offerAfter, type OfferMoment, type ShareEnd } from '../logic/app-invite.ts';
+import { answerWords, linkSender, markAnswered, shouldOffer } from '../logic/answer-prompt.ts';
+import { answerAsFile, answerFileLabel, answerFitsBox, sendAnswer, type AnswerSent, type ReadyBox } from '../answer-send.ts';
+import { AnswerCard, AnsweredCard, AppOffer, LevelWave, Pitch, SentCard } from './AnswerOffer.tsx';
+import { AnswerFailure, AnswerNameField, useSendAnswer, type SendTo } from './AnswerSend.tsx';
 import { browserStorage } from '../logic/position-mirror.ts';
 import { SENDER_NAME_LIMIT, senderForPacket, senderNameHint, sendFile, sendRefusedNextStep } from '../logic/share-send.ts';
 import { NotSavedError } from '../logic/storage.ts';
@@ -225,7 +229,6 @@ function MarginCue({ margins, saved }: { margins: readonly Margin[]; /** The lis
         <p className="margin-cue-line">
           <strong>That was {cue.who}’s last Margin.</strong>
         </p>
-        <p className="margin-cue-note">To answer {cue.who}, add a Margin of your own: write one or record one below.</p>
       </section>
     );
   }
@@ -248,6 +251,103 @@ function MarginCue({ margins, saved }: { margins: readonly Margin[]; /** The lis
   );
 }
 
+/**
+ * The answer offer, the Sent line and the app card for the item open now (#5802). Reads the player's last Margin end:
+ * a sender's Margin heard to its end may get the row (logic/answer-prompt.ts), and their last one brings the app card,
+ * which waits until no row, composer, Sent line or Margin is on screen (logic/app-invite.ts).
+ */
+function useAnswerFlow(composerOpen: boolean) {
+  const player = usePlayer();
+  const data = useData();
+  const episode = player.episode;
+  const replyState = useReplyBox(episode?.id);
+  const [offer, setOffer] = useState<{ margin: Margin; seq: number }>();
+  const [sent, setSent] = useState<Margin>();
+  const [appDue, setAppDue] = useState<OfferMoment>();
+  const [appCard, setAppCard] = useState(false);
+  const [pitch, setPitch] = useState(false);
+  const [inApp] = useState(() => capacitorBridge() !== undefined);
+  const [canGetApp] = useState(() => typeof navigator !== 'undefined' && canRunApp(navigator.userAgent));
+  // An end that happened before Now Playing opened is not this visit's.
+  const handled = useRef(player.lastEnded?.seq);
+  const sentTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(sentTimer.current), []);
+  const episodeId = episode?.id;
+  const ended = player.lastEnded;
+  const arrivedId = player.arrived?.margin.id;
+  const friends = episodeId ? friendMargins(data.margins.filter((m) => m.episodeId === episodeId)) : [];
+  const lastFriendId = friends[friends.length - 1]?.id;
+  const box: ReadyBox | undefined = replyState.kind === 'ready' ? replyState : undefined;
+  // One name for the row, the panel and the Sent line: the link's sender, whose Margins alone get the row.
+  const sender = linkSender(box?.sender, friends);
+
+  useEffect(() => {
+    if (!ended || ended.seq === handled.current) return;
+    handled.current = ended.seq;
+    const { margin, how } = ended;
+    const offered = shouldOffer(
+      {
+        margin,
+        how,
+        sender,
+        episodeId,
+        quiet: player.quiet,
+        composing: composerOpen,
+        // A written Margin's card stays up a while after its reading ends: that is this Margin, not another.
+        anotherPlaying: arrivedId !== undefined && arrivedId !== margin.id,
+        hidden: typeof document !== 'undefined' && document.visibilityState === 'hidden',
+      },
+      browserStorage(),
+    );
+    // One ask at a time: no row while the app card or its pitch is up.
+    setOffer(offered && !appCard && !pitch ? { margin, seq: ended.seq } : undefined);
+    // The sender's last Margin, heard to its end: the app card follows, answer or not.
+    if (how === 'finished' && margin.author && margin.fromIntro !== true && margin.episodeId === episodeId && margin.id === lastFriendId) {
+      setAppDue((due) => due ?? 'last-margin');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ended?.seq]);
+
+  // The row leaves early: another Margin starts, a composer opens, the page hides, or another item opens.
+  useEffect(() => {
+    if (arrivedId !== undefined || composerOpen) setOffer(undefined);
+  }, [arrivedId, composerOpen]);
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') setOffer(undefined);
+    };
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  }, []);
+  const shownOffer = offer && offer.margin.episodeId === episodeId ? offer : undefined;
+
+  // One ask at a time: the card waits for the row, a composer, the Sent line and any Margin sounding.
+  useEffect(() => {
+    if (!appDue || shownOffer || composerOpen || sent || arrivedId !== undefined) return;
+    if (offerAfter(browserStorage(), { moment: appDue, inApp })) setAppCard(true);
+    setAppDue(undefined);
+  }, [appDue, shownOffer, composerOpen, sent, arrivedId, inApp]);
+
+  const onSent = (margin: Margin) => {
+    markAnswered(browserStorage());
+    setOffer(undefined);
+    setSent(margin);
+    window.clearTimeout(sentTimer.current);
+    sentTimer.current = window.setTimeout(() => {
+      setSent(undefined);
+      setAppDue((due) => due ?? 'answer-sent');
+    }, 4000);
+  };
+  /** An answer left through the Share section (a box send, or a reply file shared or saved). */
+  const onShareAnswered = () => {
+    markAnswered(browserStorage());
+    setOffer(undefined);
+    setAppDue((due) => due ?? 'answer-sent');
+  };
+  const who = senderName(sender);
+  return { box, sender, offer: shownOffer, setOffer, sent, onSent, onShareAnswered, appCard, setAppCard, pitch, setPitch, canGetApp, who };
+}
+
 export function NowPlaying({
   onClose,
   landing,
@@ -264,7 +364,9 @@ export function NowPlaying({
   const skipSeconds = data.settings.skipSeconds;
   // `reply`: the friend's Margin this Margin answers, and whether it still does (#4107). It lives here so it carries from
   // Record to "Write instead". `resume`: a friend's clip was stopped to record, so the episode carries on afterwards.
-  const [composer, setComposer] = useState<{ kind: 'write' | 'record'; at: number; reply?: ReplyChoice; resume?: boolean } | null>(null);
+  // `answer`: opened from an answer row or a Reply (#5802): the item pauses where it is, and on a link whose box takes
+  // answers the composer's main button is "Send to <sender>".
+  const [composer, setComposer] = useState<{ kind: 'write' | 'record'; at: number; reply?: ReplyChoice; resume?: boolean; answer?: boolean; parent?: Margin } | null>(null);
   // Which composer just closed, so focus goes back to the button that opened it.
   const [closedKind, setClosedKind] = useState<'write' | 'record'>();
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -321,13 +423,14 @@ export function NowPlaying({
     setComposer(null);
     setClosedKind(kind);
   };
+  const flow = useAnswerFlow(composer !== null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !composer) onClose();
+      if (event.key === 'Escape' && !composer && !flow.pitch) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [composer, onClose]);
+  }, [composer, onClose, flow.pitch]);
 
   // Which of the two tabs shows, per episode (part of #3216): an episode with a friend's Margin still unheard opens on
   // Margins, any other on Now. It is settled once, early, so hearing the last
@@ -369,15 +472,49 @@ export function NowPlaying({
     const resume = kind === 'record' && player.interruptForRecording().resume;
     setComposer({ kind, at: player.now(), ...(reply && { reply }), ...(resume && { resume }) });
   };
-  // "Reply" on a friend's row: the episode moves to that Margin's moment and the Record composer opens answering it, whatever
-  // was heard last (#4107). A friend's clip that is playing is cut first, as Record does, so the microphone doesn't record it.
-  const replyFromRow = (friend: Margin) => {
+  // An answer to a friend's Margin (#4107, #5802): from the answer row's mic or Aa, or Reply on a row. The item pauses where
+  // it is, with no jump back (owner, 2026-12-08: "Answering pauses the episode where the friend is"), and carries on after
+  // Send or Cancel if it was playing. The answer sits at the Margin's moment and names it. A friend's clip that is playing
+  // is cut first, as Record does, so the microphone doesn't record it.
+  const startAnswer = (kind: 'write' | 'record', friend: Margin) => {
     if (composer) return;
-    const resume = player.interruptForRecording().resume;
-    player.seek(friend.atSeconds);
+    flow.setOffer(undefined);
+    chooseTab('now');
+    const resume = player.interruptForRecording().resume || player.playing;
+    if (kind === 'write') player.pause();
     const reply = choiceFor(friend);
-    setComposer({ kind: 'record', at: friend.atSeconds, ...(reply && { reply }), ...(resume && { resume }) });
+    setComposer({ kind, at: friend.atSeconds, answer: true, parent: friend, ...(reply && { reply }), ...(resume && { resume }) });
   };
+  const replyFromRow = (friend: Margin) => startAnswer('record', friend);
+  const box = flow.box;
+  const sendTo: SendTo | undefined = box
+    ? {
+        who: flow.who,
+        fits: (m) => answerFitsBox(m, box),
+        send: (m, name) => sendAnswer(data, episode, show, m, box, name),
+        onSent: flow.onSent,
+        fileLabel: answerFileLabel(),
+        asFile: (m, name) => answerAsFile(data, episode, show, m, name),
+        onFiled: flow.onShareAnswered,
+      }
+    : undefined;
+  // The answer row, or after a sent answer the Sent line, where the sender's Margin was (#5802). While the panel is open
+  // on an answer, the answered Margin's card stays there, read-only.
+  const answered = composer?.answer ? composer.parent : undefined;
+  const answerSlot = flow.sent ? (
+    <SentCard who={flow.who} />
+  ) : answered ? (
+    <AnsweredCard key={answered.id} margin={answered} who={marginSenderName(answered, flow.sender)} />
+  ) : flow.offer && !composer ? (
+    <AnswerCard
+      key={flow.offer.seq}
+      margin={flow.offer.margin}
+      who={flow.who}
+      onSpeak={() => flow.offer && startAnswer('record', flow.offer.margin)}
+      onType={() => flow.offer && startAnswer('write', flow.offer.margin)}
+      onLeave={() => flow.setOffer(undefined)}
+    />
+  ) : null;
 
   return (
     <div className={`now-playing np-on-${tab}${player.quiet ? ' np-quiet' : ''}`} role="dialog" aria-modal="true" aria-labelledby="np-title">
@@ -397,6 +534,7 @@ export function NowPlaying({
           </h2>
           <LandingOffer landing={landing} />
           <ArrivedMargin margins={margins} />
+          {answerSlot}
           <MarginsControlList
             context="playback"
             rows={rows}
@@ -406,11 +544,7 @@ export function NowPlaying({
             autoplay={autoplay}
             onAutoplay={(choice) => void data.setSetting('marginAutoplay', choice)}
             onStart={startRow}
-            onReply={(friend) => {
-              // The composer lives on Now, under the transport.
-              chooseTab('now');
-              replyFromRow(friend);
-            }}
+            onReply={replyFromRow}
           />
           {/* The library-wide list (every episode's Margins, opening a file or link, Export) stays its own tab. */}
           <p className="mc-all">
@@ -494,24 +628,7 @@ export function NowPlaying({
         <LandingOffer landing={landing} />
         <MarginCue margins={margins} saved={savedCard} />
         <ArrivedMargin margins={margins} />
-
-        {composer ? (
-          <div ref={composerRef} className="np-composer">
-          {composer.kind === 'write' ? (
-            <WriteMargin at={composer.at} episodeId={episode.id} reply={composer.reply} onToggleReply={toggleReply} onDone={closeComposer('write')} />
-          ) : (
-            <RecordMargin
-              at={composer.at}
-              episodeId={episode.id}
-              reply={composer.reply}
-              onToggleReply={toggleReply}
-              resumeAfterInterrupt={composer.resume === true}
-              onDone={closeComposer('record')}
-              onWriteInstead={() => setComposer({ kind: 'write', at: composer.at, ...(composer.reply && { reply: composer.reply }) })}
-            />
-          )}
-          </div>
-        ) : null}
+        {answerSlot}
 
         <section className="np-margins" aria-labelledby="np-margins-title">
           <h3 id="np-margins-title">Margins in this episode</h3>
@@ -524,7 +641,7 @@ export function NowPlaying({
                   <MarginRow key={margin.id} margin={margin} compact parent={parentOf(margin, margins)} onReply={replyFromRow} replyDisabled={composer !== null} />
                 ))}
               </ol>
-              <ShareMargins key={episode.id} episode={episode} margins={margins} show={show} />
+              <ShareMargins key={episode.id} episode={episode} margins={margins} show={show} onAnswered={flow.onShareAnswered} />
             </>
           )}
         </section>
@@ -533,7 +650,50 @@ export function NowPlaying({
 
       {/* The dock (owner's prototype v3): on Margins, where the episode is and Play/Pause, since the transport is on Now;
           on both, the switch between the two tabs. Next Margin floats just above the dock on both (Cole, 2026-12-04). */}
-      <div className="np-dock">
+      <div className={`np-dock${composer ? ' np-dock-composing' : ''}`}>
+        {/* Every composer opens here, in the dock's place, so its main button is never out of view (#5802). Not modal: the
+            page above stays scrollable. The tabs and the pill wait until it closes. */}
+        {composer && (
+          <div ref={composerRef} className="np-composer np-panel">
+            {composer.kind === 'write' ? (
+              <WriteMargin
+                at={composer.at}
+                episodeId={episode.id}
+                reply={composer.reply}
+                onToggleReply={toggleReply}
+                onDone={closeComposer('write')}
+                answering={composer.answer === true}
+                resumeAfterInterrupt={composer.resume === true}
+                {...(sendTo && { sendTo })}
+              />
+            ) : (
+              <RecordMargin
+                at={composer.at}
+                episodeId={episode.id}
+                reply={composer.reply}
+                onToggleReply={toggleReply}
+                resumeAfterInterrupt={composer.resume === true}
+                onDone={closeComposer('record')}
+                onWriteInstead={() => setComposer({ kind: 'write', at: composer.at, ...(composer.reply && { reply: composer.reply }), ...(composer.answer && { answer: true }), ...(composer.parent && { parent: composer.parent }) })}
+                answering={composer.answer === true}
+                {...(sendTo && { sendTo })}
+              />
+            )}
+          </div>
+        )}
+        {/* The one app card (#5802): above the pill, once, never with a row or a composer. */}
+        {flow.appCard && !composer && (
+          <AppOffer
+            canGetApp={flow.canGetApp}
+            onSee={() => {
+              flow.setAppCard(false);
+              flow.setPitch(true);
+            }}
+            onDismiss={() => flow.setAppCard(false)}
+          />
+        )}
+        {/* One ask at a time: the pill hides while the answer row or the Sent line shows, and comes back after (#5802). */}
+        {!composer && !flow.offer && !flow.sent && (
         <NextMarginPill
           next={next}
           quiet={player.quiet}
@@ -543,6 +703,7 @@ export function NowPlaying({
           onAgain={pressAgain}
           onSkip={player.arrived && !player.arrived.blocked ? player.skipMargin : undefined}
         />
+        )}
         {/* Making a Margin is one tap from anywhere on Now, as the tabs are (Cole, 2026-12-04, #5801). The composer opens
             in the page, under the transport. */}
         {tab === 'now' && !composer && (
@@ -557,7 +718,7 @@ export function NowPlaying({
             </button>
           </div>
         )}
-        {tab === 'margins' && (
+        {tab === 'margins' && !composer && (
           <div className="mc-dock-line">
             <span className="mc-dock-time" data-testid="elapsed">
               {formatClock(player.time)}
@@ -577,6 +738,7 @@ export function NowPlaying({
             </span>
           </div>
         )}
+        {!composer && (
         <div className="np-tabs" role="tablist" aria-label="Now Playing">
           <button type="button" role="tab" id="np-tab-now" aria-selected={tab === 'now'} aria-controls="np-panel" onClick={() => chooseTab('now')}>
             Now
@@ -591,7 +753,9 @@ export function NowPlaying({
             )}
           </button>
         </div>
+        )}
       </div>
+      {flow.pitch && <Pitch who={flow.who} canGetApp={flow.canGetApp} onClose={() => flow.setPitch(false)} />}
     </div>
   );
 }
@@ -616,7 +780,18 @@ function canSendFiles(): boolean {
  * Shares this episode's Margins as a `.spokenmargins` file, which the iPhone app (and this web app) opens at each
  * Margin's moment. "Save as a file" works everywhere; "Send" uses the system share sheet where there is one.
  */
-function ShareMargins({ episode, margins, show }: { episode: Episode; margins: Margin[]; show: Show | undefined }) {
+function ShareMargins({
+  episode,
+  margins,
+  show,
+  onAnswered,
+}: {
+  episode: Episode;
+  margins: Margin[];
+  show: Show | undefined;
+  /** A reply left this browser (a box send, or a reply file shared or saved): no more answer offers, and the app card (#5802). */
+  onAnswered: () => void;
+}) {
   const { toast } = useUi();
   const data = useData();
   // The link this came from carried a reply part (#4675): Share leads with "Send to <sender>". Until its fetch settles (at
@@ -663,14 +838,9 @@ function ShareMargins({ episode, margins, show }: { episode: Episode; margins: M
   const [nextStep, setNextStep] = useState<string>();
   // The browser refused its share sheet (#4095): Send is replaced by the sentence and Save as a file.
   const [sendRefused, setSendRefused] = useState(false);
-  // The iPhone app, offered once per browser right after the first reply leaves (#4671). Not inside the Android app.
-  const [invite, setInvite] = useState(false);
+  // A reply that left counts as an answer: the app card (once per browser, Now Playing's dock) follows (#5802, was #4671).
   const offerApp = (outcome: ShareEnd) => {
-    if (inviteAfterShare(browserStorage(), { wasReply: offer !== undefined, outcome, inApp: bridge !== undefined })) setInvite(true);
-  };
-  const dismissInvite = () => {
-    markInviteSeen(browserStorage());
-    setInvite(false);
+    if (answerLeft(offer !== undefined, outcome)) onAnswered();
   };
   // "Send to <sender>" (#4675): the error row of the last try, whether the last try went, and a guard so a double tap
   // posts once (state alone lets a second tap in before the first re-renders).
@@ -862,7 +1032,6 @@ function ShareMargins({ episode, margins, show }: { episode: Episode; margins: M
           </div>
         </>
       )}
-      {invite && <AppInvite onDismiss={dismissInvite} />}
     </div>
   );
 }
@@ -925,27 +1094,6 @@ function ReplyBoxActions({
   );
 }
 
-/** The one invitation to the iPhone app, after the first reply leaves this browser (#4671). The × only hides it: it is already seen. */
-function AppInvite({ onDismiss }: { onDismiss: () => void }) {
-  const words = APP_INVITE_WORDS;
-  return (
-    <section className="app-invite" aria-labelledby="app-invite-heading">
-      <div className="app-invite-head">
-        <h3 id="app-invite-heading">{words.heading}</h3>
-        <button type="button" className="icon-button" aria-label={words.dismiss} onClick={onDismiss}>
-          <CloseIcon />
-        </button>
-      </div>
-      <p>{words.adds}</p>
-      <a className="button" href={words.button.href} target="_blank" rel="noopener noreferrer">
-        {words.button.text}
-      </a>
-      <p className="muted">{words.tapAgain}</p>
-      <p className="muted">{words.moveMargins}</p>
-    </section>
-  );
-}
-
 /**
  * The first line of a composer that answers a friend's Margin (#4107): whom it answers, with a × to make it independent;
  * after the ×, "Not a reply" and the button that puts it back. The words carry the state, so the arrow is decoration.
@@ -985,12 +1133,20 @@ function WriteMargin({
   reply,
   onToggleReply,
   onDone,
+  answering = false,
+  resumeAfterInterrupt = false,
+  sendTo,
 }: {
   at: number;
   episodeId: string;
   reply: ReplyChoice | undefined;
   onToggleReply: () => void;
   onDone: () => void;
+  /** Opened from an answer row or Reply (#5802): the item was paused for it, and carries on after if it was playing. */
+  answering?: boolean;
+  resumeAfterInterrupt?: boolean;
+  /** The link's box takes answers: an answer goes with one tap on "Send to <sender>". */
+  sendTo?: SendTo;
 }) {
   const data = useData();
   const player = usePlayer();
@@ -998,21 +1154,56 @@ function WriteMargin({
   const [text, setText] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => input.current?.focus(), []);
+  // An answer sends with one tap when the link's box takes it (a reply to a Margin from the link's own packet).
+  const oneTap = answering && sendTo !== undefined && sendTo.fits(withReplyChoice({ id: '', episodeId, atSeconds: at, createdAt: '' }, reply));
+  const [typedName, setTypedName] = useState<string>();
+  const sender = useSendAnswer(sendTo, typedName);
+  // Saved once; a Try again after a failed send sends the same Margin, never a second copy.
+  const savedRef = useRef<Margin | undefined>(undefined);
+  const finish = () => {
+    if (answering && resumeAfterInterrupt) player.play();
+    onDone();
+  };
 
+  // A second tap before the first save lands would save a second copy: one save at a time.
+  const saving = useRef(false);
   const save = async () => {
     const value = text.trim();
-    if (!value) return;
+    if (!value || saving.current) return;
+    saving.current = true;
+    try {
+      await saveOnce(value);
+    } finally {
+      saving.current = false;
+    }
+  };
+  const saveOnce = async (value: string) => {
+    if (savedRef.current) {
+      if (await sender.send(savedRef.current)) finish();
+      return;
+    }
     // The Margin keeps the length of the copy it was made on, so a packet can say which copy its times belong to (#4175).
     const copyLength = player.episode?.id === episodeId ? player.measuredLengthSeconds : undefined;
     const margin = withCopyLength(withReplyChoice({ id: newId(), episodeId, atSeconds: at, createdAt: new Date().toISOString(), text: value }, reply), copyLength);
     try {
       await data.addMargin(margin);
+      // Its landmark clips are cut from the copy playing, after the save and never in its way (#6017).
+      player.recordLandmark(margin);
+      if (oneTap) {
+        savedRef.current = margin;
+        if (await sender.send(margin)) finish();
+        return;
+      }
       toast(`Margin saved at ${formatClock(at)}.`);
-      onDone();
+      finish();
     } catch (error) {
       // A storage failure has already said what wasn't saved. The words stay in the box to try again.
       if (!(error instanceof NotSavedError)) toast(`The Margin wasn’t saved: ${plainError(error)}`, 'problem');
     }
+  };
+  const who = sendTo?.who ?? 'your friend';
+  const fileInstead = async () => {
+    if (savedRef.current && (await sender.sendAsFile(savedRef.current))) finish();
   };
 
   return (
@@ -1024,25 +1215,35 @@ function WriteMargin({
       }}
     >
       <ReplyRow choice={reply} onToggle={onToggleReply} />
-      <label htmlFor="margin-text">Your Margin at {formatClock(at)}</label>
+      <label htmlFor="margin-text">{oneTap ? answerWords(who).panelTitle : `Your Margin at ${formatClock(at)}`}</label>
       <textarea
         id="margin-text"
         ref={input}
         rows={3}
         value={text}
+        readOnly={savedRef.current !== undefined}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void save();
-          if (event.key === 'Escape') onDone();
+          if (event.key === 'Escape') finish();
         }}
       />
+      {oneTap && !data.settings.senderName && savedRef.current === undefined && <AnswerNameField who={who} value={typedName ?? ''} onChange={setTypedName} />}
+      {oneTap && <AnswerFailure failure={sender.failure} who={who} />}
       <div className="composer-actions">
-        <button type="button" className="button" onClick={onDone}>
-          Cancel
+        <button type="button" className="button" onClick={finish}>
+          {savedRef.current ? 'Done' : 'Cancel'}
         </button>
-        <button type="submit" className="button button-primary" disabled={!text.trim()}>
-          Save Margin
-        </button>
+        {oneTap && sender.failure && savedRef.current && (
+          <button type="button" className="button" disabled={sender.sending} onClick={() => void fileInstead()}>
+            {sendTo.fileLabel}
+          </button>
+        )}
+        {!(oneTap && sender.failure === 'ended') && (
+          <button type="submit" className="button button-primary" disabled={!text.trim() || sender.sending}>
+            {!oneTap ? 'Save Margin' : sender.sending ? REPLY_SEND_WORDS.sending : sender.failure ? REPLY_SEND_WORDS.tryAgain : answerWords(who).send}
+          </button>
+        )}
       </div>
     </form>
   );
@@ -1056,6 +1257,8 @@ function RecordMargin({
   resumeAfterInterrupt,
   onDone,
   onWriteInstead,
+  answering = false,
+  sendTo,
 }: {
   at: number;
   episodeId: string;
@@ -1067,6 +1270,13 @@ function RecordMargin({
   onDone: () => void;
   /** When the microphone fails, the same moment can still get a written Margin. */
   onWriteInstead: () => void;
+  /** Opened from an answer row or Reply (#5802). */
+  answering?: boolean;
+  /**
+   * The link's box takes answers (#5802): an answer stops and sends with one tap on "Send to <sender>", with no Saved card;
+   * the listener's own Margin gets "Send to <sender>" beside Done once saved.
+   */
+  sendTo?: SendTo;
 }) {
   const data = useData();
   const player = usePlayer();
@@ -1100,6 +1310,11 @@ function RecordMargin({
   const writes = useRef<Promise<unknown>>(Promise.resolve());
   const wordsTimer = useRef<number | undefined>(undefined);
   const showingPlaceholder = recorded !== undefined && isPlaceholder(words, placeholder);
+  const oneTap = answering && sendTo !== undefined && sendTo.fits(withReplyChoice({ id: '', episodeId, atSeconds: at, createdAt: '' }, reply));
+  const [typedName, setTypedName] = useState<string>();
+  const sender = useSendAnswer(sendTo, typedName);
+  // One-tap answer: stopping, then sending. `sendFailed` keeps the panel open on the saved answer with Try again.
+  const [oneTapPhase, setOneTapPhase] = useState<'recording' | 'sending' | 'failed'>('recording');
 
   /** Puts the box's words on the saved Margin, when they change it. */
   const storeWords = (value: string) => {
@@ -1224,6 +1439,8 @@ function RecordMargin({
       try {
         await data.addMargin(margin);
         saved.current = margin;
+        // Its landmark clips are cut from the copy playing, after the save and never in its way (#6017).
+        player.recordLandmark(margin);
         setSaving('saved');
         // The episode carries on: the Margin is kept, and the words can be changed while it plays.
         resume();
@@ -1258,9 +1475,66 @@ function RecordMargin({
     }
   };
 
+  /** "Send to <sender>" while recording an answer (#5802): stop, save, send, close. A failure keeps the saved answer here. */
+  const stopAndSend = async () => {
+    if (!recording) return;
+    live.current = null;
+    setOneTapPhase('sending');
+    let voice: RecordedVoice;
+    try {
+      voice = await recording.stop();
+    } catch (error) {
+      setRecording(null);
+      setProblem(plainError(error, 'microphone'));
+      return;
+    }
+    setRecording(null);
+    const stoppedAt = new Date();
+    const margin = withCopyLength(
+      withReplyChoice(voiceMarginOnStop({ id: marginId.current, episodeId, atSeconds: at, recordedAt: stoppedAt, voice }), replyRef.current),
+      copyLengthRef.current,
+    );
+    try {
+      await data.addMargin(margin);
+      saved.current = margin;
+      player.recordLandmark(margin);
+    } catch (error) {
+      if (!(error instanceof NotSavedError)) toast(`Your answer wasn’t saved: ${plainError(error)}`, 'problem');
+      // Not saved: the ordinary saved card offers to save it again.
+      setRecordedAt(stoppedAt);
+      setRecorded(voice);
+      setSaving('not-saved');
+      setOneTapPhase('recording');
+      return;
+    }
+    if (await sender.send(margin)) close();
+    else setOneTapPhase('failed');
+  };
+
+  /** "Send as a file instead" after a failed one-tap send: the saved answer as a file, then the panel closes. */
+  const fileInstead = async () => {
+    const current = saved.current;
+    if (current && (await sender.sendAsFile(current))) close();
+  };
+
+  const retrySend = async () => {
+    const current = saved.current;
+    if (!current) return;
+    setOneTapPhase('sending');
+    if (await sender.send(current)) close();
+    else setOneTapPhase('failed');
+  };
+
   const done = async () => {
     await storeWords(wordsRef.current);
     close();
+  };
+
+  /** "Send to <sender>" beside Done on the listener's own saved Margin, on a link whose box takes answers (#5802). */
+  const sendSaved = async () => {
+    await storeWords(wordsRef.current);
+    const current = saved.current;
+    if (current && (await sender.send(current))) close();
   };
 
   const undo = async () => {
@@ -1319,7 +1593,35 @@ function RecordMargin({
     );
   }
 
+  if (oneTap && oneTapPhase !== 'recording') {
+    // The answer is saved; it is going, or it didn't go (#5802). No Saved card, words box or transcription offer.
+    return (
+      <div className="composer composer-recording composer-answer">
+        <ReplyRow choice={reply} onToggle={onToggleReply} />
+        <p className="recording-line">{oneTapPhase === 'sending' ? REPLY_SEND_WORDS.sending : answerWords(sendTo.who).panelTitle}</p>
+        <AnswerFailure failure={oneTapPhase === 'failed' ? sender.failure : undefined} who={sendTo.who} />
+        {oneTapPhase === 'failed' && (
+          <div className="composer-actions">
+            <button type="button" className="button" onClick={close}>
+              Done
+            </button>
+            <button type="button" className="button" disabled={sender.sending} onClick={() => void fileInstead()}>
+              {sendTo.fileLabel}
+            </button>
+            {sender.failure !== 'ended' && (
+              <button type="button" className="button button-primary" onClick={() => void retrySend()}>
+                {REPLY_SEND_WORDS.tryAgain}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   if (recorded) {
+    // On a link whose box takes it, the saved Margin can go to the sender from here too (#5802).
+    const canSendSaved = sendTo !== undefined && saving === 'saved' && saved.current !== undefined && sendTo.fits(saved.current);
     // Stop has saved the Margin (#3038). The iPhone app shares a voice Margin only with words, so the box starts with
     // placeholder words (#3025), shown muted; a transcript (transcription on) or the listener's own words replace
     // them, and each change goes on the saved Margin. Undo takes the Margin away again.
@@ -1392,13 +1694,19 @@ function RecordMargin({
             setPrefilled(true);
           }}
         />
+        {canSendSaved && <AnswerFailure failure={sender.failure} who={sendTo.who} />}
         <div className="composer-actions">
-          <button type="button" className="button" disabled={saving === 'saving'} onClick={() => void undo()}>
+          <button type="button" className="button" disabled={saving === 'saving' || sender.sending} onClick={() => void undo()}>
             {saving === 'not-saved' ? 'Discard' : 'Undo'}
           </button>
-          <button type="submit" className="button button-primary" disabled={saving === 'saving'}>
+          <button type="submit" className={canSendSaved ? 'button' : 'button button-primary'} disabled={saving === 'saving' || sender.sending}>
             {saving === 'not-saved' ? 'Save Margin' : 'Done'}
           </button>
+          {canSendSaved && sender.failure !== 'ended' && (
+            <button type="button" className="button button-primary" disabled={sender.sending} onClick={() => void sendSaved()}>
+              {sender.sending ? REPLY_SEND_WORDS.sending : sender.failure ? REPLY_SEND_WORDS.tryAgain : answerWords(sendTo.who).send}
+            </button>
+          )}
         </div>
       </form>
     );
@@ -1411,22 +1719,34 @@ function RecordMargin({
       <ReplyRow choice={reply} onToggle={onToggleReply} />
       <p className="recording-line" role="status">
         <span className="rec-dot" aria-hidden="true" />
-        {recording ? 'Recording' : 'Starting the microphone…'}
+        {recording ? (oneTap ? answerWords(sendTo.who).panelTitle : 'Recording') : 'Starting the microphone…'}
         {recording && (
           <span className="recording-clock" aria-hidden="true">
             {formatClock(elapsed)} so far
           </span>
         )}
       </p>
-      <p className="muted">Your Margin goes at {formatClock(at)} in the episode. Stop saves it.</p>
+      {/* An answer shows the microphone's level as it records (#5802); own Margins keep today's panel. */}
+      {answering && recording && <LevelWave level={recording.level} />}
+      {oneTap ? (
+        !data.settings.senderName && <AnswerNameField who={sendTo.who} value={typedName ?? ''} onChange={setTypedName} />
+      ) : (
+        <p className="muted">Your Margin goes at {formatClock(at)} in the episode. Stop saves it.</p>
+      )}
       <div className="composer-actions">
         <button type="button" className="button" onClick={cancel}>
           Cancel
         </button>
-        <button type="button" className="button button-primary" disabled={!recording} onClick={() => void stop()}>
-          <StopIcon />
-          Stop and save
-        </button>
+        {oneTap ? (
+          <button type="button" className="button button-primary" disabled={!recording} onClick={() => void stopAndSend()}>
+            {answerWords(sendTo.who).send}
+          </button>
+        ) : (
+          <button type="button" className="button button-primary" disabled={!recording} onClick={() => void stop()}>
+            <StopIcon />
+            Stop and save
+          </button>
+        )}
       </div>
     </div>
   );

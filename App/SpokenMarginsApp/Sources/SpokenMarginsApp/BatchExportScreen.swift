@@ -163,26 +163,23 @@ struct BatchExportScreen: View {
                 .font(.headline)
             ProductPanel {
                 VStack(alignment: .leading, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Label(ExportFormatChoice.markdown.label, systemImage: "doc.text")
-                                .font(.subheadline.weight(.semibold))
-                            Spacer()
-                            Text("One file per session")
-                                .font(.caption)
-                                .foregroundStyle(AppColors.secondaryText)
-                        }
-                        ExportOptionCaption(text: ExportFormatChoice.markdown.caption)
-                            .accessibilityIdentifier("batchExport.format.caption")
+                    HStack {
+                        Label(ExportFormatChoice.markdown.label, systemImage: "doc.text")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text("One file per session")
+                            .font(.caption)
+                            .foregroundStyle(AppColors.secondaryText)
                     }
-                    ExportContentsOptions(
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint(ExportFormatChoice.markdown.caption)
+                    // The Export screen's Include rows, in its order, with Spoken Note Text last when a picked
+                    // session is a spoken note (#5605).
+                    ExportIncludeSection(
                         idPrefix: "batchExport",
-                        singleItemIsSpokenNote: false,
-                        sourceTextAvailable: true,
-                        showsSeparateSpokenNoteToggle: model.batchExportRows.contains(where: {
+                        sourceText: .sourceTextAndSpokenNote(showsSpokenNote: model.batchExportRows.contains(where: {
                             $0.isSpokenNote && model.selectedBatchExportSessionIds.contains($0.id)
-                        }),
-                        spokenNoteFootnote: nil
+                        }))
                     )
                 }
             }

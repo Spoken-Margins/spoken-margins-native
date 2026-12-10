@@ -21,6 +21,12 @@ public enum PlaybackSegmentPalette {
     /// The words of an option that is not selected, on the tray.
     public static let unselectedLabel = AppSemanticColorRGB.white
 
+    /// The friends glyph on the Margins tab and the pane's "4 from Ada" (#5706): plum, the app's friends colour, at its
+    /// dark value in both appearances, because the plate and the tray are always dark.
+    public static let friendGlyph = AppDynamicRGB(light: AppSemanticColorRGB.plum.dark, dark: AppSemanticColorRGB.plum.dark)
+    /// The friends glyph on the selected tab's white pill: plum's light value in both appearances.
+    public static let friendGlyphOnPill = AppDynamicRGB(light: AppSemanticColorRGB.plum.light, dark: AppSemanticColorRGB.plum.light)
+
     /// The plate the controls sit on: the playback dock and the live session dock both draw it.
     public static let plate = AppSemanticColorRGB.listeningBackground
 

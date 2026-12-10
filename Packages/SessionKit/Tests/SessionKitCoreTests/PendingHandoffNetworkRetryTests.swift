@@ -59,6 +59,34 @@ final class PendingHandoffNetworkRetryTests: XCTestCase {
         XCTAssertEqual(retries, 1)
     }
 
+    /// #5640: a link that waited only because the network hadn't reported is retried once on an online first report,
+    /// so the drain can see the phone is online and fail a missing host.
+    func testUndecidedWaitRetriesOnceOnAnOnlineFirstReport() async {
+        let network = ManualConnectivity()
+        var retries = 0
+        let retry = PendingHandoffNetworkRetry()
+        retry.update(waitingCount: 1, undecidedCount: 1, connectivity: network) { retries += 1 }
+        defer { withExtendedLifetime(retry) {} }
+
+        network.report(.wifi)
+        XCTAssertEqual(retries, 1)
+        network.report(.cellular)
+        XCTAssertEqual(retries, 1, "only the first report")
+    }
+
+    func testUndecidedWaitDoesNotRetryOnAnOfflineFirstReport() async {
+        let network = ManualConnectivity()
+        var retries = 0
+        let retry = PendingHandoffNetworkRetry()
+        retry.update(waitingCount: 1, undecidedCount: 1, connectivity: network) { retries += 1 }
+        defer { withExtendedLifetime(retry) {} }
+
+        network.report(.unavailable)
+        XCTAssertEqual(retries, 0)
+        network.report(.wifi)
+        XCTAssertEqual(retries, 1, "coming back online still retries")
+    }
+
     func testTheFirstReportNeverRetries() async {
         let network = ManualConnectivity()
         var retries = 0

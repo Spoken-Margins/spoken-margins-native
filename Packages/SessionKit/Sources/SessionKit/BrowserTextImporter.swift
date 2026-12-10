@@ -73,6 +73,8 @@ struct BrowserTextImporter: Sendable {
         structuredDocument: StructuredDocument? = nil,
         upgrade mode: StructuredUpgradeMode
     ) throws -> (outcome: BrowserTextImportOutcome, draft: DraftImportResult?) {
+        // A site's "not found" page shared from Safari carries no HTTP status, only the error page's words (#5644).
+        try MissingPageCheck.check(handoff)
         let fallbackTitle = cleanedBrowserTextTitle(handoff.source.title, url: handoff.source.url)
         let sourceExtension = URL(string: handoff.source.url)?.pathExtension.lowercased()
         // A v2 document only comes from a PDF, whatever its URL looks like

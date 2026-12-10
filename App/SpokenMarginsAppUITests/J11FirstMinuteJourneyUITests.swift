@@ -78,7 +78,7 @@ final class J11FirstMinuteJourneyUITests: XCTestCase {
             note("first Margin saved, \(taps) taps")
             marginsPane.tap()
             waitUntil("The saved Margin did not appear in the count", timeout: 10) {
-                self.element("playback.margins.count").exists && self.element("playback.margins.count").label == "Margins: 1"
+                self.element("playback.margins.count").exists && self.element("playback.margins.count").label == "1 Margin"
             }
         }
     }

@@ -11,12 +11,13 @@ struct FollowingListCards: View {
     @ObservedObject private var linksState = ListLinksState.shared
     @ObservedObject private var listsState = FollowListsState.shared
     @ObservedObject private var suggestionsState = RuleSuggestionsState.shared
-    /// The link whose "Changes to <list>" sheet is open.
-    @State private var reviewing: ListLink?
-    /// The links already opened in this round of **Review**, so the next one opens after each sheet closes.
-    @State private var reviewed: Set<String> = []
-    @State private var refusal: ListeningRuleScreens.Refusal?
+    /// The links already opened in this round of **Review**, so the next one opens after each sheet closes. An object,
+    /// so the round goes on when the card itself has gone: the card disappears once the last change is reviewed.
+    @State private var round = ReviewRound()
     @State private var isTurningOn = false
+    /// The "Changes to <list>" sheet and the refusal alert open from Following, outside its List (#5615): on this card,
+    /// a List row, they closed whenever the List re-hosted it, and when the card went away with the last change.
+    @Environment(\.listRowPresenter) private var presenter
 
     /// Whether Following should draw the cards at all.
     @MainActor
@@ -40,16 +41,6 @@ struct FollowingListCards: View {
                 }
             }
         }
-        .trackedSheet(item: $reviewing, onDismiss: reviewNext) { link in
-            ListChangesSheet(
-                model: model, link: link, listName: listsState.lists.first { $0.id == link.listId }?.name ?? link.title,
-                subscriptions: subscriptions)
-        }
-        .alert(refusal?.title ?? "", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(refusal?.message ?? "")
-        }
     }
 
     private func changeCard(_ text: String) -> some View {
@@ -62,8 +53,8 @@ struct FollowingListCards: View {
                 .foregroundStyle(AppColors.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button {
-                reviewed = []
-                reviewNext()
+                round.reviewed = []
+                Self.reviewNext(round: round, presenter: presenter, model: model, subscriptions: subscriptions)
             } label: {
                 Text(ListLinkWords.review).minimumTapTarget()
             }
@@ -77,12 +68,23 @@ struct FollowingListCards: View {
         .accessibilityIdentifier("following.listChange.card")
     }
 
-    /// Opens the next list with a change, in the chips' order, skipping those already opened this round.
-    private func reviewNext() {
-        let next = ListChangeCard.waiting(links: linksState.links, lists: listsState.lists).first { !reviewed.contains($0.id) }
-        guard let next else { return }
-        reviewed.insert(next.id)
-        reviewing = next
+    /// Opens the next list with a change, in the chips' order, skipping those already opened this round. Static, so the
+    /// sheet's `onDismiss` reads nothing of a card that may have gone.
+    private static func reviewNext(
+        round: ReviewRound, presenter: ListRowPresenter?, model: Gate1AppModel, subscriptions: [FeedSubscription]
+    ) {
+        let links = ListLinksState.shared.links, lists = FollowListsState.shared.lists
+        let next = ListChangeCard.waiting(links: links, lists: lists).first { !round.reviewed.contains($0.id) }
+        guard let next, let presenter else { return }
+        round.reviewed.insert(next.id)
+        presenter.present(id: next.id, onDismiss: {
+            reviewNext(round: round, presenter: presenter, model: model, subscriptions: subscriptions)
+        }) {
+            ListChangesSheet(
+                model: model, link: next,
+                listName: FollowListsState.shared.lists.first { $0.id == next.listId }?.name ?? next.title,
+                subscriptions: subscriptions)
+        }
     }
 
     private func turnOn(_ suggestion: RuleSuggestion) {
@@ -90,11 +92,18 @@ struct FollowingListCards: View {
         isTurningOn = true
         Task {
             let change = await model.turnOnSuggestion(suggestion)
-            if let refused = change?.refusal { refusal = refused }
+            var refusal = change?.refusal
             if change?.isFull == true { refusal = ListeningRuleScreens.fullRefusal }
+            if let refusal { presenter?.alert(refusal.title, message: refusal.message) }
             isTurningOn = false
         }
     }
+}
+
+/// The links opened in one round of Review on Following's change card.
+@MainActor
+final class ReviewRound {
+    var reviewed: Set<String> = []
 }
 
 /// One suggested rule (#4046 PR 12), on Following and in the Rules screen's Suggested section: the eyebrow, the question,

@@ -251,7 +251,7 @@ Target length: 3–4 minutes. The timings are edit targets, not requirements.
 - Open **Export**.
 - Show the session picker.
 - Switch between **Markdown** and **JSON**.
-- Show the No Margins, My Margins and Everything contents.
+- Show the switches for what goes in the file.
 - Leave useful inclusions enabled and show the preview.
 - Tap **Copy** or open **Share Session**.
 

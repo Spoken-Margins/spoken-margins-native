@@ -55,6 +55,8 @@ export interface VoiceRecording {
   stop(): Promise<RecordedVoice>;
   /** Stops and throws the recording away. */
   cancel(): void;
+  /** The microphone's level now, 0 to 1, for the voice answer's wave (#5802). Absent where nothing measures it. */
+  level?(): number;
 }
 
 export interface RecorderPort {

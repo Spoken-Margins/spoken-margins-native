@@ -44,15 +44,24 @@ extension Gate1AppModel {
                 surfaceProfile: surfaceProfile,
                 skipUnit: mediaSkipUnit(seconds: mediaSkipForwardSeconds)
             ) { [weak self] command, origin, chapterId, mediaTimeMs, playbackRate in
-                self?.dispatchGate2CompactCommand(
-                    command,
-                    chapterId: chapterId,
-                    mediaTimeMs: mediaTimeMs,
-                    playbackRate: playbackRate,
-                    origin: origin
-                )
+                // A Lock Screen or Live Activity tap that cold-launched the app waits for the launch's Library read, so it
+                // acts on the restored session, whichever path created the engine meanwhile (#3752).
+                self?.afterLaunchLibraryRead { model in
+                    model.dispatchGate2CompactCommand(
+                        command,
+                        chapterId: chapterId,
+                        mediaTimeMs: mediaTimeMs,
+                        playbackRate: playbackRate,
+                        origin: origin
+                    )
+                }
             } applicationCommandHandler: { [weak self] command, targetID in
-                self?.handleGate2CompactApplicationCommand(command, targetID: targetID) ?? false
+                guard let self else { return false }
+                guard self.launchLibraryRead.isReading else {
+                    return self.handleGate2CompactApplicationCommand(command, targetID: targetID)
+                }
+                self.afterLaunchLibraryRead { _ = $0.handleGate2CompactApplicationCommand(command, targetID: targetID) }
+                return true // taken: it runs once the Library is in
             }
             gate2CompactControls.setNowPlayingEnabled(!mixesWithOtherAudio)
             updateGate2CompactState()
@@ -118,6 +127,18 @@ extension Gate1AppModel {
                 targetID: prompt.interjection.id,
                 positionPercent: min(100, max(0, positionPercent))
             )
+        }
+    }
+}
+
+extension Gate1AppModel {
+    /// Runs `work` now, or once a cold launch's Library read is in when it is still running (#3752).
+    func afterLaunchLibraryRead(_ work: @escaping (Gate1AppModel) -> Void) {
+        guard launchLibraryRead.isReading else { work(self); return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.launchLibraryRead.settled()
+            work(self)
         }
     }
 }

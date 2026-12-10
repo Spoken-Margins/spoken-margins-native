@@ -219,8 +219,11 @@ extension Gate1AppModel {
             if let lastShare { diagnostics["lastShareExtension"] = lastShare.diagnosticValue }
             let payloadIDs = try await Self.offMain { try handoffStore.pendingPayloadIDs() }
             diagnostics["pendingSourceLinkPayloads"] = "\(payloadIDs.count)"
+            // Started here so a failure below can be told apart: offline waits, online with a missing host fails (#5640).
+            connectivity.start()
             // A connection failure leaves the link pending for the next activation or the network's
-            // return; anything else is quarantined and the listener is told (#1546).
+            // return; anything else is quarantined and the listener is told (#1546). With the device online, a host
+            // that can't be found, or a link that keeps failing to connect, is quarantined too (#5640).
             let report = await PendingHandoffDrain.run(
                 payloadIDs: payloadIDs,
                 importPayload: { payloadID in
@@ -230,6 +233,8 @@ extension Gate1AppModel {
                 deletePayload: { id in try await Self.offMain { try handoffStore.deletePayload(payloadID: id) } },
                 quarantine: { id, reason in try await Self.offMain { try handoffStore.quarantine(payloadID: id, reason: reason) } },
                 storeOutcome: Self.sourceLinkStoreOutcome,
+                network: { self.pendingHandoffNetworkState },
+                onlineFailures: pendingHandoffOnlineFailures,
                 record: { self.diagnostics["pendingSourceLinkPayload:\($0)"] = $1.diagnosticValue }
             )
             noteSourceLinkDrain(report)
@@ -303,6 +308,12 @@ extension Gate1AppModel {
         audioRefusals.append(contentsOf: audio.refusals)
     }
 
+    /// The network as the pending-link drain sees it: unknown until the monitor's first report (#5640).
+    private var pendingHandoffNetworkState: PendingHandoffNetworkState {
+        guard connectivity.hasReported else { return .unknown }
+        return connectivity.isOffline ? .offline : .online
+    }
+
     private nonisolated static func sourceLinkStoreOutcome(_ error: any Error) -> PendingHandoffOutcome? {
         switch error as? SourceLinkHandoffStoreError {
         case .invalidPayload: return .deletedInvalidPayload
@@ -315,7 +326,11 @@ extension Gate1AppModel {
     private func noteSourceLinkDrain(_ report: PendingHandoffDrain.Report) {
         sourceLinksWaitingForNetwork = report.waitingCount
         diagnostics["pendingSourceLinkPayloadsWaitingForNetwork"] = "\(report.waitingCount)"
-        pendingHandoffNetworkRetry.update(waitingCount: report.waitingCount, connectivity: connectivity) { [weak self] in
+        pendingHandoffNetworkRetry.update(
+            waitingCount: report.waitingCount,
+            undecidedCount: report.undecidedWaitingCount,
+            connectivity: connectivity
+        ) { [weak self] in
             self?.importPendingSourceLinkHandoffs()
         }
         let failures = report.announcedFailures

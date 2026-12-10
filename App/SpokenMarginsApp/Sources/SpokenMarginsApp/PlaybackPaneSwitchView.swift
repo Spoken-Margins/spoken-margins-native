@@ -26,8 +26,9 @@ enum PlaybackPane: String, CaseIterable {
 
 struct PlaybackPaneSwitchView: View {
     @Binding var selection: PlaybackPane
-    /// Margins a friend sent on this item. The Margins tab says so (#3059), in words and a number.
-    var receivedMarginCount = 0
+    /// A friend's Margins on this item (`MarginsTabList.friendMargins`). The Margins tab counts them with a friends glyph
+    /// (#3059, #5706), the same number as the pane's "4 from Ada", and VoiceOver says whose.
+    var friends: FriendMargins = .none
 
     var body: some View {
         PaneSwitchControl(
@@ -39,18 +40,26 @@ struct PlaybackPaneSwitchView: View {
             identifier: { $0.accessibilityIdentifier },
             badge: { pane in
                 // Icon only at accessibility sizes, so the count rides beside the Margins icon (#3059).
-                pane == .margins ? PlaybackMarginsTabLabel.countText(receivedCount: receivedMarginCount) : nil
+                pane == .margins ? PlaybackMarginsTabLabel.countText(receivedCount: friends.count) : nil
+            },
+            name: { $0.rawValue },
+            glyph: { pane in pane == .margins && friends.count > 0 ? Self.friendsGlyph : nil },
+            largeContentTitle: { pane in
+                pane == .margins ? PlaybackMarginsTabLabel.largeContentTitle(friends: friends) : pane.rawValue
             },
             groupLabel: "Playback view",
             groupIdentifier: "playback.viewSwitch")
     }
 
+    /// The glyph the pane's "4 from Ada" draws too (#5706), so the tab's number reads as the friends' count.
+    static let friendsGlyph = "person.2.fill"
+
     private func title(for pane: PlaybackPane) -> String {
-        pane == .margins ? PlaybackMarginsTabLabel.title(receivedCount: receivedMarginCount) : pane.rawValue
+        pane == .margins ? PlaybackMarginsTabLabel.title(receivedCount: friends.count) : pane.rawValue
     }
 
     private func accessibilityTitle(for pane: PlaybackPane) -> String {
-        pane == .margins ? PlaybackMarginsTabLabel.accessibilityLabel(receivedCount: receivedMarginCount) : pane.rawValue
+        pane == .margins ? PlaybackMarginsTabLabel.accessibilityLabel(friends: friends) : pane.rawValue
     }
 }
 
@@ -65,6 +74,12 @@ struct PaneSwitchControl<Pane: Hashable>: View {
     let accessibilityTitle: (Pane) -> String
     let identifier: (Pane) -> String
     var badge: (Pane) -> String? = { _ in nil }
+    /// The words before a glyph and the badge ("Margins" 👥 "4"); nil reads `title`.
+    var name: ((Pane) -> String)? = nil
+    /// A symbol drawn between the name and the badge, in plum, when it fits (#5706); nil for none.
+    var glyph: (Pane) -> String? = { _ in nil }
+    /// What a long press shows at accessibility sizes; nil reads `title`.
+    var largeContentTitle: ((Pane) -> String)? = nil
     let groupLabel: String
     let groupIdentifier: String
 
@@ -80,11 +95,41 @@ struct PaneSwitchControl<Pane: Hashable>: View {
                 Button { selection = pane } label: {
                     Group {
                         if dynamicTypeSize.isAccessibilitySize {
-                            HStack(spacing: 4) {
-                                Image(systemName: symbolName(for: pane))
-                                if let count = badge(pane) {
+                            if let glyph = glyph(pane), let count = badge(pane) {
+                                // The pane's icon gives way before the friends glyph does: without the glyph the
+                                // tab's 4 against the pane's 6 would be unexplained at the sizes that need it most.
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: symbolName(for: pane))
+                                        glyphImage(glyph, on: pane).dynamicTypeSize(...PlaybackMarginsFilterView.textCap)
+                                        Text(count)
+                                    }
+                                    HStack(spacing: 4) {
+                                        glyphImage(glyph, on: pane).dynamicTypeSize(...PlaybackMarginsFilterView.textCap)
+                                        Text(count)
+                                    }
+                                    HStack(spacing: 4) {
+                                        Image(systemName: symbolName(for: pane))
+                                        Text(count)
+                                    }
+                                }
+                            } else {
+                                HStack(spacing: 4) {
+                                    Image(systemName: symbolName(for: pane))
+                                    if let count = badge(pane) {
+                                        Text(count)
+                                    }
+                                }
+                            }
+                        } else if let glyph = glyph(pane), let count = badge(pane) {
+                            // A narrow slot drops the glyph rather than truncate the count.
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 4) {
+                                    Text((name ?? title)(pane))
+                                    glyphImage(glyph, on: pane)
                                     Text(count)
                                 }
+                                Text(title(pane)).minimumScaleFactor(0.8)
                             }
                         } else {
                             // A count must not truncate at large (non-accessibility) sizes on a small phone.
@@ -114,6 +159,8 @@ struct PaneSwitchControl<Pane: Hashable>: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(Color.playbackSegment(selection == pane ? PlaybackSegmentPalette.selectedLabel : PlaybackSegmentPalette.unselectedLabel))
                 .accessibilityLabel(accessibilityTitle(pane))
+                // Icons only at accessibility sizes: a long press shows the pane's name full size (#5803).
+                .accessibilityShowsLargeContentViewer { Label((largeContentTitle ?? title)(pane), systemImage: symbol(pane)) }
                 .accessibilityIdentifier(identifier(pane))
                 .accessibilityAddTraits(selection == pane ? .isSelected : [])
             }
@@ -123,6 +170,18 @@ struct PaneSwitchControl<Pane: Hashable>: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(groupLabel)
         .accessibilityIdentifier(groupIdentifier)
+    }
+}
+
+extension PaneSwitchControl {
+    /// The friends glyph: plum on the tray, plum's light value on the selected white pill. Hidden from VoiceOver, whose
+    /// label already says whose.
+    private func glyphImage(_ name: String, on pane: Pane) -> some View {
+        Image(systemName: name)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Color.playbackSegment(
+                selection == pane ? PlaybackSegmentPalette.friendGlyphOnPill : PlaybackSegmentPalette.friendGlyph))
+            .accessibilityHidden(true)
     }
 }
 

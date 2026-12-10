@@ -345,7 +345,7 @@ final class Gate1AppModel: ObservableObject {
     @Published var followingShows = FollowingShowsState() // Following's rows, entries and looked times (#1865)
     @Published var followedEntryImports = FollowedEntryImports() // Following fetches, and which ones a ▶ tap waits on (#5328)
     /// The latest Play now or Add and open from Following; any later open or start makes it stale (#2124).
-    var followedPlayIntent = CurrentRequest()
+    var followedPlayIntent = CurrentRequest(); var itemPlayIntent = ItemPlayIntent() // the second: a row's ▶ waiting for the page's Play (#5704)
     @Published var isFollowingSelectedSource = false
     @Published var sourceLinkGate = SourceLinkImportGate() // #2135: counts overlapping imports
     @Published var sourceLinkCandidateReview: SourceLinkCandidateReviewState?
@@ -479,6 +479,7 @@ final class Gate1AppModel: ObservableObject {
     var followedSourceCoordinator: FollowedSourceCoordinator?
     /// A fresh install: the Library was empty before the welcome sample was added (B1 drawer).
     var libraryWasEmptyAtLaunch = false
+    let launchLibraryRead = LaunchLibraryRead() // a cold launch reads the Library off the main thread (#3752)
     var readablePageExtractor: any ReadablePageExtracting = AppOwnedReadablePageExtractor() // tests replace it (#223)
     let sharedLinkVoiceover = SharedLinkVoiceover() // tests replace its page fetch (#810)
     var followDiscovery = FollowDiscoveryState() // suggestion checks, shared discoveries and their cooldown (#2653)
@@ -537,12 +538,15 @@ final class Gate1AppModel: ObservableObject {
     /// Browser-text payloads one path is importing now; the link open and the drain both suspend, so each skips what the other holds (#2510).
     var browserTextPayloadsInFlight = Set<String>()
     let pendingHandoffNetworkRetry = PendingHandoffNetworkRetry()
+    /// Connection failures per pending link while online; the third fails the link instead of waiting (#5640).
+    let pendingHandoffOnlineFailures = PendingHandoffOnlineFailures()
     private var pendingAutoPlayQueue = Gate1PlaybackAutoplayQueue()
     var completedStreamingTurnIds: Set<String> = []
     @Published var pendingSourceContextInterjectionIds: Set<String> = []
     let sourceWindowJobQueue = SourceWindowJobQueue()
     lazy var importedPodcastPlacement = makeImportedPodcastPlacementCoordinator() // placing shared podcast Margins and the transcript slot (#1015)
     var deferredPodcastPlacementURLs: [String: URL] = [:] // see Gate1AppModel+PodcastPlacementDeferral (#914)
+    lazy var streamedPodcastLandmarks = makeStreamedPodcastLandmarks() // friends' Margins placed in a streamed copy (#6017)
     var importedPodcastRecipientLocalURLs: [String: URL] = [:]
     var pendingTermsVoiceSelection: AppTTSVoiceSelection?
     var pendingPlaybackAfterTerms: PendingPlaybackAfterTerms?
@@ -1914,6 +1918,9 @@ final class Gate1AppModel: ObservableObject {
     }
 
     func handleIncomingURL(_ url: URL) {
+        // A link that arrives while a cold launch reads the Library off the main thread finishes the launch first, so
+        // it sees the restored session and the Library as it did before that read moved (#3752).
+        if launchLibraryRead.isReading { bootstrapLibraryIfNeeded() }
         if let marginLink = MarginDeepLink(url: url) { openMargin(marginLink); return }
         if clubs.open(url) { return } // a book club invite, before share links: `/c/` is on the share hosts too (#1799)
         if ShareLinkURL.isOnShareHost(url) { openShareLink(url); return }

@@ -268,6 +268,8 @@ struct QuickFolderSettingsScreen: View {
                     .accessibilityIdentifier("quickFolderSettings.remove")
             }
         }
+        // Choose Folder Again opens from here, outside the Form (#5615).
+        .listRowPresenterHost()
         .navigationTitle(status.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("quickFolderSettings.screen")

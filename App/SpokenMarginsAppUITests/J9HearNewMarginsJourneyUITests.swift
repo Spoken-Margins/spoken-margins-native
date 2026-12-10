@@ -50,7 +50,7 @@ final class J9HearNewMarginsJourneyUITests: XCTestCase {
             XCTAssertEqual(app.buttons["playback.itemTitle.button"].label, episodeTitle, "A different item is playing")
             try waitUntilPlaying("Episode never reached the playing state")
             try scrub(to: 0.8)
-            waitUntil("Scrub did not land near 20:00; clock shows \(element("playback.progress.label").label)", timeout: 10) {
+            waitUntil("Scrub did not land near 20:00; clock shows \(self.currentPosition().map(String.init) ?? "nothing") s", timeout: 10) {
                 self.currentPosition().map { (17 * 60...23 * 60).contains($0) } ?? false
             }
 
@@ -94,7 +94,7 @@ final class J9HearNewMarginsJourneyUITests: XCTestCase {
             XCTAssertTrue(element("marginCard").waitForExistence(timeout: 8), "The review card did not appear")
             XCTAssertFalse(element("review.progress").exists, "One Margin is never counted \"1 of 1\" (#3597)")
             XCTAssertTrue(element("review.comingUp").waitForExistence(timeout: 5), "No lead-in before the friend's Margin")
-            waitUntil("The lead-in did not start about \(leadIn) s before the Margin; clock shows \(element("playback.progress.label").label)", timeout: 10) {
+            waitUntil("The lead-in did not start about \(leadIn) s before the Margin; clock shows \(self.currentPosition().map(String.init) ?? "nothing") s", timeout: 10) {
                 self.currentPosition().map { ($0 >= self.friendMarginAt - self.leadIn - 10) && $0 <= self.friendMarginAt + 2 } ?? false
             }
             XCTAssertTrue(element("review.playing").waitForExistence(timeout: 25), "The friend's Margin never started playing")
@@ -205,7 +205,7 @@ final class J9HearNewMarginsJourneyUITests: XCTestCase {
             let before = try position()
             friendPlay.tap()
             // The episode jumps to the lead-in before the Margin, then plays on or waits on the card. Both are inside this window.
-            waitUntil("A tap on the friend's Margin did not take the episode from \(before) s to its Margin at \(friendMarginAt) s; clock shows \(element("playback.progress.label").label)", timeout: 15) {
+            waitUntil("A tap on the friend's Margin did not take the episode from \(before) s to its Margin at \(friendMarginAt) s; clock shows \(self.currentPosition().map(String.init) ?? "nothing") s", timeout: 15) {
                 self.currentPosition().map { ($0 >= self.friendMarginAt - self.momentLeadIn - 5) && $0 <= self.friendMarginAt + 5 } ?? false
             }
             XCTAssertFalse(element("item.lastFailure").exists, "A playback problem was reported")
@@ -230,7 +230,7 @@ final class J9HearNewMarginsJourneyUITests: XCTestCase {
             XCTAssertTrue(goTo.label.hasPrefix("Go to this moment"), "The button says \(goTo.label), not Go to this moment")
             let before = try position()
             goTo.tap()
-            waitUntil("Go-to did not take the episode from \(before) s to the Margin at \(friendMarginAt) s; clock shows \(element("playback.progress.label").label)", timeout: 15) {
+            waitUntil("Go-to did not take the episode from \(before) s to the Margin at \(friendMarginAt) s; clock shows \(self.currentPosition().map(String.init) ?? "nothing") s", timeout: 15) {
                 self.currentPosition().map { ($0 >= self.friendMarginAt - 5) && $0 <= self.friendMarginAt + 20 } ?? false
             }
             XCTAssertTrue(element("marginCard").waitForExistence(timeout: 8), "The pinned card did not appear on Now")
@@ -255,7 +255,7 @@ final class J9HearNewMarginsJourneyUITests: XCTestCase {
             XCTAssertTrue(backward.isHittable, "Skim backward can't be tapped")
             let before = try position()
             backward.tap()
-            waitUntil("Skim backward did not go to the friend's Margin at \(friendMarginAt) s from \(before) s; clock shows \(element("playback.progress.label").label)", timeout: 15) {
+            waitUntil("Skim backward did not go to the friend's Margin at \(friendMarginAt) s from \(before) s; clock shows \(self.currentPosition().map(String.init) ?? "nothing") s", timeout: 15) {
                 self.currentPosition().map { ($0 >= self.friendMarginAt - self.momentLeadIn - 5) && $0 <= self.friendMarginAt + 5 } ?? false
             }
             XCTAssertFalse(element("item.lastFailure").exists, "A playback problem was reported")
@@ -275,7 +275,7 @@ final class J9HearNewMarginsJourneyUITests: XCTestCase {
             XCTAssertTrue(backward.isEnabled, "Skim backward is dimmed: the silent Margin is not a stop")
             let before = try position()
             backward.tap()
-            waitUntil("Skim backward did not go to the silent Margin at \(friendMarginAt) s from \(before) s; clock shows \(element("playback.progress.label").label)", timeout: 15) {
+            waitUntil("Skim backward did not go to the silent Margin at \(friendMarginAt) s from \(before) s; clock shows \(self.currentPosition().map(String.init) ?? "nothing") s", timeout: 15) {
                 self.currentPosition().map { ($0 >= self.friendMarginAt - 5) && $0 <= self.friendMarginAt + 20 } ?? false
             }
             XCTAssertTrue(element("marginCard").waitForExistence(timeout: 8), "The pinned card did not appear on Now")
@@ -287,14 +287,14 @@ final class J9HearNewMarginsJourneyUITests: XCTestCase {
 
         try XCTContext.runActivity(named: "J9 silent Skim, step 5: Forward from before the Margin lands on it") { _ in
             try scrub(to: 0.1)
-            waitUntil("Scrub did not land near 2:30; clock shows \(element("playback.progress.label").label)", timeout: 10) {
+            waitUntil("Scrub did not land near 2:30; clock shows \(self.currentPosition().map(String.init) ?? "nothing") s", timeout: 10) {
                 self.currentPosition().map { $0 < self.friendMarginAt - 60 } ?? false
             }
             let forward = app.buttons["playback.skim.forward.button"].firstMatch
             XCTAssertTrue(forward.waitForExistence(timeout: 8), "No Skim forward arrow")
             XCTAssertTrue(forward.isEnabled, "Skim forward is dimmed: the silent Margin ahead is not a stop")
             forward.tap()
-            waitUntil("Skim forward did not go to the silent Margin at \(friendMarginAt) s; clock shows \(element("playback.progress.label").label)", timeout: 15) {
+            waitUntil("Skim forward did not go to the silent Margin at \(friendMarginAt) s; clock shows \(self.currentPosition().map(String.init) ?? "nothing") s", timeout: 15) {
                 self.currentPosition().map { ($0 >= self.friendMarginAt - 5) && $0 <= self.friendMarginAt + 20 } ?? false
             }
             XCTAssertTrue(element("marginCard").waitForExistence(timeout: 8), "The pinned card did not appear on Now")
@@ -316,7 +316,7 @@ final class J9HearNewMarginsJourneyUITests: XCTestCase {
             XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8), "Now Playing did not open")
             try waitUntilPlaying("Episode never reached the playing state")
             try scrub(to: 0.8)
-            waitUntil("Scrub did not land near 20:00; clock shows \(element("playback.progress.label").label)", timeout: 10) {
+            waitUntil("Scrub did not land near 20:00; clock shows \(self.currentPosition().map(String.init) ?? "nothing") s", timeout: 10) {
                 self.currentPosition().map { (17 * 60...23 * 60).contains($0) } ?? false
             }
             playPause.tap()
@@ -341,6 +341,9 @@ final class J9HearNewMarginsJourneyUITests: XCTestCase {
                 skip.tap()
             }
             XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8), "Now Playing did not open")
+            // With the friend's Margin still unheard the player may open on Margins, whose compact dock has no scrubber or
+            // skim (#5803); the steps after this one start from Now.
+            if app.buttons["playback.now.button"].firstMatch.waitForExistence(timeout: 2) { tap("playback.now.button") }
             try waitUntilPlaying("The episode never carried on without the friend's Margin")
             playPause.tap()
             waitUntil("Episode did not reach the paused state") { self.playPause.label == "Play" }
@@ -465,16 +468,40 @@ final class J9HearNewMarginsJourneyUITests: XCTestCase {
     }
 
     /// The episode's elapsed-time label in seconds.
+    /// The episode's clock: Now's scrubber label, or on Timeline and Margins the compact dock's time (#5803), which VoiceOver
+    /// reads as "30 minutes 25 seconds of 41 minutes 36 seconds".
     private func position() throws -> Int {
         let label = element("playback.progress.label")
-        XCTAssertTrue(label.waitForExistence(timeout: 5), "Episode clock is missing")
-        return try XCTUnwrap(seconds(label.label), "Episode clock is not a time: \(label.label)")
+        let compact = element("playback.compact.time.button")
+        waitUntil("Episode clock is missing", timeout: 5) { label.exists || compact.exists }
+        if label.exists { return try XCTUnwrap(seconds(label.label), "Episode clock is not a time: \(label.label)") }
+        return try XCTUnwrap(spokenSeconds(compact.label), "Episode clock is not a time: \(compact.label)")
     }
 
     /// The same, without waiting, for use inside a predicate.
     private func currentPosition() -> Int? {
         let label = element("playback.progress.label")
-        return label.exists ? seconds(label.label) : nil
+        if label.exists { return seconds(label.label) }
+        let compact = element("playback.compact.time.button")
+        return compact.exists ? spokenSeconds(compact.label) : nil
+    }
+
+    /// The elapsed part of "1 hour 2 minutes 5 seconds of …".
+    private func spokenSeconds(_ label: String) -> Int? {
+        guard let elapsed = label.components(separatedBy: " of ").first else { return nil }
+        let words = elapsed.split(separator: " ")
+        guard words.count >= 2, words.count % 2 == 0 else { return nil }
+        var total = 0
+        for index in stride(from: 0, to: words.count, by: 2) {
+            guard let value = Int(words[index]) else { return nil }
+            switch words[index + 1] {
+            case "hour", "hours": total += value * 3_600
+            case "minute", "minutes": total += value * 60
+            case "second", "seconds": total += value
+            default: return nil
+            }
+        }
+        return total
     }
 
     /// "m:ss", "mm:ss" or "h:mm:ss", optionally after a word such as "Recording duration".
