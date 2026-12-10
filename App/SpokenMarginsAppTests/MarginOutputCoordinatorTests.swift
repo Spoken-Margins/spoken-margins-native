@@ -136,7 +136,7 @@ final class MarginOutputCoordinatorTests: XCTestCase {
 
         let rows = Dictionary(uniqueKeysWithValues: coordinator.rows.map { ($0.id, $0) })
         XCTAssertEqual(rows["lost"]?.needsAccess, true)
-        XCTAssertTrue(rows["lost"]?.status.message.hasPrefix("Needs folder access") == true, rows["lost"]?.status.message ?? "")
+        XCTAssertTrue(rows["lost"]?.status.message.hasPrefix("Reselect it") == true, rows["lost"]?.status.message ?? "")
         XCTAssertTrue(rows["lost"]?.status.isFailure == true)
         XCTAssertEqual(rows["healthy"]?.needsAccess, false)
         XCTAssertEqual(try f.notes(in: healthy).count, 1, "the other destination must keep delivering")
@@ -357,7 +357,7 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         let untouched = try XCTUnwrap(after.first { (try? String(contentsOf: $0, encoding: .utf8))?.contains("Also before.") == true })
         XCTAssertEqual(try Data(contentsOf: untouched), before.first { String(decoding: $0, as: UTF8.self).contains("Also before.") })
         XCTAssertEqual(try untouched.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, longAgo, "an unchanged note was rewritten")
-        XCTAssertTrue(coordinator.statuses["legacy-id"]?.message.hasPrefix("2 Margins saved to Notes folder") == true, coordinator.statuses["legacy-id"]?.message ?? "")
+        XCTAssertTrue(coordinator.statuses["legacy-id"]?.message.hasPrefix("2 Margins saved.") == true, coordinator.statuses["legacy-id"]?.message ?? "")
     }
 
     func testChangingWhatNotesHoldRewritesTheNotesThisAppWroteButNotOnesYouEdited() async throws {
@@ -409,7 +409,7 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         XCTAssertEqual(first.count, 1, coordinator.statuses["items"]?.message ?? "")
         let firstNote = try XCTUnwrap(first.first)
         XCTAssertTrue(firstNote.contains("First thought.") && firstNote.contains("Second thought."), "one note holds every Margin")
-        XCTAssertTrue(coordinator.statuses["items"]?.message.hasPrefix("1 source note saved to Items") == true, coordinator.statuses["items"]?.message ?? "")
+        XCTAssertTrue(coordinator.statuses["items"]?.message.hasPrefix("1 source note saved.") == true, coordinator.statuses["items"]?.message ?? "")
 
         // Marked unfinished, then complete again later: the same file is rewritten, never a second one.
         try f.complete("item-1", at: Date(timeIntervalSince1970: 1_800_090_000))
