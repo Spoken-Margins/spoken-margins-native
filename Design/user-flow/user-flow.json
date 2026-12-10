@@ -2914,7 +2914,7 @@
     "design_ref": "#5689 Design 2026-12-02; #5637 Design 2026-12-02"
    },
    "status": "shipped",
-   "notes": "NextMarginPill.swift:4-7. Same job as Skip to your Margins on the item screen; the two sit on different screens. #5803: over the compact dock on Timeline and Margins the pill has a lane of its own, so the list ends above it; it still floats over Now. #5623: on its side, on Timeline and Margins, the pill has a lane in the controls column when it fits whole; it floats over Now, and over the pane when the column has no room.",
+   "notes": "NextMarginPill.swift:4-7. Same job as Skip to your Margins on the item screen; the two sit on different screens. #5803: over the compact dock on Timeline and Margins the pill has a lane of its own, so the list ends above it; it still floats over Now. #5623: on its side, on Timeline and Margins, the pill has a lane in the controls column when it fits whole; it floats over Now, and over the pane when the column has no room. On its side, on Timeline and Margins, the pill outranks the title for the column's room (#5623).",
    "role": "step"
   },
   {
@@ -3066,7 +3066,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Speed is a tap-to-cycle chip on the dock (PlaybackScreen.swift:720) and again, with a long-press menu, inside Listening options together with the sleep timer, source text and Download Again (PlaybackScreen.swift:1241-1299). A rate popover with 'Transcript:'/'Prepared audio:' status lines exists but is never placed (PlaybackScreen.swift:1366, unused). #5803: Timeline and Margins draw a compact dock (progress line, time beside back/play/forward, Add a Margin); Now keeps the full dock, and the pane switch is the bottom row on every pane. On those panes speed is a picker in the top right ⋯, with Share beside it. #5623: the Margins pane's count reads 'N Margins'; with no Margins it shows the outline of one.",
+   "notes": "Speed is a tap-to-cycle chip on the dock (PlaybackScreen.swift:720) and again, with a long-press menu, inside Listening options together with the sleep timer, source text and Download Again (PlaybackScreen.swift:1241-1299). A rate popover with 'Transcript:'/'Prepared audio:' status lines exists but is never placed (PlaybackScreen.swift:1366, unused). #5803: Timeline and Margins draw a compact dock (progress line, time beside back/play/forward, Add a Margin); Now keeps the full dock, and the pane switch is the bottom row on every pane. On those panes speed is a picker in the top right ⋯, with Share beside it. #5623: the Margins pane's count reads 'N Margins'; with no Margins it shows the outline of one. On its side, Share and ⋯ sit beside Back on every pane; Now's row (speed, Export, Mark complete) folds into ⋯ when the column is short, and Skim sits at the transport's ends (#5623).",
    "role": "control",
    "distinct_because": "the player itself"
   },
