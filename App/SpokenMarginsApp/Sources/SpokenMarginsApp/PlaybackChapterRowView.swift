@@ -29,6 +29,11 @@ struct PlaybackChapterRowView: View {
     /// The item's title shows right above this row (the landscape split's column, #5490): a chapterless item's row then
     /// leaves it out rather than repeat it (`PlaybackSourceLabels.chapterRowTitle`).
     var sourceTitleShownAbove = false
+    /// The whole row, or one of its two controls alone. On its side Now's column draws no chapter row: its controls sit at
+    /// the ends of the transport, with their identifiers, labels and dimming (#5623 Design).
+    var part: Part = .row
+
+    enum Part { case row, backward, forward }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -42,6 +47,26 @@ struct PlaybackChapterRowView: View {
     static let nextInQueueSymbol = "rectangle.stack.badge.play"
 
     var body: some View {
+        switch part {
+        case .row: rowBody
+        case .backward: controlSlot { backwardControl }
+        case .forward: controlSlot { forwardControl }
+        }
+    }
+
+    /// One control in a 44 pt slot that is kept when the control is hidden, so the transport never shifts. The symbol
+    /// stops growing at xxxLarge, where it already fills its target; the Large Content Viewer shows it bigger.
+    private func controlSlot<Control: View>(@ViewBuilder _ control: () -> Control) -> some View {
+        control()
+            .frame(minWidth: 44, minHeight: 44)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.white)
+            .buttonStyle(.plain)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .accessibilityShowsLargeContentViewer()
+    }
+
+    private var rowBody: some View {
         Group {
             if dynamicTypeSize.isAccessibilitySize {
                 // At accessibility sizes this row is the only place the chapter title shows, so the title gets the

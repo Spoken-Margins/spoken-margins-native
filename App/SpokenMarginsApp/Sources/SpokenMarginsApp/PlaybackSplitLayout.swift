@@ -79,60 +79,69 @@ enum PlayerSplitColumnTitle {
         return UIFont(descriptor: serif ? (base.withDesign(.serif) ?? base) : base, size: points)
     }
 
-    /// Whether the title block (the title, the show line under it for a podcast, and the sleep tag when a timer runs)
-    /// fits whole in `room`, the column's height left above its rows, at `width`.
-    static func fits(title: String, showLine: String?, sleepTag: String?, width: CGFloat, room: CGFloat,
-                     size: DynamicTypeSize, compact: Bool = false) -> Bool {
-        guard width > 0, room > 0 else { return false }
+    /// The title block's height in the column, the space under it included, or nil when it can't be drawn whole there
+    /// (#5623 Design): the title, the show's name under it for a podcast when `showLine` is given, and the sleep tag
+    /// when a timer runs, at `width`. The full title is whole in at most `maxLines` lines. While a friend's card is
+    /// pinned the title is one compact line (`PlaybackTitleMode.compactLine`), which is whole only when that line, as
+    /// drawn, needs no truncation: a cut "The long road t…" names nothing.
+    static func wholeHeight(text: String, showLine: String?, sleepTag: String?, width: CGFloat, size: DynamicTypeSize,
+                            compact: Bool) -> CGFloat? {
+        guard width > 0 else { return nil }
+        var height: CGFloat
         if compact {
-            // While a friend's card is pinned the title is today's one small line (`PlaybackTitleMode.compact`), cut to
-            // one line by design with the full title read by VoiceOver, and no separate show line.
-            var height = font(.subheadline, size: size, weight: .regular, serif: false).lineHeight
-            if sleepTag != nil { height += 4 + font(.caption1, size: size, weight: .medium, serif: false).lineHeight }
-            return PlayerSplitLayout.columnTitleFits(
-                titleLines: 1, maxLines: maxLines, blockHeight: Double(height + spacingBelow), room: Double(room))
-        }
-        let titleFont = measuringFont(size)
-        let titleLines = PlaybackTitleFit.lineCount(of: title, font: titleFont, width: width)
-        var height = CGFloat(titleLines) * titleFont.lineHeight
-        if let showLine, !showLine.isEmpty {
-            let footnote = font(.footnote, size: size, weight: .regular, serif: false)
-            height += 4 + CGFloat(PlaybackTitleFit.lineCount(of: showLine, font: footnote, width: width)) * footnote.lineHeight
+            let line = font(.subheadline, size: size, weight: .regular, serif: false)
+            guard PlaybackTitleFit.lineCount(of: text, font: line, width: width) == 1 else { return nil }
+            height = line.lineHeight
+        } else {
+            let titleFont = measuringFont(size)
+            let titleLines = PlaybackTitleFit.lineCount(of: text, font: titleFont, width: width)
+            guard titleLines > 0, titleLines <= maxLines else { return nil }
+            height = CGFloat(titleLines) * titleFont.lineHeight
+            if let showLine, !showLine.isEmpty {
+                let footnote = font(.footnote, size: size, weight: .regular, serif: false)
+                height += 4 + CGFloat(PlaybackTitleFit.lineCount(of: showLine, font: footnote, width: width)) * footnote.lineHeight
+            }
         }
         if sleepTag != nil {
             height += 4 + font(.caption1, size: size, weight: .medium, serif: false).lineHeight
         }
-        return PlayerSplitLayout.columnTitleFits(
-            titleLines: titleLines, maxLines: maxLines, blockHeight: Double(height + spacingBelow), room: Double(room))
+        return (height + spacingBelow).rounded(.up)
     }
 }
 
-/// Remembers the last title fit, so the screen measures the title with TextKit only when something it depends on
+/// Remembers the last title heights, so the screen measures the title with TextKit only when something it depends on
 /// changes, not on every playback tick that redraws the screen.
 @MainActor
-final class PlayerSplitColumnTitleFitCache {
+final class PlayerSplitColumnTitleHeights {
+    struct Measured: Equatable {
+        /// The title alone and with the show's name under it; nil when not whole, or with no show to add.
+        var titleOnly: CGFloat?
+        var titleWithShow: CGFloat?
+    }
+
     private struct Key: Equatable {
-        var title: String
+        var text: String
         var showLine: String?
         var sleepTag: String?
         var width: CGFloat
-        var room: CGFloat
         var size: DynamicTypeSize
         var compact: Bool
     }
 
-    private var last: (key: Key, fits: Bool)?
+    private var last: (key: Key, measured: Measured)?
 
-    func fits(title: String, showLine: String?, sleepTag: String?, width: CGFloat, room: CGFloat,
-              size: DynamicTypeSize, compact: Bool) -> Bool {
-        // Whole points, so a half-point wobble in a measured height never flips the title between places.
-        let key = Key(title: title, showLine: showLine, sleepTag: sleepTag, width: width.rounded(), room: room.rounded(),
-                      size: size, compact: compact)
-        if let last, last.key == key { return last.fits }
-        let fits = PlayerSplitColumnTitle.fits(title: title, showLine: showLine, sleepTag: sleepTag, width: key.width,
-                                               room: key.room, size: size, compact: compact)
-        last = (key, fits)
-        return fits
+    func measure(text: String, showLine: String?, sleepTag: String?, width: CGFloat, size: DynamicTypeSize,
+                 compact: Bool) -> Measured {
+        let key = Key(text: text, showLine: showLine, sleepTag: sleepTag, width: width.rounded(), size: size,
+                      compact: compact)
+        if let last, last.key == key { return last.measured }
+        let titleOnly = PlayerSplitColumnTitle.wholeHeight(
+            text: text, showLine: nil, sleepTag: sleepTag, width: key.width, size: size, compact: compact)
+        let withShow = compact || showLine?.isEmpty ?? true ? nil : PlayerSplitColumnTitle.wholeHeight(
+            text: text, showLine: showLine, sleepTag: sleepTag, width: key.width, size: size, compact: false)
+        let measured = Measured(titleOnly: titleOnly, titleWithShow: titleOnly == nil ? nil : withShow)
+        last = (key, measured)
+        return measured
     }
 }
 
