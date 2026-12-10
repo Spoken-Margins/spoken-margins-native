@@ -91,6 +91,9 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
   const replyFetch = useRef<Promise<ReplyFetchOutcome>>(undefined);
   // The link's sealed preview (#4784), fetched beside it: an introduction link names no one in Share and takes no answers.
   const introFetch = useRef<Promise<boolean>>(undefined);
+  // What the listen-here card's answer row reads (#6054): the reply part, none on an introduction link. Made once, when the
+  // card first draws; it starts no request of its own.
+  const cardReply = useRef<Promise<ReplyFetchOutcome>>(undefined);
 
   // Inside the sender's hidden check (#4454) this says the page is running; anywhere else it does nothing.
   const announced = useRef(false);
@@ -347,6 +350,13 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
       </button>
     </p>
   ) : null;
+  // The card's marks for an introduction link are its own business (the Margins stored by a Hear are marked by `store`).
+  const cardReplyNow = (): Promise<ReplyFetchOutcome> | undefined => {
+    if (!cardReply.current && replyFetch.current) {
+      cardReply.current = linkShareFetch(replyFetch.current, introFetch.current ?? Promise.resolve(false), () => Promise.resolve());
+    }
+    return cardReply.current;
+  };
   // Margins on something the browser can't play are heard on the listen-here card (#5265).
   if (can.verdict === 'cannot' && (can.reason === 'article' || can.reason === 'no-episode-audio')) {
     const held = read.margins.length > 0 ? previewMargins(read, data.shows, data.episodes, data.margins, unnamedAuthorFor('link')) : [];
@@ -370,6 +380,7 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
         onLibrary={(saved) => void finish(saved ?? Promise.resolve(), false)}
         notice={notice}
         onStart={opened}
+        {...(cardReplyNow() && { replyBox: cardReplyNow() })}
       />
     );
   }

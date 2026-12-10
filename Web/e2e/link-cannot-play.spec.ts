@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+import { readPacket } from '../src/packet/read.ts';
 import { withLayer } from '../src/packet/resign.ts';
 import { serveFixtures, shot } from './fixtures.ts';
 
@@ -69,7 +70,8 @@ for (const kind of kinds) {
     await shot(page, info, `cannot-play-${kind.id}-ready`);
 
     await hearAll(page);
-    // The card has no answer row yet (#6054), so its last line still says how to answer.
+    // This link has no reply box, so the card offers no answer row (#6054) and its last line still says how to answer.
+    await expect(card.getByTestId('answer-row')).toHaveCount(0);
     await expect(card.getByTestId('listen-status')).toContainText('To answer Web fixture, add a Margin of your own in Spoken Margins on iPhone.');
     await expect(card.getByRole('button', { name: 'Hear them again' })).toBeVisible();
     // The whole run heard: the one app card follows, with a look at what the app does (#5802).
@@ -194,4 +196,87 @@ test('opened as a file, a PDF’s Margins show on the same card, with “file”
   await card.getByRole('button', { name: 'Go to your web Library' }).click();
   await expect(card).toHaveCount(0);
   await expect(page.getByText('A paper as a PDF')).toHaveCount(0);
+});
+
+// #6054: on a link whose reply box takes answers, the card grows the answer row under the sender's Margin that just
+// ended, and the friend answers in one panel with one tap on "Send to <sender>". `replyessay01` is vectorarticle1's essay
+// packet with vectorvoice01's reply part (e2e/link-stub-server.ts).
+async function postsIn(page: Page, linkId: string): Promise<Uint8Array[]> {
+  const { box } = await (await page.request.get(`${STUB}/__stub/reply/${linkId}`)).json();
+  const { posts } = await (await page.request.get(`${STUB}/__stub/box/${box}`)).json();
+  return (posts as string[]).map((p) => new Uint8Array(Buffer.from(p, 'base64')));
+}
+
+/** Starts the run and waits for the answer row under the first Margin, which shows while the run goes on. */
+async function offerAfterFirst(page: Page) {
+  const card = page.getByTestId('arrival-listen');
+  await card.getByRole('button', { name: HEAR }).click();
+  const first = card.getByTestId('listen-row').first();
+  await expect(first.getByTestId('answer-row')).toBeVisible({ timeout: 30_000 });
+  await expect(first.getByTestId('answer-row')).toContainText('Answer Web fixture');
+  return first;
+}
+
+test('an article link with a reply box: Aa under the ended Margin, one tap on Send to the sender, Sent in its row, the run goes on, then the app card (#6054)', async ({ page }, info) => {
+  const before = (await postsIn(page, 'replyessay01')).length;
+  const card = await open(page, 'replyessay01');
+  const first = await offerAfterFirst(page);
+  // The run goes on to the second Margin while the row shows.
+  await expect(card.getByTestId('listen-status')).toContainText('2 of 2', { timeout: 30_000 });
+  await page.waitForTimeout(600); // past the row's rise, for the picture
+  await shot(page, info, 'cannot-play-answer-row');
+  await first.getByRole('button', { name: 'Type an answer to Web fixture' }).click();
+  // One panel in the place of the pinned buttons: the run has paused, and Hear is gone until the panel closes.
+  const panel = card.getByTestId('card-answer');
+  await expect(panel).toBeVisible();
+  await expect(card.getByRole('button', { name: HEAR })).toHaveCount(0);
+  const box = panel.getByLabel('Answering Web fixture');
+  await expect(box).toBeFocused();
+  await box.fill('Typed back from the card.');
+  await panel.getByLabel('Your name (optional)').fill('Sam');
+  await shot(page, info, 'cannot-play-answer-panel');
+  await panel.getByRole('button', { name: 'Send to Web fixture' }).click();
+  await expect(first.getByRole('region', { name: 'Sent to Web fixture' })).toContainText('Sent to Web fixture.');
+  await expect(panel).toHaveCount(0);
+
+  const posts = await postsIn(page, 'replyessay01');
+  expect(posts.length).toBe(before + 1);
+  const answer = await readPacket(posts[posts.length - 1]);
+  expect(answer.margins.map((m) => m.text)).toEqual(['Typed back from the card.']);
+  // It answers the Margin it was offered under, from the link's own packet, and names the article by its own address.
+  expect(answer.margins[0].replyToId).toMatch(/^packet:[0-9a-f]{64}:margin-0001$/);
+  expect(answer.sender).toBe('Sam');
+  expect(answer.episode.title).toBe('An essay on an ordinary site');
+  expect(answer.episode.pageUrl).toBe('https://example.com/essay');
+
+  // The run goes on after Send, ends without the "answer in the app" line, and the app card follows the Sent line.
+  const status = card.getByTestId('listen-status');
+  await expect(status).toContainText('That was Web fixture’s last Margin.', { timeout: 40_000 });
+  await expect(status).not.toContainText('To answer Web fixture');
+  await expect(card.getByRole('region', { name: 'Leave Margins on your own podcasts and articles' })).toBeVisible({ timeout: 10_000 });
+  // Answered once: no more rows in this browser.
+  await card.getByRole('button', { name: 'Hear them again' }).click();
+  await expect(status).toContainText('That was Web fixture’s last Margin.', { timeout: 40_000 });
+  await expect(card.getByTestId('answer-row')).toHaveCount(0);
+});
+
+// The spoken answer is sent here only as far as Send: Playwright's bundled Chromium records no AAC, so the voice Margin
+// can't go into a packet in this run (the phone-* projects' real browsers do; the send path is the typed one's).
+test('the card’s mic records with its level wave, and Cancel sends nothing and the run goes on from where it paused (#6054)', async ({ page }) => {
+  const before = (await postsIn(page, 'replyessay01')).length;
+  const card = await open(page, 'replyessay01');
+  const first = await offerAfterFirst(page);
+  await first.getByRole('button', { name: 'Answer Web fixture out loud' }).click();
+  const panel = card.getByTestId('card-answer');
+  await expect(panel).toContainText('Answering Web fixture');
+  await expect(panel.getByRole('button', { name: 'Send to Web fixture' })).toBeEnabled({ timeout: 15_000 });
+  const wave = panel.getByTestId('level-wave');
+  await expect(wave).toBeVisible();
+  await expect
+    .poll(() => wave.locator('.level-bar').evaluateAll((bars) => Math.max(...bars.map((b) => (b as HTMLElement).offsetHeight))), { timeout: 5_000 })
+    .toBeGreaterThan(4);
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await expect(card.getByTestId('card-answer')).toHaveCount(0);
+  await expect(card.getByTestId('listen-status')).toContainText('That was Web fixture’s last Margin.', { timeout: 40_000 });
+  expect((await postsIn(page, 'replyessay01')).length).toBe(before);
 });

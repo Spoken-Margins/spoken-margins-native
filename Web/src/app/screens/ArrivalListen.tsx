@@ -1,7 +1,9 @@
 // The card a friend's browser shows for Margins on something it can't play (#5265): an article, a PDF, a book or a
 // pasted text, or an episode or recording with no audio. It lists the sender's Margins with the source's words at each,
 // plays them here on one tap (the source's words first, then the Margin), and gives one next step: the iPhone app,
-// which plays them in place and lets the friend answer. Every word comes from logic/arrival-card.ts.
+// which plays them in place. On a link whose reply box takes answers, a sender's Margin heard to its end grows the answer
+// row on its own row, as Now Playing's card does (#6054, #5802), and the friend answers in one panel and one tap. Every
+// word comes from logic/arrival-card.ts and logic/answer-prompt.ts.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BubbleOffIcon, PlayIcon } from '../icons.tsx';
 import { cardSounds, type CardSounds } from '../arrival-run-effects.ts';
@@ -35,8 +37,15 @@ import { usePlayer } from '../player.tsx';
 import { LeadInLine } from './MarginsTab.tsx';
 import { QUIET_START, quietStartSpoken } from '../logic/quiet-listen.ts';
 import { FriendHelpLink } from './FriendHelpLink.tsx';
-import { AppOffer, Pitch } from './AnswerOffer.tsx';
-import { canRunApp, offerAfter } from '../logic/app-invite.ts';
+import { AnswerOfferRow, AppOffer, Pitch, SentCard } from './AnswerOffer.tsx';
+import type { SendTo } from './AnswerSend.tsx';
+import { CardAnswer } from './CardAnswer.tsx';
+import { canRunApp, offerAfter, type OfferMoment } from '../logic/app-invite.ts';
+import { linkSender, markAnswered, shouldOffer } from '../logic/answer-prompt.ts';
+import { cardAnswerEpisode, cardBox, type CardBox } from '../logic/card-answer.ts';
+import type { ReplyFetchOutcome } from '../logic/reply-box.ts';
+import { answerAsFile, answerFileLabel, answerFitsBox, sendAnswer } from '../answer-send.ts';
+import type { Margin } from '../../shared/model.ts';
 import { browserStorage } from '../logic/position-mirror.ts';
 import { capacitorBridge } from '../../sources/native-http.ts';
 
@@ -66,7 +75,18 @@ export interface ArrivalListenProps {
   notice?: ReactNode;
   /** A start control was tapped (Hear, the source, the way out): the link's opened mark goes (#5275, #5351). */
   onStart?: () => void;
+  /**
+   * For a link: its reply part, settled (an introduction link's counts as none, #4784). A box that takes answers brings
+   * the answer row after each of the sender's Margins (#6054); none keeps the card as it was.
+   */
+  replyBox?: Promise<ReplyFetchOutcome>;
 }
+
+/** The answer panel's Margin, and where the run goes on after it: from the step it was on when the panel opened. */
+type Answering = { kind: 'record' | 'write'; index: number; resume?: { from: number; only: boolean } };
+
+/** Nothing about an answer from the card is stored: the card keeps no Library item for a text (answer-send.ts asks). */
+const NOTHING_KEPT = { markSentThrough: () => Promise.resolve(), addSharedAs: () => Promise.resolve() };
 
 type Run =
   | { state: 'ready' }
@@ -105,6 +125,64 @@ export function ArrivalListen(props: ArrivalListenProps) {
   const startedHere = useRef(new Set<string>());
   const primary = useRef<HTMLButtonElement>(null);
   const rowsRef = useRef<HTMLOListElement>(null);
+
+  // The answer row, the panel and the Sent line (#6054). The run's progress reads them through refs, as it outlives renders.
+  const [box, setBox] = useState<CardBox>();
+  const [offer, setOffer] = useState<{ index: number; seq: number }>();
+  const [answering, setAnswering] = useState<Answering>();
+  const [sentIndex, setSentIndex] = useState<number>();
+  const [appDue, setAppDue] = useState<OfferMoment>();
+  const offerSeq = useRef(0);
+  const sentTimer = useRef<number | undefined>(undefined);
+  const answerSender = linkSender(box?.sender, cards.map((c) => c.margin));
+  const answerWho = senderName(answerSender);
+  const asking = useRef({ box, answerSender, answering, appCard, pitch });
+  asking.current = { box, answerSender, answering, appCard, pitch };
+  useEffect(() => {
+    let live = true;
+    void props.replyBox?.then(
+      (outcome) => {
+        if (live) setBox(cardBox(outcome, read));
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [props.replyBox, read]);
+  useEffect(() => () => window.clearTimeout(sentTimer.current), []);
+  // A row up when the page hides goes; a hidden page gets none (shouldOffer).
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') setOffer(undefined);
+    };
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  }, []);
+
+  /** Whether the Margin of step `index`, just heard to its end, gets the answer row (logic/answer-prompt.ts). */
+  const offersAfter = useCallback(
+    (index: number): boolean => {
+      const now = asking.current;
+      const card = cards[index];
+      if (!now.box || !card || now.answering || now.appCard || now.pitch) return false;
+      return shouldOffer(
+        {
+          margin: card.margin,
+          how: 'finished',
+          sender: now.answerSender,
+          episodeId: card.margin.episodeId,
+          quiet: false,
+          composing: false,
+          // The run goes on to the next Margin on its own row: the row stays on this one (Design, "Around it").
+          anotherPlaying: false,
+          hidden: typeof document !== 'undefined' && document.visibilityState === 'hidden',
+        },
+        browserStorage(),
+      );
+    },
+    [cards],
+  );
 
   const soundsNow = useCallback((): CardSounds => {
     element.current ??= new Audio();
@@ -185,6 +263,9 @@ export function ArrivalListen(props: ArrivalListenProps) {
           const m = card.margin;
           setRun({ state: 'playing', index: p.index, phase: m.voice ? 'voice' : readsAloud(m) ? 'written' : 'shown', only });
         } else if (p.phase === 'failed') setFailed((f) => new Set([...f, card.margin.id]));
+        else if (p.phase === 'ended') {
+          if (offersAfter(p.index)) setOffer({ index: p.index, seq: ++offerSeq.current });
+        }
         else if (p.phase === 'blocked') {
           handle.current = undefined;
           setRun({ state: 'waiting', index: p.index, only });
@@ -192,10 +273,12 @@ export function ArrivalListen(props: ArrivalListenProps) {
           handle.current = undefined;
           const last = cards[p.index] ?? cards[cards.length - 1];
           const again = !only || cards.length === 1;
-          // Until this card has its own answer row (#6054), the line still says how to answer: in the app.
-          setRun({ state: 'finished', again, line: only ? oneDoneLine(p.index, cards.length, last, sender, iphoneStep) : finishedLine(last, sender, iphoneStep) });
-          // The whole run heard: the one app card, once per browser (#5802).
-          if (!only && offerAfter(browserStorage(), { moment: 'last-margin', inApp })) setAppCard(true);
+          // On a link whose box takes answers the card has its own answer row (#6054), so the line no longer says to
+          // answer in the app; elsewhere it still does.
+          const howToAnswer = iphoneStep && !asking.current.box;
+          setRun({ state: 'finished', again, line: only ? oneDoneLine(p.index, cards.length, last, sender, howToAnswer) : finishedLine(last, sender, howToAnswer) });
+          // The whole run heard: the one app card, once per browser (#5802), after any answer row or panel.
+          if (!only) setAppDue((due) => due ?? 'last-margin');
           if (again) primary.current?.focus();
         }
       };
@@ -207,8 +290,19 @@ export function ArrivalListen(props: ArrivalListenProps) {
         },
       });
     },
-    [cards, steps, sender, iphoneStep, inApp, player, soundsNow, storeOnce, markHeard, props.onStart],
+    [cards, steps, sender, iphoneStep, player, soundsNow, storeOnce, markHeard, offersAfter, props.onStart],
   );
+
+  // The answer row, and the Margin being answered while the panel is open, are brought into view (#6054).
+  const offeredIndex = offer?.index;
+  const answeredIndex = answering?.index;
+  useLayoutEffect(() => {
+    const index = answeredIndex ?? offeredIndex;
+    if (index === undefined) return;
+    const row = rowsRef.current?.children[index] as HTMLElement | undefined;
+    const target = answeredIndex === undefined ? row?.querySelector<HTMLElement>('.answer-offer') : row;
+    target?.scrollIntoView?.({ block: answeredIndex === undefined ? 'nearest' : 'center' });
+  }, [offeredIndex, answeredIndex]);
 
   const playingIndex = run.state === 'playing' ? run.index : undefined;
   // The row that is playing is scrolled into view.
@@ -217,6 +311,56 @@ export function ArrivalListen(props: ArrivalListenProps) {
     const row = rowsRef.current?.children[playingIndex] as HTMLElement | undefined;
     row?.scrollIntoView?.({ block: 'nearest' });
   }, [playingIndex]);
+
+  // One ask at a time: the app card waits for the row, the panel and the Sent line (#5802), and for the run to finish.
+  const runPlaying = run.state === 'playing';
+  useEffect(() => {
+    if (!appDue || offer || answering || sentIndex !== undefined || runPlaying) return;
+    if (offerAfter(browserStorage(), { moment: appDue, inApp })) setAppCard(true);
+    setAppDue(undefined);
+  }, [appDue, offer, answering, sentIndex, runPlaying, inApp]);
+
+  /** The row's mic or Aa: the run pauses where it is, and the panel opens on that Margin (Design, "Around it"). */
+  const startAnswer = (kind: 'record' | 'write', index: number) => {
+    if (answering) return;
+    const resume = run.state === 'playing' || run.state === 'waiting' ? { from: run.index, only: run.only } : undefined;
+    if (run.state === 'playing') stop();
+    setOffer(undefined);
+    setAnswering({ kind, index, ...(resume && { resume }) });
+  };
+  /** Send or Cancel: the panel closes and the run goes on from where it paused. */
+  const closeAnswer = () => {
+    const was = answering;
+    setAnswering(undefined);
+    if (was?.resume) start(was.resume.from, was.resume.only);
+  };
+  const onAnswerSent = () => {
+    markAnswered(browserStorage());
+    setOffer(undefined);
+    setSentIndex(answering?.index);
+    window.clearTimeout(sentTimer.current);
+    sentTimer.current = window.setTimeout(() => {
+      setSentIndex(undefined);
+      setAppDue((due) => due ?? 'answer-sent');
+    }, 4000);
+  };
+  const onAnswerFiled = () => {
+    markAnswered(browserStorage());
+    setOffer(undefined);
+    setAppDue((due) => due ?? 'answer-sent');
+  };
+  const episodeFor = (margin: Margin) => cardAnswerEpisode(read, margin.episodeId);
+  const sendTo: SendTo | undefined = box
+    ? {
+        who: answerWho,
+        fits: (m) => answerFitsBox(m, box),
+        send: (m, name) => sendAnswer(NOTHING_KEPT, episodeFor(m), undefined, m, box, name),
+        onSent: onAnswerSent,
+        fileLabel: answerFileLabel(),
+        asFile: (m, name) => answerAsFile(NOTHING_KEPT, episodeFor(m), undefined, m, name),
+        onFiled: onAnswerFiled,
+      }
+    : undefined;
 
   const onPrimary = () => {
     if (run.state === 'playing') stop();
@@ -302,6 +446,21 @@ export function ArrivalListen(props: ArrivalListenProps) {
                   heard={heard.has(card.margin.id)}
                   failed={failed.has(card.margin.id)}
                   onHear={() => start(index, true)}
+                  extra={
+                    sentIndex === index ? (
+                      <div className="listen-sent">
+                        <SentCard who={answerWho} />
+                      </div>
+                    ) : offer?.index === index && !answering ? (
+                      <AnswerOfferRow
+                        key={offer.seq}
+                        who={answerWho}
+                        onSpeak={() => startAnswer('record', index)}
+                        onType={() => startAnswer('write', index)}
+                        onLeave={() => setOffer(undefined)}
+                      />
+                    ) : undefined
+                  }
                 />
               ))}
             </ol>
@@ -357,7 +516,18 @@ export function ArrivalListen(props: ArrivalListenProps) {
           )}
         </footer>
       </div>
-      {!none && (
+      {answering && sendTo && cards[answering.index] ? (
+        <div className="arrival-starts">
+          <CardAnswer
+            key={`${answering.index}-${answering.kind}`}
+            kind={answering.kind}
+            parent={cards[answering.index].margin}
+            sendTo={sendTo}
+            onClose={closeAnswer}
+            onWriteInstead={() => setAnswering((a) => a && { ...a, kind: 'write' })}
+          />
+        </div>
+      ) : !none && (
         <div className="arrival-starts">
           <button ref={primary} type="button" className="button button-primary arrival-play" onClick={onPrimary}>
             {run.state !== 'playing' && <PlayIcon size={22} />}
@@ -376,7 +546,16 @@ export function ArrivalListen(props: ArrivalListenProps) {
   );
 }
 
-function ListenRow({ card, sender, playing, heard, failed, onHear }: { card: CardMargin; sender: string | undefined; playing: boolean; heard: boolean; failed: boolean; onHear: () => void }) {
+function ListenRow({ card, sender, playing, heard, failed, onHear, extra }: {
+  card: CardMargin;
+  sender: string | undefined;
+  playing: boolean;
+  heard: boolean;
+  failed: boolean;
+  onHear: () => void;
+  /** Under the row's buttons: the answer row after the sender's Margin ended, or the Sent line after an answer (#6054). */
+  extra?: ReactNode;
+}) {
   const [expanded, setExpanded] = useState(false);
   const [cut, setCut] = useState(false);
   const textRef = useRef<HTMLParagraphElement>(null);
@@ -419,6 +598,7 @@ function ListenRow({ card, sender, playing, heard, failed, onHear }: { card: Car
           Hear this one
         </button>
       </div>
+      {extra}
     </li>
   );
 }
