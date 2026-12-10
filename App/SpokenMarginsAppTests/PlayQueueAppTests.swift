@@ -258,6 +258,42 @@ final class PlayQueueAppTests: XCTestCase {
         XCTAssertFalse(model.sleepTimerIsActive, "a manual start of B again clears it")
     }
 
+    /// The carry belongs to the advance's own start: when that start is refused (here a streamed-only episode with no
+    /// signal), a later manual start of the same item clears the timer like any other (#5736 Behaviour 9; audit on
+    /// 125b513 found the carry left pointing at B, so B started by hand kept the timer).
+    func testARefusedQueuedStartDropsTheCarrySoAManualStartClearsTheTimer() async throws {
+        let model = makeModel()
+        let store = try model.requireStore()
+        let episode = Item(
+            id: "queue-streamed-only", title: "Streamed Only Episode",
+            mediaType: TargetType.transcriptBackedMedia.rawValue, text: nil,
+            externalReference: "https://example.com/streamed-only", status: "ready", externalReferenceType: "url",
+            media: ItemMedia(sourceType: .remoteStream, url: "https://cdn.example.com/streamed-only.mp3", durationMs: 900_000)
+        )
+        try store.saveItem(episode)
+        try model.refreshLibraryRows(store: store)
+        model.startItem(id: "item-pill")
+        model.queueAppend(itemId: episode.id)
+        model.armSleepTimer(.minutes30)
+        defer { model.cancelSleepTimer(); model.connectivity.update(transport: .wifi, isOffline: false) }
+        model.connectivity.update(transport: .unavailable, isOffline: true)
+
+        finish(model)
+        let deadline = Date().addingTimeInterval(10)
+        while PlayQueueController.advanceInFlight != nil {
+            guard Date() < deadline else { return XCTFail("the refused advance stayed in flight") }
+            await Task.yield()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(model.snapshot.itemId, "item-pill", "the offline start was refused")
+        XCTAssertNil(PlayQueueController.carriedSleepTimerItemId, "a refused start leaves no carry behind")
+        XCTAssertTrue(model.sleepTimerIsActive, "the timer still has time left")
+
+        model.connectivity.update(transport: .wifi, isOffline: false)
+        model.startNewSession(id: episode.id)
+        XCTAssertFalse(model.sleepTimerIsActive, "a manual start of the refused item clears the timer")
+    }
+
     private func pollUntilAdvanced(_ model: Gate1AppModel, to itemId: String, file: StaticString = #filePath, line: UInt = #line) async throws {
         let deadline = Date().addingTimeInterval(10)
         while model.snapshot.itemId != itemId || PlayQueueController.advanceInFlight != nil {
