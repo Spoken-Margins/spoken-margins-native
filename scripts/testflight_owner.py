@@ -12,7 +12,8 @@ Commands (the workflow runs them in this order):
          release-launch), skipped when no app code changed since the last owner upload; the next build number; the
          state of the group of one. Refuses, and so uploads nothing, when another group would get the build too.
   group  Creates the group of one when it is missing: internal, automatic distribution, holding only the account
-         holder. Never edits or empties a group that exists.
+         holder. Puts the account holder back in a group that lacks them, and fails unless that reads back. Never
+         removes anyone from a group that exists.
   archive  Checks the archive: this commit, this build number, the phone build's settings.
   export-check  The export options are the upload's, marked internal-only (Apple then refuses external testing).
   wait   After the upload: waits until App Store Connect has processed the build, adds it to the group of one if
@@ -52,8 +53,9 @@ TAG_PREFIX = 'owner-testflight/'
 TAG_RE = re.compile(r'^owner-testflight/(\d+(?:\.\d+)*)-build-(\d+(?:\.\d+)?)$')
 BUILD_RE = re.compile(r'^(\d+)(?:\.(\d+))?$')
 # What counts as app code: scripts/phone-build's LISTENER_PATHS (a test keeps them alike), plus what the archive also
-# reads (the bundled Contracts/, the build settings in Config/, the project).
-APP_PATHS = ('App/', 'Packages/SessionKit/Sources/', 'Contracts/', 'Config/', 'project.yml', 'SpokenMarginsNative.xcodeproj/')
+# reads (the bundled Contracts/, the build settings in Config/, the project, SessionKit's dependencies).
+APP_PATHS = ('App/', 'Packages/SessionKit/Sources/', 'Contracts/', 'Config/', 'project.yml', 'SpokenMarginsNative.xcodeproj/',
+             'Packages/SessionKit/Package.swift', 'Packages/SessionKit/Package.resolved')
 NOT_APP_PATHS = ('App/SpokenMarginsAppTests/', 'App/SpokenMarginsAppUITests/', 'App/TestFixtures/')
 
 
@@ -204,9 +206,14 @@ def group_testers(get, group_id):
     return emails
 
 
+# The one problem `group` repairs rather than refuses: a group of one with nobody in it gets builds no one receives,
+# and every run would read green (#6112 audit). `plan` lets it through because `group` runs before the upload.
+NO_HOLDER = f'"{GROUP_NAME}" does not hold the account holder'
+
+
 def survey_groups(get, app, holder):
-    """(the group of one or None, problems). A problem means another group would get an owner build, or the group of
-    one holds someone else; either way nothing is uploaded."""
+    """(the group of one or None, problems). A problem means another group would get an owner build, the group of
+    one holds someone else, or it lacks the account holder (NO_HOLDER); nothing is uploaded until all are gone."""
     groups = testers.all_groups(get, app)
     ours = [g for g in groups if g.get('attributes', {}).get('name') == GROUP_NAME]
     problems = []
@@ -227,6 +234,8 @@ def survey_groups(get, app, holder):
         others = [e for e in emails if e != holder]
         if others:
             problems.append(f'"{GROUP_NAME}" holds {len(others)} tester(s) besides the account holder')
+        if holder not in emails:
+            problems.append(NO_HOLDER)
     return group, problems
 
 
@@ -238,6 +247,12 @@ def create_group(asc, app, holder, first, last):
                        'feedbackEnabled': True},
         'relationships': {'app': {'data': {'type': 'apps', 'id': app}}}}})
     group_id = made['data']['id']
+    add_holder(asc, group_id, holder, first, last)
+    return group_id
+
+
+def add_holder(asc, group_id, holder, first, last):
+    """The account holder into the group: their beta-tester record when they have one, otherwise a new one."""
     query = urllib.parse.urlencode({'filter[email]': holder, 'limit': 5})
     found = [t for t in asc.get(f'/v1/betaTesters?{query}').get('data', [])
              if (t.get('attributes', {}).get('email') or '').strip().lower() == holder]
@@ -249,7 +264,6 @@ def create_group(asc, app, holder, first, last):
             'type': 'betaTesters',
             'attributes': {'email': holder, 'firstName': first, 'lastName': last},
             'relationships': {'betaGroups': {'data': [{'type': 'betaGroups', 'id': group_id}]}}}})
-    return group_id
 
 
 # ---- Commands ---------------------------------------------------------------------------------------------------
@@ -279,6 +293,7 @@ def plan(args, asc=None, run=git, gate_gh=None, ancestor=is_ancestor):
         raise Failure(f'App Store Connect already has Build {build}')
     holder, _, _ = account_holder(asc.get)
     group, problems = survey_groups(asc.get, app, holder)
+    problems = [p for p in problems if p != NO_HOLDER]
     if problems:
         raise Failure('; '.join(problems))
     version = marketing_version(sha, run)
@@ -294,6 +309,14 @@ def group(args, asc=None):
     app = upload.app_id(asc.get)
     holder, first, last = account_holder(asc.get)
     found, problems = survey_groups(asc.get, app, holder)
+    if found is not None and problems == [NO_HOLDER]:
+        add_holder(asc, found['id'], holder, first, last)
+        found, problems = survey_groups(asc.get, app, holder)
+        if problems:
+            raise Failure('the account holder did not read back in the group: ' + '; '.join(problems))
+        summary(f'Put the account holder back in "{GROUP_NAME}"; it holds only them now.')
+        write_outputs(group=found['id'])
+        return 0
     if problems:
         raise Failure('; '.join(problems))
     if found is None:

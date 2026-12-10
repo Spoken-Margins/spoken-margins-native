@@ -62,8 +62,9 @@ def group(gid, name, internal=True, auto=False, public=False):
 
 
 class FakeAsc:
-    def __init__(self, groups, testers=None, versions=('38', '39'), holders=1, in_group=None):
+    def __init__(self, groups, testers=None, versions=('38', '39'), holders=1, in_group=None, holder_sticks=True):
         self.groups = list(groups)
+        self.holder_sticks = holder_sticks
         self.testers = testers or {}
         self.versions = list(versions)
         self.holders = holders
@@ -100,8 +101,9 @@ class FakeAsc:
         if path == '/v1/betaGroups':
             self.groups.append(group('NEW', payload['data']['attributes']['name'], auto=True))
             return {'data': {'id': 'NEW'}}
-        if path == '/v1/betaGroups/NEW/relationships/betaTesters':
-            self.testers['NEW'] = [HOLDER]
+        match = re.match(r'/v1/betaGroups/(\w+)/relationships/betaTesters', path)
+        if match and self.holder_sticks:
+            self.testers[match.group(1)] = [HOLDER]
         match = re.match(r'/v1/betaGroups/(\w+)/relationships/builds', path)
         if match:
             self.in_group.setdefault(match.group(1), []).append(payload['data'][0]['id'][1:])
@@ -165,6 +167,8 @@ class SkipTests(unittest.TestCase):
         self.assertFalse(to.touches_app(['Packages/SessionKit/Tests/X.swift']))
         self.assertTrue(to.touches_app(['Config/PhoneBuild.xcconfig']))
         self.assertTrue(to.touches_app(['Contracts/docs/recovery-mvp.md']))
+        self.assertTrue(to.touches_app(['Packages/SessionKit/Package.swift']))
+        self.assertTrue(to.touches_app(['Packages/SessionKit/Package.resolved']))
         self.assertFalse(to.touches_app([]))
 
     def test_matches_phone_builds_listener_paths(self):
@@ -245,6 +249,33 @@ class GroupTests(unittest.TestCase):
             to.group(SimpleNamespace(), asc=asc)
         self.assertEqual(asc.sent, [])
 
+    def test_a_group_without_the_account_holder_is_a_problem(self):
+        # The #6112 audit: an empty "Owner builds" (adding the holder failed after the group was made, or the owner
+        # left it) passed every check, so builds landed in a group nobody is in and every run read green.
+        for in_group in ([], ['friend@example.com']):
+            asc = FakeAsc([FRIENDS, INTERNAL, OURS], testers={'O': in_group})
+            _, problems = to.survey_groups(asc.get, 'APP', HOLDER)
+            self.assertIn(to.NO_HOLDER, problems)
+
+    def test_group_puts_the_account_holder_back_in_an_existing_group(self):
+        asc = FakeAsc([FRIENDS, INTERNAL, OURS], testers={'O': []})
+        result, out = quiet(to.group, SimpleNamespace(), asc=asc)
+        self.assertEqual(result, 0)
+        self.assertEqual([s[1] for s in asc.sent], ['/v1/betaGroups/O/relationships/betaTesters'])
+        self.assertEqual(asc.testers['O'], [HOLDER])
+        self.assertIn('group=O', out)
+
+    def test_group_fails_when_the_account_holder_does_not_read_back(self):
+        asc = FakeAsc([FRIENDS, INTERNAL, OURS], testers={'O': []}, holder_sticks=False)
+        with self.assertRaisesRegex(to.Failure, 'account holder'):
+            quiet(to.group, SimpleNamespace(), asc=asc)
+
+    def test_group_adds_no_one_to_a_group_that_holds_someone_else(self):
+        asc = FakeAsc([FRIENDS, INTERNAL, OURS], testers={'O': ['friend@example.com']})
+        with self.assertRaises(to.Failure):
+            to.group(SimpleNamespace(), asc=asc)
+        self.assertEqual(asc.sent, [])
+
     def test_more_than_one_account_holder_is_refused(self):
         with self.assertRaises(to.Failure):
             to.account_holder(FakeAsc([], holders=2).get)
@@ -276,6 +307,13 @@ class PlanTests(unittest.TestCase):
         asc = FakeAsc([FRIENDS, group('I', 'Internal', auto=True)])
         with self.assertRaises(to.Failure):
             self.run_plan(asc)
+        self.assertEqual(asc.sent, [])
+
+    def test_a_group_missing_the_account_holder_still_plans_for_the_group_job_to_repair(self):
+        asc = FakeAsc([FRIENDS, INTERNAL, OURS], testers={'O': []})
+        result, out = self.run_plan(asc)
+        self.assertEqual(result, 0)
+        self.assertIn('needed=true', out)
         self.assertEqual(asc.sent, [])
 
     def test_an_old_gate_skips_without_failing_or_reading_app_store_connect(self):

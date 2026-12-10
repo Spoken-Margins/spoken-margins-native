@@ -99,6 +99,8 @@ Only a maintainer sets `human_validated`.
 
 Releases are a maintainer's act: nobody else archives, uploads, distributes or tags a build.
 
+One exception, the owner's call (2026-12-08, #6036, `docs/decisions.md`): `.github/workflows/testflight-owner.yml` archives, uploads and tags the owner's own builds twice a day with no tap. Each is uploaded internal-only, numbered `<highest upload>.<n>`, tagged `owner-testflight/`, and given only to the internal group "Owner builds" that holds the account holder alone. Giving any build to other testers still waits for a maintainer's Approve.
+
 - Apple build numbers identify uploads, not product milestones. Each replacement upload needs a new, unused build number (`CURRENT_PROJECT_VERSION` in `project.yml`, every target; run `xcodegen generate` and commit).
 - Land the bump on `main` through a PR, so `main` always reads one above the last upload.
 - Upload only a commit `main-t3` passed (#4575): before any App Store Connect upload, run `scripts/main_t3_gate.py check --sha <archived commit> --request`. It exits 0 when that exact commit has a green `main-t3` status; otherwise it exits 1 with a line naming the SHA, starts a `main-t3` run on it when it has no result or a runner fault (a real failure needs a fix, not a rerun), and the upload waits for a green run. `scripts/phone-build` applies the same gate to phone builds.
