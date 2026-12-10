@@ -112,9 +112,10 @@ final class ScreenStackBudgetTests: XCTestCase {
     }
 }
 
-/// The app's real root view with the objects the app gives it (SpokenMarginsApp.swift), in its own key window.
+/// The app's real root view with the objects the app gives it (SpokenMarginsApp.swift), in its own key window. Also
+/// used by `PlaybackOpensOnItsSideTests` (#6098).
 @MainActor
-private final class RootMount {
+final class RootMount {
     let tree: MountedTree
     private let host: UIViewController
     private let keep: [AnyObject]
