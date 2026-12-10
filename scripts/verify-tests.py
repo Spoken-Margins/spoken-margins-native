@@ -1132,6 +1132,10 @@ MEASURE_ON_REQUEST_SKIPS = frozenset({
     'SessionKitCoreTests/PlayAndRecordStartCostTests/testPrintTheStartCostsAtLibrarySize',
     # Writes the transcript fixture files for the journey only when WRITE_TRANSCRIPT_FIXTURES=1 (#2997).
     'SessionKitCoreTests/TranscriptFixtureFilesTests/testWriteTheFixtureFilesForTheJourney',
+    # Reads a real Google Docs export only when GOOGLE_DOC_EXPORT=<path> (#2998); the file can't be committed. Missing
+    # here, it failed main-slow's serial run as an "Unexpected skip" (#6087). scripts/tests/test_core_env_skips.py fails
+    # when a SessionKitCoreTests test that skips on an environment variable is not in CORE_ALLOWED_SKIPS.
+    'SessionKitCoreTests/TranscriptHandoffDrainTests/testARealGoogleDocsExportIsAddedAsADocument',
 })
 CORE_ALLOWED_SKIPS = HANG_PROBE_TIMING_TESTS | READ_METER_SKIPS | MEASURE_ON_REQUEST_SKIPS
 
