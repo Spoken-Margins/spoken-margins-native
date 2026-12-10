@@ -178,11 +178,19 @@ extension Gate1AppModel {
             // the advance stays in flight, and the carried timer stays keyed to it, until that start reaches a session
             // (`cancelSleepTimerUnlessCarried` ends the gap), with a ceiling so Next can't stay held if it never comes.
             guard !started, next.hasPrefix(SpokenNoteItem.itemId(forNoteId: "")) else {
-                if PlayQueueController.advanceInFlight == next { PlayQueueController.advanceInFlight = nil }
+                endQueueAdvance(next, started: started)
                 return
             }
             try? await Task.sleep(for: .seconds(30))
-            if PlayQueueController.advanceInFlight == next { PlayQueueController.advanceInFlight = nil }
+            endQueueAdvance(next, started: false)
         }
+    }
+
+    /// The advance into `next` is over. A start that never reached a session (refused, or a Spoken Note's routed start
+    /// that never came) leaves no carry behind, so a later start of that item clears the timer like any other (#5736
+    /// Behaviour 9; audit on 125b513).
+    private func endQueueAdvance(_ next: String, started: Bool) {
+        if PlayQueueController.advanceInFlight == next { PlayQueueController.advanceInFlight = nil }
+        if !started, PlayQueueController.carriedSleepTimerItemId == next { PlayQueueController.carriedSleepTimerItemId = nil }
     }
 }
