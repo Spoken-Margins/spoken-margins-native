@@ -1,7 +1,7 @@
 import Foundation
 import SessionKit
 
-/// "Where should this go?" (#4672): call sites only. The rules are `MarginDestinationQuestion` in SessionKit; the sheet
+/// "Where should your Margins go?" (#4672, #5554): call sites only. The rules are `MarginDestinationQuestion` in SessionKit; the sheet
 /// and its presenter are `MarginDestinationSheet.swift`. Nothing here is stored on the model.
 extension Gate1AppModel {
     /// Condition 1: "first Margin heard" on a cold install that no friend's file, link or club invite opened.
@@ -43,11 +43,46 @@ extension Gate1AppModel {
         )
     }
 
+    /// The written card is on screen: the saved card is that `.savedHere` card and the Now pane, where it is drawn, is
+    /// showing (#5554 Design, Screen 1). One test for the save banner and for the kept news.
+    var savedCardIsOnScreen: Bool {
+        guard PlaybackPaneVisibility.shared.nowShowing, screen == .playback,
+              case .savedHere? = pinnedMarginCard?.stage else { return false }
+        return true
+    }
+
+    /// The first-run question closed with the Margins kept in the app (#5554 Design, Screen 4): the saved card says
+    /// "Kept in your Margins tab." with Change, or, when that card can't be on screen, the success banner says it. Never both.
+    func showKeptInApp() {
+        let itemId = snapshot.itemId ?? selectedItem.id
+        // The written card's place, when it is up, so its headline never changes under the listener.
+        var atMs: Int?
+        if case .savedHere(let ms, _)? = hearItLandWrittenCard?.stage { atMs = ms }
+        HearItLandState.shared.aftermath.keptInApp(itemId: itemId, atMs: atMs, at: Date())
+        objectWillChange.send()
+        if savedCardIsOnScreen, case .savedHere(_, .keptInApp)? = pinnedMarginCard?.stage { return }
+        HearItLandState.shared.aftermath.forgetKept()
+        presentFeedback(UserFeedbackEvent(
+            kind: .success, message: PinnedMarginCard.keptInAppDetail,
+            action: .init(title: "Change", accessibilityLabel: "Change where your Margins go",
+                          identifier: "app.feedback.changeMarginDestination",
+                          perform: { [weak self] in self?.reopenMarginDestination() }),
+            symbol: "tray.full"))
+    }
+
+    /// "Change" on the kept card or banner: the root presents "Where should your Margins go?" in its Settings form over
+    /// Now Playing (`MarginDestinationQuestionPresentation` watches the token). Cancel there records nothing.
+    func reopenMarginDestination() {
+        MarginDestinationReopen.shared.request += 1
+    }
+
     /// An answer's root-level screen, run after the sheet has gone (a sheet can't present over another root sheet).
     func runMarginDestinationAction(_ action: MarginDestinationAction, drawer: CatalogDrawerModel) {
         switch action {
         case .keepHere:
-            reportConfirmation("Your Margins stay here. You can change this in Settings.")
+            // The first-run presenter shows the kept news itself (`showsKeptNews`); from Settings the row's value is the
+            // confirmation (#5554 Design, Screen 4).
+            break
         case .bringMyShows:
             drawer.present()
         case .sendMargin(let margin):
@@ -70,4 +105,25 @@ enum MarginDestinationAction: Equatable {
     case club
     /// "Meetings and calls" (#4678).
     case meetings
+}
+
+/// Whether the playback screen's Now pane is showing (#5554). `selectedPane` is the screen's view state, so the screen
+/// writes it here; not a `Gate1AppModel` property. False whenever the playback screen is gone.
+@MainActor
+final class PlaybackPaneVisibility {
+    static let shared = PlaybackPaneVisibility()
+    var nowShowing = false
+}
+
+/// The kept card's and banner's "Change" (#5554): a token the root's presenter observes, so the sheet opens over Now
+/// Playing from the root and never from Settings' presenter. Not on `Gate1AppModel`.
+@MainActor
+final class MarginDestinationReopen: ObservableObject {
+    static let shared = MarginDestinationReopen()
+    @Published var request = 0
+}
+
+extension MarginOutputCoordinator {
+    /// A notes folder takes the listener's Margins: a delivery destination or a grown-notes folder (#5554 Design, Screen 5).
+    var hasNotesFolder: Bool { !destinations.isEmpty || !grownDestinations.isEmpty }
 }

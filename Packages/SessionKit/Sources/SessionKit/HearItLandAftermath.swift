@@ -39,6 +39,9 @@ public struct HearItLandAftermath: Equatable, Sendable {
     /// When the last hear-it-land playback ended. The answer-saved card's window counts from here.
     public private(set) var playbackEndedAt: Date?
     public private(set) var written: Written?
+    /// The first-run "Where should your Margins go?" closed with the Margins kept in the app (#5554). Same shape as a
+    /// written save: the item it was on, the place the card names, and when its window started.
+    public private(set) var kept: Written?
 
     public init() {}
 
@@ -101,5 +104,26 @@ public struct HearItLandAftermath: Equatable, Sendable {
         let age = now.timeIntervalSince(written.savedAt)
         guard age >= 0, age < PinnedMarginCard.answerSavedWindow else { return nil }
         return PinnedMarginCard(subject: .yours, stage: .savedHere(atMs: written.atMs))
+    }
+
+    /// The first-run question closed with the Margins kept in the app, on `itemId` (#5554 Design, Screen 4). `atMs` is the
+    /// written card's place when that card is up, so the headline never changes under the listener. A second call
+    /// restarts the window instead of stacking.
+    public mutating func keptInApp(itemId: String, atMs: Int?, at now: Date) {
+        kept = Written(itemId: itemId, atMs: atMs, savedAt: now)
+    }
+
+    /// The kept news went to a banner instead (the card wasn't on screen): the card must not also show it.
+    public mutating func forgetKept() { kept = nil }
+
+    /// The saved-card spot on `itemId`: the kept card first, inside its own window, then the written card.
+    public func savedCard(now: Date, itemId: String?) -> PinnedMarginCard? {
+        if let kept, kept.itemId == itemId {
+            let age = now.timeIntervalSince(kept.savedAt)
+            if age >= 0, age < PinnedMarginCard.answerSavedWindow {
+                return PinnedMarginCard(subject: .yours, stage: .savedHere(atMs: kept.atMs, note: .keptInApp))
+            }
+        }
+        return writtenCard(now: now, itemId: itemId)
     }
 }

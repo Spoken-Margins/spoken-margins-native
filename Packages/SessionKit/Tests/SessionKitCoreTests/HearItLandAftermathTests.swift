@@ -196,4 +196,53 @@ final class HearItLandAftermathTests: XCTestCase {
         _ = aftermath.voiceEnded(identity: "s1::m2", at: t0)
         XCTAssertFalse(aftermath.isPlaying)
     }
+
+    // MARK: the kept card (#5554)
+
+    func testKeptInAppOnItsItemGivesTheKeptCard() {
+        var aftermath = HearItLandAftermath()
+        aftermath.keptInApp(itemId: "item", atMs: 65_000, at: t0)
+        let card = aftermath.savedCard(now: t0.addingTimeInterval(10), itemId: "item")
+        XCTAssertEqual(card?.stage, .savedHere(atMs: 65_000, note: .keptInApp))
+        XCTAssertEqual(card?.headline, "Your Margin is saved at 1:05")
+        XCTAssertEqual(card?.detail, "Kept in your Margins tab.")
+    }
+
+    func testKeptInAppOnAnotherItemIsNil() {
+        var aftermath = HearItLandAftermath()
+        aftermath.keptInApp(itemId: "item", atMs: nil, at: t0)
+        XCTAssertNil(aftermath.savedCard(now: t0, itemId: "other"))
+    }
+
+    func testKeptInAppEndsAfterTheWindow() {
+        var aftermath = HearItLandAftermath()
+        aftermath.keptInApp(itemId: "item", atMs: nil, at: t0)
+        XCTAssertNotNil(aftermath.savedCard(now: t0.addingTimeInterval(44), itemId: "item"))
+        XCTAssertNil(aftermath.savedCard(now: t0.addingTimeInterval(45), itemId: "item"))
+    }
+
+    func testKeptInAppWinsOverTheWrittenCard() {
+        var aftermath = HearItLandAftermath()
+        aftermath.wrote(itemId: "item", atMs: 65_000, at: t0)
+        XCTAssertEqual(aftermath.savedCard(now: t0, itemId: "item")?.stage, .savedHere(atMs: 65_000, note: .pinned))
+        aftermath.keptInApp(itemId: "item", atMs: 65_000, at: t0.addingTimeInterval(5))
+        XCTAssertEqual(aftermath.savedCard(now: t0.addingTimeInterval(6), itemId: "item")?.stage,
+                       .savedHere(atMs: 65_000, note: .keptInApp))
+    }
+
+    func testASecondKeptCallRestartsTheWindow() {
+        var aftermath = HearItLandAftermath()
+        aftermath.keptInApp(itemId: "item", atMs: nil, at: t0)
+        aftermath.keptInApp(itemId: "item", atMs: nil, at: t0.addingTimeInterval(30))
+        XCTAssertNotNil(aftermath.savedCard(now: t0.addingTimeInterval(60), itemId: "item"), "the window counts from the second call")
+    }
+
+    func testForgetKeptLeavesTheWrittenCard() {
+        var aftermath = HearItLandAftermath()
+        aftermath.wrote(itemId: "item", atMs: nil, at: t0)
+        aftermath.keptInApp(itemId: "item", atMs: nil, at: t0)
+        aftermath.forgetKept()
+        XCTAssertEqual(aftermath.savedCard(now: t0, itemId: "item")?.stage, .savedHere(atMs: nil, note: .pinned),
+                       "the banner said it, so the card must not also say it")
+    }
 }

@@ -663,6 +663,9 @@ struct PlaybackScreen: View {
         // change of the column's heights decides again (audit on eda0757). They are measured without the lane, so the
         // pill itself never moves it.
         .onChange(of: pillPlacementHeights) { settlePillPlacementSoon() }
+        // Whether the Now pane, where the saved card is drawn, is showing: the saved banner and the kept news read it (#5554).
+        .onChange(of: selectedPane, initial: true) { _, pane in PlaybackPaneVisibility.shared.nowShowing = pane == .now }
+        .onDisappear { PlaybackPaneVisibility.shared.nowShowing = false }
         .onChange(of: selectedPane) { _, pane in
             // Now's scroll view is built fresh each time, so a drag or overscroll from the last one is stale (#4816).
             timelinePull.tracker = TimelinePullTracker()

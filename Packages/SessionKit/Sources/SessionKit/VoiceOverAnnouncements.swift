@@ -38,6 +38,8 @@ public enum VoiceOverAnnouncements {
     private static func needsAnnouncement(_ stage: PinnedMarginCard.Stage) -> Bool {
         switch stage {
         case .waitingForTap, .failed, .silentHere: true
+        // The kept card (#5554): the written card turns into it in place, so VoiceOver is told where the Margins stay.
+        case .savedHere(_, .keptInApp): true
         default: false
         }
     }
@@ -45,6 +47,8 @@ public enum VoiceOverAnnouncements {
     private static func sameKind(_ a: PinnedMarginCard.Stage, _ b: PinnedMarginCard.Stage) -> Bool {
         switch (a, b) {
         case (.waitingForTap, .waitingForTap), (.failed, .failed), (.silentHere, .silentHere): true
+        // Same note, same kind: pinned → kept is a change and is announced; kept redrawn is not.
+        case (.savedHere(_, let noteA), .savedHere(_, let noteB)): noteA == noteB
         default: false
         }
     }

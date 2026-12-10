@@ -8,6 +8,10 @@ public enum MarginDestination: String, CaseIterable, Sendable {
     case person
     case ai
     case club
+
+    /// Whether the answer opens a step or another screen (the row draws a chevron). "In the app" finishes in one tap
+    /// (#5554 Design, Screen 2), so its row has none.
+    public var opensStep: Bool { self != .keepHere }
 }
 
 /// The line under the rows of the "A person" step.
@@ -201,7 +205,8 @@ public final class MarginDestinationQuestion {
         backFromOwnAnswer = true
     }
 
-    /// Not now, or swipe down. Records "skipped" and never replaces an answer. In Settings, Cancel records nothing.
+    /// Swipe down with nothing chosen (#5554: the first run has no "Not now" button any more). Records "skipped", which
+    /// reads as "In the app" (`settingsValue`), and never replaces an answer. In Settings, Cancel records nothing.
     public func skip(context: Context) {
         guard !context.fromSettings, storedAnswer == nil else { return }
         defaults.set(Self.skippedValue, forKey: Self.answerKey)
@@ -214,16 +219,43 @@ public final class MarginDestinationQuestion {
         storedAnswer.flatMap(MarginDestination.init(rawValue:))
     }
 
-    /// The value on the Settings row.
-    public var settingsValue: String {
-        switch current {
-        case .keepHere: return "Here"
+    /// The value on the Settings row, worked out from what is really set up (#5554 Design, Screen 5): a notes folder
+    /// wins over any stored answer, and "skipped" (a swipe on first run) or `notes` with no folder reads "In the app",
+    /// which is where those Margins stay. Never asked, or a value this build doesn't know, reads "Not chosen".
+    public func settingsValue(hasNotesFolder: Bool) -> String {
+        switch displayedAnswer(hasNotesFolder: hasNotesFolder) {
+        case .keepHere: return Self.inTheAppValue
         case .notes: return "My notes"
         case .person: return "A person"
         case .ai: return "An AI"
         case .club: return "A book club"
         case nil: return "Not chosen"
         }
+    }
+
+    /// `settingsValue(hasNotesFolder: false)`.
+    public var settingsValue: String { settingsValue(hasNotesFolder: false) }
+
+    public static let inTheAppValue = "In the app"
+
+    /// The answer the Settings value names, for the checkmark in the Settings form. Nil when never asked.
+    public func displayedAnswer(hasNotesFolder: Bool) -> MarginDestination? {
+        if hasNotesFolder { return .notes }
+        guard let stored = storedAnswer else { return nil }
+        if stored == Self.skippedValue { return .keepHere }
+        switch MarginDestination(rawValue: stored) {
+        case .notes?: return .keepHere // My notes, Back, a swipe: no folder was chosen
+        case let other: return other
+        }
+    }
+
+    /// Whether the first-run sheet's close says "Kept in your Margins tab." (#5554 Design, Screen 3). True only when the
+    /// sheet closed with no screen handed to the root (`handedAction`: a tile, Send this Margin or a book club; "In the
+    /// app" hands none for this), the stored answer leaves the Margins in the app (`keep_here`, `skipped`, or `notes` with
+    /// no folder), and no notes folder exists. Settings never shows it: its row's value is the confirmation.
+    public func showsKeptNews(handedAction: Bool, hasNotesFolder: Bool, fromSettings: Bool = false) -> Bool {
+        guard !fromSettings, !handedAction, !hasNotesFolder else { return false }
+        return displayedAnswer(hasNotesFolder: false) == .keepHere
     }
 
     // MARK: Private
