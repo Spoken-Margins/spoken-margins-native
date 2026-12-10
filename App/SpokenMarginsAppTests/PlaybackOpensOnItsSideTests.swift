@@ -36,6 +36,8 @@ final class PlaybackOpensOnItsSideTests: XCTestCase {
     }
 
     func testThePlayerOpenedOnItsSideDrawsTheSplitInItsFirstFrame() throws {
+        // Only a phone splits (`PlayerSplitLayout.decide`); an iPad keeps the stacked layout on its side.
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "the landscape split is for phones only")
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
         model.resetAndSeed()
         let item = "item-pill"
