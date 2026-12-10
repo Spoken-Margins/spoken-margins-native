@@ -75,6 +75,8 @@ struct BrowserTextImporter: Sendable {
     ) throws -> (outcome: BrowserTextImportOutcome, draft: DraftImportResult?) {
         // A site's "not found" page shared from Safari carries no HTTP status, only the error page's words (#5644).
         try MissingPageCheck.check(handoff)
+        // Safari's own "Can't Open Page" error page, drawn for a link it couldn't load, isn't an article either (#5639).
+        try BrowserErrorPageCheck.check(handoff)
         let fallbackTitle = cleanedBrowserTextTitle(handoff.source.title, url: handoff.source.url)
         let sourceExtension = URL(string: handoff.source.url)?.pathExtension.lowercased()
         // A v2 document only comes from a PDF, whatever its URL looks like
