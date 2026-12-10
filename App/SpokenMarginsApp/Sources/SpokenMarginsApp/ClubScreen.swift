@@ -149,8 +149,10 @@ struct ClubScreen: View {
                     .font(.caption.weight(.bold))
                     .tracking(1.15)
                     .foregroundStyle(AppColors.evergreen)
+                    .accessibilityIdentifier("club.header")
             } else {
                 ExperienceEditorialHeader(eyebrow: eyebrow, title: record.name)
+                    .accessibilityIdentifier("club.header")
             }
             if showsFaces {
                 HStack(spacing: 10) {
@@ -337,6 +339,7 @@ struct ClubScreen: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
             .accessibilityHint("Opens it.")
+            .accessibilityIdentifier("club.item.open")
 
             Button { playItem(thread.itemId) } label: {
                 Image(systemName: "play.fill")
