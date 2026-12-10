@@ -1,9 +1,8 @@
 import Foundation
 
 /// The buttons on the pinned Margin card (#3597): one button per job, none that has nowhere to go, in the flattest rows
-/// that keep every title whole (#5707). Titles
-/// and VoiceOver hints come from the stage and the press the Next Margin button would make, so a button never says
-/// something its tap does not do. The view maps each `Job` to the model call it already had.
+/// that keep every title whole (#5707). Titles and VoiceOver hints come from the stage and the press the Next Margin
+/// button would make, so a button never says something its tap does not do. The view maps each `Job` to the model call it already had.
 extension PinnedMarginCard {
     public struct Action: Equatable, Sendable {
         /// What the tap does. The app carries it out.

@@ -27,7 +27,8 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
     /// at the largest sizes it is meant to hold (the transport is two 44 pt rows with a scrubber, the Auto-play row about 60 pt,
     /// the title block and the safe areas the rest). At the default size the card was one headline line, two detail lines
     /// and one 44 pt row in 200 pt; since #5707 nothing is cut, so a friend's run-up takes two rows of buttons and a long
-    /// name three, under a headline that wraps: 320 pt, about 38% of the screen. At accessibility3, where the buttons stack
+    /// name three, under a headline that wraps: 320 pt, about 38% of the 852 pt screen and 48%
+    /// of the 667 pt iPhone SE's. At accessibility3, where the buttons stack
     /// and the words wrap, it gets 430 pt (half the screen). Uncapped, a long name there drew the card 920 pt tall (first
     /// lane run, 2026-11-10); the words now scroll inside `PinnedMarginCardBody.maxContentHeight`.
     private static let budgets: [(size: DynamicTypeSize, label: String, maxHeight: CGFloat)] = [
@@ -199,14 +200,14 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
     }
 
     /// #5707: in a friend's run-up the one row cut "Skip to Cole now" and "Start a minute earlier" to "Skip t…" and
-    /// "Start…", and a long name cut the headline. For every stage, three names, both widths and the default and the
-    /// largest non-accessibility size: each button is as wide as its title on one line, or spans its row and is as tall as
+    /// "Start…", and a long name cut the headline. For every stage, three names, both widths, the default size, the
+    /// largest non-accessibility size and accessibility3, where titles wrap: each button is as wide as its title on one line, or spans its row and is as tall as
     /// its title wrapped to that width; the headline is as tall as its words wrapped to its width. A shrunk title fails too.
     func testNoButtonOrHeadlineIsCut() async throws {
         let cards = Self.cards(name: "Sam") + Self.cards(name: "Sam (synthetic)").filter { $0.name.hasPrefix("short") }
         for width in Self.widths {
             let rowWidth = width - 2 * Self.cardInset
-            for (size, sizeLabel) in [(DynamicTypeSize.large, "large"), (.xxxLarge, "xxxLarge")] {
+            for (size, sizeLabel) in [(DynamicTypeSize.large, "large"), (.xxxLarge, "xxxLarge"), (.accessibility3, "accessibility3")] {
                 for (name, card, isReview) in cards {
                     let context = "\(name), \"\(card.headline)\", at \(sizeLabel), \(Int(width)) pt"
                     let body = PinnedMarginCardBody(

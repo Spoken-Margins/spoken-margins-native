@@ -130,7 +130,8 @@ struct PinnedMarginCardBody: View {
         case button(PinnedMarginCard.Action.Job)
     }
 
-    /// From `.xLarge` up the buttons always stack, one to a row (#1933), and the detail line is not capped at two lines.
+    /// From `.xLarge` up the buttons always stack, each loud button on a row of its own (#1933), and the detail line is not
+    /// capped at two lines.
     private var isLargeText: Bool { dynamicTypeSize >= .xLarge }
 
     /// The tallest the card's words and buttons may be, inside its padding: with the padding the card stays under half
@@ -256,7 +257,7 @@ struct PinnedMarginCardBody: View {
     private var buttons: some View {
         let arrangements = card.buttonArrangements(atAccessibility3OrLarger: dynamicTypeSize >= .accessibility3)
         if let stacked = arrangements.last {
-            if isLargeText || arrangements.count == 1 {
+            if isLargeText {
                 rows(stacked)
             } else {
                 // Each arrangement's ideal width is its titles on one line, so the first that fits is the first that draws
@@ -295,6 +296,8 @@ struct PinnedMarginCardBody: View {
         let held = action.job.followsNavigationLock && navigationLocked
         // The identifier goes on the button itself, not on a container around the switch (#2898).
         return styledButton(action, fills: fills)
+            // On the button, not its label, so the row lays the hugging buttons out first.
+            .layoutPriority(fills ? 0 : 1)
             .disabled(held)
             .accessibilityFocused($focusedPart, equals: .button(action.job))
             .accessibilityHint(action.hint)
@@ -325,7 +328,6 @@ struct PinnedMarginCardBody: View {
         Label(action.title, systemImage: Self.symbol(action.job))
             .multilineTextAlignment(.center)
             .frame(maxWidth: fills ? .infinity : nil)
-            .layoutPriority(fills ? 0 : 1)
     }
 
     /// The identifiers the UI tests already look for, kept on the same jobs.
