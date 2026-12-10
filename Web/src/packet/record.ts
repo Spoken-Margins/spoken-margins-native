@@ -11,6 +11,7 @@
 
 import { NotAacError, audioSpecificConfigFromDescription, muxM4a, normalizeM4a } from './m4a.ts';
 import type { AacTrack } from './m4a.ts';
+import { openLevelMeter } from './level-meter.ts';
 
 export type RecordingPath = 'media-recorder-aac' | 'media-recorder-mp4' | 'webcodecs-aac' | 'unsupported';
 
@@ -65,6 +66,8 @@ export interface VoiceRecording {
   stop(): Promise<RecordedVoice>;
   /** Ends the recording and drops it. */
   cancel(): void;
+  /** The microphone's level now, 0 to 1 (level-meter.ts), for the voice answer's wave (#5802). */
+  level?(): number;
 }
 
 export class RecordingUnavailableError extends Error {
@@ -191,13 +194,31 @@ export async function recordVoiceMargin(options: RecordOptions = {}): Promise<Vo
   };
   const waitForAudio = options.waitForAudio ?? waitForAudioFlow;
   try {
-    if (path === 'webcodecs-aac') return await recordWithEncoder(stream, release, waitForAudio);
+    if (path === 'webcodecs-aac') return withLevel(await recordWithEncoder(stream, release, waitForAudio), stream);
     const warmUp = await waitForAudio(stream);
-    return recordWithRecorder(stream, path, release, warmUp);
+    return withLevel(recordWithRecorder(stream, path, release, warmUp), stream);
   } catch (error) {
     release();
     throw error;
   }
+}
+
+/** The recording with a level meter on the same stream (#5802), let go when it stops or is dropped. */
+function withLevel(recording: VoiceRecording, stream: MediaStream): VoiceRecording {
+  const meter = openLevelMeter(stream);
+  return {
+    path: recording.path,
+    warmUp: recording.warmUp,
+    level: meter.level,
+    stop() {
+      meter.close();
+      return recording.stop();
+    },
+    cancel() {
+      meter.close();
+      recording.cancel();
+    },
+  };
 }
 
 function recordWithRecorder(stream: MediaStream, path: 'media-recorder-aac' | 'media-recorder-mp4', release: () => void, warmUp: AudioFlow): VoiceRecording {

@@ -91,8 +91,8 @@ test('Send to the sender posts one sealed answer, says Sent, marks the row, and 
   await expect(row.getByRole('checkbox')).not.toBeChecked();
   await expect(status).toContainText('Everything here has been sent.');
   await expect(send).toBeDisabled();
-  // #4671's invitation fires on the first answer that leaves.
-  await expect(playing.getByRole('region', { name: 'Get the iPhone app' })).toBeVisible();
+  // The app card (#5802, was #4671's invitation) comes on the first answer that leaves.
+  await expect(playing.getByRole('region', { name: 'Leave Margins on your own podcasts and articles' })).toBeVisible();
 
   const posts = await postsIn(page, 'replyvoice01');
   expect(posts.length).toBe(before + 1);
@@ -115,6 +115,80 @@ test('Send to the sender posts one sealed answer, says Sent, marks the row, and 
   await again.getByRole('button', { name: `Send to ${SENDER}` }).click();
   await expect(again.locator('#share-why-not')).toContainText(SENT);
   expect((await postsIn(page, 'replyvoice01')).length).toBe(before + 2);
+  await context.close();
+});
+
+/** Plays the sender's spoken Margin (2:05) from just before it, and waits for its clip to end. */
+async function hearSpokenMargin(page: Page): Promise<void> {
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 124; });
+  const arrived = playing.getByTestId('arrived-margin');
+  await expect(arrived).toContainText(`${SENDER} is speaking · 2 of 2`, { timeout: 30_000 });
+  await expect(arrived).toHaveCount(0, { timeout: 30_000 });
+}
+
+test('one tap on Send to the sender from the answer offer posts the answer to their box, says Sent in their card, then shows the app card (#5802)', async ({ browser }) => {
+  const context = await newContext(browser);
+  const page = await friendPage(context);
+  const before = (await postsIn(page, 'replyvoice01')).length;
+  await page.goto(linkTo('replyvoice01'));
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await hearSpokenMargin(page);
+  const card = playing.getByRole('region', { name: `Answer ${SENDER}` });
+  await card.getByRole('button', { name: `Type an answer to ${SENDER}` }).click();
+  // One panel in the dock: "Answering <sender>", the name field (none kept yet), Cancel and Send to <sender>.
+  const box = playing.getByLabel(`Answering ${SENDER}`);
+  await expect(box).toBeFocused();
+  const name = playing.locator('.np-composer').getByLabel('Your name (optional)');
+  await expect(name).toHaveAttribute('placeholder', `So ${SENDER} knows it’s from you`);
+  await box.fill('Typed straight back.');
+  await name.fill('Sam');
+  const send = playing.getByRole('button', { name: `Send to ${SENDER}` });
+  await expect(send).toBeEnabled();
+  await send.click();
+  const sent = playing.getByRole('region', { name: `Sent to ${SENDER}` });
+  await expect(sent).toContainText(SENT);
+  await expect(playing.locator('.np-composer')).toHaveCount(0);
+  const posts = await postsIn(page, 'replyvoice01');
+  expect(posts.length).toBe(before + 1);
+  const answer = await readPacket(posts[posts.length - 1]);
+  expect(answer.margins.map((m) => m.text)).toEqual(['Typed straight back.']);
+  // It answers the sender's Margin it was offered under, at that Margin's moment.
+  expect(answer.margins[0].replyToId).toMatch(/^packet:[0-9a-f]{64}:margin-0002$/);
+  expect(answer.margins[0].atSeconds).toBeCloseTo(125, 0);
+  expect(answer.sender).toBe('Sam');
+  // The row in the list carries the Sent tag; after 4 s the Sent line goes and the app card comes, once.
+  await expect(playing.locator('.reply-back li').filter({ hasText: 'Typed straight back.' }).locator('.tag', { hasText: 'Sent' })).toBeVisible();
+  await expect(sent).toHaveCount(0, { timeout: 8_000 });
+  await expect(playing.getByRole('region', { name: 'Leave Margins on your own podcasts and articles' })).toBeVisible();
+  await context.close();
+});
+
+test('a one-tap answer that can’t go keeps the answer and offers Try again and the file instead, which carries the reply (#5802)', async ({ browser }) => {
+  const context = await newContext(browser);
+  const page = await friendPage(context);
+  await page.goto(linkTo('replyvoice01'));
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await hearSpokenMargin(page);
+  await playing.getByRole('region', { name: `Answer ${SENDER}` }).getByRole('button', { name: `Type an answer to ${SENDER}` }).click();
+  await playing.getByLabel(`Answering ${SENDER}`).fill('Offline answer.');
+  await page.route(`${STUB}/api/v1/clubs/**`, (route) => route.abort('internetdisconnected'));
+  await playing.getByRole('button', { name: `Send to ${SENDER}` }).click();
+  const panel = playing.locator('.np-composer');
+  await expect(panel.locator('.answer-failure')).toContainText(`${RETRY} Your answer is saved here.`);
+  await expect(panel.getByRole('button', { name: 'Try again' })).toBeEnabled();
+  const downloading = page.waitForEvent('download');
+  await panel.getByRole('button', { name: FILE_BUTTON }).click();
+  const file = await downloading;
+  const answer = await readPacket(new Uint8Array(readFileSync(await file.path())));
+  expect(answer.margins.map((m) => m.text)).toEqual(['Offline answer.']);
+  expect(answer.margins[0].replyToId).toMatch(/^packet:[0-9a-f]{64}:margin-0002$/);
+  // The file went: the panel closes, and the app card follows as after any answer that left.
+  await expect(panel).toHaveCount(0);
+  await expect(playing.getByRole('region', { name: 'Leave Margins on your own podcasts and articles' })).toBeVisible();
   await context.close();
 });
 

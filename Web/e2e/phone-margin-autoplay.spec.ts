@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import type { Episode, Margin } from '../src/shared/model.ts';
 import { writePacket } from '../src/packet/write.ts';
+import { ANSWER_OFFERS, ANSWER_OFFERS_KEY } from '../src/app/logic/answer-prompt.ts';
 import { nowTab, serveFixtures, shot } from './fixtures.ts';
 
 const TITLE = 'The tide tables, explained';
@@ -335,6 +336,13 @@ test('scrubbing out of a playing Margin stops it and the episode plays from the 
  * at this speed too. Clips play at their own speed.
  */
 const EPISODE_SPEED = 4;
+
+/**
+ * How far before its moment a start the listener asked for may play: `pendingStart` in
+ * src/app/logic/margins-control-center.ts (`atSeconds - 0.05`). That module can't load here (its words are built in by
+ * vite), so the number is repeated; change both together.
+ */
+const PENDING_EARLY_SECONDS = 0.05;
 async function fastEpisode(page: Page) {
   await page.addInitScript((speed: number) => {
     const play = HTMLMediaElement.prototype.play;
@@ -343,6 +351,23 @@ async function fastEpisode(page: Page) {
       return play.call(this);
     };
   }, EPISODE_SPEED);
+}
+
+/**
+ * This browser has seen its two answer offers (#5802), so the sender's landing Margin ends with no "Answer Sam" row. The
+ * row hides the Next Margin pill for its 8 seconds while the episode runs on at the speed above (32 seconds of it), so the
+ * rows below met the pill late or not at all (WebKit: not visible in 10 s) and started the next Margin up to the 0.05 s
+ * early that `pendingStart` allows (84.95 for a Margin at 85, on PR #6066's runs of 2026-12-09). These rows check the
+ * lead-in, not the offer; link-arrival.spec covers the row and the pill coming back after it.
+ */
+async function noAnswerOffer(page: Page) {
+  await page.addInitScript(([key, seen]: [string, number]) => {
+    try {
+      localStorage.setItem(key, String(seen));
+    } catch {
+      // No storage on this page (about:blank): nothing plays there.
+    }
+  }, [ANSWER_OFFERS_KEY, ANSWER_OFFERS] as [string, number]);
 }
 
 const at = (id: string, seconds: number): Margin => ({
@@ -359,6 +384,7 @@ for (const row of leadInRows) {
     test.setTimeout(150_000);
     await watchPlays(page, false);
     await fastEpisode(page);
+    await noAnswerOffer(page);
     const trace = await traceMedia(page);
     const nowPlaying = await openFile(page, row.list);
     await startAtLanding(nowPlaying);
@@ -387,10 +413,12 @@ for (const row of leadInRows) {
     await expect(nowPlaying.getByRole('button', { name: /^Play Sam’s Margin/ })).toHaveCount(0);
     const clips = (await plays(page)).slice(before).filter((p) => p.kind === 'clip');
     // Each clip starts where its Margin sits. The episode's time moves up to a second between the checks that fire a
-    // Margin at the faster speed, so "where it sits" is the moment up to two seconds on, never before it.
+    // Margin at the faster speed, so "where it sits" is the moment up to two seconds on. A start the listener asked for
+    // (Next Margin's, the first clip) may play up to PENDING_EARLY_SECONDS early, as `pendingStart` allows: 84.96 for the
+    // Margin at 85 on PR #6076's run of 2026-12-10, which is the rule working, not a Margin played early.
     expect(clips).toHaveLength(row.clipsAt.length);
     row.clipsAt.forEach((moment, i) => {
-      expect(clips[i].at).toBeGreaterThanOrEqual(moment);
+      expect(clips[i].at).toBeGreaterThanOrEqual(i === 0 ? moment - PENDING_EARLY_SECONDS : moment);
       expect(clips[i].at).toBeLessThan(moment + 2);
     });
     expect(clips.every((p) => p.episodePaused)).toBe(true);
