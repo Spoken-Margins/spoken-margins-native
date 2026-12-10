@@ -9,8 +9,11 @@ import XCTest
 /// Convention" was started from the Library on an iPhone SE held on its side (T4 on PR #6092 at 6fd2349). The player
 /// learned its window only from its own `onGeometryChange`, whose action runs after the first frame, so that frame had no
 /// split and the change animated. This mounts the app's real root, `Gate1RootView`, in a landscape window, opens the
-/// player the way a Library row does, and turns the run loop one short step at a time: the first turn that draws the
-/// player's pane switch must also draw the split's column.
+/// player the way a Library row does, and hears from the player's body, on every evaluation, whether it draws the split:
+/// the first must, and none may draw the upright layout.
+///
+/// A first version read the accessibility tree at the first run-loop turn that showed the player, and passed without the
+/// fix (branch-t3 on 2d14837): reading the tree lays the window out again, which delivers the measurement first.
 @MainActor
 final class PlaybackOpensOnItsSideTests: XCTestCase {
     private var automationWasEnabled: Int32?
@@ -42,7 +45,8 @@ final class PlaybackOpensOnItsSideTests: XCTestCase {
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
         model.resetAndSeed()
         let item = "item-pill"
-        let root = try RootMount(model: model)
+        let probe = PlaybackSplitProbe()
+        let root = try RootMount(model: model, splitProbe: probe)
         defer { root.close() }
         root.resize(to: CGSize(width: 667, height: 375)) // an iPhone SE on its side, as the Test Desk ran it
         root.settle(until: { model.screen == .home })
@@ -50,23 +54,14 @@ final class PlaybackOpensOnItsSideTests: XCTestCase {
         root.settle(until: { model.screen == .item && model.selectedItem.id == item })
         XCTAssertEqual(model.screen, .item, "the item's page never opened")
 
+        XCTAssertEqual(probe.drawsSplit, [], "the player was drawn before it was opened")
         _ = model.startItem(id: item)
         model.openPlayback()
-        // The deadline is only a ceiling: the loop ends at the first turn that draws the player.
-        var firstDrawn: [AccessibilityNode]?
-        let deadline = Date().addingTimeInterval(15)
-        while firstDrawn == nil, Date() < deadline {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.001))
-            let nodes = root.tree.nodes()
-            if nodes.contains(where: { $0.identifier == "playback.now.button" }) { firstDrawn = nodes }
-        }
-        let nodes = try XCTUnwrap(firstDrawn, "the player's pane switch was never drawn")
-        XCTAssertTrue(nodes.contains { $0.identifier == "playback.splitColumn" },
-                      "the first frame of the player opened on its side has no split column: it drew the upright layout first")
-
-        // Settled, it is still split: the first frame was not a different layout that the measurement then replaced.
-        root.settle(until: { root.tree.nodes().contains { $0.identifier == "playback.splitColumn" } })
-        XCTAssertTrue(root.tree.nodes().contains { $0.identifier == "playback.splitColumn" },
-                      "the player on its side never settled into the split")
+        root.settle(until: { model.screen == .playback && probe.drawsSplit.contains(true) })
+        let drawsSplit = probe.drawsSplit
+        XCTAssertEqual(model.screen, .playback, "the player never opened")
+        XCTAssertEqual(drawsSplit.first, true,
+                       "the player opened on its side drew the upright layout in its first frame, then the split: \(drawsSplit)")
+        XCTAssertFalse(drawsSplit.contains(false), "the player on its side drew the upright layout at some point: \(drawsSplit)")
     }
 }

@@ -55,6 +55,17 @@ extension EnvironmentValues {
     /// the player's first frame already knows whether to split (#6098). `.unknown` where no host gives it (a test that
     /// mounts `PlaybackScreen` alone), and the player falls back to its own measurement.
     @Entry var playbackOpeningWindow = PlaybackSplitWindow.unknown
+    /// Hears, on each evaluation of the player's body, whether it draws the split: a test's view of the player's first
+    /// frame (#6098). Nil in the app.
+    @Entry var playbackSplitProbe: PlaybackSplitProbe?
+}
+
+/// What `playbackSplitProbe` heard: one entry per evaluation of the player's body, true where it drew the split.
+@MainActor
+final class PlaybackSplitProbe {
+    private(set) var drawsSplit: [Bool] = []
+    init() {}
+    func heard(_ split: Bool) { drawsSplit.append(split) }
 }
 
 /// The player as the app shows it: inside a `GeometryReader`, which hands the player its window during layout, before

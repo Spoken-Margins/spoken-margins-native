@@ -120,7 +120,8 @@ final class RootMount {
     private let host: UIViewController
     private let keep: [AnyObject]
 
-    init(model: Gate1AppModel) throws {
+    /// `splitProbe` hears, on each evaluation of the player's body, whether it draws the landscape split (#6098).
+    init(model: Gate1AppModel, splitProbe: PlaybackSplitProbe? = nil) throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
         let coordinator = Build23SharingCoordinator(model: model)
@@ -134,7 +135,8 @@ final class RootMount {
                 .environmentObject(drawer)
                 .environmentObject(guide)
                 .environment(\.firstRunGuide, guide)
-                .environmentObject(bridge)))
+                .environmentObject(bridge)
+                .environment(\.playbackSplitProbe, splitProbe)))
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
         window.rootViewController = host

@@ -47,6 +47,7 @@ struct PlaybackScreen: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.playbackOpeningWindow) private var openingWindow
+    @Environment(\.playbackSplitProbe) private var splitProbe
     @State private var selectedPane: PlaybackPane = .now
     @State private var timelineDock = TimelineEditingDock()
     /// The height of the cards pinned over the panes (a friend's Margin, a footnote, the speech ask, the failure tag). The
@@ -433,6 +434,7 @@ struct PlaybackScreen: View {
     // `scripts/tests/test_playback_stack_boundaries.py` keeps the boundaries.
     var body: some View {
         let _ = playbackTick
+        let _ = splitProbe?.heard(activeSplit != nil)
         NavigationStack {
             ScrollViewReader { proxy in
                 AnyView(ZStack {
