@@ -304,11 +304,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
     /// #6023: on an iPhone SE on its side at the default size, a podcast's two-line title and two-line show headed the
     /// column and pushed Add a Margin off its bottom (a sliver showed). The show's name, then the title, give way first
-    /// (#5623 Design), so Add a Margin and the pencil are whole in the column at rest.
+    /// (#5623 Design), so Add a Margin and the pencil are whole in the column at rest. The title takes two lines in the
+    /// column and the show wraps, as in the Test Desk capture on 5160607.
     func testOnItsSideAtDefaultSizeALongTitleAndShowLeaveAddAMarginWhole() async throws {
         let window = Self.windows[1]
         let model = makePodcastModel()
-        model.selectedItem.title = "The long road to a better argument, and what it takes to change a mind"
+        model.selectedItem.title = "The long road to a better argument"
         model.libraryItems = [LibraryItemRow(id: model.selectedItem.id, title: model.selectedItem.title, status: "Ready",
                                              canDelete: true, mediaType: "podcast", hasNativeAudio: true,
                                              sourceTitle: "Conversations With People Who Think Carefully About Things")]
@@ -399,14 +400,15 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 problems.append("\(id) at \(frame) is not whole inside the column \(column) and the window")
             }
         }
-        if let back = nodes.first(where: { $0.identifier == PlaybackLeadingControl.libraryExitIdentifier })?.frame {
-            for id in ["playback.shareMargins.button", "playback.paneMenu.button"] {
-                guard let frame = nodes.first(where: { $0.identifier == id })?.frame else {
-                    problems.append("\(id) is not in the accessibility tree")
-                    continue
-                }
-                if abs(frame.midY - back.midY) > 4 { problems.append("\(id) at \(frame) is not in Back's row \(back)") }
+        guard let back = nodes.first(where: { $0.identifier == PlaybackLeadingControl.libraryExitIdentifier })?.frame else {
+            return problems + ["Back is not in the accessibility tree"]
+        }
+        for id in ["playback.shareMargins.button", "playback.paneMenu.button"] {
+            guard let frame = nodes.first(where: { $0.identifier == id })?.frame else {
+                problems.append("\(id) is not in the accessibility tree")
+                continue
             }
+            if abs(frame.midY - back.midY) > 4 { problems.append("\(id) at \(frame) is not in Back's row \(back)") }
         }
         return problems
     }

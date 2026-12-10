@@ -73,6 +73,9 @@ struct PlaybackScreen: View {
     /// pane, a text size, a title) waits for the column's heights, when the pane draws `PlayerSplitColumnPlan.measuring`.
     @State private var columnHold = PlayerSplitColumnPlan.Hold()
     @State private var heldColumnPlan: PlayerSplitColumnPlan?
+    /// False for the turn a new key waits for its heights. The title and show line keep their last state then, so a pane
+    /// switch doesn't make them dip; Now's row is drawn unfolded to be measured, and no pill is drawn.
+    @State private var columnPlanSettled = false
     /// Ties the full and compact docks' back, play and forward together, so the transport moves between them (#5803).
     @Namespace private var transportNamespace
     @State private var splitTitleHeights = PlayerSplitColumnTitleHeights()
@@ -655,8 +658,13 @@ struct PlaybackScreen: View {
             }
         }
         .onChange(of: columnPlanKey, initial: true) { _, key in
-            heldColumnPlan = columnHold.begin(key: key)
-            if heldColumnPlan == nil { settleColumnPlanSoon() }
+            if let plan = columnHold.begin(key: key) {
+                heldColumnPlan = plan
+            } else {
+                columnPlanSettled = false
+                heldColumnPlan?.nowFolded = false
+                settleColumnPlanSoon()
+            }
         }
         // Under the same key the rows still grow (a sleep tag, "Preparing voice…", Return to Source) and a Margin comes
         // up, so every change of the inputs settles again; under one key a part can only give way (`Hold.settle`).
@@ -690,7 +698,8 @@ struct PlaybackScreen: View {
         guard activeSplit != nil else {
             return PlayerPillPlacement.decide(pane: dockPane, isSplit: false, dockIsCompact: dockIsCompact, columnRoom: 0)
         }
-        return dockIsCompact ? heldColumnPlan?.pill : .overPane
+        guard dockIsCompact else { return .overPane }
+        return columnPlanSettled ? heldColumnPlan?.pill : nil
     }
 
     private var pillFloatsOverPane: Bool { pillPlacement == .overPane }
@@ -726,7 +735,11 @@ struct PlaybackScreen: View {
     /// heights for a change arrive in the layout that follows it, not in the update that made it.
     private func settleColumnPlanSoon() {
         Task { @MainActor in
-            heldColumnPlan = columnHold.settle(key: columnPlanKey, inputs: columnPlanInputs)
+            guard let plan = columnHold.settle(key: columnPlanKey, inputs: columnPlanInputs) else { return }
+            heldColumnPlan = plan
+            columnPlanSettled = true
+            // A provisional plan settles again a turn later, with the heights its own layout gives (`Hold.isConfirmed`).
+            if !columnHold.isConfirmed { settleColumnPlanSoon() }
         }
     }
 
@@ -864,10 +877,6 @@ struct PlaybackScreen: View {
                         if let queuedNext { model.playNextQueuedItem(expectedId: queuedNext) }
                     }
                 )
-            } else if let waiting = model.playbackStartSlotText {
-                // The chapter row's waiting text ("Preparing voice…", or why a start gave up, #5905), over the bar while
-                // it lasts. Its height is a change under one key, which can only make a part give way (#5623).
-                splitWaitingLine(waiting)
             }
             // At accessibility sizes in the stacked dock the progress bar and times are pinned at the dock's top
             // instead (`dockBody`, #5898).
@@ -899,7 +908,7 @@ struct PlaybackScreen: View {
         PlaybackSecondaryControlsRow(spacing: 20) {
             playbackRateButton
             playbackExportButton(words: true)
-            PlaybackMarkCompleteButton(presence: model.playbackCompletionPresence)
+            if markCompleteOffered { PlaybackMarkCompleteButton(presence: model.playbackCompletionPresence) }
         }
         .foregroundStyle(.white)
         .buttonStyle(.plain)
@@ -922,15 +931,28 @@ struct PlaybackScreen: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { splitNowRowSize = $0 }
     }
 
-    private func splitWaitingLine(_ text: String) -> some View {
+    /// Whether Mark complete is offered where it is drawn on its own (Now's row, the ⋯): never once finished, while a
+    /// friend's Margin plays, or on the Skim bridge, as the upright dock's Margin rows decide (#5623 review).
+    private var markCompleteOffered: Bool {
+        model.snapshot.phase != .finished && model.playingImportedCommentary == nil
+            && model.snapshot.skimBridgeState == nil && model.playbackCompletionPresence == .offered
+    }
+
+    /// On its side, the chapter row's waiting text ("Preparing voice…", or why a start gave up, #5905) in Back's row,
+    /// between Back and Share, while it lasts: that row's middle is empty, so the text adds no height to the column and
+    /// never makes a part give way (#5623 review).
+    private func splitWaitingText(_ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             if model.playbackStartGaveUp { Image(systemName: "exclamationmark.circle").accessibilityHidden(true) }
             Text(text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .accessibilityIdentifier(model.playbackStartGaveUp ? "playback.startGaveUp.label" : "playback.starting.label")
         }
         .font(.subheadline.weight(.semibold))
         .foregroundStyle(AppColors.watchSecondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .frame(maxWidth: .infinity)
     }
 
     /// Add a Margin with the pencil, or Return to Source in its place, and on Now Mark complete under them. The compact
@@ -1188,8 +1210,7 @@ struct PlaybackScreen: View {
                 (title: model.queuedTitle(id), isDisabled: queueSkip == .disabled,
                  play: { model.playNextQueuedItem(expectedId: id) })
             },
-            markCompleteOffered: model.snapshot.phase != .finished && model.playingImportedCommentary == nil
-                && model.snapshot.skimBridgeState == nil && model.playbackCompletionPresence == .offered,
+            markCompleteOffered: markCompleteOffered,
             includesNowRowItems: !(activeSplit != nil && dockPane == .now && !nowRowFolded),
             openListeningOptions: { isPlaybackOptionsPresented = true }
         ) {
@@ -1501,7 +1522,11 @@ struct PlaybackScreen: View {
             // Share and ⋯ sit across from Back on every pane, so they don't move when the pane changes (#5803, #5623).
             HStack(spacing: 0) {
                 libraryExitButton()
-                Spacer(minLength: 0)
+                if !dockIsCompact, let waiting = model.playbackStartSlotText {
+                    splitWaitingText(waiting)
+                } else {
+                    Spacer(minLength: 0)
+                }
                 HStack(spacing: 4) { paneTopRightButtons }
             }
             .frame(minHeight: CGFloat(PlayerSplitLayout.switchRowHeight), alignment: .leading)
@@ -1599,6 +1624,29 @@ struct PlaybackScreen: View {
                     .font(.subheadline)
                     .foregroundStyle(AppColors.watchSecondary)
                     .accessibilityIdentifier("playback.showTitle")
+            }
+            if activeSplit != nil, !columnTitleNamesItem {
+                // While a friend's card is pinned the compact line is the show, and on its side the chapter row that named
+                // the item isn't drawn, so the item's title heads the Now page (#5623 Design).
+                Text(model.playbackItemHeaderTitle)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            // On its side the chapter row isn't drawn, so its title (or the narration voice notice it carries, #306)
+            // heads the Now page, opening the same item details. Never a repeat of the item's title.
+            if activeSplit != nil, let chapter = PlaybackSourceLabels.chapterRowTitle(
+                model.playbackChapterHeaderTitle, sourceTitle: model.playbackItemHeaderTitle, sourceTitleShownAbove: true) {
+                Button(action: model.openCurrentPlaybackItem) {
+                    Text(chapter)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(AppColors.watchSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("playback.splitChapter.button")
             }
 
             if let noteId = playingSpokenNoteId {

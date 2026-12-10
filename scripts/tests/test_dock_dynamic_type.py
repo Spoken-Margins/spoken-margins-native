@@ -189,12 +189,13 @@ class DockDynamicTypeTests(unittest.TestCase):
     def test_on_its_side_the_skim_controls_join_the_transport_and_the_waiting_text_stays(self):
         # #5623 Design: on an iPhone SE at the largest size the chapter row's own line was the first thing a short
         # column lost, with the Skim arrows on it (#5976). On its side its controls sit at the transport's ends, and its
-        # waiting text, which also says why a start gave up (#5905), gets its own line while it lasts.
+        # waiting text, which also says why a start gave up (#5905), sits in Back's row while it lasts, adding no height.
         playback = _strip((APP / "PlaybackScreen.swift").read_text())
         rows = playback[playback.index("private var dockRows"):playback.index("private func dockMarginRows")]
         self.assertRegex(rows, r"if activeSplit == nil \{\s*PlaybackChapterRowView\(")
-        self.assertIn("} else if let waiting = model.playbackStartSlotText {", rows)
-        self.assertIn("splitWaitingLine(waiting)", rows)
+        column = playback[playback.index("private func splitColumn"):playback.index("private func splitSwitchRow")]
+        self.assertIn("if !dockIsCompact, let waiting = model.playbackStartSlotText {", column)
+        self.assertIn("splitWaitingText(waiting)", column)
         self.assertIn("playbackTransport(skim: activeSplit != nil)", rows)
         row = playback[playback.index("PlaybackChapterRowView("):playback.index("playbackPosition", playback.index("PlaybackChapterRowView("))]
         self.assertIn("waitingText: model.playbackStartSlotText", row)

@@ -57,8 +57,8 @@ struct PlaybackChapterRowView: View {
     /// One control in a 44 pt slot that is kept when the control is hidden, so the transport never shifts. The symbol
     /// stops growing at xxxLarge, where it already fills its target; the Large Content Viewer shows it bigger.
     private func controlSlot<Control: View>(@ViewBuilder _ control: () -> Control) -> some View {
-        control()
-            .frame(minWidth: 44, minHeight: 44)
+        Color.clear.frame(width: 44, height: 44)
+            .overlay { control() }
             .font(.subheadline.weight(.medium))
             .foregroundStyle(.white)
             .buttonStyle(.plain)

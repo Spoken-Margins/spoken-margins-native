@@ -30,10 +30,6 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
         self.nowFolded = nowFolded
     }
 
-    /// What a pane draws for the one main-loop turn a new key waits for its heights (`Hold.begin`): Now unfolded, and no
-    /// title, show line or pill, so the rows are measured as they are before anything gives way.
-    public static let measuring = PlayerSplitColumnPlan(showLine: false, title: false, pill: .overPane, nowFolded: false)
-
     /// The heights the plan is decided from, in points, measured as drawn when the key settles.
     public struct Inputs: Equatable, Sendable {
         /// The column under its Back row.
@@ -127,6 +123,14 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
         private var laneHeld = false
         /// A settle with a Margin ahead has placed the pill under this key, so a pill over the pane is a decision.
         private var laneDecided = false
+        /// Whether two settles in a row under this key saw the same inputs. Until then each settle decides afresh: the
+        /// first may still read heights laid out for the old pane or orientation (review on 6706318), and the app settles
+        /// again a turn later (`isConfirmed`). Only a confirmed plan holds parts that gave way.
+        public private(set) var isConfirmed = false
+        private var lastInputs: Inputs?
+        private var provisionalSettles = 0
+        /// After this many provisional settles the plan is confirmed anyway, so a height that wobbles can't keep it open.
+        static let provisionalLimit = 8
 
         public init() {}
 
@@ -138,19 +142,30 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
             plan = nil
             laneHeld = false
             laneDecided = false
+            isConfirmed = false
+            lastInputs = nil
+            provisionalSettles = 0
             return nil
         }
 
-        /// Decides for the key `begin` last saw, from heights laid out for it. A first settle takes the decision; a
-        /// later one under the same key keeps only what gives way: a part held off stays off, a folded row stays folded,
-        /// and a lane the pill took stays its own (`marginAhead` turning false hands nothing back). A settle for an
-        /// older key, or with the column or its core still unmeasured, changes nothing.
+        /// Decides for the key `begin` last saw, from heights laid out for it. Until the plan is confirmed each settle
+        /// decides afresh; once it is, a settle under the same key keeps only what gives way: a part held off stays off,
+        /// a folded row stays folded, and a lane the pill took stays its own (`marginAhead` turning false hands nothing
+        /// back). A settle for an older key, or with the column, its core or Now's row still unmeasured, changes nothing.
         public mutating func settle(key: Key, inputs: Inputs) -> PlayerSplitColumnPlan? {
-            guard key == self.key, inputs.column > 0, inputs.core > 0 else { return plan }
+            guard key == self.key, inputs.column > 0, inputs.core > 0, key.pane != .now || inputs.nowRow > 0 else {
+                return plan
+            }
+            let wasConfirmed = isConfirmed
+            if !wasConfirmed {
+                isConfirmed = inputs == lastInputs || provisionalSettles + 1 >= Self.provisionalLimit
+                lastInputs = inputs
+                provisionalSettles += 1
+            }
             var inputs = inputs
-            if laneHeld { inputs.marginAhead = true }
+            if wasConfirmed, laneHeld { inputs.marginAhead = true }
             var decided = PlayerSplitColumnPlan.decide(pane: key.pane, inputs: inputs)
-            if let held = plan {
+            if wasConfirmed, let held = plan {
                 decided.showLine = decided.showLine && held.showLine
                 decided.title = decided.title && held.title
                 decided.nowFolded = decided.nowFolded || held.nowFolded
@@ -159,8 +174,10 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
                 if held.pill == .overPane, laneDecided { decided.pill = .overPane }
             }
             if !decided.title { decided.showLine = false }
-            if decided.pill == .columnLane { laneHeld = true }
-            if inputs.marginAhead { laneDecided = true }
+            if isConfirmed {
+                if decided.pill == .columnLane { laneHeld = true }
+                if inputs.marginAhead { laneDecided = true }
+            }
             plan = decided
             return decided
         }

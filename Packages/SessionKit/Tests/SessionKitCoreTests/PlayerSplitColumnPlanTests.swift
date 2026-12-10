@@ -100,6 +100,44 @@ final class PlayerSplitColumnPlanTests: XCTestCase {
                                   guidedStart: false)
     }
 
+    /// Begins `key` and settles `inputs` twice, so the plan is confirmed.
+    private func confirmed(_ key: PlayerSplitColumnPlan.Key, _ inputs: PlayerSplitColumnPlan.Inputs)
+        -> (PlayerSplitColumnPlan.Hold, PlayerSplitColumnPlan?) {
+        var hold = PlayerSplitColumnPlan.Hold()
+        _ = hold.begin(key: key)
+        _ = hold.settle(key: key, inputs: inputs)
+        let plan = hold.settle(key: key, inputs: inputs)
+        XCTAssertTrue(hold.isConfirmed)
+        return (hold, plan)
+    }
+
+    /// Review on 6706318 and on this PR: the first settle under a new key can still read the old pane's heights. It is
+    /// provisional, and a later settle with the new heights decides afresh, until two settles in a row agree.
+    func testTheFirstSettleIsProvisionalUntilTwoAgree() {
+        var hold = PlayerSplitColumnPlan.Hold()
+        _ = hold.begin(key: key(.now))
+        let stale = inputs(column: 309, core: 300, row: 50, title: 50)
+        XCTAssertEqual(hold.settle(key: key(.now), inputs: stale)?.nowFolded, true, "the old orientation's heights")
+        XCTAssertFalse(hold.isConfirmed)
+        let laidOut = inputs(column: 319, core: 164, row: 44, title: 50)
+        XCTAssertEqual(hold.settle(key: key(.now), inputs: laidOut)?.nowFolded, false, "a provisional fold comes back")
+        XCTAssertFalse(hold.isConfirmed)
+        _ = hold.settle(key: key(.now), inputs: laidOut)
+        XCTAssertTrue(hold.isConfirmed)
+        var wobbling = PlayerSplitColumnPlan.Hold()
+        _ = wobbling.begin(key: key())
+        for step in 0..<PlayerSplitColumnPlan.Hold.provisionalLimit {
+            _ = wobbling.settle(key: key(), inputs: inputs(column: 300 + Double(step % 2), core: 204, title: 58))
+        }
+        XCTAssertTrue(wobbling.isConfirmed, "a wobbling height can't keep the plan open")
+    }
+
+    func testNowWaitsForItsRowToBeMeasured() {
+        var hold = PlayerSplitColumnPlan.Hold()
+        _ = hold.begin(key: key(.now))
+        XCTAssertNil(hold.settle(key: key(.now), inputs: inputs(column: 319, core: 164, row: 0, title: 50)))
+    }
+
     func testANewKeyWaitsForItsHeights() {
         var hold = PlayerSplitColumnPlan.Hold()
         XCTAssertNil(hold.begin(key: key()))
@@ -112,45 +150,39 @@ final class PlayerSplitColumnPlanTests: XCTestCase {
     }
 
     func testAMarginArrivingUnderTheSameKeyTakesTheTitlesRoom() {
-        var hold = PlayerSplitColumnPlan.Hold()
-        _ = hold.begin(key: key())
-        XCTAssertEqual(hold.settle(key: key(), inputs: inputs(column: 300, core: 204, title: 58))?.title, true)
+        var (hold, first) = confirmed(key(), inputs(column: 300, core: 204, title: 58))
+        XCTAssertEqual(first?.title, true)
         let arrived = hold.settle(key: key(), inputs: inputs(column: 300, core: 204, title: 58, ahead: true))
         XCTAssertEqual(arrived, PlayerSplitColumnPlan(showLine: false, title: false, pill: .columnLane, nowFolded: false))
     }
 
     func testTheLastMarginPassingHandsNothingBack() {
-        var hold = PlayerSplitColumnPlan.Hold()
-        _ = hold.begin(key: key())
-        _ = hold.settle(key: key(), inputs: inputs(column: 300, core: 204, title: 58, ahead: true))
+        var (hold, _) = confirmed(key(), inputs(column: 300, core: 204, title: 58, ahead: true))
         let passed = hold.settle(key: key(), inputs: inputs(column: 300, core: 204, title: 58, ahead: false))
         XCTAssertEqual(passed, PlayerSplitColumnPlan(showLine: false, title: false, pill: .columnLane, nowFolded: false),
                        "the lane stays the pill's, and the title stays on the Now page until the next key")
         _ = hold.begin(key: key(size: 3))
+        _ = hold.settle(key: key(size: 3), inputs: inputs(column: 300, core: 204, title: 58))
         XCTAssertEqual(hold.settle(key: key(size: 3), inputs: inputs(column: 300, core: 204, title: 58))?.title, true,
                        "a new key gives it back")
     }
 
     func testUnderOneKeyPartsOnlyGiveWay() {
-        var hold = PlayerSplitColumnPlan.Hold()
-        _ = hold.begin(key: key(.now))
+        var (hold, first) = confirmed(key(.now), inputs(column: 309, core: 200, row: 50, title: nil))
+        XCTAssertEqual(first?.nowFolded, false)
         XCTAssertEqual(hold.settle(key: key(.now), inputs: inputs(column: 309, core: 270, row: 50, title: 50))?.nowFolded,
-                       true, "\"Preparing voice…\" grows the core")
+                       true, "a sleep tag grows the core")
         XCTAssertEqual(hold.settle(key: key(.now), inputs: inputs(column: 309, core: 200, row: 50, title: nil))?.nowFolded,
                        true, "the core shrinking again unfolds nothing")
-        var titled = PlayerSplitColumnPlan.Hold()
-        _ = titled.begin(key: key(.now))
-        XCTAssertEqual(titled.settle(key: key(.now), inputs: inputs(column: 319, core: 164, row: 44, title: 50, withShow: 140)),
-                       PlayerSplitColumnPlan(showLine: false, title: true, pill: .overPane, nowFolded: false))
+        var (titled, plan) = confirmed(key(.now), inputs(column: 319, core: 164, row: 44, title: 50, withShow: 140))
+        XCTAssertEqual(plan, PlayerSplitColumnPlan(showLine: false, title: true, pill: .overPane, nowFolded: false))
         XCTAssertEqual(titled.settle(key: key(.now), inputs: inputs(column: 319, core: 164, row: 44, title: 50, withShow: 90))?
                            .showLine, false, "the show line doesn't come back under the same key")
     }
 
     func testALaneThatNoLongerFitsGivesWayAndStaysOver() {
-        var hold = PlayerSplitColumnPlan.Hold()
-        _ = hold.begin(key: key())
-        XCTAssertEqual(hold.settle(key: key(), inputs: inputs(column: 300, core: 204, title: nil, ahead: true))?.pill,
-                       .columnLane)
+        var (hold, first) = confirmed(key(), inputs(column: 300, core: 204, title: nil, ahead: true))
+        XCTAssertEqual(first?.pill, .columnLane)
         XCTAssertEqual(hold.settle(key: key(), inputs: inputs(column: 300, core: 260, title: nil, ahead: true))?.pill,
                        .overPane, "a sleep tag grew the rows: the pill floats rather than push Record out")
         XCTAssertEqual(hold.settle(key: key(), inputs: inputs(column: 300, core: 204, title: nil, ahead: true))?.pill,
@@ -159,20 +191,10 @@ final class PlayerSplitColumnPlanTests: XCTestCase {
 
     /// Device conditions, `burst`: a key change and a Margin coming up in the same turn settle to one plan.
     func testAKeyChangeAndAMarginAheadInOneTurnSettleToOnePlan() {
-        var hold = PlayerSplitColumnPlan.Hold()
-        _ = hold.begin(key: key(.now))
-        _ = hold.settle(key: key(.now), inputs: inputs(column: 300, core: 204, row: 44, title: 50))
+        var (hold, _) = confirmed(key(.now), inputs(column: 300, core: 204, row: 44, title: 50))
         XCTAssertNil(hold.begin(key: key(.margins)))
         let settled = hold.settle(key: key(.margins), inputs: inputs(column: 300, core: 204, title: 58, ahead: true))
         XCTAssertEqual(settled, PlayerSplitColumnPlan.decide(
             pane: .margins, inputs: inputs(column: 300, core: 204, title: 58, ahead: true)))
-    }
-
-    func testMarkCompleteOfferedOrNotGivesTheSamePlan() {
-        // The row is measured with the speed button, which is always drawn, and "Mark complete" counts toward its width
-        // whether it shows or not, so its arriving at three quarters changes no input.
-        let before = plan(.now, column: 319, core: 164, row: 44, title: 50, withShow: 90)
-        let after = plan(.now, column: 319, core: 164, row: 44, title: 50, withShow: 90)
-        XCTAssertEqual(before, after)
     }
 }
