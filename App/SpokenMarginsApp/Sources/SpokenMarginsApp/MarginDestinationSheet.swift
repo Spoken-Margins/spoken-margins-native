@@ -509,7 +509,8 @@ struct MarginDestinationRow: View {
 
 // MARK: - My notes (Design 2b)
 
-/// "Where are your notes?": a folder (an Obsidian vault or any folder) or Readwise. Readwise appears only here.
+/// "Where are your notes?": a folder (an Obsidian vault or any folder), Readwise or Zotero (#4342). Readwise and Zotero
+/// also have their own pages in Settings; from here each shows only its connect step.
 struct MarginDestinationNotesStep: View {
     let model: Gate1AppModel
     @ObservedObject var marginOutput: MarginOutputCoordinator
@@ -547,14 +548,16 @@ struct MarginDestinationNotesStep: View {
                 NavigationLink {
                     ReadwiseConnectStep(sync: model.readwiseHighlightSync, done: done)
                 } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Readwise")
-                        Text("Send Margins to your Readwise Reader account.")
-                            .font(.footnote).foregroundStyle(AppColors.secondaryText)
-                    }
-                    .accessibilityElement(children: .combine)
+                    linkLabel(symbol: "book.closed", title: "Readwise", detail: "Send Margins to your Readwise Reader account.")
                 }
                 .accessibilityIdentifier("marginDestination.notes.readwise")
+                // #4342: Zotero's page in destination mode: connect, or its "Margins go out" section, then Done.
+                NavigationLink {
+                    ZoteroSettingsScreen(destinationDone: done)
+                } label: {
+                    linkLabel(symbol: "text.book.closed", title: "Zotero", detail: "Each Margin becomes a note on its paper.")
+                }
+                .accessibilityIdentifier("marginDestination.notes.zotero")
             }
         }
         .navigationTitle("Where are your notes?")
@@ -570,6 +573,24 @@ struct MarginDestinationNotesStep: View {
                 failure = marginOutput.notice?.message
             }
         }
+    }
+}
+
+extension MarginDestinationNotesStep {
+    /// Readwise's and Zotero's rows, lined up with the folder row's glyph (`MarginDestinationRow`); the link adds the
+    /// chevron.
+    func linkLabel(symbol: String, title: String, detail: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: symbol)
+                .foregroundStyle(AppColors.accent)
+                .frame(minWidth: 28)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail).font(.footnote).foregroundStyle(AppColors.secondaryText)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

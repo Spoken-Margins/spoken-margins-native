@@ -319,6 +319,17 @@ struct GrowNotesQuestionScreen: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("growNotes.place.readwise")
+                Divider().padding(.leading, 54)
+                NavigationLink {
+                    // Zotero's page in destination mode (#4342 Design, Flow step 8): connect, or its sending section,
+                    // then Done; a key that can write turns sending on.
+                    ZoteroSettingsScreen(destinationDone: done)
+                        .miniPlayerKeepOut()
+                } label: {
+                    GrowNotesPlaceRowLabel(symbol: "text.book.closed", title: "Zotero", caption: nil, busy: false)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("growNotes.place.zotero")
             }
             .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14))
             if let failure {

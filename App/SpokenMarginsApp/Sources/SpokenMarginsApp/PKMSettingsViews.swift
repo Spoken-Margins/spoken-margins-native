@@ -44,12 +44,15 @@ struct MarginOutputSettingsSection<Trailing: View>: View {
     @Binding var info: SettingsInfoDisclosure
     @ViewBuilder var trailing: () -> Trailing
     var body: some View {
-        MarginOutputDestinationsSection(coordinator: model.marginOutput, info: $info, trailing: trailing)
+        MarginOutputDestinationsSection(
+            coordinator: model.marginOutput, readwise: model.readwiseHighlightSync, info: $info, trailing: trailing)
     }
 }
 
 struct MarginOutputDestinationsSection<Trailing: View>: View {
     @ObservedObject var coordinator: MarginOutputCoordinator
+    /// Readwise sends Margins too (#172); its row shows while it is sending (#4342). Each row watches its own sync.
+    let readwise: ReadwiseHighlightSync
     @Binding var info: SettingsInfoDisclosure
     /// Rows drawn after Add Notes Folder, in the same section ("More Places for Margins").
     @ViewBuilder var trailing: () -> Trailing
@@ -75,6 +78,9 @@ struct MarginOutputDestinationsSection<Trailing: View>: View {
                     GrownNotesDestinationRow(row: row)
                 }
             }
+            // After the folders: Zotero, then Readwise, each only while it is sending (#4342).
+            ZoteroDestinationRow(sync: .shared)
+            ReadwiseDestinationRow(sync: readwise)
             // The explanation sits under the add button behind ⓘ (#5339). The button is borderless with a full-width
             // label, so a tap on the shown words or on ⓘ never opens the folder picker (a plain button in a Form row
             // takes the whole row's taps).
@@ -155,6 +161,58 @@ private struct MarginOutputDestinationRow: View {
                 .font(.footnote)
                 .foregroundStyle(AppColors.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// Zotero under "Margins go out to" (#4342), while sending is on: "12 notes · 3 papers skipped (2 not in My Library)",
+/// or why it is paused. It opens the same Zotero page as Connected Apps.
+struct ZoteroDestinationRow: View {
+    @ObservedObject var sync: ZoteroNoteSync
+
+    var body: some View {
+        let snapshot = sync.snapshot
+        if snapshot.isOn {
+            NavigationLink {
+                ZoteroSettingsScreen(sync: sync).miniPlayerKeepOut()
+            } label: {
+                let summary = snapshot.destinationSummary
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Zotero", systemImage: "text.book.closed")
+                    if summary.isFailure {
+                        ZoteroWarningLine(text: summary.text)
+                    } else {
+                        Text(summary.text).font(.footnote).foregroundStyle(AppColors.secondaryText)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            .accessibilityIdentifier("settings.marginOutput.zotero")
+        }
+    }
+}
+
+/// Readwise under "Margins go out to" (#4342): it sends Margins, so it is listed while "Send Margins to Readwise" is on,
+/// with the sync's own status line, failures drawn as failures. It opens Read Later, where its switch lives.
+struct ReadwiseDestinationRow: View {
+    @ObservedObject var sync: ReadwiseHighlightSync
+
+    var body: some View {
+        if sync.enabled {
+            NavigationLink {
+                ReadLaterScreen().miniPlayerKeepOut()
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Readwise", systemImage: "book.closed")
+                    if sync.statusIsFailure {
+                        FailureMessageLabel(sync.status).font(.footnote)
+                    } else if !sync.status.isEmpty {
+                        Text(sync.status).font(.footnote).foregroundStyle(AppColors.secondaryText)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            .accessibilityIdentifier("settings.marginOutput.readwise")
         }
     }
 }

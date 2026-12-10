@@ -1,5 +1,6 @@
 import XCTest
 import SessionKit
+import SessionKitFeeds
 @testable import SpokenMarginsApp
 
 /// #4672: the root raises "Where should this go?" once, after the first Margin is heard on a cold install, and never
@@ -216,6 +217,31 @@ final class MarginDestinationPresenterAppTests: XCTestCase {
         _ = presentAndClose(model, defaults: makeDefaults()) { presenter in
             _ = presenter.question.answer(.notes, context: presenter.context)
             UserDefaults.standard.set(true, forKey: "readwiseHighlightsEnabled") // Connect, then Done
+        }
+        XCTAssertNotEqual(model.feedbackEvent?.message, "Kept in your Margins tab.")
+        XCTAssertNil(HearItLandState.shared.aftermath.kept)
+    }
+
+    /// #4342 audit on e10e4ac: Zotero sending notes takes the Margins too, so the close says nothing about the app and
+    /// "Where your Margins go" doesn't read "In the app".
+    func testZoteroSendingGivesNoKeptNews() {
+        HearItLandState.shared.reset()
+        let keys = [ZoteroNoteSync.enabledKey, ZoteroNoteSync.keyAccessKey]
+        let prior = keys.map { UserDefaults.standard.object(forKey: $0) }
+        defer {
+            HearItLandState.shared.reset()
+            for (value, key) in zip(prior, keys) {
+                if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+            }
+        }
+        let model = freshModel(heard: true)
+        XCTAssertFalse(ZoteroNoteSync.isSendingStored(in: makeDefaults()), "nothing stored: not sending")
+        UserDefaults.standard.set(true, forKey: ZoteroNoteSync.enabledKey)
+        ZoteroNoteSync.store(access: ZoteroKeyAccess(userID: 1, username: nil, library: true, notes: true, write: true),
+                             in: .standard)
+        XCTAssertTrue(model.marginOutput.hasNotesFolder, "Zotero sending counts as a place Margins go")
+        _ = presentAndClose(model, defaults: makeDefaults()) { presenter in
+            _ = presenter.question.answer(.notes, context: presenter.context)
         }
         XCTAssertNotEqual(model.feedbackEvent?.message, "Kept in your Margins tab.")
         XCTAssertNil(HearItLandState.shared.aftermath.kept)
