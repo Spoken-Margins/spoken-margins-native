@@ -29,10 +29,12 @@ struct SettingsNotesFlowCard: View {
         let zoteroSnapshot = zotero.snapshot
         if zoteroSnapshot.isOn { outgoing.append(.zotero) }
         if readwise.enabled { outgoing.append(.readwise) }
+        // "Margins stay: In the app" when no folder takes them and the answer keeps them in the app (#5554).
+        let kept = MarginDestinationQuestion().displayedAnswer(hasNotesFolder: marginOutput.hasNotesFolder) == .keepHere
         return SettingsNotesFlow(
             incoming: incoming, outgoing: outgoing,
             failedImports: failureReasons.count, failureReasons: failureReasons,
-            zoteroPaused: zoteroSnapshot.isPaused)
+            zoteroPaused: zoteroSnapshot.isPaused, keptInApp: kept)
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -49,7 +51,7 @@ struct SettingsNotesFlowCard: View {
                 } else {
                     connector
                 }
-                side(label: SettingsNotesFlow.outLabel, symbol: "arrow.up",
+                side(label: flow.outSideLabel, symbol: "arrow.up",
                      title: flow.outTitle, detail: flow.outDetail, isEmpty: flow.outgoing.isEmpty, entrySymbol: flow.outSymbol)
                 if let problem = flow.problemLine {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {

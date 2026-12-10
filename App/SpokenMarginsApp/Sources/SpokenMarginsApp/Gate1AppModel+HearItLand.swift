@@ -141,8 +141,8 @@ extension Gate1AppModel {
         HearItLandState.shared.aftermath.run(forMomentTarget: identity, now: Date())
     }
 
-    /// The written first Margin's card, on the item it was saved on.
+    /// The saved-card spot, on the item it was saved on: the kept card (#5554) first, then the written first Margin's card.
     var hearItLandWrittenCard: PinnedMarginCard? {
-        HearItLandState.shared.aftermath.writtenCard(now: Date(), itemId: snapshot.itemId)
+        HearItLandState.shared.aftermath.savedCard(now: Date(), itemId: snapshot.itemId)
     }
 }

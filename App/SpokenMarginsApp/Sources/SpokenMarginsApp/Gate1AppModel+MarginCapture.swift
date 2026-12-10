@@ -582,7 +582,8 @@ extension Gate1AppModel {
                 reportWarning("Margin saved. Playback is paused; tap Play to continue.", savesMargin: true)
             } else {
                 AppHaptics.play(.saved)
-                reportConfirmation("Written Margin saved.", savesMargin: true)
+                // The saved card already says "Your Margin is saved" when it is on screen: no second line on top (#5554).
+                if !savedCardIsOnScreen { reportConfirmation("Written Margin saved.", savesMargin: true) }
             }
         } catch {
             marginCapture.setDraftText(text)

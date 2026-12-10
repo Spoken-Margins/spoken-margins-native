@@ -140,4 +140,18 @@ final class VoiceOverAnnouncementsTests: XCTestCase {
         // Not drawn (another pane, or not due): nothing to say yet.
         XCTAssertNil(VoiceOverAnnouncements.firstMarginPrompt(alreadyAnnounced: false, isInView: false))
     }
+
+    // MARK: the kept card (#5554)
+
+    func testTheWrittenCardTurningKeptIsAnnouncedOnce() {
+        let pinned = VoiceOverAnnouncements.CardKey(
+            card: PinnedMarginCard(subject: .yours, stage: .savedHere(atMs: nil)), marginID: nil)
+        let kept = VoiceOverAnnouncements.CardKey(
+            card: PinnedMarginCard(subject: .yours, stage: .savedHere(atMs: nil, note: .keptInApp)), marginID: nil)
+        XCTAssertNil(VoiceOverAnnouncements.marginCard(from: nil, to: pinned), "the written card itself is not announced")
+        XCTAssertEqual(VoiceOverAnnouncements.marginCard(from: pinned, to: kept), "Your Margin is saved. Kept in your Margins tab.")
+        XCTAssertNil(VoiceOverAnnouncements.marginCard(from: kept, to: kept), "redrawn, not repeated")
+        XCTAssertEqual(VoiceOverAnnouncements.marginCard(from: nil, to: kept), "Your Margin is saved. Kept in your Margins tab.",
+                       "the spoken path: the kept card rises in")
+    }
 }

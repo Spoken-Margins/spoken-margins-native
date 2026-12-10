@@ -224,8 +224,9 @@ struct MarginOutputDestinationScreen: View {
     @ObservedObject var coordinator: MarginOutputCoordinator
     let id: String
     @State private var name = ""
-    @State private var choosingFolder = false
-    @State private var confirmingRemove = false
+    /// Presents this screen's picker and Remove question, and those of the "Grow your notes" sections inside its Form
+    /// (#5615), from outside the Form. The screen's one `.fileImporter` is the presenter's.
+    @StateObject private var presenter = ListRowPresenter()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -255,36 +256,44 @@ struct MarginOutputDestinationScreen: View {
                                 .truncationMode(.middle)
                             // Reselect Folder leads the page while access is lost; it is the same action.
                             if !row.needsAccess {
-                                Button("Change") { choosingFolder = true }
+                                Button("Change") { chooseFolder() }
                                     .buttonStyle(.borderless)
                             }
                         }
                     }
                 }
                 Section {
-                    Button("Remove Notes Folder", role: .destructive) { confirmingRemove = true }
+                    Button("Remove Notes Folder", role: .destructive) { confirmRemove() }
                 }
             } else if coordinator.grownDestination(id) != nil {
                 GrownNotesDestinationSections(coordinator: coordinator, id: id)
             }
         }
-        .confirmationDialog("Remove \(coordinator.destination(id)?.name ?? "this notes folder")?", isPresented: $confirmingRemove, titleVisibility: .visible) {
-            Button("Remove Notes Folder", role: .destructive) {
-                coordinator.remove(id)
-                dismiss()
-            }
-        } message: {
-            Text("Notes already written stay in the folder. Your Margins stay in the Library.")
-        }
+        .listRowPresenterHost(presenter)
         .navigationTitle(coordinator.destination(id)?.name ?? coordinator.grownDestination(id)?.name ?? "Notes Folder")
         .onAppear { name = coordinator.destination(id)?.name ?? "" }
         .onDisappear { coordinator.rename(id, to: name) }
-        .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
+    }
+
+    private func chooseFolder() {
+        let coordinator = coordinator, id = id
+        presenter.pickFolder { result in
             switch result {
             case .success(let url): coordinator.replaceFolder(of: id, with: url)
             case .failure(let error): coordinator.reportFolderPickFailure(error)
             }
         }
+    }
+
+    private func confirmRemove() {
+        let coordinator = coordinator, id = id, dismiss = dismiss
+        presenter.confirm(
+            "Remove \(coordinator.destination(id)?.name ?? "this notes folder")?",
+            message: "Notes already written stay in the folder. Your Margins stay in the Library.",
+            choices: [("Remove Notes Folder", .destructive, {
+                coordinator.remove(id)
+                dismiss()
+            })])
     }
 
     // MARK: Status
@@ -353,7 +362,7 @@ struct MarginOutputDestinationScreen: View {
         case .startDelivery: coordinator.setEnabled(id, true)
         case .tryAgain: tryAgain()
         // A lost folder can't be started until it is reselected; the picker is the page's own.
-        case .reselectFolder: choosingFolder = true
+        case .reselectFolder: chooseFolder()
         }
     }
 

@@ -136,6 +136,8 @@ struct ExperienceShowScreen: View {
         }
         .scrollContentBackground(.hidden)
         .listStyle(.plain)
+        // Episode rows' Unfollow question opens from here, outside the List (#5615).
+        .listRowPresenterHost()
         .refreshable { await model.pullToRefreshFollowing() }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)

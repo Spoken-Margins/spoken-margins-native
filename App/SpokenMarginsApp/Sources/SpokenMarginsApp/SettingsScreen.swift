@@ -263,6 +263,8 @@ struct SettingsScreen: View, Equatable {
         _ title: String, id: SettingsPage, @ViewBuilder content: () -> Content
     ) -> some View {
         Form { content() }
+            // What a page's rows open (folder pickers, questions) is presented from here, outside the Form (#5615).
+            .listRowPresenterHost()
             .settingsFormStyle()
             .accessibilityIdentifier("settings.page.\(id)")
             .navigationTitle(title)
