@@ -367,7 +367,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     }
 
     /// #5623: on an iPhone SE on its side the switch kept room for two bar buttons where only Find is, and at 196 pt its
-    /// words shrank and touched ("TimelineMargins"). Each slot now has its word's width and 8 pt either side.
+    /// words shrank and touched ("TimelineMargins"). Each slot now has its word's whole width and at least 6 pt either
+    /// side. The Design's 242 pt switch gives "Timeline" about 7 pt a side; the first 8 pt bar (branch-t3 on aada500)
+    /// asked for 1.3 pt more than the Design's width has, with the word unshrunk and clear of its neighbours.
     func testOnItsSideOnAnIPhoneSETheSwitchWordsHaveRoom() async throws {
         let window = Self.windows[1]
         let mounted = try mount(makePodcastModel(), size: window.size, textSize: .large)
@@ -378,7 +380,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize, weight: .semibold)
         for (slot, word) in zip(Self.slots, ["Now", "Timeline", "Margins"]) {
             let frame = try XCTUnwrap(tree.nodes().first { $0.identifier == slot }?.frame, "\(slot) is not drawn")
-            let needed = (word as NSString).size(withAttributes: [.font: font]).width + 16
+            let needed = (word as NSString).size(withAttributes: [.font: font]).width + 12
             XCTAssertGreaterThanOrEqual(frame.width + 0.5, needed, "\(slot) is \(frame.width) pt wide; \"\(word)\" needs \(needed)")
         }
     }

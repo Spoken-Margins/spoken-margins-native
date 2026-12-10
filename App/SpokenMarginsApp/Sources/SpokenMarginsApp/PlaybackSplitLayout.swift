@@ -48,6 +48,16 @@ extension EnvironmentValues {
     /// True when the landscape split's controls column shows the item's title, so the Margins pane leaves its own out
     /// (#5623). False upright, on an iPad, and while the column draws the show's compact line instead.
     @Entry var marginsPaneColumnNamesItem = false
+    /// On its side, Now's waiting text ("Preparing voice…", or why a start gave up, #5905) while it lasts: the scrubber
+    /// row draws it in the times' place, under the bar, as the compact dock does (#5623 Design §5). Nil elsewhere.
+    @Entry var playbackScrubberStatus: PlaybackScrubberStatus?
+}
+
+/// The start's status the split column's scrubber row draws in place of its times (`playbackScrubberStatus`).
+struct PlaybackScrubberStatus: Equatable {
+    let text: String
+    /// The start ended without sound: the line leads with a warning symbol and has the gave-up identifier.
+    let gaveUp: Bool
 }
 
 /// The landscape split's sizes for the controls column's buttons (#5490 Design, Default 11).
@@ -171,15 +181,44 @@ struct PlaybackScrubberRow<Leading: View, Bar: View, Trailing: View>: View {
         self.trailing = trailing()
     }
 
+    @Environment(\.playbackScrubberStatus) private var status
+
     var body: some View {
-        PlaybackScrubberRowLayout(labelsUnderBar: labelsUnderBar) {
-            leading
-            bar
-            trailing
-            // Measured only, never drawn or spoken: the labels' widest, in the row's own font.
-            Text(widestLeading).hidden().accessibilityHidden(true)
-            Text(widestTrailing).hidden().accessibilityHidden(true)
+        if let status {
+            // The status takes the times' place while it lasts (#5623 Design §5): the bar keeps the row's width, and the
+            // words wrap under it rather than being cut ("Tap Play to try again" must stay, audit on 342df1f).
+            VStack(spacing: 6) {
+                bar
+                PlaybackScrubberStatusLine(status: status)
+            }
+        } else {
+            PlaybackScrubberRowLayout(labelsUnderBar: labelsUnderBar) {
+                leading
+                bar
+                trailing
+                // Measured only, never drawn or spoken: the labels' widest, in the row's own font.
+                Text(widestLeading).hidden().accessibilityHidden(true)
+                Text(widestTrailing).hidden().accessibilityHidden(true)
+            }
         }
+    }
+}
+
+/// The start's status in the times' place: the compact dock's words and style (`PlaybackCompactDock`), whole, centred.
+struct PlaybackScrubberStatusLine: View {
+    let status: PlaybackScrubberStatus
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if status.gaveUp { Image(systemName: "exclamationmark.circle").accessibilityHidden(true) }
+            Text(status.text)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(status.gaveUp ? "playback.startGaveUp.label" : "playback.starting.label")
+        }
+        .font(.subheadline)
+        .foregroundStyle(AppColors.watchSecondary)
+        .frame(maxWidth: .infinity)
     }
 }
 

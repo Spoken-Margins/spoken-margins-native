@@ -162,7 +162,7 @@ class DockDynamicTypeTests(unittest.TestCase):
         # above its top; the bar's top of 0 (the column's first row) is a real place there.
         self.assertIn("PlayerSplitLayout.columnRestsOnKeptRow(", scroll)
         self.assertIn("scroller.scrollTo(DockKeepInView.keepID, anchor: .top)", scroll)
-        self.assertIn("playbackPosition.dockKeepsInView(activeSplit != nil)", playback)
+        self.assertRegex(playback, r"playbackPosition\s*\.environment\([^\n]*\)\s*\.dockKeepsInView\(activeSplit != nil\)")
         # The title goes in the column only when it fits whole (never cut off): its heights come from TextKit.
         self.assertIn("splitTitleHeights.measure(", split)
         self.assertIn("PlaybackPaneSwitchView(", split[split.index("private func splitSwitchRow"):])
@@ -189,13 +189,21 @@ class DockDynamicTypeTests(unittest.TestCase):
     def test_on_its_side_the_skim_controls_join_the_transport_and_the_waiting_text_stays(self):
         # #5623 Design: on an iPhone SE at the largest size the chapter row's own line was the first thing a short
         # column lost, with the Skim arrows on it (#5976). On its side its controls sit at the transport's ends, and its
-        # waiting text, which also says why a start gave up (#5905), sits in Back's row while it lasts, adding no height.
+        # waiting text, which also says why a start gave up (#5905), takes the times' place under the bar while it
+        # lasts, as the compact dock does (Design §5; audit on 342df1f: in Back's row it was cut on an iPhone SE).
         playback = _strip((APP / "PlaybackScreen.swift").read_text())
         rows = playback[playback.index("private var dockRows"):playback.index("private func dockMarginRows")]
         self.assertRegex(rows, r"if activeSplit == nil \{\s*PlaybackChapterRowView\(")
+        self.assertRegex(rows, r"playbackPosition\s*\.environment\(\\\.playbackScrubberStatus, splitScrubberStatus\)")
         column = playback[playback.index("private func splitColumn"):playback.index("private func splitSwitchRow")]
-        self.assertIn("if !dockIsCompact, let waiting = model.playbackStartSlotText {", column)
-        self.assertIn("splitWaitingText(waiting)", column)
+        self.assertNotIn("playbackStartSlotText", column)
+        split = _strip((APP / "PlaybackSplitLayout.swift").read_text())
+        scrubber = split[split.index("struct PlaybackScrubberRow<"):split.index("struct PlaybackScrubberRowLayout")]
+        self.assertRegex(scrubber, r"if let status \{\s*VStack\(spacing: 6\) \{\s*bar\s*"
+                                   r"PlaybackScrubberStatusLine\(status: status\)")
+        line = split[split.index("struct PlaybackScrubberStatusLine"):]
+        self.assertIn(".fixedSize(horizontal: false, vertical: true)", line)
+        self.assertNotIn("lineLimit", line[:line.index("\n}\n")])
         self.assertIn("playbackTransport(skim: activeSplit != nil)", rows)
         row = playback[playback.index("PlaybackChapterRowView("):playback.index("playbackPosition", playback.index("PlaybackChapterRowView("))]
         self.assertIn("waitingText: model.playbackStartSlotText", row)

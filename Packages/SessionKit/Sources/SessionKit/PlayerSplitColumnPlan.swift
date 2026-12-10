@@ -123,11 +123,15 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
         private var laneHeld = false
         /// A settle with a Margin ahead has placed the pill under this key, so a pill over the pane is a decision.
         private var laneDecided = false
-        /// Whether two settles in a row under this key saw the same inputs. Until then each settle decides afresh: the
-        /// first may still read heights laid out for the old pane or orientation (review on 6706318), and the app settles
-        /// again a turn later (`isConfirmed`). Only a confirmed plan holds parts that gave way.
+        /// Whether two settles in a row under this key, from two layout passes, saw the same inputs. Until then each
+        /// settle decides afresh: the first may still read heights laid out for the old pane or orientation (review on
+        /// 6706318), and the app settles again a turn later (`isConfirmed`). Only a confirmed plan holds parts that gave
+        /// way. Two settles from the same pass read the same heights whether or not they are stale, so they never agree
+        /// (audit on 342df1f: a key change and an inputs change queued two settles in one turn and confirmed the old
+        /// pane's heights, and the pill stayed over the first Margin's words).
         public private(set) var isConfirmed = false
         private var lastInputs: Inputs?
+        private var lastPass: Int?
         private var provisionalSettles = 0
         /// After this many provisional settles the plan is confirmed anyway, so a height that wobbles can't keep it open.
         static let provisionalLimit = 8
@@ -144,6 +148,7 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
             laneDecided = false
             isConfirmed = false
             lastInputs = nil
+            lastPass = nil
             provisionalSettles = 0
             return nil
         }
@@ -152,14 +157,19 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
         /// decides afresh; once it is, a settle under the same key keeps only what gives way: a part held off stays off,
         /// a folded row stays folded, and a lane the pill took stays its own (`marginAhead` turning false hands nothing
         /// back). A settle for an older key, or with the column, its core or Now's row still unmeasured, changes nothing.
-        public mutating func settle(key: Key, inputs: Inputs) -> PlayerSplitColumnPlan? {
+        ///
+        /// `pass` names the layout pass the inputs were read in: a settle with the pass of the last provisional settle
+        /// decides afresh but neither confirms nor counts toward `provisionalLimit`. Nil is a pass of its own.
+        public mutating func settle(key: Key, inputs: Inputs, pass: Int? = nil) -> PlayerSplitColumnPlan? {
             guard key == self.key, inputs.column > 0, inputs.core > 0, key.pane != .now || inputs.nowRow > 0 else {
                 return plan
             }
             let wasConfirmed = isConfirmed
-            if !wasConfirmed {
+            let samePass = pass != nil && pass == lastPass && provisionalSettles > 0
+            if !wasConfirmed, !samePass {
                 isConfirmed = inputs == lastInputs || provisionalSettles + 1 >= Self.provisionalLimit
                 lastInputs = inputs
+                lastPass = pass
                 provisionalSettles += 1
             }
             var inputs = inputs

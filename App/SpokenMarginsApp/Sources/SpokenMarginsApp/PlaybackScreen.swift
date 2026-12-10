@@ -73,9 +73,15 @@ struct PlaybackScreen: View {
     /// pane, a text size, a title) waits for the column's heights, when the pane draws `PlayerSplitColumnPlan.measuring`.
     @State private var columnHold = PlayerSplitColumnPlan.Hold()
     @State private var heldColumnPlan: PlayerSplitColumnPlan?
-    /// False for the turn a new key waits for its heights. The title and show line keep their last state then, so a pane
-    /// switch doesn't make them dip; Now's row is drawn unfolded to be measured, and no pill is drawn.
+    /// False for the turn a new key waits for its heights. As the Design says for that turn, the plan is nil: Now's row
+    /// is drawn unfolded to be measured, and no title, show line or pill is drawn (audit on 342df1f: a kept title drew an
+    /// earlier item's title state over a new one).
     @State private var columnPlanSettled = false
+    /// One settle waits for the next turn of the main loop at a time: a key change and an inputs change in one update
+    /// queue one settle, not two that read the same layout (`Hold.settle`'s `pass`, audit on 342df1f).
+    @State private var columnSettleQueued = false
+    /// The layout pass a queued settle reads, counted per settle that ran, so the self-scheduled re-settle is a later pass.
+    @State private var columnSettlePass = 0
     /// Ties the full and compact docks' back, play and forward together, so the transport moves between them (#5803).
     @Namespace private var transportNamespace
     @State private var splitTitleHeights = PlayerSplitColumnTitleHeights()
@@ -662,7 +668,7 @@ struct PlaybackScreen: View {
                 heldColumnPlan = plan
             } else {
                 columnPlanSettled = false
-                heldColumnPlan?.nowFolded = false
+                heldColumnPlan = nil
                 settleColumnPlanSoon()
             }
         }
@@ -733,9 +739,19 @@ struct PlaybackScreen: View {
 
     /// Settles a key `begin` left open, and every change of the inputs, on the next turn of the main loop: the column's
     /// heights for a change arrive in the layout that follows it, not in the update that made it.
+    ///
+    /// Only one settle is queued at a time; it reads the key and the inputs when it runs, so a change while it waits is
+    /// in it. Each settle that runs is a pass of its own, and only a settle from a later pass can confirm the plan
+    /// (`Hold.settle`): two settles queued in one turn read the same layout, stale or not (audit on 342df1f).
     private func settleColumnPlanSoon() {
+        guard !columnSettleQueued else { return }
+        columnSettleQueued = true
         Task { @MainActor in
-            guard let plan = columnHold.settle(key: columnPlanKey, inputs: columnPlanInputs) else { return }
+            columnSettleQueued = false
+            columnSettlePass &+= 1
+            guard let plan = columnHold.settle(key: columnPlanKey, inputs: columnPlanInputs, pass: columnSettlePass) else {
+                return
+            }
             heldColumnPlan = plan
             columnPlanSettled = true
             // A provisional plan settles again a turn later, with the heights its own layout gives (`Hold.isConfirmed`).
@@ -883,7 +899,12 @@ struct PlaybackScreen: View {
             // In the landscape split's column the bar, its times and every row under it stay in view when they fit, and
             // otherwise the bar rests at the column's top: keeping only the transport left the bar and times above the
             // scroll's top once Mark complete showed (#5968).
-            if !pinsProgressAtDockTop { playbackPosition.dockKeepsInView(activeSplit != nil) }
+            // On its side the start's status ("Preparing voice…") takes the times' place while it lasts (#5623 Design §5).
+            if !pinsProgressAtDockTop {
+                playbackPosition
+                    .environment(\.playbackScrubberStatus, splitScrubberStatus)
+                    .dockKeepsInView(activeSplit != nil)
+            }
             // At large text in a short landscape window, the transport and every row under it stay in view (#5458).
             playbackTransport(skim: activeSplit != nil).dockKeepsInView(activeSplit == nil)
             if activeSplit == nil {
@@ -938,21 +959,11 @@ struct PlaybackScreen: View {
             && model.snapshot.skimBridgeState == nil && model.playbackCompletionPresence == .offered
     }
 
-    /// On its side, the chapter row's waiting text ("Preparing voice…", or why a start gave up, #5905) in Back's row,
-    /// between Back and Share, while it lasts: that row's middle is empty, so the text adds no height to the column and
-    /// never makes a part give way (#5623 review).
-    private func splitWaitingText(_ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if model.playbackStartGaveUp { Image(systemName: "exclamationmark.circle").accessibilityHidden(true) }
-            Text(text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .accessibilityIdentifier(model.playbackStartGaveUp ? "playback.startGaveUp.label" : "playback.starting.label")
-        }
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(AppColors.watchSecondary)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .frame(maxWidth: .infinity)
+    /// On its side, the chapter row's waiting text ("Preparing voice…", or why a start gave up, #5905), drawn by the
+    /// scrubber row in the times' place while it lasts (#5623 Design §5). Nil upright, where the chapter row carries it.
+    private var splitScrubberStatus: PlaybackScrubberStatus? {
+        guard activeSplit != nil, let text = model.playbackStartSlotText else { return nil }
+        return PlaybackScrubberStatus(text: text, gaveUp: model.playbackStartGaveUp)
     }
 
     /// Add a Margin with the pencil, or Return to Source in its place, and on Now Mark complete under them. The compact
@@ -1522,11 +1533,7 @@ struct PlaybackScreen: View {
             // Share and ⋯ sit across from Back on every pane, so they don't move when the pane changes (#5803, #5623).
             HStack(spacing: 0) {
                 libraryExitButton()
-                if !dockIsCompact, let waiting = model.playbackStartSlotText {
-                    splitWaitingText(waiting)
-                } else {
-                    Spacer(minLength: 0)
-                }
+                Spacer(minLength: 0)
                 HStack(spacing: 4) { paneTopRightButtons }
             }
             .frame(minHeight: CGFloat(PlayerSplitLayout.switchRowHeight), alignment: .leading)

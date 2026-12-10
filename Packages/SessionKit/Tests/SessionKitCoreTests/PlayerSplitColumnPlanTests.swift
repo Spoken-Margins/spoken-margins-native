@@ -132,6 +132,33 @@ final class PlayerSplitColumnPlanTests: XCTestCase {
         XCTAssertTrue(wobbling.isConfirmed, "a wobbling height can't keep the plan open")
     }
 
+    /// Audit on 342df1f: a pane change moves the key and the inputs in one update, so the app queued two settles in the
+    /// same turn. Both read Now's stale dock height, agreed, and confirmed the pill over the pane; the real compact
+    /// heights then could not bring it back, and the pill covered the first Margin's words. Settles from one layout pass
+    /// never confirm, so the next pass with the real heights decides afresh.
+    func testTwoSettlesFromOneLayoutPassNeverConfirm() {
+        var (hold, _) = confirmed(key(.now), inputs(column: 300, core: 204, row: 44, title: 58))
+        XCTAssertNil(hold.begin(key: key(.margins)))
+        let staleNowDock = inputs(column: 300, core: 260, title: 58, ahead: true)
+        XCTAssertEqual(hold.settle(key: key(.margins), inputs: staleNowDock, pass: 1)?.pill, .overPane)
+        XCTAssertEqual(hold.settle(key: key(.margins), inputs: staleNowDock, pass: 1)?.pill, .overPane)
+        XCTAssertFalse(hold.isConfirmed, "two settles queued in one turn read one layout")
+        let compactDock = inputs(column: 300, core: 204, title: 58, ahead: true)
+        XCTAssertEqual(hold.settle(key: key(.margins), inputs: compactDock, pass: 2)?.pill, .columnLane,
+                       "the real compact heights decide afresh")
+        XCTAssertFalse(hold.isConfirmed)
+        let settled = hold.settle(key: key(.margins), inputs: compactDock, pass: 3)
+        XCTAssertTrue(hold.isConfirmed)
+        XCTAssertEqual(settled?.pill, .columnLane)
+        XCTAssertEqual(settled?.title, false)
+        var stuck = PlayerSplitColumnPlan.Hold()
+        _ = stuck.begin(key: key())
+        for _ in 0..<(PlayerSplitColumnPlan.Hold.provisionalLimit * 2) {
+            _ = stuck.settle(key: key(), inputs: compactDock, pass: 7)
+        }
+        XCTAssertFalse(stuck.isConfirmed, "settles from one pass don't count toward the limit")
+    }
+
     func testNowWaitsForItsRowToBeMeasured() {
         var hold = PlayerSplitColumnPlan.Hold()
         _ = hold.begin(key: key(.now))
