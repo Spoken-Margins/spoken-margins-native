@@ -336,6 +336,13 @@ test('scrubbing out of a playing Margin stops it and the episode plays from the 
  * at this speed too. Clips play at their own speed.
  */
 const EPISODE_SPEED = 4;
+
+/**
+ * How far before its moment a start the listener asked for may play: `pendingStart` in
+ * src/app/logic/margins-control-center.ts (`atSeconds - 0.05`). That module can't load here (its words are built in by
+ * vite), so the number is repeated; change both together.
+ */
+const PENDING_EARLY_SECONDS = 0.05;
 async function fastEpisode(page: Page) {
   await page.addInitScript((speed: number) => {
     const play = HTMLMediaElement.prototype.play;
@@ -406,10 +413,12 @@ for (const row of leadInRows) {
     await expect(nowPlaying.getByRole('button', { name: /^Play Sam’s Margin/ })).toHaveCount(0);
     const clips = (await plays(page)).slice(before).filter((p) => p.kind === 'clip');
     // Each clip starts where its Margin sits. The episode's time moves up to a second between the checks that fire a
-    // Margin at the faster speed, so "where it sits" is the moment up to two seconds on, never before it.
+    // Margin at the faster speed, so "where it sits" is the moment up to two seconds on. A start the listener asked for
+    // (Next Margin's, the first clip) may play up to PENDING_EARLY_SECONDS early, as `pendingStart` allows: 84.96 for the
+    // Margin at 85 on PR #6076's run of 2026-12-10, which is the rule working, not a Margin played early.
     expect(clips).toHaveLength(row.clipsAt.length);
     row.clipsAt.forEach((moment, i) => {
-      expect(clips[i].at).toBeGreaterThanOrEqual(moment);
+      expect(clips[i].at).toBeGreaterThanOrEqual(i === 0 ? moment - PENDING_EARLY_SECONDS : moment);
       expect(clips[i].at).toBeLessThan(moment + 2);
     });
     expect(clips.every((p) => p.episodePaused)).toBe(true);

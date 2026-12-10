@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { devices, expect, test, type BrowserContext, type Page, type Request } from '@playwright/test';
 import { readPacket } from '../src/packet/read.ts';
 import { listZip } from '../src/packet/zip.ts';
+import { ANSWER_OFFER_MS } from '../src/app/logic/answer-prompt.ts';
 import { nowTab, seconds, serveAudio, serveFixtures, shot, startFromBeginning } from './fixtures.ts';
 
 // The arrival's suggested start says how far in the friend's Margin is (#5801).
@@ -600,6 +601,17 @@ test('after the last Margin has been heard, the card stops saying the sender is 
   await context.close();
 });
 
+/**
+ * Runs the answer offer's 8 seconds out at once (#5802). The tests below wait for the row to fold away; spent in real
+ * time, those waits put the longest of them at 44.9 s of its 45 s budget on the hosted Mac, and a timed-out run with its
+ * retry pushed the whole suite past its 25-minute stop (PR #6076). The page's clock is Playwright's, installed before
+ * the page loads and running at real speed; only this jump moves it ahead. The audio element keeps its own time, so
+ * the episode does not jump with it.
+ */
+async function runOutAnswerOffer(page: Page): Promise<void> {
+  await page.clock.fastForward(ANSWER_OFFER_MS);
+}
+
 /** Plays the sender's spoken Margin (2:05) from just before it, and waits for its clip to end, so it is heard. */
 async function hearSpokenMargin(page: Page): Promise<void> {
   const playing = page.getByRole('dialog', { name: EPISODE });
@@ -943,6 +955,7 @@ test('Get the app on the app card opens the join page and closes the card: it st
 test('the sender’s Margin ending offers Answer <sender> in their card for 8 s while the episode plays on; then the app card reaches a friend who never replied (#5802)', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   const page = await friendPage(context);
+  await page.clock.install();
   await page.goto(LINK);
   await startFromBeginning(page);
   const playing = page.getByRole('dialog', { name: EPISODE });
@@ -959,7 +972,8 @@ test('the sender’s Margin ending offers Answer <sender> in their card for 8 s 
   await expect.poll(() => audioTime(page), { timeout: 5_000 }).toBeGreaterThan(at + 1);
   await expect(playing.getByRole('region', { name: APP_CARD })).toHaveCount(0);
   // Ignored, it folds away; the friend never answered, and the app card comes once.
-  await expect(card).toHaveCount(0, { timeout: 12_000 });
+  await runOutAnswerOffer(page);
+  await expect(card).toHaveCount(0);
   const offer = playing.getByRole('region', { name: APP_CARD });
   await expect(offer).toBeVisible();
   await expect(offer.getByRole('link', { name: 'Get the app' })).toHaveAttribute('href', 'https://spokenmargins.com/join');
@@ -980,7 +994,8 @@ test('the sender’s Margin ending offers Answer <sender> in their card for 8 s 
   await hearSpokenMargin(page);
   const again = page.getByRole('dialog', { name: EPISODE });
   await expect(again.getByRole('region', { name: 'Answer Web fixture' })).toBeVisible();
-  await expect(again.getByRole('region', { name: 'Answer Web fixture' })).toHaveCount(0, { timeout: 12_000 });
+  await runOutAnswerOffer(page);
+  await expect(again.getByRole('region', { name: 'Answer Web fixture' })).toHaveCount(0);
   await expect(again.getByRole('region', { name: APP_CARD })).toHaveCount(0);
   await context.close();
 });
@@ -988,6 +1003,7 @@ test('the sender’s Margin ending offers Answer <sender> in their card for 8 s 
 test('the Next Margin pill hides while Answer <sender> shows and comes back when the row leaves: one ask at a time (#5802)', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   const page = await friendPage(context);
+  await page.clock.install();
   await page.goto(LINK);
   await startFromBeginning(page);
   const playing = page.getByRole('dialog', { name: EPISODE });
@@ -998,7 +1014,8 @@ test('the Next Margin pill hides while Answer <sender> shows and comes back when
   const card = playing.getByRole('region', { name: 'Answer Web fixture' });
   await expect(card).toBeVisible({ timeout: 40_000 });
   await expect(pill).toHaveCount(0);
-  await expect(card).toHaveCount(0, { timeout: 12_000 });
+  await runOutAnswerOffer(page);
+  await expect(card).toHaveCount(0);
   await expect(pill).toContainText('Next Margin in');
   await context.close();
 });
