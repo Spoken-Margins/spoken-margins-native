@@ -245,4 +245,12 @@ final class HearItLandAftermathTests: XCTestCase {
         XCTAssertEqual(aftermath.savedCard(now: t0, itemId: "item")?.stage, .savedHere(atMs: nil, note: .pinned),
                        "the banner said it, so the card must not also say it")
     }
+
+    func testANewerWrittenSaveReplacesTheKeptCard() {
+        var aftermath = HearItLandAftermath()
+        aftermath.keptInApp(itemId: "item", atMs: 65_000, at: t0)
+        aftermath.wrote(itemId: "item", atMs: 90_000, at: t0.addingTimeInterval(10))
+        XCTAssertEqual(aftermath.savedCard(now: t0.addingTimeInterval(11), itemId: "item")?.stage,
+                       .savedHere(atMs: 90_000, note: .pinned))
+    }
 }

@@ -95,6 +95,7 @@ public struct HearItLandAftermath: Equatable, Sendable {
     /// A written first Margin was saved at `atMs` of `itemId`.
     public mutating func wrote(itemId: String, atMs: Int?, at now: Date) {
         written = Written(itemId: itemId, atMs: atMs, savedAt: now)
+        kept = nil // a newer save's card names its own place, not the kept news of an earlier one
     }
 
     /// The card for a written first Margin on `itemId`, for `PinnedMarginCard.answerSavedWindow` after the save. Nil

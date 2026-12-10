@@ -61,13 +61,16 @@ extension Gate1AppModel {
         HearItLandState.shared.aftermath.keptInApp(itemId: itemId, atMs: atMs, at: Date())
         objectWillChange.send()
         if savedCardIsOnScreen, case .savedHere(_, .keptInApp)? = pinnedMarginCard?.stage { return }
-        HearItLandState.shared.aftermath.forgetKept()
-        presentFeedback(UserFeedbackEvent(
+        let banner = UserFeedbackEvent(
             kind: .success, message: PinnedMarginCard.keptInAppDetail,
             action: .init(title: "Change", accessibilityLabel: "Change where your Margins go",
                           identifier: "app.feedback.changeMarginDestination",
                           perform: { [weak self] in self?.reopenMarginDestination() }),
-            symbol: "tray.full"))
+            symbol: "tray.full")
+        presentFeedback(banner)
+        // Never both, never neither: the card forgets the news only once the banner took it. A banner that refused the
+        // replacement (an error still up) leaves the card to say it when the Now pane shows.
+        if feedbackEvent?.id == banner.id { HearItLandState.shared.aftermath.forgetKept() }
     }
 
     /// "Change" on the kept card or banner: the root presents "Where should your Margins go?" in its Settings form over
