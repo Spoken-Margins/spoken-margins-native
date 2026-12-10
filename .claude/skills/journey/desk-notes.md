@@ -191,6 +191,16 @@ to the requested names before uploading.
   `sources.manageFeeds` tap often does nothing, so check the sheet and tap once more. With the Library search field
   focused, tab-bar id taps fail; dismiss the keyboard first. A query named in an issue can age out of the feed: check
   the feed and Apple's search, then use a current episode of the same shape and say so in the proof.
+- 2026-12-10, PR 6092: a thread session's write guard refuses a separate `.claude/worktrees/lane-<id>` worktree; build
+  in the thread's own worktree at the PR head instead.
+- 2026-12-10: after `simctl install` and `launch`, `scripts/ax-look` can print nothing until a UI test touches the app.
+  Running any XCUITest once (the rotate test) brings the tree back.
+- 2026-12-10: Add to Library refuses `127.0.0.1` and `localhost` links, so a local stall server can't fake a start that
+  gives up. Say the give-up line was not reproduced.
+- 2026-12-10: "Preparing voice…" with the iOS voice lasts about 0.6 s, too short for ax polling. Catch it with
+  `xcrun simctl io <udid> recordVideo` and ffmpeg frames at 15 fps.
+- 2026-12-10: taps made while the "Your Margin is saved" card is up after Save & resume can open "Send it to
+  someone". Swipe the sheet down; never tap Send this Margin.
 
 ## Queue state
 
