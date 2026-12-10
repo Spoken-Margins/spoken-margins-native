@@ -181,6 +181,15 @@ to the requested names before uploading.
   One at the lowest place looks the same either way.
 - Never tap `playback.interject.button` or a Record button without a fresh `sim_input_guard.py` pass chained in the
   same command (SKILL.md step 3a).
+- 2026-12-09, #6017: on the simulator's Wi-Fi, opening or "Play now" on a podcast episode also downloads it, so the
+  streamed-episode path (StreamedPodcastLandmarks, landmark clips in a packet) never runs on the desk. Say so, don't fake it.
+- 2026-12-09: Diagnostics is Settings › Developer › expand "Developer tools", then `settings.diagnostics.button`.
+- 2026-12-09, #5535/#6071: an image caption merges with the sentence after it, so "Next sentence" from a caption skips one.
+  Pick a start sentence away from captions when checking step sizes.
+- 2026-12-09, #5449: the Add drawer's episode search lives at Following › `sources.manageFeeds` › Browse; the first
+  `sources.manageFeeds` tap often does nothing, so check the sheet and tap once more. With the Library search field
+  focused, tab-bar id taps fail; dismiss the keyboard first. A query named in an issue can age out of the feed: check
+  the feed and Apple's search, then use a current episode of the same shape and say so in the proof.
 
 ## Queue state
 

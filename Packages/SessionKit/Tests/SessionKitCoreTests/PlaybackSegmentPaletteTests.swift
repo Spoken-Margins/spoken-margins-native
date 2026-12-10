@@ -35,12 +35,13 @@ final class PlaybackSegmentPaletteTests: XCTestCase {
         XCTAssertEqual(PlaybackSegmentPalette.paneSelectedPill.light, PlaybackSegmentPalette.paneSelectedPill.dark)
     }
 
-    func testTheAuditNamesAllSixPairsAndEveryOneIsInTheWholeAudit() {
+    func testTheAuditNamesAllNinePairsAndEveryOneIsInTheWholeAudit() {
         let names = AppColorContrastAudit.playbackSegmentPairs.map(\.name)
         XCTAssertEqual(names, [
             "pane switch selected fill against tray", "pane switch selected label",
             "filter selected fill against tray", "filter selected label", "segment unselected label on tray",
-            "segment selected bar on pill"
+            "segment selected bar on pill",
+            "friends glyph on plate", "friends glyph on tray", "friends glyph on pill"
         ])
         XCTAssertEqual(Set(names).count, names.count)
         let all = Set(AppColorContrastAudit.allPairs.map(\.name))
@@ -56,6 +57,10 @@ final class PlaybackSegmentPaletteTests: XCTestCase {
         XCTAssertEqual(try ratio("filter selected label"), 12.63, accuracy: 0.05)
         XCTAssertEqual(try ratio("segment selected bar on pill"), 12.63, accuracy: 0.05)
         XCTAssertGreaterThanOrEqual(try ratio("segment unselected label on tray"), 4.5)
+        // #5706: plum's dark value on the plate and the tray, its light value on the white pill.
+        XCTAssertGreaterThanOrEqual(try ratio("friends glyph on plate"), 4.5)
+        XCTAssertGreaterThanOrEqual(try ratio("friends glyph on tray"), 4.5)
+        XCTAssertGreaterThanOrEqual(try ratio("friends glyph on pill"), 4.5)
     }
 
     func testNoSegmentPairFailsInEitherAppearanceAndNoneIsAKnownFailure() {

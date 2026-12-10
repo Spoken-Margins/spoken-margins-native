@@ -1534,9 +1534,11 @@ public final class SessionEngine {
             session.position.charOffset = exit
         } else {
             let baseline = session.position.charOffset
-            let firstBoundary = nextBoundary(after: baseline, unit: unit, text: text)
+            let firstBoundary = nextBoundary(after: baseline, unit: unit, text: text, atLineBreaks: true)
             if minimumDistance > 0, firstBoundary < min(text.count, baseline + minimumDistance) {
-                session.position.charOffset = nextBoundary(after: min(text.count, baseline + minimumDistance), unit: unit, text: text)
+                session.position.charOffset = nextBoundary(
+                    after: min(text.count, baseline + minimumDistance), unit: unit, text: text, atLineBreaks: true
+                )
             } else {
                 session.position.charOffset = firstBoundary
             }
@@ -1620,7 +1622,7 @@ public final class SessionEngine {
         guard !text.isEmpty else {
             throw SessionKitError.invalidCommandForState("skipForward")
         }
-        updated.position.charOffset = nextBoundary(after: updated.position.charOffset, unit: unit, text: text)
+        updated.position.charOffset = nextBoundary(after: updated.position.charOffset, unit: unit, text: text, atLineBreaks: true)
         updated.position.charOffset = max(0, min(updated.position.charOffset, text.count))
         updated.position.chapterId = turn.chapters?.last(where: { $0.startChar <= updated.position.charOffset })?.id
         currentSession = updated
@@ -6792,7 +6794,14 @@ public final class SessionEngine {
         return min(100, max(0, Int((Double(offset) / Double(length)) * 100)))
     }
 
-    private func nextBoundary(after offset: Int, unit: String, text: String) -> Int {
+    /// The next stop of `unit` after `offset`. A sentence ends at `.`, `?` or `!` and the space after it. With
+    /// `atLineBreaks`, which Back and Forward pass, a paragraph break (a blank line) ends one too: a caption or a
+    /// heading has no closing stop, and without it Next sentence ran on to the end of the following sentence and
+    /// passed the line by (#6071). A single line break does not, so a hard-wrapped PDF line is not a sentence; this
+    /// is the rule the Now passage splits its sentences by (`PlaybackLivePassage`). A Margin's anchor and the playback
+    /// position's sentence leave it off, so the range a new Margin records and anything measured from it are what
+    /// they were.
+    private func nextBoundary(after offset: Int, unit: String, text: String, atLineBreaks: Bool = false) -> Int {
         guard offset < text.count else { return text.count }
         if unit == "paragraph" {
             return nextParagraphBoundary(after: offset, text: text)
@@ -6802,7 +6811,8 @@ public final class SessionEngine {
         }
         let chars = Array(text)
         let boundaryCharacters: Set<Character> = [".", "?", "!"]
-        for index in min(offset + 1, chars.count)..<chars.count where boundaryCharacters.contains(chars[index]) {
+        for index in min(offset + 1, chars.count)..<chars.count
+        where boundaryCharacters.contains(chars[index]) || (atLineBreaks && isParagraphBreak(chars, at: index)) {
             return min(chars.count, index + 1 + consumeSpaces(chars, from: index + 1))
         }
         return text.count
@@ -6832,7 +6842,8 @@ public final class SessionEngine {
         return exit
     }
 
-    private func previousBoundary(before offset: Int, unit: String, text: String) -> Int {
+    /// The last stop of `unit` before `offset`; `atLineBreaks` as in `nextBoundary`.
+    private func previousBoundary(before offset: Int, unit: String, text: String, atLineBreaks: Bool = false) -> Int {
         guard offset > 0 else { return 0 }
         if unit == "paragraph" {
             return previousParagraphBoundary(before: offset, text: text)
@@ -6844,7 +6855,7 @@ public final class SessionEngine {
         let boundaryCharacters: Set<Character> = [".", "?", "!"]
         var index = min(offset - 1, chars.count - 1)
         while index > 0 {
-            if boundaryCharacters.contains(chars[index]) {
+            if boundaryCharacters.contains(chars[index]) || (atLineBreaks && isParagraphBreak(chars, at: index)) {
                 let boundary = min(chars.count, index + 1 + consumeSpaces(chars, from: index + 1))
                 if boundary < offset {
                     return boundary
@@ -6880,17 +6891,17 @@ public final class SessionEngine {
     /// before; further in, it goes to this unit's start.
     private func backTapLanding(from offset: Int, unit: String, text: String, window: Int, targetKey: String) -> Int {
         guard unit != "section", offset > 0 else {
-            return previousBoundary(before: offset, unit: unit, text: text)
+            return previousBoundary(before: offset, unit: unit, text: text, atLineBreaks: true)
         }
         if let last = lastBackTapLanding, last.targetKey == targetKey,
            last.charOffset <= offset, offset - last.charOffset < window {
-            return previousBoundary(before: last.charOffset, unit: unit, text: text)
+            return previousBoundary(before: last.charOffset, unit: unit, text: text, atLineBreaks: true)
         }
-        let unitStart = previousBoundary(before: offset + 1, unit: unit, text: text)
+        let unitStart = previousBoundary(before: offset + 1, unit: unit, text: text, atLineBreaks: true)
         guard offset - unitStart < window else {
-            return previousBoundary(before: offset, unit: unit, text: text)
+            return previousBoundary(before: offset, unit: unit, text: text, atLineBreaks: true)
         }
-        return previousBoundary(before: unitStart, unit: unit, text: text)
+        return previousBoundary(before: unitStart, unit: unit, text: text, atLineBreaks: true)
     }
 
     private func nextParagraphBoundary(after offset: Int, text: String) -> Int {
@@ -6920,6 +6931,22 @@ public final class SessionEngine {
             index -= 1
         }
         return previousBoundary(before: offset, unit: "sentence", text: text)
+    }
+
+    /// Whether the line break at `index` is part of a blank line: the run of space around it holds two or more line
+    /// breaks ("\r\n" is one Character, so it counts once).
+    private func isParagraphBreak(_ chars: [Character], at index: Int) -> Bool {
+        guard chars[index].isNewline else { return false }
+        var breaks = 0
+        var low = index
+        while low > 0, chars[low - 1].isWhitespace { low -= 1 }
+        var high = low
+        while high < chars.count, chars[high].isWhitespace {
+            if chars[high].isNewline { breaks += 1 }
+            if breaks >= 2 { return true }
+            high += 1
+        }
+        return false
     }
 
     private func consumeSpaces(_ chars: [Character], from start: Int) -> Int {
