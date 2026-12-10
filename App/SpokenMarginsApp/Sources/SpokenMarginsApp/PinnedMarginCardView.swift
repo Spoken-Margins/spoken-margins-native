@@ -103,6 +103,7 @@ struct PinnedMarginCardView: View {
         case .letFriendKnow:
             if case .caughtUp(_, _, let text, _) = model.pinnedMarginCard?.stage { caughtUpShare = PlainTextShare(text: text) }
         case .dismissCaughtUp: model.noteCatchUp(.dismissed)
+        case .changeMarginDestination: model.reopenMarginDestination()
         }
     }
 
@@ -196,6 +197,8 @@ struct PinnedMarginCardBody: View {
                     .accessibilityFocused($focusedPart, equals: .headline)
                     .accessibilityIdentifier(headlineIdentifier)
                 Spacer(minLength: 8)
+                // The kept card's Change sits where a position would (#5554 Design, Screen 4); under the detail at large sizes.
+                if !isLargeText, let change = card.headlineAction { changeButton(change) }
                 if let position = card.position {
                     Text(position)
                         .font(.footnote.weight(.semibold))
@@ -215,7 +218,28 @@ struct PinnedMarginCardBody: View {
                 .accessibilityLabel(detail)
                 .accessibilityFocused($focusedPart, equals: .detail)
                 .accessibilityIdentifier("marginCard.detail")
+            if isLargeText, let change = card.headlineAction { changeButton(change) }
         }
+        // The written card turning into the kept card: the icon, the detail and Change cross-fade (#5554). Still under
+        // Reduce Motion.
+        .motionAnimation(.easeInOut(duration: 0.3), value: keptInApp)
+    }
+
+    private var keptInApp: Bool {
+        if case .savedHere(_, .keptInApp) = card.stage { return true }
+        return false
+    }
+
+    /// "Change" on the kept card (#5554): a text button, below the headline in weight, with a 44 pt hit area.
+    private func changeButton(_ action: PinnedMarginCard.Action) -> some View {
+        Button { perform(action.job) } label: { Text(action.title).minimumTapTarget() }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(AppColors.listeningAccent)
+            .transition(.opacity)
+            .accessibilityLabel("Change where your Margins go")
+            .accessibilityHint(action.hint)
+            .accessibilityFocused($focusedPart, equals: .button(action.job))
+            .accessibilityIdentifier(identifier(action.job))
     }
 
     /// The detail line. When the card's own words name a control that is drawn as an icon (the saved-answer card's
@@ -235,6 +259,7 @@ struct PinnedMarginCardBody: View {
         case .speaking, .reading, .voicePaused, .loading: "waveform"
         case .failed: "exclamationmark.triangle"
         case .comingUp, .waitingForTap, .silentHere, .upNext: "text.bubble"
+        case .savedHere(_, .keptInApp): "tray.full" // the In the app row's picture (#5554)
         case .answerSaved, .savedHere: "checkmark.circle"
         case .lastMargin, .caughtUp: "text.bubble"
         }
@@ -344,6 +369,7 @@ struct PinnedMarginCardBody: View {
         case .startEarlier: "marginCard.startEarlier"
         case .letFriendKnow: "pinnedCard.letFriendKnow"
         case .dismissCaughtUp: "pinnedCard.dismissCaughtUp"
+        case .changeMarginDestination: "marginCard.changeMarginDestination"
         }
     }
 
@@ -357,6 +383,7 @@ struct PinnedMarginCardBody: View {
         case .startEarlier: "gobackward.60"
         // A message, not Margins: the share arrow means only Share Margins on the player (#5601).
         case .letFriendKnow: "paperplane"
+        case .changeMarginDestination: "tray.full"
         }
     }
 }

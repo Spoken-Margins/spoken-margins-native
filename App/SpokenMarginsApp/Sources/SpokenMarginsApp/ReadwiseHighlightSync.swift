@@ -10,6 +10,8 @@ import SessionKitPersistence
 @MainActor
 final class ReadwiseHighlightSync: ObservableObject {
     @Published var enabled = UserDefaults.standard.bool(forKey: "readwiseHighlightsEnabled")
+    /// Sending to Readwise is on, as stored: a notes destination for "Where your Margins go" (#5554 audit).
+    nonisolated static var isEnabledStored: Bool { UserDefaults.standard.bool(forKey: "readwiseHighlightsEnabled") }
     @Published private(set) var status = "" {
         didSet { statusIsFailure = false }
     }

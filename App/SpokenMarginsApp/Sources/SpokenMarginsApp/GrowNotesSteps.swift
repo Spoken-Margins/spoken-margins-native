@@ -735,14 +735,21 @@ enum GrowNotesOpener {
 /// A grown folder's row in Settings › Notes & Files.
 struct GrownNotesDestinationRow: View {
     let row: MarginOutputCoordinator.GrownRow
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label(row.destination.name, systemImage: "folder")
-            if row.needsAccess {
-                FailureMessageLabel("Needs folder access").font(.footnote)
-            } else {
-                Text(summary).font(.footnote).foregroundStyle(AppColors.secondaryText)
+        // The same tile and name as the other notes folders on Notes & Files (#5553); its line keeps #6004's words.
+        HStack(spacing: 12) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                SettingsTile(symbol: "folder", tint: AppColors.evergreen)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.destination.name).font(.headline).foregroundStyle(AppColors.text)
+                if row.needsAccess {
+                    FailureMessageLabel("Needs folder access").font(.footnote)
+                } else {
+                    Text(summary).font(.footnote).foregroundStyle(AppColors.secondaryText)
+                }
             }
         }
         .accessibilityElement(children: .combine)
@@ -759,8 +766,9 @@ struct GrownNotesDestinationRow: View {
 struct GrownNotesDestinationSections: View {
     @ObservedObject var coordinator: MarginOutputCoordinator
     let id: String
-    @State private var choosingFolder = false
-    @State private var confirmingRemove = false
+    /// Its folder picker and Remove question open from the destination screen, outside its Form (#5615): on these
+    /// sections they closed whenever the Form re-hosted the rows, the #5610 class.
+    @Environment(\.listRowPresenter) private var presenter
 
     var body: some View {
         if let row = coordinator.grownRows.first(where: { $0.id == id }) {
@@ -770,7 +778,7 @@ struct GrownNotesDestinationSections: View {
                     Text("Notes go in \(sub.replacingOccurrences(of: "/", with: " › ")).")
                         .font(.footnote).foregroundStyle(AppColors.secondaryText)
                 }
-                Button(row.needsAccess ? "Reselect Folder" : "Change Folder", systemImage: "folder.badge.gearshape") { choosingFolder = true }
+                Button(row.needsAccess ? "Reselect Folder" : "Change Folder", systemImage: "folder.badge.gearshape") { chooseFolder() }
                 if row.needsAccess { FailureMessageLabel("Needs folder access").font(.footnote) }
             }
             Section {
@@ -800,19 +808,26 @@ struct GrownNotesDestinationSections: View {
                     coordinator.setGrownEnabled(id, !row.destination.isEnabled)
                 }
                 .disabled(row.needsAccess && !row.destination.isEnabled)
-                Button("Remove Destination", role: .destructive) { confirmingRemove = true }
-            }
-            .confirmationDialog("Remove \(row.destination.name)?", isPresented: $confirmingRemove, titleVisibility: .visible) {
-                Button("Remove Destination", role: .destructive) { coordinator.removeGrown(id) }
-            } message: {
-                Text("Notes already written stay in the folder. Your Margins stay in the Library.")
-            }
-            .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
-                switch result {
-                case .success(let url): Task { await coordinator.replaceGrownFolder(of: id, with: url) }
-                case .failure(let error): coordinator.reportFolderPickFailure(error)
-                }
+                Button("Remove Destination", role: .destructive) { confirmRemove(row.destination.name) }
             }
         }
+    }
+
+    private func chooseFolder() {
+        let coordinator = coordinator, id = id
+        presenter?.pickFolder { result in
+            switch result {
+            case .success(let url): Task { await coordinator.replaceGrownFolder(of: id, with: url) }
+            case .failure(let error): coordinator.reportFolderPickFailure(error)
+            }
+        }
+    }
+
+    private func confirmRemove(_ name: String) {
+        let coordinator = coordinator, id = id
+        presenter?.confirm(
+            "Remove \(name)?",
+            message: "Notes already written stay in the folder. Your Margins stay in the Library.",
+            choices: [("Remove Destination", .destructive, { coordinator.removeGrown(id) })])
     }
 }

@@ -108,8 +108,9 @@ public struct PinnedMarginCard: Equatable, Sendable {
         /// source, nil on text; `sentTo` is who it would go to, nil on an introduction link, which names no one (#4784).
         case answerSaved(atMs: Int?, sentTo: String?)
         /// The listener's first written Margin was just saved (#4713, hear it land): nothing to play, so the card says it is
-        /// pinned. `atMs` is its place in the source, nil on text. No buttons.
-        case savedHere(atMs: Int?)
+        /// pinned. `atMs` is its place in the source, nil on text. No buttons, except Change once the first-run "Where should
+        /// your Margins go?" closed with the Margins kept in the app (`SavedHereNote.keptInApp`, #5554).
+        case savedHere(atMs: Int?, note: SavedHereNote = .pinned)
         /// The last of a friend's Margins has played and none is ahead (`friendsLast`). `senders` is how many people's
         /// Margins the item holds; the subject names the one when there is one. `intro` when every one came through an
         /// introduction link (#4784): the card invites no answer to the sender.
@@ -224,6 +225,16 @@ public struct PinnedMarginCard: Equatable, Sendable {
         count > 1 ? "\(index) of \(count)" : nil
     }
 
+    /// What a `savedHere` card's second line and icon say (#5554 Design, Screen 4).
+    public enum SavedHereNote: Equatable, Sendable {
+        /// "That's yours now, pinned to this moment.", with a checkmark.
+        case pinned
+        /// "Kept in your Margins tab.", with the In the app row's tray, and a Change button.
+        case keptInApp
+    }
+
+    public static let keptInAppDetail = "Kept in your Margins tab."
+
     /// The card's headline (it wraps rather than being cut, #5707): "Margin from Cole", "Margin from Cole in 0:08".
     public var headline: String {
         let title = subject.title
@@ -236,7 +247,7 @@ public struct PinnedMarginCard: Equatable, Sendable {
         case .waitingForTap: return "\(title) is here"
         case .silentHere(_, let isApproximate): return "\(title) is \(isApproximate ? "about here" : "here")"
         case .upNext(let ms, let arrival): return upNextHeadline(msRemaining: ms, arrival: arrival)
-        case .answerSaved(let atMs, _), .savedHere(let atMs):
+        case .answerSaved(let atMs, _), .savedHere(let atMs, _):
             return "Your Margin is saved" + (atMs.map { " at \(SharedMarginReview.ReplyContext.clock($0))" } ?? "")
         case .lastMargin(let senders, _):
             if senders > 1 { return "That was the last of your friends' Margins" }
@@ -294,7 +305,8 @@ public struct PinnedMarginCard: Equatable, Sendable {
             // The words themselves, cut as a waiting card cuts them. Placeholder words ("Voice Margin at 12:34") say nothing.
             let shown = words.flatMap { SharedMarginPlaceholderWords.matches($0) ? nil : Self.waitingTranscript($0, playsByItself: false) }
             return shown ?? "Not read aloud. The \(noun.inSentence) plays on."
-        case .savedHere: return "That's yours now, pinned to this moment."
+        case .savedHere(_, .keptInApp): return Self.keptInAppDetail
+        case .savedHere(_, .pinned): return "That's yours now, pinned to this moment."
         case .answerSaved(_, let sentTo?): return "To send it to \(sentTo), tap Share below. You pick which of your Margins go."
         case .answerSaved(_, nil): return Self.introStaysHere
         case .lastMargin(_, true): return "Add a Margin of your own. \(Self.introStaysHere)"

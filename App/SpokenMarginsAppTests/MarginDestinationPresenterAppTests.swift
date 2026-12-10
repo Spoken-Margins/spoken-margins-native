@@ -136,4 +136,117 @@ final class MarginDestinationPresenterAppTests: XCTestCase {
         checkCalm(presenter, model)
         XCTAssertFalse(presenter.isPresented, "a friend's arrival gets Follow this show, not the question")
     }
+
+    // MARK: Kept news (#5554)
+
+    private var drawer: CatalogDrawerModel { CatalogDrawerModel(store: nil, subscriptions: { [] }, follow: { _ in "" }) }
+
+    /// A presented first-run sheet over `defaults`, then closed as `close` does.
+    private func presentAndClose(_ model: Gate1AppModel, defaults: UserDefaults,
+                                 close: (MarginDestinationPresenter) -> Void) -> MarginDestinationPresenter {
+        let presenter = MarginDestinationPresenter(defaults: defaults, isSuppressed: { false }, uiKitPresentation: { false })
+        checkCalm(presenter, model)
+        XCTAssertTrue(presenter.isPresented, "precondition: the sheet is up")
+        close(presenter)
+        presenter.isPresented = false
+        presenter.dismissed(model: model, drawer: drawer)
+        return presenter
+    }
+
+    /// A swipe with nothing chosen while the Now pane isn't showing: the card can't say it, so the banner does, with Change.
+    func testASwipeWithTheNowPaneHiddenGivesTheBannerWithChange() {
+        HearItLandState.shared.reset()
+        defer { HearItLandState.shared.reset() }
+        PlaybackPaneVisibility.shared.screenShowing = true
+        PlaybackPaneVisibility.shared.nowShowing = false // the Timeline pane is up
+        defer { PlaybackPaneVisibility.shared.screenShowing = false }
+        let model = freshModel(heard: true)
+        _ = presentAndClose(model, defaults: makeDefaults()) { _ in }
+        XCTAssertEqual(model.feedbackEvent?.message, "Kept in your Margins tab.")
+        XCTAssertEqual(model.feedbackEvent?.action?.title, "Change")
+        XCTAssertEqual(model.feedbackEvent?.symbol, "tray.full")
+        XCTAssertNil(HearItLandState.shared.aftermath.kept, "never both: the card must not also say it")
+    }
+
+    /// A tile hands the root a screen: no kept news.
+    func testATileGivesNoKeptNews() {
+        HearItLandState.shared.reset()
+        defer { HearItLandState.shared.reset() }
+        let model = freshModel(heard: true)
+        _ = presentAndClose(model, defaults: makeDefaults()) { $0.pendingAction = .meetings }
+        XCTAssertNotEqual(model.feedbackEvent?.message, "Kept in your Margins tab.")
+        XCTAssertNil(HearItLandState.shared.aftermath.kept)
+    }
+
+    /// With the written card on Now, In the app turns that card into the kept card, and no banner shows (#5554 Screen 4).
+    func testInTheAppWithTheWrittenCardUpTurnsTheCardKept() {
+        HearItLandState.shared.reset()
+        defer {
+            HearItLandState.shared.reset()
+            PlaybackPaneVisibility.shared.screenShowing = false
+            PlaybackPaneVisibility.shared.nowShowing = false
+        }
+        let model = freshModel(heard: true)
+        model.startItem(id: "item-pill")
+        let itemId = model.snapshot.itemId ?? model.selectedItem.id
+        HearItLandState.shared.aftermath.wrote(itemId: itemId, atMs: 65_000, at: Date())
+        PlaybackPaneVisibility.shared.screenShowing = true
+        PlaybackPaneVisibility.shared.nowShowing = true
+        XCTAssertTrue(model.savedCardIsOnScreen, "precondition: the written card is on screen")
+        model.feedbackEvent = nil
+        let defaults = makeDefaults()
+        _ = presentAndClose(model, defaults: defaults) { presenter in
+            _ = presenter.question.answer(.keepHere, context: presenter.context)
+            presenter.pendingAction = .keepHere
+        }
+        XCTAssertEqual(model.pinnedMarginCard?.stage, .savedHere(atMs: 65_000, note: .keptInApp))
+        XCTAssertNil(model.feedbackEvent, "the card says it; no banner on top")
+    }
+
+    /// Audit on bd41be3: Readwise, connected from My notes, takes the Margins, so the close says nothing about the app.
+    func testMyNotesThenReadwiseGivesNoKeptNews() {
+        HearItLandState.shared.reset()
+        let prior = UserDefaults.standard.object(forKey: "readwiseHighlightsEnabled")
+        defer {
+            HearItLandState.shared.reset()
+            if let prior { UserDefaults.standard.set(prior, forKey: "readwiseHighlightsEnabled") }
+            else { UserDefaults.standard.removeObject(forKey: "readwiseHighlightsEnabled") }
+        }
+        let model = freshModel(heard: true)
+        _ = presentAndClose(model, defaults: makeDefaults()) { presenter in
+            _ = presenter.question.answer(.notes, context: presenter.context)
+            UserDefaults.standard.set(true, forKey: "readwiseHighlightsEnabled") // Connect, then Done
+        }
+        XCTAssertNotEqual(model.feedbackEvent?.message, "Kept in your Margins tab.")
+        XCTAssertNil(HearItLandState.shared.aftermath.kept)
+    }
+
+    /// Audit on bd41be3: the written Margin screen replaces the playback screen, so at the save the playback screen is
+    /// gone (its onDisappear ran). The save must still see the card that the fresh screen will show on Now, and post no
+    /// "Written Margin saved." on top of it.
+    func testAWrittenFirstMarginSavedFromTheWritingScreenPostsNoSecondSavedLine() {
+        HearItLandState.shared.reset()
+        let priorTermsVersion = UserDefaults.standard.object(forKey: SpokenMarginsTerms.acceptanceVersionKey)
+        let priorTermsDate = UserDefaults.standard.object(forKey: SpokenMarginsTerms.acceptanceDateKey)
+        SpokenMarginsTerms.recordAcceptance()
+        defer {
+            HearItLandState.shared.reset()
+            for (value, key) in [(priorTermsVersion, SpokenMarginsTerms.acceptanceVersionKey),
+                                 (priorTermsDate, SpokenMarginsTerms.acceptanceDateKey)] {
+                if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+            }
+        }
+        let model = freshModel(heard: false)
+        model.startItem(id: "item-pill")
+        model.screen = .playback
+        model.beginWrittenMargin()
+        PlaybackPaneVisibility.shared.screenShowing = false // what PlaybackScreen's onDisappear leaves
+        PlaybackPaneVisibility.shared.nowShowing = false
+        model.feedbackEvent = nil
+        model.saveWrittenMargin(text: "My first written Margin")
+        guard case .savedHere? = model.pinnedMarginCard?.stage else {
+            return XCTFail("precondition: the written card shows, got \(String(describing: model.pinnedMarginCard?.stage))")
+        }
+        XCTAssertNotEqual(model.feedbackEvent?.message, "Written Margin saved.", "the card already says it")
+    }
 }
