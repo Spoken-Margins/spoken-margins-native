@@ -4,12 +4,15 @@ import SessionKit
 /// Web PDFs: a PDF shared from Safari or the share sheet, and a PDF link typed or pasted into Link or Podcast whose
 /// address has no .pdf ending, such as arXiv's `/pdf/<id>` (#758). The resolver spots those by their `%PDF-` header.
 extension Gate1AppModel {
-    /// Imports the PDF a Link-field link serves, without changing Now Playing.
-    func importPDFFromLinkField(_ url: URL) async throws -> Bool {
+    /// Imports the PDF a pasted or typed link serves. It never changes Now Playing, and its banner offers the next step as
+    /// every other add's does (#5876); a link list's PDF joins its collection instead (#3769, `reportAddedToLibrary`).
+    @discardableResult
+    func importPDFFromLinkField(_ url: URL) async throws -> (itemId: String, title: String) {
         let itemId = try await importRemotePDFInBackground(url: url, onboardingSteps: [.addedOwnSource])
-        libraryCollections.importCapture?.recordAdded(itemId) // a link list's PDF joins its collection (#3769)
-        reportConfirmation("Added the PDF to Library without changing Now Playing.")
-        return true
+        // The rows were reloaded by the import, so the new item's title is there.
+        let title = libraryItems.first { $0.id == itemId }?.title ?? "the PDF"
+        reportAddedToLibrary(title: title, itemId: itemId)
+        return (itemId, title)
     }
 
     @discardableResult
@@ -130,6 +133,12 @@ extension Gate1AppModel {
         if item.mediaType == "pdf" { PreparedSpeechHooks.texts.invalidate(itemId: item.id) }
         try await reloadLibraryRowsOffMain(store: try requireStore()) // the rows are on screen when this returns, as before (#2505)
         return recordBackgroundBrowserTextImport(item, handoff: handoff)
+    }
+
+    /// `importBrowserTextInBackground`, and whether the text was already in the Library word for word (#5523, #5876).
+    func importBrowserTextInBackgroundWithOutcome(_ handoff: BrowserTextHandoff) throws -> (itemId: String, outcome: ImportOutcome) {
+        let imported = try browserTextImportEngine().importBrowserTextInBackgroundWithOutcome(Self.sanitizedBrowserTextHandoff(handoff))
+        return (try finishBackgroundBrowserTextImport(imported.item, handoff: handoff), imported.outcome)
     }
 
     func finishBackgroundBrowserTextImport(_ item: Item, handoff: BrowserTextHandoff) throws -> String {

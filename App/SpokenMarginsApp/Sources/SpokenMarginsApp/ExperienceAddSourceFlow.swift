@@ -13,15 +13,11 @@ struct ExperienceAddSourceFlow: View {
     @State private var showsRoutePicker = true
     @State private var fileRequest: FileRequest?
     @State private var showsFileImporter = false
-    @State private var textImportError: String?
     /// What the last Files pick could not import, shown under the Files button (#2373).
     @State private var fileImportError: String?
     /// Live session (#1989, #2481, prototype).
     @State private var showsLiveSession = false
     @State private var showsSpokenNote = false
-    @FocusState private var focusedField: Field?
-
-    private enum Field { case link, title, text }
     /// `anotherQuickFolder`: Add Another Folder (#3770 Design PR 5).
     private enum FileRequest { case files, quickFolder, anotherQuickFolder }
 
@@ -39,46 +35,35 @@ struct ExperienceAddSourceFlow: View {
                 if let googleDoc = model.googleDocSteps {
                     // A private Google Doc: the copy steps take the sheet's place until Back or Close (#2998).
                     GoogleDocCopyStepsView(bottomAccessory: GoogleDocOpenButton(documentURL: googleDoc) { dismiss() })
-                } else if showsPinnedTextAction {
-                    ScrollView {
-                        pastedTextSource
-                            .padding(20)
-                            .frame(maxWidth: 720)
-                            .frame(maxWidth: .infinity)
-                    }
                 } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if let review = model.sourceLinkCandidateReview {
-                        candidateReview(review)
-                    } else if showsRoutePicker {
-                        routePicker
-                    } else {
-                        routeContent
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            if let review = model.sourceLinkCandidateReview {
+                                candidateReview(review)
+                            } else if showsRoutePicker {
+                                routePicker
+                            } else {
+                                routeContent
+                            }
+                        }
+                        .padding(20)
+                        .frame(maxWidth: 720)
+                        .frame(maxWidth: .infinity)
+                    }
+                    // The bar is this ScrollView's own inset, so the content inset includes it and the last tile scrolls
+                    // clear of it at every text size (#5754, #5876).
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if showsPasteAndGo {
+                            PasteAndGoBar { dismiss() }
+                        }
                     }
                 }
-                .padding(20)
-                .frame(maxWidth: 720)
-                .frame(maxWidth: .infinity)
             }
-                }
-            }
-            .contentMargins(
-                .bottom,
-                showsPinnedTextAction ? 16 : Build23ExperiencePolishLayout.addSourceBottomClearance,
-                for: .scrollContent
-            )
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if showsPinnedTextAction {
-                    pastedTextActions
-                } else if showsPasteAndGo {
-                    PasteAndGoBar { dismiss() }
-                }
-            }
+            .contentMargins(.bottom, Build23ExperiencePolishLayout.addSourceBottomClearance, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
             .background(AppColors.bone)
             // The copy steps' large title is their only heading (#2998).
-            .navigationTitle(model.googleDocSteps != nil ? "" : (showsPinnedTextAction ? "Add Text" : "Add to Library"))
+            .navigationTitle(model.googleDocSteps != nil ? "" : "Add to Library")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if model.googleDocSteps != nil {
@@ -96,7 +81,6 @@ struct ExperienceAddSourceFlow: View {
                 } else if showsRouteBack {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
-                            focusedField = nil
                             showsRoutePicker = true
                         } label: {
                             Image(systemName: "chevron.left")
@@ -107,14 +91,6 @@ struct ExperienceAddSourceFlow: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Close") { dismiss() }
-                }
-                // Not while the Live Session or Spoken Note cover is up: this Done clears only this sheet's own
-                // fields, and it showed over the cover's keyboard doing nothing (#3547).
-                if !showsPinnedTextAction && !showsLiveSession && !showsSpokenNote {
-                    ToolbarItemGroup(placement: .keyboard) {
-                        Spacer()
-                        Button("Done") { focusedField = nil }
-                    }
                 }
             }
             .fileImporter(
@@ -127,7 +103,8 @@ struct ExperienceAddSourceFlow: View {
                 if state == "success" { dismiss() }
             }
             .onAppear {
-                model.resetSourceLinkImportState()
+                // A link the Library card sent to review opens this sheet on its candidates or copy steps (#2998).
+                if model.sourceLinkImportState != "review" { model.resetSourceLinkImportState() }
                 model.isAddSourceSheetShowing = true
             }
             .onDisappear {
@@ -150,71 +127,28 @@ struct ExperienceAddSourceFlow: View {
         }
     }
 
-    private var pastedTextActions: some View {
-        // Keep both controls in one inset: a separate floating keyboard toolbar
-        // can overlap the primary action at accessibility sizes on iOS 27.
-        VStack(spacing: 8) {
-            Button {
-                model.importTextItem(startListening: false)
-                textImportError = model.lastError
-                if textImportError == nil { dismiss() }
-            } label: {
-                Label(dynamicTypeSize.isAccessibilitySize ? "Add" : "Add to Library", systemImage: "plus")
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(PrimaryButtonStyle())
-            .disabled(model.importText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityLabel("Add to Library")
-            .accessibilityIdentifier("create.start.button")
-            if focusedField != nil {
-                HStack {
-                    Spacer()
-                    Button { focusedField = nil } label: { Text("Done").minimumTapTarget() }
-                }
-                .tint(AppColors.evergreen)
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-        .frame(maxWidth: 720)
-        .frame(maxWidth: .infinity)
-        .background(AppColors.bone)
-    }
-
-    private var showsPinnedTextAction: Bool {
-        !showsRoutePicker && selectedRoute == .pastedText && model.sourceLinkCandidateReview == nil
-    }
-
-    /// Every route page (Link, Paste Text, Quick Folder) uses this one toolbar back, so iOS draws its glass circle (#4954).
+    /// A route page (Quick Folder) uses this one toolbar back, so iOS draws its glass circle (#4954).
     private var showsRouteBack: Bool {
         !showsRoutePicker && model.sourceLinkCandidateReview == nil
     }
 
-    /// Paste & go sits in the bottom inset of the route picker, in thumb reach at the medium detent (#145).
+    /// The paste-or-type bar sits in the bottom inset of the route picker, in thumb reach; the sheet is large only (#145,
+    /// #5876).
     private var showsPasteAndGo: Bool {
         showsRoutePicker && model.sourceLinkCandidateReview == nil && model.googleDocSteps == nil
     }
 
     private var routePicker: some View {
         VStack(alignment: .leading, spacing: 14) {
-            // The sheet's own title already says "Add to Library"; the heading asks the question the tiles answer (#4612).
-            Text("What would you like to add?")
-                .font(.title2.weight(.bold))
-                .screenTitle()
-                .foregroundStyle(AppColors.text)
+            // No heading: the sheet's title says "Add to Library", and a second one cost a third of the screen at AX5 (#5876).
             let firstSession = model.isFirstSessionOn
             let tiles = AddSourcePresentation.tiles(canSearchPodcasts: onSearchPodcasts != nil, firstSession: firstSession)
             // One column at accessibility sizes: two columns broke headline titles mid-word (#1934).
             LazyVGrid(columns: dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                // The first session (#5873) draws Import from Files full width under the two podcast tiles.
-                ForEach(tiles.filter { $0 != .spokenNote && !(firstSession && $0 == .importFromFiles) }) { tile in
+                // The first session (#5873, #5876) shows Find a Podcast and Import from Files side by side.
+                ForEach(tiles.filter { $0 != .spokenNote }) { tile in
                     routeTile(tile, firstSession: firstSession)
                 }
-            }
-            if firstSession, tiles.contains(.importFromFiles) {
-                routeTile(.importFromFiles, firstSession: true)
             }
             if FirstSession.shows(.spokenNote, isOn: firstSession, ownMarginCount: 0) {
                 // Spoken Note sits in a slim row of its own under the grid, so the six tiles above keep their rows and
@@ -287,13 +221,12 @@ struct ExperienceAddSourceFlow: View {
         case .importFromFiles:
             presentFileImporter(.files)
         case .findPodcast:
-            focusedField = nil
             onSearchPodcasts?()
         case .liveSession:
             showsLiveSession = true
         case .spokenNote:
             showsSpokenNote = true
-        case .linkOrPodcast, .pastedText, .quickFolder:
+        case .quickFolder:
             guard let route = tile.route else { return }
             selectedRoute = route
             showsRoutePicker = false
@@ -303,101 +236,11 @@ struct ExperienceAddSourceFlow: View {
     @ViewBuilder
     private var routeContent: some View {
         switch selectedRoute {
-        case .linkOrPodcast: linkSource
-        case .pastedText: pastedTextSource
+        // A link or text comes in by the bar on the picker (#5876); no tile opens these pages any more.
+        case .linkOrPodcast, .pastedText: routePicker
         case .importFromFiles: filesSource
         case .quickFolder: quickFolderSource
         }
-    }
-
-    private var linkSource: some View {
-        ExperienceSurface(tint: AppColors.evergreen) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Link or Podcast").font(.headline)
-                AppTextField("Podcast, RSS, audio, or web URL", text: $model.sourceLinkURL)
-                    .textFieldStyle(.roundedBorder)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .textContentType(.URL)
-                    .keyboardType(.URL)
-                    .focused($focusedField, equals: .link)
-                    .accessibilityIdentifier("sourceLink.url.field")
-                HStack {
-                    Button {
-                        model.pasteSourceLinkFromClipboard()
-                    } label: {
-                        Label("Paste", systemImage: "doc.on.clipboard")
-                    }
-                    .buttonStyle(.bordered)
-                    Spacer()
-                    Button {
-                        focusedField = nil
-                        _ = model.beginSourceLinkImportFromForm(startSession: false)
-                    } label: {
-                        if model.isResolvingSourceLink {
-                            ProgressView()
-                        } else {
-                            Label("Add to Library", systemImage: "plus")
-                        }
-                    }
-                    .filledActionButton()
-                    .disabled(model.sourceLinkURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.isResolvingSourceLink)
-                    // The label is swapped for a bare spinner while the link resolves; the name sits on the Button so it
-                    // never goes blank for VoiceOver (#5036).
-                    .accessibilityLabel(model.isResolvingSourceLink ? "Adding to Library" : "Add to Library")
-                    .accessibilityIdentifier("sourceLink.import.button")
-                }
-                SourceLinkImportStatusView()
-                Text("Adding a source never replaces what is already in Now Playing.")
-                    .font(.caption)
-                    .foregroundStyle(AppColors.secondaryText)
-            }
-        }
-    }
-
-    private var pastedTextSource: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                AppTextField("Title (optional)", text: $model.importTitle)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($focusedField, equals: .title)
-                    .accessibilityIdentifier("create.title.field")
-            }
-            Button {
-                model.pasteImportTextFromClipboard()
-                textImportError = model.lastError
-                guard textImportError == nil else { return }
-                model.importTextItem(startListening: false)
-                textImportError = model.lastError
-                if textImportError == nil { dismiss() }
-            } label: {
-                Label("Paste & Add", systemImage: "doc.on.clipboard")
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(minHeight: 44)
-            }
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier("create.pasteAndAdd.button")
-            Text("Text")
-                .font(.headline)
-            Text("Paste or type your text below. You can edit it before adding.")
-                .font(.caption)
-                .foregroundStyle(AppColors.secondaryText)
-            TextEditor(text: $model.importText)
-                .font(.body)
-                .scrollContentBackground(.hidden)
-                .frame(height: dynamicTypeSize.isAccessibilitySize ? 220 : 180)
-                .focused($focusedField, equals: .text)
-                .padding(8)
-                .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 12))
-                .overlay { RoundedRectangle(cornerRadius: 12).stroke(AppColors.border) }
-                .accessibilityLabel("Source text")
-                .accessibilityIdentifier("create.text.editor")
-            if let textImportError {
-                FailureMessageLabel(textImportError)
-                    .font(.subheadline)
-            }
-        }
-        .tint(AppColors.evergreen)
     }
 
     private var filesSource: some View {
@@ -568,7 +411,6 @@ struct ExperienceAddSourceFlow: View {
     static let documentContentTypes: [UTType] = [.pdf] + wordContentTypes
 
     private func presentFileImporter(_ request: FileRequest) {
-        focusedField = nil
         fileImportError = nil
         fileRequest = request
         showsFileImporter = true

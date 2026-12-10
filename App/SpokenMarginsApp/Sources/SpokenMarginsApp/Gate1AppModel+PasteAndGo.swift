@@ -1,8 +1,10 @@
 import Foundation
 import SessionKit
 
-/// Paste & go (#145): one tap adds whatever the clipboard holds, and an article the app can't read
-/// offers Safari, whose share sheet hands the rendered page back to the share extension.
+/// One door for a copied link (#5876): the Add sheet's paste-or-type bar and the Library's copied-link card both decide
+/// through `ClipboardLinkOffer.pasteResult`, and both only add (never play or follow by themselves); the banner after the
+/// add offers the next step. An article the app can't read offers Safari, whose share sheet hands the rendered page back
+/// to the share extension.
 extension Gate1AppModel {
     enum PasteAndGoOutcome: Equatable {
         /// A link went to the source-link import; its progress shows in `sourceLinkImportState`.
@@ -10,44 +12,64 @@ extension Gate1AppModel {
         case addedText
         /// A friend's share link opened as a tapped one does (#3782); its progress and failure show as a tapped link's do.
         case openingShareLink
-        /// The text holds a link list from the listener's own AI (#4683). It is read and added by a task; Paste & go's bar
-        /// watches its read in `linkListArrival.read` and closes the sheet when the list has arrived.
+        /// A book club invite opened Join (or the club), as a tapped invite does (#1799). Nothing is sent before Join.
+        case openingClubInvite
+        /// The text holds a link list from the listener's own AI (#4683). It is read and added by a task; the surface
+        /// watches its read in `linkListArrival.read`.
         case readingLinkList
         /// Nothing was created; the message says why.
         case notAdded(String)
     }
 
-    /// Routes pasted content: a link through the podcast-first link import with its article fallback,
-    /// text through the text import, and anything else to an inline message. Starts playback only for a link and
-    /// only when `startSession` says so; the Library's copied-link card (#2944) and Paste & go never do.
+    static let stillAddingMessage = "Still adding the last link. Try again in a moment."
+
+    /// The Add sheet's bar (#5876): Paste (`origin: .pasted`), or Add and Go on what was typed into the field
+    /// (`origin: .typed`). Pasted text becomes an item; typed words that aren't a link are refused. Starts playback only
+    /// for a link and only when `startSession` says so; the bar never does.
     @discardableResult
-    func pasteAndGo(_ content: String?, html: String? = nil, startSession: Bool = false) -> PasteAndGoOutcome {
-        // A reply from the listener's own AI holds a link list (#4683). The marker is checked first, so a friend's share
-        // link inside a brief doesn't hijack it; text without the marker never takes this path.
-        if let content {
-            switch LinkListArrivalPlan.classifyPaste(content) {
-            case .notALinkList:
-                break
-            case .aiRules:
-                // A reply from the listener's AI with its rules block (#4050): never added as text, read for Rules.
-                guard !linkListArrivalIsBusy else { return .notAdded(Self.collectionImportBusyMessage) }
-                beginAIRulesReply(content, surface: .pasteAndGo)
-                return .readingLinkList
-            case .assistantPrompt:
-                // The prompt the app gave the listener holds an example list; it must never be added as a brief.
-                return .notAdded(LinkListArrivalPlan.assistantPromptMessage)
-            case .mightBeLinkList, .mightBeUnmarkedList:
-                // An unmarked JSON list is refused off the main actor rather than read aloud as text (#5472); other
-                // text that names "entries" comes back to the route below.
-                guard !linkListArrivalIsBusy else { return .notAdded(Self.collectionImportBusyMessage) }
-                beginPastedLinkList(content, html: html, startSession: startSession)
-                return .readingLinkList
-            }
-        }
-        return pasteAndGoWithoutLinkList(content, html: html, startSession: startSession)
+    func pasteAndGo(
+        _ content: String?, html: String? = nil, origin: ClipboardLinkOffer.PasteOrigin = .pasted, startSession: Bool = false
+    ) -> PasteAndGoOutcome {
+        pasteThroughTable(content, surface: .bar, origin: origin, html: html, startSession: startSession)
     }
 
-    /// Paste & go as it was before link lists: a link, a friend's share link or text.
+    /// The bar's Add button and the keyboard's Go: what the listener typed (or pasted by long-press) into the field.
+    @discardableResult
+    func addTypedSourceLink() -> PasteAndGoOutcome {
+        pasteAndGo(sourceLinkURL, origin: .typed)
+    }
+
+    /// Every paste surface's one route (#5472, #5876): the card, Your AI, Rules and the bar. A list goes to the arrival, a
+    /// link to the source-link import (a friend's share link to its review), a club invite to Join, pasted text (bar only)
+    /// to the text import, and anything else to the surface's message.
+    func pasteThroughTable(
+        _ content: String?, surface: ClipboardLinkOffer.Surface, origin: ClipboardLinkOffer.PasteOrigin = .pasted,
+        html: String? = nil, startSession: Bool = false, showsOwnArrival: Bool = false
+    ) -> PasteAndGoOutcome {
+        let result = ClipboardLinkOffer.pasteResult(for: content, surface: surface, origin: origin)
+        switch result {
+        case .linkList(let text), .maybeUnmarkedList(let text):
+            // An unmarked JSON list is refused off the main actor rather than read aloud as text (#5472).
+            guard !linkListArrivalIsBusy else { return .notAdded(Self.collectionImportBusyMessage) }
+            beginAIReply(text, surface: surface, html: html, startSession: startSession, showsOwnArrival: showsOwnArrival)
+            return .readingLinkList
+        case .aiRules(let text):
+            // A reply from the listener's AI with its rules block (#4050): never added as text, read for Rules.
+            guard !linkListArrivalIsBusy else { return .notAdded(Self.collectionImportBusyMessage) }
+            beginAIRulesReply(text, surface: LinkListPasteRead.Surface(surface))
+            return .readingLinkList
+        case .link(let url):
+            return pasteAndGoWithoutLinkList(url.absoluteString, html: html, startSession: startSession)
+        case .clubInvite(let url):
+            return openPastedClubInvite(url, startSession: startSession)
+        case .text(let title, let body):
+            return addPastedText(title: title, body: body, html: html)
+        case .unusable, .assistantPrompt, .notALink, .nothingPasted:
+            return .notAdded(result.message(on: surface) ?? YourAIWords.notAList)
+        }
+    }
+
+    /// A link, a friend's share link or text, once the table has ruled out a list.
     func pasteAndGoWithoutLinkList(_ content: String?, html: String? = nil, startSession: Bool = false) -> PasteAndGoOutcome {
         switch PasteIntake.classify(content) {
         case .shareLink(let url):
@@ -57,23 +79,34 @@ extension Gate1AppModel {
             sourceLinkURL = url.absoluteString
             guard beginSourceLinkImportFromForm(startSession: startSession) else {
                 return .notAdded(isResolvingSourceLink
-                    ? "Still adding the last link. Try again in a moment."
+                    ? Self.stillAddingMessage
                     : sourceLinkImportMessage ?? "This link could not be added.")
             }
             return .resolvingLink
         case .intake(.text(let title, let body)):
-            // Leave whatever the listener was typing on the Text route as it was.
-            let draft = (title: importTitle, text: importText)
-            defer { (importTitle, importText) = draft }
-            importTitle = title
-            importText = Self.pastedSourceText(plainText: body, html: html)
-            lastError = nil
-            importTextItem(startListening: false)
-            if let lastError { return .notAdded(lastError) }
-            return .addedText
+            return addPastedText(title: title, body: body, html: html)
         case .intake(.unusable(let reason)):
             return .notAdded(reason.message)
         }
+    }
+
+    /// Copied text, added as a text item named the way Paste & go named it, with the headings its HTML copy kept.
+    func addPastedText(title: String, body: String, html: String?) -> PasteAndGoOutcome {
+        // Leave the text import's own draft fields as they were.
+        let draft = (title: importTitle, text: importText)
+        defer { (importTitle, importText) = draft }
+        importTitle = title
+        importText = Self.pastedSourceText(plainText: body, html: html)
+        lastError = nil
+        importTextItem(startListening: false)
+        if let lastError { return .notAdded(lastError) }
+        return .addedText
+    }
+
+    /// A club invite's `/c/` link is joined, never read as a web page (#1799). A build without clubs takes it as a link.
+    private func openPastedClubInvite(_ url: URL, startSession: Bool) -> PasteAndGoOutcome {
+        guard clubs.open(url) else { return pasteAndGoWithoutLinkList(url.absoluteString, startSession: startSession) }
+        return .openingClubInvite
     }
 
     /// The Link field's article fallback (#144, #223) for a page with no audio. When the page can't be read,

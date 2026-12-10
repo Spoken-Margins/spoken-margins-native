@@ -1275,9 +1275,9 @@ final class Gate1AppModel: ObservableObject {
     func importBrowserTextItem(_ handoff: BrowserTextHandoff, opensItem: Bool = true) -> String? {
         do {
             if hasActiveSession || (!opensItem && !handoff.requestedContinuation.startSession) {
-                let itemId = try importBrowserTextInBackground(handoff)
+                let (itemId, outcome) = try importBrowserTextInBackgroundWithOutcome(handoff) // .alreadyHere is said (#5876)
                 if opensItem { openItem(id: itemId) } // #1437: a share shows its item whatever is in Now Playing; playback is untouched
-                reportAddedToLibrary(title: handoff.source.title, itemId: itemId)
+                reportAddedToLibrary(title: handoff.source.title, itemId: itemId, alreadyHere: outcome == .alreadyHere)
                 return itemId
             }
             let store = try requireStore()

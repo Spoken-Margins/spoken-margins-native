@@ -50,7 +50,8 @@ extension Gate1AppModel {
         await perform { _ in candidate }
     }
 
-    private func followLinkWithUndo(_ link: String) async -> FollowLinkOutcome {
+    /// Also the Added banner's Follow after a show's link was added (#5876).
+    func followLinkWithUndo(_ link: String) async -> FollowLinkOutcome {
         guard !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .stopped(nil) }
         // A book club invite opens Join (#1799). It is never fetched as a feed or list: nothing is sent before Join.
         if ClubsFeature.built {

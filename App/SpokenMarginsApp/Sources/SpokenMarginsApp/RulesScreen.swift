@@ -291,7 +291,7 @@ struct RulesScreen: View {
         case .notAdded(let message):
             aiPaste = .refused(message)
             AccessibilityNotification.Announcement(message).post()
-        case .resolvingLink, .addedText, .openingShareLink:
+        case .resolvingLink, .addedText, .openingShareLink, .openingClubInvite:
             aiPaste = .idle
         }
     }

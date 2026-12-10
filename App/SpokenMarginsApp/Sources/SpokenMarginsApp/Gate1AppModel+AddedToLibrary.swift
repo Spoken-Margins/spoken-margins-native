@@ -1,14 +1,18 @@
 import Foundation
 import SessionKit
 
-/// #784: "Added <title> to Library." gets a Play now button when nothing is in Now Playing.
-/// Nothing plays by itself: only the tap starts the item, and only if Now Playing is still empty then.
+/// #784, #5876: "Added <title> to Library." gets one next step: Play now when nothing is in Now Playing, Play next when
+/// something is, or Follow for a show's link the listener doesn't follow yet. Nothing plays or follows by itself: only
+/// the tap does, and Play now only if Now Playing is still empty then.
 extension Gate1AppModel {
     var nowPlayingIsEmpty: Bool {
         AddedToLibraryConfirmation.nowPlayingIsEmpty(sessionId: snapshot.sessionId, phase: snapshot.phase)
     }
 
-    func reportAddedToLibrary(title: String, itemId: String) {
+    /// - Parameters:
+    ///   - show: the show a copied show's link added the newest episode of (`ShowLinkRule`); nil for anything else.
+    ///   - alreadyHere: the import found the same text already in the Library (an article added again).
+    func reportAddedToLibrary(title: String, itemId: String, show: ShowOffer? = nil, alreadyHere: Bool = false) {
         if let capture = libraryCollections.importCapture { // a collection import says it once, at the end (#3769)
             capture.recordAdded(itemId)
             startPublicSourceCheck(itemId: itemId)
@@ -19,15 +23,50 @@ extension Gate1AppModel {
         diagnostics["addedToLibraryVisibility"] = LibraryCollectionListEngine.addedItemVisibility(
             itemId: itemId, rows: libraryItems, collections: libraryCollectionsShown.collections, query: libraryQuery,
             mode: libraryCollections.viewMode)
-        startPublicSourceCheck(itemId: itemId) // the listener added this item: the one moment to look at its public copy (#3449)
-        let confirmation = AddedToLibraryConfirmation(title: title, nowPlayingIsEmpty: nowPlayingIsEmpty)
-        let playNow = confirmation.offersPlayNow ? UserFeedbackEvent.Action(
-            title: "Play now",
-            accessibilityLabel: AddedToLibraryConfirmation.playNowAccessibilityLabel(title: title),
-            identifier: "app.feedback.playNow",
-            perform: { [weak self] in self?.playNowAfterAdding(itemId: itemId) }
-        ) : nil
-        reportConfirmation(confirmation.message, action: playNow)
+        if !alreadyHere {
+            startPublicSourceCheck(itemId: itemId) // the listener added this item: the one moment to look at its public copy (#3449)
+        }
+        let confirmation = AddedToLibraryConfirmation(
+            title: title, nowPlayingIsEmpty: nowPlayingIsEmpty, show: show, showIsFollowed: show.map(isFollowing) ?? false)
+        let message = alreadyHere
+            ? AddedToLibraryConfirmation.message(for: .alreadyHere, title: title) ?? confirmation.message
+            : confirmation.message
+        reportConfirmation(message, action: nextStepAction(confirmation.nextStep, title: title, itemId: itemId))
+    }
+
+    /// The banner's one action for the next step (#5876).
+    private func nextStepAction(_ step: AddedToLibraryConfirmation.NextStep, title: String, itemId: String) -> UserFeedbackEvent.Action {
+        switch step {
+        case .playNow:
+            UserFeedbackEvent.Action(
+                title: "Play now",
+                accessibilityLabel: AddedToLibraryConfirmation.playNowAccessibilityLabel(title: title),
+                identifier: "app.feedback.playNow",
+                perform: { [weak self] in self?.playNowAfterAdding(itemId: itemId) })
+        case .playNext:
+            // Its own "<title> plays next." replaces this banner.
+            UserFeedbackEvent.Action(
+                title: "Play next",
+                accessibilityLabel: AddedToLibraryConfirmation.playNextAccessibilityLabel(title: title),
+                identifier: "app.feedback.playNext",
+                perform: { [weak self] in self?.queuePlayNext(itemId: itemId) })
+        case .follow(let show):
+            // The Follow sheet's follow-by-link path, with its "Following <Show>." line and Undo.
+            UserFeedbackEvent.Action(
+                title: "Follow",
+                accessibilityLabel: AddedToLibraryConfirmation.followAccessibilityLabel(show: show.title),
+                identifier: "app.feedback.follow",
+                perform: { [weak self] in
+                    Task { @MainActor [weak self] in _ = await self?.followLinkWithUndo(show.feedURL.absoluteString) }
+                })
+        }
+    }
+
+    /// Whether the listener already follows the offered feed, compared as the follow path names a subscription: by the
+    /// feed's address, lowercased (`FollowedSourceCoordinator.follow(candidate:)`).
+    func isFollowing(_ show: ShowOffer) -> Bool {
+        let address = show.feedURL.absoluteString.lowercased()
+        return feedSubscriptions.contains { $0.source.canonicalURL.lowercased() == address }
     }
 
     /// #828: Safari shares imported at launch or foreground. One item gets the usual confirmation with Play now;
