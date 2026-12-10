@@ -104,7 +104,12 @@ struct ExperienceAddSourceFlow: View {
             }
             .onAppear {
                 // A link the Library card sent to review opens this sheet on its candidates or copy steps (#2998).
-                if model.sourceLinkImportState != "review" { model.resetSourceLinkImportState() }
+                if model.sourceLinkImportState != "review", !model.isResolvingSourceLink {
+                    model.resetSourceLinkImportState()
+                    // A link left by a failed or cancelled add would turn Paste into Add: the sheet opens on Paste, so a
+                    // copied link is still one tap (#5876).
+                    model.sourceLinkURL = ""
+                }
                 model.isAddSourceSheetShowing = true
             }
             .onDisappear {

@@ -39,6 +39,8 @@ final class ShowLinkRuleTests: XCTestCase {
             case Self.feedURL: return feed
             case let s where s.contains("podcasts.apple.com"): return Self.applePage
             case let s where s.contains("show.example.com"): return Self.episodePage
+            case "https://example.com/paper.pdf": return Data("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n".utf8)
+            case "https://example.com/post": return Data("<html><head><title>Birds</title></head><body><p>Words.</p></body></html>".utf8)
             default: throw URLError(.fileDoesNotExist)
             }
         }
@@ -85,6 +87,18 @@ final class ShowLinkRuleTests: XCTestCase {
         let episode = "https://podcasts.apple.com/us/podcast/episode-2/id123456?i=1000999"
         XCTAssertNil(ShowLinkRule.offer(copiedURL: episode, result: feedRead))
         XCTAssertNotNil(ShowLinkRule.offer(copiedURL: "https://podcasts.apple.com/us/podcast/episode-2/id123456", result: feedRead))
+    }
+
+    /// The rest of the paste table's rows after `.link`: a PDF link goes to the PDF import and an article link to the
+    /// article reader (`importResolvedSourceLink`), and neither is a show.
+    func testAPDFAndAnArticleRouteApartAndAreNeitherAShow() throws {
+        let pdf = try resolve("https://example.com/paper.pdf")
+        XCTAssertTrue(pdf.isPDFDocument, "\(pdf.status) \(String(describing: pdf.failureReason))")
+        XCTAssertNil(ShowLinkRule.offer(copiedURL: "https://example.com/paper.pdf", result: pdf))
+        let article = try resolve("https://example.com/post")
+        XCTAssertFalse(article.isPDFDocument)
+        XCTAssertNotEqual(article.status, .playable, "an article page has no episode to play")
+        XCTAssertNil(ShowLinkRule.offer(copiedURL: "https://example.com/post", result: article))
     }
 
     func testNothingPlayableOffersNothing() {

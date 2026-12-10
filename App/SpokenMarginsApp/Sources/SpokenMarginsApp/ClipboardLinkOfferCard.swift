@@ -96,6 +96,15 @@ final class ClipboardLinkOfferModel: ObservableObject {
     /// A new copy replaced the one whose note shows.
     func clearFailure() { showsFailure = false }
 
+    /// The card's X. While busy it ends the busy state too, so a result the Library never saw (its row scrolled away, or
+    /// another tab showing) can't leave the card stuck on "Adding the link…" (#5876). The import itself goes on, and its
+    /// banner still shows.
+    func dismiss() {
+        offer.endBusy()
+        isReadingList = false
+        markHandled()
+    }
+
     /// Dismissed, added, or the Add sheet opened: this copy isn't offered again. Nothing is settled while the card's
     /// own import runs (`ClipboardLinkOffer.markHandled`).
     func markHandled() {
@@ -227,18 +236,21 @@ struct ClipboardLinkOfferCard: View {
     @ViewBuilder
     private var line: some View {
         if clipboard.isAdding || clipboard.isReadingList {
-            // Busy: Paste and X are hidden until the import has a result (#5876).
+            // Busy: Paste is hidden until the import has a result (#5876). X stays, so the card can always be closed.
             HStack(spacing: 10) {
-                ProgressView()
-                Text(clipboard.isReadingList ? YourAIWords.readingList : "Adding the link…")
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text(clipboard.isReadingList ? YourAIWords.readingList : "Adding the link…")
+                        .font(.subheadline)
+                        .foregroundStyle(AppColors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("library.clipboardLink.busy")
                 Spacer(minLength: 0)
+                dismissButton
             }
             .frame(minHeight: TapTarget.minimum)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("library.clipboardLink.busy")
         } else if dynamicTypeSize.isAccessibilitySize {
             // At accessibility sizes the icon, title and X share the top row and the title wraps; Paste goes full width
             // below them, so nothing is crushed (#1934, #5876).
@@ -308,7 +320,7 @@ struct ClipboardLinkOfferCard: View {
         Button {
             if clipboard.labelsReply { clipboard.endReplyExpectation() }
             message = nil
-            clipboard.markHandled()
+            clipboard.dismiss()
         } label: {
             Image(systemName: "xmark")
                 .frame(width: TapTarget.minimum, height: TapTarget.minimum)
