@@ -468,8 +468,16 @@ final class MarginOutputCoordinator: ObservableObject {
         return nil
     }
 
+    /// A folder that doesn't exist yet (a grown notes folder before its first note) is resolved through its nearest
+    /// existing parent, so it is spelled the same way as one that does.
     nonisolated static func comparablePath(_ url: URL) -> String {
-        url.resolvingSymlinksInPath().standardizedFileURL.path
+        let standardized = url.standardizedFileURL
+        let path = standardized.path
+        if path == "/" || path.isEmpty || FileManager.default.fileExists(atPath: path) {
+            return standardized.resolvingSymlinksInPath().standardizedFileURL.path
+        }
+        let parent = comparablePath(standardized.deletingLastPathComponent())
+        return (parent == "/" ? "" : parent) + "/" + standardized.lastPathComponent
     }
 
     /// The "Where should this go?" sheet's folder pick (#5550). A new destination is added paused, like any new one, so
