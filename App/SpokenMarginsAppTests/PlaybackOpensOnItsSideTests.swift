@@ -1,3 +1,4 @@
+import SessionKit
 import SwiftUI
 import XCTest
 @testable import SpokenMarginsApp
