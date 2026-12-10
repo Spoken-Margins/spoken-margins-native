@@ -169,12 +169,19 @@ extension Gate1AppModel {
         // After this snapshot change has settled: starting a session writes the snapshot again. The queue moved on
         // by itself, so no new publisher page is read for it (#4640, the 2026-10-21 rule).
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            defer { if PlayQueueController.advanceInFlight == next { PlayQueueController.advanceInFlight = nil } }
+            guard let self else { PlayQueueController.advanceInFlight = nil; return }
             hangTelemetry.labels.scoped("playQueueAdvance") { _ = startItem(id: next, trigger: .queueAdvance) }
             let started = snapshot.itemId == next // `activeItemId` is set before a start that can still be refused
-            if !started, PlayQueueController.carriedSleepTimerItemId == next { PlayQueueController.carriedSleepTimerItemId = nil }
             recordDeveloperDiagnostic("playQueue.advance", (started ? decision : .skipped(.startRefused)).diagnosticFields)
+            // A Spoken Note may be started a moment later through its chosen version (`startSpokenNoteThroughChosenVersion`):
+            // the advance stays in flight, and the carried timer stays keyed to it, until that start reaches a session
+            // (`cancelSleepTimerUnlessCarried` ends the gap), with a ceiling so Next can't stay held if it never comes.
+            guard !started, next.hasPrefix(SpokenNoteItem.itemId(forNoteId: "")) else {
+                if PlayQueueController.advanceInFlight == next { PlayQueueController.advanceInFlight = nil }
+                return
+            }
+            try? await Task.sleep(for: .seconds(30))
+            if PlayQueueController.advanceInFlight == next { PlayQueueController.advanceInFlight = nil }
         }
     }
 }

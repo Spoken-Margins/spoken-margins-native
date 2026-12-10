@@ -86,7 +86,11 @@ extension Gate1AppModel {
     /// A new item is starting: the timer ends as for any new start, unless the queue's own advance carried a minutes
     /// timer into this very item (#5736). The carry is keyed by the item, not by how it starts, so every route that
     /// starts it (a Spoken Note's chosen version starts it a second time) keeps the timer; any other item clears it.
+    /// The carry lasts while the timer runs, so a later start of that same item (from the Library, or a Spoken Note's
+    /// version restart) keeps it too; that is the price of keying it by item rather than by trigger.
+    /// Any start that reaches here also ends the queue's advance gap, so Next is offered again.
     func cancelSleepTimerUnlessCarried(into itemId: String) {
+        PlayQueueController.advanceInFlight = nil
         if let carried = PlayQueueController.carriedSleepTimerItemId, carried == itemId, sleepTimerIsActive { return }
         cancelSleepTimer()
     }
