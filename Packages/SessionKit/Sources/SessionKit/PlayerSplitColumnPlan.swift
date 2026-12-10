@@ -135,8 +135,31 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
         private var provisionalSettles = 0
         /// After this many provisional settles the plan is confirmed anyway, so a height that wobbles can't keep it open.
         static let provisionalLimit = 8
+        /// The layouts the column has drawn (`layoutPassed`), the pass `settleForLayout` reads its inputs in.
+        public private(set) var layoutPasses = 0
 
         public init() {}
+
+        /// Changes with every provisional settle. The app draws a hidden height from it, so the settle's own layout runs
+        /// and reports itself (`layoutPassed`) even when no other height moves; then it settles again.
+        public var layoutEcho: Int { provisionalSettles }
+
+        /// A provisional plan waits for the layout it asked for, then settles again.
+        public var awaitsLayout: Bool { plan != nil && !isConfirmed }
+
+        /// Whether the column holds the title as far as the Margins pane is concerned: the first confirmed plan's title
+        /// under this key, else the provisional plan's. The pane's own title line changes only at a key change, even
+        /// when a Margin coming up later takes the title's room in the column (#5623 Design, audit on 81b9ff5).
+        public var columnHoldsTitle: Bool { confirmedTitle ?? plan?.title ?? false }
+        private var confirmedTitle: Bool?
+
+        /// The column drew a layout. Call it from a geometry change the layout reports, never from a settle.
+        public mutating func layoutPassed() { layoutPasses &+= 1 }
+
+        /// `settle` with the inputs read in the last layout the column reported.
+        public mutating func settleForLayout(key: Key, inputs: Inputs) -> PlayerSplitColumnPlan? {
+            settle(key: key, inputs: inputs, pass: layoutPasses)
+        }
 
         /// The key changed, or is new: the held plan when it is the same key, and otherwise nil until `settle`, while
         /// the pane draws `measuring`.
@@ -150,6 +173,7 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
             lastInputs = nil
             lastPass = nil
             provisionalSettles = 0
+            confirmedTitle = nil
             return nil
         }
 
@@ -187,6 +211,7 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
             if isConfirmed {
                 if decided.pill == .columnLane { laneHeld = true }
                 if inputs.marginAhead { laneDecided = true }
+                if confirmedTitle == nil { confirmedTitle = decided.title }
             }
             plan = decided
             return decided

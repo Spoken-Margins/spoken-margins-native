@@ -159,6 +159,47 @@ final class PlayerSplitColumnPlanTests: XCTestCase {
         XCTAssertFalse(stuck.isConfirmed, "settles from one pass don't count toward the limit")
     }
 
+    /// Audit on 81b9ff5: the app counted a pass per settle, so a re-settle it queued itself was always a pass of its
+    /// own. Run before the layout its provisional plan asked for, it read the first settle's stale heights, agreed with
+    /// them, and confirmed the pill over the first Margin. A pass is a layout the column drew after the last settle.
+    func testASettleBeforeTheLayoutItAskedForNeverConfirms() {
+        var (hold, _) = confirmed(key(.now), inputs(column: 300, core: 204, row: 44, title: 58))
+        XCTAssertNil(hold.begin(key: key(.margins)))
+        let staleNowDock = inputs(column: 300, core: 260, title: 58, ahead: true)
+        let echo = hold.layoutEcho
+        XCTAssertEqual(hold.settleForLayout(key: key(.margins), inputs: staleNowDock)?.pill, .overPane)
+        XCTAssertTrue(hold.awaitsLayout)
+        XCTAssertNotEqual(hold.layoutEcho, echo, "a provisional settle asks for a layout")
+        XCTAssertEqual(hold.settleForLayout(key: key(.margins), inputs: staleNowDock)?.pill, .overPane)
+        XCTAssertFalse(hold.isConfirmed, "no layout has run since the first settle")
+        hold.layoutPassed()
+        let compactDock = inputs(column: 300, core: 204, title: 58, ahead: true)
+        XCTAssertEqual(hold.settleForLayout(key: key(.margins), inputs: compactDock)?.pill, .columnLane)
+        XCTAssertFalse(hold.isConfirmed)
+        hold.layoutPassed()
+        XCTAssertEqual(hold.settleForLayout(key: key(.margins), inputs: compactDock)?.pill, .columnLane)
+        XCTAssertTrue(hold.isConfirmed)
+        XCTAssertFalse(hold.awaitsLayout)
+    }
+
+    /// Audit on 81b9ff5: on Margins past the last Margin the column held the title, so the pane left its own title line
+    /// out. A drag back before a Margin gave the title's room to the pill, and the pane's line came back, moving the list
+    /// a line while the listener read. The pane's line follows the first confirmed plan, and changes only with the key.
+    func testTheMarginsPanesTitleLineChangesOnlyWithTheKey() {
+        var hold = PlayerSplitColumnPlan.Hold()
+        _ = hold.begin(key: key())
+        XCTAssertFalse(hold.columnHoldsTitle, "nothing is decided while the key is measured")
+        let past = inputs(column: 300, core: 204, title: 58)
+        _ = hold.settle(key: key(), inputs: past)
+        _ = hold.settle(key: key(), inputs: past)
+        XCTAssertTrue(hold.columnHoldsTitle)
+        let draggedBack = hold.settle(key: key(), inputs: inputs(column: 300, core: 204, title: 58, ahead: true))
+        XCTAssertEqual(draggedBack?.title, false, "the pill takes the title's room")
+        XCTAssertTrue(hold.columnHoldsTitle, "the pane's own title line stays out under the same key")
+        _ = hold.begin(key: key(size: 3))
+        XCTAssertFalse(hold.columnHoldsTitle, "a new key decides again")
+    }
+
     func testNowWaitsForItsRowToBeMeasured() {
         var hold = PlayerSplitColumnPlan.Hold()
         _ = hold.begin(key: key(.now))
