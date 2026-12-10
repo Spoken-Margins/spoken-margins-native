@@ -38,7 +38,7 @@ final class AddedToLibraryConfirmationTests: XCTestCase {
                            row.step, "\(row)")
         }
         let added = AddedToLibraryConfirmation(title: "Episode 9", nowPlayingIsEmpty: true, show: show)
-        XCTAssertEqual(added.message, "Added the newest The Example Show episode.")
+        XCTAssertEqual(added.message, "Added the newest episode of The Example Show.")
         XCTAssertEqual(added.nextStep, .follow(show))
         XCTAssertEqual(AddedToLibraryConfirmation.playNextAccessibilityLabel(title: "Episode 9"), "Play next, Episode 9")
         XCTAssertEqual(AddedToLibraryConfirmation.followAccessibilityLabel(show: "The Example Show"), "Follow, The Example Show")

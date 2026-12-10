@@ -22,7 +22,7 @@ public struct AddedToLibraryConfirmation: Equatable, Sendable {
     }
 
     public init(title: String, nowPlayingIsEmpty: Bool, show: ShowOffer? = nil, showIsFollowed: Bool = false) {
-        message = show.map { "Added the newest \($0.title) episode." } ?? "Added \(title) to Library."
+        message = show.map { "Added the newest episode of \($0.title)." } ?? "Added \(title) to Library."
         nextStep = Self.nextStep(nowPlayingIsEmpty: nowPlayingIsEmpty, show: show, showIsFollowed: showIsFollowed)
     }
 

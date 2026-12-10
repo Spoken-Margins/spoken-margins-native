@@ -1000,6 +1000,7 @@
     "design_ref": null
    },
    "status": "shipped",
+   "distinct_because": "the follow job's own paste, on the sheet opened to follow (#5876 keeps it): it follows the copied show; the add job's one door is the Add sheet bar and its Library card, whose Added banner offers Follow for a show's link",
    "notes": "One sheet whose only job is following (FollowSheet.swift:4). Empty Following also offers 'Paste a feed link' (ExperienceSourcesScreen.swift:223), which follows a copied link at once. #3205 had no Design comment.",
    "role": "step"
   },
