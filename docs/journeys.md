@@ -567,6 +567,27 @@ Not testable in a simulator: a photo of a page taken on the phone, and Margins s
 
 The script for this journey is not written: scripts follow breaks found on the phone.
 
+## J22 — Sleep timer with a queue
+
+A listener with more queued falls asleep and playback stops where they said: at the end of the item, or after their minutes, wherever those fall in the queue (#5736). Manual: no scripted test.
+
+**Starting state:** three downloaded podcast episodes A, B and C, with A open on Now Playing and B then C in the play queue.
+
+1. Play A. Tap More, then the moon chip in Listening options.
+   - Pass: the popover leads with **End of Episode** and A's minutes left (`playback.sleepTimer.endOfItem`), then four chips 15, 30, 45 and 60 min. End of Chapter shows only for an episode with chapters, before its last.
+2. Tap **End of Episode**, then Done.
+   - Pass: the popover closes, the moon reads A's minutes, and Now Playing's tag reads "Sleep at episode end". Reopen the moon: the readout, "Stops when this episode ends", a strip with the moon at the end of the first segment, **+15 min** and **Turn Off**.
+3. Skip to the last few seconds of A and let it end.
+   - Pass: nothing else starts. A banner says "Stopped at the end of the episode." The dock offers **Next**, and the Library's play queue still lists B then C.
+4. Tap **Next**.
+   - Pass: B starts from its own place and leaves the queue; C stays.
+5. Set **15 min** with less than 15 minutes left in B, lock the simulator, and wait for B to end.
+   - Pass: C starts by itself and the countdown carries on without resetting; the cue, fade and pause come inside C when the 15 minutes are up.
+
+Not testable in a simulator: the cue and fade by ear, and real locked background playback; those are the owner's device.
+
+The script for this journey is not written: scripts follow breaks found on the phone.
+
 ## Writing scripted journeys
 
 The Test Desk keeps this guide. Threads writing a first pass follow it, and the desk corrects it when a script teaches it something.

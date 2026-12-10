@@ -23,6 +23,8 @@ public struct SourceNoun: Equatable, Sendable {
     public static let text = SourceNoun(capitalized: "Text", inSentence: "text")
     /// An imported meeting transcript (#2997): "Transcript paused…", "Your thoughts on this transcript".
     public static let transcript = SourceNoun(capitalized: "Transcript", inSentence: "transcript")
+    /// A Spoken Note (#5736): "End of Note", "Sleep at note end".
+    public static let note = SourceNoun(capitalized: "Note", inSentence: "note")
 
     public init(contentType: LibraryContentTypeFilter) {
         switch contentType {

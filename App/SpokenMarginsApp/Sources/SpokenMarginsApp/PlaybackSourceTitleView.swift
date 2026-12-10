@@ -10,6 +10,8 @@ struct PlaybackSourceTitleView: View {
     var sourceName: String?
     let sleepTimerState: SleepTimerState
     let sleepTimerRemainingSeconds: Int?
+    /// What the listener calls the item, for the End of Item tag: "Sleep at episode end" (#5736).
+    var sleepTimerNoun: SourceNoun = .text
     let showItem: () -> Void
     /// At the top of the landscape split's column (#5490): `.title3` serif bold in up to two lines, with the sleep tag
     /// under it so the title has the column's whole width. The screen puts it there only when it fits whole
@@ -51,7 +53,7 @@ struct PlaybackSourceTitleView: View {
             .accessibilityInputLabels(mode.voiceControlNames(title: title, sourceName: sourceName).map { Text($0) })
             .accessibilityIdentifier("playback.itemTitle.button")
 
-            PlaybackSleepTagView(state: sleepTimerState, remainingSeconds: sleepTimerRemainingSeconds)
+            PlaybackSleepTagView(state: sleepTimerState, remainingSeconds: sleepTimerRemainingSeconds, noun: sleepTimerNoun)
                 .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
         }
     }

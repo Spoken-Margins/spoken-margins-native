@@ -7,6 +7,13 @@ import SessionKit
 @MainActor
 enum PlayQueueController {
     private(set) static var queue: PlayQueue?
+    /// The item the queue's advance is starting, from the moment it leaves the queue until its start has run, started
+    /// or refused (#5736). Memory only: after a relaunch nothing is in flight. "Next" is held while it is set, so a tap in
+    /// that gap can't start the item after it.
+    static var advanceInFlight: String?
+    /// The item a minutes sleep timer was carried into by the queue's advance (#5736). Memory only, never written to the
+    /// queue file. A start of this item keeps the timer; a start of any other item, Turn Off and the timer's end clear it.
+    static var carriedSleepTimerItemId: String?
 
     static func current(_ model: Gate1AppModel) -> PlayQueue {
         if let queue { return queue }
@@ -61,11 +68,12 @@ extension Gate1AppModel {
 
     /// The queued item the chapter row's "Next in queue" starts, or nil where it isn't offered (#3914). Not while a Skim
     /// summary plays: the slot is dimmed then even with a chapter ahead, and it must not turn into Next in queue
-    /// on an earlier chapter. Not once the item has finished either: the queue is advancing by itself then. It has already
-    /// taken the next item off the queue and starts it a moment later, and a tap in that gap would start the item
-    /// after it and lose it when the advance's own start replaced it.
+    /// on an earlier chapter. Not while the queue is advancing by itself either: it has already taken the next item off
+    /// the queue and starts it a moment later, and a tap in that gap would start the item after it and lose it when the
+    /// advance's own start replaced it. A finished item the queue didn't advance from (a sleep timer held it, #5736, or a
+    /// relaunch) offers Next, so the listener can start the morning's first item.
     var chapterRowQueuedNextId: String? {
-        guard snapshot.skimBridgeState == nil, snapshot.phase != .finished else { return nil }
+        guard snapshot.skimBridgeState == nil, PlayQueueController.advanceInFlight == nil else { return nil }
         return PlayQueueController.current(self).nextToStart(
             playing: snapshot.itemId, starting: activeItemId, isAvailable: { id in libraryItems.contains { $0.id == id } })
     }
@@ -133,30 +141,39 @@ extension Gate1AppModel {
         libraryItems.first(where: { $0.id == itemId })?.title ?? "Untitled"
     }
 
-    /// Starts the next queued item when the one that was playing reaches its end. Not while a sleep timer is running:
-    /// the listener asked for the audio to stop, and a queued item would play on past it. Each end is recorded in
-    /// Diagnostics as `playQueue.advance` (advanced, or skipped with its reason; no ids or titles), so an export says why
-    /// a queue did not move on (#5358).
+    /// Starts the next queued item when the one that was playing reaches its end. A sleep timer decides first (#5736):
+    /// End of Item, End of Chapter and minutes whose time is up stop at the end and start nothing; minutes with time
+    /// left let the queue move on and keep their deadline in the next item. Each end is recorded in Diagnostics as
+    /// `playQueue.advance` (advanced, or skipped with its reason; no ids or titles), so an export says why a queue did
+    /// not move on (#5358).
     func playQueueSnapshotChanged(from previous: SessionSnapshot, to current: SessionSnapshot) {
         let available = Set(libraryItems.map(\.id))
         let isAvailable: (String) -> Bool = { available.contains($0) }
+        let gate = SleepTimerPolicy.queueGate(state: sleepTimerState, now: Date())
         guard let decision = PlayQueueAdvance.decision(
-            from: previous, to: current, sleepTimerActive: sleepTimerIsActive,
+            from: previous, to: current, gate: gate,
             queueHasNext: PlayQueueController.current(self).peekNext(isAvailable: isAvailable) != nil
         ) else { return }
-        guard decision == .advance else {
+        guard decision.advances else {
             recordDeveloperDiagnostic("playQueue.advance", decision.diagnosticFields)
+            // The item has ended (the finish edge, or a stop at its end with no finish edge): a timer that said to stop
+            // here is done, whether or not anything is queued.
+            sleepTimerReachedItemEnd(gate)
             return
         }
         var next: String?
         PlayQueueController.update(self) { next = $0.popNext(isAvailable: isAvailable) }
         guard let next else { return }
+        PlayQueueController.advanceInFlight = next
+        PlayQueueController.carriedSleepTimerItemId = decision == .advanceCarryingSleepTimer ? next : nil
         // After this snapshot change has settled: starting a session writes the snapshot again. The queue moved on
         // by itself, so no new publisher page is read for it (#4640, the 2026-10-21 rule).
         Task { @MainActor [weak self] in
             guard let self else { return }
+            defer { if PlayQueueController.advanceInFlight == next { PlayQueueController.advanceInFlight = nil } }
             hangTelemetry.labels.scoped("playQueueAdvance") { _ = startItem(id: next, trigger: .queueAdvance) }
             let started = snapshot.itemId == next // `activeItemId` is set before a start that can still be refused
+            if !started, PlayQueueController.carriedSleepTimerItemId == next { PlayQueueController.carriedSleepTimerItemId = nil }
             recordDeveloperDiagnostic("playQueue.advance", (started ? decision : .skipped(.startRefused)).diagnosticFields)
         }
     }

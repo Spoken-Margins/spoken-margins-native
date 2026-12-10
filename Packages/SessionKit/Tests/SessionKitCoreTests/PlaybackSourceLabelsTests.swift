@@ -24,6 +24,11 @@ final class PlaybackSourceLabelsTests: XCTestCase {
         XCTAssertEqual(PlaybackSourceLabels.sleepTag(state: .armed(mode: .minutes15, deadline: nil, chapterId: nil), remainingSeconds: nil), "Sleep timer on")
         XCTAssertEqual(PlaybackSourceLabels.sleepTag(state: .armed(mode: .endOfChapter, deadline: nil, chapterId: "chapter"), remainingSeconds: 700), "Sleep at chapter end")
         XCTAssertEqual(PlaybackSourceLabels.sleepTag(state: .expiryDeferred(mode: .minutes15), remainingSeconds: 0), "Sleep after recording")
+        // End of Item names the item the way the listener does (#5736).
+        let endOfItem = SleepTimerState.armed(mode: .endOfItem, deadline: nil, chapterId: nil)
+        XCTAssertEqual(PlaybackSourceLabels.sleepTag(state: endOfItem, remainingSeconds: nil, noun: .episode), "Sleep at episode end")
+        XCTAssertEqual(PlaybackSourceLabels.sleepTag(state: endOfItem, remainingSeconds: 700, noun: .pdf), "Sleep at PDF end")
+        XCTAssertEqual(PlaybackSourceLabels.sleepTag(state: endOfItem, remainingSeconds: nil, noun: .note), "Sleep at note end")
     }
 
     func testSleepMinutesRoundUpWithoutShowingZeroOrOverflowing() {

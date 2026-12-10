@@ -10,17 +10,54 @@ extension Gate1AppModel {
         SleepTimerPolicy.isActive(sleepTimerState)
     }
 
-    var sleepTimerDescription: String {
-        SleepTimerPolicy.description(state: sleepTimerState, remainingSeconds: sleepTimerRemainingSeconds)
+    /// What the timer is doing. `itemRemaining` is the item's time left as the player shows it, for End of Item.
+    func sleepTimerDescription(itemRemaining: SleepTimerPolicy.ItemTimeLeft?) -> String {
+        SleepTimerPolicy.description(
+            state: sleepTimerState, remainingSeconds: sleepTimerRemainingSeconds, noun: sleepTimerNoun, itemRemaining: itemRemaining)
     }
 
     /// The words beside the moon on the Sleep button in Listening options, or nil for the moon alone (#4781).
-    var sleepTimerCompactButtonText: String? {
-        SleepTimerPolicy.compactButtonText(state: sleepTimerState, remainingSeconds: sleepTimerRemainingSeconds)
+    func sleepTimerCompactButtonText(itemRemaining: SleepTimerPolicy.ItemTimeLeft?) -> String? {
+        SleepTimerPolicy.compactButtonText(
+            state: sleepTimerState, remainingSeconds: sleepTimerRemainingSeconds, noun: sleepTimerNoun, itemRemaining: itemRemaining)
+    }
+
+    /// What the listener calls the item playing, for End of Item's words: "Episode", "PDF", "Note" (#5736).
+    var sleepTimerNoun: SourceNoun {
+        selectedItem.isSpokenNote ? .note : selectedItem.sourceNoun
     }
 
     var canUseEndOfChapterSleepTimer: Bool {
         SleepTimerPolicy.endOfChapterTarget(chapters: selectedItem.mediaChapters, currentMediaTimeMs: snapshot.currentMediaTimeMs) != nil
+    }
+
+    /// End of Item is offered while an item is loaded and hasn't finished, chapters or not (#5736).
+    var canUseEndOfItemSleepTimer: Bool {
+        hasActiveSession && snapshot.itemId != nil && snapshot.phase != .finished
+    }
+
+    /// The available queued items in the order they would start, with their full lengths at the listener's speed, for
+    /// the sleep popover's stop line and strip (#5736). A length is known for audio with a duration and for text with a
+    /// character count; otherwise it is nil.
+    var sleepTimerQueuedItems: [SleepTimerStopPreview.QueuedItem] {
+        let rows = Dictionary(libraryItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let playing = snapshot.itemId
+        return PlayQueueController.current(self).itemIds.compactMap { id in
+            guard id != playing, let row = rows[id] else { return nil }
+            return SleepTimerStopPreview.QueuedItem(title: row.title, seconds: queuedLengthSeconds(row))
+        }
+    }
+
+    private func queuedLengthSeconds(_ row: LibraryItemRow) -> Double? {
+        if let ms = row.mediaDurationMs, ms > 0 {
+            let rate = mediaPlaybackRate.isFinite && mediaPlaybackRate > 0 ? mediaPlaybackRate : 1
+            return Double(ms) / 1_000 / rate
+        }
+        if let characters = row.textCharacterCount, characters > 0 {
+            return ListeningTimeEstimator.estimate(
+                totalCharacters: characters, charactersHeard: 0, playbackSpeed: speechPlaybackRateMultiplier)?.totalSeconds
+        }
+        return nil
     }
 
     func armSleepTimer(_ mode: SleepTimerMode) {
@@ -38,11 +75,39 @@ extension Gate1AppModel {
     }
 
     func cancelSleepTimer() {
+        PlayQueueController.carriedSleepTimerItemId = nil
         sleepTimerFade.ticker?.cancel()
         sleepTimerFade.ticker = nil
         sleepTimerState = .inactive
         sleepTimerRemainingSeconds = nil
         applySleepTimerEffects(sleepTimerFade.tracker.reset())
+    }
+
+    /// A new item is starting: the timer ends as for any new start, unless the queue's own advance carried a minutes
+    /// timer into this very item (#5736). The carry is keyed by the item, not by how it starts, so every route that
+    /// starts it (a Spoken Note's chosen version starts it a second time) keeps the timer; any other item clears it.
+    func cancelSleepTimerUnlessCarried(into itemId: String) {
+        if let carried = PlayQueueController.carriedSleepTimerItemId, carried == itemId, sleepTimerIsActive { return }
+        cancelSleepTimer()
+    }
+
+    /// The item reached its end while the sleep timer said to stop there (#5736): End of Item, minutes whose time was up,
+    /// End of Chapter with the item ending first. One path for a natural end, Mark complete and a skip past an article's
+    /// end, so the timer is never left pinned to an item that has ended. A deferred expiry waits for its recording.
+    func sleepTimerReachedItemEnd(_ gate: SleepTimerQueueGate) {
+        guard case .stopHere(let reason) = gate else { return }
+        let mode: SleepTimerMode
+        switch (reason, sleepTimerState) {
+        case (.deferred, _): return
+        case (.endOfItem, _): mode = .endOfItem
+        case (.chapter, _): mode = .endOfChapter
+        case (.expired, .armed(let armed, _, _)): mode = armed
+        case (.expired, _): return
+        }
+        cancelSleepTimer()
+        // The chapter it was set for never came: the item ended first, so there is nothing to confirm.
+        guard mode != .endOfChapter else { return }
+        sleepTimerExpired(mode)
     }
 
     private func startSleepTimerTicker() {

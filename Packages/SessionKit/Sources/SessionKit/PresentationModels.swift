@@ -135,6 +135,9 @@ public enum SleepTimerMode: String, Codable, Equatable, Sendable {
     case minutes45 = "minutes_45"
     case minutes60 = "minutes_60"
     case endOfChapter = "end_of_chapter"
+    /// Stops when the item playing ends, and holds the play queue (#5736). Armed with no deadline; it never expires by
+    /// the clock. The listener sees "End of Episode" (or Article, PDF, Note), from `SourceNoun`.
+    case endOfItem = "end_of_item"
 }
 
 public enum SleepTimerState: Equatable, Sendable {
