@@ -234,7 +234,8 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         await Task.yield() // the note is now waiting on the writer actor
         coordinator.setEnabled("new", false)
         let paused = coordinator.statuses["new"]?.message
-        XCTAssertTrue(paused?.hasPrefix("Paused") == true, paused ?? "no status")
+        // The pause's own line since #5553; "Paused" itself is now the destination's state label.
+        XCTAssertTrue(paused?.hasPrefix("Margins stay in your Library") == true, paused ?? "no status")
         await note.value
 
         XCTAssertEqual(coordinator.statuses["new"]?.message, paused, "the late test note kept the newer status")
