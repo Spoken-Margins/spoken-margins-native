@@ -99,7 +99,7 @@ Only a maintainer sets `human_validated`.
 
 Releases are a maintainer's act: nobody else archives, uploads, distributes or tags a build.
 
-One exception, the owner's call (2026-12-08, #6036, `docs/decisions.md`): `.github/workflows/testflight-owner.yml` archives, uploads and tags the owner's own builds twice a day with no tap. Each is uploaded internal-only, numbered `<highest upload>.<n>`, tagged `owner-testflight/`, and given only to the internal group "Owner builds" that holds the account holder alone. Giving any build to other testers still waits for a maintainer's Approve.
+One exception (#6036): `.github/workflows/testflight-owner.yml` archives, uploads and tags the maintainer's own builds twice a day with no approval. Each is uploaded internal-only, numbered `<highest upload>.<n>`, tagged `owner-testflight/`, and given only to the internal group "Owner builds", which holds the App Store Connect account holder alone; a run puts the holder back when they are missing, and uploads nothing when that does not read back or the group holds anyone else. Giving any build to other testers still waits for a maintainer's approval.
 
 - Apple build numbers identify uploads, not product milestones. Each replacement upload needs a new, unused build number (`CURRENT_PROJECT_VERSION` in `project.yml`, every target; run `xcodegen generate` and commit).
 - Land the bump on `main` through a PR, so `main` always reads one above the last upload.
