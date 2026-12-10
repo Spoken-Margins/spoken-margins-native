@@ -12,7 +12,8 @@ enum PlayQueueController {
     /// that gap can't start the item after it.
     static var advanceInFlight: String?
     /// The item a minutes sleep timer was carried into by the queue's advance (#5736). Memory only, never written to the
-    /// queue file. A start of this item keeps the timer; a start of any other item, Turn Off and the timer's end clear it.
+    /// queue file. The first start of this item to reach a session keeps the timer and consumes the carry; a start of any
+    /// other item, a later start, Turn Off and the timer's end clear it.
     static var carriedSleepTimerItemId: String?
 
     static func current(_ model: Gate1AppModel) -> PlayQueue {

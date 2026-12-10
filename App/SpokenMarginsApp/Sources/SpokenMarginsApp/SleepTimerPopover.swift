@@ -44,6 +44,7 @@ struct SleepTimerPopover: View {
         let now = Date()
         let queued = model.sleepTimerQueuedItems
         let currentSeconds = itemRemaining?.seconds
+        let chapterSeconds = model.sleepTimerChapterTimeLeft?.seconds
         Text(model.sleepTimerDescription(itemRemaining: itemRemaining))
             .font(.system(size: 40, weight: .semibold).monospacedDigit())
             .minimumScaleFactor(0.6)
@@ -51,17 +52,22 @@ struct SleepTimerPopover: View {
             .accessibilityIdentifier("playback.sleepTimer.readout")
         if let line = SleepTimerStopPreview.line(
             state: model.sleepTimerState, now: now, noun: model.sleepTimerNoun, currentRemainingSeconds: currentSeconds, queued: queued) {
+            // One line, the title cut at its tail (#5736 Design, Screens 5); at accessibility sizes nothing truncates
+            // (Screens 13), so it wraps there.
             Text(line)
                 .font(.subheadline)
                 .foregroundStyle(AppColors.secondaryText)
                 .multilineTextAlignment(.center)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .truncationMode(.tail)
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("playback.sleepTimer.stopLine")
         }
         if let strip = SleepTimerStopPreview.strip(
-            state: model.sleepTimerState, now: now, currentRemainingSeconds: currentSeconds, queued: queued) {
+            state: model.sleepTimerState, now: now, currentRemainingSeconds: currentSeconds, queued: queued,
+            chapterRemainingSeconds: chapterSeconds) {
             SleepTimerStripView(strip: strip)
-                .padding(.top, 22)
+                .padding(.top, 26)
                 .accessibilityHidden(true) // the stop line says the same
         }
         ViewThatFits(in: .horizontal) {
@@ -106,7 +112,11 @@ struct SleepTimerPopover: View {
             }
             if model.canUseEndOfChapterSleepTimer {
                 if model.canUseEndOfItemSleepTimer { Divider() }
-                choiceRow(title: "End of Chapter", value: nil, spokenValue: nil, id: "playback.sleepTimer.endOfChapter") {
+                let chapterLeft = model.sleepTimerChapterTimeLeft
+                choiceRow(
+                    title: "End of Chapter", value: chapterLeft?.text, spokenValue: chapterLeft?.spokenText,
+                    id: "playback.sleepTimer.endOfChapter"
+                ) {
                     choose(.endOfChapter)
                 }
             }
@@ -166,15 +176,17 @@ struct SleepTimerPopover: View {
     }
 }
 
-/// A minute chip: a capsule in the popover's neutral fill.
+/// A minute chip: a capsule in the listening panel's fill (#5736 Design: "fills are the listening panel"), never lime,
+/// which is kept for Play.
 private struct SleepTimerChipStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(AppColors.text)
+            .foregroundStyle(.white) // the audited "listening body" pair: white on the fixed listening background
             .padding(.horizontal, 10)
-            .background(AppColors.softGreen.opacity(configuration.isPressed ? 0.7 : 1), in: Capsule())
+            .background(AppColors.listeningBackground, in: Capsule())
             .contentShape(Capsule())
+            .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 
@@ -197,10 +209,10 @@ private struct SleepTimerStripView: View {
                 }
                 .frame(height: 10)
                 Image(systemName: "moon.zzz")
-                    .font(.system(size: 16))
-                    .foregroundStyle(AppColors.accent)
-                    .frame(width: 20, height: 20)
-                    .offset(x: max(0, min(total - 20, strip.stopX(totalWidth: total, gap: gap, minimum: minimum) - 10)), y: -22)
+                    .font(.system(size: 20))
+                    .foregroundStyle(AppColors.listeningAccent)
+                    .frame(width: 26, height: 22)
+                    .offset(x: max(0, min(total - 26, strip.stopX(totalWidth: total, gap: gap, minimum: minimum) - 13)), y: -24)
             }
         }
         .frame(height: 10)
@@ -210,10 +222,10 @@ private struct SleepTimerStripView: View {
         let plays = max(0, min(1, segment.playsFraction)) * width
         return HStack(spacing: 0) {
             if plays > 0 {
-                Capsule().strokeBorder(AppColors.accent, lineWidth: 1.5).frame(width: plays)
+                Capsule().strokeBorder(AppColors.listeningAccent, lineWidth: 1.5).frame(width: plays)
             }
             if width - plays > 0 {
-                Capsule().fill(AppColors.secondaryText.opacity(0.25)).frame(width: width - plays)
+                Capsule().fill(AppColors.text.opacity(0.16)).frame(width: width - plays)
             }
         }
         .frame(width: width, height: 10)

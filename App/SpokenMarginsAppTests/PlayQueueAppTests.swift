@@ -235,6 +235,29 @@ final class PlayQueueAppTests: XCTestCase {
         XCTAssertNil(PlayQueueController.carriedSleepTimerItemId)
     }
 
+    /// The carry is consumed by the advance's own start: a later start of that same item clears the timer, as any manual
+    /// start does (#5736 Design, Behaviours 4 and 9; audit on 04b621a found the timer surviving a replay of B).
+    func testACarriedTimerDoesNotSurviveALaterStartOfTheSameItem() async throws {
+        let model = makeModel()
+        model.addSampleItem()
+        model.startItem(id: "item-pill")
+        model.queueAppend(itemId: Gate1AppModel.welcomeSampleItemId)
+        model.armSleepTimer(.minutes30)
+        defer { model.cancelSleepTimer() }
+        finish(model)
+        try await pollUntilAdvanced(model, to: Gate1AppModel.welcomeSampleItemId)
+        XCTAssertTrue(model.sleepTimerIsActive, "the timer carried into B")
+        XCTAssertNil(PlayQueueController.carriedSleepTimerItemId, "B's start consumed the carry")
+
+        // B, the last item queued, finishes with time left on the timer: nothing is queued, so the timer keeps running.
+        finish(model)
+        await Task.yield()
+        XCTAssertTrue(model.sleepTimerIsActive)
+
+        model.startItem(id: Gate1AppModel.welcomeSampleItemId)
+        XCTAssertFalse(model.sleepTimerIsActive, "a manual start of B again clears it")
+    }
+
     private func pollUntilAdvanced(_ model: Gate1AppModel, to itemId: String, file: StaticString = #filePath, line: UInt = #line) async throws {
         let deadline = Date().addingTimeInterval(10)
         while model.snapshot.itemId != itemId || PlayQueueController.advanceInFlight != nil {

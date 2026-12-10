@@ -8,18 +8,20 @@ public enum SleepTimerPolicy {
     }
 
     /// What the timer is doing, for the popover's readout and the moon's VoiceOver label. Minutes read "M:SS"; End of
-    /// Item reads its time left as "{n} min" (#5736), or "End of {Noun}" while that isn't known.
+    /// Item and End of Chapter read their time left as "{n} min" (#5736), or "End of {Noun}" / "End of Chapter" while
+    /// that isn't known.
     /// - Parameters:
     ///   - noun: what the listener calls the item playing, for End of Item.
     ///   - itemRemaining: the item's time left at the listener's speed, for End of Item.
+    ///   - chapterRemaining: the chapter's time left at the listener's speed, for End of Chapter.
     public static func description(
         state sleepTimerState: SleepTimerState, remainingSeconds sleepTimerRemainingSeconds: Int?,
-        noun: SourceNoun = .text, itemRemaining: ItemTimeLeft? = nil
+        noun: SourceNoun = .text, itemRemaining: ItemTimeLeft? = nil, chapterRemaining: ItemTimeLeft? = nil
     ) -> String {
         switch sleepTimerState {
         case .inactive: return "Sleep Timer"
         case .armed(let mode, _, _):
-            if mode == .endOfChapter { return "End of Chapter" }
+            if mode == .endOfChapter { return chapterRemaining?.text ?? "End of Chapter" }
             if mode == .endOfItem { return itemRemaining?.text ?? endOfItemTitle(noun: noun) }
             guard let seconds = sleepTimerRemainingSeconds else { return "Sleep Timer" }
             return String(format: "%d:%02d", seconds / 60, seconds % 60)
@@ -35,6 +37,8 @@ public enum SleepTimerPolicy {
     ) -> String? {
         switch sleepTimerState {
         case .inactive: return nil
+        // The moon chip keeps End of Chapter's own words (#5736 Design, Screens 10); only the readout shows its minutes.
+        case .armed(.endOfChapter, _, _): return "End of Chapter"
         case .armed(let mode, _, _) where mode != .endOfChapter && mode != .endOfItem && sleepTimerRemainingSeconds == nil: return nil
         case .armed, .expiryDeferred:
             return description(state: sleepTimerState, remainingSeconds: sleepTimerRemainingSeconds, noun: noun, itemRemaining: itemRemaining)
@@ -165,6 +169,20 @@ public enum SleepTimerPolicy {
             // A minutes timer always has a deadline; one without can't say when to stop, so it holds the queue.
             return .stopHere(.expired)
         }
+    }
+
+    /// The time left in the chapter End of Chapter stops at, at the listener's speed (#5736): from the playhead to the
+    /// next chapter's start, divided by the rate. Nil where End of Chapter can't apply.
+    /// - Parameter chapterId: the chapter a running End of Chapter timer was set for; nil for the chapter playing.
+    public static func chapterTimeLeft(
+        chapters: [MediaTimelineChapter], currentMediaTimeMs: Int?, chapterId: String? = nil, rate: Double
+    ) -> ItemTimeLeft? {
+        guard let target = endOfChapterTarget(chapters: chapters, currentMediaTimeMs: currentMediaTimeMs, chapterId: chapterId) else {
+            return nil
+        }
+        let speed = rate.isFinite && rate > 0 ? rate : 1
+        let leftMs = max(0, target.endMs - (currentMediaTimeMs ?? 0))
+        return ItemTimeLeft(seconds: Double(leftMs) / 1_000 / speed, isEstimate: false)
     }
 
     public static func endOfChapterTarget(chapters: [MediaTimelineChapter], currentMediaTimeMs: Int?, chapterId: String? = nil) -> (chapterId: String, endMs: Int)? {

@@ -88,10 +88,13 @@ public enum SleepTimerStopPreview {
         }
     }
 
-    /// The strip, or nil when it isn't shown: nothing queued, a timer with no stop point on the strip (End of Chapter, a
-    /// deferred expiry), or a segment before the stop with no known length.
+    /// The strip, or nil when it isn't shown: nothing queued, a timer with no stop point on the strip (a deferred expiry,
+    /// End of Chapter whose chapter time left isn't known), or a segment before the stop with no known length.
+    /// - Parameter chapterRemainingSeconds: for End of Chapter, the chapter's time left at the listener's speed; the stop
+    ///   falls that far into the item playing.
     public static func strip(
-        state: SleepTimerState, now: Date, currentRemainingSeconds: Double?, queued: [QueuedItem]
+        state: SleepTimerState, now: Date, currentRemainingSeconds: Double?, queued: [QueuedItem],
+        chapterRemainingSeconds: Double? = nil
     ) -> Strip? {
         guard !queued.isEmpty, let current = known(currentRemainingSeconds) else { return nil }
         let shown = Array(queued.prefix(maximumQueuedSegments))
@@ -102,6 +105,14 @@ public enum SleepTimerStopPreview {
             let segments = [Strip.Segment(seconds: current, playsFraction: 1)]
                 + lengths.map { Strip.Segment(seconds: $0, playsFraction: 0) }
             return Strip(segments: segments, stopIndex: 0, stopFraction: 1)
+        case .armed(.endOfChapter, _, _):
+            // The chapter ends inside the item playing (End of Chapter never applies in the last chapter), so the stop is
+            // in segment 0 and every queued segment is after it.
+            guard let chapter = known(chapterRemainingSeconds), let lengths = knownLengths(shown) else { return nil }
+            let fraction = current > 0 ? min(1, chapter / current) : 1
+            let segments = [Strip.Segment(seconds: current, playsFraction: fraction)]
+                + lengths.map { Strip.Segment(seconds: $0, playsFraction: 0) }
+            return Strip(segments: segments, stopIndex: 0, stopFraction: fraction)
         case .armed(let mode, let deadline?, _) where mode != .endOfChapter:
             guard let lengths = knownLengths(shown) else { return nil }
             var left = max(0, deadline.timeIntervalSince(now))

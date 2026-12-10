@@ -10,10 +10,31 @@ extension Gate1AppModel {
         SleepTimerPolicy.isActive(sleepTimerState)
     }
 
-    /// What the timer is doing. `itemRemaining` is the item's time left as the player shows it, for End of Item.
+    /// What the timer is doing. `itemRemaining` is the item's time left as the player shows it, for End of Item; End of
+    /// Chapter reads the chapter's time left (#5736).
     func sleepTimerDescription(itemRemaining: SleepTimerPolicy.ItemTimeLeft?) -> String {
         SleepTimerPolicy.description(
-            state: sleepTimerState, remainingSeconds: sleepTimerRemainingSeconds, noun: sleepTimerNoun, itemRemaining: itemRemaining)
+            state: sleepTimerState, remainingSeconds: sleepTimerRemainingSeconds, noun: sleepTimerNoun, itemRemaining: itemRemaining,
+            chapterRemaining: sleepTimerChapterTimeLeft)
+    }
+
+    /// The time left in the chapter End of Chapter stops at, at the listener's speed, for its row, readout and strip
+    /// (#5736 Design, Screens 1, 4 and 8). A running End of Chapter timer counts to its own chapter's end.
+    var sleepTimerChapterTimeLeft: SleepTimerPolicy.ItemTimeLeft? {
+        let armedChapter: String?
+        if case .armed(.endOfChapter, _, let chapterId) = sleepTimerState { armedChapter = chapterId } else { armedChapter = nil }
+        return SleepTimerPolicy.chapterTimeLeft(
+            chapters: selectedItem.mediaChapters, currentMediaTimeMs: snapshot.currentMediaTimeMs, chapterId: armedChapter,
+            rate: mediaPlaybackRate)
+    }
+
+    /// What VoiceOver and the Large Content Viewer say for the moon chip. End of Chapter keeps its name, as the chip
+    /// shows it, with the chapter's time left after it; everything else reads as the popover's readout.
+    func sleepTimerAccessibilityLabel(itemRemaining: SleepTimerPolicy.ItemTimeLeft?) -> String {
+        if case .armed(.endOfChapter, _, _) = sleepTimerState {
+            return sleepTimerChapterTimeLeft.map { "End of Chapter, \($0.spokenText) left" } ?? "End of Chapter"
+        }
+        return sleepTimerDescription(itemRemaining: itemRemaining)
     }
 
     /// The words beside the moon on the Sleep button in Listening options, or nil for the moon alone (#4781).
@@ -84,14 +105,16 @@ extension Gate1AppModel {
     }
 
     /// A new item is starting: the timer ends as for any new start, unless the queue's own advance carried a minutes
-    /// timer into this very item (#5736). The carry is keyed by the item, not by how it starts, so every route that
-    /// starts it (a Spoken Note's chosen version starts it a second time) keeps the timer; any other item clears it.
-    /// The carry lasts while the timer runs, so a later start of that same item (from the Library, or a Spoken Note's
-    /// version restart) keeps it too; that is the price of keying it by item rather than by trigger.
+    /// timer into this very item (#5736). The carry is consumed by the first start of that item to reach a session, so
+    /// any later start, of that item or another (a Library tap, a queue row, Next), clears the timer as the Design's
+    /// Behaviour 9 says. A queued Spoken Note whose chosen version is the other one reaches here only once, through its
+    /// routed start (`startSpokenNoteThroughChosenVersion` returns before a session for the first), so it keeps the carry.
     /// Any start that reaches here also ends the queue's advance gap, so Next is offered again.
     func cancelSleepTimerUnlessCarried(into itemId: String) {
         PlayQueueController.advanceInFlight = nil
-        if let carried = PlayQueueController.carriedSleepTimerItemId, carried == itemId, sleepTimerIsActive { return }
+        let carried = PlayQueueController.carriedSleepTimerItemId
+        PlayQueueController.carriedSleepTimerItemId = nil
+        if carried == itemId, sleepTimerIsActive { return }
         cancelSleepTimer()
     }
 

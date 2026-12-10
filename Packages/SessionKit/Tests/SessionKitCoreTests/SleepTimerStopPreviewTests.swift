@@ -82,7 +82,8 @@ final class SleepTimerStopPreviewTests: XCTestCase {
         XCTAssertNil(SleepTimerStopPreview.strip(
             state: minutes(900), now: now, currentRemainingSeconds: 600, queued: [Queued(title: "?", seconds: nil)]), "unknown length")
         XCTAssertNil(SleepTimerStopPreview.strip(
-            state: .armed(mode: .endOfChapter, deadline: nil, chapterId: "a"), now: now, currentRemainingSeconds: 600, queued: [b]))
+            state: .armed(mode: .endOfChapter, deadline: nil, chapterId: "a"), now: now, currentRemainingSeconds: 600, queued: [b]),
+            "End of Chapter with no chapter time left known")
         XCTAssertNil(SleepTimerStopPreview.strip(state: .expiryDeferred(mode: .minutes15), now: now, currentRemainingSeconds: 600, queued: [b]))
     }
 
@@ -91,5 +92,19 @@ final class SleepTimerStopPreviewTests: XCTestCase {
         let strip = try XCTUnwrap(SleepTimerStopPreview.strip(
             state: .armed(mode: .endOfItem, deadline: nil, chapterId: nil), now: now, currentRemainingSeconds: 600, queued: queued))
         XCTAssertEqual(strip.segments.count, 1 + SleepTimerStopPreview.maximumQueuedSegments)
+    }
+
+    /// #5736 Design, Screens 8: End of Chapter draws the strip too, with the stop inside the item playing (audit on
+    /// 04b621a found it hidden).
+    func testEndOfChapterStopsInsideTheItemPlaying() throws {
+        let strip = try XCTUnwrap(SleepTimerStopPreview.strip(
+            state: .armed(mode: .endOfChapter, deadline: nil, chapterId: "a"), now: now, currentRemainingSeconds: 1_200,
+            queued: [Queued(title: "B", seconds: 600)], chapterRemainingSeconds: 300))
+        XCTAssertEqual(strip.stopIndex, 0)
+        XCTAssertEqual(strip.stopFraction, 0.25, accuracy: 0.0001)
+        XCTAssertEqual(strip.segments.map(\.playsFraction), [0.25, 0])
+        XCTAssertNil(SleepTimerStopPreview.strip(
+            state: .armed(mode: .endOfChapter, deadline: nil, chapterId: "a"), now: now, currentRemainingSeconds: 1_200,
+            queued: [Queued(title: "?", seconds: nil)], chapterRemainingSeconds: 300), "a queued length unknown")
     }
 }

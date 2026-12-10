@@ -197,4 +197,22 @@ final class SleepTimerCompactButtonTextTests: XCTestCase {
             XCTAssertEqual(SleepTimerPolicy.compactButtonText(state: state, remainingSeconds: seconds), expected, label)
         }
     }
+
+    /// #5736 Design, Screens 1, 4 and 10: End of Chapter's row and readout show its time left; the moon chip keeps
+    /// "End of Chapter" (audit on 04b621a found the minutes missing).
+    func testEndOfChapterShowsItsTimeLeftInTheReadoutButNotOnTheChip() throws {
+        let chapters = [("a", 0), ("b", 600_000), ("c", 1_200_000)].map {
+            MediaTimelineChapter(id: $0.0, title: $0.0, startMs: $0.1, transcriptSegmentId: $0.0)
+        }
+        let left = try XCTUnwrap(SleepTimerPolicy.chapterTimeLeft(chapters: chapters, currentMediaTimeMs: 120_000, rate: 1.5))
+        XCTAssertEqual(left.seconds, 320, accuracy: 0.001, "480 s of chapter at 1.5x")
+        XCTAssertEqual(left.text, "6 min")
+        XCTAssertEqual(SleepTimerPolicy.chapterTimeLeft(chapters: chapters, currentMediaTimeMs: 120_000, chapterId: "b", rate: 1)?.seconds,
+                       1_080, "a running timer counts to its own chapter's end")
+        XCTAssertNil(SleepTimerPolicy.chapterTimeLeft(chapters: chapters, currentMediaTimeMs: 1_300_000, rate: 1), "last chapter")
+        let state = SleepTimerState.armed(mode: .endOfChapter, deadline: nil, chapterId: "a")
+        XCTAssertEqual(SleepTimerPolicy.description(state: state, remainingSeconds: nil, chapterRemaining: left), "6 min")
+        XCTAssertEqual(SleepTimerPolicy.description(state: state, remainingSeconds: nil), "End of Chapter")
+        XCTAssertEqual(SleepTimerPolicy.compactButtonText(state: state, remainingSeconds: nil), "End of Chapter")
+    }
 }

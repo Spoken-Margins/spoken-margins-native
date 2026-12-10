@@ -2041,7 +2041,7 @@ struct PlaybackScreen: View {
         }
 
         let sleepItemLeft = sleepItemTimeLeft
-        let sleepDescription = model.sleepTimerDescription(itemRemaining: sleepItemLeft)
+        let sleepDescription = model.sleepTimerAccessibilityLabel(itemRemaining: sleepItemLeft)
         Button {
             isSleepTimerPresented = true
         } label: {
@@ -2063,6 +2063,8 @@ struct PlaybackScreen: View {
         .popover(isPresented: $isSleepTimerPresented, arrowEdge: .top) {
             SleepTimerPopover(itemRemaining: sleepItemLeft) { isSleepTimerPresented = false }
                 .environmentObject(model)
+                // Drawn in the listening palette in both themes, as the sheet under it (#5736 Design).
+                .preferredColorScheme(.dark)
                 .presentationCompactAdaptation(.popover)
         }
 
