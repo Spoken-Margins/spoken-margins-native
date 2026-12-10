@@ -189,6 +189,8 @@ final class TimelineRowLinesTests: XCTestCase {
             ("en dash with spaces", "Figure 3", "Figure 3 \u{2013} The wreck", "The wreck"),
             ("label elsewhere", "Table 2", "As Table 2 shows, mass falls", "As Table 2 shows, mass falls"),
             ("lookalike word", "Figure 3", "Figure 3a. The wreck", "Figure 3a. The wreck"),
+            ("decimal label", "Table 2", "Table 2.5 Mass loss", "Table 2.5 Mass loss"),
+            ("comma list", "Figure 3", "Figure 3,4 The wreck", "Figure 3,4 The wreck"),
             ("accented", "Tableau 2", "Tableáu 2 : Perte", "Perte"),
         ]
         for (name, label, excerpt, expected) in table {

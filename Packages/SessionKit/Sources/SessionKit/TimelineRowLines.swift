@@ -145,7 +145,12 @@ public struct TimelineRowLines: Equatable, Sendable {
             return excerpt
         }
         let rest = excerpt[range.upperBound...]
-        if let next = rest.unicodeScalars.first, CharacterSet.alphanumerics.contains(next) { return excerpt }
+        let scalars = Array(rest.unicodeScalars.prefix(2))
+        if let next = scalars.first, CharacterSet.alphanumerics.contains(next) { return excerpt }
+        // "Table 2.5" or "Figure 3,4" is another label, not "Table 2" and its full stop.
+        if scalars.count == 2, ".,".unicodeScalars.contains(scalars[0]), CharacterSet.decimalDigits.contains(scalars[1]) {
+            return excerpt
+        }
         let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".:;,-\u{2013}\u{2014}"))
         return String(String.UnicodeScalarView(rest.unicodeScalars.drop(while: { separators.contains($0) })))
     }
