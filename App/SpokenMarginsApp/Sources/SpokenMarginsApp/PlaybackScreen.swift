@@ -758,10 +758,10 @@ struct PlaybackScreen: View {
     /// re-settle the settle queued itself could run before that layout and confirm the heights it had just read.
     private var columnLayoutEcho: some View {
         Color.clear
-            .frame(width: 0, height: CGFloat(columnHold.layoutEcho & 1))
+            .frame(width: 0, height: CGFloat(columnHold.layoutEcho))
             .accessibilityHidden(true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
-                columnHold.layoutPassed()
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                columnHold.layoutPassed(echo: Int(height.rounded()))
                 if columnHold.awaitsLayout { settleColumnPlanSoon() }
             }
     }

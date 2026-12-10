@@ -140,9 +140,12 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
 
         public init() {}
 
-        /// Changes with every provisional settle. The app draws a hidden height from it, so the settle's own layout runs
-        /// and reports itself (`layoutPassed`) even when no other height moves; then it settles again.
-        public var layoutEcho: Int { provisionalSettles }
+        /// A hidden height, 0 or 1, the app draws in the column. Each provisional settle sets it to the one the last
+        /// reported layout didn't have, so the settle's own layout changes it and reports itself (`layoutPassed`) even
+        /// when no other height moves; then the plan settles again. A count's parity could land back on the drawn height
+        /// (a new key resets the count), and then no layout reported itself (review of the fix for the audit on 81b9ff5).
+        public private(set) var layoutEcho = 0
+        private var echoLaidOut = 0
 
         /// A provisional plan waits for the layout it asked for, then settles again.
         public var awaitsLayout: Bool { plan != nil && !isConfirmed }
@@ -153,8 +156,12 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
         public var columnHoldsTitle: Bool { confirmedTitle ?? plan?.title ?? false }
         private var confirmedTitle: Bool?
 
-        /// The column drew a layout. Call it from a geometry change the layout reports, never from a settle.
-        public mutating func layoutPassed() { layoutPasses &+= 1 }
+        /// The column drew a layout, with the hidden height `echo`. Call it from the geometry change the layout reports,
+        /// never from a settle.
+        public mutating func layoutPassed(echo: Int) {
+            layoutPasses &+= 1
+            echoLaidOut = echo
+        }
 
         /// `settle` with the inputs read in the last layout the column reported.
         public mutating func settleForLayout(key: Key, inputs: Inputs) -> PlayerSplitColumnPlan? {
@@ -195,6 +202,7 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
                 lastInputs = inputs
                 lastPass = pass
                 provisionalSettles += 1
+                if !isConfirmed { layoutEcho = 1 - echoLaidOut }
             }
             var inputs = inputs
             if wasConfirmed, laneHeld { inputs.marginAhead = true }

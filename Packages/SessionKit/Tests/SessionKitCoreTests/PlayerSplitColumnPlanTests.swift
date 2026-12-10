@@ -164,6 +164,7 @@ final class PlayerSplitColumnPlanTests: XCTestCase {
     /// them, and confirmed the pill over the first Margin. A pass is a layout the column drew after the last settle.
     func testASettleBeforeTheLayoutItAskedForNeverConfirms() {
         var (hold, _) = confirmed(key(.now), inputs(column: 300, core: 204, row: 44, title: 58))
+        hold.layoutPassed(echo: hold.layoutEcho)
         XCTAssertNil(hold.begin(key: key(.margins)))
         let staleNowDock = inputs(column: 300, core: 260, title: 58, ahead: true)
         let echo = hold.layoutEcho
@@ -172,14 +173,40 @@ final class PlayerSplitColumnPlanTests: XCTestCase {
         XCTAssertNotEqual(hold.layoutEcho, echo, "a provisional settle asks for a layout")
         XCTAssertEqual(hold.settleForLayout(key: key(.margins), inputs: staleNowDock)?.pill, .overPane)
         XCTAssertFalse(hold.isConfirmed, "no layout has run since the first settle")
-        hold.layoutPassed()
+        hold.layoutPassed(echo: hold.layoutEcho)
         let compactDock = inputs(column: 300, core: 204, title: 58, ahead: true)
         XCTAssertEqual(hold.settleForLayout(key: key(.margins), inputs: compactDock)?.pill, .columnLane)
         XCTAssertFalse(hold.isConfirmed)
-        hold.layoutPassed()
+        hold.layoutPassed(echo: hold.layoutEcho)
         XCTAssertEqual(hold.settleForLayout(key: key(.margins), inputs: compactDock)?.pill, .columnLane)
         XCTAssertTrue(hold.isConfirmed)
         XCTAssertFalse(hold.awaitsLayout)
+    }
+
+    /// Review of the fix above: the hidden height flipped with the count of provisional settles, which a new key resets.
+    /// A key confirmed on its third settle left the height at 1; the next key's first settle, run before a render, set it
+    /// to 1 again, so no layout reported itself and the plan stayed provisional for the whole key. Each provisional
+    /// settle asks for the height the last reported layout didn't have.
+    func testEveryProvisionalSettleAsksForALayoutThatChangesTheHeight() {
+        var hold = PlayerSplitColumnPlan.Hold()
+        _ = hold.begin(key: key(.now))
+        let reads = [inputs(column: 309, core: 300, row: 50, title: 50), inputs(column: 319, core: 164, row: 44, title: 50),
+                     inputs(column: 319, core: 164, row: 44, title: 50)]
+        for read in reads {
+            _ = hold.settleForLayout(key: key(.now), inputs: read)
+            hold.layoutPassed(echo: hold.layoutEcho)
+        }
+        XCTAssertTrue(hold.isConfirmed, "confirmed on its third settle")
+        // Quick key changes, each settled before a render: the height drawn is still the last one reported.
+        let laidOut = hold.layoutEcho
+        for pane in [PlayerDockLayout.Pane.margins, .timeline, .now, .margins] {
+            _ = hold.begin(key: key(pane))
+            _ = hold.settleForLayout(key: key(pane), inputs: inputs(column: 300, core: 204, row: 44, title: 58))
+            XCTAssertTrue(hold.awaitsLayout)
+            XCTAssertNotEqual(hold.layoutEcho, laidOut, "\(pane): the settle's layout changes the hidden height")
+            _ = hold.settleForLayout(key: key(pane), inputs: inputs(column: 300, core: 204, row: 44, title: 58))
+            XCTAssertNotEqual(hold.layoutEcho, laidOut, "\(pane): a second settle before the layout keeps asking")
+        }
     }
 
     /// Audit on 81b9ff5: on Margins past the last Margin the column held the title, so the pane left its own title line
