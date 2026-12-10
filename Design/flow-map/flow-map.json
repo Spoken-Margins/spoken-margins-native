@@ -1729,9 +1729,9 @@
    "control_kind": "button",
    "presentation": "system",
    "file": "PKMSettingsViews.swift",
-   "line": 165,
-   "anchor": "systemImage: \"folder.badge.gearshape\") { choosingFolder = true }",
-   "present_line": 188,
+   "line": 166,
+   "anchor": "systemImage: \"folder.badge.gearshape\") { chooseFolder() }",
+   "present_line": 253,
    "condition": "",
    "notes": ""
   },
