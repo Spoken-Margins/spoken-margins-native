@@ -364,11 +364,14 @@ struct ExperienceTimelineRailScreen: View {
         let richSourceRoles: Set<StructuredDocument.Role> = [.caption, .table, .footnote, .reference, .figureText]
         for entry in item.timelineSource.entries where richSourceRoles.contains(entry.role) {
             let position = Double(entry.start) / Double(max(1, item.timelineSource.characterCount)) * 100
+            // The kind line names it once ("Table 2"); the words below are the excerpt without that label (#5624).
             result.append(TimelineRailEntry(
                 id: entry.id, position: Int(position.rounded()), rank: 0, provenance: .source,
-                title: entry.label ?? entry.role.timelineTitle,
-                detail: TimelineTextPresentation.excerpt(entry.text, characterLimit: TimelineTextPresentation.supportingCharacterLimit),
-                action: .sourceText(entry), precisePosition: position))
+                title: TimelineTextPresentation.excerpt(TimelineRowLines.contentTitle(label: entry.label, excerpt: entry.text),
+                                                        characterLimit: TimelineTextPresentation.supportingCharacterLimit),
+                detail: "", action: .sourceText(entry), precisePosition: position,
+                kindLabel: entry.label ?? entry.role.timelineTitle,
+                kindSystemImage: TimelineRowLines.sourceRoleSystemImage(entry.role)))
         }
 
         // A footnote the narrator reads where it is cited has a row at its citation: a tap goes to the note, reads it and goes
@@ -378,7 +381,8 @@ struct ExperienceTimelineRailScreen: View {
             let position = TimelineRailSortKey.percent(position: note.citationStart, length: sourceLength) ?? 0
             result.append(TimelineRailEntry(
                 id: note.id, position: Int(position.rounded()), rank: 0, provenance: .source,
-                title: note.title, detail: note.detail, action: .footnote(note), precisePosition: position))
+                // "Footnote 3" is the kind line; the note's own words are the row's words, said once (#5624).
+                title: note.detail, detail: "", action: .footnote(note), precisePosition: position))
         }
 
         // A figure with no printed text of its own (a photo, a micrograph) has a row only when its picture was cut: the
@@ -390,9 +394,10 @@ struct ExperienceTimelineRailScreen: View {
             let position = Double(entry.start) / Double(max(1, item.timelineSource.characterCount)) * 100
             result.append(TimelineRailEntry(
                 id: entry.id, position: Int(position.rounded()), rank: 0, provenance: .source,
-                title: entry.label ?? "Figure",
-                detail: TimelineTextPresentation.excerpt(entry.text, characterLimit: TimelineTextPresentation.supportingCharacterLimit),
-                action: .sourceText(entry), precisePosition: position))
+                title: TimelineTextPresentation.excerpt(TimelineRowLines.contentTitle(label: entry.label, excerpt: entry.text),
+                                                        characterLimit: TimelineTextPresentation.supportingCharacterLimit),
+                detail: "", action: .sourceText(entry), precisePosition: position,
+                kindLabel: entry.label ?? "Figure", kindSystemImage: "photo"))
         }
 
         // Pictures, embeds and links the import kept from the page (#2032), at the place they sit in the text. Links the
@@ -570,26 +575,29 @@ struct ExperienceTimelineRailScreen: View {
                     position: Int(position.rounded()),
                     rank: 2 + turnIndex * 10,
                     provenance: provenance,
-                    title: turn.role == "user" ? "My response" : "Assistant response",
-                    detail: TimelineTextPresentation.excerpt(
+                    // The kind line names the reply ("AI Response 2"); its words are the row's words (#5624).
+                    title: TimelineTextPresentation.excerpt(
                         turn.summary ?? turn.text ?? humanize(turn.status),
                         characterLimit: TimelineTextPresentation.supportingCharacterLimit
                     ),
+                    detail: "",
                     action: .turn(turn), precisePosition: position
                 )
             )
             for chapter in turn.chapters ?? [] {
-                children[turn.id, default: []].append(
-                    TimelineRailEntry(
-                        id: "turnChapter.\(turn.id).\(chapter.id)",
-                        position: chapter.percent,
-                        rank: 0,
-                        provenance: provenance,
-                        title: chapter.title,
-                        detail: "Within \(turn.role == "user" ? "my response" : "assistant response") · \(chapter.percent)%",
-                        action: .turnChapter(turn, chapter)
-                    )
+                // Nested under its reply, so its place shows once, in the corner (#5624).
+                var entry = TimelineRailEntry(
+                    id: "turnChapter.\(turn.id).\(chapter.id)",
+                    position: chapter.percent,
+                    rank: 0,
+                    provenance: provenance,
+                    title: chapter.title,
+                    detail: "",
+                    action: .turnChapter(turn, chapter)
                 )
+                entry.nestedIn = ConversationTurnTitle.numbered(turn)
+                entry.nestedProvenance = provenance
+                children[turn.id, default: []].append(entry)
             }
         }
 
@@ -597,20 +605,31 @@ struct ExperienceTimelineRailScreen: View {
         // their parent, never into the source's percentage coordinate space.
         for row in margins where row.interjection.targetType != .item {
             let position = InterjectionPositionPresentation.sortPercent(for: row.interjection, durationMs: nil)
-            let parentExists = item.turns.contains { $0.id == row.interjection.targetId }
-            let entry = TimelineRailEntry(
+            let parent = item.turns.first { $0.id == row.interjection.targetId }
+            // Nested under its reply, the place shows once (the corner) and which reply is the card above (#5624). A Margin
+            // whose reply is gone says so, with no corner: its place was inside a reply that no longer exists.
+            var entry = TimelineRailEntry(
                 id: row.id, position: position, rank: 1, provenance: .myMargin,
                 title: TimelineTextPresentation.excerpt(row.preview, characterLimit: TimelineTextPresentation.marginCharacterLimit),
-                detail: "Within \(row.targetDescription.lowercased()) · \(position)%" + (parentExists ? "" : " · Response unavailable"),
+                detail: parent == nil ? "Response unavailable" : "",
                 action: .margin(row)
             )
+            if let parent {
+                entry.nestedIn = ConversationTurnTitle.numbered(parent)
+                entry.nestedProvenance = parent.role == "user" ? .userResponse : .assistantResponse
+            } else {
+                entry.showsCorner = false
+            }
             children[row.interjection.targetId, default: []].append(entry)
         }
         var ordered: [TimelineRailEntry] = []
         for entry in result.sorted(by: { $0.sortKey < $1.sortKey }) {
             ordered.append(entry)
             if case .turn(let turn) = entry.action {
-                ordered.append(contentsOf: (children.removeValue(forKey: turn.id) ?? []).sorted { $0.sortKey < $1.sortKey })
+                var group = (children.removeValue(forKey: turn.id) ?? []).sorted { $0.sortKey < $1.sortKey }
+                // The last row of a reply's group gets room below it, whatever follows (#5624 Design, F).
+                if !group.isEmpty { group[group.count - 1].endsNestedGroup = true }
+                ordered.append(contentsOf: group)
             }
         }
         // Preserve recoverable notes whose parent is unavailable, without
@@ -1022,6 +1041,39 @@ struct TimelineRailEntry: Identifiable, Equatable {
     /// What the card's corner says about its place, in the item's own unit: a time on media where the entry has an exact one,
     /// otherwise a percent (#3862). Nil means the percent in `position`. `position` itself stays the sort coordinate.
     var positionLabel: TimelinePositionLabel.Label? = nil
+    /// The kind line's words and icon when the action alone doesn't say them: a PDF passage's label ("Table 2") and its
+    /// role's icon, a figure row's "Figure" and picture (#5624).
+    var kindLabel: String? = nil
+    var kindSystemImage: String? = nil
+    /// The reply this row sits under, one step in ("AI Response 2"): a reply's chapters and Margins (#5624). The row shows
+    /// it by its indent and the reply above it; VoiceOver says it.
+    var nestedIn: String? = nil
+    /// The reply's provenance, for a nested row's corner colour, which backs the indent so the reply's percents never read
+    /// as places in the item.
+    var nestedProvenance: TimelineProvenance? = nil
+    /// The last nested row of a reply's group, which gets room below it.
+    var endsNestedGroup = false
+    /// False for a Margin whose reply is gone: its place pointed inside that reply, so a number would read as a place in
+    /// the item. Such a row has no corner, no marker and no spoken place.
+    var showsCorner = true
+
+    init(id: String, position: Int, rank: Int, provenance: TimelineProvenance, title: String, detail: String, action: Action,
+         isNew: Bool = false, precisePosition: Double? = nil, reference: MarginReference? = nil,
+         positionLabel: TimelinePositionLabel.Label? = nil, kindLabel: String? = nil, kindSystemImage: String? = nil) {
+        self.id = id
+        self.position = position
+        self.rank = rank
+        self.provenance = provenance
+        self.title = title
+        self.detail = detail
+        self.action = action
+        self.isNew = isNew
+        self.precisePosition = precisePosition
+        self.reference = reference
+        self.positionLabel = positionLabel
+        self.kindLabel = kindLabel
+        self.kindSystemImage = kindSystemImage
+    }
 
     /// The card's corner: "1:07:30" or "65%".
     var cornerLabel: String { positionLabel?.corner ?? PlaybackPositionText.visible(percent: position) }
@@ -1032,18 +1084,37 @@ struct TimelineRailEntry: Identifiable, Equatable {
         TimelineRailSortKey(position: position, rank: rank, threadOrder: threadOrder, id: id, precisePosition: precisePosition)
     }
 
+    /// The row's kind, said once (#5624): "Footnote 3", "Table 2", "AI Response 2", "My Margin".
     var provenanceLabel: String {
-        if case .sourceText = action { return "Source" }
-        if case .sourceElement(let element) = action { return element.kind.timelineName }
-        if case .linkRun = action { return "Links" }
-        if case .footnote = action { return "Footnote" }
-        return provenance.label
+        if let kindLabel { return kindLabel }
+        switch action {
+        case .sourceText(let entry): return entry.label ?? entry.role.timelineTitle
+        case .sourceElement(let element): return element.kind.timelineName
+        case .linkRun: return "Links"
+        case .footnote(let note): return note.title
+        case .turn(let turn), .turnChapter(let turn, _): return ConversationTurnTitle.numbered(turn)
+        default: return provenance.label
+        }
     }
 
-    /// The symbol beside the provenance label: a footnote has its own (Design, Screens), the rest follow their provenance.
+    /// The symbol beside the provenance label: a footnote and a PDF passage have their own (Design, Screens), the rest
+    /// follow their provenance.
     var provenanceSystemImage: String {
-        if case .footnote = action { return "text.append" }
-        return provenance.systemImage
+        if let kindSystemImage { return kindSystemImage }
+        switch action {
+        case .footnote: return "text.append"
+        case .sourceText(let entry): return TimelineRowLines.sourceRoleSystemImage(entry.role)
+        default: return provenance.systemImage
+        }
+    }
+
+    /// A note's words are side content, drawn quieter than a chapter: an article's footnote and a PDF's footnote passage.
+    var isQuietNote: Bool {
+        switch action {
+        case .footnote: return true
+        case .sourceText(let entry): return entry.role == .footnote
+        default: return false
+        }
     }
 
     var currentLabel: String {
@@ -1060,7 +1131,8 @@ struct TimelineRailEntry: Identifiable, Equatable {
         case .beginning: .beginning
         case .sourceElement(let element): .sourceElement(kind: element.kind, linkHost: element.timelineLinkHost)
         case .linkRun(let run): .linkRun(count: run.elements.count, sharedHost: run.sharedHost)
-        case .sourceText, .footnote, .listeningMapScene, .margin, .sharedMargin, .turn, .turnChapter: .full
+        case .turnChapter: .turnChapter
+        case .sourceText, .footnote, .listeningMapScene, .margin, .sharedMargin, .turn: .full
         }
     }
 

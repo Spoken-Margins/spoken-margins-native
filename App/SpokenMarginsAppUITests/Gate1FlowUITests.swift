@@ -183,8 +183,8 @@ final class Gate1FlowUITests: XCTestCase {
         // A chapter or the Beginning, found by identifier: the compact Beginning row no longer says "Chapter" (#4778).
         XCTAssertTrue(scrollToChapterOrBeginningRow().exists)
         // The seeded turn sits inside a chapter that the Timeline folds away from the playhead (#3895), so open it
-        // the way a listener would before looking for the row (#5007).
-        XCTAssertTrue(openFoldedChapters(untilButtonContaining: "Assistant response").exists)
+        // the way a listener would before looking for the row (#5007). Its row names the reply "AI Response N" (#5624).
+        XCTAssertTrue(openFoldedChapters(untilButtonContaining: "AI Response").exists)
         returnToNowPlayingFromTimelineIfNeeded()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
 

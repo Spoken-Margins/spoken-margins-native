@@ -140,10 +140,6 @@
     {
       "test": "SpokenMarginsAppUITests/Gate1FlowUITests/testLibraryUnfinishedCompletionUndoAndSearchDiscovery",
       "journey": "Library: marking an item finished can be undone, and Search finds finished items (#1149, #123)"
-    },
-    {
-      "test": "SpokenMarginsAppUITests/Gate1FlowUITests/testSeededGate1FlowHasPlaybackMiniPlayerExportAndSettings",
-      "journey": "Seeded flow: playback, timeline, export, mini-player clear of the Library, Settings privacy copy (#1938)"
     }
   ],
   "probation": [
@@ -171,6 +167,10 @@
     {
       "test": "SpokenMarginsAppUITests/J11FirstMinuteJourneyUITests",
       "journey": "J11: a fresh install opens on \"What do you want to hear first?\" and How it works reaches the Welcome and a first Margin (#5602)"
+    },
+    {
+      "test": "SpokenMarginsAppUITests/Gate1FlowUITests/testSeededGate1FlowHasPlaybackMiniPlayerExportAndSettings",
+      "journey": "Seeded flow: playback, timeline, export, mini-player clear of the Library, Settings privacy copy (#1938); the reply row is found as \"AI Response\" (#5624)"
     }
   ]
 }

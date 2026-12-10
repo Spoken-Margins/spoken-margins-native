@@ -192,7 +192,13 @@ struct TimelineRailRow: View, Equatable {
         HStack(alignment: .top, spacing: 14) {
             if !dynamicTypeSize.isAccessibilitySize {
                 // On a compact card the dot lines up with its first line (#4778).
-                TimelineRailSpine(isFirst: isFirst, isLast: isLast, markerTop: lines.isCompact ? 14 : 20) { provenanceMarker }
+                if entry.showsCorner {
+                    TimelineRailSpine(isFirst: isFirst, isLast: isLast, markerTop: lines.isCompact ? 14 : 20) { railMarker }
+                } else {
+                    // A Margin whose reply is gone has no place on the item's line, so it draws no spine: the rail ends at
+                    // the row above (#5624 Design, F).
+                    Color.clear.frame(width: 30)
+                }
             }
 
             if lines.isCompact {
@@ -204,7 +210,8 @@ struct TimelineRailRow: View, Equatable {
                         .cardChrome(fill: surfaceColor, stroke: stroke, cornerRadius: 14)
                 }
                 .buttonStyle(.plain)
-                .padding(.bottom, 6)
+                .padding(.leading, leadingIndent)
+                .padding(.bottom, entry.endsNestedGroup ? 14 : 6)
             } else {
                 Button(action: action) {
                     fullCard
@@ -213,8 +220,8 @@ struct TimelineRailRow: View, Equatable {
                         .cardChrome(fill: surfaceColor, stroke: stroke, cornerRadius: 17)
                 }
                 .buttonStyle(.plain)
-                .padding(.leading, CGFloat(min(entry.depth, 3)) * 20)
-                .padding(.bottom, 12)
+                .padding(.leading, leadingIndent)
+                .padding(.bottom, entry.endsNestedGroup ? 14 : 12)
             }
         }
         .accessibilityElement(children: .combine)
@@ -222,6 +229,31 @@ struct TimelineRailRow: View, Equatable {
         // A chapter is a heading too, so the headings rotor jumps between chapters (#4778).
         .accessibilityAddTraits(lines.isHeader ? AccessibilityTraits([.isButton, .isHeader]) : AccessibilityTraits.isButton)
         .accessibilityAction { action() }
+    }
+
+    /// A reply in a Margin thread steps in 20 pt per level, and a reply's own chapters and Margins one step more (#5624).
+    /// The spine stays outside the indent. At accessibility sizes the rail hides but the indent stays.
+    private var leadingIndent: CGFloat {
+        CGFloat(min(entry.depth, 3) + (entry.nestedIn == nil ? 0 : 1)) * 20
+    }
+
+    /// Rows inside a reply, and a Margin whose reply is gone, have no marker: their places are inside a reply, not on the
+    /// item's line (#5624). The clear frame keeps the spine's layout.
+    @ViewBuilder
+    private var railMarker: some View {
+        if entry.nestedIn != nil || !entry.showsCorner {
+            Color.clear.frame(width: 13, height: 13)
+        } else {
+            provenanceMarker
+        }
+    }
+
+    /// A nested row's corner takes its reply's colour, so with the indent it says "a place inside this reply"; colour never
+    /// carries that alone (#5624).
+    private var cornerColor: Color {
+        guard entry.nestedIn != nil else { return AppColors.secondaryText }
+        let kind = (entry.nestedProvenance ?? entry.provenance).rowKind
+        return AppColors.dynamicColor(TimelineRowPalette.labelColor(kind: kind))
     }
 
     /// Today's card, for every row that carries content: passages, footnotes, scenes, Margins, replies and turns.
@@ -236,18 +268,32 @@ struct TimelineRailRow: View, Equatable {
                     .fixedSize(horizontal: false, vertical: true)
                 if entry.isNew { NewMarginBadge() }
                 if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-                Text(entry.cornerLabel)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(AppColors.secondaryText)
+                if entry.showsCorner {
+                    Text(entry.cornerLabel)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(cornerColor)
+                }
             }
             if isCurrent {
                 currentLineLabel(currentLine ?? entry.currentLabel)
             }
-            Text(entry.title)
-                .font(.headline)
-                .foregroundStyle(AppColors.text)
-                .multilineTextAlignment(.leading)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
+            // A picture-only figure has no words left once its label is on the kind line (#5624).
+            if !entry.title.isEmpty {
+                if entry.isQuietNote {
+                    // A note is side content and must not outweigh chapters (#5624 Design, A).
+                    Text(entry.title)
+                        .font(.subheadline)
+                        .foregroundStyle(AppColors.text)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
+                } else {
+                    Text(entry.title)
+                        .font(.headline)
+                        .foregroundStyle(AppColors.text)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
+                }
+            }
             if let clip {
                 TimelineClipPicture(clip: clip, open: openClip)
             }
@@ -271,7 +317,7 @@ struct TimelineRailRow: View, Equatable {
     private var compactCard: some View {
         VStack(alignment: .leading, spacing: 4) {
             switch role {
-            case .chapter, .beginning:
+            case .chapter, .beginning, .turnChapter:
                 headerLine
                 if isCurrent {
                     currentLineLabel(currentLine ?? entry.currentLabel)
@@ -322,7 +368,7 @@ struct TimelineRailRow: View, Equatable {
             .accessibilityHidden(true)
         let corner = Text(entry.cornerLabel)
             .font(.caption.monospacedDigit())
-            .foregroundStyle(AppColors.secondaryText)
+            .foregroundStyle(cornerColor)
             .fixedSize()
         if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 4) {
@@ -376,11 +422,16 @@ struct TimelineRailRow: View, Equatable {
         if let compact = TimelineRowLines.spokenLabel(
             role: role, title: entry.title, spokenPosition: entry.spokenPosition,
             currentSpoken: isCurrent ? currentSpoken : nil,
-            containsCurrent: hidden?.containsCurrent == true, detail: entry.detail) {
+            containsCurrent: hidden?.containsCurrent == true, detail: entry.detail, nestedIn: entry.nestedIn) {
             return compact
         }
+        // The kind and the place once, then the row's own words (#5624): "Footnote 3, 48 percent. The survey…",
+        // "My Margin in AI Response 2, 55 percent. Ask Priya…", or with no place, "My Margin. The salvage date…".
+        let kind = TimelineRowLines.fullCardKind(kind: entry.provenanceLabel, nestedIn: entry.nestedIn)
+        let place = entry.showsCorner ? "\(kind), \(entry.spokenPosition)." : "\(kind)."
+        let words = entry.title.isEmpty ? "" : " \(entry.title)."
         let detail = entry.detail.isEmpty ? "" : " \(entry.detail)"
-        return "\(isCurrent ? "\(currentSpoken). " : "")\(entry.isNew ? "New to you. " : "")\(entry.provenanceLabel), \(entry.spokenPosition). \(entry.title).\(detail)\(clipSpoken)\(photoSpoken)"
+        return "\(isCurrent ? "\(currentSpoken). " : "")\(entry.isNew ? "New to you. " : "")\(place)\(words)\(detail)\(clipSpoken)\(photoSpoken)"
     }
 
     /// What VoiceOver adds when the row has a picture: its label, so it is known before the "View" action is chosen.
