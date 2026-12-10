@@ -114,6 +114,10 @@ public struct ZoteroSkipped: Equatable, Sendable {
     /// Notes whose Margin was deleted.
     public var onDeletedMargins = 0
 
+    /// Empty: the app builds one when no pass has reported yet (`ZoteroNoteSync.State.skipped`). The memberwise init is
+    /// internal, so the app failed to compile (ZoteroNoteSync.swift:37, queue run 48469732880).
+    public init() {}
+
     public var paperCount: Int { notInMyLibrary.count + severalEntries.count + noDOI.count + refused.count }
     public var isEmpty: Bool { paperCount == 0 && editedInZotero == 0 && onDeletedMargins == 0 }
 
