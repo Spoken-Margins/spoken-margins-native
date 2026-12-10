@@ -336,7 +336,7 @@ def drift(samples, limits, timeouts, now=None):
 
 
 def drift_report(findings, data):
-    head = (f'Read {data["runs"]} of the {data.get("listed", data["runs"])} successful hosted-portable runs from the last '
+    head = (f'Read {data["runs"]} of the {data.get("listed", data["runs"])} successful hosted-portable and main-slow runs from the last '
             f'{data["days"]} days at {data["collected"]}. '
             f'Rule: a step drifts when its p50 rises more than {int(DRIFT_P50_RISE * 100)}% over two weeks, or its '
             f'p95 passes {int(DRIFT_P95_SHARE * 100)}% of its limit.\n\n')
