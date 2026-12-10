@@ -52,12 +52,13 @@ final class VoiceOverAuditUITests: XCTestCase {
         XCTAssertTrue(element("addSource.sheet").waitForExistence(timeout: 5), "Add Source did not open")
         audit("Add item: choose a source type")
 
-        let pasted = element("addSource.route.pastedText")
-        for _ in 0..<8 where !pasted.isHittable { app.swipeUp() }
-        XCTAssertTrue(pasted.waitForExistence(timeout: 5), "The pasted text route is missing")
-        pasted.tap()
-        XCTAssertTrue(element("create.title.field").waitForExistence(timeout: 5), "The pasted text form did not open")
-        audit("Add item: pasted text form")
+        // A link or text comes in by the bar at the bottom of the sheet (#5876); its field takes a typed link.
+        let field = element("sourceLink.url.field")
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "The paste-or-type bar is missing")
+        assertSpokenName(of: field)
+        field.tap()
+        field.typeText("https://example.com/article")
+        audit("Add item: typing a link in the bar")
     }
 
     // MARK: - J1: listen to an article

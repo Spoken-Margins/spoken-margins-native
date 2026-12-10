@@ -280,12 +280,26 @@ struct ExperienceLibraryScreen: View {
             Task { await clipboardLink.refresh() }
         }
         #endif
-        // The Add sheet has its own Paste & go, so opening it settles this copy.
+        // The Add sheet has its own Paste, so opening it settles this copy, except while the card's own import runs
+        // (`ClipboardLinkOfferModel.markHandled` is a no-op then, #4777).
         .onCompatibleChange(of: addSourceRoute) { route in
             if route != nil { clipboardLink.markHandled() }
         }
+        // The card's import has a result: added, sent to review (the Add sheet opens on its candidates or a private Doc's
+        // copy steps, #2998), or failed (the card keeps the failure and its X).
         .onCompatibleChange(of: model.sourceLinkImportState) { state in
-            if clipboardLink.isAdding, state == "success" || state == "review" { clipboardLink.markHandled() }
+            guard clipboardLink.isAdding else { return }
+            switch state {
+            case "success":
+                withMotion { clipboardLink.finishedAdding(added: true) }
+            case "review":
+                withMotion { clipboardLink.finishedAdding(added: true) }
+                if addSourceRoute == nil { addSourceRoute = .linkOrPodcast }
+            case "failure":
+                clipboardLink.finishedAdding(added: false)
+            default:
+                break
+            }
         }
     }
 

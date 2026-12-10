@@ -176,9 +176,9 @@ final class TranscriptHandoffAppTests: XCTestCase {
         try shareFile("Budget sync.vtt", teamsVTT, into: directory)
 
         model.importPendingSourceLinkHandoffs()
-        try await waitFor("the banner") { model.feedbackEvent?.message == "Added Budget sync to Library without changing Now Playing." }
+        try await waitFor("the banner") { model.feedbackEvent?.message == "Added Budget sync to Library." }
 
-        XCTAssertNil(model.feedbackEvent?.action)
+        XCTAssertEqual(model.feedbackEvent?.action?.identifier, "app.feedback.playNext") // never Play now (#5876)
         assertNowPlayingUnchanged(model.snapshot, from: before)
     }
 

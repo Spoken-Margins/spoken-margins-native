@@ -17,7 +17,7 @@ import AVFoundation
 import PDFKit
 #endif
 
-/// The source-link form: paste, candidate review and reset (#979), moved unchanged out of the central model.
+/// The source-link import behind the Add sheet's bar and the Library card: start, candidate review and reset (#979, #5876).
 extension Gate1AppModel {
     var isResolvingSourceLink: Bool { sourceLinkGate.isBusy }
 
@@ -41,10 +41,11 @@ extension Gate1AppModel {
               ["http", "https"].contains(scheme),
               parsedURL.host != nil else {
             sourceLinkImportState = "failure"
+            // The decision table's own words for the Add sheet's bar (#5876).
             sourceLinkImportMessage = submittedURL.isEmpty
-                ? "Paste or enter a link to an article, podcast, feed or audio file first."
-                : "Enter a valid web link (http or https) to an article, podcast, feed or audio file."
-            reportFailure(sourceLinkImportMessage ?? "Enter a valid source URL.")
+                ? ClipboardLinkOffer.PasteResult.nothingPasted.message(on: .bar)
+                : ClipboardLinkOffer.typedWordsMessage
+            reportFailure(sourceLinkImportMessage ?? ClipboardLinkOffer.typedWordsMessage)
             return false
         }
         sourceLinkGate.begin()
@@ -83,24 +84,6 @@ extension Gate1AppModel {
             }
         }
         return true
-    }
-
-    func pasteSourceLinkFromClipboard() {
-        #if canImport(UIKit)
-        guard let clipboardText = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !clipboardText.isEmpty else {
-            reportFailure("Clipboard does not contain a URL.")
-            return
-        }
-        let pasted = Self.firstURL(in: clipboardText)?.absoluteString ?? clipboardText
-        sourceLinkURL = pasted
-        sourceLinkImportState = "idle"
-        sourceLinkImportMessage = nil
-        reportSuccess("Pasted link from Clipboard.")
-        diagnostics["lastSourceLinkClipboardPaste"] = pasted
-        #else
-        reportFailure("Clipboard paste is unavailable on this platform.")
-        #endif
     }
 
     /// Fills the Following feed field from the clipboard (#153). Returns false when the clipboard has no link.

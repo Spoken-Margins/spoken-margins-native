@@ -488,7 +488,7 @@ final class Gate1FlowUITests: XCTestCase {
         // Every way in is on screen at once, with no scrolling (#3217).
         XCTAssertTrue(element("addSource.sheet").waitForExistence(timeout: 4))
         let screenBottom = app.windows.firstMatch.frame.maxY
-        for route in ["linkOrPodcast", "findPodcast", "pastedText", "importFromFiles", "quickFolder", "liveSession", "spokenNote"] {
+        for route in ["findPodcast", "importFromFiles", "quickFolder", "liveSession", "spokenNote"] {
             let tile = element("addSource.route.\(route)")
             XCTAssertTrue(tile.waitForExistence(timeout: 4), "Missing typed intake route \(route)")
             XCTAssertTrue(tile.isHittable, "\(route) needs scrolling to reach")
@@ -496,6 +496,10 @@ final class Gate1FlowUITests: XCTestCase {
         }
         // Documents, books, audiobooks and packets share one Files tile; there is no separate document or audiobook one.
         XCTAssertFalse(element("addSource.route.documentOrBook").exists)
+        // A link or text comes in by the bar's one field (#5876): no Link or Podcast or Paste Text tile repeats it.
+        XCTAssertTrue(element("sourceLink.url.field").isHittable, "The paste-or-type bar's field needs scrolling to reach")
+        XCTAssertFalse(element("addSource.route.linkOrPodcast").exists)
+        XCTAssertFalse(element("addSource.route.pastedText").exists)
         XCTAssertFalse(element("addSource.route.audiobook").exists)
         element("addSource.route.quickFolder").tap()
         XCTAssertTrue(scrollToElement("quickFolder.choose.button").exists)
@@ -508,7 +512,7 @@ final class Gate1FlowUITests: XCTestCase {
 
         XCTAssertTrue(element("home.screen").waitForExistence(timeout: 8))
         app.buttons["home.addSource.button"].tap()
-        scrollToElement("addSource.route.linkOrPodcast").tap()
+        // The link is typed into the Add sheet's bar (#5876).
         let link = element("sourceLink.url.field")
         XCTAssertTrue(link.waitForExistence(timeout: 4))
         link.tap()

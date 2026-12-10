@@ -42,7 +42,7 @@ https://hpr.nyc3.cdn.digitaloceanspaces.com/eps/hpr4737/hpr4737.mp3
 ```
 
 3. In Spoken Margins, on the Library screen, tap **Add** (the + at top right).
-4. Tap **Paste & go**, at the bottom of the sheet. iOS may ask to allow paste. Allow it.
+4. Tap **Paste**, in the field at the bottom of the sheet ("Paste text or a link"). iOS may ask to allow paste. Allow it.
 5. Open the new item from the Library.
 
 **You should see:** one new item, about 8 minutes long. The app names it after the file, so expect "hpr4737". The page says **Streaming available** and has **Download Now**. If it says **Downloading** or has **Download Again**, the phone fetched it anyway. Say so, and go on.
@@ -142,7 +142,7 @@ This is the case where the packet's source isn't in your Library. It is also the
 
 **You should see:** a message that the Margins are imported. No new item appears in the Library, because the app does not fetch an article for a packet. Open the **Margins** tab and tap **Shared**. Dee's three Margins are listed there under "Declaration of Independence: A Transcription". The tab opens on **Mine**, which does not show them.
 
-3. Now add the article. Copy the grey block below. Tap **Add**, then **Paste & go**.
+3. Now add the article. Copy the grey block below. Tap **Add**, then **Paste** in the field at the bottom of the sheet.
 
 ```
 https://www.archives.gov/founding-docs/declaration-transcript

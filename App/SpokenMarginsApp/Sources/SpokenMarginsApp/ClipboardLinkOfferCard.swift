@@ -13,8 +13,12 @@ final class ClipboardLinkOfferModel: ObservableObject {
     private static let handledKey = "library.clipboardLinkOffer.handledChangeCount"
 
     @Published private(set) var offer: ClipboardLinkOffer
-    /// The listener tapped a Paste button on the card, and the import hasn't succeeded yet.
-    @Published private(set) var isAdding = false
+    /// The card's Paste started an import and it has no result yet: the offer's busy state (#4777, #5876). While it is on,
+    /// the card stays through a clipboard change, the timer and the Add sheet opening, and hides Paste and X.
+    var isAdding: Bool { offer.isBusy }
+    /// The card's last Paste was refused or its import failed: the card keeps the note and its X, even after the copy
+    /// was settled or replaced, until the listener closes it, pastes again or a new copy comes.
+    @Published private(set) var showsFailure = false
     /// The app expects a reply from the listener's AI (#5472, Design 2c): read from `UserDefaults` at each check, because
     /// the Your AI screen starts it and any arrival ends it.
     @Published private(set) var replyExpectation: AIReplyExpectation?
@@ -26,13 +30,13 @@ final class ClipboardLinkOfferModel: ObservableObject {
         offer = ClipboardLinkOffer(handledChangeCount: stored)
     }
 
-    /// The card's Paste took a reply from the listener's AI and its list is still being read (#5472). Opening the Add
-    /// sheet settles the copy but leaves this, so the card is still there to say how the list went.
+    /// The card's Paste took a reply from the listener's AI and its list is still being read (#5472). The card reads
+    /// "Reading your AI's list…" while this is on.
     @Published private(set) var isReadingList = false
 
-    /// The card shows while a copied link is on offer, while this card's own import is running or failed, and while its
-    /// list is read.
-    var showsCard: Bool { offer.isOffered || isAdding || isReadingList }
+    /// The card shows while a copied link is on offer (the offer counts its own import as on offer), and while its last
+    /// Paste's note shows.
+    var showsCard: Bool { offer.isOffered || showsFailure || isReadingList }
 
     func refresh() async {
         let check = await Self.checkClipboard()
@@ -71,33 +75,63 @@ final class ClipboardLinkOfferModel: ObservableObject {
         #endif
     }
 
-    func beganAdding() { isAdding = true }
+    /// The card's Paste was tapped: busy until the paste and its import have a result.
+    func beganAdding() {
+        showsFailure = false
+        offer.beginBusy()
+    }
 
     func beganReadingList() { isReadingList = true }
 
-    /// The card's list read ended, or the listener closed the card while it ran.
+    /// The card's list read ended.
     func endedReadingList() { isReadingList = false }
 
-    /// Dismissed, added, or the Add sheet opened: this copy isn't offered again.
+    /// The card's paste or import has a result. Added, opened or sent to review: the card leaves and this copy is
+    /// settled. Refused or failed: the card stays with its note and X.
+    func finishedAdding(added: Bool) {
+        offer.endBusy()
+        if added { markHandled() } else { showsFailure = true }
+    }
+
+    /// A new copy replaced the one whose note shows.
+    func clearFailure() { showsFailure = false }
+
+    /// The card's X. While busy it ends the busy state too, so a result the Library never saw (its row scrolled away, or
+    /// another tab showing) can't leave the card stuck on "Adding the link…" (#5876). The import itself goes on, and its
+    /// banner still shows.
+    func dismiss() {
+        offer.endBusy()
+        isReadingList = false
+        markHandled()
+    }
+
+    /// Dismissed, added, or the Add sheet opened: this copy isn't offered again. Nothing is settled while the card's
+    /// own import runs (`ClipboardLinkOffer.markHandled`).
     func markHandled() {
-        isAdding = false
+        guard !offer.isBusy else { return }
+        showsFailure = false
         offer.markHandled()
         if let handled = offer.handledChangeCount { defaults.set(handled, forKey: Self.handledKey) }
     }
 }
 
-/// The Library's offer to add a copied link, on one compact line (#2835). iOS reads the clipboard without
-/// the "Allow Paste" alert only for the system Paste button, so there is one of them: "Link detected" with
+/// The Library's offer to add a copied link, on one compact line (#2835, #5876). iOS reads the clipboard without
+/// the "Allow Paste" alert only for the system Paste button, so there is one of them: "Add copied link" with
 /// Paste. That tap is the permission to read the clipboard, so a link is added to the Library at once, with no
 /// second step (owner, 2026-10-29, #2944); the listener deletes the item if they didn't want it. Every tap shows
-/// something: a reading spinner, the import's progress, the new item in the Library or a message. Text that is
-/// not a link is never added from here. A reply from the listener's own AI (a link list) goes to the arrival, and while
-/// one is expected the card reads "Your AI's reply" and keeps no timer (#5472, Design 2c).
+/// something: "Adding the link…" until the import has a result, then the new item and the Added banner with its next
+/// step, or a note. Text that is not a link is never added from here. The card and the Add sheet's bar decide through
+/// one table (`ClipboardLinkOffer.pasteResult`). A reply from the listener's own AI (a link list) goes to the arrival,
+/// and while one is expected the card reads "Your AI's reply" and keeps no timer (#5472, Design 2c).
+///
+/// #4777: the card used to vanish after Paste with nothing added. From the tap until the import began it had no busy
+/// state of its own: a clipboard change in that window dropped the paste (the stale-copy guard) and reset the card, which
+/// hid it when the new copy wasn't link-shaped, and the Add sheet opening or the timer settled the copy. Now the tap
+/// starts the offer's busy state, which none of those can end; only the import's result does.
 struct ClipboardLinkOfferCard: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var clipboard: ClipboardLinkOfferModel
-    @State private var stage = Stage.offered
     @State private var message: String?
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var hold = FeedbackBannerHold()
@@ -105,14 +139,6 @@ struct ClipboardLinkOfferCard: View {
 
     /// The parts VoiceOver or Switch Control can focus; the timer waits while one has focus (#3720).
     private enum Part: Hashable { case title, paste, dismiss }
-
-    private enum Stage: Equatable {
-        case offered
-        /// The Paste tap landed and the clipboard is being read.
-        case reading
-        /// The paste held a reply from the listener's AI and the arrival is reading it (#5472).
-        case readingList
-    }
 
     var body: some View {
         ExperienceSurface(tint: AppColors.evergreen.opacity(0.5), padding: 10) {
@@ -124,8 +150,10 @@ struct ClipboardLinkOfferCard: View {
                         .foregroundStyle(AppColors.dangerText)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("library.clipboardLink.message")
-                } else if clipboard.isAdding {
-                    // The card announces "Adding <site> to the Library" itself; the status view adds only the long-wait line.
+                } else if (clipboard.isAdding && model.isResolvingSourceLink)
+                            || (clipboard.showsFailure && model.sourceLinkImportState == "failure") {
+                    // The card announces "Adding <site> to the Library" itself; the status view adds the long-wait line, or
+                    // the import's failure with Open in Safari.
                     SourceLinkImportStatusView(announcesStart: false)
                 }
             }
@@ -133,8 +161,10 @@ struct ClipboardLinkOfferCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("library.clipboardLink.card")
         .onCompatibleChange(of: clipboard.offer.changeCount) { _ in
+            // A new copy replaces the last one's note, but never an import in progress.
+            guard !clipboard.isAdding else { return }
             message = nil
-            stage = .offered
+            clipboard.clearFailure()
         }
         .simultaneousGesture(
             DragGesture(minimumDistance: 0)
@@ -144,34 +174,32 @@ struct ClipboardLinkOfferCard: View {
         .onChange(of: focusedPart) { _, part in hold.setFocused(part != nil) }
         .onDisappear { hold.reset() }
         .background {
-            // Only this card's own list read moves the card; Paste & go and Your AI share the arrival (#5472).
+            // Only this card's own list read moves the card; the Add sheet's bar and Your AI share the arrival (#5472).
             LinkListPhaseWatcher(arrival: model.linkListArrival, surface: .card) { phase in
-                clipboard.endedReadingList()
-                // A newer copy replaced the offer while the list was read: its result is stale here (Your AI's Last list keeps it).
-                guard stage == .readingList else { return }
+                guard clipboard.isReadingList else { return }
                 switch phase {
                 case .added:
-                    stage = .offered
-                    clipboard.markHandled()
+                    clipboard.endedReadingList()
+                    clipboard.finishedAdding(added: true)
                     // A collection from the listener's AI opens its preview at once (#5474, Design 2d).
                     if let key = model.linkListArrival.read?.aiListKey { model.reviewAIFollowList(key) }
                 case .refused(let note):
-                    stage = .offered
+                    clipboard.endedReadingList()
                     message = note
                     // Paste was tapped and nothing landed: the card keeps the note even if the Add sheet settled the copy.
-                    clipboard.beganAdding()
+                    clipboard.finishedAdding(added: false)
                     announce(note)
                 case .idle:
-                    // A single link turned up after all; its import shows its own progress on the card.
-                    stage = .offered
-                    if model.isResolvingSourceLink { clipboard.beganAdding() }
+                    // A single link turned up after all; its import shows its progress on the card, and its result
+                    // (`sourceLinkImportState`, watched by the Library) ends the busy state.
+                    clipboard.endedReadingList()
                 case .reading:
                     break
                 }
             }
         }
         .task(id: AutoDismissKey(
-            changeCount: clipboard.offer.changeCount, stage: stage, busy: isBusy, voiceOverOn: voiceOverEnabled,
+            changeCount: clipboard.offer.changeCount, busy: isBusy, voiceOverOn: voiceOverEnabled,
             labelsReply: clipboard.labelsReply)
         ) {
             guard !isBusy else { return }
@@ -191,80 +219,90 @@ struct ClipboardLinkOfferCard: View {
 
     private struct AutoDismissKey: Equatable {
         let changeCount: Int?
-        let stage: Stage
         let busy: Bool
         /// VoiceOver turning on or off re-reads the timer; Switch Control has no environment value, so it is read at the start.
         let voiceOverOn: Bool
         let labelsReply: Bool
     }
 
-    /// The listener has started something (a paste is being read or was read, an import runs) or an error shows,
-    /// so the card must stay until they finish or tap the X (#2696).
+    /// The listener has started something (a paste is being read, an import runs) or a note shows, so the card must stay
+    /// until they finish or tap the X (#2696).
     private var isBusy: Bool {
         !ClipboardLinkOffer.mayAutoDismiss(
-            isAdding: clipboard.isAdding || stage != .offered,
-            isResolvingSourceLink: model.isResolvingSourceLink, showsError: message != nil)
+            isAdding: clipboard.isAdding || clipboard.isReadingList,
+            isResolvingSourceLink: model.isResolvingSourceLink, showsError: message != nil || clipboard.showsFailure)
     }
 
     @ViewBuilder
     private var line: some View {
-        if model.isResolvingSourceLink {
+        if clipboard.isAdding || clipboard.isReadingList {
+            // Busy: Paste is hidden until the import has a result (#5876). X stays, so the card can always be closed.
             HStack(spacing: 10) {
-                ProgressView()
-                Text("Adding the link…")
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.secondaryText)
-                Spacer(minLength: 8)
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text(clipboard.isReadingList ? YourAIWords.readingList : "Adding the link…")
+                        .font(.subheadline)
+                        .foregroundStyle(AppColors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("library.clipboardLink.busy")
+                Spacer(minLength: 0)
                 dismissButton
             }
             .frame(minHeight: TapTarget.minimum)
-        } else {
-            switch stage {
-            case .offered:
-                // At accessibility sizes the Paste button drops under its name; beside it the name is crushed (#1934).
-                let layout = dynamicTypeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-                    : AnyLayout(HStackLayout(spacing: 10))
-                HStack(alignment: .center, spacing: 4) {
-                    layout {
-                        Label(clipboard.labelsReply ? YourAIWords.cardReplyTitle : "Link detected",
-                              systemImage: clipboard.labelsReply ? YourAIWords.cardReplySymbol : "link")
-                            .font(.subheadline.weight(.semibold))
-                            .accessibilityFocused($focusedPart, equals: .title)
-                            .accessibilityIdentifier(clipboard.labelsReply ? "library.clipboardLink.aiReply" : "library.clipboardLink.title")
-                        if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                        pasteButton
-                    }
+        } else if dynamicTypeSize.isAccessibilitySize {
+            // At accessibility sizes the icon, title and X share the top row and the title wraps; Paste goes full width
+            // below them, so nothing is crushed (#1934, #5876).
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 8) {
+                    title
+                    Spacer(minLength: 4)
                     dismissButton
                 }
-            case .reading, .readingList:
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text(stage == .readingList ? YourAIWords.readingList : "Reading the copied link…")
-                        .font(.subheadline)
-                        .foregroundStyle(AppColors.secondaryText)
-                    Spacer(minLength: 8)
-                    dismissButton
-                }
-                .frame(minHeight: TapTarget.minimum)
+                pasteButton
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
+        } else {
+            HStack(alignment: .center, spacing: 10) {
+                title
+                Spacer(minLength: 8)
+                pasteButton
+                dismissButton
+            }
+        }
+    }
+
+    private var title: some View {
+        HStack(spacing: 10) {
+            Image(systemName: clipboard.labelsReply ? YourAIWords.cardReplySymbol : "link")
+                .font(.body)
+                .foregroundStyle(AppColors.evergreen)
+                .frame(width: 40, height: 40)
+                .background(AppColors.softGreen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityHidden(true)
+            Text(clipboard.labelsReply ? YourAIWords.cardReplyTitle : "Add copied link")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppColors.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityFocused($focusedPart, equals: .title)
+                .accessibilityIdentifier(clipboard.labelsReply ? "library.clipboardLink.aiReply" : "library.clipboardLink.title")
         }
     }
 
     /// The only system Paste button on the card: its tap is the permission to read the clipboard.
     private var pasteButton: some View {
         PasteButton(supportedContentTypes: PastedClipboardContent.supportedTypes) { providers in
-            // The closure runs on the tap, on the main thread: show something at once, before the clipboard
-            // has been read, so the auto-dismiss wait can't end while the paste is in flight.
-            let changeCount = clipboard.offer.changeCount
-            stage = .reading
+            // The closure runs on the tap, on the main thread: the card turns busy at once, before the clipboard has been
+            // read, so no clipboard change, timer or Add sheet can settle the copy while the paste is in flight (#4777).
+            guard !clipboard.isAdding else { return }
             message = nil
-            announce("Reading the copied link")
+            withMotion { clipboard.beganAdding() }
+            announce("Adding the link")
             Task { @MainActor in
+                // What the tap pasted is the listener's choice, even if the clipboard changes while it is read.
                 let content = await PastedClipboardContent.text(from: providers)
-                // A newer copy replaced the offer while this was read: its result is stale.
-                guard clipboard.offer.changeCount == changeCount else { return }
-                // The add runs on the main actor; the label lets the hang probe name it, as for Paste & go.
+                // The add runs on the main actor; the label lets the hang probe name it, as for the Add sheet's bar.
                 model.hangTelemetry.labels.scoped("clipboardLinkPaste") { pasted(content) }
             }
         }
@@ -272,6 +310,7 @@ struct ClipboardLinkOfferCard: View {
         .buttonBorderShape(.capsule)
         .controlSize(.regular)
         .tint(AppColors.evergreen)
+        .disabled(clipboard.isAdding)
         .accessibilityFocused($focusedPart, equals: .paste)
         .accessibilityLabel(clipboard.labelsReply ? YourAIWords.cardReplyAccessibilityLabel : "Paste the copied link")
         .accessibilityIdentifier("library.clipboardLink.paste")
@@ -280,9 +319,8 @@ struct ClipboardLinkOfferCard: View {
     private var dismissButton: some View {
         Button {
             if clipboard.labelsReply { clipboard.endReplyExpectation() }
-            // A list being read still arrives; the listener asked for the card to go.
-            clipboard.endedReadingList()
-            clipboard.markHandled()
+            message = nil
+            clipboard.dismiss()
         } label: {
             Image(systemName: "xmark")
                 .frame(width: TapTarget.minimum, height: TapTarget.minimum)
@@ -294,37 +332,30 @@ struct ClipboardLinkOfferCard: View {
     }
 
     /// A link is added from this card at once and without starting playback; a reply from the listener's AI goes to the
-    /// arrival (#5472, Design 2c); text is never added from here. Every case decides through
-    /// `ClipboardLinkOffer.pasteResult(for:surface:)`, the one function Your AI's Paste row uses too.
+    /// arrival (#5472, Design 2c); a club invite opens Join; text is never added from here. Every case decides through
+    /// `ClipboardLinkOffer.pasteResult(for:surface:)`, the one table the Add sheet's bar and Your AI use too.
     private func pasted(_ content: String?) {
         switch model.pasteAIReply(content, surface: .card) {
         case .readingLinkList:
-            stage = .readingList
-            message = nil
-            // The card stays up for the result even if the Add sheet opens over it.
             clipboard.beganReadingList()
             announce(YourAIWords.readingListSpoken)
         case .resolvingLink:
-            // Back to the Paste line: the import's progress or error shows above it, and a failed add is retried with another Paste.
-            stage = .offered
-            message = nil
-            clipboard.beganAdding()
+            // Busy until the import's result, which the Library watches in `sourceLinkImportState`.
             if let url = URL(string: model.sourceLinkURL) {
                 announce("Adding \(ClipboardLinkOffer.displayHost(of: url)) to the Library")
             }
         case .addedText:
-            stage = .offered
-            clipboard.markHandled()
+            withMotion { clipboard.finishedAdding(added: true) }
         case .openingShareLink:
             // The link's own import review (or its failure sheet) takes over; the card is done, as after any paste.
-            stage = .offered
-            message = nil
-            clipboard.markHandled()
+            withMotion { clipboard.finishedAdding(added: true) }
             announce("Opening your friend's Margins")
+        case .openingClubInvite:
+            withMotion { clipboard.finishedAdding(added: true) }
         case .notAdded(let reason):
-            // The card stays with this note until the X or a new copy.
-            stage = .offered
+            // The card stays with this note until the X, another Paste or a new copy.
             message = reason
+            clipboard.finishedAdding(added: false)
             announce(reason)
         }
     }

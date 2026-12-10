@@ -1204,7 +1204,7 @@ final class SourceLinkImportTests: XCTestCase {
         XCTAssertTrue(model.libraryItems.contains { $0.title == "Shared During Playback" })
         XCTAssertEqual(
             model.statusMessage,
-            "Added Shared During Playback to Library without changing Now Playing."
+            "Added Shared During Playback to Library."
         )
     }
 
@@ -2301,32 +2301,14 @@ final class SourceLinkImportTests: XCTestCase {
         XCTAssertEqual(UserDefaults.standard.integer(forKey: "mediaSkipForwardSeconds"), 45)
     }
 
-    func testClipboardButtonExtractsSourceLinkURL() throws {
-        #if canImport(UIKit)
-        UIPasteboard.general.string = "Listen here: https://podcasts.apple.com/us/podcast/show/id123456?i=999"
+    /// The Add sheet's bar refuses typed words with the decision table's message, and never adds them as an item (#5876).
+    /// The Link form's own Paste and the Paste Text form are gone; the bar's Paste covers both.
+    func testTypedWordsInTheBarAreRefusedWithTheTablesMessage() throws {
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
-
-        model.pasteSourceLinkFromClipboard()
-
-        XCTAssertEqual(model.sourceLinkURL, "https://podcasts.apple.com/us/podcast/show/id123456?i=999")
-        XCTAssertEqual(model.statusMessage, "Pasted link from Clipboard.")
-        #else
-        throw XCTSkip("Clipboard is only available with UIKit")
-        #endif
-    }
-
-    func testTextClipboardButtonFillsManualImportField() throws {
-        #if canImport(UIKit)
-        UIPasteboard.general.string = "A fresh passage to import."
-        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
-
-        model.pasteImportTextFromClipboard()
-
-        XCTAssertEqual(model.importText, "A fresh passage to import.")
-        XCTAssertEqual(model.statusMessage, "Pasted text from Clipboard.")
-        #else
-        throw XCTSkip("Clipboard is only available with UIKit")
-        #endif
+        model.sourceLinkURL = "hello there"
+        XCTAssertEqual(model.addTypedSourceLink(), .notAdded(ClipboardLinkOffer.typedWordsMessage))
+        XCTAssertEqual(model.pasteAndGo("  ", origin: .typed), .notAdded(ClipboardIntakeUnusableReason.empty.message))
+        XCTAssertTrue(model.libraryItems.isEmpty, "Typed words were added as an item")
     }
 
     func testAsyncSourceLinkFormClearsLinkAfterSuccessfulProcessing() async throws {

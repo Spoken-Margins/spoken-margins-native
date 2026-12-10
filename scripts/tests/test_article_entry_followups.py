@@ -29,7 +29,7 @@ INVENTORY = {
     'Gate1AppModel+FollowedSources.swift': (2, 'lookup', 'Following: publisherAudioLookup on a tap; a refresh defers it to opening (#2368)'),
     'Gate1AppModel+ImportInbox.swift': (2, 'open-time', 'share-sheet text payloads drained at launch (open-time), and a clip link open, which runs importClippedPage and so the lookup (#810)'),
     'Gate1AppModel+PublisherAudio.swift': (1, 'lookup', 'importClippedPage: Safari clip, lookup after the import (#810)'),
-    'Gate1AppModel+RemotePDF.swift': (4, 'not-web', 'PDF imports, and the engine call inside importBrowserTextInBackgroundReloadingOffMain, the awaiting twin of the import funnel whose callers are listed in their own files (#2256)'),
+    'Gate1AppModel+RemotePDF.swift': (5, 'not-web', 'PDF imports, and the engine calls inside importBrowserTextInBackgroundReloadingOffMain and importBrowserTextInBackgroundWithOutcome, twins of the import funnel whose callers are listed in their own files (#2256, #5876)'),
     'Gate1AppModel+SharedItemAcquisition.swift': (1, 'open-time', 'a shared item whose article is fetched later'),
     'Gate1AppModel+SourceLinkBackground.swift': (1, 'lookup', 'link imported in the background (#810)'),
     'Gate1AppModel+SourceLinkForeground.swift': (1, 'lookup', 'link imported with the app in front (#810)'),

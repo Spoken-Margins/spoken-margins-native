@@ -70,22 +70,6 @@ extension Gate1AppModel {
         }
     }
 
-    func pasteImportTextFromClipboard() {
-        #if canImport(UIKit)
-        guard let clipboardText = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !clipboardText.isEmpty else {
-            reportFailure("Clipboard does not contain text.")
-            return
-        }
-        let html = UIPasteboard.general.data(forPasteboardType: "public.html")
-            .flatMap { $0.count <= 2_000_000 ? String(data: $0, encoding: .utf8) : nil }
-        importText = Self.pastedSourceText(plainText: clipboardText, html: html)
-        reportSuccess("Pasted text from Clipboard.")
-        #else
-        reportFailure("Clipboard paste is unavailable on this platform.")
-        #endif
-    }
-
     func importObsidianMarkdownFiles(urls: [URL]) {
         beginObsidianMarkdownImport(urls: urls, securityScopedURLs: urls)
     }
