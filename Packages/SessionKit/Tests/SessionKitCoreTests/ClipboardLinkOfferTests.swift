@@ -132,14 +132,110 @@ final class ClipboardLinkOfferTests: XCTestCase {
 
     /// A Paste tap must never end with nothing to show (#2835): a link, or a message.
     func testEveryPasteResultHasALinkOrAMessage() {
-        for content in [nil, "", "words", "https://example.com/a", "ftp://x.com/y"] {
-            switch ClipboardLinkOffer.pasteResult(for: content) {
-            case .link, .linkList, .maybeUnmarkedList, .aiRules: continue
-            case .nothingPasted, .notALink, .assistantPrompt:
-                XCTAssertFalse(ClipboardLinkOffer.pasteResult(for: content).message?.isEmpty ?? true, "\(String(describing: content))")
+        for surface in [ClipboardLinkOffer.Surface.card, .bar] {
+            for origin in [ClipboardLinkOffer.PasteOrigin.pasted, .typed] {
+                for content in [nil, "", "words", "https://example.com/a", "ftp://x.com/y"] {
+                    let result = ClipboardLinkOffer.pasteResult(for: content, surface: surface, origin: origin)
+                    switch result {
+                    case .link, .clubInvite, .text, .linkList, .maybeUnmarkedList, .aiRules: continue
+                    case .nothingPasted, .notALink, .unusable, .assistantPrompt:
+                        XCTAssertFalse(result.message(on: surface)?.isEmpty ?? true, "\(surface) \(origin) \(String(describing: content))")
+                    }
+                }
             }
         }
         XCTAssertNil(ClipboardLinkOffer.PasteResult.link(URL(string: "https://example.com")!).message)
+    }
+
+    /// #5876: one table behind the Library card and the Add sheet's bar. Every row runs on both surfaces; a row that
+    /// routes wrong on either fails here. Copied text is refused on the card (links only, #1379) and added on the bar.
+    func testCardAndBarDecisionTable() {
+        typealias R = ClipboardLinkOffer.PasteResult
+        func link(_ address: String) -> R { .link(URL(string: address)!) }
+        let marked = #"{"schemaVersion":"\#(LinkListFile.schemaVersion)","entries":[{"url":"https://example.com/a"}]}"#
+        let unmarked = #"{"entries":[{"url":"https://example.com/a"},{"url":"https://example.com/b"}]}"#
+        let note = String(repeating: "n", count: 270) + " https://example.com/post"
+        let text = "Paragraph one about birds.\n\nParagraph two about bees."
+        let notALinkOnBar = R.notALink
+        let rows: [(name: String, content: String?, card: R, barPasted: R, barTyped: R)] = [
+            ("article", "https://example.com/post", link("https://example.com/post"),
+             link("https://example.com/post"), link("https://example.com/post")),
+            ("episode", "https://podcasts.apple.com/us/podcast/x/id1?i=2", link("https://podcasts.apple.com/us/podcast/x/id1?i=2"),
+             link("https://podcasts.apple.com/us/podcast/x/id1?i=2"), link("https://podcasts.apple.com/us/podcast/x/id1?i=2")),
+            ("show feed", "https://feeds.example.com/show.rss", link("https://feeds.example.com/show.rss"),
+             link("https://feeds.example.com/show.rss"), link("https://feeds.example.com/show.rss")),
+            ("PDF", "https://example.com/paper.pdf", link("https://example.com/paper.pdf"),
+             link("https://example.com/paper.pdf"), link("https://example.com/paper.pdf")),
+            ("one link with a note", "Check this out https://example.com/post", link("https://example.com/post"),
+             link("https://example.com/post"), link("https://example.com/post")),
+            ("280-character note", note, link("https://example.com/post"),
+             link("https://example.com/post"), link("https://example.com/post")),
+            ("friend's share link", "https://spokenmargins.com/l/abc123#key", link("https://spokenmargins.com/l/abc123#key"),
+             link("https://spokenmargins.com/l/abc123#key"), link("https://spokenmargins.com/l/abc123#key")),
+            ("marked link list", marked, .linkList(marked), .linkList(marked), .linkList(marked)),
+            ("unmarked entries", unmarked, .maybeUnmarkedList(unmarked), .maybeUnmarkedList(unmarked), .maybeUnmarkedList(unmarked)),
+            ("text", text, .notALink, .text(title: "Paragraph one about birds.", body: text), notALinkOnBar),
+            ("mailto", "mailto:me@example.com", .notALink,
+             .unusable(ClipboardIntakeUnusableReason.unsupportedLink(scheme: "mailto").message),
+             .unusable(ClipboardIntakeUnusableReason.unsupportedLink(scheme: "mailto").message)),
+            ("empty", "", .nothingPasted, .nothingPasted, .nothingPasted),
+            ("nil", nil, .nothingPasted, .nothingPasted, .nothingPasted),
+        ]
+        for row in rows {
+            XCTAssertEqual(ClipboardLinkOffer.pasteResult(for: row.content, surface: .card), row.card, "card: \(row.name)")
+            XCTAssertEqual(ClipboardLinkOffer.pasteResult(for: row.content, surface: .bar, origin: .pasted), row.barPasted,
+                           "bar pasted: \(row.name)")
+            XCTAssertEqual(ClipboardLinkOffer.pasteResult(for: row.content, surface: .bar, origin: .typed), row.barTyped,
+                           "bar typed: \(row.name)")
+        }
+        XCTAssertEqual(R.notALink.message(on: .bar), ClipboardLinkOffer.typedWordsMessage)
+        XCTAssertEqual(R.notALink.message(on: .card), "That copy is text, not a link. Use + then Paste to add text.")
+        XCTAssertEqual(R.nothingPasted.message(on: .bar), ClipboardIntakeUnusableReason.empty.message)
+    }
+
+    /// A book club invite is joined from either surface, never read as a web page (#1799).
+    func testAClubInviteIsJoined() {
+        let invite = ClubInvite.random().url()
+        XCTAssertEqual(ClipboardLinkOffer.pasteResult(for: invite.absoluteString, surface: .card), .clubInvite(invite))
+        XCTAssertEqual(ClipboardLinkOffer.pasteResult(for: invite.absoluteString, surface: .bar, origin: .typed), .clubInvite(invite))
+    }
+
+    /// A reply that names "entries" but holds no list is text the listener pasted: the bar adds it, the card refuses it.
+    func testABarReplyWithNoListIsAddedAsText() {
+        let prose = "We discussed the \"entries\" in the ledger at length, and nothing else."
+        guard case .text = ClipboardLinkOffer.readReply(prose, surface: .bar) else {
+            return XCTFail("\(ClipboardLinkOffer.readReply(prose, surface: .bar))")
+        }
+        guard case .refused = ClipboardLinkOffer.readReply(prose, surface: .card) else {
+            return XCTFail("\(ClipboardLinkOffer.readReply(prose, surface: .card))")
+        }
+    }
+
+    /// A large paste is classified as text without hanging (the app calls it detached, `long-source`).
+    func testAOneMegabyteTextIsTextOnTheBar() {
+        let big = String(repeating: "A long passage of copied words. ", count: 33_000)
+        guard case .text = ClipboardLinkOffer.pasteResult(for: big, surface: .bar, origin: .pasted) else {
+            return XCTFail("1 MB of text should be a text item on the bar")
+        }
+        XCTAssertEqual(ClipboardLinkOffer.pasteResult(for: big, surface: .card), .notALink)
+    }
+
+    // MARK: Busy (#4777, #5876)
+
+    /// The card's import keeps the card up through a dismissal attempt, a clipboard change and the timer.
+    func testABusyOfferSurvivesMarkHandledAChangeAndTheTimer() {
+        var offer = ClipboardLinkOffer()
+        offer.observe(changeCount: 7, holdsProbableLink: true)
+        offer.beginBusy()
+        offer.markHandled()
+        XCTAssertTrue(offer.isOffered, "opening the Add sheet mid-import doesn't settle the card")
+        offer.observe(changeCount: 8, holdsProbableLink: false)
+        XCTAssertTrue(offer.isOffered, "a new copy doesn't hide the card mid-import")
+        XCTAssertFalse(ClipboardLinkOffer.mayAutoDismiss(isAdding: offer.isBusy, isResolvingSourceLink: false, showsError: false))
+        offer.endBusy()
+        offer.markHandled()
+        XCTAssertFalse(offer.isOffered, "with a result, the card settles that copy")
+        XCTAssertEqual(offer.handledChangeCount, 8)
     }
 
     func testDisplayHost() {

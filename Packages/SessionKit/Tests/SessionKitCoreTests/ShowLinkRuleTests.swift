@@ -1,0 +1,86 @@
+import Foundation
+import SessionKit
+import SessionKitFeeds
+import XCTest
+
+/// #5876: a copied show's link adds the newest episode and offers Follow; an episode's link adds that episode and
+/// offers none. Each row resolves through the real resolver on a stubbed fetch, so a resolver change that routes a show
+/// as an episode (or back) fails here.
+final class ShowLinkRuleTests: XCTestCase {
+    private static let feedURL = "https://feeds.example.com/show.rss"
+
+    private static func feed(items: Int) -> Data {
+        let entries = (1...items).map { n in
+            """
+            <item><title>Episode \(n)</title><guid>ep-\(n)</guid><link>https://show.example.com/episodes/\(n)</link>
+            <enclosure url="https://cdn.example.com/ep\(n).mp3" type="audio/mpeg" length="1"/></item>
+            """
+        }.joined()
+        return Data("""
+        <?xml version="1.0"?><rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>
+        <title>The Example Show</title><link>https://show.example.com/</link>\(entries)</channel></rss>
+        """.utf8)
+    }
+
+    private static let applePage = Data("""
+    <html><head><title>The Example Show - Apple Podcasts</title></head>
+    <body><script>{"feedUrl":"\(feedURL)"}</script></body></html>
+    """.utf8)
+
+    private static let episodePage = Data("""
+    <html><head><title>Episode 2</title><link rel="alternate" type="application/rss+xml" href="\(feedURL)"></head>
+    <body><a href="https://show.example.com/episodes/2">Episode 2</a></body></html>
+    """.utf8)
+
+    private func resolve(_ link: String, feedItems: Int = 3) throws -> LinkResolutionResult {
+        let feed = Self.feed(items: feedItems)
+        let fetch: @Sendable (URL) throws -> Data = { url in
+            switch url.absoluteString {
+            case Self.feedURL: return feed
+            case let s where s.contains("podcasts.apple.com"): return Self.applePage
+            case let s where s.contains("show.example.com"): return Self.episodePage
+            default: throw URLError(.fileDoesNotExist)
+            }
+        }
+        let resolver = PublicPodcastLinkResolver(fetch: fetch, asynchronousFetch: { try fetch($0) })
+        return try resolver.resolve(LinkResolutionRequest(id: "r", inputURL: link, sourceSurface: "paste", createdAt: Date()))
+    }
+
+    func testShowVersusEpisodeTable() throws {
+        let show = ShowOffer(feedURL: URL(string: Self.feedURL)!, title: "The Example Show")
+        let rows: [(name: String, link: String, items: Int, offer: ShowOffer?, episode: String?)] = [
+            ("feed URL", Self.feedURL, 3, show, "Episode 1"),
+            ("one-item feed", Self.feedURL, 1, show, "Episode 1"),
+            ("Apple show page", "https://podcasts.apple.com/us/podcast/the-example-show/id123456", 3, show, "Episode 1"),
+            ("Apple episode (?i=)", "https://podcasts.apple.com/us/podcast/episode-2/id123456?i=1000999", 3, nil, nil),
+            ("audio file", "https://cdn.example.com/ep2.mp3", 3, nil, "ep2"),
+        ]
+        for row in rows {
+            let result = try resolve(row.link, feedItems: row.items)
+            XCTAssertEqual(ShowLinkRule.offer(copiedURL: row.link, result: result), row.offer, row.name)
+            if let episode = row.episode {
+                XCTAssertEqual(result.status, .playable, row.name)
+                XCTAssertEqual(result.selectedCandidate?.title.hasPrefix(episode), true,
+                               "\(row.name): got \(String(describing: result.selectedCandidate?.title))")
+            }
+        }
+    }
+
+    /// An episode page and a generic page that names a feed both resolve through the feed; neither is the show's link.
+    func testAPageThatNamesAFeedIsAnEpisode() throws {
+        let link = "https://show.example.com/episodes/2"
+        let result = try resolve(link)
+        if result.status == .playable {
+            XCTAssertNil(ShowLinkRule.offer(copiedURL: link, result: result))
+        }
+        // The same feed read for a page is still not a show's link, even when the page's result names the feed.
+        let feedRead = try resolve(Self.feedURL)
+        XCTAssertNil(ShowLinkRule.offer(copiedURL: link, result: feedRead), "the copied page is not the feed")
+    }
+
+    func testNothingPlayableOffersNothing() {
+        let result = LinkResolutionResult(
+            requestId: "r", status: .needsReview, originalLink: SourceLink(url: Self.feedURL), failureReason: "rss_feed_empty")
+        XCTAssertNil(ShowLinkRule.offer(copiedURL: Self.feedURL, result: result))
+    }
+}

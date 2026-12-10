@@ -116,7 +116,8 @@ final class AddSourceAndTimelinePullTests: XCTestCase {
     func testAddSourceGridHoldsEveryWayInOnceWithOneFilesTile() {
         XCTAssertEqual(
             AddSourcePresentation.tiles,
-            [.linkOrPodcast, .findPodcast, .pastedText, .importFromFiles, .quickFolder, .liveSession, .spokenNote]
+            [.findPodcast, .importFromFiles, .quickFolder, .liveSession, .spokenNote],
+            "a copied or typed link and copied text come in through the bar, not a tile (#5876)"
         )
         XCTAssertEqual(Set(AddSourcePresentation.tiles.map(\.title)).count, AddSourcePresentation.tiles.count, "two tiles share a name")
         let filesTiles = AddSourcePresentation.tiles.filter { $0.route == .importFromFiles }

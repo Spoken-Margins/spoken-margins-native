@@ -15,6 +15,7 @@ public struct LinkListPasteRead: Equatable, Sendable {
             case .card: self = .card
             case .yourAI: self = .yourAI
             case .rules: self = .rules
+            case .bar: self = .pasteAndGo // the Add sheet's paste-or-type bar is Paste & go's place (#5876)
             }
         }
     }

@@ -17,6 +17,9 @@ public struct ClipboardLinkOffer: Equatable, Sendable {
     public private(set) var holdsProbableLink = false
     /// The change count of the copy the listener last dealt with.
     public private(set) var handledChangeCount: Int?
+    /// True from the card's Paste until its import has a result (#4777, #5876): the card stays, showing its progress,
+    /// through a clipboard change, the timer and the Add sheet opening.
+    public private(set) var isBusy = false
 
     /// How long the card stays untouched before it hides itself and settles that copy (#2696).
     public static let autoDismissDelay: TimeInterval = 6
@@ -38,8 +41,9 @@ public struct ClipboardLinkOffer: Equatable, Sendable {
         self.handledChangeCount = handledChangeCount
     }
 
-    /// True while an unhandled copy that looks like a web link is on the clipboard.
+    /// True while an unhandled copy that looks like a web link is on the clipboard, or while the card's import runs.
     public var isOffered: Bool {
+        if isBusy { return true }
         guard holdsProbableLink, let changeCount else { return false }
         return changeCount != handledChangeCount
     }
@@ -98,21 +102,34 @@ public struct ClipboardLinkOffer: Equatable, Sendable {
         case yourAI
         /// The Rules screen's Paste reply (#4050). It takes a rules reply only.
         case rules
+        /// The Add sheet's paste-or-type bar (#5876): everything the card takes, and copied text too.
+        case bar
     }
 
-    /// What a Paste tap got from the clipboard, decided in one place so the card, Your AI and Paste & go can't disagree
-    /// (#5472, Design 2c). Every result has something to show: a list or link to add, or the message for why nothing
+    /// How the text reached the bar (#5876): copied text pasted with Paste becomes an item; words typed into the field
+    /// that aren't a link are refused, never added as an item called "hello".
+    public enum PasteOrigin: Sendable {
+        case pasted
+        case typed
+    }
+
+    /// What a Paste tap got from the clipboard, decided in one place so the card, Your AI and the Add sheet's bar can't
+    /// disagree (#5472, Design 2c; #5876: one door, one table). Every result has something to show: a list or link to add, or the message for why nothing
     /// was added (#2835). The order:
     ///
     /// 1. The link list marker: `.linkList`, read off the main actor by the arrival.
     /// 2. The prompt the app gave the listener: `.assistantPrompt`, never added.
     /// 3. No marker, but `"entries"`: `.maybeUnmarkedList`, also read off the main actor (`readReply`). Checked before
     ///    links, because a short unmarked block with one link would otherwise be taken as that link.
-    /// 4. One web or share link: `.link` on the card; on Your AI, `.notALink` (it takes lists only).
-    /// 5. Anything else: `.notALink`. 6. Empty: `.nothingPasted`.
+    /// 4. One web or share link: `.link` on the card and the bar (a book club invite is `.clubInvite`); on Your AI,
+    ///    `.notALink` (it takes lists only).
+    /// 5. Copied text: on the bar, `.text` when pasted and `.notALink` when typed; elsewhere `.notALink`.
+    /// 6. A link the app can't open: `.unusable` on the bar, `.notALink` on the card. 7. Empty: `.nothingPasted`.
     ///
     /// - Parameter afterParse: true when `readReply` found no list in the text, so steps 1 to 3 are skipped.
-    public static func pasteResult(for content: String?, surface: Surface = .card, afterParse: Bool = false) -> PasteResult {
+    public static func pasteResult(
+        for content: String?, surface: Surface = .card, origin: PasteOrigin = .pasted, afterParse: Bool = false
+    ) -> PasteResult {
         let text = content ?? ""
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .nothingPasted }
         if afterParse, surface == .rules { return .notALink }
@@ -127,11 +144,18 @@ public struct ClipboardLinkOffer: Equatable, Sendable {
             case .notALinkList: break
             }
         }
+        let takesLinks = surface == .card || surface == .bar
         switch PasteIntake.classify(content) {
-        case .shareLink(let url), .intake(.link(let url)): // a friend's link is added too (#3782)
-            return surface == .card ? .link(url) : .notALink
-        case .intake:
-            return .notALink
+        case .shareLink(let url): // a friend's link is added too (#3782)
+            return takesLinks ? .link(url) : .notALink
+        case .intake(.link(let url)):
+            guard takesLinks else { return .notALink }
+            // A club invite's `/c/` link sits on the share hosts: it is joined, never read as a web page (#1799).
+            return ClubIncomingLink.parse(url) == .notAClubLink ? .link(url) : .clubInvite(url)
+        case .intake(.text(let title, let body)):
+            return surface == .bar && origin == .pasted ? .text(title: title, body: body) : .notALink
+        case .intake(.unusable(let reason)):
+            return surface == .bar ? .unusable(reason.message) : .notALink
         }
     }
 
@@ -140,6 +164,8 @@ public struct ClipboardLinkOffer: Equatable, Sendable {
     public enum ReplyReading: Equatable, Sendable {
         case list(LinkListFile)
         case link(URL)
+        /// On the bar only (#5876): pasted text that named `"entries"` but is no list, added as a text item as before.
+        case text(title: String, body: String)
         case refused(String)
     }
 
@@ -151,12 +177,19 @@ public struct ClipboardLinkOffer: Equatable, Sendable {
             // The marker only in prose, or `"entries"` that isn't a list: the text goes on from step 4, never added as text.
             let result = pasteResult(for: text, surface: surface, afterParse: true)
             if case .link(let url) = result { return .link(url) }
+            if case .text(let title, let body) = result { return .text(title: title, body: body) }
             return .refused(result.message(on: surface) ?? YourAIWords.notAList)
         }
     }
 
     public enum PasteResult: Equatable, Sendable {
         case link(URL)
+        /// A book club invite (#1799): the app joins it as a tapped invite opens.
+        case clubInvite(URL)
+        /// Copied text pasted into the Add sheet's bar (#5876): added as a text item.
+        case text(title: String, body: String)
+        /// The bar's paste or typed link names a scheme the app can't open; the message says so.
+        case unusable(String)
         /// The text holds the link list marker: read it as a reply from the listener's AI.
         case linkList(String)
         /// No marker, but it names `"entries"`: `readReply` decides off the main actor.
@@ -174,23 +207,29 @@ public struct ClipboardLinkOffer: Equatable, Sendable {
 
         public func message(on surface: Surface) -> String? {
             switch self {
-            case .link, .linkList, .maybeUnmarkedList, .aiRules: nil
+            case .link, .clubInvite, .text, .linkList, .maybeUnmarkedList, .aiRules: nil
+            case .unusable(let message): message
             case .assistantPrompt: LinkListArrivalPlan.assistantPromptMessage
             case .nothingPasted:
                 switch surface {
                 case .card: "Couldn't read the copied link. Copy it again, then tap Paste."
+                case .bar: ClipboardIntakeUnusableReason.empty.message
                 case .yourAI: YourAIWords.nothingCopied
                 case .rules: AIRulesWords.nothingCopied
                 }
             case .notALink:
                 switch surface {
                 case .card: "That copy is text, not a link. Use + then Paste to add text."
+                case .bar: ClipboardLinkOffer.typedWordsMessage
                 case .yourAI: YourAIWords.notAList
                 case .rules: AIRulesWords.noRules
                 }
             }
         }
     }
+
+    /// The bar's refusal for typed words that aren't a link (#5876). Copied text is added with Paste instead.
+    public static let typedWordsMessage = "That's not a link. To add words, copy them, then tap Paste."
 
     /// The link's site for the card's one line: the host without a leading "www.", or the whole address if it has none.
     public static func displayHost(of url: URL) -> String {
@@ -205,8 +244,20 @@ public struct ClipboardLinkOffer: Equatable, Sendable {
     }
 
     /// The listener dismissed the offer, added the link from it, or opened the Add sheet, which has its own Paste.
+    /// Nothing is settled while the card's import runs: the card keeps showing its progress until `endBusy()`.
     public mutating func markHandled() {
-        guard let changeCount else { return }
+        guard !isBusy, let changeCount else { return }
         handledChangeCount = changeCount
+    }
+
+    /// The card's Paste started an import.
+    public mutating func beginBusy() {
+        isBusy = true
+    }
+
+    /// The card's import has a result (added, sent to review, or failed). The caller settles the copy with
+    /// `markHandled()` after this when the card should leave.
+    public mutating func endBusy() {
+        isBusy = false
     }
 }
