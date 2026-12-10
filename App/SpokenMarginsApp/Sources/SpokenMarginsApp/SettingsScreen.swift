@@ -262,6 +262,8 @@ struct SettingsScreen: View, Equatable {
         _ title: String, id: SettingsPage, @ViewBuilder content: () -> Content
     ) -> some View {
         Form { content() }
+            // What a page's rows open (folder pickers, questions) is presented from here, outside the Form (#5615).
+            .listRowPresenterHost()
             .settingsFormStyle()
             .accessibilityIdentifier("settings.page.\(id)")
             .navigationTitle(title)
@@ -562,12 +564,11 @@ struct SettingsScreen: View, Equatable {
         }
     }
 
-    /// Out first, then in: where Margins are saved, then the folders and shares that bring things in (#5609). The
-    /// "Where your Margins go" answer sits beside the folders it writes to.
+    /// Out first, then in: where Margins are saved, then the folders and shares that bring things in (#5609).
     @ViewBuilder
     private var notesAndFilesSections: some View {
         MarginOutputSettingsSection(model: model, info: $info) {
-            // Where the listener's Margins go (#4672, Design 2c), now beside the notes folders it means.
+            // "More Places for Margins" (#4672, #5553): the "Where should this go?" sheet, after the folders and Add.
             MarginDestinationSettingsRow(model: model, sheet: marginDestinationSheet)
         }
         Section {

@@ -617,4 +617,26 @@ final class PinnedMarginCardTests: XCTestCase {
         XCTAssertEqual(NextMarginPress.nextMarginMs(after: nil, among: [90_000, 10_000]), 10_000)
         XCTAssertNil(NextMarginPress.nextMarginMs(after: 5, among: []))
     }
+
+    // MARK: the kept card (#5554)
+
+    func testTheKeptCardSaysWhereAndOffersOnlyChange() {
+        let card = PinnedMarginCard(subject: .yours, stage: .savedHere(atMs: nil, note: .keptInApp))
+        XCTAssertEqual(card.headline, "Your Margin is saved")
+        XCTAssertEqual(card.detail, "Kept in your Margins tab.")
+        XCTAssertEqual(card.actions.map(\.job), [.changeMarginDestination])
+        XCTAssertEqual(card.headlineAction?.title, "Change")
+        XCTAssertEqual(card.headlineAction?.prominence, .quiet)
+        XCTAssertTrue(card.shownActions(atAccessibility3OrLarger: false).isEmpty, "Change is drawn beside the headline, not in the row")
+        XCTAssertTrue(card.shownActions(atAccessibility3OrLarger: true).isEmpty)
+    }
+
+    func testTheWrittenCardIsUnchanged() {
+        let card = PinnedMarginCard(subject: .yours, stage: .savedHere(atMs: 65_000))
+        XCTAssertEqual(card.stage, .savedHere(atMs: 65_000, note: .pinned))
+        XCTAssertEqual(card.headline, "Your Margin is saved at 1:05")
+        XCTAssertEqual(card.detail, "That's yours now, pinned to this moment.")
+        XCTAssertTrue(card.actions.isEmpty)
+        XCTAssertNil(card.headlineAction)
+    }
 }

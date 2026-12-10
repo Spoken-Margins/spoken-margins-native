@@ -98,4 +98,25 @@ final class SettingsNotesFlowTests: XCTestCase {
         ]
         for (raw, kind) in rows { XCTAssertEqual(ImportInboxReason.diagnosticKind(raw), kind, raw) }
     }
+
+    // MARK: kept in the app (#5554)
+
+    func testKeptInAppWithNoFolderSaysMarginsStayInTheApp() {
+        let flow = SettingsNotesFlow(incoming: [], outgoing: [], keptInApp: true)
+        XCTAssertEqual(flow.outSideLabel, "Margins stay")
+        XCTAssertEqual(flow.outTitle, "In the app")
+        XCTAssertEqual(flow.accessibilityLabel, "No folder brings files in. Margins stay in the app.")
+    }
+
+    func testAFolderWinsOverKeptInApp() {
+        let flow = SettingsNotesFlow(incoming: [], outgoing: [margins], keptInApp: true)
+        XCTAssertEqual(flow.outSideLabel, SettingsNotesFlow.outLabel)
+        XCTAssertEqual(flow.outTitle, "Margins")
+    }
+
+    func testNotKeptStillSaysNoFolderYet() {
+        let flow = SettingsNotesFlow(incoming: [], outgoing: [])
+        XCTAssertEqual(flow.outSideLabel, "Margins go out to")
+        XCTAssertEqual(flow.outTitle, SettingsNotesFlow.noOutFolder)
+    }
 }

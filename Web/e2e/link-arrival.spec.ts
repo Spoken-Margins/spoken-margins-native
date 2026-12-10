@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { devices, expect, test, type BrowserContext, type Page, type Request } from '@playwright/test';
 import { readPacket } from '../src/packet/read.ts';
 import { listZip } from '../src/packet/zip.ts';
+import { ANSWER_OFFER_MS } from '../src/app/logic/answer-prompt.ts';
 import { nowTab, seconds, serveAudio, serveFixtures, shot, startFromBeginning } from './fixtures.ts';
 
 // The arrival's suggested start says how far in the friend's Margin is (#5801).
@@ -485,7 +486,7 @@ test('a Margin saved after × is "Not a reply" in its row, with a way back (#410
   await context.close();
 });
 
-test('Reply on a friend’s row moves to its moment and opens the composer answering it; the other Reply buttons wait (#4107, B5)', async ({ browser }) => {
+test('Reply on a friend’s row opens the composer answering it with no jump back; the other Reply buttons wait (#4107, B5, #5802)', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
   // No microphone, so the Record composer shows its problem and offers "Write it instead", which keeps the reply.
   await context.addInitScript(() => {
@@ -504,11 +505,13 @@ test('Reply on a friend’s row moves to its moment and opens the composer answe
   const first = playing.getByRole('button', { name: 'Reply to Web fixture’s Margin at 0:30', exact: true });
   await expect(first).toHaveText('Reply');
   expect((await second.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  const before = await audioTime(page);
   await second.click();
   const row = playing.locator('.reply-row');
   await expect(row).toContainText('Replying to Web fixture: “This is a web Margin, recorded for the packet test.”');
-  expect(await audioTime(page)).toBeGreaterThanOrEqual(124.5);
-  expect(await audioTime(page)).toBeLessThan(131);
+  // Answering pauses where the friend is (owner, 2026-12-08): no move to 2:05, which once lost the friend's place.
+  expect(await audioTime(page)).toBeLessThan(before + 3);
+  expect(await audioTime(page)).toBeLessThan(100);
   // One composer at a time: the Reply buttons are greyed while it is open.
   await expect(first).toBeDisabled();
   await expect(second).toBeDisabled();
@@ -597,6 +600,17 @@ test('after the last Margin has been heard, the card stops saying the sender is 
   await expect(playing.getByTestId('margin-cue')).toContainText('That was Web fixture\u2019s last Margin.');
   await context.close();
 });
+
+/**
+ * Runs the answer offer's 8 seconds out at once (#5802). The tests below wait for the row to fold away; spent in real
+ * time, those waits put the longest of them at 44.9 s of its 45 s budget on the hosted Mac, and a timed-out run with its
+ * retry pushed the whole suite past its 25-minute stop (PR #6076). The page's clock is Playwright's, installed before
+ * the page loads and running at real speed; only this jump moves it ahead. The audio element keeps its own time, so
+ * the episode does not jump with it.
+ */
+async function runOutAnswerOffer(page: Page): Promise<void> {
+  await page.clock.fastForward(ANSWER_OFFER_MS);
+}
 
 /** Plays the sender's spoken Margin (2:05) from just before it, and waits for its clip to end, so it is heard. */
 async function hearSpokenMargin(page: Page): Promise<void> {
@@ -876,7 +890,7 @@ test('star two of four Margins and Share starts only those ticked and writes onl
   await context.close();
 });
 
-test('after the first reply leaves, the page offers the iPhone app once, and not again after Not now (#4671)', async ({ browser }) => {
+test('after the first reply leaves, the page offers the app once, and not again after Not now (#4671, #5802)', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
   const page = await friendPage(context);
   const openShare = async () => {
@@ -893,14 +907,13 @@ test('after the first reply leaves, the page offers the iPhone app once, and not
   await playing.getByRole('button', { name: 'Write a Margin' }).click();
   await playing.getByLabel(/Your Margin at/).fill('My answer.');
   await playing.getByRole('button', { name: 'Save Margin' }).click();
-  const invite = playing.getByRole('region', { name: 'Get the iPhone app' });
+  const invite = playing.getByRole('region', { name: APP_CARD });
   // Not before the reply has left.
   await expect(invite).toHaveCount(0);
   await saveFile(playing);
   await expect(invite).toBeVisible();
-  await expect(invite.getByRole('link', { name: 'Get Spoken Margins for iPhone' })).toHaveAttribute('href', 'https://spokenmargins.com/join');
-  await expect(invite).toContainText('tap your friend’s link again');
-  await expect(invite).toContainText('One file per item');
+  await expect(invite.getByRole('link', { name: 'Get the app' })).toHaveAttribute('href', 'https://spokenmargins.com/join');
+  await expect(invite.getByRole('button', { name: 'See what it does' })).toBeVisible();
   await invite.getByRole('button', { name: 'Not now' }).click();
   await expect(invite).toHaveCount(0);
   // A second reply, and a fresh page of the same browser, show nothing.
@@ -911,7 +924,136 @@ test('after the first reply leaves, the page offers the iPhone app once, and not
   playing = await openShare();
   await playing.getByRole('checkbox', { name: /My answer\./ }).check();
   await saveFile(playing);
-  await expect(playing.getByRole('region', { name: 'Get the iPhone app' })).toHaveCount(0);
+  await expect(playing.getByRole('region', { name: APP_CARD })).toHaveCount(0);
+  await context.close();
+});
+
+const APP_CARD = 'Leave Margins on your own podcasts and articles';
+
+test('Get the app on the app card opens the join page and closes the card: it stays only until × or a button (#5802)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+  await context.route('https://spokenmargins.com/join', (route) => route.fulfill({ contentType: 'text/html', body: '<title>Join</title>' }));
+  const page = await friendPage(context);
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await playing.getByRole('button', { name: 'Write a Margin' }).click();
+  await playing.getByLabel(/Your Margin at/).fill('My answer.');
+  await playing.getByRole('button', { name: 'Save Margin' }).click();
+  const downloading = page.waitForEvent('download');
+  await playing.getByRole('button', { name: 'Save as a file' }).click();
+  await downloading;
+  const offer = playing.getByRole('region', { name: APP_CARD });
+  await expect(offer).toBeVisible();
+  const joining = context.waitForEvent('page');
+  await offer.getByRole('link', { name: 'Get the app' }).click();
+  expect((await joining).url()).toBe('https://spokenmargins.com/join');
+  await expect(offer).toHaveCount(0);
+  await context.close();
+});
+
+test('the sender’s Margin ending offers Answer <sender> in their card for 8 s while the episode plays on; then the app card reaches a friend who never replied (#5802)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const page = await friendPage(context);
+  await page.clock.install();
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
+  await hearSpokenMargin(page);
+  const card = playing.getByRole('region', { name: 'Answer Web fixture' });
+  await expect(card).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Answer Web fixture out loud' })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Type an answer to Web fixture' })).toBeVisible();
+  // The old after-last line that pointed at the dock is gone; the offer is the answer's way in.
+  await expect(playing.getByText(/add a Margin of your own/)).toHaveCount(0);
+  // Playback goes on under the offer, and the app card waits for it (one ask at a time).
+  const at = await audioTime(page);
+  await expect.poll(() => audioTime(page), { timeout: 5_000 }).toBeGreaterThan(at + 1);
+  await expect(playing.getByRole('region', { name: APP_CARD })).toHaveCount(0);
+  // Ignored, it folds away; the friend never answered, and the app card comes once.
+  await runOutAnswerOffer(page);
+  await expect(card).toHaveCount(0);
+  const offer = playing.getByRole('region', { name: APP_CARD });
+  await expect(offer).toBeVisible();
+  await expect(offer.getByRole('link', { name: 'Get the app' })).toHaveAttribute('href', 'https://spokenmargins.com/join');
+  // See what it does: the four ink animations, full screen, with Get the app pinned; × comes back to the episode.
+  await offer.getByRole('button', { name: 'See what it does' }).click();
+  const pitch = page.getByRole('dialog', { name: 'What Spoken Margins does' });
+  await expect(pitch).toBeVisible();
+  await expect(pitch.locator('iframe[title="Four stories of Spoken Margins"]')).toBeAttached();
+  await expect(pitch.getByRole('link', { name: 'Get the app' })).toBeVisible();
+  await expect(pitch).toContainText('After installing, open Web fixture’s link again.');
+  await pitch.getByRole('button', { name: 'Close' }).click();
+  await expect(pitch).toHaveCount(0);
+  await expect(playing).toBeVisible();
+  // Once per browser: hearing the Margin again brings the offer (two per browser) but not the app card.
+  await page.reload();
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  await hearSpokenMargin(page);
+  const again = page.getByRole('dialog', { name: EPISODE });
+  await expect(again.getByRole('region', { name: 'Answer Web fixture' })).toBeVisible();
+  await runOutAnswerOffer(page);
+  await expect(again.getByRole('region', { name: 'Answer Web fixture' })).toHaveCount(0);
+  await expect(again.getByRole('region', { name: APP_CARD })).toHaveCount(0);
+  await context.close();
+});
+
+test('the Next Margin pill hides while Answer <sender> shows and comes back when the row leaves: one ask at a time (#5802)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const page = await friendPage(context);
+  await page.clock.install();
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  const pill = playing.getByTestId('margins-pill');
+  await expect(pill).toContainText('Next Margin in');
+  // The written Margin at 0:30 ends with the spoken one at 2:05 still ahead, so the pill has something to offer.
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 28; });
+  const card = playing.getByRole('region', { name: 'Answer Web fixture' });
+  await expect(card).toBeVisible({ timeout: 40_000 });
+  await expect(pill).toHaveCount(0);
+  await runOutAnswerOffer(page);
+  await expect(card).toHaveCount(0);
+  await expect(pill).toContainText('Next Margin in');
+  await context.close();
+});
+
+test('the answer offer’s mic pauses the episode where it is, with no jump back, and Cancel carries it on (#5802)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const page = await friendPage(context);
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
+  await hearSpokenMargin(page);
+  const card = playing.getByRole('region', { name: 'Answer Web fixture' });
+  await card.getByRole('button', { name: 'Answer Web fixture out loud' }).click();
+  await expect(card).toHaveCount(0);
+  await expect(playing.locator('.reply-row')).toContainText('Replying to Web fixture');
+  // The answered Margin stays in view above the panel, read-only: no Hear, no Reply.
+  const answered = playing.getByTestId('answered-card');
+  await expect(answered).toContainText('This is a web Margin, recorded for the packet test.');
+  await expect(answered).toBeInViewport();
+  await expect(answered.getByRole('button')).toHaveCount(0);
+  const at = await audioTime(page);
+  // Paused past the Margin's moment (2:05), not moved back to it.
+  expect(at).toBeGreaterThan(125);
+  await expect(playing.getByRole('button', { name: 'Stop and save' })).toBeEnabled({ timeout: 15_000 });
+  expect(await audioTime(page)).toBeLessThan(at + 0.5);
+  // The level wave moves with the microphone (Chromium's fake one plays a tone): some bar stands above the flat 2 px.
+  const wave = playing.getByTestId('level-wave');
+  await expect(wave).toBeVisible();
+  await expect
+    .poll(() => wave.locator('.level-bar').evaluateAll((bars) => Math.max(...bars.map((b) => (b as HTMLElement).offsetHeight))), { timeout: 5_000 })
+    .toBeGreaterThan(4);
+  // The composer is in the dock: the tabs wait until it closes.
+  await expect(playing.locator('.np-dock .np-composer')).toBeVisible();
+  await expect(playing.getByRole('tab', { name: 'Now' })).toHaveCount(0);
+  await playing.getByRole('button', { name: 'Cancel' }).click();
+  await expect(playing.getByRole('tab', { name: 'Now' })).toBeVisible();
+  await expect.poll(() => audioTime(page), { timeout: 5_000 }).toBeGreaterThan(at + 1);
   await context.close();
 });
 

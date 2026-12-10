@@ -2,7 +2,7 @@ import SwiftUI
 import SessionKit
 import UniformTypeIdentifiers
 
-// "Where should this go?" (#4672, Design comment of 2026-11-22). Asked once, after a new listener's first Margin has
+// "Where should your Margins go?" (#4672, Design comment of 2026-11-22; #5554 renamed it and removed "Not now"). Asked once, after a new listener's first Margin has
 // been heard on a cold install; each answer sets up only that. The rules are `MarginDestinationQuestion` in SessionKit,
 // host-tested there; this file is the sheet, its two steps and the two places that present it (the root, Settings).
 
@@ -90,9 +90,14 @@ final class MarginDestinationPresenter: ObservableObject {
         isPresented = true
     }
 
-    /// Not now and swipe-down record "skipped"; after an answer `skip` changes nothing.
+    /// Swipe-down records "skipped"; after an answer `skip` changes nothing. With nothing handed to the root but In the
+    /// app, and the Margins left in the app, the card (or a banner) says where they are kept (#5554 Design, Screen 3).
     func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel) {
         question.skip(context: context)
+        let handed = pendingAction.map { $0 != .keepHere } ?? false
+        if question.showsKeptNews(handedAction: handed, hasNotesFolder: model.marginOutput.hasNotesFolder) {
+            model.showKeptInApp()
+        }
         if let action = pendingAction { model.runMarginDestinationAction(action, drawer: drawer) }
         pendingAction = nil
     }
@@ -104,6 +109,9 @@ struct MarginDestinationQuestionPresentation: ViewModifier {
     @EnvironmentObject private var catalogDrawer: CatalogDrawerModel
     @ObservedObject private var liveLinks = LiveSessionLinkRouter.shared
     @StateObject private var presenter = MarginDestinationPresenter()
+    /// "Change" on the kept card or banner opens the sheet's Settings form over Now Playing (#5554).
+    @StateObject private var changeSheet = MarginDestinationSettingsSheet()
+    @ObservedObject private var reopen = MarginDestinationReopen.shared
     @Environment(\.scenePhase) private var scenePhase
 
     /// Read from published state, so the loop below starts when the first Margin is heard and stops once asked.
@@ -141,6 +149,11 @@ struct MarginDestinationQuestionPresentation: ViewModifier {
                     open: { presenter.pendingAction = $0 }
                 )
             }
+            .modifier(MarginDestinationSettingsPresentation(model: model, sheet: changeSheet, followsGrowNotesRequests: false))
+            .onChange(of: reopen.request) { _, _ in
+                guard !presenter.isPresented, !changeSheet.isPresented else { return }
+                changeSheet.open(model: model)
+            }
     }
 
     private func check() {
@@ -169,8 +182,9 @@ extension View {
 @MainActor
 final class MarginDestinationSettingsSheet: ObservableObject {
     @Published var isPresented = false
-    /// The row's value, read again when the sheet closes.
-    @Published private(set) var value: String
+    /// The "More Places for Margins" row's value, read again when the sheet closes; nil for a notes folder or no
+    /// answer (#5553).
+    @Published private(set) var value: String?
     private(set) var question: MarginDestinationQuestion
     private(set) var context = MarginDestinationQuestion.Context(fromSettings: true)
     /// `.note` when Settings' Choose Notes Folder / Add Destination opened it (#6004).
@@ -183,12 +197,13 @@ final class MarginDestinationSettingsSheet: ObservableObject {
         self.defaults = defaults
         let question = MarginDestinationQuestion(defaults: defaults)
         self.question = question
-        value = question.settingsValue
+        value = question.morePlacesValue
     }
 
-    /// The row came on screen: the first-run sheet may have stored an answer since.
-    func refresh() {
-        let now = MarginDestinationQuestion(defaults: defaults).settingsValue
+    /// The row came on screen, or a folder came or went: the first-run sheet may have stored an answer since, and a
+    /// folder takes the Margins over the stored answer (#5554 Design, Screen 5).
+    func refresh(hasNotesFolder: Bool) {
+        let now = MarginDestinationQuestion(defaults: defaults).morePlacesValue(hasNotesFolder: hasNotesFolder)
         if now != value { value = now }
     }
 
@@ -203,14 +218,16 @@ final class MarginDestinationSettingsSheet: ObservableObject {
 
     /// The sheet went: the row shows the stored answer, and an answer's root-level screen opens.
     func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel) {
-        value = MarginDestinationQuestion(defaults: defaults).settingsValue
+        value = MarginDestinationQuestion(defaults: defaults).morePlacesValue(hasNotesFolder: model.marginOutput.hasNotesFolder)
+        // In the app from Settings shows nothing: the row's value is the confirmation (`runMarginDestinationAction`).
         if let action = pendingAction { model.runMarginDestinationAction(action, drawer: drawer) }
         pendingAction = nil
     }
 }
 
-/// "Where your Margins go", first in Import & Export. It reopens the sheet in its Settings state for everyone. The
-/// row only asks: Settings presents the sheet (`marginDestinationSettingsSheet`).
+/// "More Places for Margins", last of Notes & Files' actions (#5553; was the "Where your Margins go" value row, which
+/// read like a folder row). It reopens the sheet in its Settings state for everyone, and shows the sheet's answer only
+/// when it isn't a notes folder. The row only asks: Settings presents the sheet (`marginDestinationSettingsSheet`).
 struct MarginDestinationSettingsRow: View {
     let model: Gate1AppModel
     @ObservedObject var sheet: MarginDestinationSettingsSheet
@@ -219,20 +236,27 @@ struct MarginDestinationSettingsRow: View {
         Button {
             sheet.open(model: model)
         } label: {
-            LabeledContent("Where your Margins go") {
-                Text(sheet.value)
+            LabeledContent {
+                if let value = sheet.value { Text(value).foregroundStyle(AppColors.secondaryText) }
+            } label: {
+                Label("More Places for Margins", systemImage: "arrow.triangle.branch")
+                    .foregroundStyle(AppColors.evergreen)
             }
             .contentShape(Rectangle())
         }
-        .foregroundStyle(.primary)
         .accessibilityIdentifier("settings.marginDestination.row")
-        .onAppear { sheet.refresh() }
+        .onAppear { sheet.refresh(hasNotesFolder: model.marginOutput.hasNotesFolder) }
+        .onReceive(model.marginOutput.$destinations.combineLatest(model.marginOutput.$grownDestinations).dropFirst()) { _ in
+            sheet.refresh(hasNotesFolder: model.marginOutput.hasNotesFolder)
+        }
     }
 }
 
 private struct MarginDestinationSettingsPresentation: ViewModifier {
     let model: Gate1AppModel
     @ObservedObject var sheet: MarginDestinationSettingsSheet
+    /// Settings' copy opens on Choose Notes Folder; the root's copy, for the kept card's Change (#5554), never does.
+    var followsGrowNotesRequests = true
     @EnvironmentObject private var catalogDrawer: CatalogDrawerModel
 
     func body(content: Content) -> some View {
@@ -251,7 +275,7 @@ private struct MarginDestinationSettingsPresentation: ViewModifier {
             }
             // Settings' Choose Notes Folder / Add Destination open the "Grow your notes" screens (#6004).
             .onReceive(model.marginOutput.$growNotesRequest.dropFirst()) { _ in
-                guard !sheet.isPresented else { return }
+                guard followsGrowNotesRequests, !sheet.isPresented else { return }
                 sheet.open(model: model, startAt: .note)
             }
     }
@@ -303,7 +327,8 @@ struct MarginDestinationSheet: View {
     @State private var answered = false
     @State private var detent: PresentationDetent
 
-    static let title = "Where should this go?"
+    /// A standing choice for every Margin, not just this one (#5554 Design, Default 5).
+    static let title = "Where should your Margins go?"
     static let settingsBody = "Pick where your Margins go. Each choice sets up only that."
 
     var body: some View {
@@ -323,7 +348,9 @@ struct MarginDestinationSheet: View {
                     ForEach(question.visibleAnswers(context: context), id: \.self) { answer in
                         if let words = Self.words(for: answer) {
                             row(symbol: words.symbol, title: words.title, detail: words.detail,
-                                isCurrent: context.fromSettings && question.current == answer,
+                                isCurrent: context.fromSettings
+                                    && question.displayedAnswer(hasNotesFolder: marginOutput.hasNotesFolder) == answer,
+                                opensStep: answer.opensStep, hint: words.hint,
                                 identifier: "marginDestination.answer.\(answer.rawValue)") { choose(answer) }
                         }
                     }
@@ -339,9 +366,13 @@ struct MarginDestinationSheet: View {
             .navigationTitle(Self.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(context.fromSettings ? "Cancel" : "Not now") { dismiss() }
-                        .accessibilityIdentifier("marginDestination.notNow")
+                // First run has no button: In the app, or a swipe, is the one way out, and both say where the Margins
+                // are kept (#5554 Design, Screen 2). Settings keeps Cancel.
+                if context.fromSettings {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Cancel") { dismiss() }
+                            .accessibilityIdentifier("marginDestination.cancel")
+                    }
                 }
             }
             // Back from a step to the list: the listener may pick again (#5610), so a tap on the list isn't swallowed.
@@ -409,11 +440,14 @@ struct MarginDestinationSheet: View {
         let symbol: String
         let title: String
         let detail: String
+        var hint: String? = nil
     }
 
     private static func words(for answer: MarginDestination) -> Words? {
         switch answer {
-        case .keepHere: Words(symbol: "tray.full", title: "Keep it here", detail: "Your Margins stay in the app.")
+        // A noun like My notes and An AI, and the same name as the Settings value (#5554 Design, Default 2).
+        case .keepHere: Words(symbol: "tray.full", title: MarginDestinationQuestion.inTheAppValue,
+                              detail: "They stay in your Margins tab.", hint: "Closes this and keeps your Margins in the app.")
         case .notes: Words(symbol: "note.text", title: "My notes", detail: "Send them to the app you keep notes in.")
         case .person: Words(symbol: "person.2", title: "A person", detail: "Send it to someone who'll answer.")
         case .ai: Words(symbol: "text.bubble", title: "An AI", detail: "Hand it to your own assistant.")
@@ -421,10 +455,10 @@ struct MarginDestinationSheet: View {
         }
     }
 
-    private func row(symbol: String, title: String, detail: String, isCurrent: Bool, identifier: String,
-                     action: @escaping () -> Void) -> some View {
-        MarginDestinationRow(symbol: symbol, title: title, detail: detail, isCurrent: isCurrent,
-                             identifier: identifier, action: action)
+    private func row(symbol: String, title: String, detail: String, isCurrent: Bool, opensStep: Bool, hint: String?,
+                     identifier: String, action: @escaping () -> Void) -> some View {
+        MarginDestinationRow(symbol: symbol, title: title, detail: detail, isCurrent: isCurrent, opensStep: opensStep,
+                             hint: hint, identifier: identifier, action: action)
     }
 }
 
@@ -434,6 +468,9 @@ struct MarginDestinationRow: View {
     let title: String
     let detail: String
     var isCurrent = false
+    /// A chevron only on an answer that opens a step; In the app finishes in one tap (#5554).
+    var opensStep = true
+    var hint: String? = nil
     let identifier: String
     let action: () -> Void
 
@@ -452,16 +489,19 @@ struct MarginDestinationRow: View {
                 if isCurrent {
                     Image(systemName: "checkmark").foregroundStyle(AppColors.accent).accessibilityHidden(true)
                 }
-                Image(systemName: "chevron.forward")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(AppColors.secondaryText)
-                    .accessibilityHidden(true)
+                if opensStep {
+                    Image(systemName: "chevron.forward")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(AppColors.secondaryText)
+                        .accessibilityHidden(true)
+                }
             }
             .contentShape(Rectangle())
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(detail)")
         .accessibilityValue(isCurrent ? "Current choice" : "")
+        .accessibilityHint(hint ?? "")
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(identifier)
     }

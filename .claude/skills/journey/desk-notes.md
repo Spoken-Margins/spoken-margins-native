@@ -112,8 +112,9 @@ to the requested names before uploading.
   `scripts/lane-sim-boot <udid>`; `--done` deletes it.
 - 2026-12-06, #5601: `PlaybackPaneSwitchReachTests` can fail while the live player looks right at the same size. Its
   "scrolled out of view" means the dock is taller than its cap, not that the switch is off screen. Report both results.
-- 2026-12-06, #5601: after the first written Margin a "Where should this go?" sheet can open over the player and take the
-  next tap. Look for `marginDestination.notNow` and tap it. With the keyboard up, save with `writtenMargin.save.keyboard.button`.
+- 2026-12-06, #5601: after the first written Margin a "Where should your Margins go?" sheet can open over the player and
+  take the next tap. Since #5554 it has no Not now: tap the "In the app" row (`marginDestination.answer.keep_here`) or
+  swipe the sheet down; the card then says "Kept in your Margins tab." for 45 s. With the keyboard up, save with `writtenMargin.save.keyboard.button`.
 - 2026-12-06, #5601: `simctl openurl file://` is refused for a packet under `~/Documents` and works from the scratchpad.
 - 2026-12-06, #5601: a friend's reply on one device: Share > Send as a file writes the packet to the app's
   `Library/Application Support/SpokenMargins/SharedPackages/`; copy it out, build a `coop-packet` plan whose `replyTo`

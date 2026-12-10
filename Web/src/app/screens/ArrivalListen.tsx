@@ -35,6 +35,10 @@ import { usePlayer } from '../player.tsx';
 import { LeadInLine } from './MarginsTab.tsx';
 import { QUIET_START, quietStartSpoken } from '../logic/quiet-listen.ts';
 import { FriendHelpLink } from './FriendHelpLink.tsx';
+import { AppOffer, Pitch } from './AnswerOffer.tsx';
+import { canRunApp, offerAfter } from '../logic/app-invite.ts';
+import { browserStorage } from '../logic/position-mirror.ts';
+import { capacitorBridge } from '../../sources/native-http.ts';
 
 export interface ArrivalListenProps {
   read: PacketRead;
@@ -85,6 +89,11 @@ export function ArrivalListen(props: ArrivalListenProps) {
   const subtitle = [read.episode.showTitle ?? read.episode.publisher, minutes ? `${minutes} min` : undefined].filter(Boolean).join(' · ');
 
   const [run, setRun] = useState<Run>({ state: 'ready' });
+  // The one app card after the run (#5802), and its look at what the app does.
+  const [appCard, setAppCard] = useState(false);
+  const [pitch, setPitch] = useState(false);
+  const [inApp] = useState(() => capacitorBridge() !== undefined);
+  const [canGetApp] = useState(() => typeof navigator !== 'undefined' && canRunApp(navigator.userAgent));
   const [heard, setHeardIds] = useState<ReadonlySet<string>>(() => new Set(props.heardBefore));
   const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
   const [stored, setStored] = useState(false);
@@ -183,7 +192,10 @@ export function ArrivalListen(props: ArrivalListenProps) {
           handle.current = undefined;
           const last = cards[p.index] ?? cards[cards.length - 1];
           const again = !only || cards.length === 1;
+          // Until this card has its own answer row (#6054), the line still says how to answer: in the app.
           setRun({ state: 'finished', again, line: only ? oneDoneLine(p.index, cards.length, last, sender, iphoneStep) : finishedLine(last, sender, iphoneStep) });
+          // The whole run heard: the one app card, once per browser (#5802).
+          if (!only && offerAfter(browserStorage(), { moment: 'last-margin', inApp })) setAppCard(true);
           if (again) primary.current?.focus();
         }
       };
@@ -195,7 +207,7 @@ export function ArrivalListen(props: ArrivalListenProps) {
         },
       });
     },
-    [cards, steps, sender, iphoneStep, player, soundsNow, storeOnce, markHeard, props.onStart],
+    [cards, steps, sender, iphoneStep, inApp, player, soundsNow, storeOnce, markHeard, props.onStart],
   );
 
   const playingIndex = run.state === 'playing' ? run.index : undefined;
@@ -307,6 +319,16 @@ export function ArrivalListen(props: ArrivalListenProps) {
             )}
           </>
         )}
+        {appCard && (
+          <AppOffer
+            canGetApp={canGetApp}
+            onSee={() => {
+              setAppCard(false);
+              setPitch(true);
+            }}
+            onDismiss={() => setAppCard(false)}
+          />
+        )}
         <footer className="arrival-foot">
           {props.footer && <p>{props.footer}</p>}
           {/* "Get help" at the friends page's can't-hear question, as the cards this one replaced had (#5268). */}
@@ -349,6 +371,7 @@ export function ArrivalListen(props: ArrivalListenProps) {
           )}
         </div>
       )}
+      {pitch && <Pitch who={who} canGetApp={canGetApp} onClose={() => setPitch(false)} />}
     </div>
   );
 }

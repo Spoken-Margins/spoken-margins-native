@@ -357,6 +357,10 @@ class ParallelCoreTests(unittest.TestCase):
             self.assertIn('No completed tests recorded', str(raised.exception))
 
 
+CORE_SHARDS = tuple(re.findall(r"'([^']+)'", re.search(r'^CORE_SHARDS=\((.*)\)$',
+                                                      (SCRIPTS / 'run-sessionkit-tests.sh').read_text(), re.M).group(1)))
+
+
 class ScriptTests(unittest.TestCase):
     def run_script(self, *args, **env):
         with tempfile.TemporaryDirectory() as temporary:
@@ -379,7 +383,7 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(calls, [['swift', 'test', '--skip-build', '--parallel', '--num-workers', '4', '--filter',
                                   '^SessionKitCoreTests\\.', '--xunit-output', '/tmp/x.xml']])
         done, calls = self.run_script('--core-serial')
-        self.assertEqual(calls, [['swift', 'test', '--skip-build', '--filter', '^SessionKitCoreTests\\.']])
+        self.assertEqual(calls, [['swift', 'test', '--skip-build', '--filter', shard] for shard in CORE_SHARDS])
         done, calls = self.run_script('--rest')
         self.assertEqual(calls, [['swift', 'test', '--skip-build', '--filter',
                                   '^(SessionKitTests|SessionKitTraceTests)\\.']])
@@ -392,6 +396,66 @@ class ScriptTests(unittest.TestCase):
                'trace': 'SessionKitTraceTests.TraceTests/testReplay'}
         self.assertEqual([k for k, v in ids.items() if re.search(core, v)], ['core'])
         self.assertEqual([k for k, v in ids.items() if re.search(rest, v)], ['sk', 'trace'])
+
+    def test_a_failing_shard_fails_the_serial_run_and_the_later_shards_still_run(self):
+        # #6075: the serial run is several `swift test` calls; one failing must not hide the rest or pass the run.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'scripts').mkdir()
+            (root / 'Packages/SessionKit').mkdir(parents=True)
+            (root / 'scripts/run-sessionkit-tests.sh').write_text((SCRIPTS / 'run-sessionkit-tests.sh').read_text())
+            lane = root / 'scripts/host-test-lane'
+            lane.write_text(f'#!/bin/sh\necho "$5" >> "{root}/calls"\ncase "$5" in *L-O*) exit 3 ;; esac\n')
+            lane.chmod(0o755)
+            environment = {key: value for key, value in os.environ.items() if key != 'CODEX_SANDBOX'}
+            done = subprocess.run(['bash', str(root / 'scripts/run-sessionkit-tests.sh'), '--core-serial',
+                                   '--skip', 'Slow'], env=environment, capture_output=True, text=True, timeout=30)
+            self.assertEqual(done.returncode, 3, done.stderr)
+            self.assertEqual((root / 'calls').read_text().split(), list(CORE_SHARDS))
+
+    def test_every_serial_mode_runs_the_core_tests_in_shards_with_the_skip(self):
+        done, calls = self.run_script('--core-serial', '--skip', 'SlowTests')
+        self.assertEqual(calls, [['swift', 'test', '--skip-build', '--filter', shard, '--skip', 'SlowTests']
+                                 for shard in CORE_SHARDS])
+        done, calls = self.run_script('--skip-build')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([call[-1] for call in calls], ['^(SessionKitTests|SessionKitTraceTests)\\.', *CORE_SHARDS])
+        done, calls = self.run_script()
+        self.assertEqual(calls[0], ['swift', 'build', '--build-tests'])
+        self.assertEqual([call[-1] for call in calls[1:]],
+                         ['^(SessionKitTests|SessionKitTraceTests)\\.', *CORE_SHARDS])
+
+    def test_the_core_shards_cover_every_class_once(self):
+        names = [first + 'Tests' for first in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcz0']
+        for name in names:
+            hits = [shard for shard in CORE_SHARDS if re.search(shard, f'SessionKitCoreTests.{name}/testOne')]
+            self.assertEqual(len(hits), 1, (name, hits))
+        self.assertFalse(any(re.search(shard, 'SessionKitTests.AlphaTests/testOne') for shard in CORE_SHARDS))
+
+    def test_each_core_shard_s_test_list_fits_one_command(self):
+        """#6075: serially, SwiftPM passes xctest one argument with every selected test name, and macOS refuses an
+        argument list over 1 MiB. The whole core list reached 1.1 MB and the serial rerun never started. Estimate
+        each shard's list from the sources and fail at half the limit, long before a shard reaches it. When this
+        fails, split the biggest shard in CORE_SHARDS (scripts/run-sessionkit-tests.sh) in two."""
+        declaration = re.compile(r'^\s*(?:(?:final|public|private|fileprivate|internal|open|@MainActor)\s+)*'
+                                 r'(?:class|extension)\s+(\w+)')
+        test = re.compile(r'^\s*(?:(?:override|@MainActor|public|private|final|nonisolated)\s+)*func\s+(test\w*)\s*\(')
+        sizes = {shard: 0 for shard in CORE_SHARDS}
+        count = 0
+        for path in (SCRIPTS.parent / 'Packages/SessionKit/Tests/SessionKitCoreTests').rglob('*.swift'):
+            owner = None
+            for line in path.read_text(encoding='utf-8').splitlines():
+                if found := declaration.match(line):
+                    owner = found.group(1)
+                elif (found := test.match(line)) and owner:
+                    name = f'SessionKitCoreTests.{owner}/{found.group(1)}'
+                    count += 1
+                    for shard in CORE_SHARDS:
+                        if re.search(shard, name):
+                            sizes[shard] += len(name) + 1
+        self.assertGreater(count, 1000, 'the estimate found the core tests')
+        for shard, size in sizes.items():
+            self.assertLess(size, 512 * 1024, f'{shard}: about {size} bytes of test names for one xctest call')
 
     def test_the_parallel_mode_needs_a_result_file_and_the_sandbox_flag_follows_every_mode(self):
         done, calls = self.run_script('--core-parallel')

@@ -23,9 +23,11 @@ struct SettingsNotesFlowCard: View {
                 name: row.folderName,
                 location: row.destination.name == row.folderName ? nil : row.destination.name)
         }
+        // "Margins stay: In the app" when no folder takes them and the answer keeps them in the app (#5554).
+        let kept = MarginDestinationQuestion().displayedAnswer(hasNotesFolder: marginOutput.hasNotesFolder) == .keepHere
         return SettingsNotesFlow(
             incoming: incoming, outgoing: outgoing,
-            failedImports: failureReasons.count, failureReasons: failureReasons)
+            failedImports: failureReasons.count, failureReasons: failureReasons, keptInApp: kept)
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -42,7 +44,7 @@ struct SettingsNotesFlowCard: View {
                 } else {
                     connector
                 }
-                side(label: SettingsNotesFlow.outLabel, symbol: "arrow.up",
+                side(label: flow.outSideLabel, symbol: "arrow.up",
                      title: flow.outTitle, detail: flow.outDetail, isEmpty: flow.outgoing.isEmpty)
                 if let problem = flow.problemLine {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -159,18 +161,29 @@ struct SettingsGroupRow: View {
 
     private var regularRow: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.body.weight(.medium))
-                .foregroundStyle(.white)
-                .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(tint))
-                .accessibilityHidden(true)
+            SettingsTile(symbol: symbol, tint: tint)
             LabeledContent {
                 if let value { Text(value).lineLimit(1) }
             } label: {
                 Text(title).foregroundStyle(AppColors.text)
             }
         }
+    }
+}
+
+/// The Settings list's tinted icon tile: 30 pt, white glyph. Shared by the group rows and the notes-folder rows on Notes
+/// & Files (#5553). Callers leave it out at the accessibility sizes, where its square clipped the icon.
+struct SettingsTile: View {
+    let symbol: String
+    let tint: Color
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.body.weight(.medium))
+            .foregroundStyle(.white)
+            .frame(width: 30, height: 30)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(tint))
+            .accessibilityHidden(true)
     }
 }
 

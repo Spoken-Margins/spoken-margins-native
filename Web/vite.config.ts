@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { e2eSilence } from './e2e/silence/silence-plugin.ts';
 
@@ -15,7 +15,8 @@ import { e2eSilence } from './e2e/silence/silence-plugin.ts';
 const OPT_IN_DIR = 'assets/opt-in/';
 /**
  * Build files that need the network to do anything, so the offline shell leaves them out and the service worker fetches
- * them as any other request: the landmark scan of a streamed podcast (#6017, src/app/landmark-runtime.ts).
+ * them as any other request: the landmark scan of a streamed podcast (#6017, src/app/landmark-runtime.ts), and the ink
+ * animations a friend opens from the app card (#5802, src/app/screens/AnswerOffer.tsx).
  */
 const ONLINE_DIR = 'assets/online/';
 
@@ -63,7 +64,8 @@ export default defineConfig({
     sourcemap: false,
     rolldownOptions: {
       output: {
-        chunkFileNames: (chunk) => (chunk.name === 'landmark-runtime' ? `${ONLINE_DIR}[name]-[hash].js` : 'assets/[name]-[hash].js'),
+        // The ink animations behind "See what it does" (#5802) load when a friend opens them, so they stay out of the shell too.
+        chunkFileNames: (chunk) => (chunk.name === 'landmark-runtime' || chunk.name === 'ink-journeys' ? `${ONLINE_DIR}[name]-[hash].js` : 'assets/[name]-[hash].js'),
       },
     },
   },
@@ -74,4 +76,7 @@ export default defineConfig({
     rolldownOptions: { output: { entryFileNames: `${OPT_IN_DIR}[name]-[hash].js`, chunkFileNames: `${OPT_IN_DIR}[name]-[hash].js` } },
   },
   preview: { port: 4173, strictPort: true },
+  // The friend's "See what it does" (#5802) plays the owner-approved ink animations as they are, imported `?raw` from
+  // Design/ink-journeys/, which sits outside this folder: the dev server may serve that one folder too.
+  server: { fs: { allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL('../Design/ink-journeys/', import.meta.url))] } },
 });

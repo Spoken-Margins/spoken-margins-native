@@ -84,7 +84,7 @@ final class ListenerErrorTextTests: XCTestCase {
             NSLocalizedDescriptionKey: "The operation couldn\u{2019}t be completed. (NSCocoaErrorDomain error 513.)"
         ])
         let prefixes = [
-            "Delivery needs attention:", "Couldn't use that folder:", "Folder selection failed:",
+            "Delivery needs attention:", "Couldn't write notes:", "Couldn't use that folder:", "Folder selection failed:",
             "Couldn't save your Margin Output settings:", "Sending needs attention:",
             "Sending is off, but the history of what was sent could not be reset:",
             "Couldn't save the spoken Margin:", "Couldn't save the live session:", "Couldn't save:",

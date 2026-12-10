@@ -682,6 +682,12 @@ struct PlaybackScreen: View {
         // Under the same key the rows still grow (a sleep tag, "Preparing voice…", Return to Source) and a Margin comes
         // up, so every change of the inputs settles again; under one key a part can only give way (`Hold.settle`).
         .onChange(of: columnPlanInputs) { settleColumnPlanSoon() }
+        // Whether the Now pane, where the saved card is drawn, is showing: the saved banner and the kept news read it (#5554).
+        .onChange(of: selectedPane, initial: true) { _, pane in
+            PlaybackPaneVisibility.shared.screenShowing = true
+            PlaybackPaneVisibility.shared.nowShowing = pane == .now
+        }
+        .onDisappear { PlaybackPaneVisibility.shared.screenShowing = false; PlaybackPaneVisibility.shared.nowShowing = false }
         .onChange(of: selectedPane) { _, pane in
             // Now's scroll view is built fresh each time, so a drag or overscroll from the last one is stale (#4816).
             timelinePull.tracker = TimelinePullTracker()

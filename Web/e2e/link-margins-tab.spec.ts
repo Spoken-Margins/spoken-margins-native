@@ -208,7 +208,10 @@ test('Reply on a friend’s row on the Margins tab opens the composer on Now, an
   const reply = playing.getByTestId('mc-reply').first();
   await expect(reply).toHaveAccessibleName(/^Reply to .+ Margin/);
   await reply.click();
+  // The composer opens in the dock (#5802); the tabs wait until it closes, then Now is the tab.
+  await expect(playing.locator('.np-dock .np-composer')).toBeVisible();
+  await expect(playing.locator('.reply-row')).toContainText('Replying to');
+  await playing.getByRole('button', { name: 'Cancel' }).click();
   await expect(playing.getByRole('tab', { name: 'Now' })).toHaveAttribute('aria-selected', 'true');
-  await expect(playing.locator('.np-composer')).toBeVisible();
   await context.close();
 });
