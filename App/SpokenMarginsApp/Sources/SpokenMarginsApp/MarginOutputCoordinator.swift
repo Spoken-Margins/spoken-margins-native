@@ -393,8 +393,21 @@ final class MarginOutputCoordinator: ObservableObject {
 
     /// Adds a destination for a folder the listener picked. It starts paused: choosing a folder doesn't write
     /// anything until the listener has sent a test note and chosen to deliver.
+    /// A folder that is already a destination's adds nothing: that destination comes back (#5641; the Test Desk saw
+    /// "Margins 2" added for the same folder, which would have written every Margin twice). A grown folder's comes back
+    /// as nil with `notice` saying where it already goes; `pickFolder` tells the two apart.
     @discardableResult
     func addDestination(folder url: URL) -> MarginOutputDestination? {
+        switch destinationUsing(folder: url) {
+        case .old(let existing): return existing
+        case .grown(let existing):
+            notice = MarginOutputStatus.failure("\(existing.name) already gets your Margins from this folder.")
+            return nil
+        case nil: return addNewDestination(folder: url)
+        }
+    }
+
+    private func addNewDestination(folder url: URL) -> MarginOutputDestination? {
         guard canSave else { return nil }
         do {
             let destination = MarginOutputDestination(
@@ -416,13 +429,61 @@ final class MarginOutputCoordinator: ObservableObject {
         }
     }
 
-    /// The "Where should this go?" sheet's folder pick (#5550). The destination is added paused, like any new one, so
+    /// The destination, old or grown, already writing to a folder (#5641).
+    enum FolderUse {
+        case old(MarginOutputDestination)
+        case grown(GrownNotesDestination)
+
+        var id: String {
+            switch self {
+            case .old(let destination): destination.id
+            case .grown(let destination): destination.id
+            }
+        }
+    }
+
+    /// What a folder pick in "Where should this go?" came to (#5641).
+    enum FolderPick {
+        /// A destination this pick added, paused.
+        case added(MarginOutputDestination)
+        /// The folder already had this destination; nothing was added and it was left as it was.
+        case existing(FolderUse)
+    }
+
+    /// The destination already using `url` (#5641): an old destination whose bookmark resolves to it, or a grown one whose
+    /// picked folder or notes folder is it, the same folders `pickGrownFolder` compares (rule 3). Paths are compared with
+    /// symlinks resolved, so `/var` and `/private/var` (the simulator's containers) are one folder. A destination whose
+    /// bookmark no longer resolves can't be compared and is passed over.
+    func destinationUsing(folder url: URL) -> FolderUse? {
+        let picked = Self.comparablePath(url)
+        for old in destinations {
+            guard let folder = try? folders.resolve(old.bookmark).url, Self.comparablePath(folder) == picked else { continue }
+            return .old(old)
+        }
+        for grown in grownDestinations {
+            guard let folder = try? folders.resolve(grown.bookmark).url else { continue }
+            guard Self.comparablePath(folder) == picked || Self.comparablePath(grown.notesFolder(in: folder)) == picked else { continue }
+            return .grown(grown)
+        }
+        return nil
+    }
+
+    nonisolated static func comparablePath(_ url: URL) -> String {
+        url.resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    /// The "Where should this go?" sheet's folder pick (#5550). A new destination is added paused, like any new one, so
     /// nothing is written to the folder until the listener confirms: the sheet's Done starts delivery on first run.
     /// Picking again before that replaces the earlier pick, if it is still paused, instead of leaving a second destination.
-    @discardableResult
-    func addDestination(folder url: URL, replacingUnstarted earlier: String?) -> MarginOutputDestination? {
+    /// A folder that already is a destination's adds nothing and returns that destination (#5641). `earlier` is only a
+    /// destination this sheet added, so a destination that was there before is never removed by a later pick.
+    func pickFolder(_ url: URL, replacingUnstarted earlier: String?) -> FolderPick? {
+        let use = destinationUsing(folder: url)
+        // The sheet's own earlier pick, picked again: still the sheet's, still paused until Done.
+        if let earlier, case .old(let same)? = use, same.id == earlier { return .added(same) }
         if let earlier, let previous = destination(earlier), !previous.isEnabled { remove(earlier) }
-        return addDestination(folder: url)
+        if let use { return .existing(use) }
+        return addNewDestination(folder: url).map { .added($0) }
     }
 
     /// Points a destination at a folder the listener picked: re-granting access to the same folder, or choosing another.
