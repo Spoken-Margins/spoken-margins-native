@@ -735,14 +735,21 @@ enum GrowNotesOpener {
 /// A grown folder's row in Settings › Notes & Files.
 struct GrownNotesDestinationRow: View {
     let row: MarginOutputCoordinator.GrownRow
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label(row.destination.name, systemImage: "folder")
-            if row.needsAccess {
-                FailureMessageLabel("Needs folder access").font(.footnote)
-            } else {
-                Text(summary).font(.footnote).foregroundStyle(AppColors.secondaryText)
+        // The same tile and name as the other notes folders on Notes & Files (#5553); its line keeps #6004's words.
+        HStack(spacing: 12) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                SettingsTile(symbol: "folder", tint: AppColors.evergreen)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.destination.name).font(.headline).foregroundStyle(AppColors.text)
+                if row.needsAccess {
+                    FailureMessageLabel("Needs folder access").font(.footnote)
+                } else {
+                    Text(summary).font(.footnote).foregroundStyle(AppColors.secondaryText)
+                }
             }
         }
         .accessibilityElement(children: .combine)

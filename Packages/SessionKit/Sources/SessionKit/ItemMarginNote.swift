@@ -11,10 +11,19 @@ public enum MarginNotesShape: String, CaseIterable, Codable, Sendable {
         self = storedValue.flatMap(Self.init(rawValue:)) ?? .eachMargin
     }
 
+    /// The option's name on a notes folder's page (#5553).
     public var title: String {
         switch self {
-        case .eachMargin: "Send each Margin as it's made"
-        case .itemOnCompletion: "Send one note per source when I mark it complete"
+        case .eachMargin: "One note per Margin"
+        case .itemOnCompletion: "One note per source"
+        }
+    }
+
+    /// The line under the option's name: when its note is written (#5553).
+    public var subtitle: String {
+        switch self {
+        case .eachMargin: "Written as you make it"
+        case .itemOnCompletion: "Written when you finish it"
         }
     }
 

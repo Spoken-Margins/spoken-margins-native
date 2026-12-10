@@ -31,47 +31,39 @@ struct StatusMessageText: View {
     }
 }
 
-/// Margin Output in Settings (#492): the listener's notes destinations, each opening to its own settings. Since #5609
-/// it is the "Margins go out to" section of Notes & Files, with the "Where your Margins go" row as its first row.
+/// Margin Output in Settings (#492): the listener's notes folders, each opening to its own page. Since #5609 it is the
+/// "Margins go out to" section of Notes & Files. Since #5553 each folder row is a door that says whether Obsidian links
+/// are on, and "More Places for Margins" comes after the folders and Add Notes Folder.
 ///
 /// It watches the coordinator only, never `Gate1AppModel`: a section that watched the model was drawn again on every
-/// playback tick, and each pass churned Settings' Form under the "Where your Margins go" row while its sheet was
+/// playback tick, and each pass churned Settings' Form under the "More Places for Margins" row while its sheet was
 /// open (#5610: 239 rebuilds on the Test Desk while playing, none while idle). `scripts/tests/test_settings_form_observation.py`.
-struct MarginOutputSettingsSection<Leading: View>: View {
+struct MarginOutputSettingsSection<Trailing: View>: View {
     let model: Gate1AppModel
     /// Settings' open explanations, so the Notes Folder ⓘ follows the same rule as the rest (#5339).
     @Binding var info: SettingsInfoDisclosure
-    @ViewBuilder var leading: () -> Leading
+    @ViewBuilder var trailing: () -> Trailing
     var body: some View {
-        MarginOutputDestinationsSection(coordinator: model.marginOutput, info: $info, leading: leading)
+        MarginOutputDestinationsSection(coordinator: model.marginOutput, info: $info, trailing: trailing)
     }
 }
 
-struct MarginOutputDestinationsSection<Leading: View>: View {
-    private enum FolderPick: Equatable {
-        case add
-        case reselect(String)
-    }
-
+struct MarginOutputDestinationsSection<Trailing: View>: View {
     @ObservedObject var coordinator: MarginOutputCoordinator
     @Binding var info: SettingsInfoDisclosure
-    /// Rows drawn above the folders, in the same section.
-    @ViewBuilder var leading: () -> Leading
-    @State private var pick = FolderPick.add
-    @State private var choosingFolder = false
+    /// Rows drawn after Add Notes Folder, in the same section ("More Places for Margins").
+    @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
         Section {
-            leading()
+            // A lost or failing folder says so on its row; its fix (Reselect Folder, Try Again) leads its page, one tap
+            // away, so there is no orphan Reselect or Retry row here (#5553).
             ForEach(coordinator.rows) { row in
                 NavigationLink {
                     MarginOutputDestinationScreen(coordinator: coordinator, id: row.id)
                         .miniPlayerKeepOut()
                 } label: {
                     MarginOutputDestinationRow(row: row)
-                }
-                if row.needsAccess {
-                    Button("Reselect Folder", systemImage: "folder.badge.questionmark") { choose(.reselect(row.id)) }
                 }
             }
             // Folders set up through "Grow your notes" (#6004); their page is the same screen, with the two pictures.
@@ -90,63 +82,86 @@ struct MarginOutputDestinationsSection<Leading: View>: View {
                 topic: .notesFolder, info: $info,
                 explanation: MarginNoteCoverage.notesFolderLead + " Add more than one to send different Margins to different places. It doesn’t change how Margins play. Notes are written while the app is active and retried when you return. Earlier Margins go too only if you tick them when you add the folder. Audio recordings and full source text are not part of Margin notes. A spoken note you mark complete is saved here as an audio file and a text file. Your folder provider may sync files to its cloud."
             ) {
-                Button { choose(.add) } label: {
-                    Label(coordinator.destinations.isEmpty && coordinator.grownDestinations.isEmpty ? "Choose Notes Folder" : "Add Destination", systemImage: "folder.badge.plus")
+                // Adding opens the "Grow your notes" screens (#6004), which Settings presents outside the Form.
+                Button { coordinator.requestGrowNotes() } label: {
+                    Label(coordinator.destinations.isEmpty && coordinator.grownDestinations.isEmpty ? "Choose Notes Folder" : "Add Notes Folder", systemImage: "plus")
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .accessibilityIdentifier("settings.marginOutput.add")
             }
+            trailing()
             if let notice = coordinator.notice { StatusMessageText(message: notice.message, isFailure: notice.isFailure) }
-            if coordinator.offersRetry {
-                Button("Retry Delivery") { Task { await coordinator.retry() } }
-            }
         } header: {
             Label(SettingsNotesFlow.outLabel, systemImage: "tray.and.arrow.up")
         }
-        .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
-            switch result {
-            case .success(let url):
-                switch pick {
-                case .add: _ = coordinator.addDestination(folder: url)
-                case .reselect(let id): coordinator.replaceFolder(of: id, with: url)
-                }
-            case .failure(let error): coordinator.reportFolderPickFailure(error)
-            }
-        }
-    }
-
-    private func choose(_ target: FolderPick) {
-        // Adding opens the "Grow your notes" screens (#6004), which Settings presents outside the Form.
-        if target == .add { coordinator.requestGrowNotes(); return }
-        pick = target
-        choosingFolder = true
     }
 }
 
+/// One notes folder on Notes & Files (#5553): a tile-and-chevron door with the folder's name and one line that names
+/// its Obsidian state, so an Obsidian user finds the way to the switches. Its words come from
+/// `MarginOutputDestinationRowWords`; `scripts/tests/test_notes_folder_row.py` holds the row to them.
 private struct MarginOutputDestinationRow: View {
     let row: MarginOutputCoordinator.Row
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label(row.destination.name, systemImage: "folder")
-            if row.needsAccess {
-                FailureMessageLabel("Needs folder access").font(.footnote)
-            } else {
-                Text(summary).font(.footnote).foregroundStyle(AppColors.secondaryText)
+        HStack(spacing: 12) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                SettingsTile(symbol: "folder", tint: AppColors.evergreen)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(words.label)
+                    .font(.headline)
+                    .foregroundStyle(AppColors.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                line
             }
         }
-        .accessibilityElement(children: .combine)
+        // One element. The NavigationLink gives the button trait; adding `.isButton` here would say "button" twice.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(words.label)
+        .accessibilityValue(words.value)
+        .accessibilityHint(MarginOutputDestinationRowWords.hint)
+        .accessibilityIdentifier("settings.marginOutput.destination")
     }
 
-    private var summary: String {
-        let scope = row.destination.scope == .starred ? "Starred Margins" : "All Margins"
-        return "\(row.folderName) · \(scope) · \(row.destination.isEnabled ? "Delivering" : "Paused")"
+    private var state: MarginOutputDestinationState {
+        MarginOutputDestinationState(needsAccess: row.needsAccess, isFailure: row.status.isFailure, isEnabled: row.destination.isEnabled)
+    }
+
+    private var words: MarginOutputDestinationRowWords {
+        MarginOutputDestinationRowWords(
+            name: row.destination.name, state: state, failureMessage: row.status.message,
+            scope: row.destination.scope, linksNotes: row.destination.linksNotes)
+    }
+
+    @ViewBuilder private var line: some View {
+        let rest = words.rest.joined(separator: MarginOutputDestinationRowWords.separator)
+        if let stateWord = words.stateWord {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Image(systemName: state == .paused ? "pause.fill" : "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(AppColors.ochreText)
+                (Text(stateWord).foregroundStyle(AppColors.ochreText)
+                    + Text(rest.isEmpty ? "" : MarginOutputDestinationRowWords.separator + rest).foregroundStyle(AppColors.secondaryText))
+                    .lineLimit(state == .needsAttention && !dynamicTypeSize.isAccessibilitySize ? 2 : nil)
+                    .fixedSize(horizontal: false, vertical: state != .needsAttention || dynamicTypeSize.isAccessibilitySize)
+            }
+            .font(.footnote)
+        } else {
+            Text(rest)
+                .font(.footnote)
+                .foregroundStyle(AppColors.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
-/// One destination's folder, contents and delivery. Test, Pause and Remove live here; Remove never deletes written files.
+/// One notes folder's page (#5553): first whether anything is being written and the one action that matters now, then
+/// the Obsidian switches with a picture of what they do, then the note's shape, what each note holds, the folder's
+/// name and place, and Remove. Remove never deletes written files.
 struct MarginOutputDestinationScreen: View {
     @ObservedObject var coordinator: MarginOutputCoordinator
     let id: String
@@ -154,108 +169,249 @@ struct MarginOutputDestinationScreen: View {
     @State private var choosingFolder = false
     @State private var confirmingRemove = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
         Form {
             if let row = coordinator.rows.first(where: { $0.id == id }) {
-                Section("Destination") {
-                    AppTextField("Name", text: $name)
-                        .onSubmit { coordinator.rename(id, to: name) }
-                    Label(row.folderName, systemImage: "folder")
-                    Button(row.needsAccess ? "Reselect Folder" : "Change Folder", systemImage: "folder.badge.gearshape") { choosingFolder = true }
-                    if row.needsAccess { FailureMessageLabel("Needs folder access").font(.footnote) }
+                let state = MarginOutputDestinationState(
+                    needsAccess: row.needsAccess, isFailure: row.status.isFailure, isEnabled: row.destination.isEnabled)
+                Section {
+                    statusRow(row, state: state)
+                    actions(row, state: state)
                 }
-                Section("Notes") {
-                    // #6004: the two pictures above the Shape rows, neither ticked. Picking one switches this folder over
-                    // to grown notes; it keeps writing where it did and the choice applies to later Margins only.
-                    GrowNotesShapeChoice(selected: nil) { coordinator.switchOldToGrown(id, shape: $0) }
-                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-                        .listRowBackground(Color.clear)
-                    Picker("Shape", selection: Binding(
-                        get: { row.destination.shape },
-                        set: { coordinator.setShape(of: id, $0) }
-                    )) {
-                        ForEach(MarginNotesShape.allCases, id: \.self) { Text($0.title).tag($0) }
+                obsidianSection(row)
+                notesSection(row)
+                eachNoteSection(row)
+                Section("Name and place") {
+                    LabeledContent("Name") {
+                        AppTextField("Name", text: $name)
+                            .multilineTextAlignment(.trailing)
+                            .onSubmit { coordinator.rename(id, to: name) }
                     }
-                    .pickerStyle(.inline)
-                    if row.destination.shape == .itemOnCompletion {
-                        Text("One note per source, written when you mark it complete. It holds every Margin from your listening, with the source’s properties. Sources you finished before choosing this don’t get one. Finishing a source by listening is picked up within about half an hour.")
-                            .font(.footnote).foregroundStyle(AppColors.secondaryText)
-                    }
-                    // Linked notes (#4727): links to the source, its publisher and people, for Obsidian's graph.
-                    Toggle("Link notes for Obsidian", isOn: Binding(
-                        get: { row.destination.linksNotes },
-                        set: { coordinator.setLinks(of: id, linksNotes: $0) }
-                    ))
-                    .accessibilityIdentifier("settings.marginOutput.linkNotes")
-                    if row.destination.linksNotes {
-                        Text(MarginNoteCoverage.linkedNotesFooter)
-                            .font(.footnote).foregroundStyle(AppColors.secondaryText)
+                    LabeledContent("Place") {
+                        HStack(spacing: 8) {
+                            Text(row.folderName)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            // Reselect Folder leads the page while access is lost; it is the same action.
+                            if !row.needsAccess {
+                                Button("Change") { choosingFolder = true }
+                                    .buttonStyle(.borderless)
+                            }
+                        }
                     }
                 }
-                if row.destination.linksNotes {
-                    Section("People") {
-                        Toggle("Create notes for people", isOn: Binding(
-                            get: { row.destination.createsPersonNotes },
-                            set: { coordinator.setLinks(of: id, createsPersonNotes: $0) }
-                        ))
-                        .accessibilityIdentifier("settings.marginOutput.personNotes")
-                        Text(MarginNoteCoverage.personNotesFooter)
-                            .font(.footnote).foregroundStyle(AppColors.secondaryText)
-                    }
-                }
-                Section("Contents") {
-                    Picker("Margins", selection: Binding(
-                        get: { row.destination.scope },
-                        set: { coordinator.setContent(of: id, scope: $0) }
-                    )) {
-                        Text("All Margins").tag(MarginOutputDestination.Scope.all)
-                        Text("Starred only").tag(MarginOutputDestination.Scope.starred)
-                    }
-                    Toggle("Include source context", isOn: Binding(
-                        get: { row.destination.includesContext },
-                        set: { coordinator.setContent(of: id, includesContext: $0) }
-                    ))
-                    Picker("Text", selection: Binding(
-                        get: { row.destination.text },
-                        set: { coordinator.setContent(of: id, text: $0) }
-                    )) {
-                        Text("Cleaned").tag(MarginOutputDestination.TextChoice.cleaned)
-                        Text("Original").tag(MarginOutputDestination.TextChoice.original)
-                    }
-                    Text(row.destination.shape == .itemOnCompletion
-                         ? "These choices shape notes for single Margins. A note for a whole source keeps its own form."
-                         : "Source context is the passage around each Margin. The title, source link and position are always included. Changing a choice rewrites the notes this app wrote, never ones you edited.")
-                        .font(.footnote).foregroundStyle(AppColors.secondaryText)
-                }
-                Section("Delivery") {
-                    StatusMessageText(message: row.status.message, isFailure: row.status.isFailure)
-                    Button("Send Test Note") { Task { await coordinator.sendTestNote(to: id) } }
-                    Button(row.destination.isEnabled ? "Pause" : "Start Delivery") {
-                        coordinator.setEnabled(id, !row.destination.isEnabled)
-                    }
-                    .disabled(row.needsAccess && !row.destination.isEnabled)
-                    Button("Remove Destination", role: .destructive) { confirmingRemove = true }
+                Section {
+                    Button("Remove Notes Folder", role: .destructive) { confirmingRemove = true }
                 }
             } else if coordinator.grownDestination(id) != nil {
                 GrownNotesDestinationSections(coordinator: coordinator, id: id)
             }
         }
-        .confirmationDialog("Remove \(coordinator.destination(id)?.name ?? "this destination")?", isPresented: $confirmingRemove, titleVisibility: .visible) {
-            Button("Remove Destination", role: .destructive) {
+        .confirmationDialog("Remove \(coordinator.destination(id)?.name ?? "this notes folder")?", isPresented: $confirmingRemove, titleVisibility: .visible) {
+            Button("Remove Notes Folder", role: .destructive) {
                 coordinator.remove(id)
                 dismiss()
             }
         } message: {
             Text("Notes already written stay in the folder. Your Margins stay in the Library.")
         }
-        .navigationTitle(coordinator.destination(id)?.name ?? coordinator.grownDestination(id)?.name ?? "Destination")
+        .navigationTitle(coordinator.destination(id)?.name ?? coordinator.grownDestination(id)?.name ?? "Notes Folder")
         .onAppear { name = coordinator.destination(id)?.name ?? "" }
         .onDisappear { coordinator.rename(id, to: name) }
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
             switch result {
             case .success(let url): coordinator.replaceFolder(of: id, with: url)
             case .failure(let error): coordinator.reportFolderPickFailure(error)
+            }
+        }
+    }
+
+    // MARK: Status
+
+    private func statusRow(_ row: MarginOutputCoordinator.Row, state: MarginOutputDestinationState) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: Self.symbol(state))
+                .font(.body)
+                .foregroundStyle(state.isProblem ? AppColors.ochreText : AppColors.evergreen)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(state.title).font(.headline)
+                Text(row.status.message)
+                    .font(.footnote)
+                    .foregroundStyle(AppColors.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("settings.marginOutput.status")
+    }
+
+    private static func symbol(_ state: MarginOutputDestinationState) -> String {
+        switch state {
+        case .delivering: "arrow.up"
+        case .paused: "pause.fill"
+        case .needsAttention, .needsAccess: "exclamationmark.triangle"
+        }
+    }
+
+    /// Two buttons side by side, stacked at the accessibility sizes. The filled one is what this state needs now
+    /// (`MarginOutputDestinationState.actions`).
+    @ViewBuilder
+    private func actions(_ row: MarginOutputCoordinator.Row, state: MarginOutputDestinationState) -> some View {
+        let buttons = ForEach(state.actions(isEnabled: row.destination.isEnabled), id: \.self) { action in
+            statusButton(action.title, filled: action.isFilled) { perform(action) }
+        }
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(spacing: 10) { buttons }
+        } else {
+            HStack(spacing: 10) { buttons }
+                .frame(maxWidth: horizontalSizeClass == .regular ? 450 : .infinity, alignment: .leading)
+        }
+    }
+
+    private func statusButton(_ title: String, filled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize ? 220 : .infinity, minHeight: 40)
+                .padding(.horizontal, 8)
+                .foregroundStyle(filled ? Color.white : AppColors.text)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(filled ? AppColors.primaryAction : AppColors.softGreen))
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.borderless)
+    }
+
+    private func perform(_ action: MarginOutputDestinationAction) {
+        switch action {
+        case .sendTestNote: sendTestNote()
+        case .pause: coordinator.setEnabled(id, false)
+        case .startDelivery: coordinator.setEnabled(id, true)
+        case .tryAgain: tryAgain()
+        // A lost folder can't be started until it is reselected; the picker is the page's own.
+        case .reselectFolder: choosingFolder = true
+        }
+    }
+
+    private func sendTestNote() {
+        Task { await coordinator.sendTestNote(to: id) }
+    }
+
+    private func tryAgain() {
+        Task { await coordinator.retry() }
+    }
+
+    // MARK: Obsidian
+
+    private func obsidianSection(_ row: MarginOutputCoordinator.Row) -> some View {
+        Section {
+            // Linked notes (#4727): links to the source, its publisher and people, for Obsidian's graph.
+            Toggle(isOn: Binding(
+                get: { row.destination.linksNotes },
+                set: { on in withMotion(.easeOut(duration: 0.45)) { coordinator.setLinks(of: id, linksNotes: on) } }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Link notes for Obsidian")
+                    Text(MarginNoteCoverage.linkNotesLine)
+                        .font(.footnote)
+                        .foregroundStyle(AppColors.secondaryText)
+                }
+            }
+            .accessibilityIdentifier("settings.marginOutput.linkNotes")
+            if !dynamicTypeSize.isAccessibilitySize {
+                ObsidianLinksPreview(linked: row.destination.linksNotes, people: row.destination.linksNotes && row.destination.createsPersonNotes)
+            }
+            if row.destination.linksNotes {
+                Toggle(isOn: Binding(
+                    get: { row.destination.createsPersonNotes },
+                    set: { coordinator.setLinks(of: id, createsPersonNotes: $0) }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Notes for people you mention")
+                        Text(MarginNoteCoverage.personNotesLine)
+                            .font(.footnote)
+                            .foregroundStyle(AppColors.secondaryText)
+                    }
+                }
+                .accessibilityIdentifier("settings.marginOutput.personNotes")
+                .transition(.opacity.combined(with: .offset(y: 8)))
+            }
+        } header: {
+            Text("Obsidian")
+        } footer: {
+            Text(MarginNoteCoverage.editedNotesFooter)
+        }
+    }
+
+    // MARK: Notes and what each holds
+
+    private func notesSection(_ row: MarginOutputCoordinator.Row) -> some View {
+        Section {
+            // #6004: the two pictures above the Shape rows, neither ticked. Picking one switches this folder over
+            // to grown notes; it keeps writing where it did and the choice applies to later Margins only.
+            GrowNotesShapeChoice(selected: nil) { coordinator.switchOldToGrown(id, shape: $0) }
+                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                .listRowBackground(Color.clear)
+            Picker("Shape", selection: Binding(
+                get: { row.destination.shape },
+                set: { coordinator.setShape(of: id, $0) }
+            )) {
+                ForEach(MarginNotesShape.allCases, id: \.self) { shape in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(shape.title)
+                        Text(shape.subtitle)
+                            .font(.footnote)
+                            .foregroundStyle(AppColors.secondaryText)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .tag(shape)
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } header: {
+            Text("Notes")
+        } footer: {
+            if row.destination.shape == .itemOnCompletion {
+                Text(MarginNoteCoverage.perSourceShapeFooter)
+            }
+        }
+    }
+
+    private func eachNoteSection(_ row: MarginOutputCoordinator.Row) -> some View {
+        Section {
+            Picker("Margins", selection: Binding(
+                get: { row.destination.scope },
+                set: { coordinator.setContent(of: id, scope: $0) }
+            )) {
+                Text("All Margins").tag(MarginOutputDestination.Scope.all)
+                Text("Starred only").tag(MarginOutputDestination.Scope.starred)
+            }
+            // A whole-source note is built from fixed options, so the passage and spoken-words choices do nothing there.
+            if row.destination.shape == .eachMargin {
+                Toggle("Passage around each Margin", isOn: Binding(
+                    get: { row.destination.includesContext },
+                    set: { coordinator.setContent(of: id, includesContext: $0) }
+                ))
+                Picker("Spoken words", selection: Binding(
+                    get: { row.destination.text },
+                    set: { coordinator.setContent(of: id, text: $0) }
+                )) {
+                    Text("Cleaned up").tag(MarginOutputDestination.TextChoice.cleaned)
+                    Text("As recognized").tag(MarginOutputDestination.TextChoice.original)
+                }
+            }
+        } header: {
+            Text("In each note")
+        } footer: {
+            if row.destination.shape == .eachMargin {
+                Text(MarginNoteCoverage.eachNoteFooter)
             }
         }
     }

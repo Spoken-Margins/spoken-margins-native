@@ -18,11 +18,20 @@ public enum MarginNoteCoverage {
         SessionExportMarkdownRenderer.writesMarginNote(captureKind: captureKind, text: text)
     }
 
-    /// Under "Link notes for Obsidian" while it is on (#4727).
-    public static let linkedNotesFooter = "Each note links to its source, and each source to its publisher, so your Margins connect in Obsidian’s graph. Notes get readable names instead of codes. Notes this app wrote are renamed; notes you edited stay as they are."
+    /// The line under "Link notes for Obsidian" (#4727, #5553): what turning it on does.
+    public static let linkNotesLine = "Readable names, linked to sources"
 
-    /// Under "Create notes for people" (#4727). The number is `VaultPeople.minimumMargins`.
-    public static let personNotesFooter = "A person or organization you mention in at least \(VaultPeople.minimumMargins) Margins gets a note, so Margins about them connect. Names are found on this device. A Margin always links to a note already in this folder with that name or alias."
+    /// The line under "Notes for people you mention" (#4727, #5553). The number is `VaultPeople.minimumMargins`.
+    public static let personNotesLine = "When \(VaultPeople.minimumMargins) Margins mention them"
+
+    /// The Obsidian group's footer (#5553): turning links on renames only notes this app wrote.
+    public static let editedNotesFooter = "Notes you edited are never renamed or rewritten."
+
+    /// Under the Notes picker while one note per source is chosen (#587, #5553).
+    public static let perSourceShapeFooter = "Sources finished before you choose this don\u{2019}t get a note."
+
+    /// Under "In each note" in the per-Margin shape (#5553).
+    public static let eachNoteFooter = "Changing these rewrites notes this app wrote, never ones you edited."
 
     /// Readwise gets a Margin once it has words, spoken or written.
     public static func sendsReadwiseHighlight(text: String?) -> Bool {
