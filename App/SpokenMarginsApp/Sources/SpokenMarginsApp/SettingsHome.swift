@@ -23,9 +23,11 @@ struct SettingsNotesFlowCard: View {
                 name: row.folderName,
                 location: row.destination.name == row.folderName ? nil : row.destination.name)
         }
+        // "Margins stay: In the app" when no folder takes them and the answer keeps them in the app (#5554).
+        let kept = MarginDestinationQuestion().displayedAnswer(hasNotesFolder: marginOutput.hasNotesFolder) == .keepHere
         return SettingsNotesFlow(
             incoming: incoming, outgoing: outgoing,
-            failedImports: failureReasons.count, failureReasons: failureReasons)
+            failedImports: failureReasons.count, failureReasons: failureReasons, keptInApp: kept)
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -42,7 +44,7 @@ struct SettingsNotesFlowCard: View {
                 } else {
                     connector
                 }
-                side(label: SettingsNotesFlow.outLabel, symbol: "arrow.up",
+                side(label: flow.outSideLabel, symbol: "arrow.up",
                      title: flow.outTitle, detail: flow.outDetail, isEmpty: flow.outgoing.isEmpty)
                 if let problem = flow.problemLine {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {

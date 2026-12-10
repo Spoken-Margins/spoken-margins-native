@@ -1702,7 +1702,7 @@
    "presentation": "system",
    "file": "PKMSettingsViews.swift",
    "line": 74,
-   "anchor": "case .reselectFolder: choosingFolder = true",
+   "anchor": "case .reselectFolder: chooseFolder()",
    "present_line": 71,
    "condition": "folder needs access",
    "notes": "Since #5553 the orphan Reselect row under a lost folder on Notes & Files is gone; the row says \"Needs folder access\" and its page leads with this button."
@@ -1729,9 +1729,9 @@
    "control_kind": "button",
    "presentation": "system",
    "file": "PKMSettingsViews.swift",
-   "line": 165,
-   "anchor": "Button(\"Change\") { choosingFolder = true }",
-   "present_line": 188,
+   "line": 201,
+   "anchor": "Button(\"Change\") { chooseFolder() }",
+   "present_line": 222,
    "condition": "",
    "notes": ""
   },

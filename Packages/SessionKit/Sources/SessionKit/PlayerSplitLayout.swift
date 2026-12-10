@@ -22,8 +22,8 @@ public enum PlayerSplitLayout {
         public let separation: Double
         /// The pane's width, the rest of the room.
         public let paneWidth: Double
-        /// The pane switch's width. It is fixed for a given phone, so it never moves as Timeline's buttons come and go,
-        /// and it always leaves `switchTrailingRoom` beside it.
+        /// The pane switch's width. It is fixed for a given phone, so it never moves as Timeline's Find comes and goes,
+        /// and it always leaves `findRoom` beside it.
         public let switchWidth: Double
         /// Room the arrangement keeps under its bottom edge beyond the window's own safe area, so the controls never sit
         /// on the bottom edge of a phone with no home indicator (an iPhone SE).
@@ -45,8 +45,12 @@ public enum PlayerSplitLayout {
     public static let hairline: Double = 1
     /// The pane switch's widest: three slots of words.
     public static let switchMaximum: Double = 276
-    /// What the switch leaves beside it at the pane's top right: Timeline's two bar buttons and a gap.
+    /// The least pane width beyond 120 pt for the split (`decide`'s guard). It once also sized the switch, for Timeline's
+    /// two bar buttons, but since #5868 only Find is there, and the room it kept made the switch's words touch on an
+    /// iPhone SE ("TimelineMargins", #5623).
     public static let switchTrailingRoom: Double = 106
+    /// What the switch leaves beside it at the pane's bottom right: Find's 44 pt and a 16 pt gap (#5623).
+    public static let findRoom: Double = 60
     /// The switch row's height: 44 pt slots inside its 4 pt padding.
     public static let switchRowHeight: Double = 52
     /// The least space between the top of the window and the switch; and between the switch and the pane's content.
@@ -73,7 +77,7 @@ public enum PlayerSplitLayout {
         guard pane >= switchTrailingRoom + 120 else { return nil }
         return Split(
             leadingInset: leading, trailingInset: trailing, columnWidth: column, separation: separation, paneWidth: pane,
-            switchWidth: min(switchMaximum, pane - switchTrailingRoom),
+            switchWidth: min(switchMaximum, pane - findRoom),
             extraBottom: max(minimumBottom - max(safeBottom, 0), 0))
     }
 
@@ -93,13 +97,6 @@ public enum PlayerSplitLayout {
     public static func paneContentHeight(_ split: Split, height: Double, barBottom: Double, safeBottom: Double) -> Double {
         let top = switchTop(barBottom: barBottom) + switchRowHeight + switchToContent
         return max(height - top - max(safeBottom, 0) - split.extraBottom, 0)
-    }
-
-    /// Whether the item's title goes at the top of the column (#5490 Design: "whenever it fits whole"): it takes at most
-    /// `maxLines` lines at the column's width, and the whole title block, with the space under it, fits in `room`, the
-    /// column's height above its rows. Otherwise it stays on the Now page, where it is never cut off either.
-    public static func columnTitleFits(titleLines: Int, maxLines: Int, blockHeight: Double, room: Double) -> Bool {
-        titleLines > 0 && titleLines <= maxLines && blockHeight <= room
     }
 
     /// Whether the controls column's rows rest with the kept row (the progress bar) at the scroll's top rather than at

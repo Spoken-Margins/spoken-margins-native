@@ -33,6 +33,9 @@ extension PinnedMarginCard {
             case letFriendKnow
             /// Puts the caught-up card away.
             case dismissCaughtUp
+            /// "Change" on the kept card (#5554): reopens "Where should your Margins go?" in its Settings form over Now
+            /// Playing. The view draws it on the headline row, never in the button row.
+            case changeMarginDestination
 
             /// Held while a Margin is being recorded (`recordingNavigationIsLocked`): drawn dimmed, not hidden.
             public var followsNavigationLock: Bool { self == .goToNextMargin || self == .startEarlier }
@@ -51,7 +54,15 @@ extension PinnedMarginCard {
     /// so the stacked card stays inside its height budget (#4171 Design; `PinnedMarginCardLayoutTests`). The view and its
     /// layout test both read this, so they can't disagree about which buttons are on the card.
     public func shownActions(atAccessibility3OrLarger large: Bool) -> [Action] {
-        large ? actions.filter { $0.job != .startEarlier } : actions
+        // Change is drawn beside the headline (or under the detail at accessibility sizes), not in the button row (#5554).
+        let row = actions.filter { $0.job != .changeMarginDestination }
+        return large ? row.filter { $0.job != .startEarlier } : row
+    }
+
+    /// The kept card's "Change" (#5554 Design, Screen 4): drawn trailing on the headline row, or under the detail at the
+    /// accessibility sizes. Nil on every other card.
+    public var headlineAction: Action? {
+        actions.first { $0.job == .changeMarginDestination }
     }
 
     /// "Start a minute earlier", where the card offers it: a friend's Margin (never the listener's own), a listening with a
@@ -102,6 +113,10 @@ extension PinnedMarginCard {
         case .silentHere:
             // No Next Margin: the Skim arrows sit right under the card.
             return [Action(job: .dismissSilentMargin, title: "Dismiss", hint: "Hides this card. The \(ahead) keeps playing.", prominence: .quiet)]
+        case .savedHere(_, .keptInApp):
+            return [Action(
+                job: .changeMarginDestination, title: "Change",
+                hint: "Opens Where should your Margins go.", prominence: .quiet)]
         case .answerSaved, .savedHere, .lastMargin:
             return []
         case .caughtUp(let stillNew, _, _, _):

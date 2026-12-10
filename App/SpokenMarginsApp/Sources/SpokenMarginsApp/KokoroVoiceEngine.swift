@@ -54,6 +54,12 @@ final class KokoroDownloadedVoiceRenderer: SupertonicRendering, @unchecked Senda
         lock.withLock { eventSink = sink }
     }
 
+    /// The sink set last: the renderer may already exist when a rebuilt player client sets a new one, since
+    /// background preparation shares it.
+    private func currentEventSink() -> @Sendable (String, [String: String]) -> Void {
+        lock.withLock { eventSink }
+    }
+
     /// Loads the model and runs a short render before the first Play (#2856). Nothing installed, or a renderer that
     /// can't be built, is left for the first Play to report.
     func prepareToRender() async {
@@ -90,7 +96,6 @@ final class KokoroDownloadedVoiceRenderer: SupertonicRendering, @unchecked Senda
         }
         return try lock.withLock {
             if let cached, cached.folder == folder { return cached.renderer }
-            let sink = eventSink
             if let previous = cached?.renderer { Task { await previous.unload() } }
             let renderer = try KokoroNarrationRenderer(
                 voiceFolder: folder,
@@ -98,7 +103,7 @@ final class KokoroDownloadedVoiceRenderer: SupertonicRendering, @unchecked Senda
                 voice: voice,
                 outputDirectory: FileManager.default.temporaryDirectory.appending(path: "KokoroNarration", directoryHint: .isDirectory),
                 governor: .app,
-                events: { kind, fields in sink(kind, fields) }
+                events: { [weak self] kind, fields in self?.currentEventSink()(kind, fields) }
             )
             cached = Cached(folder: folder, renderer: renderer)
             return renderer

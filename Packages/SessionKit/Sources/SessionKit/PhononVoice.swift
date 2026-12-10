@@ -96,8 +96,10 @@ public struct PhononModelLocation: Equatable, Sendable {
 public enum PhononRenderSignature {
     public static let normalizationVersion = "ptts-normalize-en.v0.4.2"
     public static let chunkingVersion = NarrationChunkPlanner.version
-    /// The bundle's own sampling settings (`bundle.json`: temperature 0.3, eos threshold 4.0), unchanged by us.
-    public static let synthesisParameters = "language=en\u{1f}computeUnit=neuralEngine\u{1f}temperature=bundle"
+    /// The bundle's own sampling settings (`bundle.json`: temperature 0.3, eos threshold 4.0), unchanged by us, and
+    /// how a chunk is split into calls (`PhononUtterance`). Audio saved before the split could hold a render that
+    /// missed its end (#5598), so changing the split re-renders Phonon's saved audio.
+    public static let synthesisParameters = "language=en\u{1f}computeUnit=neuralEngine\u{1f}temperature=bundle\u{1f}utterance=final-word-apart.v1"
 
     /// SHA-256 over the model files' catalog hashes (path and hash, sorted by path). Voices and licence texts are
     /// left out: a voice is its own `voiceStyleHash`, and a licence file never changes the audio.

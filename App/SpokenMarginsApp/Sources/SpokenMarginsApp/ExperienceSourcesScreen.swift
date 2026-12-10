@@ -284,6 +284,8 @@ struct ExperienceSourcesScreen: View, Equatable {
             .background(AppColors.bone)
             .scrollContentBackground(.hidden)
             .listStyle(.plain)
+            // The cards' "Changes to <list>" sheet and refusal alert open from here, outside the List (#5615).
+            .listRowPresenterHost()
             .refreshable {
                 await model.pullToRefreshFollowing()
                 await papers.refresh(model: model, pulled: true)
@@ -1151,6 +1153,8 @@ private struct QuickFolderFilesScreen: View {
         .background(AppColors.bone)
         .scrollContentBackground(.hidden)
         .listStyle(.plain)
+        // The rows' Unfollow question and Choose Folder Again open from here, outside the List (#5615).
+        .listRowPresenterHost()
         .navigationTitle(status.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("sources.quickFolder.screen")
@@ -1199,7 +1203,9 @@ struct SourceInboxRow: View {
     /// The Show screen's rows offer **Show less like this** (#4046 PR 12); a marked episode stays listed with a "Show less"
     /// label and its menu offers **Undo Show less**.
     var offersShowLess = false
-    @State private var confirmsUnfollow = false
+    /// The Unfollow question opens from the screen, outside its List (#5615): on the row it closed whenever the List
+    /// re-hosted the row, the #5610 class.
+    @Environment(\.listRowPresenter) private var presenter
 
     /// A Quick Folder link list adds many links, so there is no one item to queue (#4044).
     private var canQueue: Bool {
@@ -1237,24 +1243,21 @@ struct SourceInboxRow: View {
             .tint(AppColors.swipePlum)
             // Second and not a full swipe: the first button above is the one a long swipe takes.
             if subscription != nil {
-                Button { confirmsUnfollow = true } label: {
+                Button { askUnfollow() } label: {
                     Label("Unfollow", systemImage: "minus.circle")
                 }
                 .tint(AppColors.swipeSlate)
             }
         }
         .contextMenu { rowActions }
-        .confirmationDialog(
+    }
+
+    private func askUnfollow() {
+        let model = model, id = subscription?.id
+        presenter?.confirm(
             FollowingRowActions.unfollowQuestion(showTitle: subscriptionTitle),
-            isPresented: $confirmsUnfollow,
-            titleVisibility: .visible
-        ) {
-            Button("Unfollow", role: .destructive) {
-                if let subscription { model.unfollowSource(id: subscription.id) }
-            }
-        } message: {
-            Text(FollowListWords.unfollowMessage(inAList: isInAList))
-        }
+            message: FollowListWords.unfollowMessage(inAList: isInAList),
+            choices: [("Unfollow", .destructive, { if let id { model.unfollowSource(id: id) } })])
     }
 
     /// Unfollowing takes the show out of its lists (#4046), and the confirmation says so.
@@ -1296,7 +1299,7 @@ struct SourceInboxRow: View {
             if let subscription {
                 Button("Play now", action: playNow)
                 Button("Mute this show") { model.toggleMuteSource(id: subscription.id) }
-                Button("Unfollow this show") { confirmsUnfollow = true }
+                Button("Unfollow this show") { askUnfollow() }
             }
         }
     }
@@ -1334,7 +1337,7 @@ struct SourceInboxRow: View {
             Button { model.toggleMuteSource(id: subscription.id) } label: {
                 Label(FollowingRowActions.muteTitle(showTitle: subscriptionTitle), systemImage: "speaker.slash")
             }
-            Button(role: .destructive) { confirmsUnfollow = true } label: {
+            Button(role: .destructive) { askUnfollow() } label: {
                 Label(FollowingRowActions.unfollowTitle(showTitle: subscriptionTitle), systemImage: "minus.circle")
             }
         }
