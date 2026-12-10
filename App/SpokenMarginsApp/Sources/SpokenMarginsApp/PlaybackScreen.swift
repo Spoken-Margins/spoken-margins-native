@@ -730,7 +730,7 @@ struct PlaybackScreen: View {
     /// under the full dock's scroll at accessibility sizes, so a listener with large text can always reach Timeline and
     /// Margins (#5458), and joins the scroll as its last row only while the dock gives way to a card (#5483).
     private var dockPaneSwitch: some View {
-        PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)
+        PlaybackPaneSwitchView(selection: $selectedPane, friends: friendMargins)
             .id("playback.timeline")
             .padding(.top, CGFloat(PlayerDockLayout.marginRowToSwitch))
     }
@@ -1521,7 +1521,7 @@ struct PlaybackScreen: View {
     /// it never moves as Timeline's Find comes and goes. Words where they fit, icons at accessibility sizes, as in the dock.
     private func splitSwitchRow(_ split: PlayerSplitLayout.Split) -> some View {
         HStack(spacing: 0) {
-            PlaybackPaneSwitchView(selection: $selectedPane, receivedMarginCount: activeImportedMargins.count)
+            PlaybackPaneSwitchView(selection: $selectedPane, friends: friendMargins)
                 .frame(width: CGFloat(split.switchWidth))
                 .id("playback.timeline")
             Spacer(minLength: 0)
@@ -2159,6 +2159,14 @@ struct PlaybackScreen: View {
     /// The item's stop sets (#5475): their stops are ticks on the text bar, not diamonds.
     private var stopLayerIds: Set<String> {
         Set(model.selectedItem.importedCommentaryLayers.filter(\.isStopLayer).map(\.id))
+    }
+
+    /// A friend's Margins on the open item, as the Margins tab counts them (#5706): the rule the pane's "4 from Ada" uses.
+    /// Read from the item, not the loaded Margins list, so the tab doesn't flicker while the list loads, and without
+    /// building threads, since this redraws on every clock tick. The pane reads the loaded list once it is in, so the two
+    /// can differ for a moment while one of them refreshes (a packet just landed); they settle on the same rows.
+    private var friendMargins: FriendMargins {
+        MarginsTabList.friendMargins(item: model.selectedItem, hiddenSenders: model.hiddenSenders.current)
     }
 
     private var activeImportedMargins: [ImportedCommentaryInterjection] {

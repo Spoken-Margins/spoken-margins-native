@@ -51,6 +51,18 @@ final class MarginNoteCoverageTests: XCTestCase {
         XCTAssertTrue(readwise.contains("once it has words"), readwise)
     }
 
+    /// #5553: the folder page's words, word for word.
+    func testNotesFolderPageWords() {
+        XCTAssertEqual(MarginNoteCoverage.linkNotesLine, "Readable names, linked to sources")
+        XCTAssertEqual(MarginNoteCoverage.personNotesLine, "When \(VaultPeople.minimumMargins) Margins mention them")
+        XCTAssertEqual(MarginNoteCoverage.personNotesLine, "When 3 Margins mention them")
+        XCTAssertEqual(MarginNoteCoverage.editedNotesFooter, "Notes you edited are never renamed or rewritten.")
+        XCTAssertEqual(MarginNoteCoverage.perSourceShapeFooter, "Sources finished before you choose this don\u{2019}t get a note.")
+        XCTAssertEqual(MarginNoteCoverage.eachNoteFooter, "Changing these rewrites notes this app wrote, never ones you edited.")
+        XCTAssertEqual(MarginNotesShape.allCases.map(\.title), ["One note per Margin", "One note per source"])
+        XCTAssertEqual(MarginNotesShape.allCases.map(\.subtitle), ["Written as you make it", "Written when you finish it"])
+    }
+
     /// The real writer, into a real folder: a spoken Margin with no transcript yet gets its note, then the words fill in.
     func testFirstSpokenMarginReachesARealFolderAndFillsInItsWords() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

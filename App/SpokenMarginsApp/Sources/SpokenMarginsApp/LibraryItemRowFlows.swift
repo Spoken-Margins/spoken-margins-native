@@ -84,8 +84,10 @@ final class LibraryItemRowFlows: ObservableObject {
         return entry.place(of: progress.itemCount)
     }
 
-    /// "Then plays the rest of Daily Brief in order.", only when ▶ would queue something after this item.
+    /// "Then plays the rest of Daily Brief in order.", only when ▶ would queue something after this item. In the
+    /// Library, a friend's new Margins in words, as the row's blue dot shows them (#5704).
     private static func playHint(_ row: LibraryItemRow, in place: Place) -> String? {
+        if case .library = place { return FriendArrivalRowStart.playHint(row.sharedMargins) }
         guard case let .collection(progress, _) = place,
               let plan = LibraryCollectionPlayPlan.playFrom(itemID: row.id, progress), !plan.queuedItemIDs.isEmpty
         else { return nil }
@@ -108,7 +110,8 @@ final class LibraryItemRowFlows: ObservableObject {
             if let noteId = row.spokenNoteId {
                 notePlay.play(noteId: noteId, app: model)
             } else {
-                model.continueListening(itemId: row.id, offersCatchUp: true, offer: offer)
+                // A friend's unstarted item opens to the arrival preview when its page would show it (#5704).
+                model.startFromRow(itemId: row.id) { model.continueListening(itemId: row.id, offersCatchUp: true, offer: offer) }
             }
         case let .collection(progress, _):
             guard let plan = LibraryCollectionPlayPlan.playFrom(itemID: row.id, progress) else { return }

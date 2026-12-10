@@ -27,7 +27,8 @@ enum ReadablePageExtractionError: Error, LocalizedError, Equatable {
         case .missingExtractor: "The bundled readable-page extractor is unavailable."
         case .invalidResult: "No readable article text was found."
         case .busy: "Another article is being read. Try again in a moment."
-        case .httpStatus(let status): "The site answered with HTTP \(status) instead of the article."
+        // A missing page reads as one in the Import Inbox, whichever way it was shared (#5644).
+        case .httpStatus(let status): MissingPageCheck.reason(forHTTPStatus: status) ?? "The site answered with HTTP \(status) instead of the article."
         case .signInRequired: "The site asked for a sign-in."
         }
     }

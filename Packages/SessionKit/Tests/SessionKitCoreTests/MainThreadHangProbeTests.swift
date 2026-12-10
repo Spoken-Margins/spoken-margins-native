@@ -330,6 +330,9 @@ final class MainThreadHangProbeTests: XCTestCase {
         XCTAssertTrue(hangs.value.isEmpty, "no hang is reported while the stall lasts")
         release.signal()
         wait(for: [blocked], timeout: 5)
+        // The hang is reported once the queue answers: wait for that, not for a fixed time (#6075).
+        let answered = Date().addingTimeInterval(8)
+        while hangs.value.isEmpty, Date() < answered { usleep(10_000) }
         settle(200)
 
         XCTAssertEqual(seenWhileBlocked.map(\.report), [1, 2], "each mark once, while the queue was still blocked")
@@ -340,12 +343,18 @@ final class MainThreadHangProbeTests: XCTestCase {
         XCTAssertEqual(stuck.value.count, 2, "no third report for the same stall")
         XCTAssertEqual(hangs.value.count, 1, "the stall is still one hang once it ends")
 
-        // A second stall gets its own marks.
+        // A second stall gets its own marks. It lasts until its first mark is in (#6075): a fixed 450 ms stall left only
+        // 150 ms past the 300 ms mark, and on a loaded Mac (this test took 15 s there) the mark never came.
+        let releaseAgain = DispatchSemaphore(value: 0)
         let again = expectation(description: "second stall over")
-        watched.async { usleep(450_000); again.fulfill() }
-        wait(for: [again], timeout: 5)
+        watched.async { _ = releaseAgain.wait(timeout: .now() + 10); again.fulfill() }
+        let marked = Date().addingTimeInterval(8)
+        while stuck.value.count < 3, Date() < marked { usleep(10_000) }
+        releaseAgain.signal()
+        wait(for: [again], timeout: 12)
         settle(200)
-        XCTAssertEqual(stuck.value.map(\.report), [1, 2, 1], "the next stall starts its marks again")
+        // Its second mark may come too if this host is slow to let it go; the first is what shows the marks restart.
+        XCTAssertEqual(Array(stuck.value.map(\.report).prefix(3)), [1, 2, 1], "the next stall starts its marks again")
     }
 
     func testAShortHangReachesNoStuckMark() {

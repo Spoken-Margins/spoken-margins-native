@@ -537,7 +537,14 @@ public enum AppColorContrastAudit {
         .init(name: "segment unselected label on tray", foreground: PlaybackSegmentPalette.unselectedLabel,
               background: PlaybackSegmentPalette.tray, minimumRatio: 4.5),
         .init(name: "segment selected bar on pill", foreground: PlaybackSegmentPalette.selectedLabel,
-              background: PlaybackSegmentPalette.paneSelectedPill, minimumRatio: 3)
+              background: PlaybackSegmentPalette.paneSelectedPill, minimumRatio: 3),
+        // #5706: the friends glyph and "4 from Ada" in plum, on the plate, on the tray and on the selected tab's pill.
+        .init(name: "friends glyph on plate", foreground: PlaybackSegmentPalette.friendGlyph,
+              background: PlaybackSegmentPalette.plate, minimumRatio: 4.5),
+        .init(name: "friends glyph on tray", foreground: PlaybackSegmentPalette.friendGlyph,
+              background: PlaybackSegmentPalette.tray, minimumRatio: 4.5),
+        .init(name: "friends glyph on pill", foreground: PlaybackSegmentPalette.friendGlyphOnPill,
+              background: PlaybackSegmentPalette.paneSelectedPill, minimumRatio: 4.5)
     ]
 
     /// The app's one tint (#3733). `evergreen` is the asset catalog's global accent and the root `.tint`, so every

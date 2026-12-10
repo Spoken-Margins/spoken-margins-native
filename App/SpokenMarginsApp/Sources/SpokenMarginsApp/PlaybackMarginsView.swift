@@ -17,10 +17,8 @@ struct PlaybackMarginsView: View {
         let threads = MarginsTabList.threads(source.rows)
         let shown = MarginsTabList.filter(threads, filter)
         let header = MarginsPaneHeader.decide(
-            totalCount: threads.reduce(0) { $0 + $1.entries.count },
-            shownCount: shown.reduce(0) { $0 + $1.entries.count },
-            hasFriendsMargins: source.rows.contains { !$0.isYours },
-            columnNamesItem: columnNamesItem, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+            threads: threads, shown: shown, columnNamesItem: columnNamesItem,
+            isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
         // At accessibility sizes the gaps tighten: with the capped count still under the filter, the first Margin's row
         // ended 10 pt past an iPhone SE's 240 pt list upright (branch-t3 on 77cb2cd).
         let large = dynamicTypeSize.isAccessibilitySize
@@ -35,7 +33,8 @@ struct PlaybackMarginsView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
-                MarginsFilterControls(filter: $filter, count: header.count, showsAutoplay: header.autoplay == .countLine)
+                MarginsFilterControls(filter: $filter, count: header.count, from: header.from,
+                                      showsAutoplay: header.autoplay == .countLine)
                 if header.showsFilterEmptyLine {
                     Text(MarginsPaneHeader.filterEmptyLine)
                         .foregroundStyle(AppColors.watchSecondary)
@@ -116,11 +115,13 @@ struct MarginsFilterControls: View {
     @Binding var filter: PlaybackMarginsList.Filter
     /// "2 Margins" (`MarginsPaneHeader`); nil draws no count.
     var count: String? = nil
+    /// "4 from Ada" beside the count (#5706); nil draws none.
+    var from: MarginsPaneHeader.From? = nil
     let showsAutoplay: Bool
 
     var body: some View {
         PlaybackMarginsFilterView(selection: $filter)
-        MarginsCountLine(count: count, showsAutoplay: showsAutoplay)
+        MarginsCountLine(count: count, from: from, showsAutoplay: showsAutoplay)
     }
 }
 
@@ -130,26 +131,69 @@ struct MarginsFilterControls: View {
 struct MarginsCountLine: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let count: String?
+    var from: MarginsPaneHeader.From? = nil
     let showsAutoplay: Bool
 
     var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
+        let large = dynamicTypeSize.isAccessibilitySize
+        let layout = large
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
         if count != nil || showsAutoplay {
             layout {
                 if let count {
-                    Text(count)
-                        .font(.caption)
-                        .dynamicTypeSize(...PlaybackMarginsFilterView.textCap)
-                        .foregroundStyle(AppColors.watchSecondary)
-                        .accessibilityIdentifier("playback.margins.count")
+                    // The count and the friends part keep one line at every size, so the first Margin doesn't move;
+                    // only the friend's name gives way.
+                    HStack(spacing: 4) {
+                        Text(count)
+                            .font(.caption)
+                            .dynamicTypeSize(...PlaybackMarginsFilterView.textCap)
+                            .foregroundStyle(AppColors.watchSecondary)
+                            .fixedSize()
+                            .accessibilityIdentifier("playback.margins.count")
+                        if let from {
+                            MarginsFromWords(from: from)
+                                .layoutPriority(-1)
+                                .motionTransition(.opacity.combined(with: .offset(y: 8)))
+                        }
+                    }
+                    // Keyed on whether it shows, so a packet landing raises it in, not every change of its words.
+                    .motionAnimation(.easeOut(duration: 0.45), value: from != nil)
                 }
                 if showsAutoplay {
-                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                    MarginsAutoplayMenu()
+                    if !large { Spacer(minLength: 0) }
+                    MarginsAutoplayMenu().fixedSize(horizontal: !large, vertical: false)
                 }
             }
         }
+    }
+}
+
+/// "· 👥 4 from Ada" after the pane's count (#5706 Design): whose of the shown Margins a friend sent, with the glyph the
+/// Margins tab draws beside the same number. Plum, the app's friends colour, at its dark value on the always-dark plate.
+/// Two names give way to "2 friends", then to the number alone, before anything is cut. One element for VoiceOver, which
+/// reads the whole names.
+struct MarginsFromWords: View {
+    let from: MarginsPaneHeader.From
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("·")
+                .foregroundStyle(AppColors.watchSecondary)
+            Image(systemName: PlaybackPaneSwitchView.friendsGlyph)
+                .font(.caption2.weight(.semibold))
+            ViewThatFits(in: .horizontal) {
+                Text(from.words)
+                Text(from.shortWords)
+                Text(from.tightWords).truncationMode(.tail)
+            }
+            .font(.caption.weight(.medium))
+        }
+        .dynamicTypeSize(...PlaybackMarginsFilterView.textCap)
+        .foregroundStyle(Color.playbackSegment(PlaybackSegmentPalette.friendGlyph))
+        .lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(from.spoken)
+        .accessibilityIdentifier("playback.margins.from")
     }
 }
 

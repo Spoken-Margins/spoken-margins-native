@@ -12,6 +12,8 @@ struct MarginsArrivalPreviewView: View {
     /// Wraps every start here, as the item screen's own buttons are wrapped, so a friend's link still hears "Opened"
     /// (#5275) when the listener starts from the preview.
     var starting: (_ start: () -> Void) -> Void = { $0() }
+    /// Back, when it does more than close the preview: opened by a row's ▶, it goes home (#5704).
+    var back: (() -> Void)?
 
     var body: some View {
         let source = MarginsTabSource(model: model)
@@ -60,7 +62,9 @@ struct MarginsArrivalPreviewView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { dismiss() } label: { Image(systemName: "chevron.left").font(.body.weight(.semibold)) }
+                    Button { if let back { back() } else { dismiss() } } label: {
+                        Image(systemName: "chevron.left").font(.body.weight(.semibold))
+                    }
                         .accessibilityLabel("Back")
                         .accessibilityIdentifier("arrival.back")
                 }

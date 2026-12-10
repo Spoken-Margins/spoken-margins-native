@@ -9,7 +9,7 @@ final class MarginsPaneHeaderTests: XCTestCase {
     private func decide(total: Int = 2, shown: Int = 2, friends: Bool = false, column: Bool = false, large: Bool = false)
         -> MarginsPaneHeader {
         MarginsPaneHeader.decide(
-            totalCount: total, shownCount: shown, hasFriendsMargins: friends, columnNamesItem: column, isAccessibilitySize: large)
+            totalCount: total, shownCount: shown, shownFriends: .none, hasFriendsMargins: friends, columnNamesItem: column, isAccessibilitySize: large)
     }
 
     func testNoMarginsShowsTheOutlineAndNoCount() {

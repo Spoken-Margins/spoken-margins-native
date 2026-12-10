@@ -167,10 +167,15 @@ class LeaveOutTests(unittest.TestCase):
 
     def test_the_sessionkit_runner_passes_a_skip_to_each_split_run(self):
         script = (SCRIPTS / 'run-sessionkit-tests.sh').read_text()
-        for mode in ('--core-parallel)', '--core-serial)', '--rest)'):
+        for mode in ('--core-parallel)', '--rest)'):
             block = script[script.index(f'  {mode}'):]
             block = block[:block.index(';;')]
             self.assertIn('${SKIP[@]+"${SKIP[@]}"}', block, mode)
+        # #6075: the serial core run goes in shards through serial_runs, which passes the skip to each.
+        block = script[script.index('  --core-serial)'):]
+        self.assertIn('serial_runs "${CORE_SHARDS[@]}"', block[:block.index(';;')])
+        function = script[script.index('serial_runs() {'):]
+        self.assertIn('${SKIP[@]+"${SKIP[@]}"}', function[:function.index('\n}')])
         self.assertIn('--filter "$2"', script[script.index('  --only)'):])
 
 

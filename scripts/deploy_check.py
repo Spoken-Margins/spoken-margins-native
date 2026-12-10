@@ -43,7 +43,7 @@ SHOWN = 15
 TARGETS = {
     'web': {'name': 'web player', 'url': sm_live.WEB, 'section': 'web',
             'paths': ['Web', 'research/B4/server/internal/links', 'Contracts/fixtures/margins-control-center',
-                      'research/B4/deploy/deploy-web.sh']},
+                      'Design/ink-journeys', 'research/B4/deploy/deploy-web.sh']},
     'site': {'name': 'website', 'url': sm_live.SITE, 'section': 'site',
              'paths': ['Site', 'scripts/deploy-spoken-margins-site.sh']},
 }
