@@ -307,7 +307,8 @@ export function ArrivalListen(props: ArrivalListenProps) {
   const playingIndex = run.state === 'playing' ? run.index : undefined;
   // The row that is playing is scrolled into view.
   useLayoutEffect(() => {
-    if (playingIndex === undefined) return;
+    // An answer row showing keeps its place on screen: the run going on to the next row doesn't scroll it away.
+    if (playingIndex === undefined || offeredIndex !== undefined) return;
     const row = rowsRef.current?.children[playingIndex] as HTMLElement | undefined;
     row?.scrollIntoView?.({ block: 'nearest' });
   }, [playingIndex]);
@@ -328,16 +329,25 @@ export function ArrivalListen(props: ArrivalListenProps) {
     setOffer(undefined);
     setAnswering({ kind, index, ...(resume && { resume }) });
   };
-  /** Send or Cancel: the panel closes and the run goes on from where it paused. */
+  // The panel open now, read by its callbacks, which may run after a send's await: each closes it once.
+  const answeringRef = useRef<Answering | undefined>(undefined);
+  answeringRef.current = answering;
+  /** Send or Cancel: the panel closes and the run goes on from where it paused, once. */
   const closeAnswer = () => {
-    const was = answering;
+    const was = answeringRef.current;
+    if (!was) return;
+    answeringRef.current = undefined;
     setAnswering(undefined);
-    if (was?.resume) start(was.resume.from, was.resume.only);
+    if (was.resume) start(was.resume.from, was.resume.only);
+  };
+  /** Inside the Send tap: the clip element and the voice are readied again, so the run may go on after the send's await. */
+  const primeForResume = () => {
+    if (answeringRef.current?.resume) soundsNow().prime();
   };
   const onAnswerSent = () => {
     markAnswered(browserStorage());
     setOffer(undefined);
-    setSentIndex(answering?.index);
+    setSentIndex(answeringRef.current?.index);
     window.clearTimeout(sentTimer.current);
     sentTimer.current = window.setTimeout(() => {
       setSentIndex(undefined);
@@ -524,6 +534,7 @@ export function ArrivalListen(props: ArrivalListenProps) {
             parent={cards[answering.index].margin}
             sendTo={sendTo}
             onClose={closeAnswer}
+            onSendTap={primeForResume}
             onWriteInstead={() => setAnswering((a) => a && { ...a, kind: 'write' })}
           />
         </div>

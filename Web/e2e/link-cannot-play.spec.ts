@@ -230,14 +230,21 @@ test('an article link with a reply box: Aa under the ended Margin, one tap on Se
   const panel = card.getByTestId('card-answer');
   await expect(panel).toBeVisible();
   await expect(card.getByRole('button', { name: HEAR })).toHaveCount(0);
+  // Paused: the status is the card's resting line, and nothing more is said while the panel is open.
+  const status = card.getByTestId('listen-status');
+  await expect(status).toHaveText('Each Margin plays after the words just before it.');
+  const saidBefore = (await spoken(page)).length;
   const box = panel.getByLabel('Answering Web fixture');
   await expect(box).toBeFocused();
   await box.fill('Typed back from the card.');
   await panel.getByLabel('Your name (optional)').fill('Sam');
   await shot(page, info, 'cannot-play-answer-panel');
+  expect((await spoken(page)).length).toBe(saidBefore);
   await panel.getByRole('button', { name: 'Send to Web fixture' }).click();
   await expect(first.getByRole('region', { name: 'Sent to Web fixture' })).toContainText('Sent to Web fixture.');
   await expect(panel).toHaveCount(0);
+  // The run goes on from the Margin it paused on.
+  await expect(status).toContainText('2 of 2', { timeout: 10_000 });
 
   const posts = await postsIn(page, 'replyessay01');
   expect(posts.length).toBe(before + 1);
@@ -249,8 +256,7 @@ test('an article link with a reply box: Aa under the ended Margin, one tap on Se
   expect(answer.episode.title).toBe('An essay on an ordinary site');
   expect(answer.episode.pageUrl).toBe('https://example.com/essay');
 
-  // The run goes on after Send, ends without the "answer in the app" line, and the app card follows the Sent line.
-  const status = card.getByTestId('listen-status');
+  // The run ends without the "answer in the app" line, and the app card follows the Sent line.
   await expect(status).toContainText('That was Web fixture’s last Margin.', { timeout: 40_000 });
   await expect(status).not.toContainText('To answer Web fixture');
   await expect(card.getByRole('region', { name: 'Leave Margins on your own podcasts and articles' })).toBeVisible({ timeout: 10_000 });
@@ -275,8 +281,10 @@ test('the card’s mic records with its level wave, and Cancel sends nothing and
   await expect
     .poll(() => wave.locator('.level-bar').evaluateAll((bars) => Math.max(...bars.map((b) => (b as HTMLElement).offsetHeight))), { timeout: 5_000 })
     .toBeGreaterThan(4);
+  await expect(card.getByTestId('listen-status')).toHaveText('Each Margin plays after the words just before it.');
   await panel.getByRole('button', { name: 'Cancel' }).click();
   await expect(card.getByTestId('card-answer')).toHaveCount(0);
+  await expect(card.getByTestId('listen-status')).toContainText('2 of 2', { timeout: 10_000 });
   await expect(card.getByTestId('listen-status')).toContainText('That was Web fixture’s last Margin.', { timeout: 40_000 });
   expect((await postsIn(page, 'replyessay01')).length).toBe(before);
 });

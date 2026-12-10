@@ -29,6 +29,8 @@ export interface CardAnswerProps {
   onClose: () => void;
   /** The microphone failed: the same answer can still be typed. */
   onWriteInstead: () => void;
+  /** Send was tapped: called inside the tap, before anything is awaited, so the card can ready its sounds to go on. */
+  onSendTap?: () => void;
 }
 
 export function CardAnswer(props: CardAnswerProps) {
@@ -62,7 +64,7 @@ function FailedActions({ who, sendTo, sending, ended, onDone, onFile, onRetry }:
   );
 }
 
-function CardWrite({ parent, sendTo, onClose }: CardAnswerProps) {
+function CardWrite({ parent, sendTo, onClose, onSendTap }: CardAnswerProps) {
   const data = useData();
   const who = sendTo.who;
   const words = answerWords(who);
@@ -76,7 +78,8 @@ function CardWrite({ parent, sendTo, onClose }: CardAnswerProps) {
 
   const send = async () => {
     const value = text.trim();
-    if (!value && !built.current) return;
+    if ((!value && !built.current) || sender.sending) return;
+    onSendTap?.();
     built.current ??= cardAnswerMargin(parent, { id: newId(), createdAt: new Date(), text: value });
     if (await sender.send(built.current)) onClose();
   };
@@ -104,7 +107,8 @@ function CardWrite({ parent, sendTo, onClose }: CardAnswerProps) {
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void send();
-          if (event.key === 'Escape') onClose();
+          // Not while it is going: the send can't be called back, so closing would only hide it.
+          if (event.key === 'Escape' && !sender.sending) onClose();
         }}
       />
       {!data.settings.senderName && built.current === undefined && <AnswerNameField who={who} value={typedName ?? ''} onChange={setTypedName} />}
@@ -121,7 +125,7 @@ function CardWrite({ parent, sendTo, onClose }: CardAnswerProps) {
         />
       ) : (
         <div className="composer-actions">
-          <button type="button" className="button" onClick={onClose}>
+          <button type="button" className="button" disabled={sender.sending} onClick={onClose}>
             Cancel
           </button>
           <button type="submit" className="button button-primary" disabled={!text.trim() || sender.sending}>
@@ -133,7 +137,7 @@ function CardWrite({ parent, sendTo, onClose }: CardAnswerProps) {
   );
 }
 
-function CardRecord({ parent, sendTo, onClose, onWriteInstead }: CardAnswerProps) {
+function CardRecord({ parent, sendTo, onClose, onWriteInstead, onSendTap }: CardAnswerProps) {
   const data = useData();
   const who = sendTo.who;
   const words = answerWords(who);
@@ -190,6 +194,7 @@ function CardRecord({ parent, sendTo, onClose, onWriteInstead }: CardAnswerProps
     const r = live.current;
     if (!r) return;
     live.current = null;
+    onSendTap?.();
     setPhase('sending');
     let voice;
     try {
@@ -206,6 +211,7 @@ function CardRecord({ parent, sendTo, onClose, onWriteInstead }: CardAnswerProps
   };
   const retry = async () => {
     if (!built.current) return;
+    onSendTap?.();
     setPhase('sending');
     if (await sender.send(built.current)) onClose();
     else setPhase('failed');
