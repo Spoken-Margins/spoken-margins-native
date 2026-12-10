@@ -164,10 +164,90 @@ final class ExperiencePresentationTests: XCTestCase {
         let ids = entries.map(\.id)
         XCTAssertEqual(ids, ["source.beginning", "session::source-note", "turn.first", "session::first-0", "session::first-25", "session::first-50", "session::first-99", "turn.second", "session::second-0", "session::second-25", "session::second-50", "session::second-99"])
         XCTAssertEqual(entries.first { $0.id == "turn.first" }?.position, 70)
-        XCTAssertEqual(entries.first { $0.id == "session::first-25" }?.detail, "Within assistant response · 25%")
+        // Nested under its reply, a Margin's place shows once, in the corner; which reply is the card above it (#5624).
+        let nested = try XCTUnwrap(entries.first { $0.id == "session::first-25" })
+        XCTAssertEqual(nested.detail, "")
+        XCTAssertEqual(nested.nestedIn, ConversationTurnTitle.numbered(first))
+        XCTAssertEqual(nested.nestedProvenance, .assistantResponse)
+        XCTAssertTrue(nested.showsCorner)
+        XCTAssertEqual(entries.filter { $0.endsNestedGroup }.map(\.id), ["session::first-99", "session::second-99"],
+                       "the last row of each reply's group gets room below it")
+        let reply = try XCTUnwrap(entries.first { $0.id == "turn.first" })
+        XCTAssertEqual(reply.provenanceLabel, ConversationTurnTitle.numbered(first))
+        XCTAssertEqual(reply.title, "First response")
+        XCTAssertEqual(reply.detail, "")
+        XCTAssertNil(reply.nestedIn)
         item.turns.removeLast()
         let orphan = ExperienceTimelineRailScreen.makeEntries(from: item, sessionID: "session")
-        XCTAssertTrue(try XCTUnwrap(orphan.first { $0.id == "session::second-25" }).detail.contains("Response unavailable"))
+        let gone = try XCTUnwrap(orphan.first { $0.id == "session::second-25" })
+        XCTAssertEqual(gone.detail, "Response unavailable")
+        XCTAssertNil(gone.nestedIn, "a Margin whose reply is gone isn't indented")
+        XCTAssertFalse(gone.showsCorner, "its place pointed inside a reply that no longer exists")
+        XCTAssertFalse(orphan.contains { $0.endsNestedGroup && $0.id.hasPrefix("session::second") })
+    }
+
+    /// #5624: no Timeline row says the same thing twice. Its kind line names it once ("Footnote 1", "Table 2",
+    /// "AI Response 2"), its corner says its place once, and its words and detail repeat neither.
+    @MainActor
+    func testNoTimelineRowRepeatsItsKindOrItsPlace() throws {
+        let text = "The tide turns twice a day.[^1] Table 2. Mass loss by depth after 30 years.\n\n[^1]: Smith, Tides, 2020."
+        let tableStart = try XCTUnwrap(text.range(of: "Table 2")).lowerBound.utf16Offset(in: text)
+        let tableLength = "Table 2. Mass loss by depth after 30 years.".utf16.count
+        let document = StructuredDocument(
+            extraction: .init(engine: "test", version: 2, sourceSHA256: nil, pageCount: 1, textSHA256: nil),
+            text: text,
+            segments: [.init(id: "t2", role: .table, range: .init(start: tableStart, length: tableLength), pageIndex: 0,
+                             floatId: "float-t2")],
+            markers: [],
+            floats: [.init(id: "float-t2", kind: .table, label: "Table 2", pageIndex: 0,
+                           bounds: PDFNormalizedRect(x: 0.1, y: 0.1, width: 0.5, height: 0.2),
+                           captionSegmentId: nil, textSegmentId: "t2")])
+        var item = ItemDetailState(id: "item", title: "Tides", text: text).includingTimelineSource(document)
+        let reply = ConversationTurn(id: "turn-002", sessionId: "session", role: "assistant", turnType: "assistant_response",
+                                     status: "complete", text: "Three threads run through it.",
+                                     chapters: [Chapter(id: "c1", title: "Salvage rights, briefly", startChar: 0, endChar: 10,
+                                                        percent: 40)],
+                                     sourceInterjectionIds: [])
+        item.turns = [reply]
+        var onReply = interjection(id: "on-reply", transcript: "Ask Priya")
+        onReply.targetType = .assistantTurn
+        onReply.targetId = reply.id
+        onReply.roughPercent = 55
+        var orphanNote = interjection(id: "orphan", transcript: "The salvage date")
+        orphanNote.targetType = .assistantTurn
+        orphanNote.targetId = "turn-009"
+        orphanNote.roughPercent = 20
+        item.interjections = [onReply, orphanNote]
+        let entries = ExperienceTimelineRailScreen.makeEntries(from: item, sessionID: "session", footnotesReadWhereCited: true)
+
+        let table = try XCTUnwrap(entries.first { if case .sourceText(let entry) = $0.action { entry.role == .table } else { false } })
+        XCTAssertEqual(table.provenanceLabel, "Table 2")
+        XCTAssertEqual(table.provenanceSystemImage, "tablecells")
+        XCTAssertEqual(table.title, "Mass loss by depth after 30 years.")
+        let chapter = try XCTUnwrap(entries.first { if case .turnChapter = $0.action { true } else { false } })
+        XCTAssertEqual(chapter.rowRole, .turnChapter)
+        XCTAssertEqual(chapter.nestedIn, "AI Response 2")
+        XCTAssertEqual(chapter.detail, "")
+        XCTAssertEqual(entries.first { $0.id == "turn.turn-002" }?.provenanceLabel, "AI Response 2")
+        XCTAssertEqual(entries.first { $0.id == "session::on-reply" }?.nestedIn, "AI Response 2")
+
+        let kinds: [String] = entries.compactMap {
+            switch $0.action {
+            case .footnote: "footnote"
+            case .sourceText: "passage"
+            case .turn: "reply"
+            case .turnChapter: "reply chapter"
+            case .margin: $0.nestedIn == nil ? "orphan Margin" : "reply Margin"
+            default: nil
+            }
+        }
+        XCTAssertEqual(Set(kinds), ["footnote", "passage", "reply", "reply chapter", "reply Margin", "orphan Margin"],
+                       "the table covers every row this issue changes")
+        for entry in entries {
+            XCTAssertNotEqual(entry.title, entry.provenanceLabel, "\(entry.id) says its kind twice")
+            XCTAssertFalse(!entry.detail.isEmpty && entry.detail.contains(entry.cornerLabel), "\(entry.id) says its place twice")
+            XCTAssertFalse(entry.detail.hasPrefix("Within"), "\(entry.id) still says Within")
+        }
     }
 
     /// #3777, Design PR 7: a note the narrator reads where it is cited has a row at its citation. Where the plan keeps the
@@ -184,9 +264,11 @@ final class ExperiencePresentationTests: XCTestCase {
         do {
             let notes = ExperienceTimelineRailScreen.makeEntries(from: item, sessionID: nil, footnotesReadWhereCited: true)
                 .filter { if case .footnote = $0.action { true } else { false } }
-            XCTAssertEqual(notes.map(\.title), ["Footnote 1", "Footnote 2"])
-            XCTAssertEqual(notes.map(\.detail), ["Smith, Tides, 2020.", "Lee, Boats, 2021."])
-            XCTAssertEqual(notes.map(\.provenanceLabel), ["Footnote", "Footnote"])
+            // "Footnote 1" is the kind line, said once; the note's words are the row's words (#5624).
+            XCTAssertEqual(notes.map(\.provenanceLabel), ["Footnote 1", "Footnote 2"])
+            XCTAssertEqual(notes.map(\.title), ["Smith, Tides, 2020.", "Lee, Boats, 2021."])
+            XCTAssertEqual(notes.map(\.detail), ["", ""])
+            XCTAssertTrue(notes.allSatisfy(\.isQuietNote))
             XCTAssertEqual(notes.map(\.provenanceSystemImage), ["text.append", "text.append"])
             XCTAssertEqual(notes.map(\.accessibilityIdentifier), ["timeline.footnote.play.1", "timeline.footnote.play.2"])
             let first = try XCTUnwrap(notes.first), second = try XCTUnwrap(notes.last)

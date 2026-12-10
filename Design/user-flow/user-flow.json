@@ -3354,7 +3354,9 @@
     "returns_via": null,
     "terminal": null
    },
-   "feeds": [],
+   "feeds": [
+    "timeline-and-pictures"
+   ],
    "fed_by": [
     "copy-with-context"
    ],
@@ -4848,7 +4850,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Four doors: pane switch, pull past the end of Now, Listening options dock, and guided tour (flow-map e108, e109, e125, e128). Pictures load only when the Timeline opens (#4411, owner's call 2026-11-17). #5803: inside the player the Timeline's own Export is gone; the player's Export is in the top right ⋯ (standalone Timeline keeps its Export).",
+   "notes": "Four doors: pane switch, pull past the end of Now, Listening options dock, and guided tour (flow-map e108, e109, e125, e128). Pictures load only when the Timeline opens (#4411, owner's call 2026-11-17). #5803: inside the player the Timeline's own Export is gone; the player's Export is in the top right ⋯ (standalone Timeline keeps its Export). Rows say their kind and place once: the kind line names it (Footnote 3, Table 2, AI Response 2), the words follow, and a reply's chapters and Margins nest under it (#5624).",
    "role": "step"
   },
   {
