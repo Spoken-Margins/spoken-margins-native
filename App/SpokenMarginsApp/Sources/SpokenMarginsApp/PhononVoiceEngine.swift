@@ -36,6 +36,7 @@ final class PhononDownloadedVoiceRenderer: SupertonicRendering, @unchecked Senda
     private let installedFolder: @Sendable () -> URL?
     private let lock = NSLock()
     private var cached: Cached?
+    private var eventSink: @Sendable (String, [String: String]) -> Void = { _, _ in }
 
     init(voiceName: String, installedFolder: @escaping @Sendable () -> URL?) {
         self.voiceName = voiceName
@@ -43,6 +44,11 @@ final class PhononDownloadedVoiceRenderer: SupertonicRendering, @unchecked Senda
     }
 
     var engine: String { PhononNarrationRenderer.engine }
+
+    /// Diagnostics hear when a render missed its end and was spoken again (#5598).
+    func setEventSink(_ sink: @escaping @Sendable (String, [String: String]) -> Void) {
+        lock.withLock { eventSink = sink }
+    }
 
     func render(text: String, voice: SupertonicVoiceID, language: String, speed: Float, synthesisSteps: Int) async throws -> SupertonicNarrationResult {
         let renderer = try currentRenderer()
@@ -70,6 +76,7 @@ final class PhononDownloadedVoiceRenderer: SupertonicRendering, @unchecked Senda
         guard let folder = installedFolder() else { throw PhononModelError.missingAsset(PhononVoice.catalogId) }
         return try lock.withLock {
             if let cached, cached.folder == folder { return cached.renderer }
+            let sink = eventSink
             let previous = cached?.renderer
             if let previous { Task { await previous.unload() } }
             let renderer = try PhononNarrationRenderer(
@@ -77,7 +84,8 @@ final class PhononDownloadedVoiceRenderer: SupertonicRendering, @unchecked Senda
                 voiceName: voiceName,
                 outputDirectory: FileManager.default.temporaryDirectory.appending(path: "PhononNarration", directoryHint: .isDirectory),
                 governor: .app,
-                load: PhononTTSEngine.load
+                load: PhononTTSEngine.load,
+                events: { kind, fields in sink(kind, fields) }
             )
             cached = Cached(folder: folder, renderer: renderer)
             return renderer

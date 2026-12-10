@@ -30,11 +30,55 @@ final class PhononNarrationRendererTests: XCTestCase {
         try? FileManager.default.removeItem(at: bundle.deletingLastPathComponent())
     }
 
-    private func renderer(voice: String = PhononVoice.defaultVoiceName, engine: FakePhonon) throws -> PhononNarrationRenderer {
+    private func renderer(
+        voice: String = PhononVoice.defaultVoiceName,
+        engine: FakePhonon,
+        events: @escaping @Sendable (String, [String: String]) -> Void = { _, _ in }
+    ) throws -> PhononNarrationRenderer {
         let loads = engine
         return try PhononNarrationRenderer(
             location: PhononModelLocation(rootURL: bundle), voiceName: voice, outputDirectory: output,
-            governor: OnDeviceVoiceGovernor(), load: { _ in loads.loaded(); return loads })
+            governor: OnDeviceVoiceGovernor(), load: { _ in loads.loaded(); return loads }, events: events)
+    }
+
+    /// The last `seconds` of the rendered file are silent: the voice stopped, then the trailing pad.
+    private func endsInSilence(_ url: URL, seconds: Double = 0.1) throws -> Bool {
+        let file = try AVAudioFile(forReading: url)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
+        try file.read(into: buffer)
+        let samples = UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength))
+        return samples.suffix(Int(seconds * 24_000)).allSatisfy { abs($0) < 0.001 }
+    }
+
+    /// #5598: the owner heard a "ghost" after "(2026-10-20, 2026-11-02)." when the chunk ended on the next list
+    /// marker. On the Mac, Phonon spoke such a chunk to its length cap; it is now asked for the sentence and the
+    /// marker apart, and each ends in silence.
+    func testAChunkEndingOnAListMarkerIsSpokenInTwoAndEndsInSilence() async throws {
+        let engine = FakePhonon(runsAway: FakePhonon.endsOnALoneWord)
+        let result = try await renderer(engine: engine).render(text: "The rules are in the record under both dates (2026-10-20, 2026-11-02). C.")
+        XCTAssertEqual(engine.spoken, ["The rules are in the record under both dates (2026-10-20, 2026-11-02).", "C."])
+        XCTAssertTrue(try endsInSilence(result.audioURL), "no noise runs on past the last word")
+        XCTAssertEqual(result.duration, 2 * 0.67 + PhononUtterance.pieceGapSeconds, accuracy: 0.02,
+                       "two trimmed tones (0.5 s + pads) and Phonon's own pause between them")
+    }
+
+    func testARenderThatMissesItsEndIsSpokenAgainOneSentenceAtATime() async throws {
+        let events = EventLog()
+        let engine = FakePhonon(runsAway: { $0.contains(". ") })
+        let result = try await renderer(engine: engine, events: events.record).render(text: "It changes nothing. Then we go on.")
+        XCTAssertEqual(engine.spoken, ["It changes nothing. Then we go on.", "It changes nothing.", "Then we go on."])
+        XCTAssertTrue(try endsInSilence(result.audioURL))
+        XCTAssertEqual(events.entries.map(\.kind), ["phonon_runaway"])
+        XCTAssertEqual(events.entries.first?.fields["outcome"], "resplit")
+    }
+
+    func testASingleSentenceThatMissesItsEndIsKeptAndReported() async throws {
+        let events = EventLog()
+        let engine = FakePhonon(runsAway: { _ in true })
+        let result = try await renderer(engine: engine, events: events.record).render(text: "It changes nothing.")
+        XCTAssertEqual(engine.spoken, ["It changes nothing."], "nothing left to split, so no second render")
+        XCTAssertGreaterThan(result.duration, 0)
+        XCTAssertEqual(events.entries.first?.fields["outcome"], "kept")
     }
 
     func testRendersAParagraphToAWavFileUnderPhononsEngineName() async throws {
@@ -143,9 +187,19 @@ private final class FakePhonon: PhononSynthesizing, @unchecked Sendable {
     private(set) var voicesSet: [String] = []
     private(set) var voiceAtEachSpeak: [String] = []
 
-    init(delay: Duration = .zero, samples: [Float]? = nil) {
+    /// Texts Phonon misses the end of: it keeps sounding until its length cap, so the buffer ends mid-tone.
+    private let runsAway: @Sendable (String) -> Bool
+
+    /// What the Mac renders showed (#5598): a chunk whose last sentence is one short word after another sentence.
+    static let endsOnALoneWord: @Sendable (String) -> Bool = { text in
+        guard let last = text.split(separator: " ").last, text.contains(" ") else { return false }
+        return last.count <= 3 && text.dropLast(last.count).trimmingCharacters(in: .whitespaces).hasSuffix(".")
+    }
+
+    init(delay: Duration = .zero, samples: [Float]? = nil, runsAway: @escaping @Sendable (String) -> Bool = { _ in false }) {
         self.delay = delay
         self.samples = samples
+        self.runsAway = runsAway
     }
 
     func loaded() { lock.withLock { loads += 1 } }
@@ -171,6 +225,16 @@ private final class FakePhonon: PhononSynthesizing, @unchecked Sendable {
         if let samples { return samples }
         let silence = [Float](repeating: 0, count: 7_200)
         let tone = (0..<12_000).map { Float(sin(Double($0) * 2 * .pi * 220 / 24_000) * 0.3) }
+        if runsAway(text) { return silence + tone + tone + tone }
         return silence + tone + silence
+    }
+}
+
+private final class EventLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [(kind: String, fields: [String: String])] = []
+    var entries: [(kind: String, fields: [String: String])] { lock.withLock { recorded } }
+    var record: @Sendable (String, [String: String]) -> Void {
+        { [self] kind, fields in lock.withLock { recorded.append((kind, fields)) } }
     }
 }
