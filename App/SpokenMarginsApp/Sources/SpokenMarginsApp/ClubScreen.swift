@@ -328,7 +328,10 @@ struct ClubScreen: View {
                     playButton(thread)
                 }
                 openButton(thread) { itemWords(thread, line: line) }
+                    .accessibilitySortPriority(1)
             }
+            // VoiceOver reads the title before its ▶, as at the default size.
+            .accessibilityElement(children: .contain)
         } else {
             HStack(alignment: .center, spacing: 12) {
                 openButton(thread) {

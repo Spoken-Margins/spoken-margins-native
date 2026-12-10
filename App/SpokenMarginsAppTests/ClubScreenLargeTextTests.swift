@@ -60,9 +60,13 @@ final class ClubScreenLargeTextTests: XCTestCase {
     /// The item title's font: `.system(.title3, design: .serif).weight(.bold)` at the given size.
     private static func titleFont(at size: UIContentSizeCategory) -> UIFont {
         let base = UIFont.preferredFont(forTextStyle: .title3, compatibleWith: UITraitCollection(preferredContentSizeCategory: size))
-        let serif = base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor
-        let bold = serif.addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: UIFont.Weight.bold]])
-        return UIFont(descriptor: bold, size: base.pointSize)
+        let serif = base.fontDescriptor.withDesign(.serif)
+        let bold = serif?.withSymbolicTraits(.traitBold)
+        XCTAssertNotNil(bold, "no bold serif title3 font")
+        let font = UIFont(descriptor: bold ?? base.fontDescriptor, size: base.pointSize)
+        XCTAssertTrue(font.fontDescriptor.symbolicTraits.contains(.traitBold), "\(font.fontName) is not bold")
+        XCTAssertNotEqual(font.familyName, base.familyName, "\(font.fontName) is the system font, not the serif")
+        return font
     }
 
     private static func fittingSize(_ view: some View, _ size: DynamicTypeSize) -> CGSize {
