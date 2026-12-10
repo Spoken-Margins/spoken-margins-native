@@ -11,6 +11,8 @@ struct SleepTimerPopover: View {
     @State private var playbackTick = 0
     /// The item playing's time left at the listener's speed, as the player works it out; nil when it isn't known.
     let itemRemaining: SleepTimerPolicy.ItemTimeLeft?
+    /// The player's window width, once measured: at accessibility sizes the popover grows to it less 16 pt each side.
+    var windowWidth: CGFloat?
     let close: () -> Void
 
     private static let minuteChoices = [15, 30, 45, 60]
@@ -34,7 +36,12 @@ struct SleepTimerPopover: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
-        .frame(minWidth: dynamicTypeSize.isAccessibilitySize ? nil : 300, idealWidth: 345)
+        .frame(
+            minWidth: dynamicTypeSize.isAccessibilitySize ? nil : 300,
+            idealWidth: SleepTimerStopPreview.popoverWidth(
+                windowWidth: windowWidth.map(Double.init), accessibilitySize: dynamicTypeSize.isAccessibilitySize
+            )
+        )
     }
 
     // MARK: Set

@@ -19,6 +19,13 @@ public enum SleepTimerStopPreview {
     /// At most this many queued items are drawn on the strip.
     public static let maximumQueuedSegments = 3
 
+    /// The popover's width (Design, Screens): 345 pt, and at accessibility sizes the window's width less 16 pt each side,
+    /// so it grows on a wide phone instead of staying at 345. An iPad window stops it at 540 pt, a form sheet's width.
+    public static func popoverWidth(windowWidth: Double?, accessibilitySize: Bool) -> Double {
+        guard accessibilitySize, let windowWidth, windowWidth > 0 else { return 345 }
+        return min(windowWidth - 32, 540)
+    }
+
     /// The stop line under the readout, or nil when nothing true can be said (a minutes timer in an item whose time
     /// left isn't known, with nothing queued).
     /// - Parameters:

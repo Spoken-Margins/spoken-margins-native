@@ -107,4 +107,14 @@ final class SleepTimerStopPreviewTests: XCTestCase {
             state: .armed(mode: .endOfChapter, deadline: nil, chapterId: "a"), now: now, currentRemainingSeconds: 1_200,
             queued: [Queued(title: "?", seconds: nil)], chapterRemainingSeconds: 300), "a queued length unknown")
     }
+
+    /// Screens: at accessibility sizes the popover grows to the window less 16 pt each side (audit on 125b513 found it
+    /// held at 345 pt on a 440 pt phone).
+    func testThePopoverGrowsToTheWindowAtAccessibilitySizes() {
+        XCTAssertEqual(SleepTimerStopPreview.popoverWidth(windowWidth: 440, accessibilitySize: false), 345)
+        XCTAssertEqual(SleepTimerStopPreview.popoverWidth(windowWidth: 440, accessibilitySize: true), 408)
+        XCTAssertEqual(SleepTimerStopPreview.popoverWidth(windowWidth: 375, accessibilitySize: true), 343)
+        XCTAssertEqual(SleepTimerStopPreview.popoverWidth(windowWidth: nil, accessibilitySize: true), 345, "before the window is measured")
+        XCTAssertEqual(SleepTimerStopPreview.popoverWidth(windowWidth: 1_024, accessibilitySize: true), 540, "an iPad window")
+    }
 }

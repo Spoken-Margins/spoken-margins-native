@@ -2061,7 +2061,9 @@ struct PlaybackScreen: View {
         .accessibilityShowsLargeContentViewer { Label(sleepDescription, systemImage: "moon.zzz") }
         .accessibilityIdentifier("playback.sleepTimer.button")
         .popover(isPresented: $isSleepTimerPresented, arrowEdge: .top) {
-            SleepTimerPopover(itemRemaining: sleepItemLeft) { isSleepTimerPresented = false }
+            SleepTimerPopover(itemRemaining: sleepItemLeft, windowWidth: splitWindow.isMeasured ? splitWindow.width : nil) {
+                isSleepTimerPresented = false
+            }
                 .environmentObject(model)
                 // Drawn in the listening palette in both themes, as the sheet under it (#5736 Design).
                 .preferredColorScheme(.dark)
