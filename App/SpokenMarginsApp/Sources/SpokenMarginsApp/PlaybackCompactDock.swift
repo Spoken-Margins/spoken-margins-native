@@ -179,11 +179,3 @@ struct NextMarginPillColumnLane: View {
         .accessibilityIdentifier("playback.columnPillLane")
     }
 }
-
-/// The split column's measured heights the player's pill placement settles from (`PlayerPillPlacement.Hold`, #5623),
-/// with the room they leave for the lane.
-struct PillPlacementHeights: Equatable {
-    var columnHeight: CGFloat
-    var dockHeight: CGFloat
-    var room: CGFloat
-}

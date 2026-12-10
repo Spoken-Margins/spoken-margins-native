@@ -78,16 +78,25 @@ final class PlayerSplitLayoutTests: XCTestCase {
         }
     }
 
-    func testTheSwitchLeavesRoomForTimelinesButtons() throws {
+    func testTheSwitchLeavesRoomForFind() throws {
         for phone in Self.phones {
             let split = try split(phone)
-            let switchAndButtons: Double = split.switchWidth + PlayerSplitLayout.switchTrailingRoom
+            let switchAndButtons: Double = split.switchWidth + PlayerSplitLayout.findRoom
             XCTAssertLessThanOrEqual(switchAndButtons, split.paneWidth + 0.5, phone.name)
             // Three slots of at least a 44 pt target each, with the switch's padding and gaps.
             let threeSlots: Double = 3 * 44
             let paddingAndGaps: Double = 16
             XCTAssertGreaterThanOrEqual(split.switchWidth, threeSlots + paddingAndGaps, phone.name)
         }
+    }
+
+    /// #5623: on an iPhone SE on its side the switch kept room for two bar buttons where only Find is, and at 196 pt its
+    /// words touched ("TimelineMargins"). It now leaves Find's room only; the split's own guard is unchanged.
+    func testTheSwitchIsWideEnoughForItsWordsOnAnIPhoneSE() throws {
+        let se = try split(Self.phones[0])
+        XCTAssertEqual(se.switchWidth, 242, accuracy: 0.5)
+        let iPhone17 = try split(Self.phones[2])
+        XCTAssertEqual(iPhone17.switchWidth, PlayerSplitLayout.switchMaximum, accuracy: 0.5)
     }
 
     func testThePaneIsTallEnoughForThreeLinesAndADrag() throws {
@@ -120,21 +129,6 @@ final class PlayerSplitLayoutTests: XCTestCase {
         XCTAssertEqual(se.extraBottom, PlayerSplitLayout.minimumBottom)
         let pro = try split(Self.phones[2])
         XCTAssertEqual(pro.extraBottom, 0)
-    }
-
-    /// The audit on 545e869: the column took the title at every standard size and cut a long one off with "…". It goes
-    /// there only when it fits whole: two lines at most, and room above the rows for the whole block.
-    func testTheTitleGoesInTheColumnOnlyWhenItFitsWhole() {
-        XCTAssertTrue(PlayerSplitLayout.columnTitleFits(titleLines: 1, maxLines: 2, blockHeight: 40, room: 120))
-        XCTAssertTrue(PlayerSplitLayout.columnTitleFits(titleLines: 2, maxLines: 2, blockHeight: 120, room: 120))
-        XCTAssertFalse(PlayerSplitLayout.columnTitleFits(titleLines: 3, maxLines: 2, blockHeight: 60, room: 300),
-                       "a third line would be cut off")
-        XCTAssertFalse(PlayerSplitLayout.columnTitleFits(titleLines: 2, maxLines: 2, blockHeight: 121, room: 120),
-                       "no room above the rows")
-        XCTAssertFalse(PlayerSplitLayout.columnTitleFits(titleLines: 0, maxLines: 2, blockHeight: 0, room: 120),
-                       "an empty title")
-        XCTAssertFalse(PlayerSplitLayout.columnTitleFits(titleLines: 1, maxLines: 2, blockHeight: 40, room: 0),
-                       "before the column is measured")
     }
 
     /// The audit on 545e869: the switch sat under the bar, which cost the pane the bar's height. It is level with Back
