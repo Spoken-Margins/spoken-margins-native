@@ -491,6 +491,24 @@ final class MarginDestinationQuestionTests: XCTestCase {
         XCTAssertEqual(MarginDestination.allCases.filter { !$0.opensStep }, [.keepHere])
     }
 
+    /// #5553 + #5554: "More Places for Margins" shows nothing when a notes folder takes the Margins or nothing was asked;
+    /// otherwise the Settings value, so a swipe and `notes` with no folder read "In the app".
+    func testMorePlacesValueTable() {
+        let rows: [(String?, String?)] = [
+            (nil, nil), ("", nil), ("somethingFromALaterBuild", nil),
+            ("skipped", "In the app"), ("notes", "In the app"), ("keep_here", "In the app"),
+            ("person", "A person"), ("ai", "An AI"), ("club", "A book club"),
+        ]
+        for (stored, expected) in rows {
+            let defaults = makeDefaults()
+            if let stored { defaults.set(stored, forKey: "marginDestinationV1") }
+            let q = MarginDestinationQuestion(defaults: defaults)
+            XCTAssertEqual(q.morePlacesValue(hasNotesFolder: false), expected, stored ?? "nil")
+            XCTAssertEqual(q.morePlacesValue, expected, stored ?? "nil")
+            XCTAssertNil(q.morePlacesValue(hasNotesFolder: true), "a folder: \(stored ?? "nil")")
+        }
+    }
+
     func testAnUnknownStoredValueReadsAsNoCurrentAnswer() {
         let defaults = makeDefaults()
         defaults.set("somethingFromALaterBuild", forKey: "marginDestinationV1")

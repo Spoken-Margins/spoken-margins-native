@@ -258,6 +258,17 @@ public final class MarginDestinationQuestion {
         return displayedAnswer(hasNotesFolder: false) == .keepHere
     }
 
+    /// The trailing value of Notes & Files' "More Places for Margins" row (#5553): nil when a notes folder takes the
+    /// Margins (the folder rows above it show where notes go) or nothing was ever asked; otherwise the Settings value,
+    /// so a swipe or `notes` with no folder reads "In the app" (#5554 Design, Screen 5).
+    public func morePlacesValue(hasNotesFolder: Bool) -> String? {
+        guard !hasNotesFolder, displayedAnswer(hasNotesFolder: false) != nil else { return nil }
+        return settingsValue(hasNotesFolder: false)
+    }
+
+    /// `morePlacesValue(hasNotesFolder: false)`.
+    public var morePlacesValue: String? { morePlacesValue(hasNotesFolder: false) }
+
     // MARK: Private
 
     private var storedAnswer: String? {
