@@ -119,9 +119,12 @@ extension Gate1AppModel {
         PlayQueueController.update(self) { $0.clear() }
     }
 
-    func queuePlayNext(itemId: String) {
+    /// - Parameter onBanner: the Added banner's Play next (#5876) puts "<title> plays next." on the banner in its place;
+    ///   the row and menu actions keep the status line only.
+    func queuePlayNext(itemId: String, onBanner: Bool = false) {
         PlayQueueController.update(self) { $0.playNext(itemId) }
-        reportSuccess("\(queuedTitle(itemId)) plays next.")
+        let line = "\(queuedTitle(itemId)) plays next."
+        if onBanner { reportConfirmation(line) } else { reportSuccess(line) }
     }
 
     func queueAppend(itemId: String) {

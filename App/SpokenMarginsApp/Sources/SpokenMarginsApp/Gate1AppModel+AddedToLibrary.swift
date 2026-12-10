@@ -49,7 +49,7 @@ extension Gate1AppModel {
                 title: "Play next",
                 accessibilityLabel: AddedToLibraryConfirmation.playNextAccessibilityLabel(title: title),
                 identifier: "app.feedback.playNext",
-                perform: { [weak self] in self?.queuePlayNext(itemId: itemId) })
+                perform: { [weak self] in self?.queuePlayNext(itemId: itemId, onBanner: true) })
         case .follow(let show):
             // The Follow sheet's follow-by-link path, with its "Following <Show>." line and Undo.
             UserFeedbackEvent.Action(
