@@ -5,10 +5,12 @@ App Store Connect is replaced at `get` and `send`; GitHub's statuses at the rele
 """
 import contextlib
 import io
+import os
 import plistlib
 import re
 import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -128,8 +130,11 @@ def fake_git(owner_tags=(), upload_tags=('testflight/0.1-build-38', 'testflight/
 
 
 def quiet(fn, *args, **kwargs):
+    # On a GitHub runner GITHUB_OUTPUT and GITHUB_STEP_SUMMARY are set, and write_outputs goes to that file instead of
+    # stdout; the PR checks failed on exactly that (#6108). Clear both so every test reads the outputs from stdout.
     out = io.StringIO()
-    with contextlib.redirect_stdout(out):
+    environ = {k: v for k, v in os.environ.items() if k not in ('GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY')}
+    with contextlib.redirect_stdout(out), unittest.mock.patch.dict(os.environ, environ, clear=True):
         result = fn(*args, **kwargs)
     return result, out.getvalue()
 
