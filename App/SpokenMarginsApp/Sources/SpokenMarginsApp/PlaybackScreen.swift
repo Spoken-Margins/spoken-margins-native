@@ -71,7 +71,7 @@ struct PlaybackScreen: View {
     @State private var splitNowRowSize: CGSize = .zero
     /// What the column draws, in one order of giving way (`PlayerSplitColumnPlan`, #5623); nil while a new key (a turn, a
     /// pane, a text size, a title) waits for the column's heights, when the pane draws `PlayerSplitColumnPlan.measuring`.
-    @State private var columnHold = PlayerSplitColumnPlan.Hold()
+    @State private var columnSettler = PlayerSplitColumnPlan.Settler()
     @State private var heldColumnPlan: PlayerSplitColumnPlan?
     /// False for the turn a new key waits for its heights. As the Design says for that turn, the plan is nil: Now's row
     /// is drawn unfolded to be measured, and no title, show line or pill is drawn (audit on 342df1f: a kept title drew an
@@ -80,8 +80,10 @@ struct PlaybackScreen: View {
     /// One settle waits for the next turn of the main loop at a time: a key change and an inputs change in one update
     /// queue one settle, not two that read the same layout (`Hold.settle`'s `pass`, audit on 342df1f).
     @State private var columnSettleQueued = false
-    /// The layout pass a queued settle reads, counted per settle that ran, so the self-scheduled re-settle is a later pass.
-    @State private var columnSettlePass = 0
+    /// Bumped to ask for a settle after the next layout pass: the column's probe changes width with it, so its geometry
+    /// action runs once that layout pass is delivered, and only that action moves the settler's layout pass (audit on
+    /// 81b9ff5: a pass counted per settle let a re-settle that ran before any new layout confirm stale heights).
+    @State private var columnLayoutProbe = 0
     /// Ties the full and compact docks' back, play and forward together, so the transport moves between them (#5803).
     @Namespace private var transportNamespace
     @State private var splitTitleHeights = PlayerSplitColumnTitleHeights()
@@ -454,7 +456,9 @@ struct PlaybackScreen: View {
                             // Measured from the pane as drawn: its height less the switch row's at its bottom and the
                             // gap level with Back at its top (#5803).
                             // On its side the column names the item, so the Margins pane leaves its title out (#5623).
-                            .environment(\.marginsPaneColumnNamesItem, titleInSplitColumn && columnTitleNamesItem)
+                            // Held per key from the first confirmed plan, so the pane's title line never comes back
+                            // while the listener reads (#5623 Design, audit on 81b9ff5).
+                            .environment(\.marginsPaneColumnNamesItem, marginsPaneTitleInColumn)
                             .environment(\.pinnedCardSplitCap, activeSplit == nil || paneAreaHeight <= 0 ? nil
                                 : CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(
                                     paneContent: Double(paneAreaHeight - splitSwitchRowHeight)
@@ -664,7 +668,7 @@ struct PlaybackScreen: View {
             }
         }
         .onChange(of: columnPlanKey, initial: true) { _, key in
-            if let plan = columnHold.begin(key: key) {
+            if let plan = columnSettler.begin(key: key) {
                 heldColumnPlan = plan
             } else {
                 columnPlanSettled = false
@@ -741,22 +745,32 @@ struct PlaybackScreen: View {
     /// heights for a change arrive in the layout that follows it, not in the update that made it.
     ///
     /// Only one settle is queued at a time; it reads the key and the inputs when it runs, so a change while it waits is
-    /// in it. Each settle that runs is a pass of its own, and only a settle from a later pass can confirm the plan
-    /// (`Hold.settle`): two settles queued in one turn read the same layout, stale or not (audit on 342df1f).
+    /// in it. Only a settle after a later delivered layout pass can confirm the plan (`PlayerSplitColumnPlan.Settler`):
+    /// two settles that read one layout agree whether its heights are stale or not (audits on 342df1f and 81b9ff5).
     private func settleColumnPlanSoon() {
         guard !columnSettleQueued else { return }
         columnSettleQueued = true
         Task { @MainActor in
             columnSettleQueued = false
-            columnSettlePass &+= 1
-            guard let plan = columnHold.settle(key: columnPlanKey, inputs: columnPlanInputs, pass: columnSettlePass) else {
-                return
-            }
+            guard let plan = columnSettler.settle(key: columnPlanKey, inputs: columnPlanInputs) else { return }
             heldColumnPlan = plan
             columnPlanSettled = true
-            // A provisional plan settles again a turn later, with the heights its own layout gives (`Hold.isConfirmed`).
-            if !columnHold.isConfirmed { settleColumnPlanSoon() }
+            // A provisional plan settles again once its own layout has been delivered: the probe's geometry action.
+            if columnSettler.wantsSettleAfterLayout { columnLayoutProbe &+= 1 }
         }
+    }
+
+    /// A clear sliver in the column's background, 0 or 1 pt wide with `columnLayoutProbe`: its width changes in the layout
+    /// pass after each request, so its geometry action runs only once that pass is delivered, with the column's heights
+    /// from it (#5623, audit on 81b9ff5).
+    private var columnLayoutProbeView: some View {
+        Color.clear
+            .frame(width: CGFloat(columnLayoutProbe & 1), height: 0)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
+                columnSettler.layoutPassed()
+                settleColumnPlanSoon()
+            }
+            .accessibilityHidden(true)
     }
 
     /// The pane switch, the dock's bottom row on every pane, so it never jumps when the dock folds (#5803). It is pinned
@@ -1462,6 +1476,12 @@ struct PlaybackScreen: View {
     /// decides, in one order of giving way. What leaves the column heads the Now page, where it is never cut off either.
     private var titleInSplitColumn: Bool { activeSplit != nil && (heldColumnPlan?.title ?? false) }
 
+    /// Whether the Margins pane leaves its own title line out because the column names the item: what the first
+    /// confirmed plan under this key said, not the live title, which a Margin coming up can take away.
+    private var marginsPaneTitleInColumn: Bool {
+        activeSplit != nil && columnPlanSettled && columnSettler.columnNamesItemForPane && columnTitleNamesItem
+    }
+
     private var showLineInSplitColumn: Bool { titleInSplitColumn && (heldColumnPlan?.showLine ?? false) }
 
     /// The show's name the title block draws under the title, for a podcast with the full title; nil otherwise.
@@ -1584,6 +1604,7 @@ struct PlaybackScreen: View {
                 splitColumnHeight = max(height - CGFloat(PlayerSplitLayout.switchTop(barBottom: 0)) - splitBackRowHeight, 0)
             }
             .overlay(alignment: .top) { splitNowRowMeasure }
+            .overlay(alignment: .topLeading) { columnLayoutProbeView }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.splitColumn")

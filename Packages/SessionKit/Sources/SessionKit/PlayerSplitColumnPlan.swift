@@ -133,6 +133,8 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
         private var lastInputs: Inputs?
         private var lastPass: Int?
         private var provisionalSettles = 0
+        /// The column's title as the first confirmed plan under this key had it (audit on 81b9ff5).
+        private var titleAtConfirm: Bool?
         /// After this many provisional settles the plan is confirmed anyway, so a height that wobbles can't keep it open.
         static let provisionalLimit = 8
 
@@ -150,6 +152,7 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
             lastInputs = nil
             lastPass = nil
             provisionalSettles = 0
+            titleAtConfirm = nil
             return nil
         }
 
@@ -185,11 +188,44 @@ public struct PlayerSplitColumnPlan: Equatable, Sendable {
             }
             if !decided.title { decided.showLine = false }
             if isConfirmed {
+                if titleAtConfirm == nil { titleAtConfirm = decided.title }
                 if decided.pill == .columnLane { laneHeld = true }
                 if inputs.marginAhead { laneDecided = true }
             }
             plan = decided
             return decided
         }
+
+        /// Whether the column names the item for the Margins pane, which then leaves its own title line out
+        /// (`marginsPaneColumnNamesItem`). Once the plan is confirmed it is the first confirmed plan's title, until the
+        /// next key: a Margin coming up later takes the column's title away, but the pane's line doesn't come back and
+        /// push the list down while the listener reads (#5623 Design, audit on 81b9ff5). Before that, the current plan's.
+        public var columnNamesItemForPane: Bool { titleAtConfirm ?? plan?.title ?? false }
+    }
+
+    /// Feeds `Hold` the layout pass its inputs were read in. The pass moves only when the app says a layout pass has
+    /// been delivered (`layoutPassed`), never because a settle ran: a settle that ran again before the next layout pass
+    /// reads the same heights, stale or not, so it must not confirm (audit on 81b9ff5: the app counted settles, so every
+    /// settle was a pass of its own and `Hold`'s same-pass guard never held). A provisional plan asks for a settle after
+    /// the next layout pass (`wantsSettleAfterLayout`), not on the next turn of the main loop.
+    public struct Settler: Equatable, Sendable {
+        public private(set) var hold = Hold()
+        public private(set) var layoutPass = 0
+
+        public init() {}
+
+        public mutating func begin(key: Key) -> PlayerSplitColumnPlan? { hold.begin(key: key) }
+
+        /// A layout pass was delivered: heights read from now on are a later layout than any settle before.
+        public mutating func layoutPassed() { layoutPass &+= 1 }
+
+        public mutating func settle(key: Key, inputs: Inputs) -> PlayerSplitColumnPlan? {
+            hold.settle(key: key, inputs: inputs, pass: layoutPass)
+        }
+
+        /// The plan is still provisional: settle again once the next layout pass has been delivered.
+        public var wantsSettleAfterLayout: Bool { hold.plan != nil && !hold.isConfirmed }
+
+        public var columnNamesItemForPane: Bool { hold.columnNamesItemForPane }
     }
 }

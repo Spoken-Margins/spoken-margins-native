@@ -75,6 +75,37 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertIn("settleColumnPlanSoon()", handler)
         self.assertNotIn("heldColumnPlan", handler)
 
+    def test_the_column_plan_confirms_only_after_a_delivered_layout_pass(self):
+        # #5623, audit on 81b9ff5: the app bumped its pass on every settle and re-settled on a Task hop, so a re-settle
+        # that ran before any new layout read the old pane's heights, agreed with the first settle, and confirmed the
+        # pill over the first Margin. The pass moves only in the probe's geometry action, and a provisional plan asks the
+        # probe for its re-settle. PlayerSplitColumnPlanTests covers the Settler.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        self.assertEqual(playback.count("columnSettler.layoutPassed()"), 1)
+        probe = playback[playback.index("private var columnLayoutProbeView"):]
+        probe = probe[:probe.index(".accessibilityHidden(true)")]
+        self.assertIn(".frame(width: CGFloat(columnLayoutProbe & 1)", probe)
+        action = probe[probe.index(".onGeometryChange("):]
+        self.assertIn("columnSettler.layoutPassed()", action)
+        settle = playback[playback.index("private func settleColumnPlanSoon()"):playback.index("private var columnLayoutProbeView")]
+        self.assertNotIn("layoutPassed", settle)
+        self.assertNotIn("pass:", settle)
+        self.assertIn("if columnSettler.wantsSettleAfterLayout { columnLayoutProbe &+= 1 }", settle)
+        tail = settle[settle.index("columnSettler.settle("):]
+        self.assertNotIn("settleColumnPlanSoon()", tail, "a re-settle waits for the probe, not the next turn")
+        self.assertIn("{ columnLayoutProbeView }", playback, "the probe is drawn in the column")
+
+    def test_the_margins_panes_title_line_is_held_per_key(self):
+        # #5623 Design, audit on 81b9ff5: the pane's own title line read the live title, so a Margin coming up under one
+        # key brought the line back and moved the list down a line while the listener read.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        self.assertIn(".environment(\\.marginsPaneColumnNamesItem, marginsPaneTitleInColumn)", playback)
+        rule = playback[playback.index("private var marginsPaneTitleInColumn"):]
+        rule = rule[:rule.index("\n    }")]
+        self.assertIn("columnSettler.columnNamesItemForPane", rule)
+        self.assertNotIn("titleInSplitColumn", rule)
+        self.assertNotIn("heldColumnPlan", rule)
+
     def test_the_compact_transport_glyphs_stop_growing_inside_their_circles(self):
         # #5803, Test Desk on 8de22e4: the compact dock's 44 pt circles stay that size at every text size, and at
         # accessibility5 the growing glyph was clipped to "15", so back and forward looked the same.

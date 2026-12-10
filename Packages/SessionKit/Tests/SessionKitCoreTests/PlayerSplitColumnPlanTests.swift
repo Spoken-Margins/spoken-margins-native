@@ -159,6 +159,55 @@ final class PlayerSplitColumnPlanTests: XCTestCase {
         XCTAssertFalse(stuck.isConfirmed, "settles from one pass don't count toward the limit")
     }
 
+    /// Audit on 81b9ff5: the app counted a pass per settle, so its own re-settle a turn later was always a "later pass",
+    /// even when no layout pass had been delivered in between. It then read the old pane's heights again, the two
+    /// agreed, and the pill was confirmed over the first Margin's words. Only a delivered layout pass moves the pass.
+    func testAResettleBeforeTheNextLayoutPassNeverConfirms() {
+        var settler = PlayerSplitColumnPlan.Settler()
+        _ = settler.begin(key: key(.now))
+        settler.layoutPassed()
+        _ = settler.settle(key: key(.now), inputs: inputs(column: 300, core: 204, row: 44, title: 58))
+        settler.layoutPassed()
+        _ = settler.settle(key: key(.now), inputs: inputs(column: 300, core: 204, row: 44, title: 58))
+        XCTAssertTrue(settler.hold.isConfirmed)
+        XCTAssertNil(settler.begin(key: key(.margins)))
+        let staleNowDock = inputs(column: 300, core: 260, title: 58, ahead: true)
+        XCTAssertEqual(settler.settle(key: key(.margins), inputs: staleNowDock)?.pill, .overPane)
+        XCTAssertTrue(settler.wantsSettleAfterLayout)
+        // The re-settle ran before any layout pass was delivered: same heights, no confirmation.
+        XCTAssertEqual(settler.settle(key: key(.margins), inputs: staleNowDock)?.pill, .overPane)
+        XCTAssertFalse(settler.hold.isConfirmed, "a re-settle with no layout pass between reads the same layout")
+        XCTAssertTrue(settler.wantsSettleAfterLayout)
+        let compactDock = inputs(column: 300, core: 204, title: 58, ahead: true)
+        settler.layoutPassed()
+        XCTAssertEqual(settler.settle(key: key(.margins), inputs: compactDock)?.pill, .columnLane,
+                       "the next layout pass's real heights decide afresh")
+        settler.layoutPassed()
+        XCTAssertEqual(settler.settle(key: key(.margins), inputs: compactDock)?.pill, .columnLane)
+        XCTAssertTrue(settler.hold.isConfirmed)
+        XCTAssertFalse(settler.wantsSettleAfterLayout)
+    }
+
+    /// Audit on 81b9ff5: past the last Margin the plan confirmed with the title in the column, so the Margins pane left
+    /// its own title line out. Dragging back before a Margin gave the title's room to the pill under the same key, the
+    /// pane drew its title line again, and the list moved down a line while the listener read. The pane's line holds
+    /// what the first confirmed plan said until the next key.
+    func testTheMarginsPanesTitleLineChangesOnlyAtANewKey() {
+        var (hold, first) = confirmed(key(), inputs(column: 300, core: 204, title: 58))
+        XCTAssertEqual(first?.title, true)
+        XCTAssertTrue(hold.columnNamesItemForPane)
+        let ahead = hold.settle(key: key(), inputs: inputs(column: 300, core: 204, title: 58, ahead: true))
+        XCTAssertEqual(ahead?.title, false, "the pill takes the title's room in the column")
+        XCTAssertTrue(hold.columnNamesItemForPane, "but the pane's own title line doesn't come back under this key")
+        XCTAssertNil(hold.begin(key: key(size: 3)))
+        XCTAssertFalse(hold.columnNamesItemForPane, "a new key starts with no title in the column")
+        _ = hold.settle(key: key(size: 3), inputs: inputs(column: 300, core: 204, title: 58, ahead: true))
+        _ = hold.settle(key: key(size: 3), inputs: inputs(column: 300, core: 204, title: 58, ahead: true))
+        XCTAssertFalse(hold.columnNamesItemForPane, "confirmed with the pill in the title's room")
+        _ = hold.settle(key: key(size: 3), inputs: inputs(column: 300, core: 204, title: 58, ahead: false))
+        XCTAssertFalse(hold.columnNamesItemForPane)
+    }
+
     func testNowWaitsForItsRowToBeMeasured() {
         var hold = PlayerSplitColumnPlan.Hold()
         _ = hold.begin(key: key(.now))
