@@ -217,15 +217,14 @@ class ParallelCoreTests(unittest.TestCase):
             self.assertTrue(gated <= set(host.step('package')[1]['allowed_skips']))
 
     def test_the_measurements_that_run_only_on_request_are_allowed_in_both_core_steps(self):
-        # They skip on every fast run, and a skip the core steps don't allow turns the plan red. A new one in these
-        # files has to be named, and a renamed one has to follow.
-        tests = SCRIPTS.parent / 'Packages/SessionKit/Tests/SessionKitCoreTests'
-        skipping = set()
-        for name in ('EngineCompletionCostTests', 'PlayAndRecordStartCostTests', 'TranscriptFixtureFilesTests'):
-            source = (tests / f'{name}.swift').read_text()
-            skipping |= {f'SessionKitCoreTests/{name}/{test}'
-                         for test, body in re.findall(r'func (test\w+)\(\)[^{]*\{(.*?)(?=\n    func |\n    private func |\Z)', source, re.S)
-                         if 'XCTSkip' in body}
+        # They skip on every fast run, and a skip the core steps don't allow turns the plan red. A new one has to be
+        # named, and a renamed one has to follow. Until #6087 this read three named files, so the Google Docs export
+        # test (#2998, in TranscriptHandoffTests.swift) was missed and main-slow's serial run went red; the scan in
+        # test_core_env_skips.py reads every core test file.
+        scan_spec = importlib.util.spec_from_file_location('core_env_skips_scan', Path(__file__).with_name('test_core_env_skips.py'))
+        scan = importlib.util.module_from_spec(scan_spec)
+        scan_spec.loader.exec_module(scan)
+        skipping = scan.env_gated_tests() - verification.READ_METER_SKIPS
         self.assertEqual(skipping, verification.MEASURE_ON_REQUEST_SKIPS)
         self.assertLessEqual(skipping, verification.CORE_ALLOWED_SKIPS)
 
