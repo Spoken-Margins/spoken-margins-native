@@ -5,7 +5,7 @@ import Foundation
 /// Phonon stops only when its model predicts the end of the utterance. Rendered on the Mac (xn-ptts 0.4.2, six
 /// voices), a chunk whose last sentence is a single word, such as a list marker the chunker left at the end ("…
 /// (2026-10-20, 2026-11-02). C.", "… build #5107. My pick. 2.") or a one-word reply ("No.", "Go."), made it miss
-/// that end in 30 of 162 renders: it kept making voice-like noise up to its length cap, 3 to 8 s past the last
+/// that end in 36 of 216 renders: it kept making voice-like noise up to its length cap, 3 to 8 s past the last
 /// word, which the listener heard as a "ghost". The same text without the last word, or the last word on its own,
 /// always ended cleanly in about 0.6 s of silence.
 ///
