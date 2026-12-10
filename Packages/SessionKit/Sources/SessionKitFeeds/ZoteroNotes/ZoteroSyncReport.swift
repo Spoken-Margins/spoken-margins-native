@@ -211,13 +211,18 @@ public struct ZoteroFirstSend: Equatable, Sendable {
         case send
         /// Never answered and Margins sit on papers: ask before sending anything.
         case ask
-        /// Never answered and nothing to send: the question is settled now, with no dialog, so a Margin added later is
-        /// sent by the loop instead of raising the question away from the switch (audit on 0b2ddba, #4342).
+        /// Never answered and nothing to send: settled with no dialog for as long as the switch stays on, so a Margin
+        /// added meanwhile is sent by the loop instead of raising the question away from the switch (audit on 0b2ddba,
+        /// #4342). The app keeps that settle beside the switch and drops it when the switch turns off or the key goes,
+        /// never in the ledger, so a later turn-on with Margins waiting asks again (audit on 7be33ef).
         case settleWithoutAsking
     }
 
-    public static func decision(account: ZoteroLedgerAccount, gathering: ZoteroGathering) -> Decision {
-        if account.firstSendAnswered || account.hasEverSent { return .send }
+    /// `settledWhileOn`: an earlier empty pass settled the question and the switch has stayed on since.
+    public static func decision(
+        account: ZoteroLedgerAccount, gathering: ZoteroGathering, settledWhileOn: Bool = false
+    ) -> Decision {
+        if account.firstSendAnswered || account.hasEverSent || settledWhileOn { return .send }
         return gathering.margins.isEmpty ? .settleWithoutAsking : .ask
     }
 

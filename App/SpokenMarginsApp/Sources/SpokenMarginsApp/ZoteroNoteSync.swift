@@ -21,6 +21,10 @@ final class ZoteroNoteSync: ObservableObject {
     nonisolated static let enabledKey = "zoteroNotesEnabled"
     nonisolated static let refusedKeyDigestKey = "zoteroRejectedKeyDigest"
     nonisolated static let keyAccessKey = "zoteroKeyAccess"
+    /// The user ID whose first-send question an empty pass settled while the switch was on (#4342 audits on 0b2ddba
+    /// and 7be33ef). Kept beside the switch, never in the ledger: it lasts only while the switch stays on for that
+    /// account, so a later turn-on with Margins waiting still asks.
+    nonisolated static let firstSendSettledKey = "zoteroFirstSendSettledUserID"
 
     /// Everything the Zotero page, Skipped, the Notes & Files row and the Settings card draw.
     struct Snapshot: Equatable {
@@ -175,6 +179,7 @@ final class ZoteroNoteSync: ObservableObject {
             stop()
             firstSend = nil
             progress = nil
+            defaults.removeObject(forKey: Self.firstSendSettledKey)
         }
         publish()
     }
@@ -227,6 +232,7 @@ final class ZoteroNoteSync: ObservableObject {
             defaults.set(false, forKey: Self.enabledKey)
             refusedKeyDigest = nil
             defaults.removeObject(forKey: Self.refusedKeyDigestKey)
+            defaults.removeObject(forKey: Self.firstSendSettledKey)
             account = nil
             ledgerUnreadable = false
             resetPassState()
@@ -317,14 +323,7 @@ final class ZoteroNoteSync: ObservableObject {
         // Gathering, the DOI reading and the ledger read run off the main actor.
         let gather = Task.detached(priority: .utility) { () throws -> (ZoteroGathering, ZoteroLedgerAccount) in
             let gathering = try ZoteroMarginGatherer.gather(sessions: try store.loadSessions(), repository: store)
-            var account = try ledger.account(userID: userID)
-            // Switched on with nothing to send: settle the question now, so a Margin added later is sent by the loop
-            // rather than waiting on a dialog that only Settings › Zotero shows.
-            if ZoteroFirstSend.decision(account: account, gathering: gathering) == .settleWithoutAsking {
-                try ledger.recordFirstSendAnswered(userID: userID)
-                account.firstSendAnswered = true
-            }
-            return (gathering, account)
+            return (gathering, try ledger.account(userID: userID))
         }
         cancelWork = { gather.cancel() }
         let gathering: ZoteroGathering
@@ -334,9 +333,17 @@ final class ZoteroNoteSync: ObservableObject {
             gathering = gathered
             account = read
             ledgerUnreadable = false
-            if ZoteroFirstSend.isNeeded(account: read, gathering: gathered) {
+            let settled = defaults.object(forKey: Self.firstSendSettledKey) as? Int == userID
+            switch ZoteroFirstSend.decision(account: read, gathering: gathered, settledWhileOn: settled) {
+            case .ask:
                 firstSend = ZoteroFirstSend(gathering: gathered)
                 return
+            case .settleWithoutAsking:
+                // Switched on with nothing to send: a Margin added while the switch stays on is sent by the loop,
+                // not held behind a dialog that only Settings › Zotero shows.
+                defaults.set(userID, forKey: Self.firstSendSettledKey)
+            case .send:
+                break
             }
         } catch ZoteroSentLedger.LedgerError.unreadable {
             if epoch == self.epoch { ledgerUnreadable = true }

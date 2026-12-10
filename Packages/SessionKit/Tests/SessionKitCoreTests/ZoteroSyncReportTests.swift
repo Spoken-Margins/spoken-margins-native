@@ -243,5 +243,7 @@ final class ZoteroSyncReportTests: XCTestCase {
                        "switched on with nothing to send: settled with no dialog, so a later Margin is sent")
         XCTAssertEqual(ZoteroFirstSend.decision(account: ZoteroLedgerAccount(firstSendAnswered: true), gathering: ZoteroGathering()), .send)
         XCTAssertEqual(ZoteroFirstSend.decision(account: sentBefore, gathering: gathering), .send)
+        XCTAssertEqual(ZoteroFirstSend.decision(account: ZoteroLedgerAccount(), gathering: gathering, settledWhileOn: true), .send,
+                       "settled by an empty pass and still on: a later Margin is sent")
     }
 }

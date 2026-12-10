@@ -208,6 +208,27 @@ final class ZoteroNoteSyncTests: XCTestCase {
         XCTAssertEqual(rig.server.notes(parent: rig.parent).count, 1)
     }
 
+    /// Audit on 7be33ef (#4342): the empty pass's settle lasts only while the switch stays on. Off, Margins added,
+    /// on again: the account has never been sent to, so it asks before sending anything.
+    func testAnEmptyPassSettlesOnlyWhileTheSwitchStaysOn() async throws {
+        let rig = try makeRig(margins: 0)
+        let sync = rig.makeSync()
+        let papers = rig.makePapers(sync)
+        attach(sync, rig)
+        _ = await papers.connect(apiKey: FakeZoteroServer.writeKey)
+        turnOnWithoutLoop(sync)
+        await sync.sendPass()
+        XCTAssertNil(sync.snapshot.firstSend)
+
+        sync.setEnabled(false)
+        try rig.library.addMargin(itemId: "gut", id: "m1", words: "A later Margin.")
+        try rig.library.addMargin(itemId: "gut", id: "m2", words: "Another one.")
+        turnOnWithoutLoop(sync)
+        await sync.sendPass()
+        XCTAssertEqual(sync.snapshot.firstSend?.title, "Send 2 Margins to 1 paper in Zotero?")
+        XCTAssertEqual(rig.server.writeRequests, [], "nothing is sent before the answer")
+    }
+
     // MARK: Burst
 
     func testTurningOnTwiceAndBecomingActiveTwiceRunOnePass() async throws {
