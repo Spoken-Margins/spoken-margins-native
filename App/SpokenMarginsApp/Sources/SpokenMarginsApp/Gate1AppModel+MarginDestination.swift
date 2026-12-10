@@ -45,8 +45,13 @@ extension Gate1AppModel {
 
     /// The written card is on screen: the saved card is that `.savedHere` card and the Now pane, where it is drawn, is
     /// showing (#5554 Design, Screen 1). One test for the save banner and for the kept news.
+    ///
+    /// The written Margin screen replaces the playback screen while the draft is open, so at the save the playback screen
+    /// is gone. A fresh one opens on Now (`PlaybackScreen.selectedPane`), so a gone screen counts as Now (audit on bd41be3).
     var savedCardIsOnScreen: Bool {
-        guard PlaybackPaneVisibility.shared.nowShowing, screen == .playback,
+        let panes = PlaybackPaneVisibility.shared
+        guard screen == .playback, writtenMarginDraft == nil, !snapshot.isRecording,
+              panes.screenShowing ? panes.nowShowing : true,
               case .savedHere? = pinnedMarginCard?.stage else { return false }
         return true
     }
@@ -110,11 +115,14 @@ enum MarginDestinationAction: Equatable {
     case meetings
 }
 
-/// Whether the playback screen's Now pane is showing (#5554). `selectedPane` is the screen's view state, so the screen
-/// writes it here; not a `Gate1AppModel` property. False whenever the playback screen is gone.
+/// Whether the playback screen and its Now pane are showing (#5554). `selectedPane` is the screen's view state, so the
+/// screen writes it here; not a `Gate1AppModel` property.
 @MainActor
 final class PlaybackPaneVisibility {
     static let shared = PlaybackPaneVisibility()
+    /// The playback screen is on screen. While it is gone (the written Margin screen or a recording replaces it), the next
+    /// one opens on Now.
+    var screenShowing = false
     var nowShowing = false
 }
 
@@ -127,6 +135,7 @@ final class MarginDestinationReopen: ObservableObject {
 }
 
 extension MarginOutputCoordinator {
-    /// A notes folder takes the listener's Margins: a delivery destination or a grown-notes folder (#5554 Design, Screen 5).
-    var hasNotesFolder: Bool { !destinations.isEmpty || !grownDestinations.isEmpty }
+    /// A notes app takes the listener's Margins: a delivery destination, a grown-notes folder (#5554 Design, Screen 5), or
+    /// Readwise, which My notes also connects (#5554 audit on bd41be3: Readwise then read "Kept in your Margins tab.").
+    var hasNotesFolder: Bool { !destinations.isEmpty || !grownDestinations.isEmpty || ReadwiseHighlightSync.isEnabledStored }
 }
