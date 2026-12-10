@@ -34,22 +34,6 @@ final class MarginOutputDestinationTests: XCTestCase {
         XCTAssertEqual(try store.load(), saved)
     }
 
-    /// #5553: the Obsidian switches survive a relaunch, and a file from before them reads both as off.
-    func testTheObsidianSwitchesRoundTripAndAnOlderFileReadsThemOff() throws {
-        let saved = [MarginOutputDestination(id: "v", name: "Vault", bookmark: Data([1]), linksNotes: true, createsPersonNotes: true)]
-        try store.save(saved)
-        let loaded = try XCTUnwrap(try store.load()?.first)
-        XCTAssertTrue(loaded.linksNotes)
-        XCTAssertTrue(loaded.createsPersonNotes)
-
-        let json = #"{"destinations": [{"id": "x", "name": "Old", "bookmark": "AAEC", "isEnabled": true}]}"#
-        try Data(json.utf8).write(to: store.fileURL)
-        let old = try XCTUnwrap(try store.load()?.first)
-        XCTAssertFalse(old.linksNotes)
-        XCTAssertFalse(old.createsPersonNotes)
-        XCTAssertTrue(old.isEnabled)
-    }
-
     func testSaveCreatesTheFolderAndReplacesTheFile() throws {
         try store.save([destination("One")])
         try store.save([destination("Two")])

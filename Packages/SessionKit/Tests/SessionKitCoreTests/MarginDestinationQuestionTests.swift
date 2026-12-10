@@ -427,19 +427,6 @@ final class MarginDestinationQuestionTests: XCTestCase {
         }
     }
 
-    /// #5553: "More Places for Margins" shows the answer only when it isn't a notes folder or unset.
-    func testMorePlacesValueLeavesOutNotesAndNoAnswer() {
-        let rows: [(String?, String?)] = [
-            (nil, nil), ("skipped", nil), ("notes", nil), ("", nil), ("somethingFromALaterBuild", nil),
-            ("keep_here", "Here"), ("person", "A person"), ("ai", "An AI"), ("club", "A book club"),
-        ]
-        for (stored, expected) in rows {
-            let defaults = makeDefaults()
-            if let stored { defaults.set(stored, forKey: "marginDestinationV1") }
-            XCTAssertEqual(MarginDestinationQuestion(defaults: defaults).morePlacesValue, expected, stored ?? "nil")
-        }
-    }
-
     func testAnUnknownStoredValueReadsAsNoCurrentAnswer() {
         let defaults = makeDefaults()
         defaults.set("somethingFromALaterBuild", forKey: "marginDestinationV1")

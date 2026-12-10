@@ -82,8 +82,7 @@ final class MarginOutputCoordinator: ObservableObject {
         }
     }
 
-    /// Whether a delivering destination's last attempt failed (#5550). Since #5553 Settings has no "Retry Delivery" row; the
-    /// failing folder's row says why and its page leads with Try Again. Kept for the rule's tests.
+    /// Whether Settings shows "Retry Delivery": only when a delivering destination's last attempt failed (#5550).
     var offersRetry: Bool {
         MarginNoteDelivery.offersRetry(rows.map { .init(isDelivering: $0.destination.isEnabled, lastFailed: $0.status.isFailure) })
             || grownRows.contains { $0.destination.isEnabled && $0.status.isFailure }
@@ -334,14 +333,14 @@ final class MarginOutputCoordinator: ObservableObject {
             // Committed in place: a completion noted while this pass was writing stays in the planner for the next one.
             planners[destination.id, default: MarginNotePassPlanner()].commit(pass, noteIDs: delivered.noteIDs, keptEditIDs: delivered.keptEditIDs)
             setStatus(MarginOutputStatus(MarginNoteDelivery.statusLine(
-                planners[destination.id]?.folderSummary ?? .init(),
+                planners[destination.id]?.folderSummary ?? .init(), folderName: destination.name,
                 checkedAt: Date().formatted(date: .omitted, time: .shortened),
                 noun: content.shape == .itemOnCompletion ? ("source note", "source notes") : ("Margin", "Margins")
             )), for: destination.id)
         } catch is NeedsFolderAccess {
             // Already marked; the other destinations carry on.
         } catch {
-            setStatus(.failure(ListenerErrorText.line(prefix: "Couldn't write notes:", error: error)), for: destination.id)
+            setStatus(.failure(ListenerErrorText.line(prefix: "Delivery needs attention:", error: error)), for: destination.id)
         }
     }
 
@@ -385,8 +384,7 @@ final class MarginOutputCoordinator: ObservableObject {
 
     private func markNeedsAccess(_ destination: MarginOutputDestination) {
         accessLost.insert(destination.id)
-        // The page's title says "Needs folder access" and names the folder (#5553).
-        writeStatus(MarginOutputStatus.failure("Reselect it to keep delivering. Your Margins stay safe in the Library."), for: destination.id)
+        writeStatus(MarginOutputStatus.failure("Needs folder access. Reselect the folder to keep delivering to \(destination.name). Your Margins remain safely in the Library."), for: destination.id)
     }
 
     // MARK: - What the listener can do
@@ -408,7 +406,7 @@ final class MarginOutputCoordinator: ObservableObject {
                 return nil
             }
             folderNames[destination.id] = url.lastPathComponent
-            writeStatus(MarginOutputStatus("Nothing is written until you start delivery."), for: destination.id)
+            writeStatus(MarginOutputStatus("Folder set to \(url.lastPathComponent). Send a test note, then start delivery."), for: destination.id)
             return destination
         } catch {
             notice = MarginOutputStatus.failure(ListenerErrorText.line(prefix: "Couldn't use that folder:", error: error))
@@ -504,7 +502,7 @@ final class MarginOutputCoordinator: ObservableObject {
             deliverSoon()
         } else {
             planners[id] = nil
-            writeStatus(MarginOutputStatus("Margins stay in your Library. Nothing new is written here."), for: id)
+            writeStatus(MarginOutputStatus("Paused. Margins stay in your Library and nothing new is written here."), for: id)
             if !isEnabled { stop() }
         }
     }
@@ -526,7 +524,7 @@ final class MarginOutputCoordinator: ObservableObject {
         if !isEnabled { stop() }
     }
 
-    /// Runs one pass for every destination now (a folder page's Try Again, #5553). A grown folder whose notes folder went missing may
+    /// Runs one pass for every destination now ("Retry Delivery"). A grown folder whose notes folder went missing may
     /// make it again (#6004 rule 6, Try Again).
     func retry() async {
         for id in grownFolderMissing { grownRecreate.insert(id); grownPlanners[id] = nil }
@@ -546,7 +544,7 @@ final class MarginOutputCoordinator: ObservableObject {
                 to: folder, destinationID: destination.id
             )
             let file = "Margin-\(ListeningEdition.digest("sample-margin")).md"
-            // A Try Again, a pause or a new folder while the note was writing said something newer: keep that.
+            // A Retry Delivery, a pause or a new folder while the note was writing said something newer: keep that.
             guard statusStamps[id, default: 0] == stamp else { return }
             setStatus(
                 summary.keptEdits > 0
@@ -567,8 +565,8 @@ final class MarginOutputCoordinator: ObservableObject {
 
     static func defaultStatus(for destination: MarginOutputDestination) -> MarginOutputStatus {
         destination.isEnabled
-            ? MarginOutputStatus("The next check is within a minute.")
-            : MarginOutputStatus("Nothing is written until you start delivery.")
+            ? MarginOutputStatus("Delivering. The next check is within a minute.")
+            : MarginOutputStatus("Paused. Send a test note, then start delivery.")
     }
 
     private func setStatus(_ status: MarginOutputStatus, for id: String) {

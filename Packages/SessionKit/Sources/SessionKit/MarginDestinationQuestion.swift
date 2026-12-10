@@ -226,15 +226,6 @@ public final class MarginDestinationQuestion {
         }
     }
 
-    /// The trailing value of Notes & Files' "More Places for Margins" row (#5553): the stored answer only when it isn't
-    /// a notes folder or unset, since the folder rows above it already show where notes go.
-    public var morePlacesValue: String? {
-        switch current {
-        case .notes, nil: return nil
-        case .keepHere, .person, .ai, .club: return settingsValue
-        }
-    }
-
     // MARK: Private
 
     private var storedAnswer: String? {

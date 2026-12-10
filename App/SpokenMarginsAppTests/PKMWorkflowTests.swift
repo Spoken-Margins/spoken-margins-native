@@ -271,8 +271,8 @@ final class PKMWorkflowTests: XCTestCase {
         let written = try notes(in: fixture.folder)
         XCTAssertEqual(written.count, 1)
         XCTAssertTrue(written[0].contains("Said just before switching apps."))
-        XCTAssertFalse(delivery.statuses["vault"]?.message.hasPrefix("Couldn't write notes") == true, delivery.statuses["vault"]?.message ?? "")
-        XCTAssertFalse(relaunched.statuses["vault"]?.message.hasPrefix("Couldn't write notes") == true)
+        XCTAssertFalse(delivery.statuses["vault"]?.message.hasPrefix("Delivery needs attention") == true, delivery.statuses["vault"]?.message ?? "")
+        XCTAssertFalse(relaunched.statuses["vault"]?.message.hasPrefix("Delivery needs attention") == true)
     }
 
     /// #1192: a pass every minute used to rebuild every note, changed or not (37 passes, 142 s in 18 minutes).
