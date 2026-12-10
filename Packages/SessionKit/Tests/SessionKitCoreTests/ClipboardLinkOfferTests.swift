@@ -181,7 +181,12 @@ final class ClipboardLinkOfferTests: XCTestCase {
             ("AI rules reply", rules, .aiRules(rules), .aiRules(rules), .aiRules(rules)),
             ("the app's own prompt", prompt, .assistantPrompt, .assistantPrompt, .assistantPrompt),
             ("unmarked entries", unmarked, .maybeUnmarkedList(unmarked), .maybeUnmarkedList(unmarked), .maybeUnmarkedList(unmarked)),
-            ("text", text, .notALink, .text(title: "Paragraph one about birds.", body: text), notALinkOnBar),
+            // A paragraph in the field was long-pressed in, not typed: it is added as copied text.
+            ("text", text, .notALink, .text(title: "Paragraph one about birds.", body: text),
+             .text(title: "Paragraph one about birds.", body: text)),
+            ("typed words", "hello there", .notALink, .text(title: "hello there", body: "hello there"), notALinkOnBar),
+            ("typed sentence at the length", String(repeating: "w", count: 120), .notALink,
+             .text(title: String(repeating: "w", count: 120), body: String(repeating: "w", count: 120)), notALinkOnBar),
             ("mailto", "mailto:me@example.com", .notALink,
              .unusable(ClipboardIntakeUnusableReason.unsupportedLink(scheme: "mailto").message),
              .unusable(ClipboardIntakeUnusableReason.unsupportedLink(scheme: "mailto").message)),

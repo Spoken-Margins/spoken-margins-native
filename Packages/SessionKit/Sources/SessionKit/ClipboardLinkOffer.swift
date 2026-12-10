@@ -111,6 +111,16 @@ public struct ClipboardLinkOffer: Equatable, Sendable {
     public enum PasteOrigin: Sendable {
         case pasted
         case typed
+
+        /// Text in the field that nobody typed into a one-line link field: it holds a line break or runs past
+        /// `pastedLength` characters. It was pasted there with a long-press, after which the bar shows Add instead of
+        /// Paste, so it is added as copied text rather than refused with "copy them, then tap Paste".
+        public static func looksPastedIntoField(_ text: String) -> Bool {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.contains(where: \.isNewline) || trimmed.count > pastedLength
+        }
+
+        public static let pastedLength = 120
     }
 
     /// What a Paste tap got from the clipboard, decided in one place so the card, Your AI and the Add sheet's bar can't
@@ -123,7 +133,8 @@ public struct ClipboardLinkOffer: Equatable, Sendable {
     ///    links, because a short unmarked block with one link would otherwise be taken as that link.
     /// 4. One web or share link: `.link` on the card and the bar (a book club invite is `.clubInvite`); on Your AI,
     ///    `.notALink` (it takes lists only).
-    /// 5. Copied text: on the bar, `.text` when pasted and `.notALink` when typed; elsewhere `.notALink`.
+    /// 5. Copied text: on the bar, `.text` when pasted (or long-pressed into the field, `looksPastedIntoField`) and
+    ///    `.notALink` when typed; elsewhere `.notALink`.
     /// 6. A link the app can't open: `.unusable` on the bar, `.notALink` on the card. 7. Empty: `.nothingPasted`.
     ///
     /// - Parameter afterParse: true when `readReply` found no list in the text, so steps 1 to 3 are skipped.
@@ -153,7 +164,8 @@ public struct ClipboardLinkOffer: Equatable, Sendable {
             // A club invite's `/c/` link sits on the share hosts: it is joined, never read as a web page (#1799).
             return ClubIncomingLink.parse(url) == .notAClubLink ? .link(url) : .clubInvite(url)
         case .intake(.text(let title, let body)):
-            return surface == .bar && origin == .pasted ? .text(title: title, body: body) : .notALink
+            let pasted = origin == .pasted || PasteOrigin.looksPastedIntoField(text)
+            return surface == .bar && pasted ? .text(title: title, body: body) : .notALink
         case .intake(.unusable(let reason)):
             return surface == .bar ? .unusable(reason.message) : .notALink
         }
