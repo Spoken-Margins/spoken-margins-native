@@ -87,7 +87,7 @@ SHOWN_LABELS = ('automerge', 'needs-mac', 'lane:queued', 'lane:running', 'merge-
 # Mirrors lane_merge_rules.py AUDITED, OWNER_TAP_FILES and OWNER_TAP_PREFIXES; a test keeps them equal.
 AUDITED_CATEGORIES = {'audio': 'audio', 'persistence': 'persistence', 'packet': 'packets'}
 OWNER_TAP_FILES = {'scripts/lane_merge_rules.py'}
-OWNER_TAP_PREFIXES = ('.github/',)
+OWNER_TAP_PREFIXES = ('.github/', 'scripts/ci-', 'scripts/lane_', 'scripts/lane-')
 FAILING = {'failure', 'timed_out', 'startup_failure', 'action_required'}
 NO_VERDICT = {'skipped', 'neutral', 'cancelled', 'stale', None, ''}
 RED, LOOK = 'red', 'look'

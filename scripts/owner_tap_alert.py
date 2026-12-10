@@ -85,7 +85,7 @@ except ImportError:  # pragma: no cover
 # The owner-tap paths (scripts/lane_merge_rules.py OWNER_TAP_FILES, OWNER_TAP_PREFIXES). A test keeps them equal.
 OWNER_LOGIN = 'uncomposed'  # who to @mention; the repo's owner is the org after #2169
 OWNER_TAP_FILES = {'scripts/lane_merge_rules.py'}
-OWNER_TAP_PREFIXES = ('.github/',)
+OWNER_TAP_PREFIXES = ('.github/', 'scripts/ci-', 'scripts/lane_', 'scripts/lane-')
 # The audit formats (scripts/lane_merge_rules.py AUDITS, AUDIT_SHA, CLEAN_AUDIT). A test keeps them equal.
 AUDITS = ('**Codex audit (Astra)', '## Codex audit', '**Claude audit on `')
 AUDIT_SHA = re.compile(r'`([0-9a-f]{7,40})`')

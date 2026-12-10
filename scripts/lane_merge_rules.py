@@ -106,11 +106,12 @@ def audit_blocker(comments: list[dict], head: str) -> str | None:
 
 # Owner rule 2026-10-09 (#1203, #1210): arming and merging a PR that touches the runner itself or anything under
 # .github/ is the owner's tap. The runner can't test itself, and a bad runner or workflow change could wave later
-# PRs through, so a clean audit doesn't let the runner merge these. Other lane paths still merge on an audit.
+# PRs through, so a clean audit doesn't let the runner merge these. Owner, 2026-12-10 (#5928): the CI and lane scripts
+# (scripts/ci-*, scripts/lane_*, scripts/lane-*) are the owner's tap too: "significant enough that it should require my tap".
 OWNER_TAP_FILES = {'scripts/lane_merge_rules.py'}
 
 
-OWNER_TAP_PREFIXES = ('.github/',)
+OWNER_TAP_PREFIXES = ('.github/', 'scripts/ci-', 'scripts/lane_', 'scripts/lane-')
 
 
 def scope_paths(scope: dict) -> list[str]:

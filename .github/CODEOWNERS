@@ -11,6 +11,9 @@
 # CI: workflows, this file, and the merge rules the merge-policy check runs.
 /.github/                       @uncomposed
 /scripts/lane_merge_rules.py    @uncomposed
+/scripts/ci-*                   @uncomposed
+/scripts/lane_*                 @uncomposed
+/scripts/lane-*                 @uncomposed
 # Keeps fork PRs off the self-hosted Macs.
 /ops/runner-guard/              @uncomposed
 # Deploys to the server.
