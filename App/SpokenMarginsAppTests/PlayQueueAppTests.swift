@@ -137,15 +137,19 @@ final class PlayQueueAppTests: XCTestCase {
         defer { model.cancelSleepTimer() }
         XCTAssertEqual(model.sleepTimerState, .armed(mode: .endOfItem, deadline: nil, chapterId: nil))
 
-        finish(model)
+        // The real finish edge, through the snapshot itself, as playback writes it. (Calling `finish(model)` and then
+        // setting a finished snapshot made a second edge after the timer had cleared, and that one advanced.)
+        var playing = model.snapshot
+        playing.phase = .itemPlayback
+        model.snapshot = playing
+        var finished = playing
+        finished.phase = .finished
+        model.snapshot = finished
         await Task.yield()
 
         XCTAssertEqual(model.snapshot.itemId, "item-pill")
         XCTAssertEqual(PlayQueueController.current(model).itemIds, [second, third])
         XCTAssertFalse(model.sleepTimerIsActive, "the timer clears at the end it was set for")
-        var held = model.snapshot
-        held.phase = .finished
-        model.snapshot = held
         XCTAssertEqual(model.chapterRowQueuedNextId, second, "Next is offered on the finished item")
     }
 

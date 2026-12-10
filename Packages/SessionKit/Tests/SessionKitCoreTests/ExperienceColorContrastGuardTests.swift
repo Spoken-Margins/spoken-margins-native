@@ -340,7 +340,9 @@ final class AppColorUsageGuardTests: XCTestCase {
         "listeningAccent@0.75": .audited, "captureBackground@0.78": .audited,
         "primaryAction@0.78": .audited, "softGreen@0.7": .audited,
         // #5623: the empty Margins pane's dashed outline; its words sit inside on white at 10%, not on the dashes.
-        "listeningAccent@0.55": .noText
+        "listeningAccent@0.55": .noText,
+        // #5736: the sleep timer's stop preview strip, the part of each queued item that won't play; a 10 pt capsule, no text.
+        "secondaryText@0.25": .noText
     ]
 
     func testEveryTintTheAppDrawsIsClassified() throws {
