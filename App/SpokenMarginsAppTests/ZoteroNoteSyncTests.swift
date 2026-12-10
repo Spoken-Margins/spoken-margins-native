@@ -101,7 +101,7 @@ final class ZoteroNoteSyncTests: XCTestCase {
     private func makeRig(margins: Int = 2, transport: ((FakeZoteroServer) -> ZoteroNotesAPI.Transport)? = nil) throws -> Rig {
         let library = try Library()
         try library.addPDF(id: "gut", title: "Gut feelings", doi: doi)
-        for index in 1...margins { try library.addMargin(itemId: "gut", id: "m\(index)", words: "Margin number \(index).") }
+        for index in stride(from: 1, through: margins, by: 1) { try library.addMargin(itemId: "gut", id: "m\(index)", words: "Margin number \(index).") }
         let server = FakeZoteroServer()
         let parent = server.addPaper(doi: doi, title: "Gut feelings")
         let suite = "ZoteroNoteSyncTests-\(UUID().uuidString)"
@@ -186,6 +186,26 @@ final class ZoteroNoteSyncTests: XCTestCase {
         XCTAssertNil(sync.snapshot.firstSend)
         XCTAssertFalse(rig.defaults.bool(forKey: ZoteroNoteSync.enabledKey))
         XCTAssertEqual(rig.server.writeRequests, [])
+    }
+
+    /// Audit on 0b2ddba (#4342): switched on before any Margin sat on a paper, the first pass found nothing and asked
+    /// nothing, so a Margin added later raised the question on a loop pass and every pass after waited on a dialog
+    /// only Settings › Zotero shows. The empty pass now settles the question; the later Margin is just sent.
+    func testSwitchedOnWithNothingToSendThenALaterMarginIsSentWithoutAsking() async throws {
+        let rig = try makeRig(margins: 0)
+        let sync = rig.makeSync()
+        let papers = rig.makePapers(sync)
+        attach(sync, rig)
+        _ = await papers.connect(apiKey: FakeZoteroServer.writeKey)
+        turnOnWithoutLoop(sync)
+        await sync.sendPass()
+        XCTAssertNil(sync.snapshot.firstSend, "nothing to send: no dialog")
+        XCTAssertEqual(rig.server.writeRequests, [])
+
+        try rig.library.addMargin(itemId: "gut", id: "m1", words: "A later Margin.")
+        await sync.sendPass()
+        XCTAssertNil(sync.snapshot.firstSend, "the question was settled by the empty pass")
+        XCTAssertEqual(rig.server.notes(parent: rig.parent).count, 1)
     }
 
     // MARK: Burst

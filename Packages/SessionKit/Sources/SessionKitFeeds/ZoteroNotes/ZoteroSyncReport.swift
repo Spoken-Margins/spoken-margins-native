@@ -202,7 +202,23 @@ public struct ZoteroFirstSend: Equatable, Sendable {
 
     /// Asked when this account has never been sent to, the question hasn't been answered, and Margins sit on papers.
     public static func isNeeded(account: ZoteroLedgerAccount, gathering: ZoteroGathering) -> Bool {
-        !account.firstSendAnswered && !account.hasEverSent && !gathering.margins.isEmpty
+        decision(account: account, gathering: gathering) == .ask
+    }
+
+    /// What a pass does about the question.
+    public enum Decision: Equatable, Sendable {
+        /// Already answered or already sent to: send.
+        case send
+        /// Never answered and Margins sit on papers: ask before sending anything.
+        case ask
+        /// Never answered and nothing to send: the question is settled now, with no dialog, so a Margin added later is
+        /// sent by the loop instead of raising the question away from the switch (audit on 0b2ddba, #4342).
+        case settleWithoutAsking
+    }
+
+    public static func decision(account: ZoteroLedgerAccount, gathering: ZoteroGathering) -> Decision {
+        if account.firstSendAnswered || account.hasEverSent { return .send }
+        return gathering.margins.isEmpty ? .settleWithoutAsking : .ask
     }
 
     /// "Send 214 Margins to 38 papers in Zotero?"

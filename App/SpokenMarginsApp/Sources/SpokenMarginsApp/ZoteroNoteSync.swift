@@ -317,7 +317,14 @@ final class ZoteroNoteSync: ObservableObject {
         // Gathering, the DOI reading and the ledger read run off the main actor.
         let gather = Task.detached(priority: .utility) { () throws -> (ZoteroGathering, ZoteroLedgerAccount) in
             let gathering = try ZoteroMarginGatherer.gather(sessions: try store.loadSessions(), repository: store)
-            return (gathering, try ledger.account(userID: userID))
+            var account = try ledger.account(userID: userID)
+            // Switched on with nothing to send: settle the question now, so a Margin added later is sent by the loop
+            // rather than waiting on a dialog that only Settings › Zotero shows.
+            if ZoteroFirstSend.decision(account: account, gathering: gathering) == .settleWithoutAsking {
+                try ledger.recordFirstSendAnswered(userID: userID)
+                account.firstSendAnswered = true
+            }
+            return (gathering, account)
         }
         cancelWork = { gather.cancel() }
         let gathering: ZoteroGathering

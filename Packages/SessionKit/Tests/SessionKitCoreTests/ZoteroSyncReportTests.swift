@@ -237,5 +237,11 @@ final class ZoteroSyncReportTests: XCTestCase {
         var sentBefore = ZoteroLedgerAccount()
         sentBefore.notes["s:m0"] = note("p0", .sent)
         XCTAssertFalse(ZoteroFirstSend.isNeeded(account: sentBefore, gathering: gathering), "the same account again: no dialog")
+
+        XCTAssertEqual(ZoteroFirstSend.decision(account: ZoteroLedgerAccount(), gathering: gathering), .ask)
+        XCTAssertEqual(ZoteroFirstSend.decision(account: ZoteroLedgerAccount(), gathering: ZoteroGathering()), .settleWithoutAsking,
+                       "switched on with nothing to send: settled with no dialog, so a later Margin is sent")
+        XCTAssertEqual(ZoteroFirstSend.decision(account: ZoteroLedgerAccount(firstSendAnswered: true), gathering: ZoteroGathering()), .send)
+        XCTAssertEqual(ZoteroFirstSend.decision(account: sentBefore, gathering: gathering), .send)
     }
 }
