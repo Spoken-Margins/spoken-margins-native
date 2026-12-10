@@ -151,7 +151,7 @@ struct ExperienceAddSourceFlow: View {
                 }
             }
             if FirstSession.shows(.spokenNote, isOn: firstSession, ownMarginCount: 0) {
-                // Spoken Note sits in a slim row of its own under the grid, so the six tiles above keep their rows and
+                // Spoken Note sits in a slim row of its own under the grid, so the tiles above keep their rows and
                 // every way in still fits on screen (#3217, #3108).
                 Button { choose(.spokenNote) } label: {
                     HStack(spacing: 12) {

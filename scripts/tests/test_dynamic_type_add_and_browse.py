@@ -56,11 +56,13 @@ class AddAndBrowseDynamicTypeTests(unittest.TestCase):
         grid = flow[flow.index("LazyVGrid(columns:"):]
         self.assertTrue(grid.startswith("LazyVGrid(columns: dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible())]"))
 
-    def test_the_paste_bar_stacks_at_accessibility_sizes(self):
+    def test_the_paste_bar_stays_one_row_at_accessibility_sizes(self):
+        # #5754, #5876: the bar is capped at accessibility2 and drops its link icon and long placeholder, so it stays
+        # one row on an SE instead of stacking to about 160 pt.
         bar = _strip((APP / "PasteAndGoBar.swift").read_text())
-        self.assertIn("dynamicTypeSize.isAccessibilitySize", bar)
-        self.assertIn("AnyLayout(VStackLayout", bar)
-        self.assertIn("if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }", bar)
+        self.assertIn(".dynamicTypeSize(...DynamicTypeSize.accessibility2)", bar)
+        self.assertIn('dynamicTypeSize.isAccessibilitySize ? "Link" : "Paste text or a link"', bar)
+        self.assertNotIn("VStackLayout", bar)
 
 
 if __name__ == "__main__":

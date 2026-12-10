@@ -70,12 +70,21 @@ final class ShowLinkRuleTests: XCTestCase {
     func testAPageThatNamesAFeedIsAnEpisode() throws {
         let link = "https://show.example.com/episodes/2"
         let result = try resolve(link)
-        if result.status == .playable {
-            XCTAssertNil(ShowLinkRule.offer(copiedURL: link, result: result))
-        }
+        XCTAssertEqual(result.status, .playable, "the page should resolve through the feed it names")
+        XCTAssertNil(ShowLinkRule.offer(copiedURL: link, result: result))
         // The same feed read for a page is still not a show's link, even when the page's result names the feed.
         let feedRead = try resolve(Self.feedURL)
+        XCTAssertNotNil(ShowLinkRule.offer(copiedURL: Self.feedURL, result: feedRead), "the feed itself is the show's link")
         XCTAssertNil(ShowLinkRule.offer(copiedURL: link, result: feedRead), "the copied page is not the feed")
+    }
+
+    /// An Apple `?i=` link names one episode: it is never the show's link, even when its resolution read the show's feed.
+    func testAnAppleEpisodeLinkIsNeverTheShow() throws {
+        let feedRead = try resolve(Self.feedURL)
+        XCTAssertEqual(feedRead.status, .playable)
+        let episode = "https://podcasts.apple.com/us/podcast/episode-2/id123456?i=1000999"
+        XCTAssertNil(ShowLinkRule.offer(copiedURL: episode, result: feedRead))
+        XCTAssertNotNil(ShowLinkRule.offer(copiedURL: "https://podcasts.apple.com/us/podcast/episode-2/id123456", result: feedRead))
     }
 
     func testNothingPlayableOffersNothing() {

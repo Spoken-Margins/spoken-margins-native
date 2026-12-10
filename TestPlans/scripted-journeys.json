@@ -54,14 +54,6 @@
       "journey": "J14: a friend's Margins offered and heard by a listener who heard the episode to its end, marked it complete or never started it; the episode found in the Library after, under the all-items filter, not the default view (#4100, #3794)"
     },
     {
-      "test": "SpokenMarginsAppUITests/Gate1FlowUITests/testAddSourcePresentsEveryTypedIntakeRoute",
-      "journey": "Add Source: every typed intake route is offered (#3217)"
-    },
-    {
-      "test": "SpokenMarginsAppUITests/Gate1FlowUITests/testAmbiguousPodcastImportImmediatelyReplacesAddSourceWithEpisodePicker",
-      "journey": "Add a podcast link: an ambiguous link goes straight to the episode picker"
-    },
-    {
       "test": "SpokenMarginsAppUITests/Gate1FlowUITests/testBatchExportOffersPersistentJumpToDestination",
       "journey": "Export Sessions from the Margins tab: Jump to destination, no remembered folder (#1528, #1939)"
     },
@@ -171,6 +163,14 @@
     {
       "test": "SpokenMarginsAppUITests/J11FirstMinuteJourneyUITests",
       "journey": "J11: a fresh install opens on \"What do you want to hear first?\" and How it works reaches the Welcome and a first Margin (#5602)"
+    },
+    {
+      "test": "SpokenMarginsAppUITests/Gate1FlowUITests/testAddSourcePresentsEveryTypedIntakeRoute",
+      "journey": "Add Source: every typed intake route is offered (#3217) (changed for the Add sheet bar, #5876)"
+    },
+    {
+      "test": "SpokenMarginsAppUITests/Gate1FlowUITests/testAmbiguousPodcastImportImmediatelyReplacesAddSourceWithEpisodePicker",
+      "journey": "Add a podcast link: an ambiguous link goes straight to the episode picker (changed for the Add sheet bar, #5876)"
     }
   ]
 }

@@ -175,7 +175,7 @@
    "entry": {
     "screen": "ExperienceAddSourceFlow",
     "taps_from_launch": 2,
-    "cite": "ExperienceAddSourceFlow.swift:317"
+    "cite": "ExperienceAddSourceFlow.swift:57"
    },
    "output": {
     "kind": "in_app",
@@ -200,7 +200,7 @@
     "design_ref": "#5876 Design 2026-12-10"
    },
    "status": "shipped",
-   "notes": "#5876: the bar at the bottom of the Add sheet ('Paste text or a link', with Paste inside it) replaces Paste & go's row. It calls the same decision table as the Library card (ClipboardLinkOffer.pasteResult), so a copied link, a typed link and copied text all add, and one banner offers the next step. It absorbs two features removed in the same PR: add-source-link (the Link or Podcast tile and form, whose Paste button only filled the field; the bar's field takes typed links, and a failed link can still hand off to Safari, PasteAndGoBar.swift:173) and add-paste-text (the Paste Text tile and form; the bar's Paste adds copied text). First-session Add sheet tiles become Find a Podcast plus Import from Files, with the bar (#5873 starts from that set). Opening the Add sheet 'settles' the Library card (ExperienceLibraryScreen.swift:283-286), except while the card is busy. Entry cite is the pre-#5876 line; the code owner sets the bar's line when it lands.",
+   "notes": "#5876: the bar at the bottom of the Add sheet ('Paste text or a link', with Paste inside it) replaces Paste & go's row. It calls the same decision table as the Library card (ClipboardLinkOffer.pasteResult), so a copied link, a typed link and copied text all add, and one banner offers the next step. It absorbs two features removed in the same PR: add-source-link (the Link or Podcast tile and form, whose Paste button only filled the field; the bar's field takes typed links, and a failed link can still hand off to Safari, PasteAndGoBar.swift:297) and add-paste-text (the Paste Text tile and form; the bar's Paste adds copied text). First-session Add sheet tiles become Find a Podcast plus Import from Files, with the bar (#5873 starts from that set). Opening the Add sheet 'settles' the Library card (ExperienceLibraryScreen.swift:282-286), except while the card is busy.",
    "role": "step"
   },
   {
@@ -559,7 +559,7 @@
     "design_ref": null
    },
    "status": "merged-unproven",
-   "notes": "Was 'Link detected' (Import / Import & Play); #5876 renames it 'Add copied link' with one Paste. Paste always adds, then one banner offers the next step. It joins the Add sheet bar on one decision table (ClipboardLinkOffer.pasteResult), and stays until it has a result, which fixes its silent vanish (#4777). Links only (#1379); text goes through + then Paste. Its 'Your AI's reply' label and 24-hour window are unchanged (#5472). Opening the Add sheet settles it (ExperienceLibraryScreen.swift:283-286), except while it is busy.",
+   "notes": "Was 'Link detected' (Import / Import & Play); #5876 renames it 'Add copied link' with one Paste. Paste always adds, then one banner offers the next step. It joins the Add sheet bar on one decision table (ClipboardLinkOffer.pasteResult), and stays until it has a result, which fixes its silent vanish (#4777). Links only (#1379); text goes through + then Paste. Its 'Your AI's reply' label and 24-hour window are unchanged (#5472). Opening the Add sheet settles it (ExperienceLibraryScreen.swift:282-286), except while it is busy.",
    "role": "step",
    "distinct_because": "offered on the Library before the listener asks, for a copied link only (owner, 2026-10-17); same decision table and result as the Add sheet bar"
   },
@@ -1824,7 +1824,7 @@
    "entry": {
     "screen": "ExperienceLibraryScreen",
     "taps_from_launch": 0,
-    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/ClipboardLinkOfferCard.swift:230"
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/ClipboardLinkOfferCard.swift:272"
    },
    "output": {
     "kind": "in_app",

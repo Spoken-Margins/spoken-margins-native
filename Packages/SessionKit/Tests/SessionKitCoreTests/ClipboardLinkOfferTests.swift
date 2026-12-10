@@ -157,6 +157,9 @@ final class ClipboardLinkOfferTests: XCTestCase {
         let note = String(repeating: "n", count: 270) + " https://example.com/post"
         let text = "Paragraph one about birds.\n\nParagraph two about bees."
         let notALinkOnBar = R.notALink
+        let doc = "https://docs.google.com/document/d/1AbCdEf/edit"
+        let prompt = AssistantSetupPrompt.make(date: Date(timeIntervalSince1970: 1_800_000_000), notes: "", quickFolderName: nil)
+        let rules = #"{"format":"\#(AIRulesReply.format)","rules":[]}"#
         let rows: [(name: String, content: String?, card: R, barPasted: R, barTyped: R)] = [
             ("article", "https://example.com/post", link("https://example.com/post"),
              link("https://example.com/post"), link("https://example.com/post")),
@@ -172,7 +175,11 @@ final class ClipboardLinkOfferTests: XCTestCase {
              link("https://example.com/post"), link("https://example.com/post")),
             ("friend's share link", "https://spokenmargins.com/l/abc123#key", link("https://spokenmargins.com/l/abc123#key"),
              link("https://spokenmargins.com/l/abc123#key"), link("https://spokenmargins.com/l/abc123#key")),
+            // A private doc's copy steps are the import's to show (#2998); the table only sees a link.
+            ("Google Doc", doc, link(doc), link(doc), link(doc)),
             ("marked link list", marked, .linkList(marked), .linkList(marked), .linkList(marked)),
+            ("AI rules reply", rules, .aiRules(rules), .aiRules(rules), .aiRules(rules)),
+            ("the app's own prompt", prompt, .assistantPrompt, .assistantPrompt, .assistantPrompt),
             ("unmarked entries", unmarked, .maybeUnmarkedList(unmarked), .maybeUnmarkedList(unmarked), .maybeUnmarkedList(unmarked)),
             ("text", text, .notALink, .text(title: "Paragraph one about birds.", body: text), notALinkOnBar),
             ("mailto", "mailto:me@example.com", .notALink,
