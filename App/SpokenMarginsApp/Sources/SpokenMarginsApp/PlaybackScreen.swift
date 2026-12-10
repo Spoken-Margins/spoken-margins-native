@@ -46,7 +46,6 @@ struct PlaybackScreen: View {
     @Environment(\.firstRunGuide) private var firstRunGuide
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @Environment(\.playbackOpeningWindow) private var openingWindow
     @State private var selectedPane: PlaybackPane = .now
     @State private var timelineDock = TimelineEditingDock()
     /// The height of the cards pinned over the panes (a friend's Margin, a footnote, the speech ask, the failure tag). The
@@ -56,8 +55,6 @@ struct PlaybackScreen: View {
     @State private var paneAreaHeight: CGFloat = 0
     /// The window around the screen, measured: whether the player splits on a phone held on its side (#5490).
     @State private var splitWindow = PlaybackSplitWindow.unknown
-    /// The window the split is decided from: the host's, known in the first frame (#6098), else the measured one.
-    private var layoutWindow: PlaybackSplitWindow { openingWindow.isMeasured ? openingWindow : splitWindow }
     /// The split's controls column as drawn, the height of its rows, and of the guided-start line at its top: the room the
     /// title has above the rows (#5490).
     @State private var splitColumnHeight: CGFloat = 0
@@ -487,8 +484,8 @@ struct PlaybackScreen: View {
                             // VoiceOver reads the pane and the switch under it before the column (#5490 Design, #5803).
                             .accessibilitySortPriority(activeSplit == nil ? 0 : 1)
                     }
-                    .padding(.leading, activeSplit.map { CGFloat(max($0.leadingInset - layoutWindow.leading, 0)) } ?? 0)
-                    .padding(.trailing, activeSplit.map { CGFloat(max($0.trailingInset - layoutWindow.trailing, 0)) } ?? 0)
+                    .padding(.leading, activeSplit.map { CGFloat(max($0.leadingInset - splitWindow.leading, 0)) } ?? 0)
+                    .padding(.trailing, activeSplit.map { CGFloat(max($0.trailingInset - splitWindow.trailing, 0)) } ?? 0)
                     .padding(.bottom, activeSplit.map { CGFloat($0.extraBottom) } ?? 0)
                     // The split's bar is hidden and an iPhone on its side has no status bar, so the split starts at the top
                     // of the window, the switch and Back `topPadding` below it. Read from the safe area, a hidden bar still
@@ -497,9 +494,7 @@ struct PlaybackScreen: View {
                     .motionAnimation(.smooth(duration: 0.45), value: activeSplit != nil)
                 }
                 // The window around the screen: its size and safe areas decide the split (#5490). The navigation bar is
-                // part of the top safe area here, so the arrangement starts under it. The app's `PlaybackScreenHost`
-                // gives the window before the first frame (#6098); this measurement, which lands a frame later, is the
-                // fallback where the player is mounted without the host.
+                // part of the top safe area here, so the arrangement starts under it.
                 .onGeometryChange(for: PlaybackSplitWindow.self) { geometry in
                     PlaybackSplitWindow(size: geometry.size, safeArea: geometry.safeAreaInsets)
                 } action: { splitWindow = $0 }
@@ -1483,12 +1478,11 @@ struct PlaybackScreen: View {
     /// The split for the measured window, or nil for the stacked layout. With the Timeline editor's keyboard up the
     /// column goes and the pane takes the whole width, the landscape twin of the dock hiding in portrait (#4043).
     private var activeSplit: PlayerSplitLayout.Split? {
-        let window = layoutWindow
-        guard !timelineDock.hidesDock, window.isMeasured else { return nil }
+        guard !timelineDock.hidesDock, splitWindow.isMeasured else { return nil }
         return PlayerSplitLayout.decide(
-            width: Double(window.width), height: Double(window.height),
-            safeLeading: Double(window.leading), safeTrailing: Double(window.trailing),
-            safeBottom: Double(window.bottom), isPhone: UIDevice.current.userInterfaceIdiom == .phone)
+            width: Double(splitWindow.width), height: Double(splitWindow.height),
+            safeLeading: Double(splitWindow.leading), safeTrailing: Double(splitWindow.trailing),
+            safeBottom: Double(splitWindow.bottom), isPhone: UIDevice.current.userInterfaceIdiom == .phone)
     }
 
     /// Whether the item's title heads the split's column, and the show's name under it (#5623 Design): the column's plan

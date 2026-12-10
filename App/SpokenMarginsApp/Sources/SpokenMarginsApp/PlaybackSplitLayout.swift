@@ -51,22 +51,6 @@ extension EnvironmentValues {
     /// On its side, Now's waiting text ("Preparing voice…", or why a start gave up, #5905) while it lasts: the scrubber
     /// row draws it in the times' place, under the bar, as the compact dock does (#5623 Design §5). Nil elsewhere.
     @Entry var playbackScrubberStatus: PlaybackScrubberStatus?
-    /// The window the player opens in, read by `PlaybackScreenHost` in the same layout pass that draws the player, so
-    /// the player's first frame already knows whether to split (#6098). `.unknown` where no host gives it (a test that
-    /// mounts `PlaybackScreen` alone), and the player falls back to its own measurement.
-    @Entry var playbackOpeningWindow = PlaybackSplitWindow.unknown
-}
-
-/// The player as the app shows it: inside a `GeometryReader`, which hands the player its window during layout, before
-/// the first frame is drawn (#6098). The player's own `onGeometryChange` reaches it only after that frame, so opening it
-/// on its side drew the upright layout for about 130 ms and then cross-faded into the split (Test Desk on #6092).
-struct PlaybackScreenHost: View {
-    var body: some View {
-        GeometryReader { geometry in
-            PlaybackScreen()
-                .environment(\.playbackOpeningWindow, PlaybackSplitWindow(size: geometry.size, safeArea: geometry.safeAreaInsets))
-        }
-    }
 }
 
 /// The start's status the split column's scrubber row draws in place of its times (`playbackScrubberStatus`).

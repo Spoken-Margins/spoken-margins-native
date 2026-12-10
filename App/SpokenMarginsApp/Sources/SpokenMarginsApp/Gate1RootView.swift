@@ -32,7 +32,7 @@ struct Gate1RootView: View {
                 case .item:
                     ExperienceItemDetailScreen(backTitle: navigation.selectedRoot.itemBackTitle)
                 case .playback:
-                    PlaybackScreenHost()
+                    PlaybackScreen()
                 case .timeline:
                     ExperienceTimelineRailScreen().announcesScreenChange()
                         .motionTransition(.move(edge: .bottom).combined(with: .opacity))
