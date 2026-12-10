@@ -50,10 +50,12 @@ final class ShowLinkRuleTests: XCTestCase {
 
     func testShowVersusEpisodeTable() throws {
         let show = ShowOffer(feedURL: URL(string: Self.feedURL)!, title: "The Example Show")
+        // `episode` is the title the add plays; nil means nothing plays on its own and the candidate review opens.
         let rows: [(name: String, link: String, items: Int, offer: ShowOffer?, episode: String?)] = [
             ("feed URL", Self.feedURL, 3, show, "Episode 1"),
             ("one-item feed", Self.feedURL, 1, show, "Episode 1"),
             ("Apple show page", "https://podcasts.apple.com/us/podcast/the-example-show/id123456", 3, show, "Episode 1"),
+            // The stub's feed has no item with this Apple id, so the listener picks the episode.
             ("Apple episode (?i=)", "https://podcasts.apple.com/us/podcast/episode-2/id123456?i=1000999", 3, nil, nil),
             ("audio file", "https://cdn.example.com/ep2.mp3", 3, nil, "ep2"),
         ]
@@ -64,7 +66,49 @@ final class ShowLinkRuleTests: XCTestCase {
                 XCTAssertEqual(result.status, .playable, row.name)
                 XCTAssertEqual(result.selectedCandidate?.title.hasPrefix(episode), true,
                                "\(row.name): got \(String(describing: result.selectedCandidate?.title))")
+            } else {
+                XCTAssertEqual(result.status, .needsReview, row.name)
+                XCTAssertFalse(result.candidates.isEmpty, "\(row.name): the review has the show's episodes to pick from")
             }
+        }
+    }
+
+    /// The whole paste table for #5876's Done when 3, one row per kind: what the bar's paste reads the clipboard as
+    /// (`ClipboardLinkOffer.pasteResult`), then, for a link, where the resolved link goes (`CopiedLinkRoute`, which
+    /// `importSourceLinkAsync` follows). A row fails if its kind routes anywhere else.
+    func testCopiedLinkRouteTable() throws {
+        enum Kind: Equatable { case show, episode, article, pdf, review, linkList, text }
+        let marked = #"{"schemaVersion":"\#(LinkListFile.schemaVersion)","entries":[{"url":"https://example.com/a"}]}"#
+        let rows: [(name: String, paste: String, kind: Kind)] = [
+            ("show feed", Self.feedURL, .show),
+            ("Apple show page", "https://podcasts.apple.com/us/podcast/the-example-show/id123456", .show),
+            ("episode page naming its feed", "https://show.example.com/episodes/2", .episode),
+            ("episode audio file", "https://cdn.example.com/ep2.mp3", .episode),
+            ("Apple episode with no match", "https://podcasts.apple.com/us/podcast/episode-2/id123456?i=1000999", .review),
+            ("article", "https://example.com/post", .article),
+            ("PDF", "https://example.com/paper.pdf", .pdf),
+            ("link list", marked, .linkList),
+            ("text", "Paragraph one about birds.\n\nParagraph two about bees.", .text),
+        ]
+        for row in rows {
+            let got: Kind
+            switch ClipboardLinkOffer.pasteResult(for: row.paste, surface: .bar, origin: .pasted) {
+            case .linkList: got = .linkList
+            case .text: got = .text
+            case .link(let url):
+                let link = url.absoluteString
+                switch CopiedLinkRoute.of(copiedURL: link, result: try resolve(link)) {
+                case .show: got = .show
+                case .episode: got = .episode
+                case .article: got = .article
+                case .pdf: got = .pdf
+                case .notAdded: got = .review
+                }
+            case let other:
+                XCTFail("\(row.name): the paste read as \(other)")
+                continue
+            }
+            XCTAssertEqual(got, row.kind, row.name)
         }
     }
 
