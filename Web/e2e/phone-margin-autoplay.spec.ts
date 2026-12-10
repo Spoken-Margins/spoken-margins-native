@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import type { Episode, Margin } from '../src/shared/model.ts';
 import { writePacket } from '../src/packet/write.ts';
+import { ANSWER_OFFERS, ANSWER_OFFERS_KEY } from '../src/app/logic/answer-prompt.ts';
 import { nowTab, serveFixtures, shot } from './fixtures.ts';
 
 const TITLE = 'The tide tables, explained';
@@ -345,6 +346,23 @@ async function fastEpisode(page: Page) {
   }, EPISODE_SPEED);
 }
 
+/**
+ * This browser has seen its two answer offers (#5802), so the sender's landing Margin ends with no "Answer Sam" row. The
+ * row hides the Next Margin pill for its 8 seconds while the episode runs on at the speed above (32 seconds of it), so the
+ * rows below met the pill late or not at all (WebKit: not visible in 10 s) and started the next Margin up to the 0.05 s
+ * early that `pendingStart` allows (84.95 for a Margin at 85, on PR #6066's runs of 2026-12-09). These rows check the
+ * lead-in, not the offer; link-arrival.spec covers the row and the pill coming back after it.
+ */
+async function noAnswerOffer(page: Page) {
+  await page.addInitScript(([key, seen]: [string, number]) => {
+    try {
+      localStorage.setItem(key, String(seen));
+    } catch {
+      // No storage on this page (about:blank): nothing plays there.
+    }
+  }, [ANSWER_OFFERS_KEY, ANSWER_OFFERS] as [string, number]);
+}
+
 const at = (id: string, seconds: number): Margin => ({
   id, episodeId: episode.id, atSeconds: seconds, createdAt: '2026-10-31T10:00:00Z', text: `Margin ${id}.`, voice: voice(),
 });
@@ -359,6 +377,7 @@ for (const row of leadInRows) {
     test.setTimeout(150_000);
     await watchPlays(page, false);
     await fastEpisode(page);
+    await noAnswerOffer(page);
     const trace = await traceMedia(page);
     const nowPlaying = await openFile(page, row.list);
     await startAtLanding(nowPlaying);
