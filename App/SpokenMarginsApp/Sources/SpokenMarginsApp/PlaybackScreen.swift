@@ -396,7 +396,7 @@ struct PlaybackScreen: View {
         .contentMargins(.bottom, pillFloatsOverPane ? CGFloat(NextMarginPillClearance.bottom(
             dockHidden: timelineDock.hidesDock, onNow: selectedPane == .now)) : 0, for: .scrollContent)
         .overlay(alignment: .bottomTrailing) {
-            if pillFloatsOverPane, !timelineDock.hidesDock, !(selectedPane == .now && nowBandShowsBackToPlaying) {
+            if pillDrawnOverPane {
                 NextMarginPill()
             }
         }
@@ -734,6 +734,12 @@ struct PlaybackScreen: View {
 
     private var pillFloatsOverPane: Bool { pillPlacement == .overPane }
 
+    /// Whether the floating pill is mounted over the pane: one value for the overlay and for the end line's Share
+    /// (#6166 audit on 4b667f7), so the end line never gives way to a pill that isn't drawn.
+    private var pillDrawnOverPane: Bool {
+        pillFloatsOverPane && !timelineDock.hidesDock && !(selectedPane == .now && nowBandShowsBackToPlaying)
+    }
+
     private var pillInColumnLane: Bool { pillPlacement == .columnLane && NextMarginPill.isShowing(model: model) }
 
     /// What the column's plan is decided for; a new key waits for the column's new heights.
@@ -1070,9 +1076,10 @@ struct PlaybackScreen: View {
             skimPlaying: model.snapshot.skimBridgeState != nil, pillIsShareCallout: endSharePillShowing)
     }
 
-    /// Whether the floating Margins pill is showing its end-of-item share callout (#6157), as `NextMarginPill` decides.
+    /// Whether the floating Margins pill is on screen as its end-of-item share callout (#6157): mounted over this pane
+    /// (`pillDrawnOverPane`, the overlay's own test) and in its `.share` shape, as `NextMarginPill` decides.
     private var endSharePillShowing: Bool {
-        guard !model.recordingNavigationIsLocked else { return false }
+        guard pillDrawnOverPane, !model.recordingNavigationIsLocked else { return false }
         if case .share = MarginsTabSource(model: model).pillState(model: model) { return true }
         return false
     }
@@ -1945,7 +1952,7 @@ struct PlaybackScreen: View {
         }
     }
 
-    static let endLineShareIdentifier = "playback.endLine.share"
+    static let endLineShareIdentifier = "playback.endShare.button"
     private static let transportFlankGap: CGFloat = 6
     private static let flankedSkipSpacing: CGFloat = 14
 
@@ -1982,6 +1989,9 @@ struct PlaybackScreen: View {
             }
             .foregroundStyle(.white)
             .buttonStyle(.plain)
+            // The glyph stops growing at xLarge, so the slot stays 44 pt: at accessibility5 it grew to 67 pt and ran
+            // under skip forward (branch-t3 on db9800e). The Large Content Viewer shows it full size.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
             .accessibilityShowsLargeContentViewer()
             .frame(width: TapTarget.minimum)
         } else {

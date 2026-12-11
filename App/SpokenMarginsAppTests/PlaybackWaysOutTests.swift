@@ -41,8 +41,11 @@ final class PlaybackWaysOutTests: XCTestCase {
                     defer { mounted.close() }
                     let end = try await mounted.waitForNode("End Share in \(name)") { $0.identifier == Self.endShare }
                     let nodes = mounted.nodes()
-                    XCTAssertEqual(nodes.filter { $0.identifier == "playback.shareMargins.button" }.count, 1, "\(name): top right Share")
-                    XCTAssertEqual(nodes.filter { $0.identifier == Self.endShare }.count, 1, "\(name): end Share")
+                    // Places, not nodes: a toolbar button can be vended twice (its bar host and its SwiftUI element) at
+                    // one frame, which branch-t3 on db9800e counted as two Shares. A second Share is a second place.
+                    XCTAssertEqual(Self.places(nodes, "playback.shareMargins.button"), 1, "\(name): top right Share at "
+                                   + "\(nodes.filter { $0.identifier == "playback.shareMargins.button" }.map(\.frame))")
+                    XCTAssertEqual(Self.places(nodes, Self.endShare), 1, "\(name): end Share")
                     XCTAssertEqual(nodes.filter { $0.identifier == "playback.export.button" }.count, 1, "\(name): Export count")
                     XCTAssertEqual(nodes.filter { $0.identifier == "playback.markComplete.button" }.count,
                                    phase == .finished ? 0 : 1, "\(name): Mark complete")
@@ -174,6 +177,14 @@ final class PlaybackWaysOutTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// How many distinct places on screen draw a node with this identifier, to the point.
+    private static func places(_ nodes: [AccessibilityNode], _ identifier: String) -> Int {
+        Set(nodes.filter { $0.identifier == identifier }.map { node in
+            let f = node.frame
+            return [f.minX, f.minY, f.width, f.height].map { Int($0.rounded()) }
+        }).count
+    }
 
     private func makeModel(phase: SessionPhase, session: Bool) -> Gate1AppModel {
         let database = FileManager.default.temporaryDirectory
