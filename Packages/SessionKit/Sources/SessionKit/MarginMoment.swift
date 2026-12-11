@@ -262,6 +262,19 @@ public struct MarginMomentSequence: Sendable, Equatable {
         return target.mediaTimeMs - current
     }
 
+    /// Whether a list row for `marginId` may say "Playing" with the source at `position` (#6154): its voice has the floor,
+    /// or it is the target and the source is inside its own run-up, so the lead-in the listener hears is that Margin's.
+    /// A target still far ahead is not playing. A review keeps its next Margin as `target` from the moment the one before
+    /// it ends, so on Build 39 a friend's Margin at 12:00 said "Playing" from 1:36 on, and the row hid its jump button.
+    public func showsPlaying(marginId: String, atPosition position: Int?) -> Bool {
+        if case .playingMargin(let playingId) = phase { return playingId == marginId }
+        guard phase == .leadIn, target.marginId == marginId, unplayed.contains(target), let position else { return false }
+        let runUpStart = max(0, target.mediaTimeMs - leadInMs(for: target))
+        // The seek to the run-up's start can land a little early, and a tick can carry the source a little past the
+        // Margin before the voice takes the floor: the same slack the crossing rule allows.
+        return position >= runUpStart - Self.maxTickAdvanceMs && position <= target.mediaTimeMs + Self.maxTickAdvanceMs
+    }
+
     /// The coming-up card's source-time countdown, rounded up to avoid promising an early arrival.
     /// Before the first progress reading, show the planned lead-in rather than hiding the cue.
     public func targetCountdown(currentMediaTimeMs: Int?) -> String? {
