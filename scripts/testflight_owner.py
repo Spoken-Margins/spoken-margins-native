@@ -239,16 +239,14 @@ def survey_groups(get, app, holder):
     return group, problems
 
 
-def create_group(asc, app, holder, first, last):
-    """The group of one: internal, automatic distribution, feedback on, then the account holder as its tester."""
+def create_group(asc, app):
+    """The group of one: internal, automatic distribution, feedback on. `group` then adds the account holder."""
     made = asc.send('POST', '/v1/betaGroups', {'data': {
         'type': 'betaGroups',
         'attributes': {'name': GROUP_NAME, 'isInternalGroup': True, 'hasAccessToAllBuilds': True,
                        'feedbackEnabled': True},
         'relationships': {'app': {'data': {'type': 'apps', 'id': app}}}}})
-    group_id = made['data']['id']
-    add_holder(asc, group_id, holder, first, last)
-    return group_id
+    return made['data']['id']
 
 
 def add_holder(asc, group_id, holder, first, last):
@@ -264,6 +262,36 @@ def add_holder(asc, group_id, holder, first, last):
             'type': 'betaTesters',
             'attributes': {'email': holder, 'firstName': first, 'lastName': last},
             'relationships': {'betaGroups': {'data': [{'type': 'betaGroups', 'id': group_id}]}}}})
+
+
+READ_BACK_TRIES = 6
+ADD_WINDOW = 600  # of wait's --timeout, the part kept for adding the build to the group after it is processed
+READ_BACK_PAUSE = 20
+
+
+def holder_add(add):
+    """Runs ADD (putting the account holder in the group). Run 48829305386 (#6164) got 409 "Tester(s) cannot be
+    assigned", and the next run four minutes later read the holder in the group: Apple's tester list lags its writes,
+    so a 409 is judged by what reads back afterwards. Returns Apple's refusal, for the failure if nothing reads back."""
+    try:
+        add()
+    except testers.Failure as error:
+        if error.status != 409:
+            raise
+        print(f'::warning::{error}; reading the group again')
+        return [f'App Store Connect said: {error}']
+    return []
+
+
+def read_back(check, sleep=time.sleep):
+    """True once CHECK holds, read up to READ_BACK_TRIES times READ_BACK_PAUSE seconds apart (two minutes): App Store
+    Connect can take a moment to show its own writes."""
+    for attempt in range(READ_BACK_TRIES):
+        if check():
+            return True
+        if attempt < READ_BACK_TRIES - 1:
+            sleep(READ_BACK_PAUSE)
+    return False
 
 
 # ---- Commands ---------------------------------------------------------------------------------------------------
@@ -304,26 +332,33 @@ def plan(args, asc=None, run=git, gate_gh=None, ancestor=is_ancestor):
     return 0
 
 
-def group(args, asc=None):
+def group(args, asc=None, sleep=time.sleep):
     asc = asc or testers.Asc()
     app = upload.app_id(asc.get)
     holder, first, last = account_holder(asc.get)
     found, problems = survey_groups(asc.get, app, holder)
     if found is not None and problems == [NO_HOLDER]:
-        add_holder(asc, found['id'], holder, first, last)
+        refused = holder_add(lambda: add_holder(asc, found['id'], holder, first, last))
+        settled = read_back(lambda: survey_groups(asc.get, app, holder)[1] == [], sleep)
         found, problems = survey_groups(asc.get, app, holder)
-        if problems:
-            raise Failure('the account holder did not read back in the group: ' + '; '.join(problems))
+        if not settled or problems:
+            raise Failure('the account holder did not read back in the group: ' + '; '.join(problems + refused))
         summary(f'Put the account holder back in "{GROUP_NAME}"; it holds only them now.')
         write_outputs(group=found['id'])
         return 0
     if problems:
         raise Failure('; '.join(problems))
     if found is None:
-        group_id = create_group(asc, app, holder, first, last)
+        group_id = create_group(asc, app)
+        refused = holder_add(lambda: add_holder(asc, group_id, holder, first, last))
+
+        def is_ours():
+            got, issues = survey_groups(asc.get, app, holder)
+            return got is not None and got['id'] == group_id and not issues
+        read_back(is_ours, sleep)
         found, problems = survey_groups(asc.get, app, holder)
         if problems or found is None or found['id'] != group_id:
-            raise Failure('the new group did not read back as a group of one: ' + '; '.join(problems))
+            raise Failure('the new group did not read back as a group of one: ' + '; '.join(problems + refused))
         summary(f'Created "{GROUP_NAME}": internal, automatic distribution, the account holder only.')
     else:
         summary(f'"{GROUP_NAME}" exists and holds only the account holder.')
@@ -332,13 +367,25 @@ def group(args, asc=None):
 
 
 def wait(args, asc=None, sleep=time.sleep, clock=time.monotonic):
+    """One ceiling, --timeout, covers processing and the add: App Store Connect can list a build VALID and still answer
+    404 to adding it to a group for a few minutes (run 48830068216, #6164), so the add is tried again until then."""
     asc = asc or testers.Asc()
     app = upload.app_id(asc.get)
-    build = testers.wait_until_processed(asc.get, app, args.build, args.timeout, sleep=sleep, clock=clock)
-    if not testers.group_has_build(asc.get, app, args.group, args.build):
-        asc.send('POST', f'/v1/betaGroups/{args.group}/relationships/builds',
-                 {'data': [{'type': 'builds', 'id': build['id']}]})
-        if not testers.group_has_build(asc.get, app, args.group, args.build):
+    deadline = clock() + args.timeout
+    # Keep part of the ceiling for the add, so a slow processing never leaves it a single try (#6164 review).
+    processing = args.timeout - min(ADD_WINDOW, args.timeout // 3)
+    build = testers.wait_until_processed(asc.get, app, args.build, processing, sleep=sleep, clock=clock)
+    in_group = lambda: testers.group_has_build(asc.get, app, args.group, args.build)  # noqa: E731
+    try:
+        added = testers.add_build_to_group(asc, args.group, build['id'], deadline, already=in_group, sleep=sleep,
+                                           clock=clock)
+    except testers.Failure as error:
+        if error.status == 404:
+            raise Failure(f'App Store Connect still did not know Build {args.build} to add it to "{GROUP_NAME}" '
+                          f'{args.timeout} s after the upload: {error}') from error
+        raise
+    if added:
+        if not read_back(in_group, sleep):
             raise Failure(f'Build {args.build} is still not in "{GROUP_NAME}" after adding it')
         summary(f'Added Build {args.build} to "{GROUP_NAME}" (automatic distribution had not).')
     others = [g for g in testers.all_groups(asc.get, app)

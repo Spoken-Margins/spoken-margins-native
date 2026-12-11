@@ -233,6 +233,23 @@ class Assign(unittest.TestCase):
                                     ('POST', '/v1/betaAppReviewSubmissions')])
         self.assertIn('Build 39', asc.whats_new)
 
+    def test_a_404_adding_the_build_to_a_group_is_tried_again(self):
+        # The same lag as the owner's group of one (#6164): Apple can answer 404 to a build it lists as processed.
+        asc = FakeAsc()
+        real_send, refused = asc.send, {'n': 0}
+
+        def lagging(method, path, payload):
+            if path == '/v1/betaGroups/g-int/relationships/builds' and refused['n'] < 2:
+                refused['n'] += 1
+                asc.sent.append((method, path))
+                raise tt.Failure(f'App Store Connect answered 404 to POST {path}: no resource', status=404)
+            return real_send(method, path, payload)
+        asc.send = lagging
+        code, text = quiet(tt.assign, SimpleNamespace(build=39, expect='g-int,g-pub'), asc=asc,
+                           run=fake_git(FLAGS_OFF), today=TODAY, sleep=lambda s: None, clock=lambda: 0)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(sum(1 for m, p in asc.sent if p == '/v1/betaGroups/g-int/relationships/builds'), 3)
+
     def test_a_rerun_after_everything_is_done_sends_nothing(self):
         asc = FakeAsc(holding={'g-int', 'g-pub'}, whats_new='x', state='IN_BETA_TESTING')
         code, _ = quiet(tt.assign, SimpleNamespace(build=39, expect='g-int,g-pub'), asc=asc,
