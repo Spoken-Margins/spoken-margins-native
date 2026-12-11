@@ -52,7 +52,7 @@ struct ExperienceAddSourceFlow: View {
                     }
                     // The bar is this ScrollView's own inset, so the content inset includes it and the last tile scrolls
                     // clear of it at every text size (#5754, #5876).
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                    .overlay(alignment: .bottom) {
                         if showsPasteAndGo {
                             PasteAndGoBar { dismiss() }
                         }

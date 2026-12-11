@@ -42,7 +42,7 @@ struct PasteAndGoBar: View {
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea(edges: .bottom)
         }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+
         .background {
             // Only a list this bar's own Paste started moves it: the Library card and Your AI share the arrival, and the
             // card's list once closed this sheet when the sheet was opened over it (#5472).
