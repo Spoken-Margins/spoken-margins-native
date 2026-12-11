@@ -165,6 +165,7 @@ struct ExperienceItemDetailScreen: View {
             .frame(maxWidth: .infinity)
             )
         }
+        .friendCardsVisibleTop(friendCardsPlace)
         // The main listening button stays pinned at the bottom, within thumb reach, above the mini player (#149).
         .safeAreaInset(edge: .bottom, spacing: 0) { AnyView(pinnedStart) }
         .background(AppColors.bone)

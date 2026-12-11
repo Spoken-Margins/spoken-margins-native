@@ -1,8 +1,9 @@
 import SessionKit
 import SwiftUI
 
-/// Keeps the item screen on the friends' cards when one leaves (#6141): the cards say whether their top has scrolled
-/// above the visible part of the page, and when the list changes the page asks `FriendCardLeaving` where to go.
+/// Keeps the item screen on the friends' cards when one leaves (#6141): the cards report where they sit in the scroll
+/// view, the page reports where its visible part starts (under the navigation bar), and when the list changes the page
+/// asks `FriendCardLeaving` where to go.
 ///
 /// A reference the views never observe: scrolling writes to it, and no write redraws the page.
 @MainActor
@@ -14,16 +15,26 @@ final class FriendCardsPlace {
 
     static func cardID(_ layerID: String) -> String { "item.friendCard.\(layerID)" }
 
-    private var topPassed: Set<String> = []
-
-    fileprivate func card(_ layerID: String, topPassed passed: Bool) {
-        if passed { topPassed.insert(layerID) } else { topPassed.remove(layerID) }
+    /// A card's top and bottom in the scroll view's space, in whole points.
+    fileprivate struct Edges: Equatable {
+        let top: Int
+        let bottom: Int
     }
 
-    /// Moves the page when a card the listener had scrolled into has left; otherwise leaves it where it is.
+    /// Where the visible part starts in the scroll view's space: its top inset.
+    var visibleTop: Double = 0
+    private var edges: [String: Edges] = [:]
+
+    fileprivate func card(_ layerID: String, at edges: Edges) { self.edges[layerID] = edges }
+
+    /// Moves the page when a card the screen was on has left; otherwise leaves it where it is.
     func cardsChanged(from before: FriendCardLeaving.Cards, to after: FriendCardLeaving.Cards, page: ScrollViewProxy) {
-        let target = FriendCardLeaving.target(from: before, to: after, topPassed: topPassed)
-        topPassed.formIntersection(after.cardIds)
+        let holding = Set(before.cardIds.filter { id in
+            guard let card = edges[id] else { return false }
+            return FriendCardLeaving.Position(top: Double(card.top), bottom: Double(card.bottom), visibleTop: visibleTop) == .holdsScreen
+        })
+        let target = FriendCardLeaving.target(from: before, to: after, holdingScreen: holding)
+        edges = edges.filter { after.cardIds.contains($0.key) }
         switch target {
         case .card(let layerID): page.scrollTo(Self.cardID(layerID), anchor: .top)
         case .friendsHeading: page.scrollTo(Self.headingID, anchor: .top)
@@ -34,18 +45,29 @@ final class FriendCardsPlace {
 }
 
 extension View {
-    /// A friend's card on the item screen: the id the page scrolls to, and whether its top is above the visible part.
+    /// A friend's card on the item screen: the id the page scrolls to, and where it sits against the visible part.
     /// Nothing elsewhere (`place` nil), such as the Timeline's list of friends' layers.
     @ViewBuilder
     func friendCardPlace(_ layerID: String, in place: FriendCardsPlace?) -> some View {
         if let place {
             id(FriendCardsPlace.cardID(layerID))
-                // A Bool, so the action runs when the top crosses the edge, not on every frame of a scroll.
-                .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView(axis: .vertical)).minY < 0 } action: { passed in
-                    place.card(layerID, topPassed: passed)
+                // Whole points, and a write to an unobserved object: a scroll redraws nothing.
+                .onGeometryChange(for: FriendCardsPlace.Edges.self) { proxy in
+                    let frame = proxy.frame(in: .scrollView(axis: .vertical))
+                    return .init(top: Int(frame.minY.rounded(.down)), bottom: Int(frame.maxY.rounded(.up)))
+                } action: { edges in
+                    place.card(layerID, at: edges)
                 }
         } else {
             self
+        }
+    }
+
+    /// The item page: where its visible part starts, for `FriendCardsPlace`.
+    func friendCardsVisibleTop(_ place: FriendCardsPlace) -> some View {
+        // The offset rides along so the inset is read once the page has scrolled, whether or not the inset ever changes.
+        onScrollGeometryChange(for: [Double].self) { [Double($0.contentInsets.top), Double($0.contentOffset.y.rounded())] } action: {
+            _, reading in place.visibleTop = reading[0]
         }
     }
 }

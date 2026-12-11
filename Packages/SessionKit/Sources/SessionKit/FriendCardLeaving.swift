@@ -5,9 +5,10 @@ import Foundation
 /// this sender") left the screen on whatever came a card's height further down: at AX5, the Listening sessions, about
 /// 1,000 points below the next friend's card.
 ///
-/// A card whose top was still on screen needs nothing: the next card moves up into its place in view. A card whose top
-/// had scrolled above the visible part hands the screen to the next card's top, to the friends' heading when no card
-/// follows it, and to where the cards were when none are left.
+/// Only a card the screen was on moves the page: its top above the visible part and its bottom still in it. It hands
+/// the screen to the next card's top, to the friends' heading when no card follows it, and to where the cards were when
+/// none are left. A card whose top was on screen needs nothing, since the next card moves up into its place in view, and
+/// a card wholly above the screen leaves the page as it was.
 public enum FriendCardLeaving {
     /// The friends' cards on one item, in the order the screen draws them.
     public struct Cards: Equatable, Sendable {
@@ -29,13 +30,26 @@ public enum FriendCardLeaving {
         case whereCardsWere
     }
 
-    /// Nil when the page should stay where it is: another item, no card gone, or only cards whose tops were on screen.
-    /// `topPassed` holds the cards whose top was above the visible part of the page when they left.
-    public static func target(from before: Cards, to after: Cards, topPassed: Set<String>) -> Target? {
+    /// Where a card sits against the visible part of the page.
+    public enum Position: Equatable, Sendable {
+        /// Its top is on screen, or below it.
+        case topShown
+        /// Its top is above the visible part and the rest reaches into it: the screen is on this card.
+        case holdsScreen
+        /// Wholly above the visible part.
+        case above
+
+        public init(top: Double, bottom: Double, visibleTop: Double) {
+            if top >= visibleTop { self = .topShown } else if bottom > visibleTop { self = .holdsScreen } else { self = .above }
+        }
+    }
+
+    /// Nil when the page should stay where it is: another item, no card gone, or no card gone that the screen was on.
+    /// `holdingScreen` holds the cards that were `.holdsScreen` when the list changed.
+    public static func target(from before: Cards, to after: Cards, holdingScreen: Set<String>) -> Target? {
         guard before.itemId == after.itemId else { return nil }
         let remaining = Set(after.cardIds)
-        // The lowest card that left with its top scrolled past: the screen was on it, or on something below it.
-        guard let index = before.cardIds.lastIndex(where: { !remaining.contains($0) && topPassed.contains($0) }) else {
+        guard let index = before.cardIds.firstIndex(where: { !remaining.contains($0) && holdingScreen.contains($0) }) else {
             return nil
         }
         if let next = before.cardIds[index...].first(where: remaining.contains) { return .card(next) }

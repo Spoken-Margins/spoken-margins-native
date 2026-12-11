@@ -28,24 +28,12 @@ final class FriendCardLeavingLayoutTests: XCTestCase {
 
     /// The report's case: two friends, scrolled into Ana's card at AX5, Ana's card goes; the screen shows Ben's card.
     func testAtAX5TheScreenLandsOnTheNextFriendsCard() async throws {
-        let (model, coordinator) = try openItemWithFriends(["ana", "ben"])
-        let mounted = try mount(model: model, coordinator: coordinator, size: .accessibilityExtraExtraExtraLarge)
-        defer { mounted.close() }
-        let scroll = try await pageScrollView(mounted)
-        let ana = try await mounted.waitForNode("Ana's card") { $0.identifier == provenanceID("ana") }
-        let benBefore = try XCTUnwrap(windowNode(mounted, provenanceID("ben")))
-        XCTAssertGreaterThan(benBefore.frame.minY - ana.frame.minY, 700, "at AX5 a card is taller than the screen: the report's case")
+        try await hideAnaAtAX5(cardTopAboveTheScreen: 400)
+    }
 
-        try await scrollContent(scroll, in: mounted, toTop: windowFrame(ana, in: mounted).minY + 400)
-        try await hideSender(of: "ana", model: model, coordinator: coordinator)
-        try await settle(scroll)
-
-        let shown = shownFrame(of: scroll, in: mounted.window)
-        let ben = try XCTUnwrap(windowNode(mounted, provenanceID("ben")), "Ben's card is still on the page")
-        XCTAssertTrue(
-            ben.frame.minY >= shown.minY - 1 && ben.frame.minY <= shown.minY + 120,
-            "Ben's card heads the screen: its top at \(ben.frame.minY), the shown part \(shown.minY)...\(shown.maxY)"
-        )
+    /// The same with Ana's top only just hidden, under the navigation bar: the visible part starts below the bar.
+    func testAtAX5ACardTopJustUnderTheBarStillLandsOnTheNextCard() async throws {
+        try await hideAnaAtAX5(cardTopAboveTheScreen: 40)
     }
 
     /// The only friend's card goes at AX5: the screen shows where the cards were, the section that followed them at its
@@ -63,34 +51,33 @@ final class FriendCardLeavingLayoutTests: XCTestCase {
                                  "something is drawn below the card")
         let nextKey = try XCTUnwrap(key(next))
 
-        try await scrollContent(scroll, in: mounted, toTop: windowFrame(ana, in: mounted).minY + 400)
+        try await scrollContent(scroll, in: mounted, toTop: windowFrame(ana, in: mounted).minY - cardPadding + 400)
         try await hideSender(of: "ana", model: model, coordinator: coordinator)
-        try await settle(scroll)
 
+        let after = try await settledNode(mounted, scroll, nextKey) { key($0) == nextKey }
         let shown = shownFrame(of: scroll, in: mounted.window)
-        let after = try XCTUnwrap(windowNodes(mounted).first { key($0) == nextKey }, "\(nextKey) is still on the page")
         XCTAssertTrue(
             after.frame.minY >= shown.minY - 1 && after.frame.minY <= shown.minY + 120,
             "\(nextKey) heads the screen where the card was: its top at \(after.frame.minY), the shown part \(shown.minY)...\(shown.maxY)"
         )
     }
 
-    /// At the default size, with Ana's top on screen, the page stays put and Ben's card moves up into her card's place.
+    /// At the default size, with Ana's top on screen just under the bar, the page stays put and Ben's card moves up into
+    /// her card's place.
     func testAtTheDefaultSizeACardWhoseTopIsOnScreenLeavesThePageWhereItIs() async throws {
         let (model, coordinator) = try openItemWithFriends(["ana", "ben"])
         let mounted = try mount(model: model, coordinator: coordinator, size: .large)
         defer { mounted.close() }
         let scroll = try await pageScrollView(mounted)
         let ana = try await mounted.waitForNode("Ana's card") { $0.identifier == provenanceID("ana") }
-        try await scrollContent(scroll, in: mounted, toTop: windowFrame(ana, in: mounted).minY - 60)
+        try await scrollContent(scroll, in: mounted, toTop: windowFrame(ana, in: mounted).minY - cardPadding - 30)
         let offset = scroll.contentOffset.y
         let anaTop = try XCTUnwrap(windowNode(mounted, provenanceID("ana"))).frame.minY
 
         try await hideSender(of: "ana", model: model, coordinator: coordinator)
-        try await settle(scroll)
 
+        let ben = try await settledNode(mounted, scroll, "Ben's card") { $0.identifier == provenanceID("ben") }
         let shown = shownFrame(of: scroll, in: mounted.window)
-        let ben = try XCTUnwrap(windowNode(mounted, provenanceID("ben")), "Ben's card is still on the page")
         XCTAssertTrue(shown.contains(CGPoint(x: ben.frame.midX, y: ben.frame.minY + 1)),
                       "Ben's card is on screen: its top at \(ben.frame.minY), the shown part \(shown.minY)...\(shown.maxY)")
         let maxOffset = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
@@ -100,9 +87,29 @@ final class FriendCardLeavingLayoutTests: XCTestCase {
         }
     }
 
-    // MARK: - Fixtures
+    /// Two friends at AX5, Ana's card top `cardTopAboveTheScreen` points above the visible part; Ana's card goes, and
+    /// Ben's card heads the screen.
+    private func hideAnaAtAX5(cardTopAboveTheScreen: CGFloat) async throws {
+        let (model, coordinator) = try openItemWithFriends(["ana", "ben"])
+        let mounted = try mount(model: model, coordinator: coordinator, size: .accessibilityExtraExtraExtraLarge)
+        defer { mounted.close() }
+        let scroll = try await pageScrollView(mounted)
+        let ana = try await mounted.waitForNode("Ana's card") { $0.identifier == provenanceID("ana") }
+        let benBefore = try XCTUnwrap(windowNode(mounted, provenanceID("ben")))
+        XCTAssertGreaterThan(benBefore.frame.minY - ana.frame.minY, 700, "at AX5 a card is taller than the screen: the report's case")
 
-    private func provenanceID(_ layerID: String) -> String { "build23.imported.layer.\(layerID).provenance" }
+        try await scrollContent(scroll, in: mounted, toTop: windowFrame(ana, in: mounted).minY - cardPadding + cardTopAboveTheScreen)
+        try await hideSender(of: "ana", model: model, coordinator: coordinator)
+
+        let ben = try await settledNode(mounted, scroll, "Ben's card") { $0.identifier == provenanceID("ben") }
+        let shown = shownFrame(of: scroll, in: mounted.window)
+        XCTAssertTrue(
+            ben.frame.minY >= shown.minY - 1 && ben.frame.minY <= shown.minY + 120,
+            "Ben's card heads the screen: its top at \(ben.frame.minY), the shown part \(shown.minY)...\(shown.maxY)"
+        )
+    }
+
+    // MARK: - Fixtures
 
     /// "item-pill" with one friend's card per id, each from its own sender and named for it; the screen open on it.
     private func openItemWithFriends(_ ids: [String]) throws -> (Gate1AppModel, Build23SharingCoordinator) {
@@ -194,6 +201,26 @@ final class FriendCardLeavingLayoutTests: XCTestCase {
         }
     }
 
+    /// The card's inset from its surface's edge to its heading (`ExperienceSurface`'s padding).
+    private let cardPadding: CGFloat = 16
+
+    /// Waits on the state: the page at rest, then the node's frame the same on three reads in a row, so a card still
+    /// fading or moving up (#5818) is read where it ends.
+    private func settledNode(_ mounted: MountedTree, _ scroll: UIScrollView, _ description: String,
+                             _ matches: @escaping (AccessibilityNode) -> Bool) async throws -> AccessibilityNode {
+        try await settle(scroll)
+        var last: CGRect?
+        var sameReads = 0
+        var found: AccessibilityNode?
+        try await pollUntil(timeout: .seconds(20), pollEvery: .milliseconds(50)) {
+            found = windowNodes(mounted).first(where: matches)
+            sameReads = found != nil && found?.frame == last ? sameReads + 1 : 0
+            last = found?.frame
+            return sameReads >= 2
+        }
+        return try XCTUnwrap(found, "\(description) is still on the page")
+    }
+
     /// The part of the scroll view that shows content: its frame less the bars and the pinned start.
     private func shownFrame(of scroll: UIScrollView, in window: UIWindow) -> CGRect {
         scroll.convert(scroll.bounds.inset(by: scroll.adjustedContentInset), to: window)
@@ -214,10 +241,13 @@ final class FriendCardLeavingLayoutTests: XCTestCase {
     private func windowNode(_ mounted: MountedTree, _ identifier: String) -> AccessibilityNode? {
         windowNodes(mounted).first { $0.identifier == identifier }
     }
+}
 
-    private func key(_ node: AccessibilityNode) -> String? {
-        if let id = node.identifier, !id.isEmpty { return "id \(id)" }
-        if let label = node.label, !label.isEmpty { return "label \(label)" }
-        return nil
-    }
+private func provenanceID(_ layerID: String) -> String { "build23.imported.layer.\(layerID).provenance" }
+
+/// A node's name for finding it again: its identifier, else its label.
+private func key(_ node: AccessibilityNode) -> String? {
+    if let id = node.identifier, !id.isEmpty { return "id \(id)" }
+    if let label = node.label, !label.isEmpty { return "label \(label)" }
+    return nil
 }
