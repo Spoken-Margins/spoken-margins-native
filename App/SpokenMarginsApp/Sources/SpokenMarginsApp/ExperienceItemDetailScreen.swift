@@ -81,6 +81,8 @@ struct ExperienceItemDetailScreen: View {
     @State private var linkNoticeSentItemID: String?
     /// "Keep Sam’s readings together" under the friend's intro, from the second packet from one sender (#5033).
     @StateObject private var senderOffer = SenderCollectionOfferPresenter()
+    /// Which friends' cards have scrolled past, so the page stays on the cards when one leaves (#6141).
+    @State private var friendCardsPlace = FriendCardsPlace()
     private let episodeLinker = ImportedFileEpisodeLinker()
 
     /// Finds whether the open item is a PDF, or a Word document with a kept original (#4338, #4595). A PDF needs only the
@@ -134,8 +136,22 @@ struct ExperienceItemDetailScreen: View {
         }
     }
 
-    /// The scrolling page, its pinned start controls and its header.
+    /// The page, read for scrolling: a scroll view keeps its offset when a friend's card above the visible part leaves, so
+    /// the page goes back to the cards itself (#6141, `FriendCardsPlace`).
     private var chrome: some View {
+        ScrollViewReader { reader in
+            AnyView(page.onChange(of: friendCards) { before, after in
+                friendCardsPlace.cardsChanged(from: before, to: after, page: reader)
+            })
+        }
+    }
+
+    private var friendCards: FriendCardLeaving.Cards {
+        .init(itemId: model.selectedItem.id, cardIds: sharingCoordinator.importedLayers.map(\.id))
+    }
+
+    /// The scrolling page, its pinned start controls and its header.
+    private var page: some View {
         ScrollView {
             // A plain stack, not a lazy one: on a friend's item the lazy stack's placement and its on-screen
             // bookkeeping fed each other and never settled, freezing the screen on scroll (#3781). The sections are short.
@@ -243,9 +259,19 @@ struct ExperienceItemDetailScreen: View {
           ItemLastFailureCard(itemId: model.selectedItem.id)
           if !sharingCoordinator.importedLayers.isEmpty {
               Build23ImportedMarginPresentation(
-                  coordinator: sharingCoordinator, hidesHeading: friendIntro != nil, friendIntroShowing: friendIntro != nil
+                  coordinator: sharingCoordinator, hidesHeading: friendIntro != nil, friendIntroShowing: friendIntro != nil,
+                  place: friendCardsPlace
               )
+              .id(FriendCardsPlace.headingID)
           }
+          AnyView(belowFriendCards)
+        }
+    }
+
+    /// The sections under the friends' cards, as one block so its top marks where the cards were once the last one has
+    /// left (#6141). Same spacing as the page, so the block draws as the page did.
+    private var belowFriendCards: some View {
+        VStack(alignment: .leading, spacing: 22) {
           AnyView(reactionsEntry)
           SourceFollowSuggestionCard()
           ManualSourceFollowButton()
@@ -262,6 +288,7 @@ struct ExperienceItemDetailScreen: View {
           AnyView(itemLinks)
           AnyView(advanced)
         }
+        .id(FriendCardsPlace.afterCardsID)
     }
 
     private var pinnedStart: some View {

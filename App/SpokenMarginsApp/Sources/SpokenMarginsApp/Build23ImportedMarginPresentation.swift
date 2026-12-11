@@ -59,11 +59,13 @@ struct Build23ImportedMarginPresentation: View {
     /// The intro above names the sender, so a single card drops its own "From Cole" line too (#3855). Two or more cards keep
     /// their names (`FriendArrivalWords.hidesLayerSenderLine`).
     var friendIntroShowing = false
+    /// The item screen's record of which cards have scrolled past, so one leaving doesn't strand the page (#6141).
+    var place: FriendCardsPlace? = nil
 
     var body: some View {
         Build23ImportedLayerList(
             layers: coordinator.importedLayers, coordinator: coordinator, showsMargins: showsMargins, hidesHeading: hidesHeading,
-            friendIntroShowing: friendIntroShowing
+            friendIntroShowing: friendIntroShowing, place: place
         )
         .equatable()
     }
@@ -76,6 +78,7 @@ private struct Build23ImportedLayerList: View, Equatable {
     let hidesHeading: Bool
     /// Part of `==`: without it the card would not redraw when the intro goes (#3855).
     let friendIntroShowing: Bool
+    let place: FriendCardsPlace?
     /// The card whose "Hide this sender" was tapped, until the listener confirms or cancels (#2846).
     @State private var pendingHide: Build23ImportedLayerSnapshot?
     /// The layer and Margin ids of the Margin the listener is being asked to hide (#2846).
@@ -89,7 +92,7 @@ private struct Build23ImportedLayerList: View, Equatable {
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.layers == rhs.layers && lhs.coordinator === rhs.coordinator && lhs.showsMargins == rhs.showsMargins
-            && lhs.hidesHeading == rhs.hidesHeading && lhs.friendIntroShowing == rhs.friendIntroShowing
+            && lhs.hidesHeading == rhs.hidesHeading && lhs.friendIntroShowing == rhs.friendIntroShowing && lhs.place === rhs.place
     }
 
     var body: some View {
@@ -146,6 +149,7 @@ private struct Build23ImportedLayerList: View, Equatable {
         .buttonStyle(.plain)
         .accessibilityHint("Shows where the stops are, and lets you remove them")
         .accessibilityIdentifier("build23.imported.layer.\(layer.id).stops")
+        .friendCardPlace(layer.id, in: place)
     }
 
     private func layerCard(_ layer: Build23ImportedLayerSnapshot) -> some View {
@@ -183,6 +187,7 @@ private struct Build23ImportedLayerList: View, Equatable {
                 .foregroundStyle(AppColors.text)
             }
         }
+        .friendCardPlace(layer.id, in: place)
     }
 
     private func provenanceHeader(_ layer: Build23ImportedLayerSnapshot) -> some View {
