@@ -29,7 +29,10 @@ struct FirstRunArrivalSlot<Pick: View>: View {
         var body: some View {
             let shown = feed.shown(accessibilitySize: dynamicTypeSize.isAccessibilitySize)
             Group {
-                if let shown {
+                if feed.holdsPick {
+                    // The launch is still looking for a page shared before it (#6147): neither the question nor the card.
+                    Color.clear.frame(maxWidth: .infinity, minHeight: 1).accessibilityHidden(true)
+                } else if let shown {
                     FirstRunArrivalView(shown: shown, tappedFrame: $tappedFrame, pickOther: feed.showPickTiles)
                         .transition(.opacity)
                 } else {

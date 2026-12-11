@@ -44,11 +44,14 @@ final class FirstLaunchSafariShareTests: XCTestCase {
     }
 
     /// A fresh install: the model, the guide, the drawer and the arrival as `SpokenMarginsApp` wires them.
-    private func launch(defaults: UserDefaults, pickSeen: Bool = false, libraryWasEmpty: Bool = true)
+    /// `probes`: the arrival looks in the handoff folders at launch, as `SpokenMarginsApp` makes it do (#6147).
+    /// `shared`: a page waits in them.
+    private func launch(defaults: UserDefaults, pickSeen: Bool = false, libraryWasEmpty: Bool = true,
+                        probes: Bool = false, shared: Bool = true)
         throws -> (Gate1AppModel, FirstRunGuideModel, CatalogDrawerModel, FirstRunArrivalFeed)
     {
         let directory = temporaryDirectory()
-        try writeSharedPage(in: directory)
+        if shared { try writeSharedPage(in: directory) }
         let model = Gate1AppModel(
             sourceLinkHandoffStore: SourceLinkHandoffStore(baseDirectory: directory),
             browserTextHandoffStore: Gate5BrowserTextHandoffStore(baseDirectory: directory),
@@ -58,7 +61,11 @@ final class FirstLaunchSafariShareTests: XCTestCase {
         model.libraryWasEmptyAtLaunch = libraryWasEmpty
         if pickSeen { defaults.set(true, forKey: FirstRunGuideModel.pickSeenKey) }
         let guide = FirstRunGuideModel(defaults: defaults)
-        let arrival = FirstRunArrivalFeed(defaults: defaults, pickSeen: guide.pickSeen)
+        let probe = probes ? FirstRunArrivalFeed.handoffFolders(
+            sourceLinks: { SourceLinkHandoffStore(baseDirectory: directory) },
+            browserText: { Gate5BrowserTextHandoffStore(baseDirectory: directory) }) : nil
+        // The ceiling is far off, so only the probe's own answer can end the hold.
+        let arrival = FirstRunArrivalFeed(defaults: defaults, pickSeen: guide.pickSeen, probe: probe, probeCeiling: .seconds(600))
         guide.arrival = arrival
         model.firstRunArrivalSink = arrival
         let drawer = try makeDrawer(defaults: defaults, guide: guide)
@@ -122,6 +129,83 @@ final class FirstLaunchSafariShareTests: XCTestCase {
         XCTAssertNil(arrival.shown(accessibilitySize: false))
         XCTAssertEqual(addedBanners, [])
         XCTAssertNil(defaults.stringArray(forKey: FirstRunArrivalFeed.heldItemIdsKey))
+    }
+
+    /// #6147: the pick came up before the drain had listed the page, so its question and tiles drew for a moment and
+    /// "You sent this" replaced them. The launch's look in the handoff folders makes the first frame the card. Fails on
+    /// the code before #6147, where the arrival was empty until the drain listed.
+    func testThePicksFirstFrameIsTheArrivalWhenTheDrainHasNotListedYet() async throws {
+        let (model, guide, drawer, arrival) = try launch(defaults: try freshDefaults(), probes: true)
+        XCTAssertTrue(arrival.holdsPick, "the pick could draw before the launch looked for a shared page")
+        await pollUntil("the launch looked in the handoff folders") { !arrival.holdsPick }
+        drawer.noteLaunch(of: model)
+        drawer.settleFirstRun(at: .library) // the pick comes up before any drain has run
+        XCTAssertTrue(guide.showsPick)
+        let first = try XCTUnwrap(arrival.shown(accessibilitySize: false), "the pick drew its question first")
+        XCTAssertEqual(first.heading, "You sent this")
+        XCTAssertEqual(first.hero.id, "text:" + Self.payloadID)
+        XCTAssertEqual(first.hero.state, .loading)
+
+        await drain(model)
+        let ready = try XCTUnwrap(arrival.shown(accessibilitySize: false))
+        XCTAssertEqual(ready.hero.itemId, Self.itemID, "the drain's outcome is the same card")
+        XCTAssertEqual(ready.hero.state, .ready)
+        XCTAssertEqual(ready.heading, "You sent this", "the probe's card and the drain's are one card")
+        XCTAssertEqual(addedBanners, [])
+    }
+
+    /// #6147 Done when 2: with nothing shared the look finds nothing, and the plain pick shows.
+    func testWithNothingSharedThePlainPickShows() async throws {
+        let (model, guide, drawer, arrival) = try launch(defaults: try freshDefaults(), probes: true, shared: false)
+        await pollUntil("the launch looked in the handoff folders") { !arrival.holdsPick }
+        drawer.noteLaunch(of: model)
+        drawer.settleFirstRun(at: .library)
+        XCTAssertTrue(guide.showsPick)
+        XCTAssertNil(arrival.shown(accessibilitySize: false))
+        XCTAssertFalse(arrival.holdsPick)
+    }
+
+    /// A look that never answers holds the pick only until its ceiling; a listener who saw the pick is never held.
+    func testTheLookHoldsThePickOnlyUntilItsCeiling() async throws {
+        let stuck = FirstRunArrivalFeed(defaults: try freshDefaults(), pickSeen: false, coachIsOpen: { false },
+                                        probe: {
+                                            try? await Task.sleep(for: .seconds(600)) // a look that doesn't answer
+                                            return (ids: [], fileDates: [:])
+                                        }, probeCeiling: .milliseconds(50))
+        XCTAssertTrue(stuck.holdsPick)
+        await pollUntil("the ceiling let the pick draw") { !stuck.holdsPick }
+        XCTAssertNil(stuck.shown(accessibilitySize: false))
+
+        let seen = FirstRunArrivalFeed(defaults: try freshDefaults(), pickSeen: true, coachIsOpen: { false },
+                                       probe: { (ids: ["text:x"], fileDates: [:]) })
+        XCTAssertFalse(seen.holdsPick)
+    }
+
+    /// A handoff the look found that no drain pass gives an outcome (it stays for a later drain) doesn't keep the card
+    /// loading: the next pass's end drops it, as it drops its own listed ids.
+    func testAFoundHandoffWithNoOutcomeIsDroppedAtThePassEnd() async throws {
+        let arrival = FirstRunArrivalFeed(defaults: try freshDefaults(), pickSeen: false, coachIsOpen: { false },
+                                          probe: { (ids: ["text:gone"], fileDates: [:]) }, probeCeiling: .seconds(600))
+        await pollUntil("the look answered") { !arrival.holdsPick }
+        arrival.decideLaunch(pickOwed: true, existingItemIds: []) { _ in }
+        XCTAssertEqual(arrival.shown(accessibilitySize: false)?.hero.state, .loading)
+        arrival.arrivalEndPass(listed: [], settled: [])
+        XCTAssertNil(arrival.shown(accessibilitySize: false))
+    }
+
+    /// A look that answers after a drain pass ended adds nothing: the drain already listed the folders and said what
+    /// came of each, so a card it settled or dropped never comes back Loading.
+    func testALookThatAnswersAfterADrainPassAddsNothing() async throws {
+        let arrival = FirstRunArrivalFeed(defaults: try freshDefaults(), pickSeen: false, coachIsOpen: { false },
+                                          probe: {
+                                              try? await Task.sleep(for: .milliseconds(200))
+                                              return (ids: ["text:dropped"], fileDates: [:])
+                                          }, probeCeiling: .seconds(600))
+        arrival.arrivalListed(["text:dropped"], fileDates: [:])
+        arrival.arrivalEndPass(listed: ["text:dropped"], settled: []) // no outcome: dropped
+        await pollUntil("the look answered") { !arrival.holdsPick }
+        arrival.decideLaunch(pickOwed: true, existingItemIds: []) { _ in }
+        XCTAssertNil(arrival.shown(accessibilitySize: false), "the look brought back a card the drain dropped")
     }
 
     /// The race the provisional claim exists for: the drain finishes before the Library read decides the pick is owed.
