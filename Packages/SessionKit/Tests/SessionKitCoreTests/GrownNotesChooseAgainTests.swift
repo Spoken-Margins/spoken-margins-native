@@ -96,21 +96,35 @@ final class GrownNotesChooseAgainTests: XCTestCase {
         let writer = self.writer!
         let vault = self.vault!
         let holds: @Sendable (URL) async throws -> Bool = { try await writer.holdsFiles(of: "d1", in: $0, access: vault) }
+        let own: @Sendable (URL) async throws -> Bool = { try await writer.holdsOwnFiles(of: "d1", in: $0, access: vault) }
+        func pick(_ folder: URL, missing: Bool) async throws -> GrownFolderPick {
+            try await destination.pick(folder, notesFolderMissing: missing, holdsFiles: holds, holdsOwnFiles: own)
+        }
 
-        let reselected = try await destination.pick(vault, notesFolderMissing: false, holdsFiles: holds)
+        let reselected = try await pick(vault, missing: false)
         XCTAssertEqual(reselected, .carriesOn)
-        let whileMissing = try await destination.pick(vault, notesFolderMissing: true, holdsFiles: holds)
+        let whileMissing = try await pick(vault, missing: true)
         XCTAssertEqual(whileMissing, .carriesOn, "the notes folder is there after all: it wins over the root's file")
 
         // The notes folder renamed in Files: Choose It Again on it, only while the page says it is missing.
         let renamed = vault.appendingPathComponent("Listening notes", isDirectory: true)
         try FileManager.default.moveItem(at: notes, to: renamed)
-        let chosen = try await destination.pick(renamed, notesFolderMissing: true, holdsFiles: holds)
+        let chosen = try await pick(renamed, missing: true)
         XCTAssertEqual(chosen, .chosenAgain)
-        let changed = try await destination.pick(renamed, notesFolderMissing: false, holdsFiles: holds)
+        let changed = try await pick(renamed, missing: false)
         XCTAssertEqual(changed, .startsAfresh)
-        let rootPick = try await destination.pick(vault, notesFolderMissing: false, holdsFiles: holds)
+        let rootPick = try await pick(vault, missing: false)
         XCTAssertEqual(rootPick, .startsAfresh, "a root file of the listener's never makes the vault the notes folder")
+        // The audit on c957a5d: Choose It Again on the vault while the notes folder is missing. The root file only shares
+        // a name with one of the notes; it is not one of them.
+        let rootWhileMissing = try await pick(vault, missing: true)
+        XCTAssertEqual(rootWhileMissing, .startsAfresh, "a root file of the listener's is not the missing notes folder")
+
+        // The listener edited the note in the renamed folder: it still names its note, so the folder is still chosen again.
+        let moved = renamed.appendingPathComponent(name)
+        try (String(contentsOf: moved, encoding: .utf8) + "\nMy thought.\n").write(to: moved, atomically: true, encoding: .utf8)
+        let chosenEdited = try await pick(renamed, missing: true)
+        XCTAssertEqual(chosenEdited, .chosenAgain, "an edited note of the app's still marks its folder")
     }
 
     func testTheMissingLineNamesTheRealFolder() {

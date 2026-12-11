@@ -1102,10 +1102,12 @@ extension MarginOutputCoordinator {
             // This folder's own notes, by the names its record holds: no listing, no reading, off the main thread. Choose
             // It Again (#5551): while the notes folder is missing, the pick may be that folder itself, renamed or moved in
             // Files. The notes go straight into it and the place in the vault follows, so nothing is made beside it and
-            // no note is copied.
-            let pick = try await current.pick(url, notesFolderMissing: grownFolderMissing.contains(id)) { folder in
-                try await writer.holdsFiles(of: id, in: folder, access: url)
-            }
+            // no note is copied. Only a file that is still one of the app's notes makes the pick that folder.
+            let pick = try await current.pick(
+                url, notesFolderMissing: grownFolderMissing.contains(id),
+                holdsFiles: { try await writer.holdsFiles(of: id, in: $0, access: url) },
+                holdsOwnFiles: { try await writer.holdsOwnFiles(of: id, in: $0, access: url) }
+            )
             let isNotesFolder = pick == .chosenAgain
             // Forgotten before the new folder is saved, so no pass can see the old records against the new folder and
             // close them all as deleted.

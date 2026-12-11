@@ -198,12 +198,15 @@ extension GrownNotesDestination {
     /// What a folder picked by Change Folder, Reselect Folder or Choose It Again is to this one (#5551). The notes folder
     /// inside the pick is asked first, so a vault root holding a file of the listener's named like one of the notes never
     /// takes the notes out of their folder. The pick counts as the notes folder itself only while that folder is missing
-    /// and the notes go in a folder inside the pick. `holdsFiles` asks whether a folder holds any file this record names.
+    /// and the notes go in a folder inside the pick. `holdsFiles` asks whether a folder holds any file this record names;
+    /// `holdsOwnFiles` whether one of those files is still the app's own note, so a vault root holding only a listener's
+    /// note by the same name is never taken for the missing notes folder.
     public func pick(
-        _ picked: URL, notesFolderMissing: Bool, holdsFiles: @Sendable (URL) async throws -> Bool
+        _ picked: URL, notesFolderMissing: Bool, holdsFiles: @Sendable (URL) async throws -> Bool,
+        holdsOwnFiles: @Sendable (URL) async throws -> Bool
     ) async throws -> GrownFolderPick {
         if try await holdsFiles(notesFolder(in: picked)) { return .carriesOn }
-        if notesSubfolder != nil, notesFolderMissing, try await holdsFiles(picked) { return .chosenAgain }
+        if notesSubfolder != nil, notesFolderMissing, try await holdsOwnFiles(picked) { return .chosenAgain }
         return .startsAfresh
     }
 
@@ -214,7 +217,7 @@ extension GrownNotesDestination {
     }
 }
 
-/// See `GrownNotesDestination.pick(_:notesFolderMissing:holdsFiles:)`.
+/// See `GrownNotesDestination.pick(_:notesFolderMissing:holdsFiles:holdsOwnFiles:)`.
 public enum GrownFolderPick: Equatable, Sendable {
     /// The notes folder inside the pick holds this folder's notes: everything carries on.
     case carriesOn

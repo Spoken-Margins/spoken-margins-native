@@ -355,6 +355,21 @@ public actor GrownNotesWriter {
         return records.contains { SpokenNoteFolderWriter.isTaken(notesFolder.appendingPathComponent($0.fileName)) }
     }
 
+    /// Whether `folder` holds one of this folder's own notes, not just a file by the same name (#5551, Choose It Again):
+    /// a file named in the record that still has the bytes the app wrote, or that names its note in `spoken_margins_note`
+    /// (kept through the listener's edits). A listener's own note sharing a name with one of these never counts.
+    public func holdsOwnFiles(of destinationID: String, in folder: URL, access: URL) throws -> Bool {
+        let records = try load().destinations[destinationID]?.values.filter(\.written) ?? []
+        let granted = AutomaticMarginWriter.beginAccess(to: access)
+        defer { if granted { AutomaticMarginWriter.endAccess(to: access) } }
+        return records.contains { record in
+            guard let text = try? String(contentsOf: folder.appendingPathComponent(record.fileName), encoding: .utf8) else { return false }
+            let digest = ListeningEdition.digest(text)
+            if digest == record.intended || digest == record.previous { return true }
+            return text.components(separatedBy: .newlines).prefix(40).contains(AutomaticMarginWriter.ownerMarker(noteID: record.noteID))
+        }
+    }
+
     /// Change Folder into a folder holding none of this folder's notes (rule 9): its record starts afresh, so every
     /// Margin it covers is written there. Files in the old folder stay where they are.
     public func forget(destinationID: String) throws {
