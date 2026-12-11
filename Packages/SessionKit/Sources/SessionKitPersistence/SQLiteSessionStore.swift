@@ -2120,6 +2120,20 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         }
     }
 
+    /// Deletes an item the app generated for itself, for good: the previous week's Listen Back episode, with its sessions
+    /// and media rows (#5630). It refuses any other kind of item, and any item that holds a Margin, so it can never take
+    /// a listener's own item or Margin. No Recently Deleted: the episode is the app's own. The caller removes its files.
+    /// Returns whether it deleted.
+    @discardableResult
+    public func purgeGeneratedItem(id: String) throws -> Bool {
+        try withConnectionLock {
+            guard let item = try loadItemSummary(id: id), ListenBackItem.isListenBack(mediaType: item.mediaType),
+                  try loadInterjections(itemId: id).isEmpty else { return false }
+            try deleteItem(id: id)
+            return true
+        }
+    }
+
     private func runDelete(_ sql: String, prepareError: String, stepError: String, ids: [String]) throws {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {

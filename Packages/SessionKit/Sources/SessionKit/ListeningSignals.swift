@@ -260,7 +260,9 @@ public enum ListeningSignalContext {
     /// link is a credential, and a page link is more than the log keeps). A file with none of those
     /// is grouped by its kind. The onboarding tour is not listening and logs nothing.
     public static func unfollowedContext(for item: Item) -> Value? {
-        guard item.mediaType != "guided_tour", item.externalReferenceType != "guided_onboarding" else { return nil }
+        guard item.mediaType != "guided_tour", item.externalReferenceType != "guided_onboarding",
+              // Hearing the week back is the listener's own Margins, not a source they listened to (#5630).
+              !ListenBackItem.isHiddenFromListener(mediaType: item.mediaType) else { return nil }
         let kind = unfollowedContentKind(for: item)
         let host = [item.externalReference, item.media?.url].lazy.compactMap(webHost).first
         let name = displayName(item.sourceTitle) ?? displayName(item.showTitle) ?? host
