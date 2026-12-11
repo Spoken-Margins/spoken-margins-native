@@ -193,6 +193,21 @@ final class FirstLaunchSafariShareTests: XCTestCase {
         XCTAssertNil(arrival.shown(accessibilitySize: false))
     }
 
+    /// A look that answers after a drain pass ended adds nothing: the drain already listed the folders and said what
+    /// came of each, so a card it settled or dropped never comes back Loading.
+    func testALookThatAnswersAfterADrainPassAddsNothing() async throws {
+        let arrival = FirstRunArrivalFeed(defaults: try freshDefaults(), pickSeen: false, coachIsOpen: { false },
+                                          probe: {
+                                              try? await Task.sleep(for: .milliseconds(200))
+                                              return (ids: ["text:dropped"], fileDates: [:])
+                                          }, probeCeiling: .seconds(600))
+        arrival.arrivalListed(["text:dropped"], fileDates: [:])
+        arrival.arrivalEndPass(listed: ["text:dropped"], settled: []) // no outcome: dropped
+        await pollUntil("the look answered") { !arrival.holdsPick }
+        arrival.decideLaunch(pickOwed: true, existingItemIds: []) { _ in }
+        XCTAssertNil(arrival.shown(accessibilitySize: false), "the look brought back a card the drain dropped")
+    }
+
     /// The race the provisional claim exists for: the drain finishes before the Library read decides the pick is owed.
     func testADrainThatFinishesBeforeTheLaunchIsDecidedStillShowsTheArrival() async throws {
         let (model, guide, drawer, arrival) = try launch(defaults: try freshDefaults())

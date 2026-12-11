@@ -62,6 +62,9 @@ final class FirstRunArrivalFeed: ObservableObject, FirstRunArrivalSink {
     /// The ids the probe found, until a drain pass has ended after them: that pass drops any still loading, as it
     /// drops its own listed ids, so a handoff no drain gives an outcome never keeps the card loading.
     private var expectedIds: [String] = []
+    /// A drain pass has ended: it listed the folders itself and reported what it found, so a later look adds nothing
+    /// (it would bring back a card the drain settled or dropped).
+    private var drainPassEnded = false
 
     /// `probe`: lists the handoff folders off the main thread, at once, so the pick's first frame already says what
     /// was shared (#6147). Nil (a test of the claim alone) skips the look. `probeCeiling` is a backstop, not the wait:
@@ -113,7 +116,7 @@ final class FirstRunArrivalFeed: ObservableObject, FirstRunArrivalSink {
 
     private func probeAnswered(_ ids: [String], fileDates: [String: Date]) {
         defer { probed = true }
-        guard isClaiming, !ids.isEmpty else { return }
+        guard isClaiming, !drainPassEnded, !ids.isEmpty else { return }
         noteNew(ids)
         expectedIds += ids.filter { !expectedIds.contains($0) }
         arrival.expected(ids, fileDates: fileDates)
@@ -207,6 +210,7 @@ final class FirstRunArrivalFeed: ObservableObject, FirstRunArrivalSink {
     }
 
     func arrivalEndPass(listed: [String], settled: Set<String>) {
+        drainPassEnded = true
         guard isClaiming else { return }
         let expected = expectedIds.filter { !listed.contains($0) }
         expectedIds = []
