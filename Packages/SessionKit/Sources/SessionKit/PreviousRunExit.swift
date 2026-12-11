@@ -193,8 +193,8 @@ public struct PreviousRunExit: Sendable, Equatable {
     /// What a crash's own frames can't say (Build 39, 2026-12-10): an abort inside the system's view code left only `main`
     /// among the app's frames, so nothing named the cause. For a crash this keeps the exception's name and class (the
     /// system's identifiers, such as `NSInternalInconsistencyException`; never its message, which can quote what the
-    /// listener was reading) and the innermost frames of the crashing stack from every binary, as `binary+0xoffset`, with
-    /// the app's own as `app+0x...`. System framework names and offsets say nothing about the listener; a binary name
+    /// listener was reading) and the innermost frames of the crashing stack from every binary, as `binary:0xoffset` (the
+    /// Diagnostics log keeps `:`, not `+`), with the app's own as `app:0x...`. System framework names and offsets say nothing about the listener; a binary name
     /// that is not plain text reads `other`.
     private static func addCrashCause(of entry: [String: Any], meta: [String: Any], appBinaryNames: Set<String>,
                                       to fields: inout [String: String]) {
@@ -206,7 +206,7 @@ public struct PreviousRunExit: Sendable, Equatable {
             guard let offset = count(frame["offsetIntoBinaryTextSegment"]), offset >= 0 else { return nil }
             let name = frame["binaryName"] as? String ?? ""
             let binary = appBinaryNames.contains(name) ? "app" : (label(name).map { $0.replacingOccurrences(of: " ", with: "_").replacingOccurrences(of: ",", with: "_") } ?? "other")
-            return "\(binary)+0x" + String(offset, radix: 16)
+            return "\(binary):0x" + String(offset, radix: 16)
         }
         if !frames.isEmpty { fields["crashStack"] = frames.joined(separator: ",") }
     }

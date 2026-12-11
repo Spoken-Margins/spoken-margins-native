@@ -168,7 +168,9 @@ struct ExperienceLibraryScreen: View {
 
                 items
 
-                if model.isFirstSessionEligible {
+                if screenState == .reading {
+                    EmptyView() // nothing about a first run is known until the launch's read is in (#6130)
+                } else if model.isFirstSessionEligible {
                     // A new install (#5873, #5836): Getting started rows replace the tour strip. Placed only while this
                     // appearance has a row, so the last row's leaving leaves no blank cell; the ✕ hides it at once.
                     if !gettingStartedRows.isEmpty, !model.isGettingStartedDismissed {

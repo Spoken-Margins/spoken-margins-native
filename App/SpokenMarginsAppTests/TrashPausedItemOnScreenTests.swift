@@ -79,14 +79,18 @@ final class TrashPausedItemOnScreenTests: XCTestCase {
         _ = model.startItem(id: target.id)
         root.settle(until: { model.snapshot.itemId == target.id })
         model.pause()
+        root.settle(until: { model.snapshot.status == .paused })
+        XCTAssertEqual(model.snapshot.itemId, target.id, "the target is the item in the player")
         // Another item arrives while it is paused, as the owner's did.
         let late = UITestingLaunchSeed.libraryFillerItems(count: 7, fixtureAddedAt: Date().addingTimeInterval(60)).last
         if let late, !model.libraryItems.contains(where: { $0.id == late.id }) {
             try store.seed(item: late)
             model.refreshLibraryRowsInBackground(mustPublish: true)
         }
-        if !onItemPage { model.openHome() }
-        root.settle(until: { onItemPage ? model.screen == .item : model.screen == .home })
+        if onItemPage { model.openItemFromTap(id: target.id) } else { model.openHome() }
+        root.settle(until: { onItemPage ? model.screen == .item && model.selectedItem.id == target.id : model.screen == .home })
+        XCTAssertEqual(model.screen, onItemPage ? .item : .home, "the delete runs from the screen it names")
+        XCTAssertEqual(model.snapshot.itemId, target.id, "still paused in the player when deleted")
         let row = try XCTUnwrap(model.libraryItems.first { $0.id == target.id })
 
         delete(Rig(model: model, root: root, row: row, title: row.title))

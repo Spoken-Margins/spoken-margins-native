@@ -366,7 +366,7 @@ final class PreviousRunExitTests: XCTestCase {
         XCTAssertEqual(exit.fields["crashFrames"], "0xe877c0", "the app's one frame, as before")
         XCTAssertEqual(exit.fields["crashExceptionName"], "NSInternalInconsistencyException")
         XCTAssertEqual(exit.fields["crashExceptionClass"], "NSException")
-        XCTAssertEqual(exit.fields["crashStack"], "libsystem_kernel.dylib+0x10,CoreFoundation+0xff,UIKitCore+0x1000,app+0xe877c0",
+        XCTAssertEqual(exit.fields["crashStack"], "libsystem_kernel.dylib:0x10,CoreFoundation:0xff,UIKitCore:0x1000,app:0xe877c0",
                        "innermost first; without it the event names nothing but main")
         let everything = exit.fields.keys.joined(separator: " ") + " " + exit.fields.values.joined(separator: " ")
         XCTAssertFalse(everything.contains("Diary"), "the exception's message can quote what the listener was reading")
