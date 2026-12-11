@@ -761,19 +761,23 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
         // An answer that came through a reply box (#4675) offers no "Tell <friend> you got it": the browser friend's page
         // already said it was sent, and that friend has no packet thread to answer in.
         let receipts = ReplyReceipt.offers(on: item).excluding { ReplyBoxActions.answer(carrying: $0, in: replyBoxRecords) != nil }
-        let layers = makeLayerSnapshots(from: item, receipts: receipts)
+        let layers = makeLayerSnapshots(from: item, receipts: receipts, replyBoxRecords: replyBoxRecords)
         let intro = receipts.newest.flatMap { offer in
             layers.first { $0.id == offer.layerId }.map { ReplyReceiptButton.Content(offer: offer, itemTitle: $0.itemTitle) }
         }
         return (layers, intro)
     }
 
-    private func makeLayerSnapshots(from item: ItemDetailState, receipts: ReplyReceipt.ItemOffers) -> [Build23ImportedLayerSnapshot] {
+    private func makeLayerSnapshots(
+        from item: ItemDetailState, receipts: ReplyReceipt.ItemOffers, replyBoxRecords: [ReplyBoxRecord]
+    ) -> [Build23ImportedLayerSnapshot] {
         // Paragraph numbers for text positions (#1974); the text is only read as far as the furthest offset.
         let furthestOffset = item.importedCommentaryInterjections.values.joined().compactMap(\.resolution.localStartChar).max()
         let paragraphs = furthestOffset.map { MarginPlaceIndex(chapters: [], text: item.text, readingUpTo: $0) }
-        // A layer whose every Margin was hidden or reported has no card (#5818); `reportEntries` still reads the full list.
-        return FriendLayerCards.shown(item.importedCommentaryLayers, records: item.importedCommentaryInterjections)
+        // A layer whose every Margin was hidden or reported has no card (#5818), unless it is an answer whose reply box is
+        // still open: its card holds "Stop answers through this link". `reportEntries` still reads the full list.
+        return FriendLayerCards.shown(
+            item.importedCommentaryLayers, records: item.importedCommentaryInterjections, replyBoxes: replyBoxRecords)
             .map { layer in
                 let margins = item.importedCommentaryInterjections[layer.id, default: []]
                     .map { Self.importedMarginSnapshot($0, in: layer, placementPass: item.sharedMarginPlacement, paragraphs: paragraphs, durationMs: item.mediaDurationMs) }

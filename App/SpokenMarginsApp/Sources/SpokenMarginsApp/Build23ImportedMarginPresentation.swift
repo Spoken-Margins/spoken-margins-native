@@ -342,10 +342,9 @@ private struct Build23ImportedLayerList: View, Equatable {
 
     private func marginCard(_ margin: Build23ImportedMarginSnapshot, in layer: Build23ImportedLayerSnapshot) -> some View {
         let layerID = layer.id
-        // Hiding a card's last Margin takes the card, and with it the sender's "Hide this sender", so the confirm carries it.
-        // A Listening Map or a stop set keeps the card (FriendLayerCards), and its own button with it.
+        // Hiding a card's last Margin usually takes the card, and with it the sender's "Hide this sender", so the confirm
+        // carries it (#5818 Design 4a: the card's only Margin and a named sender, whether or not something keeps the card).
         let offersHideSender = layer.margins.count == 1 && layer.senderId != nil
-            && layer.listeningMapProposalCount == 0 && layer.stopSetTitle == nil
         return VStack(alignment: .leading, spacing: 8) {
             Text(margin.reviewedText)
                 .font(.body)
