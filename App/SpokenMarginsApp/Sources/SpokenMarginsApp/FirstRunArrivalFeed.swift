@@ -8,7 +8,8 @@ protocol FirstRunArrivalSink: AnyObject {
     var isClaiming: Bool { get }
     /// `fileDates`: each handoff's file date; the card is the newest by it.
     func arrivalListed(_ ids: [String], fileDates: [String: Date])
-    func arrivalReading(_ id: String, host: String?, title: String?)
+    /// `sourceURL`: the handoff's link as shared; the arrival takes the host from it as the source line does.
+    func arrivalReading(_ id: String, sourceURL: String?, title: String?)
     func arrivalAdded(_ id: String, itemId: String)
     func arrivalWaiting(_ id: String)
     /// `refusal`: a refused share's banner text, which the card shows as it is; nil for a quarantine.
@@ -97,9 +98,9 @@ final class FirstRunArrivalFeed: ObservableObject, FirstRunArrivalSink {
         arrival.listed(ids, fileDates: fileDates)
     }
 
-    func arrivalReading(_ id: String, host: String?, title: String?) {
+    func arrivalReading(_ id: String, sourceURL: String?, title: String?) {
         guard isClaiming else { return }
-        arrival.reading(id, host: host, title: title)
+        arrival.reading(id, sourceURL: sourceURL, title: title)
     }
 
     func arrivalAdded(_ id: String, itemId: String) {

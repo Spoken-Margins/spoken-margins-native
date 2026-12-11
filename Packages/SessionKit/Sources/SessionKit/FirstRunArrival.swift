@@ -30,7 +30,10 @@ public struct FirstRunArrival: Equatable, Sendable {
     public struct Card: Equatable, Sendable, Identifiable {
         /// The handoff's payload id, or `item:<id>` for a share that reports only its item (audio, transcripts).
         public let id: String
+        /// The source line, as `FirstRunArrivalWords.sourceLine` says it, so it doesn't change when the item is ready.
         public var host: String?
+        /// The handoff named something with no source line (a file), so Loading holds no place for one.
+        public var isSourceless = false
         /// The page's title from the handoff, before the item exists.
         public var title: String?
         public var itemId: String?
@@ -75,10 +78,16 @@ public struct FirstRunArrival: Equatable, Sendable {
         }
     }
 
-    /// The drain read the handoff: the host (and a page's title) can show while it imports.
-    public mutating func reading(_ id: String, host: String?, title: String?, now: Date = Date()) {
+    /// The drain read the handoff: the host (and a page's title) can show while it imports. `sourceURL` is the
+    /// handoff's link as shared; the host is taken from it as the Ready card's source line is (audit on 4e62015).
+    public mutating func reading(_ id: String, sourceURL: String?, title: String?, now: Date = Date()) {
         var entry = entries[id] ?? newEntry(id, date: now)
-        if let host, !host.isEmpty { entry.card.host = host }
+        if let host = FirstRunArrivalWords.sourceLine(sourceURL: sourceURL) {
+            entry.card.host = host
+            entry.card.isSourceless = false
+        } else if let sourceURL, !sourceURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            entry.card.isSourceless = true
+        }
         if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty { entry.card.title = title }
         entries[id] = entry
     }
@@ -187,13 +196,21 @@ public struct FirstRunArrival: Equatable, Sendable {
 
 /// The card's words (#5626 Design), from what the Library row of the item shows.
 public enum FirstRunArrivalWords {
-    /// The source line: a web page's host without `www.`; nil for a file.
+    /// The source line: a web page's host, lowercased, without `www.` or a trailing dot; nil for a file. Shared text
+    /// with a link in it says the link's host.
     public static func sourceLine(sourceURL: String?) -> String? {
-        guard let sourceURL, let url = URL(string: sourceURL), let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https", var host = url.host?.lowercased(), !host.isEmpty
-        else { return nil }
-        if host.hasPrefix("www.") { host.removeFirst(4) }
-        return host
+        guard let sourceURL else { return nil }
+        let trimmed = sourceURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let candidates = [trimmed] + trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
+        for candidate in candidates {
+            guard let url = URL(string: candidate), let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https", var host = url.host?.lowercased()
+            else { continue }
+            while host.hasSuffix(".") { host.removeLast() }
+            if host.hasPrefix("www.") { host.removeFirst(4) }
+            if !host.isEmpty { return host }
+        }
+        return nil
     }
 
     /// "Article · 14 min", as the Library row says the kind and length.
@@ -230,10 +247,11 @@ public enum FirstRunArrivalWords {
     }
 
     /// `loading`: the card has no Library row yet. `problem`: it is offline or failed, where the title says the host.
-    public static func sourceSlot(source: String?, loading: Bool, problem: Bool) -> SourceSlot {
+    /// `sourceless`: the handoff named a file, which has no source line at Ready either.
+    public static func sourceSlot(source: String?, loading: Bool, problem: Bool, sourceless: Bool = false) -> SourceSlot {
         if problem { return .hidden }
         if let source, !source.isEmpty { return .text(source) }
-        return loading ? .placeholder : .hidden
+        return loading && !sourceless ? .placeholder : .hidden
     }
 
     /// The card as VoiceOver reads it: "You sent this: <title>, <host>, article, 14 minutes."

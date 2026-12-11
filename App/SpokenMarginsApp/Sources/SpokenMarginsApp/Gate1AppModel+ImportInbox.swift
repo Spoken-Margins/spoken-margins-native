@@ -261,7 +261,7 @@ extension Gate1AppModel {
                 payloadIDs: payloadIDs,
                 importPayload: { payloadID in
                     let handoff = try await Self.offMain { try handoffStore.handoff(payloadID: payloadID) }
-                    self.firstRunArrivalSink?.arrivalReading("link:" + payloadID, host: URL(string: handoff.inputURL)?.host(), title: nil)
+                    self.firstRunArrivalSink?.arrivalReading("link:" + payloadID, sourceURL: handoff.inputURL, title: nil)
                     if let itemId = try await self.importSourceLinkInBackground(handoff) {
                         addedItemIds.append(itemId); savedPage = true
                         self.firstRunArrivalSink?.arrivalAdded("link:" + payloadID, itemId: itemId)
@@ -295,7 +295,7 @@ extension Gate1AppModel {
                 let arrivalId = "text:" + payloadID
                 do {
                     let handoff = try await Self.offMain { try handoffStore.handoff(payloadID: payloadID) }
-                    firstRunArrivalSink?.arrivalReading(arrivalId, host: URL(string: handoff.source.url)?.host(), title: handoff.source.title)
+                    firstRunArrivalSink?.arrivalReading(arrivalId, sourceURL: handoff.source.url, title: handoff.source.title)
                     // A shared .txt that reads as a meeting transcript becomes a transcript item (#2997).
                     // A store that can't be written to is not an answer: the payload stays for the next drain, as a shared
                     // transcript file does, instead of going to the Import Inbox.

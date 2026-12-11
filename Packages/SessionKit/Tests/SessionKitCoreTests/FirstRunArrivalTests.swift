@@ -12,7 +12,7 @@ final class FirstRunArrivalTests: XCTestCase {
         arrival.listed(["a"])
         XCTAssertEqual(arrival.shown?.hero.state, .loading)
         XCTAssertEqual(arrival.shown?.heading, "You sent this")
-        arrival.reading("a", host: "example.com", title: "A Slow Read")
+        arrival.reading("a", sourceURL: "https://example.com/slow", title: "A Slow Read")
         XCTAssertEqual(arrival.shown?.hero.host, "example.com")
         arrival.added("a", itemId: "item-1")
         XCTAssertEqual(arrival.shown?.hero.state, .ready)
@@ -206,12 +206,49 @@ final class FirstRunArrivalTests: XCTestCase {
         XCTAssertEqual(FirstRunArrivalWords.sourceSlot(source: nil, loading: false, problem: false), .hidden, "a file has no source line")
         XCTAssertEqual(FirstRunArrivalWords.sourceSlot(source: "example.com", loading: false, problem: true), .hidden)
         XCTAssertEqual(FirstRunArrivalWords.sourceSlot(source: nil, loading: true, problem: true), .hidden)
+        XCTAssertEqual(FirstRunArrivalWords.sourceSlot(source: nil, loading: true, problem: false, sourceless: true), .hidden,
+                       "a file shared as a link has no source line at Ready, so Loading holds no bar for one")
+    }
+
+    /// The audit on 4e62015: before the item was ready the card showed the handoff's raw host ("www.theguardian.com",
+    /// capitals and all), which became "theguardian.com" at Ready. The reducer takes the URL and says the host as the
+    /// source line does, so no drain can hand it a raw one.
+    func testReadingSaysTheHostAsTheSourceLineDoes() {
+        let rows: [(name: String, sourceURL: String?, host: String?, sourceless: Bool)] = [
+            ("www", "https://www.theguardian.com/world/2026/a", "theguardian.com", false),
+            ("capitals", "https://WWW.Example.COM/a", "example.com", false),
+            ("trailing dot", "https://example.com./a", "example.com", false),
+            ("www and trailing dot", "https://www.example.com./a", "example.com", false),
+            ("no www", "https://news.example.org/a", "news.example.org", false),
+            ("plain http", "http://www.example.com", "example.com", false),
+            ("surrounding whitespace", "  https://www.example.com/a \n", "example.com", false),
+            ("shared text with a link in it", "Read this https://www.example.com/a please", "example.com", false),
+            ("a file", "file:///tmp/a.pdf", nil, true),
+            ("not a web scheme", "mailto:someone@example.com", nil, true),
+            ("empty", "", nil, false),
+            ("none", nil, nil, false),
+        ]
+        for row in rows {
+            var arrival = FirstRunArrival()
+            arrival.listed(["a"])
+            arrival.reading("a", sourceURL: row.sourceURL, title: nil)
+            let hero = arrival.shown?.hero
+            XCTAssertEqual(hero?.host, row.host, row.name)
+            XCTAssertEqual(hero?.isSourceless, row.sourceless, row.name)
+            XCTAssertEqual(hero?.host, FirstRunArrivalWords.sourceLine(sourceURL: row.sourceURL), "\(row.name): Loading and Ready agree")
+        }
+        var offline = FirstRunArrival()
+        offline.reading("a", sourceURL: "https://www.theguardian.com/a", title: nil)
+        offline.waiting("a")
+        XCTAssertEqual(FirstRunArrivalWords.pendingTitle(title: nil, host: offline.shown?.hero.host), "A page from theguardian.com")
     }
 
     func testWords() {
         XCTAssertEqual(FirstRunArrivalWords.sourceLine(sourceURL: "https://www.Example.com/a"), "example.com")
         XCTAssertNil(FirstRunArrivalWords.sourceLine(sourceURL: "file:///tmp/a.pdf"))
         XCTAssertNil(FirstRunArrivalWords.sourceLine(sourceURL: nil))
+        XCTAssertEqual(FirstRunArrivalWords.sourceLine(sourceURL: "https://www.example.com./a"), "example.com")
+        XCTAssertEqual(FirstRunArrivalWords.sourceLine(sourceURL: "See https://www.example.com/a"), "example.com")
         XCTAssertEqual(FirstRunArrivalWords.kindLine(kind: "Article", length: "14 min"), "Article · 14 min")
         XCTAssertEqual(FirstRunArrivalWords.kindLine(kind: "PDF", length: nil), "PDF")
         XCTAssertEqual(FirstRunArrivalWords.pendingTitle(title: nil, host: "example.com"), "A page from example.com")

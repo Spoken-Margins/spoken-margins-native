@@ -117,7 +117,8 @@ struct FirstRunArrivalView: View {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     if !accessibilitySize {
-                        switch FirstRunArrivalWords.sourceSlot(source: words.source, loading: !words.isReady, problem: heroIsAProblem) {
+                        switch FirstRunArrivalWords.sourceSlot(
+                            source: words.source, loading: !words.isReady, problem: heroIsAProblem, sourceless: words.isSourceless) {
                         case .text(let source):
                             Text(source).font(.footnote.weight(.semibold)).foregroundStyle(AppColors.secondaryText)
                         case .placeholder:
@@ -329,6 +330,7 @@ struct FirstRunArrivalView: View {
     struct Words {
         var title: String?
         var source: String?
+        var isSourceless = false
         var kind: String?
         var kindLine: String?
         var spokenLength: String?
@@ -353,6 +355,7 @@ struct FirstRunArrivalView: View {
                 spokenLength = length?.spoken
             } else {
                 source = card.host
+                isSourceless = card.isSourceless
                 switch card.state {
                 case .offline, .failed: title = FirstRunArrivalWords.pendingTitle(title: card.title, host: card.host) ?? "Something you sent"
                 case .loading, .ready: title = card.title
