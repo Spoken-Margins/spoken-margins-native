@@ -60,6 +60,7 @@ struct SpokenMarginsApp: App {
     @StateObject private var sharingCoordinator: Build23SharingCoordinator
     @StateObject private var catalogDrawer: CatalogDrawerModel
     @StateObject private var firstRunGuide: FirstRunGuideModel
+    @StateObject private var firstRunArrival: FirstRunArrivalFeed
     @StateObject private var playbackStartCue: PlaybackStartCue
     @StateObject private var bridge: BridgeService
     @Environment(\.scenePhase) private var scenePhase
@@ -153,6 +154,12 @@ struct SpokenMarginsApp: App {
         )
         let guide = FirstRunGuideModel()
         _firstRunGuide = StateObject(wrappedValue: guide)
+        // Started before the share drain runs, so a page shared before the first launch is the pick's to offer (#5626).
+        let arrival = FirstRunArrivalFeed(
+            pickSeen: guide.pickSeen || UITestingHooks.suppressesFirstRun || SpokenMarginsTerms.acceptedVersion(in: .standard) != nil)
+        _firstRunArrival = StateObject(wrappedValue: arrival)
+        guide.arrival = arrival
+        model.firstRunArrivalSink = arrival
         HearItLandState.shared.onFirstMarginLeftUnheard = { [weak guide] in guide?.promptDismissed() }
         let drawer = CatalogDrawerModel(
             store: CatalogDrawerModel.makeStore(),

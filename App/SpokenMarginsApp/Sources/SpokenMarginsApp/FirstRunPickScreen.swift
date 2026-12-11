@@ -89,25 +89,9 @@ struct FirstRunPickScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 topRow
-                Text("What do you want to hear first?")
-                    .font(.system(.largeTitle, design: .serif).weight(.bold))
-                    .foregroundStyle(AppColors.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.top, 18)
-                if isOffline { offlineStrip.padding(.top, 16) }
-                tiles.padding(.top, isOffline ? 16 : 28)
-                if let documentProblem {
-                    FirstRunProblemBox(title: "Couldn't open that file", detail: documentProblem)
-                        .padding(.top, 16)
-                        .accessibilityIdentifier("firstRun.document.problem")
-                }
-                if let progress = model.sourceImportProgressMessage {
-                    Label { Text(progress) } icon: { ProgressView() }
-                        .font(.subheadline)
-                        .foregroundStyle(AppColors.secondaryText)
-                        .padding(.top, 16)
-                        .accessibilityIdentifier("firstRun.importing")
+                // Something shared before the first launch is offered first, in place of the question (#5626).
+                FirstRunArrivalSlot(feed: guide.arrival, tappedFrame: $tappedFrame, onArrive: { guide.openSheet = nil }) {
+                    pickContent
                 }
             }
             .padding(.horizontal, 20)
@@ -142,6 +126,32 @@ struct FirstRunPickScreen: View {
         // The Library under the pick is out of VoiceOver's reach while it shows (the audit on PR #5678).
         .accessibilityAddTraits(.isModal)
         .accessibilityIdentifier("firstRun.pick")
+    }
+
+    @ViewBuilder
+    private var pickContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("What do you want to hear first?")
+                .font(.system(.largeTitle, design: .serif).weight(.bold))
+                .foregroundStyle(AppColors.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, 18)
+            if isOffline { offlineStrip.padding(.top, 16) }
+            tiles.padding(.top, isOffline ? 16 : 28)
+            if let documentProblem {
+                FirstRunProblemBox(title: "Couldn't open that file", detail: documentProblem)
+                    .padding(.top, 16)
+                    .accessibilityIdentifier("firstRun.document.problem")
+            }
+            if let progress = model.sourceImportProgressMessage {
+                Label { Text(progress) } icon: { ProgressView() }
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.secondaryText)
+                    .padding(.top, 16)
+                    .accessibilityIdentifier("firstRun.importing")
+            }
+        }
     }
 
     private var topRow: some View {

@@ -54,6 +54,24 @@ extension Gate1AppModel {
         return true
     }
 
+    /// The Safari toolbar's page while the first-run pick claims what arrives (#5626): added in the background and
+    /// handed to the arrival, so nothing opens or plays before the listener taps Play.
+    func importClippedPageForArrival(_ handoff: BrowserTextHandoff, payloadID: String) -> Bool {
+        do {
+            let (itemId, _) = try importBrowserTextInBackgroundWithOutcome(handoff)
+            settleSafariOfferAfterShare(addedItemCount: 1)
+            lookUpVoiceover(itemId: itemId, address: handoff.source.url, title: handoff.source.title)
+            firstRunArrivalSink?.arrivalAdded("text:" + payloadID, itemId: itemId)
+            // Dropped when the card shows it; posted if this launch turns out not to owe the pick.
+            postImportBanner(about: [itemId]) { [weak self] in self?.reportAddedToLibrary(title: handoff.source.title, itemId: itemId) }
+            return true
+        } catch {
+            firstRunArrivalSink?.arrivalFailed("text:" + payloadID, reason: error.localizedDescription)
+            postImportBanner(about: ["text:" + payloadID]) { [weak self] in self?.reportFailure(error, context: "Browser text import failed") }
+            return false
+        }
+    }
+
     /// An article clipped or added before a voiceover could be looked up (offline, an older build, a failed fetch,
     /// or a Following import that waited for the listener, #2368) is looked up when the listener opens or starts it:
     /// once per launch, and again after a failure, such as being offline. The store is read off the main actor, and

@@ -316,6 +316,10 @@ final class CatalogDrawerModel: ObservableObject {
             owedAfterFailure: owedAfterFailure
         )
         welcomeOrder = FirstLaunchWelcomeOrder(drawerOwed: owed, owedAfterEarlierFailure: owedAfterFailure, opening: .pick)
+        // What was shared before this first launch is the pick's to offer; otherwise its banners post now (#5626).
+        guide.arrival?.decideLaunch(pickOwed: owed, existingItemIds: Set(model.libraryItems.map(\.id))) { [weak model] held in
+            model?.reportPendingHandoffsAdded(itemIds: held)
+        }
         if hasFriendFileArrived { recordFriendFileArrival() }
     }
 
