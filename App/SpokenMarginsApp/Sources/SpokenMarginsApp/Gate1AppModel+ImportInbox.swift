@@ -151,6 +151,10 @@ extension Gate1AppModel {
                 let hadSession = hasActiveSession
                 let imported = hangTelemetry.labels.scoped("browserTextPayload.import") { importClippedPage(handoff) }
                 if imported {
+                    // An open coach names the page it saved; this path's item id stays inside the import (#5837).
+                    if ShareSetupWatch.shared.isCoachOpen {
+                        ShareSetupWatch.shared.itemsArrived(libraryItems.filter { $0.sourceURL == handoff.source.url }.map(\.id))
+                    }
                     try? await Self.offMain { try handoffStore.deletePayload(payloadID: payloadID) }
                     if hadSession { diagnostics["lastBrowserTextPayloadCleanup"] = "imported_without_session_replacement" }
                 }

@@ -45,6 +45,10 @@ struct SaveFromSafariSheet: View {
     @State private var since: Date?
     @State private var now = Date()
     @State private var heldStep: Int?
+    @State private var holdToken = 0
+    /// The baseline is taken once: SwiftUI may run `onAppear` again when the share sheet over the coach closes.
+    @State private var baselineTaken = false
+    @State private var countedOpen = false
     @State private var loopStart = Date()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -89,12 +93,15 @@ struct SaveFromSafariSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .onAppear {
-            watch.coachAppeared()
+            if !countedOpen { countedOpen = true; watch.coachAppeared() }
+            guard !baselineTaken else { return }
+            baselineTaken = true
             arrivalsAtOpen = watch.arrivals
             itemsAtOpen = watch.arrivedItemIds.count
         }
-        .onDisappear { watch.coachDisappeared() }
-        .onChange(of: watch.arrivals) { _, _ in if since == nil || sheetResult != .ours { since = Date() } }
+        .onDisappear { if countedOpen { countedOpen = false; watch.coachDisappeared() } }
+        // The ceilings count from the first sighting: a link still waiting is read again by every drain.
+        .onChange(of: watch.arrivals) { _, _ in if since == nil { since = Date() } }
         // Ticks only while a ceiling can still pass (Saving, Getting the article…).
         .task(id: state == .saving || state == .saved(.fetching)) {
             while !Task.isCancelled, state == .saving || state == .saved(.fetching) {
@@ -191,9 +198,11 @@ struct SaveFromSafariSheet: View {
 
     private func hold(step: Int) {
         heldStep = step
+        holdToken += 1
+        let token = holdToken
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(SaveFromSafariCoach.heldSceneSeconds))
-            if heldStep == step { heldStep = nil }
+            if holdToken == token { heldStep = nil } // a later tap holds for its own 6 s
         }
     }
 
