@@ -32,4 +32,15 @@ final class LibraryScreenStateTests: XCTestCase {
         XCTAssertEqual(state(items: 3, visible: 2), .list)
         for plain in [LibraryScreenState.empty, .caughtUp, .noMatches, .list] { XCTAssertTrue(plain.allowsAddingContent) }
     }
+
+    /// Cole, Build 39, 2026-12-10: "the library on entry into the app shows empty and then populates ... a heart-stopping
+    /// moment where you think that maybe everything's been deleted." While the launch's read runs the rows are empty.
+    func testALibraryStillBeingReadShowsLoadingNotTheEmptyState() {
+        let reading = LibraryScreenState.resolve(accessError: nil, itemCount: 0, isCaughtUp: false, visibleCount: 0, libraryReading: true)
+        XCTAssertEqual(reading, .reading, "Without the fix the screen reads 'Your Library is ready' over a full Library")
+        XCTAssertEqual(LibraryScreenState.resolve(accessError: error, itemCount: 0, isCaughtUp: false, visibleCount: 0, libraryReading: true),
+                       .cannotOpen(LibraryAccessNote(accessError: error)), "An open failure still outranks it")
+        XCTAssertEqual(LibraryScreenState.resolve(accessError: nil, itemCount: 4, isCaughtUp: false, visibleCount: 4, libraryReading: true),
+                       .list, "Rows published while the read runs (a link handed off) show at once")
+    }
 }

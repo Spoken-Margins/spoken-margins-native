@@ -168,7 +168,9 @@ struct ExperienceLibraryScreen: View {
 
                 items
 
-                if model.isFirstSessionEligible {
+                if screenState == .reading {
+                    EmptyView() // nothing about a first run is known until the launch's read is in (#6130)
+                } else if model.isFirstSessionEligible {
                     // A new install (#5873, #5836): Getting started rows replace the tour strip. Placed only while this
                     // appearance has a row, so the last row's leaving leaves no blank cell; the ✕ hides it at once.
                     if !gettingStartedRows.isEmpty, !model.isGettingStartedDismissed {
@@ -598,7 +600,8 @@ struct ExperienceLibraryScreen: View {
             itemCount: model.libraryItems.count + model.libraryCollections.collections.count,
             isCaughtUp: model.libraryIsCaughtUp,
             visibleCount: listEntries.count,
-            collectionsLoading: model.libraryCollectionsLoading
+            collectionsLoading: model.libraryCollectionsLoading,
+            libraryReading: model.launchLibraryRead.isLoadingLibrary
         )
     }
 
@@ -645,6 +648,10 @@ struct ExperienceLibraryScreen: View {
                 .frame(maxWidth: .infinity, minHeight: 88)
                 .accessibilityLabel("Loading your collections")
                 .accessibilityIdentifier("library.collections.loading")
+                .experienceListBlock(horizontalSizeClass: horizontalSizeClass)
+        case .reading:
+            // A cold launch reads the Library off the main thread (#3752); until it is in, say so (Cole, 2026-12-10).
+            LibraryReadingLine()
                 .experienceListBlock(horizontalSizeClass: horizontalSizeClass)
         case .list:
             ForEach(listEntries) { entry in
@@ -769,6 +776,23 @@ struct ExperienceLibraryScreen: View {
 
     private func displayName(_ rawValue: String) -> String {
         LibraryQueryEngine.displayName(rawValue)
+    }
+}
+
+/// What the Library tab shows while a cold launch's Library read runs (#3752): a spinner and a plain line, so a full
+/// Library never looks empty, or deleted, for the seconds the read takes.
+struct LibraryReadingLine: View {
+    var body: some View {
+        VStack(spacing: 10) {
+            ProgressView()
+            Text("Loading your Library…")
+                .font(.subheadline)
+                .foregroundStyle(AppColors.secondaryText)
+        }
+        .frame(maxWidth: .infinity, minHeight: 120)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Loading your Library")
+        .accessibilityIdentifier("library.reading")
     }
 }
 

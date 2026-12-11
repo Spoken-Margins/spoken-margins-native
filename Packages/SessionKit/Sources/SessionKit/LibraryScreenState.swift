@@ -30,12 +30,17 @@ public enum LibraryScreenState: Equatable, Sendable {
     /// The Collections view before Following's collections know their saved episodes (#5583), so those episodes never
     /// draw loose and then move into their collection's row.
     case loading
+    /// A cold launch's Library read is still running off the main thread (#3752), so nothing is known yet. Never the
+    /// empty state: "Your Library is ready" over a Library that holds hundreds of items read as if everything had been
+    /// deleted (Cole, Build 39, 2026-12-10).
+    case reading
 
     public static func resolve(
-        accessError: String?, itemCount: Int, isCaughtUp: Bool, visibleCount: Int, collectionsLoading: Bool = false
+        accessError: String?, itemCount: Int, isCaughtUp: Bool, visibleCount: Int, collectionsLoading: Bool = false,
+        libraryReading: Bool = false
     ) -> LibraryScreenState {
         if let accessError { return .cannotOpen(LibraryAccessNote(accessError: accessError)) }
-        if itemCount == 0 { return .empty }
+        if itemCount == 0 { return libraryReading ? .reading : .empty }
         if collectionsLoading { return .loading }
         if isCaughtUp { return .caughtUp }
         if visibleCount == 0 { return .noMatches }
