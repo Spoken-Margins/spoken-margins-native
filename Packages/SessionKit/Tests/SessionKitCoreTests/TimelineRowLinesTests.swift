@@ -20,6 +20,7 @@ final class TimelineRowLinesTests: XCTestCase {
             ("picture", .sourceElement(kind: .picture, linkHost: nil), true, nil, "Picture", "photo", false),
             ("embed", .sourceElement(kind: .embed, linkHost: nil), true, nil, "Embed", "play.rectangle", false),
             ("table", .sourceElement(kind: .table, linkHost: nil), true, nil, "Table", "tablecells", false),
+            ("reply chapter", .turnChapter, true, "list.bullet", nil, nil, false),
             ("full", .full, false, nil, nil, nil, false),
         ]
         for (name, role, compact, leading, kindLine, kindIcon, header) in table {
@@ -144,6 +145,65 @@ final class TimelineRowLinesTests: XCTestCase {
         XCTAssertEqual(TimelineRowLines.displayTitle(role: .chapter, title: ""), "Untitled chapter")
         XCTAssertEqual(TimelineRowLines.displayTitle(role: .chapter, title: title), title)
         XCTAssertEqual(TimelineRowLines.displayTitle(role: .sourceElement(kind: .link, linkHost: nil), title: ""), "")
+    }
+
+    // MARK: #5624: a row says its kind and place once
+
+    func testReplyChapterSaysWhichReplyOnceAndNeverFolds() {
+        XCTAssertEqual(TimelineRowLines.spokenLabel(role: .turnChapter, title: "Salvage rights, briefly", spokenPosition: "40 percent",
+                                                    currentSpoken: nil, containsCurrent: false, nestedIn: "AI Response 2"),
+                       "Chapter in AI Response 2: Salvage rights, briefly, 40 percent.")
+        XCTAssertEqual(TimelineRowLines.spokenLabel(role: .turnChapter, title: "Salvage rights, briefly", spokenPosition: "40 percent",
+                                                    currentSpoken: "Current chapter", containsCurrent: false, nestedIn: "AI Response 2"),
+                       "Current chapter in AI Response 2. Salvage rights, briefly. Starts at 40 percent.")
+        XCTAssertEqual(TimelineRowLines.spokenLabel(role: .turnChapter, title: "Salvage", spokenPosition: "40 percent",
+                                                    currentSpoken: "Current chapter, 51%", containsCurrent: false, nestedIn: "AI Response 2"),
+                       "Current chapter in AI Response 2, 51%. Salvage. Starts at 40 percent.")
+        XCTAssertEqual(TimelineRowLines.spokenLabel(role: .turnChapter, title: " ", spokenPosition: "40 percent",
+                                                    currentSpoken: nil, containsCurrent: true, nestedIn: nil),
+                       "Chapter: Untitled chapter, 40 percent.", "a reply chapter never says the playhead is folded inside it")
+        XCTAssertEqual(TimelineRowLines.displayTitle(role: .turnChapter, title: ""), "Untitled chapter")
+        XCTAssertFalse(TimelineRowLines(role: .turnChapter).isHeader, "the headings rotor walks the item's own chapters")
+    }
+
+    func testFullCardKindNamesTheReplyOnlyWhenNested() {
+        XCTAssertEqual(TimelineRowLines.fullCardKind(kind: "My Margin", nestedIn: "AI Response 2"), "My Margin in AI Response 2")
+        XCTAssertEqual(TimelineRowLines.fullCardKind(kind: "My Margin", nestedIn: nil), "My Margin")
+        XCTAssertEqual(TimelineRowLines.fullCardKind(kind: "My Margin", nestedIn: ""), "My Margin")
+    }
+
+    func testContentTitleDropsTheLabelTheKindLineAlreadyShows() {
+        let table: [(String, String?, String, String)] = [
+            // name, label, excerpt, expected words
+            ("full stop", "Table 2", "Table 2. Mass loss by depth", "Mass loss by depth"),
+            ("other case and colon", "Table 2", "TABLE 2: Mass loss by depth", "Mass loss by depth"),
+            ("space only", "Table 2", "Table 2 Mass loss by depth", "Mass loss by depth"),
+            ("label only", "Table 2", "Table 2", ""),
+            ("label and full stop only", "Table 2", "Table 2.", ""),
+            ("longer number kept", "Table 2", "Table 20. Mass loss by depth", "Table 20. Mass loss by depth"),
+            ("no-break space", "Table 2", "Table 2.\u{00A0}Mass loss", "Mass loss"),
+            ("empty excerpt", "Table 2", "", ""),
+            ("no label", nil, "Table 2. Mass loss", "Table 2. Mass loss"),
+            ("empty label", "", "Table 2. Mass loss", "Table 2. Mass loss"),
+            ("em dash", "Figure 3", "Figure 3\u{2014}The wreck at 40 m", "The wreck at 40 m"),
+            ("en dash with spaces", "Figure 3", "Figure 3 \u{2013} The wreck", "The wreck"),
+            ("label elsewhere", "Table 2", "As Table 2 shows, mass falls", "As Table 2 shows, mass falls"),
+            ("lookalike word", "Figure 3", "Figure 3a. The wreck", "Figure 3a. The wreck"),
+            ("decimal label", "Table 2", "Table 2.5 Mass loss", "Table 2.5 Mass loss"),
+            ("comma list", "Figure 3", "Figure 3,4 The wreck", "Figure 3,4 The wreck"),
+            ("accented", "Tableau 2", "Tableáu 2 : Perte", "Perte"),
+        ]
+        for (name, label, excerpt, expected) in table {
+            XCTAssertEqual(TimelineRowLines.contentTitle(label: label, excerpt: excerpt), expected, name)
+        }
+    }
+
+    func testSourceRolesEachHaveTheDesignsIcon() {
+        XCTAssertEqual(TimelineRowLines.sourceRoleSystemImage(.caption), "text.below.photo")
+        XCTAssertEqual(TimelineRowLines.sourceRoleSystemImage(.table), "tablecells")
+        XCTAssertEqual(TimelineRowLines.sourceRoleSystemImage(.footnote), "text.append")
+        XCTAssertEqual(TimelineRowLines.sourceRoleSystemImage(.reference), "books.vertical")
+        XCTAssertEqual(TimelineRowLines.sourceRoleSystemImage(.figureText), "photo")
     }
 
     // MARK: helpers

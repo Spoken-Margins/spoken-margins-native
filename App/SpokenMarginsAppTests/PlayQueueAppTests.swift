@@ -11,6 +11,8 @@ final class PlayQueueAppTests: XCTestCase {
         model.resetAndSeed()
         model.declineCurrentTerms()
         PlayQueueController.update(model) { $0.clear() }
+        PlayQueueController.advanceInFlight = nil
+        PlayQueueController.carriedSleepTimerItemId = nil
         return model
     }
 
@@ -111,26 +113,194 @@ final class PlayQueueAppTests: XCTestCase {
         XCTAssertEqual(PlayQueueController.current(model).itemIds, [Gate1AppModel.welcomeSampleItemId])
     }
 
-    /// The sleep timer ends the whole run (the Default taken on #1990): a finish while it runs starts nothing and the
-    /// queue keeps its items.
-    func testAFinishWhileTheSleepTimerRunsStartsNothingAndKeepsTheQueue() async throws {
+    /// The playing item reaches its end: the finish edge `playQueueSnapshotChanged` sees.
+    private func finish(_ model: Gate1AppModel) {
+        var before = model.snapshot
+        before.phase = .itemPlayback
+        var after = before
+        after.phase = .finished
+        model.playQueueSnapshotChanged(from: before, to: after)
+    }
+
+    /// End of Item (#5736, rewritten from #1990's "a sleep timer stops the whole run", whose rule this changes): A
+    /// finishes, nothing else starts, B and C stay queued in order, the timer clears, and Next is offered for B.
+    func testAFinishWithEndOfItemStartsNothingKeepsTheQueueAndOffersNext() async throws {
+        let model = makeModel()
+        model.addSampleItem()
+        let second = Gate1AppModel.welcomeSampleItemId
+        let third = try addThirdItem(model)
+        model.startItem(id: "item-pill")
+        model.queueAppend(itemId: second)
+        model.queueAppend(itemId: third)
+        XCTAssertTrue(model.canUseEndOfItemSleepTimer, "offered for an item with no chapters")
+        model.armSleepTimer(.endOfItem)
+        defer { model.cancelSleepTimer() }
+        XCTAssertEqual(model.sleepTimerState, .armed(mode: .endOfItem, deadline: nil, chapterId: nil))
+
+        // The real finish edge, through the snapshot itself, as playback writes it. (Calling `finish(model)` and then
+        // setting a finished snapshot made a second edge after the timer had cleared, and that one advanced.)
+        var playing = model.snapshot
+        playing.phase = .itemPlayback
+        model.snapshot = playing
+        var finished = playing
+        finished.phase = .finished
+        model.snapshot = finished
+        await Task.yield()
+
+        XCTAssertEqual(model.snapshot.itemId, "item-pill")
+        XCTAssertEqual(PlayQueueController.current(model).itemIds, [second, third])
+        XCTAssertFalse(model.sleepTimerIsActive, "the timer clears at the end it was set for")
+        XCTAssertEqual(model.chapterRowQueuedNextId, second, "Next is offered on the finished item")
+    }
+
+    /// End of Item with nothing queued, the single-item case: it stops and clears as well.
+    func testEndOfItemOnASingleItemClearsAtItsEnd() async throws {
+        let model = makeModel()
+        model.startItem(id: "item-pill")
+        model.armSleepTimer(.endOfItem)
+        defer { model.cancelSleepTimer() }
+        finish(model)
+        await Task.yield()
+        XCTAssertEqual(model.snapshot.itemId, "item-pill")
+        XCTAssertFalse(model.sleepTimerIsActive)
+    }
+
+    /// A minutes timer with time left lets the queue move on and keeps its original deadline in B (#5736).
+    func testAMinutesTimerCarriesItsDeadlineAcrossTheAdvance() async throws {
         let model = makeModel()
         model.addSampleItem()
         model.startItem(id: "item-pill")
         model.queueAppend(itemId: Gate1AppModel.welcomeSampleItemId)
         model.armSleepTimer(.minutes15)
         defer { model.cancelSleepTimer() }
-        XCTAssertTrue(model.sleepTimerIsActive)
+        guard case .armed(_, let deadline?, _) = model.sleepTimerState else { return XCTFail("no deadline") }
 
-        var before = model.snapshot
-        before.phase = .itemPlayback
-        var after = before
-        after.phase = .finished
-        model.playQueueSnapshotChanged(from: before, to: after)
+        finish(model)
+        try await pollUntilAdvanced(model, to: Gate1AppModel.welcomeSampleItemId)
+
+        XCTAssertEqual(model.sleepTimerState, .armed(mode: .minutes15, deadline: deadline, chapterId: nil), "same deadline, not reset")
+        XCTAssertTrue(PlayQueueController.current(model).isEmpty)
+        XCTAssertNil(PlayQueueController.advanceInFlight, "the advance has finished")
+
+        // And it still pauses in B when its time is up.
+        model.reconcileSleepTimer(now: deadline.addingTimeInterval(1))
+        XCTAssertFalse(model.sleepTimerIsActive)
+    }
+
+    /// A minutes timer whose time is up exactly at the item's end starts nothing (#5736).
+    func testExpiryAtTheItemBoundaryStartsNothing() async throws {
+        let model = makeModel()
+        model.addSampleItem()
+        model.startItem(id: "item-pill")
+        model.queueAppend(itemId: Gate1AppModel.welcomeSampleItemId)
+        model.sleepTimerState = .armed(mode: .minutes15, deadline: Date().addingTimeInterval(-1), chapterId: nil)
+        defer { model.cancelSleepTimer() }
+
+        finish(model)
         await Task.yield()
 
         XCTAssertEqual(model.snapshot.itemId, "item-pill")
         XCTAssertEqual(PlayQueueController.current(model).itemIds, [Gate1AppModel.welcomeSampleItemId])
+        XCTAssertFalse(model.sleepTimerIsActive, "nothing is left to expire later onto a silent player")
+    }
+
+    /// Turn Off restores the queue's normal advance (#5736).
+    func testTurningTheTimerOffRestoresTheAdvance() async throws {
+        let model = makeModel()
+        model.addSampleItem()
+        model.startItem(id: "item-pill")
+        model.queueAppend(itemId: Gate1AppModel.welcomeSampleItemId)
+        model.armSleepTimer(.endOfItem)
+        model.cancelSleepTimer()
+
+        finish(model)
+        try await pollUntilAdvanced(model, to: Gate1AppModel.welcomeSampleItemId)
+        XCTAssertTrue(PlayQueueController.current(model).isEmpty)
+    }
+
+    /// The carry is for the item the advance started only: a start of any other item still clears the timer (#5736).
+    func testACarriedTimerDoesNotSurviveAStartOfAnotherItem() async throws {
+        let model = makeModel()
+        model.addSampleItem()
+        model.startItem(id: "item-pill")
+        model.queueAppend(itemId: Gate1AppModel.welcomeSampleItemId)
+        model.armSleepTimer(.minutes30)
+        defer { model.cancelSleepTimer() }
+        finish(model)
+        try await pollUntilAdvanced(model, to: Gate1AppModel.welcomeSampleItemId)
+        XCTAssertTrue(model.sleepTimerIsActive)
+
+        model.startItem(id: "item-pill")
+        XCTAssertFalse(model.sleepTimerIsActive, "a manual start of a different item clears it")
+        XCTAssertNil(PlayQueueController.carriedSleepTimerItemId)
+    }
+
+    /// The carry is consumed by the advance's own start: a later start of that same item clears the timer, as any manual
+    /// start does (#5736 Design, Behaviours 4 and 9; audit on 04b621a found the timer surviving a replay of B).
+    func testACarriedTimerDoesNotSurviveALaterStartOfTheSameItem() async throws {
+        let model = makeModel()
+        model.addSampleItem()
+        model.startItem(id: "item-pill")
+        model.queueAppend(itemId: Gate1AppModel.welcomeSampleItemId)
+        model.armSleepTimer(.minutes30)
+        defer { model.cancelSleepTimer() }
+        finish(model)
+        try await pollUntilAdvanced(model, to: Gate1AppModel.welcomeSampleItemId)
+        XCTAssertTrue(model.sleepTimerIsActive, "the timer carried into B")
+        XCTAssertNil(PlayQueueController.carriedSleepTimerItemId, "B's start consumed the carry")
+
+        // B, the last item queued, finishes with time left on the timer: nothing is queued, so the timer keeps running.
+        finish(model)
+        await Task.yield()
+        XCTAssertTrue(model.sleepTimerIsActive)
+
+        model.startItem(id: Gate1AppModel.welcomeSampleItemId)
+        XCTAssertFalse(model.sleepTimerIsActive, "a manual start of B again clears it")
+    }
+
+    /// The carry belongs to the advance's own start: when that start is refused (here a streamed-only episode with no
+    /// signal), a later manual start of the same item clears the timer like any other (#5736 Behaviour 9; audit on
+    /// 125b513 found the carry left pointing at B, so B started by hand kept the timer).
+    func testARefusedQueuedStartDropsTheCarrySoAManualStartClearsTheTimer() async throws {
+        let model = makeModel()
+        let store = try model.requireStore()
+        let episode = Item(
+            id: "queue-streamed-only", title: "Streamed Only Episode",
+            mediaType: TargetType.transcriptBackedMedia.rawValue, text: nil,
+            externalReference: "https://example.com/streamed-only", status: "ready", externalReferenceType: "url",
+            media: ItemMedia(sourceType: .remoteStream, url: "https://cdn.example.com/streamed-only.mp3", durationMs: 900_000)
+        )
+        try store.saveItem(episode)
+        try model.refreshLibraryRows(store: store)
+        model.startItem(id: "item-pill")
+        model.queueAppend(itemId: episode.id)
+        model.armSleepTimer(.minutes30)
+        defer { model.cancelSleepTimer(); model.connectivity.update(transport: .wifi, isOffline: false) }
+        model.connectivity.update(transport: .unavailable, isOffline: true)
+
+        finish(model)
+        let deadline = Date().addingTimeInterval(10)
+        while PlayQueueController.advanceInFlight != nil {
+            guard Date() < deadline else { return XCTFail("the refused advance stayed in flight") }
+            await Task.yield()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(model.snapshot.itemId, "item-pill", "the offline start was refused")
+        XCTAssertNil(PlayQueueController.carriedSleepTimerItemId, "a refused start leaves no carry behind")
+        XCTAssertTrue(model.sleepTimerIsActive, "the timer still has time left")
+
+        model.connectivity.update(transport: .wifi, isOffline: false)
+        model.startNewSession(id: episode.id)
+        XCTAssertFalse(model.sleepTimerIsActive, "a manual start of the refused item clears the timer")
+    }
+
+    private func pollUntilAdvanced(_ model: Gate1AppModel, to itemId: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let deadline = Date().addingTimeInterval(10)
+        while model.snapshot.itemId != itemId || PlayQueueController.advanceInFlight != nil {
+            guard Date() < deadline else { return XCTFail("the queue did not advance to \(itemId)", file: file, line: line) }
+            await Task.yield()
+            try await Task.sleep(for: .milliseconds(10))
+        }
     }
 
     func testNothingStartsWhenTheQueueIsEmpty() async throws {

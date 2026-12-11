@@ -269,35 +269,13 @@
    "file": "ExperienceAddSourceFlow.swift",
    "line": 8,
    "reachable": true,
-   "note": "The tile grid: Link or Podcast, Find a Podcast, Paste Text, Import from Files, Quick Folder, Live Session. All six fit at the large detent without scrolling (#3217). Pages are in-sheet content swaps, not pushes.",
+   "note": "The tile grid: Find a Podcast, Import from Files, Quick Folder, Live Session, with the paste-or-type bar at the bottom (#5876: it replaced the Link or Podcast and Paste Text tiles). Pages are in-sheet content swaps, not pushes.",
    "surface": "app",
    "sharing": true,
    "capture": {
     "status": "pending",
     "why": "Not captured yet: the J12 scripted journey (flowMapCapture) takes it on a test simulator at the next phone-build cut."
    }
-  },
-  {
-   "id": "AddSource.link",
-   "title": "Add Source: Link or Podcast",
-   "group": "Library",
-   "kind": "sheet",
-   "file": "ExperienceAddSourceFlow.swift",
-   "line": 8,
-   "reachable": true,
-   "note": "",
-   "surface": "app"
-  },
-  {
-   "id": "AddSource.text",
-   "title": "Add Text",
-   "group": "Library",
-   "kind": "sheet",
-   "file": "ExperienceAddSourceFlow.swift",
-   "line": 8,
-   "reachable": true,
-   "note": "",
-   "surface": "app"
   },
   {
    "id": "AddSource.quickFolder",
@@ -1929,7 +1907,7 @@
    "anchor": "sourceRequest = request",
    "present_line": 156,
    "condition": "",
-   "notes": "The control lives in Build23RecipientSharingExperience (not in this file set); its callback sets sourceRequest. Initial route: podcast/other->linkOrPodcast, text->pastedText, pdf/epub->importFromFiles (Gate1RootView.swift:167). On dismiss the import resumes. Opens on the page for the missing source type, not the type picker.",
+   "notes": "The control lives in Build23RecipientSharingExperience (not in this file set); its callback sets sourceRequest. It opens on the type picker with the paste-or-type bar; a podcast, page or text source comes in by the bar (#5876). On dismiss the import resumes.",
    "sharing": true
   },
   {
@@ -2200,20 +2178,6 @@
    "notes": "beginInterjection starts recording; Gate1RootView.swift:25-26 shows ExperienceRecordingView in place of everything while snapshot.isRecording or isRequestingRecordingPermission. First use may show the system microphone permission alert."
   },
   {
-   "id": "e070",
-   "from": "AddSource.link",
-   "to": "SAFARI",
-   "control": "Open in Safari",
-   "control_kind": "button",
-   "presentation": "external",
-   "file": "PasteAndGoBar.swift",
-   "line": 173,
-   "anchor": "openURL(offer.url)",
-   "present_line": null,
-   "condition": "link import failed and a Safari offer exists",
-   "notes": ""
-  },
-  {
    "id": "e071",
    "from": "ExperienceAddSourceFlow",
    "to": "SAFARI",
@@ -2226,34 +2190,6 @@
    "present_line": null,
    "condition": "link import failed and a Safari offer exists",
    "notes": "Also shown under Paste on the type picker (PasteAndGoBar.swift:21)."
-  },
-  {
-   "id": "e072",
-   "from": "ExperienceAddSourceFlow",
-   "to": "AddSource.link",
-   "control": "Link or Podcast tile",
-   "control_kind": "button",
-   "presentation": "push",
-   "file": "ExperienceAddSourceFlow.swift",
-   "line": 298,
-   "anchor": "selectedRoute = route",
-   "present_line": null,
-   "condition": "",
-   "notes": "In-sheet content swap (showsRoutePicker = false), not a NavigationStack push. Paste Text switches to the 'Add Text' layout."
-  },
-  {
-   "id": "e073",
-   "from": "ExperienceAddSourceFlow",
-   "to": "AddSource.text",
-   "control": "Paste Text tile",
-   "control_kind": "button",
-   "presentation": "push",
-   "file": "ExperienceAddSourceFlow.swift",
-   "line": 298,
-   "anchor": "selectedRoute = route",
-   "present_line": null,
-   "condition": "",
-   "notes": "In-sheet content swap (showsRoutePicker = false), not a NavigationStack push. Paste Text switches to the 'Add Text' layout."
   },
   {
    "id": "e075",
@@ -5329,7 +5265,10 @@
   "e107": "AIDataSharingConsentView removed in 67e4b8d15 (#2845); 'Prepare Listening Map' still exists (ExperienceItemDetailScreen.swift:984, generateListeningMapFromTap) but prepares on device in place, opening no screen.",
   "e129": "'Set Up AI' and openAISettingsFromOnboarding removed from PlaybackScreen in 67e4b8d15 (#2845).",
   "s041": "'Keep Cole's Margins' removed from the simple card (#5265): an episode with no audio opens the listen-here card (WebArrivalListen), which stores its Margins on the first Hear or on 'Go to your web Library' (s082).",
-  "s043": "The simple card's 'Open the article' for an article on an ordinary site moved to the listen-here card (s083, #5265)."
+  "s043": "The simple card's 'Open the article' for an article on an ordinary site moved to the listen-here card (s083, #5265).",
+  "e070": "The Link or Podcast page is gone (#5876): a typed or pasted link comes in by the Add sheet's bar, whose Open in Safari is e071.",
+  "e072": "The Link or Podcast tile and its page were merged into the Add sheet's bar (#5876): one paste-or-type field at the bottom of the picker.",
+  "e073": "The Paste Text tile and its page were cut (#5876): the Add sheet's bar adds copied text with Paste."
  },
  "omitted": {
   "confirmations": 22,

@@ -91,9 +91,7 @@ public struct TimelinePullTracker: Equatable, Sendable {
 
 /// A tile in the Add sheet's top grid. Each is a different way in; none repeats another (#3217).
 public enum AddSourceTile: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case linkOrPodcast
     case findPodcast
-    case pastedText
     case importFromFiles
     case quickFolder
     case liveSession
@@ -104,8 +102,6 @@ public enum AddSourceTile: String, CaseIterable, Identifiable, Hashable, Sendabl
     /// The route a tile opens inside the sheet, for the tiles that swap the sheet's content.
     public var route: AddSourceRoute? {
         switch self {
-        case .linkOrPodcast: .linkOrPodcast
-        case .pastedText: .pastedText
         case .importFromFiles: .importFromFiles
         case .quickFolder: .quickFolder
         case .findPodcast, .liveSession, .spokenNote: nil
@@ -123,9 +119,7 @@ public enum AddSourceTile: String, CaseIterable, Identifiable, Hashable, Sendabl
 
     public var detail: String {
         switch self {
-        case .linkOrPodcast: "A web article, podcast episode, feed, or public audio link"
         case .findPodcast: "Search podcasts by name"
-        case .pastedText: "Words already copied to your clipboard"
         case .importFromFiles: "A document, book, transcript, audiobook or Margins packet"
         case .quickFolder: "A folder of eligible local files"
         case .liveSession: "Margins on a meeting or book"
@@ -150,17 +144,18 @@ public enum AddSourceTile: String, CaseIterable, Identifiable, Hashable, Sendabl
 }
 
 public enum AddSourcePresentation {
-    /// The grid's order: the two ways to bring in a podcast sit together, then the two from the device, then the rest, then a note of your own.
+    /// The grid's order: Find a Podcast and Import from Files, then the rest, then a note of your own. A copied or typed
+    /// link and copied text come in through the sheet's paste-or-type bar, the one door for them (#5876), so the Link or
+    /// Podcast and Paste Text tiles are gone.
     public static let tiles: [AddSourceTile] = [
-        .linkOrPodcast, .findPodcast,
-        .pastedText, .importFromFiles,
+        .findPodcast, .importFromFiles,
         .quickFolder, .liveSession,
         .spokenNote
     ]
 
-    /// The first session's tiles (#5873): the two podcast ways in, then Import from Files. Paste & go covers Paste Text;
-    /// Quick Folder, Live Session and Spoken Note come back when the session ends (`FirstSession`).
-    public static let firstSessionTiles: [AddSourceTile] = [.linkOrPodcast, .findPodcast, .importFromFiles]
+    /// The first session's tiles (#5873, #5876): Find a Podcast and Import from Files, with the bar. Quick Folder, Live
+    /// Session and Spoken Note come back when the session ends (`FirstSession`).
+    public static let firstSessionTiles: [AddSourceTile] = [.findPodcast, .importFromFiles]
 
     /// Find a Podcast needs the catalog to open from the sheet; without that, the tile is left out.
     public static func tiles(canSearchPodcasts: Bool, firstSession: Bool = false) -> [AddSourceTile] {

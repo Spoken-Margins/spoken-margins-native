@@ -59,8 +59,8 @@ final class PendingShareConfirmationTests: XCTestCase {
         model.importPendingSourceLinkHandoffs()
         try await waitFor("the confirmation") { model.feedbackEvent != nil }
 
-        XCTAssertEqual(model.feedbackEvent?.message, "Added During One to Library without changing Now Playing.")
-        XCTAssertNil(model.feedbackEvent?.action)
+        XCTAssertEqual(model.feedbackEvent?.message, "Added During One to Library.")
+        XCTAssertEqual(model.feedbackEvent?.action?.identifier, "app.feedback.playNext") // never Play now (#5876)
         assertNowPlayingUnchanged(model.snapshot, from: before)
     }
 
@@ -73,7 +73,7 @@ final class PendingShareConfirmationTests: XCTestCase {
         model.importPendingSourceLinkHandoffs()
         try await waitFor("the confirmation") { model.feedbackEvent != nil }
 
-        XCTAssertEqual(model.feedbackEvent?.message, "Added 2 to Library without changing Now Playing.")
+        XCTAssertEqual(model.feedbackEvent?.message, "Added 2 to Library.")
         XCTAssertNil(model.feedbackEvent?.action)
         assertNowPlayingUnchanged(model.snapshot, from: before)
     }

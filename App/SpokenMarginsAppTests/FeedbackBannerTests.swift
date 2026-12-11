@@ -64,7 +64,7 @@ final class FeedbackBannerTests: XCTestCase {
         XCTAssertEqual(model.screen, .playback)
     }
 
-    /// #784: with something in Now Playing, today's message stays, with no button; and a stale
+    /// #784, #5876: with something in Now Playing, the message offers Play next instead; and a stale
     /// Play now tapped after something else started does nothing.
     func testAnAddDuringPlaybackKeepsTodaysMessageAndAStalePlayNowDoesNothing() throws {
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
@@ -86,9 +86,17 @@ final class FeedbackBannerTests: XCTestCase {
         model.importTitle = "Second Article"
         model.importText = "The second article, added while another item is paused."
         model.importTextItem(startListening: false)
-        XCTAssertEqual(model.feedbackEvent?.message, "Added Second Article to Library without changing Now Playing.")
-        XCTAssertNil(model.feedbackEvent?.action)
+        XCTAssertEqual(model.feedbackEvent?.message, "Added Second Article to Library.")
+        // #5876: while something is in Now Playing the banner's one action is Play next, which queues the item and
+        // never replaces what's playing; its own line replaces the banner.
+        let playNext = try XCTUnwrap(model.feedbackEvent?.action, "Play next must be offered while Now Playing holds something")
+        XCTAssertEqual(playNext.title, "Play next")
+        XCTAssertEqual(playNext.identifier, "app.feedback.playNext")
+        XCTAssertEqual(playNext.accessibilityLabel, "Play next, Second Article")
         XCTAssertEqual(model.snapshot.sessionId, nowPlaying.sessionId)
+        playNext.perform()
+        XCTAssertEqual(model.feedbackEvent?.message, "Second Article plays next.")
+        XCTAssertEqual(model.snapshot.sessionId, nowPlaying.sessionId, "Play next must not replace what's in Now Playing")
     }
 
     /// #1149: marking an item complete is confirmed on the shared top banner with an Undo button. It used

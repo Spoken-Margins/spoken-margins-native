@@ -1523,7 +1523,8 @@ struct PlaybackScreen: View {
             title: title, sourceName: model.libraryItems.first(where: { $0.id == model.selectedItem.id })?.sourceTitle) : title
         return splitTitleHeights.measure(
             text: text, showLine: titleBlockShowName,
-            sleepTag: PlaybackSourceLabels.sleepTag(state: model.sleepTimerState, remainingSeconds: model.sleepTimerRemainingSeconds),
+            sleepTag: PlaybackSourceLabels.sleepTag(
+                state: model.sleepTimerState, remainingSeconds: model.sleepTimerRemainingSeconds, noun: model.sleepTimerNoun),
             width: CGFloat(split.columnWidth), size: dynamicTypeSize, compact: titleMode == .compact)
     }
 
@@ -1548,6 +1549,7 @@ struct PlaybackScreen: View {
                 sourceName: model.libraryItems.first(where: { $0.id == model.selectedItem.id })?.sourceTitle,
                 sleepTimerState: model.sleepTimerState,
                 sleepTimerRemainingSeconds: model.sleepTimerRemainingSeconds,
+                sleepTimerNoun: model.sleepTimerNoun,
                 showItem: model.openCurrentPlaybackItem,
                 inSplitColumn: true
             )
@@ -1745,6 +1747,7 @@ struct PlaybackScreen: View {
             sourceName: model.libraryItems.first(where: { $0.id == model.selectedItem.id })?.sourceTitle,
             sleepTimerState: model.sleepTimerState,
             sleepTimerRemainingSeconds: model.sleepTimerRemainingSeconds,
+            sleepTimerNoun: model.sleepTimerNoun,
             showItem: model.openCurrentPlaybackItem
         )
 
@@ -2045,11 +2048,13 @@ struct PlaybackScreen: View {
             .accessibilityIdentifier("playback.sourceText.button")
         }
 
+        let sleepItemLeft = sleepItemTimeLeft
+        let sleepDescription = model.sleepTimerAccessibilityLabel(itemRemaining: sleepItemLeft)
         Button {
             isSleepTimerPresented = true
         } label: {
             // The moon alone, with the time left beside it while a timer runs (#4781).
-            if let text = model.sleepTimerCompactButtonText {
+            if let text = model.sleepTimerCompactButtonText(itemRemaining: sleepItemLeft) {
                 PlaybackControlLabel(title: text, systemImage: "moon.zzz")
                     .font(.caption.weight(.semibold).monospacedDigit())
                     .frame(minHeight: 32)
@@ -2060,11 +2065,16 @@ struct PlaybackScreen: View {
                     .expandedHitArea(horizontal: 10, vertical: 6)
             }
         }
-        .accessibilityLabel(model.sleepTimerDescription)
-        .accessibilityShowsLargeContentViewer { Label(model.sleepTimerDescription, systemImage: "moon.zzz") }
+        .accessibilityLabel(sleepDescription)
+        .accessibilityShowsLargeContentViewer { Label(sleepDescription, systemImage: "moon.zzz") }
         .accessibilityIdentifier("playback.sleepTimer.button")
         .popover(isPresented: $isSleepTimerPresented, arrowEdge: .top) {
-            sleepTimerPopover
+            SleepTimerPopover(itemRemaining: sleepItemLeft, windowWidth: splitWindow.isMeasured ? splitWindow.width : nil) {
+                isSleepTimerPresented = false
+            }
+                .environmentObject(model)
+                // Drawn in the listening palette in both themes, as the sheet under it (#5736 Design).
+                .preferredColorScheme(.dark)
                 .presentationCompactAdaptation(.popover)
         }
 
@@ -2185,34 +2195,16 @@ struct PlaybackScreen: View {
         .frame(minWidth: 280, idealWidth: 320)
     }
 
-    private var sleepTimerPopover: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Sleep Timer").font(.headline)
-            if model.sleepTimerIsActive {
-                Text(model.sleepTimerDescription).font(.title2.weight(.bold).monospacedDigit())
-                HStack {
-                    Button("Extend 15 Minutes", action: model.extendSleepTimerBy15Minutes)
-                        .buttonStyle(SecondaryButtonStyle())
-                    Button("Cancel", role: .destructive, action: model.cancelSleepTimer)
-                        .buttonStyle(LightButtonStyle())
-                }
-            }
-            ForEach([SleepTimerMode.minutes15, .minutes30, .minutes45, .minutes60], id: \.self) { mode in
-                Button(mode.rawValue.replacingOccurrences(of: "minutes_", with: "") + " Minutes") {
-                    model.armSleepTimer(mode)
-                    isSleepTimerPresented = false
-                }
-                .buttonStyle(SecondaryButtonStyle())
-            }
-            Button("End of Chapter") {
-                model.armSleepTimer(.endOfChapter)
-                isSleepTimerPresented = false
-            }
-            .buttonStyle(SecondaryButtonStyle())
-            .disabled(!model.canUseEndOfChapterSleepTimer)
+    /// The item's time left at the listener's speed, for End of Item's row, readout and moon (#5736): the media's time
+    /// left over its rate, or the text's estimate. Nil when no item is loaded or it has finished.
+    private var sleepItemTimeLeft: SleepTimerPolicy.ItemTimeLeft? {
+        guard model.canUseEndOfItemSleepTimer else { return nil }
+        if model.isMediaPlaybackSnapshot {
+            guard mediaDurationMs > 0 else { return nil }
+            let rate = model.mediaPlaybackRate.isFinite && model.mediaPlaybackRate > 0 ? model.mediaPlaybackRate : 1
+            return .init(mediaRemainingMs: Int(Double(displayMediaRemainingMs) / rate))
         }
-        .padding(20)
-        .frame(minWidth: 300)
+        return textTimeEstimate.map { .init(seconds: $0.remainingSeconds, isEstimate: true) }
     }
 
     private var gate2CompactValidation: some View {

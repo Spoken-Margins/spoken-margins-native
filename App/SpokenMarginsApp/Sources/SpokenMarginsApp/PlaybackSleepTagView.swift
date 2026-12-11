@@ -4,9 +4,10 @@ import SwiftUI
 struct PlaybackSleepTagView: View {
     let state: SleepTimerState
     let remainingSeconds: Int?
+    var noun: SourceNoun = .text
 
     var body: some View {
-        if let title = PlaybackSourceLabels.sleepTag(state: state, remainingSeconds: remainingSeconds) {
+        if let title = PlaybackSourceLabels.sleepTag(state: state, remainingSeconds: remainingSeconds, noun: noun) {
             Label(title, systemImage: "moon.zzz")
                 .font(.caption.weight(.medium).monospacedDigit())
                 .foregroundStyle(AppColors.watchSecondary)

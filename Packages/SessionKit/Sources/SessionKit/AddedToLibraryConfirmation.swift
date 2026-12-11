@@ -1,29 +1,45 @@
 import Foundation
 
-/// #784: what the listener reads after adding something to the Library, and whether it offers Play now.
+/// #784: what the listener reads after adding something to the Library, and the one next step its banner offers.
 ///
 /// Imports never replace what's playing. So Play now appears only when Now Playing is empty, and even
-/// then nothing starts until the listener taps it; share handoffs never autoplay.
+/// then nothing starts until the listener taps it; share handoffs never autoplay. While something is in Now Playing
+/// the banner offers Play next instead, and a show's link offers Follow (#5876).
 public struct AddedToLibraryConfirmation: Equatable, Sendable {
     public let message: String
-    public let offersPlayNow: Bool
+    public let nextStep: NextStep
 
-    public init(title: String, nowPlayingIsEmpty: Bool) {
-        if nowPlayingIsEmpty {
-            message = "Added \(title) to Library."
-            offersPlayNow = true
-        } else {
-            message = "Added \(title) to Library without changing Now Playing."
-            offersPlayNow = false
-        }
+    public var offersPlayNow: Bool { nextStep == .playNow }
+
+    /// The banner's one action after an add (#5876). The row's ▶, its menu (Play Next) and the item screen (Follow) carry
+    /// the same choices, so the choice never lives only in the banner.
+    public enum NextStep: Equatable, Sendable {
+        case playNow
+        /// Something is playing, paused or recording: the new item goes after it in the play queue.
+        case playNext
+        /// The copied link was a show's, not yet followed.
+        case follow(ShowOffer)
+    }
+
+    public init(title: String, nowPlayingIsEmpty: Bool, show: ShowOffer? = nil, showIsFollowed: Bool = false) {
+        message = show.map { "Added the newest episode of \($0.title)." } ?? "Added \(title) to Library."
+        nextStep = Self.nextStep(nowPlayingIsEmpty: nowPlayingIsEmpty, show: show, showIsFollowed: showIsFollowed)
+    }
+
+    /// Follow for a show's link the listener doesn't follow yet, even when nothing plays (the row's ▶ plays it); else
+    /// Play now when Now Playing is empty, Play next when it holds something.
+    public static func nextStep(nowPlayingIsEmpty: Bool, show: ShowOffer?, showIsFollowed: Bool) -> NextStep {
+        if let show, !showIsFollowed { return .follow(show) }
+        return nowPlayingIsEmpty ? .playNow : .playNext
     }
 
     /// #828: several Safari shares imported together get one message and no Play now: the listener
     /// picks what to play from the Library.
     /// Files that were the same text again are counted apart (#5523): "Added 1 to Library. 1 already in your Library."
-    public static func message(addedCount count: Int, alreadyHere: Int = 0, nowPlayingIsEmpty: Bool) -> String {
-        let added = "Added \(count) to Library"
-        let message = nowPlayingIsEmpty ? "\(added)." : "\(added) without changing Now Playing."
+    /// The mini-player shows what is playing, so the message no longer says "without changing Now Playing" (#5876);
+    /// `nowPlayingIsEmpty` is kept for its callers.
+    public static func message(addedCount count: Int, alreadyHere: Int = 0, nowPlayingIsEmpty: Bool = true) -> String {
+        let message = "Added \(count) to Library."
         return alreadyHere > 0 ? "\(message) \(alreadyHere) already in your Library." : message
     }
 
@@ -44,8 +60,7 @@ public struct AddedToLibraryConfirmation: Equatable, Sendable {
     }
 
     /// What the banner says for an imported file that was a draft, the same text again, or asked about (#5523). Nil for
-    /// `.added`, which keeps the usual "Added … to Library." These never add "without changing Now Playing": the outcome
-    /// matters more, and the mini-player shows what is playing. Nothing ever starts by itself.
+    /// `.added`, which keeps the usual "Added … to Library." Nothing ever starts by itself.
     public static func message(
         for outcome: ImportOutcome, title: String, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current
     ) -> String? {
@@ -117,10 +132,30 @@ public struct AddedToLibraryConfirmation: Equatable, Sendable {
         "Play now, \(title)"
     }
 
+    public static func playNextAccessibilityLabel(title: String) -> String {
+        "Play next, \(title)"
+    }
+
+    public static func followAccessibilityLabel(show: String) -> String {
+        "Follow, \(show)"
+    }
+
     /// Now Playing is empty when no session is open, or the open one has finished or been abandoned.
     /// A session that is playing, paused or recording holds it.
     public static func nowPlayingIsEmpty(sessionId: String?, phase: SessionPhase) -> Bool {
         guard sessionId != nil else { return true }
         return phase == .finished || phase == .abandoned
+    }
+}
+
+/// A show the listener can follow from the banner after adding its newest episode by the show's link (#5876): the feed
+/// to follow and the show's title. Computed from the request and its resolution (`ShowLinkRule`), never persisted.
+public struct ShowOffer: Equatable, Sendable {
+    public let feedURL: URL
+    public let title: String
+
+    public init(feedURL: URL, title: String) {
+        self.feedURL = feedURL
+        self.title = title
     }
 }

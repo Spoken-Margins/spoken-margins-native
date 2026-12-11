@@ -352,7 +352,7 @@ struct YourAISettingsScreen: View {
         case .notAdded(let message):
             paste = .refused(message)
             AccessibilityNotification.Announcement(message).post()
-        case .resolvingLink, .addedText, .openingShareLink:
+        case .resolvingLink, .addedText, .openingShareLink, .openingClubInvite:
             // Not reachable: the Your AI surface takes lists only.
             paste = .idle
         }

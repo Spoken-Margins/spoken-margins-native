@@ -59,7 +59,7 @@ final class TextSkipToEndFinishesTests: XCTestCase {
         XCTAssertEqual(saved.completionPercent, 100)
         XCTAssertEqual(saved.position.charOffset, text.count)
         XCTAssertTrue(PlayQueueAdvance.shouldAdvance(from: before, to: after))
-        XCTAssertEqual(PlayQueueAdvance.decision(from: before, to: after, sleepTimerActive: false, queueHasNext: true), .advance)
+        XCTAssertEqual(PlayQueueAdvance.decision(from: before, to: after, gate: .none, queueHasNext: true), .advance)
     }
 
     /// #2626 class: a second skip at the end is not a second finish, and keeps the first finish's date.
@@ -73,7 +73,7 @@ final class TextSkipToEndFinishesTests: XCTestCase {
 
         XCTAssertEqual(again.phase, .finished)
         XCTAssertFalse(PlayQueueAdvance.shouldAdvance(from: finished, to: again))
-        XCTAssertNil(PlayQueueAdvance.decision(from: finished, to: again, sleepTimerActive: false, queueHasNext: true))
+        XCTAssertNil(PlayQueueAdvance.decision(from: finished, to: again, gate: .none, queueHasNext: true))
         XCTAssertEqual(try repository.loadSession(id: try XCTUnwrap(again.sessionId))?.completedAt, completedAt)
     }
 
