@@ -96,6 +96,9 @@ final class LaunchLibraryRead {
         guard let current = pending else { return nil }
         pending = nil
         afterTakeOver = current.afterward
+        // A link, a Shortcut or an answer needed the Library now: what it opens wins over a tap on the early pill (#6181).
+        resumeTap = LaunchResumeTap()
+        resumePreview = nil
         return current.start
     }
 
@@ -129,9 +132,9 @@ extension Gate1AppModel {
         let task = Task { @MainActor [weak self] in
             // The early pill's small read, first, so the pill can show before the Library (#6181).
             let preview = await Task.detached(priority: .userInitiated) { try? LaunchResumePreview.read(store: store) }.value
-            if let self, preview != nil {
+            if let self {
                 self.launchLibraryRead.showResumePreview(preview, for: id)
-                self.objectWillChange.send()
+                if preview != nil { self.objectWillChange.send() }
             }
             // Read again, once, when the Library rows were published while the read ran (a link handed off, a refresh):
             // the launch then shows what they showed, not an older read.
@@ -215,7 +218,9 @@ extension Gate1AppModel {
     private func actOnLaunchResumeTap() {
         let (preview, tap) = launchLibraryRead.takeResumeTap()
         guard let preview, !tap.isEmpty else { return }
-        guard preview.tapStillApplies(restoredSessionId: snapshot.sessionId, restoredItemId: snapshot.itemId) else {
+        // Only on the session it showed, and only where the launch left the listener (the Library tabs).
+        guard screen == .home,
+              preview.tapStillApplies(restoredSessionId: snapshot.sessionId, restoredItemId: snapshot.itemId) else {
             diagnostics["launchResumeTap"] = "dropped_other_session"
             return
         }
