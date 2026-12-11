@@ -85,8 +85,14 @@ extension Gate1AppModel {
     /// The banner for audio files that couldn't be added: the import's own sentence, naming the file. It goes after the
     /// other banners of a drain, so a success for another share can't cover it.
     func reportSharedAudioRefusals(_ refusals: [(fileName: String, error: Error)]) {
-        guard let first = refusals.first else { return }
+        guard let words = Self.sharedAudioRefusalText(refusals) else { return }
+        reportFailure(words)
+    }
+
+    /// The banner's words; the first-run arrival's card shows them for one refusal (#5626).
+    static func sharedAudioRefusalText(_ refusals: [(fileName: String, error: Error)]) -> String? {
+        guard let first = refusals.first else { return nil }
         let more = refusals.count > 1 ? " \(refusals.count - 1) more shared audio \(refusals.count == 2 ? "file" : "files") couldn't be added either." : ""
-        reportFailure("\(first.fileName) couldn't be added: \(ListenerErrorText.message(for: first.error))\(more)")
+        return "\(first.fileName) couldn't be added: \(ListenerErrorText.message(for: first.error))\(more)"
     }
 }

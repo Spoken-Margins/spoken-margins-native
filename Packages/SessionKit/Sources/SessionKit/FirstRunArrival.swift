@@ -6,8 +6,8 @@ import Foundation
 /// the pick claims what arrives.
 ///
 /// Rules (the #5626 Design):
-/// - The newest added item is the card. Without one, the newest share still coming in (loading or offline), then the
-///   newest failure.
+/// - The newest added item is the card, newest by handoff file date (a share with no file listed, as audio, by when it
+///   was reported). Without one, the newest share still coming in (loading or offline), then the newest failure.
 /// - Up to two more shares that aren't failures are rows; the rest are counted ("And 3 more in your Library.").
 /// - Beside a card that isn't a failure, failures get no row: one line gives the newest reason.
 /// - Items are counted, not files: the same page shared twice is one card.
@@ -20,8 +20,9 @@ public struct FirstRunArrival: Equatable, Sendable {
         case ready
         /// A link kept for the network.
         case offline
-        /// Quarantined or refused, in the import's own words.
-        case failed(reason: String)
+        /// Quarantined or refused, in the import's own words. `refusal` is a refusal's banner text (a transcript or audio
+        /// it can't take, a private Google Doc), which the card shows as it is; a quarantine has none.
+        case failed(reason: String, refusal: String? = nil)
 
         var isFailure: Bool { if case .failed = self { true } else { false } }
     }
@@ -49,7 +50,9 @@ public struct FirstRunArrival: Equatable, Sendable {
 
     private struct Entry: Equatable, Sendable {
         var card: Card
-        /// When it was listed or reported, then when it was added: the newest wins.
+        /// The handoff's file date, else when it was first reported: the newest wins (Design, Several).
+        var date: Date
+        /// Listing order, for equal dates.
         var order: Int
     }
 
@@ -58,45 +61,47 @@ public struct FirstRunArrival: Equatable, Sendable {
 
     public init() {}
 
-    /// The ids a drain pass found waiting, oldest first (the stores list by file date). A failed or offline share
-    /// listed again is coming in again.
-    public mutating func listed(_ ids: [String]) {
+    /// The ids a drain pass found waiting, oldest first (the stores list by file date), with each handoff's file date.
+    /// A failed or offline share listed again is coming in again.
+    public mutating func listed(_ ids: [String], fileDates: [String: Date] = [:], now: Date = Date()) {
         for id in ids {
             if var entry = entries[id] {
                 if entry.card.state != .ready { entry.card.state = .loading }
+                if let date = fileDates[id] { entry.date = date }
                 entries[id] = entry
             } else {
-                entries[id] = Entry(card: Card(id: id, state: .loading), order: tick())
+                entries[id] = newEntry(id, date: fileDates[id] ?? now)
             }
         }
     }
 
     /// The drain read the handoff: the host (and a page's title) can show while it imports.
-    public mutating func reading(_ id: String, host: String?, title: String?) {
-        var entry = entries[id] ?? Entry(card: Card(id: id, state: .loading), order: tick())
+    public mutating func reading(_ id: String, host: String?, title: String?, now: Date = Date()) {
+        var entry = entries[id] ?? newEntry(id, date: now)
         if let host, !host.isEmpty { entry.card.host = host }
         if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty { entry.card.title = title }
         entries[id] = entry
     }
 
-    public mutating func added(_ id: String, itemId: String) {
-        // Items, not files: a second share of the same item replaces the first card, as the newest.
+    public mutating func added(_ id: String, itemId: String, now: Date = Date()) {
+        var entry = entries[id] ?? newEntry(id, date: now)
+        // Items, not files: a second share of the same item replaces the first card, dated by the newer share.
         for (otherId, other) in entries where otherId != id && other.card.itemId == itemId {
+            entry.date = max(entry.date, other.date)
             entries[otherId] = nil
         }
-        var entry = entries[id] ?? Entry(card: Card(id: id, state: .loading), order: 0)
         entry.card.itemId = itemId
         entry.card.state = .ready
-        entry.order = tick()
         entries[id] = entry
     }
 
-    public mutating func waiting(_ id: String) {
-        update(id) { $0.state = .offline }
+    public mutating func waiting(_ id: String, now: Date = Date()) {
+        update(id, now: now) { $0.state = .offline }
     }
 
-    public mutating func failed(_ id: String, reason: String) {
-        update(id) { $0.state = .failed(reason: reason) }
+    /// `refusal`: the banner text of a share the import refused; nil for a quarantined one.
+    public mutating func failed(_ id: String, reason: String, refusal: String? = nil, now: Date = Date()) {
+        update(id, now: now) { $0.state = .failed(reason: reason, refusal: refusal) }
     }
 
     public mutating func dropped(_ id: String) {
@@ -111,12 +116,19 @@ public struct FirstRunArrival: Equatable, Sendable {
 
     /// The items the arrival holds, newest first: kept so a kill before a choice still says they came (#5626).
     public var itemIds: [String] {
-        entries.values.filter { $0.card.state == .ready }.sorted { $0.order > $1.order }.compactMap(\.card.itemId)
+        newestFirstEntries.filter { $0.card.state == .ready }.compactMap(\.card.itemId)
     }
 
     /// For the banner rule: a banner about something the arrival holds (by item id or handoff id) is dropped.
     public func shows(id: String) -> Bool {
         entries[id] != nil || entries.values.contains { $0.card.itemId == id }
+    }
+
+    /// When the claim ends with the card having said it (sound, Skip), a banner about only what the card showed is
+    /// dropped. One that carries an action the card doesn't offer (the private Google Doc's Show how, whose payload is
+    /// deleted, so no Import Inbox entry keeps it) is posted all the same.
+    public func dropsBanner(about ids: [String], carriesOwnAction: Bool) -> Bool {
+        !carriesOwnAction && !ids.isEmpty && ids.allSatisfy { shows(id: $0) }
     }
 
     public var isEmpty: Bool { entries.isEmpty }
@@ -126,7 +138,7 @@ public struct FirstRunArrival: Equatable, Sendable {
 
     /// At accessibility sizes the rows are dropped and counted instead, so Play stays on the first screen.
     public func shown(accessibilitySize: Bool) -> Shown? {
-        let newestFirst = entries.values.sorted { $0.order > $1.order }.map(\.card)
+        let newestFirst = newestFirstEntries.map(\.card)
         let failures = newestFirst.filter { $0.state.isFailure }
         let ready = newestFirst.filter { $0.state == .ready }
         let coming = newestFirst.filter { $0.state == .loading || $0.state == .offline }
@@ -139,7 +151,7 @@ public struct FirstRunArrival: Equatable, Sendable {
         let rest = (ready + coming).filter { $0.id != hero.id }
         let rows = accessibilitySize ? [] : Array(rest.prefix(2))
         let failureLine = failures.first.flatMap { failure -> String? in
-            guard case .failed(let reason) = failure.state else { return nil }
+            guard case .failed(let reason, _) = failure.state else { return nil }
             return "\(failures.count) couldn't come in: \(reason)"
         }
         return Shown(hero: hero, others: rows, moreCount: rest.count - rows.count, failureLine: failureLine,
@@ -153,8 +165,16 @@ public struct FirstRunArrival: Equatable, Sendable {
         count > 0 ? "And \(count) more in your Library." : nil
     }
 
-    private mutating func update(_ id: String, _ change: (inout Card) -> Void) {
-        var entry = entries[id] ?? Entry(card: Card(id: id, state: .loading), order: tick())
+    private var newestFirstEntries: [Entry] {
+        entries.values.sorted { ($0.date, $0.order) > ($1.date, $1.order) }
+    }
+
+    private mutating func newEntry(_ id: String, date: Date) -> Entry {
+        Entry(card: Card(id: id, state: .loading), date: date, order: tick())
+    }
+
+    private mutating func update(_ id: String, now: Date, _ change: (inout Card) -> Void) {
+        var entry = entries[id] ?? newEntry(id, date: now)
         change(&entry.card)
         entries[id] = entry
     }
@@ -190,9 +210,30 @@ public enum FirstRunArrivalWords {
 
     public static let offlineLine = "You're offline. It comes in by itself when you're back."
 
-    public static func failedLine(reason: String) -> String {
-        let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "Couldn't read it: \(trimmed)"
+    /// The status line of a card that is offline or failed; nil for one that is loading or ready. A quarantine reads
+    /// "Couldn't read it: " and its reason; a refusal reads its banner's own text (Design, Couldn't read it).
+    public static func statusLine(for state: FirstRunArrival.State) -> String? {
+        switch state {
+        case .loading, .ready: return nil
+        case .offline: return offlineLine
+        case .failed(_, let refusal?): return refusal.trimmingCharacters(in: .whitespacesAndNewlines)
+        case .failed(let reason, nil): return "Couldn't read it: \(reason.trimmingCharacters(in: .whitespacesAndNewlines))"
+        }
+    }
+
+    /// What sits where the card's source line goes.
+    public enum SourceSlot: Equatable, Sendable {
+        case text(String)
+        /// A bar the line's height, while Loading has no host yet, so nothing moves when it arrives.
+        case placeholder
+        case hidden
+    }
+
+    /// `loading`: the card has no Library row yet. `problem`: it is offline or failed, where the title says the host.
+    public static func sourceSlot(source: String?, loading: Bool, problem: Bool) -> SourceSlot {
+        if problem { return .hidden }
+        if let source, !source.isEmpty { return .text(source) }
+        return loading ? .placeholder : .hidden
     }
 
     /// The card as VoiceOver reads it: "You sent this: <title>, <host>, article, 14 minutes."

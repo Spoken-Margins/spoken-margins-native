@@ -130,6 +130,84 @@ final class FirstRunArrivalTests: XCTestCase {
         XCTAssertEqual(shown?.moreCount, 2)
     }
 
+    /// The audit on 050aaa1: the drain imports every link before any page, so import order made a 9:00 page the card
+    /// over a 9:05 link. The card is the newest by handoff file date.
+    func testTheCardIsTheNewestByHandoffFileDate() {
+        let nine = Date(timeIntervalSince1970: 1_800_000_000)
+        var arrival = FirstRunArrival()
+        arrival.listed(["link:l"], fileDates: ["link:l": nine.addingTimeInterval(300)])
+        arrival.listed(["text:t"], fileDates: ["text:t": nine])
+        arrival.added("link:l", itemId: "link-item")
+        arrival.added("text:t", itemId: "page-item")
+        XCTAssertEqual(arrival.shown?.hero.itemId, "link-item", "the 9:05 link, not the page imported after it")
+        XCTAssertEqual(arrival.shown?.others.map(\.itemId), ["page-item"])
+        XCTAssertEqual(arrival.itemIds, ["link-item", "page-item"])
+    }
+
+    func testAShareWithNoFileDateIsDatedWhenReported() {
+        let nine = Date(timeIntervalSince1970: 1_800_000_000)
+        var arrival = FirstRunArrival()
+        arrival.listed(["text:t"], fileDates: ["text:t": nine])
+        arrival.added("text:t", itemId: "page")
+        arrival.added("item:audio", itemId: "audio", now: nine.addingTimeInterval(-60))
+        XCTAssertEqual(arrival.shown?.hero.itemId, "page")
+        arrival.added("item:late", itemId: "late", now: nine.addingTimeInterval(60))
+        XCTAssertEqual(arrival.shown?.hero.itemId, "late")
+    }
+
+    func testTheSameItemSharedTwiceTakesTheNewerDate() {
+        let nine = Date(timeIntervalSince1970: 1_800_000_000)
+        var arrival = FirstRunArrival()
+        arrival.listed(["a", "b", "c"], fileDates: ["a": nine.addingTimeInterval(120), "b": nine.addingTimeInterval(60), "c": nine])
+        arrival.added("a", itemId: "same"); arrival.added("c", itemId: "other"); arrival.added("b", itemId: "same")
+        XCTAssertEqual(arrival.shown?.hero.itemId, "same")
+        XCTAssertEqual(arrival.shown?.others.map(\.itemId), ["other"])
+    }
+
+    /// The audit on 050aaa1: a refusal's card read "Couldn't read it: That Google Doc is private…". The Design gives a
+    /// refusal its banner's text, and only a quarantine the "Couldn't read it: " prefix.
+    func testARefusalReadsItsBannerTextAndAQuarantineItsReason() {
+        XCTAssertEqual(
+            FirstRunArrivalWords.statusLine(for: .failed(reason: "private", refusal: "That Google Doc is private, so it wasn't added.")),
+            "That Google Doc is private, so it wasn't added.")
+        XCTAssertEqual(
+            FirstRunArrivalWords.statusLine(for: .failed(reason: "Talk.mp3 is too long.", refusal: "Talk.mp3 couldn't be added: Talk.mp3 is too long.")),
+            "Talk.mp3 couldn't be added: Talk.mp3 is too long.")
+        XCTAssertEqual(FirstRunArrivalWords.statusLine(for: .failed(reason: " The site didn't send any text. ")),
+                       "Couldn't read it: The site didn't send any text.")
+        XCTAssertEqual(FirstRunArrivalWords.statusLine(for: .offline), FirstRunArrivalWords.offlineLine)
+        XCTAssertNil(FirstRunArrivalWords.statusLine(for: .loading))
+        XCTAssertNil(FirstRunArrivalWords.statusLine(for: .ready))
+        var arrival = FirstRunArrival()
+        arrival.failed("link:doc", reason: "private", refusal: "That Google Doc is private, so it wasn't added.")
+        XCTAssertEqual(arrival.shown?.hero.state, .failed(reason: "private", refusal: "That Google Doc is private, so it wasn't added."))
+    }
+
+    /// The audit on 050aaa1: Skip or a tile's sound dropped the private Google Doc's banner because the card had said
+    /// it, and with it Show how, the only way to its copy steps (the payload is deleted, so no Import Inbox entry).
+    func testABannerWithAnActionTheCardLacksIsNeverDropped() {
+        var arrival = FirstRunArrival()
+        arrival.failed("link:doc", reason: "private", refusal: "That Google Doc is private, so it wasn't added.")
+        arrival.listed(["text:t"]); arrival.added("text:t", itemId: "page")
+        XCTAssertFalse(arrival.dropsBanner(about: ["link:doc"], carriesOwnAction: true))
+        XCTAssertTrue(arrival.dropsBanner(about: ["link:doc"], carriesOwnAction: false))
+        XCTAssertTrue(arrival.dropsBanner(about: ["page"], carriesOwnAction: false))
+        XCTAssertFalse(arrival.dropsBanner(about: ["page", "elsewhere"], carriesOwnAction: false))
+        XCTAssertFalse(arrival.dropsBanner(about: [], carriesOwnAction: false), "a banner about nothing the card shows posts")
+    }
+
+    /// The audit on 050aaa1: Loading drew no source line until the drain read the handoff's host, so the title and
+    /// Play moved down when it came. A bar holds the line's place.
+    func testLoadingHoldsTheSourceLinesPlace() {
+        XCTAssertEqual(FirstRunArrivalWords.sourceSlot(source: nil, loading: true, problem: false), .placeholder)
+        XCTAssertEqual(FirstRunArrivalWords.sourceSlot(source: "", loading: true, problem: false), .placeholder)
+        XCTAssertEqual(FirstRunArrivalWords.sourceSlot(source: "example.com", loading: true, problem: false), .text("example.com"))
+        XCTAssertEqual(FirstRunArrivalWords.sourceSlot(source: "example.com", loading: false, problem: false), .text("example.com"))
+        XCTAssertEqual(FirstRunArrivalWords.sourceSlot(source: nil, loading: false, problem: false), .hidden, "a file has no source line")
+        XCTAssertEqual(FirstRunArrivalWords.sourceSlot(source: "example.com", loading: false, problem: true), .hidden)
+        XCTAssertEqual(FirstRunArrivalWords.sourceSlot(source: nil, loading: true, problem: true), .hidden)
+    }
+
     func testWords() {
         XCTAssertEqual(FirstRunArrivalWords.sourceLine(sourceURL: "https://www.Example.com/a"), "example.com")
         XCTAssertNil(FirstRunArrivalWords.sourceLine(sourceURL: "file:///tmp/a.pdf"))

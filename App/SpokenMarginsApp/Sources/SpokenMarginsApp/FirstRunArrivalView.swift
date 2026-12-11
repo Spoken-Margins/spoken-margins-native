@@ -116,8 +116,18 @@ struct FirstRunArrivalView: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
-                    if !accessibilitySize, !heroIsAProblem, let source = words.source {
-                        Text(source).font(.footnote.weight(.semibold)).foregroundStyle(AppColors.secondaryText)
+                    if !accessibilitySize {
+                        switch FirstRunArrivalWords.sourceSlot(source: words.source, loading: !words.isReady, problem: heroIsAProblem) {
+                        case .text(let source):
+                            Text(source).font(.footnote.weight(.semibold)).foregroundStyle(AppColors.secondaryText)
+                        case .placeholder:
+                            // Until the drain reads the host, so the title and Play don't move when it comes (Design, Loading).
+                            Text(verbatim: " ").font(.footnote.weight(.semibold)).hidden()
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .overlay(placeholderBar(height: 10, fraction: 0.4))
+                        case .hidden:
+                            EmptyView()
+                        }
                     }
                     if let title = words.title {
                         Text(title)
@@ -129,7 +139,7 @@ struct FirstRunArrivalView: View {
                         placeholderBar(height: 18, fraction: 0.78).frame(height: 25)
                     }
                     if heroIsAProblem {
-                        statusLine(hero.state == .offline ? FirstRunArrivalWords.offlineLine : FirstRunArrivalWords.failedLine(reason: words.failureReason ?? ""))
+                        statusLine(FirstRunArrivalWords.statusLine(for: hero.state) ?? "")
                     } else if let kind = words.kindLine {
                         Text(kind).font(.footnote).foregroundStyle(AppColors.secondaryText)
                     } else {
@@ -288,9 +298,7 @@ struct FirstRunArrivalView: View {
 
     private func cardLabel(_ words: Words) -> String {
         if !words.isReady, !heroIsAProblem { return "Getting what you sent." }
-        let status: String? = heroIsAProblem
-            ? (hero.state == .offline ? FirstRunArrivalWords.offlineLine : FirstRunArrivalWords.failedLine(reason: words.failureReason ?? ""))
-            : nil
+        let status = heroIsAProblem ? FirstRunArrivalWords.statusLine(for: hero.state) : nil
         let label = FirstRunArrivalWords.accessibilityLabel(
             heading: shown.heading, title: words.title ?? "something", source: words.source,
             kind: heroIsAProblem ? "" : (words.kind ?? ""), spokenLength: words.spokenLength)
@@ -329,7 +337,7 @@ struct FirstRunArrivalView: View {
         var failureReason: String?
 
         init(card: FirstRunArrival.Card, rows: [LibraryItemRow]) {
-            if case .failed(let reason) = card.state { failureReason = reason }
+            if case .failed(let reason, _) = card.state { failureReason = reason }
             if card.state == .ready, let itemId = card.itemId, let row = rows.first(where: { $0.id == itemId }) {
                 isReady = true
                 title = row.title
