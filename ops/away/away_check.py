@@ -10,8 +10,8 @@ report in four numbered parts:
    issues, against the Dial's thread count (#589) times the hours away.
 2. Holds an agent wrote: lines in AGENTS.md and docs/decisions.md on the trunk (`main`) that make
    work wait, and whether each quotes the owner with a date. A hold with no owner quote is suspect.
-3. Owner-only items: open PRs touching `scripts/lane_merge_rules.py` or `.github/` (his merge
-   tap), `needs-owner` issues, and issues whose latest comment asks him to run a command.
+3. Owner-only items: open PRs touching his merge-tap paths (`scripts/lane_merge_rules.py`,
+   `.github/`, `scripts/ci-*`, `scripts/lane_*`, `scripts/lane-*`), `needs-owner` issues, and issues whose latest comment asks him to run a command.
 4. Allowance pace: the latest Mac tick on #337 against the Dial's straight line to the reset.
 
 It reads only; it never edits the guide, the record, issues or labels. Stdlib only, Python 3.9+.
@@ -43,7 +43,9 @@ STATUS_ISSUE = dial_gate.STATUS_ISSUE
 # 5 threads, which is about 0.5 per thread-hour averaged over idle time too.
 ISSUES_PER_THREAD_HOUR = 1.0
 AUDIT_LABELS = ('found-by-audit', 'review-finding')
-OWNER_MERGE_PATHS = ('scripts/lane_merge_rules.py', '.github/')
+# Copies of lane_merge_rules.OWNER_TAP_FILES and OWNER_TAP_PREFIXES; a test keeps them equal (#6113).
+OWNER_MERGE_FILES = ('scripts/lane_merge_rules.py',)
+OWNER_MERGE_PREFIXES = ('.github/', 'scripts/ci-', 'scripts/lane_', 'scripts/lane-')
 HOLDS_LISTED = 5    # holds to check, listed in the report; the rest are counted
 OWNER_LISTED = 2    # items per owner-only list
 TITLE_WIDTH = 60
@@ -189,8 +191,7 @@ def asks_owner_to_run(body: str) -> bool:
 
 
 def touches_owner_paths(files: list[dict]) -> bool:
-    return any(f['path'] == p or (p.endswith('/') and f['path'].startswith(p))
-               for f in files for p in OWNER_MERGE_PATHS)
+    return any(f['path'] in OWNER_MERGE_FILES or f['path'].startswith(OWNER_MERGE_PREFIXES) for f in files)
 
 
 # ---------- 4. allowance pace (pure) ----------

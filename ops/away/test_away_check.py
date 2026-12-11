@@ -121,8 +121,18 @@ class OwnerItemTests(unittest.TestCase):
     def test_owner_merge_paths(self):
         self.assertTrue(a.touches_owner_paths([{'path': 'scripts/lane_merge_rules.py'}]))
         self.assertTrue(a.touches_owner_paths([{'path': '.github/workflows/ci.yml'}]))
-        self.assertFalse(a.touches_owner_paths([{'path': 'scripts/lane-runner-tests.py'}]))
+        self.assertTrue(a.touches_owner_paths([{'path': 'scripts/lane-runner-tests.py'}]))
+        self.assertTrue(a.touches_owner_paths([{'path': 'scripts/ci-ios-runtime.sh'}]))
+        self.assertTrue(a.touches_owner_paths([{'path': 'scripts/lane_sim.py'}]))
+        self.assertFalse(a.touches_owner_paths([{'path': 'scripts/tests/test_lane_sim.py'}]))
         self.assertFalse(a.touches_owner_paths([{'path': 'docs/.github-notes.md'}]))
+
+    def test_owner_merge_paths_match_the_merge_rules(self):
+        # lane_merge_rules.py names this file among the copies tests keep equal (#6113).
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+        import lane_merge_rules
+        self.assertEqual(set(a.OWNER_MERGE_FILES), lane_merge_rules.OWNER_TAP_FILES)
+        self.assertEqual(a.OWNER_MERGE_PREFIXES, lane_merge_rules.OWNER_TAP_PREFIXES)
 
 
 class PaceTests(unittest.TestCase):
