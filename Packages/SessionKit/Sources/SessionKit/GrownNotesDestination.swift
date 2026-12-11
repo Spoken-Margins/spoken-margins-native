@@ -195,11 +195,33 @@ extension GrownNotesDestination {
         return moved
     }
 
+    /// What a folder picked by Change Folder, Reselect Folder or Choose It Again is to this one (#5551). The notes folder
+    /// inside the pick is asked first, so a vault root holding a file of the listener's named like one of the notes never
+    /// takes the notes out of their folder. The pick counts as the notes folder itself only while that folder is missing
+    /// and the notes go in a folder inside the pick. `holdsFiles` asks whether a folder holds any file this record names.
+    public func pick(
+        _ picked: URL, notesFolderMissing: Bool, holdsFiles: @Sendable (URL) async throws -> Bool
+    ) async throws -> GrownFolderPick {
+        if try await holdsFiles(notesFolder(in: picked)) { return .carriesOn }
+        if notesSubfolder != nil, notesFolderMissing, try await holdsFiles(picked) { return .chosenAgain }
+        return .startsAfresh
+    }
+
     /// The notes folder's own name, for the page and the missing-folder line: the last part of `notesSubfolder`, or the
     /// picked folder's name when the notes go straight into it.
     public func notesFolderName(pickedName: String) -> String {
         OlderFolderCardWords.notesFolderName(notesSubfolder: notesSubfolder, pickedName: pickedName)
     }
+}
+
+/// See `GrownNotesDestination.pick(_:notesFolderMissing:holdsFiles:)`.
+public enum GrownFolderPick: Equatable, Sendable {
+    /// The notes folder inside the pick holds this folder's notes: everything carries on.
+    case carriesOn
+    /// The pick is the missing notes folder itself, renamed or moved in Files: the notes go straight into it.
+    case chosenAgain
+    /// Neither: the record is forgotten and notes start afresh in the pick.
+    case startsAfresh
 }
 
 /// What a Spoken Note does with a grown notes folder (#5551).

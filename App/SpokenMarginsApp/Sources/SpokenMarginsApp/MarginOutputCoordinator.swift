@@ -1098,18 +1098,18 @@ extension MarginOutputCoordinator {
         guard canSaveGrown, let current = grownDestination(id) else { return }
         do {
             let bookmark = try folders.makeBookmark(url)
-            let notesFolder = current.notesFolder(in: url)
             let writer = try currentGrownWriter()
-            // Choose It Again (#5551): the picked folder is the notes folder itself, renamed or moved in Files. The notes
-            // go straight into it and the place in the vault follows, so nothing is made beside it and no note is copied.
-            var isNotesFolder = false
-            if current.notesSubfolder != nil { isNotesFolder = try await writer.holdsFiles(of: id, in: url, access: url) }
-            // This folder's own notes, by the names its record holds: no listing, no reading, off the main thread.
-            var carriesOn = isNotesFolder
-            if !carriesOn { carriesOn = try await writer.holdsFiles(of: id, in: notesFolder, access: url) }
+            // This folder's own notes, by the names its record holds: no listing, no reading, off the main thread. Choose
+            // It Again (#5551): while the notes folder is missing, the pick may be that folder itself, renamed or moved in
+            // Files. The notes go straight into it and the place in the vault follows, so nothing is made beside it and
+            // no note is copied.
+            let pick = try await current.pick(url, notesFolderMissing: grownFolderMissing.contains(id)) { folder in
+                try await writer.holdsFiles(of: id, in: folder, access: url)
+            }
+            let isNotesFolder = pick == .chosenAgain
             // Forgotten before the new folder is saved, so no pass can see the old records against the new folder and
             // close them all as deleted.
-            if !carriesOn { try await writer.forget(destinationID: id) }
+            if pick == .startsAfresh { try await writer.forget(destinationID: id) }
             guard let current = grownDestination(id) else { return }
             var moved = current
             if isNotesFolder {

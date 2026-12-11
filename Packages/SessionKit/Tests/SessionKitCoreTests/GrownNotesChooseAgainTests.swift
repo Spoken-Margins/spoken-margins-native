@@ -82,6 +82,37 @@ final class GrownNotesChooseAgainTests: XCTestCase {
         XCTAssertFalse(holds)
     }
 
+    /// The audit on 6f7d6a2: Reselect Folder on the vault, whose root holds the listener's own note named like one of the
+    /// app's, carries on in "Spoken Margins" and never moves the notes to the vault root.
+    func testReselectingTheVaultKeepsTheNotesInTheirFolder() async throws {
+        let destination = GrownNotesDestination(
+            id: "d1", name: "My Vault", bookmark: Data([1]), notesSubfolder: "Spoken Margins", linksNotes: true,
+            vaultName: "My Vault", pathInVault: "Spoken Margins", shape: .item
+        )
+        let notes = destination.notesFolder(in: vault)
+        _ = try await writer.deliver(items: [item(["m1"])], destination: destination, access: vault, notesFolder: notes)
+        let name = try XCTUnwrap(try files(notes).first)
+        try Data("My own book note.".utf8).write(to: vault.appendingPathComponent(name))
+        let writer = self.writer!
+        let vault = self.vault!
+        let holds: @Sendable (URL) async throws -> Bool = { try await writer.holdsFiles(of: "d1", in: $0, access: vault) }
+
+        let reselected = try await destination.pick(vault, notesFolderMissing: false, holdsFiles: holds)
+        XCTAssertEqual(reselected, .carriesOn)
+        let whileMissing = try await destination.pick(vault, notesFolderMissing: true, holdsFiles: holds)
+        XCTAssertEqual(whileMissing, .carriesOn, "the notes folder is there after all: it wins over the root's file")
+
+        // The notes folder renamed in Files: Choose It Again on it, only while the page says it is missing.
+        let renamed = vault.appendingPathComponent("Listening notes", isDirectory: true)
+        try FileManager.default.moveItem(at: notes, to: renamed)
+        let chosen = try await destination.pick(renamed, notesFolderMissing: true, holdsFiles: holds)
+        XCTAssertEqual(chosen, .chosenAgain)
+        let changed = try await destination.pick(renamed, notesFolderMissing: false, holdsFiles: holds)
+        XCTAssertEqual(changed, .startsAfresh)
+        let rootPick = try await destination.pick(vault, notesFolderMissing: false, holdsFiles: holds)
+        XCTAssertEqual(rootPick, .startsAfresh, "a root file of the listener's never makes the vault the notes folder")
+    }
+
     func testTheMissingLineNamesTheRealFolder() {
         XCTAssertEqual(GrownNotesWriter.folderMissingLine(folderName: "My Vault"),
                        "Needs attention: the Spoken Margins folder isn't in My Vault.")
