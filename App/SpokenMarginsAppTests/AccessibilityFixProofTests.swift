@@ -47,7 +47,7 @@ final class AccessibilityFixProofTests: XCTestCase {
     func testAddSourceAndTermsTitlesAreHeadings() async throws {
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
         for (title, view) in [
-            ("Add to Library", AnyView(ExperienceAddSourceFlow(initialRoute: .linkOrPodcast).environmentObject(model))),
+            ("Add to Library", AnyView(ExperienceAddSourceFlow(initialRoute: .importFromFiles).environmentObject(model))),
             ("Spoken Margins Terms of Use", AnyView(SpokenMarginsTermsView(allowsAcceptance: false).environmentObject(model))),
         ] {
             let mounted = try mount(view)
@@ -115,40 +115,44 @@ final class AccessibilityFixProofTests: XCTestCase {
     func testAddSourcePickerIsOneColumnAtAccessibilitySizesAndTwoByDefault() async throws {
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
         for (size, stacked) in [(DynamicTypeSize.large, false), (.accessibility3, true)] {
-            let mounted = try mount(AnyView(ExperienceAddSourceFlow(initialRoute: .linkOrPodcast).environmentObject(model)),
+            let mounted = try mount(AnyView(ExperienceAddSourceFlow(initialRoute: .importFromFiles).environmentObject(model)),
                                     textSize: size)
             defer { mounted.close() }
-            let link = try await mounted.waitForNode("the Link or Podcast tile") {
-                $0.identifier == "addSource.route.linkOrPodcast" || $0.label?.hasPrefix("Link or Podcast,") == true
+            // The first two tiles since the Link or Podcast and Paste Text tiles became the bar (#5876).
+            let files = try await mounted.waitForNode("the Import from Files tile") {
+                $0.identifier == "addSource.route.importFromFiles" || $0.label?.hasPrefix("Import from Files,") == true
             }
-            let text = try await mounted.waitForNode("the Paste Text tile") {
-                $0.identifier == "addSource.route.pastedText" || $0.label?.hasPrefix("Paste Text,") == true
+            let folder = try await mounted.waitForNode("the Quick Folder tile") {
+                $0.identifier == "addSource.route.quickFolder" || $0.label?.hasPrefix("Quick Folder,") == true
             }
             if stacked {
-                XCTAssertEqual(text.frame.minX, link.frame.minX, accuracy: 1, "\(size): the tiles are not one column")
-                XCTAssertGreaterThanOrEqual(text.frame.minY, link.frame.maxY - 1, "\(size): Paste Text is not under Link or Podcast")
+                XCTAssertEqual(folder.frame.minX, files.frame.minX, accuracy: 1, "\(size): the tiles are not one column")
+                XCTAssertGreaterThanOrEqual(folder.frame.minY, files.frame.maxY - 1, "\(size): Quick Folder is not under Import from Files")
             } else {
-                XCTAssertGreaterThanOrEqual(text.frame.minX, link.frame.maxX - 1, "\(size): the tiles are not side by side")
+                XCTAssertGreaterThanOrEqual(folder.frame.minX, files.frame.maxX - 1, "\(size): the tiles are not side by side")
             }
         }
     }
 
-    func testPasteButtonStacksUnderItsTextAtAccessibilitySizes() async throws {
+    /// The Add sheet's paste-or-type bar (#5754, #5876) stays one row on an SE at every text size: it is capped at
+    /// accessibility2, so Paste sits beside the field instead of stacking under it (about 160 pt of an SE's screen).
+    func testThePasteBarStaysOneRowOnAnSEAtAccessibilitySizes() async throws {
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
-        let width: CGFloat = 390
-        for (size, stacked) in [(DynamicTypeSize.large, false), (.accessibility3, true)] {
+        let width: CGFloat = 375
+        for size in [DynamicTypeSize.large, .accessibility3, .accessibility5] {
             let mounted = try mount(AnyView(PasteAndGoBar(onAdded: {}).environmentObject(model)), textSize: size,
-                                    width: width)
+                                    width: width, height: 667)
             defer { mounted.close() }
+            let field = try await mounted.waitForNode("the link field") {
+                $0.identifier == "sourceLink.url.field" || $0.label == "Link to add"
+            }
             // The system draws PasteButton's control and its "Paste" label; SwiftUI's label and identifier don't reach it.
             let paste = try await mounted.waitForNode("the Paste button") {
                 $0.identifier == "addSource.pasteAndGo.button" || $0.label == "Paste"
             }
-            if stacked {
-                XCTAssertLessThan(paste.frame.minX, 60, "\(size): the Paste button sits beside the text at x \(paste.frame.minX)")
-            } else {
-                XCTAssertGreaterThan(paste.frame.minX, width / 2, "\(size): the Paste button is not beside the text")
-            }
+            XCTAssertGreaterThanOrEqual(paste.frame.minX, field.frame.maxX - 1, "\(size): Paste is not beside the field")
+            XCTAssertLessThan(paste.frame.minY, field.frame.maxY, "\(size): Paste sits under the field, not in its row")
+            XCTAssertLessThan(paste.frame.height, 80, "\(size): Paste grew to \(paste.frame.height) pt; the cap is gone")
         }
     }
 
@@ -448,13 +452,15 @@ final class AccessibilityFixProofTests: XCTestCase {
         else { throw NSError(domain: "AccessibilityFixProofTests", code: 2) }
     }
 
-    private func mount(_ view: AnyView, textSize: DynamicTypeSize = .large, width: CGFloat = 390) throws -> MountedTree {
+    private func mount(
+        _ view: AnyView, textSize: DynamicTypeSize = .large, width: CGFloat = 390, height: CGFloat = 844
+    ) throws -> MountedTree {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
         let host = UIHostingController(rootView: AnyView(view.environment(\.dynamicTypeSize, textSize)))
         host.safeAreaRegions = []
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: width, height: 844)
+        window.frame = CGRect(x: 0, y: 0, width: width, height: height)
         window.rootViewController = host
         window.makeKeyAndVisible()
         return MountedTree(window: window, previousKeyWindow: previousKeyWindow)

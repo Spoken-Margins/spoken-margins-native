@@ -340,7 +340,10 @@ final class AppColorUsageGuardTests: XCTestCase {
         "listeningAccent@0.75": .audited, "captureBackground@0.78": .audited,
         "primaryAction@0.78": .audited, "softGreen@0.7": .audited,
         // #5623: the empty Margins pane's dashed outline; its words sit inside on white at 10%, not on the dashes.
-        "listeningAccent@0.55": .noText
+        "listeningAccent@0.55": .noText,
+        // #5736: the sleep timer's stop preview strip, the part of each queued item that won't play (listening text at 16%,
+        // as the Design draws it); a 10 pt capsule, no text.
+        "text@0.16": .noText
     ]
 
     func testEveryTintTheAppDrawsIsClassified() throws {
@@ -579,7 +582,8 @@ final class AppColorUsageGuardTests: XCTestCase {
     /// (#5623).
     private static let systemColorBaseline: [String: Int] = [
         "AppTopBanners.swift": 1, "EdgeSwipeBackTransition.swift": 1, "MarginRecordingScreen.swift": 2,
-        "FirstMarginPromptCard.swift": 2, "FootnoteCardView.swift": 2, "Gate1RootView.swift": 1, "Gate2LiveActivityWidget.swift": 14,
+        "FirstMarginPromptCard.swift": 2, "SaveFromSafariPicture.swift": 3, // #5837 Design: the share sheet's own greys
+        "FootnoteCardView.swift": 2, "Gate1RootView.swift": 1, "Gate2LiveActivityWidget.swift": 14,
         "ListeningOptionsLayout.swift": 1, "LiveActivityTourPreview.swift": 1, "LiveSessionActivityWidget.swift": 8,
         "LiveSessionDock.swift": 1, "LiveSessionLineUpPicture.swift": 1, "MiniPlayer.swift": 1,
         "PinnedMarginCardView.swift": 4, "PlaybackFeedbackTagView.swift": 3, "PlaybackLivePassageView.swift": 1,
@@ -637,9 +641,9 @@ final class AppColorUsageGuardTests: XCTestCase {
     /// The follow lists' alerts (#4046) are four of them: New list in the "Lists for <show>" sheet, New list on the Lists
     /// screen, and Rename and Include a list by link on a list's screen. Outside books (#1989) add five: Edit Title and
     /// Author (two fields) on the book page, Change Where I Stopped, and the New book alerts on the End sheet and the
-    /// finish card.
+    /// finish card. Skipped's Add DOI alert (#4342) is one more.
     private static let plainFieldAllowed: [String: Int] = [
-        "ExperienceDesignSystem.swift": 3, "ExperienceItemDetailScreen.swift": 3, "ItemCollectionSheet.swift": 1,
+        "ZoteroSkippedScreen.swift": 1, "ExperienceDesignSystem.swift": 3, "ExperienceItemDetailScreen.swift": 3, "ItemCollectionSheet.swift": 1,
         "LiveSessionStartSheet.swift": 1, "OutsideBookPage.swift": 1, "LiveSessionView.swift": 1,
         "SpokenNoteRenameAlert.swift": 1, "FollowListPickerSheet.swift": 1, "FollowListsScreen.swift": 1, "FollowListScreen.swift": 2
     ]

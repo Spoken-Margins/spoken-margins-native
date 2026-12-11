@@ -22,12 +22,15 @@ public enum PlaybackSourceLabels {
         return chapterTitle(chapter, sourceTitle: sourceTitle)
     }
 
-    public static func sleepTag(state: SleepTimerState, remainingSeconds: Int?) -> String? {
+    /// The tag under Now Playing's title while a sleep timer runs. `noun` names the item for End of Item: "Sleep at
+    /// episode end" (#5736).
+    public static func sleepTag(state: SleepTimerState, remainingSeconds: Int?, noun: SourceNoun = .text) -> String? {
         switch state {
         case .inactive: return nil
         case .expiryDeferred: return "Sleep after recording"
         case .armed(let mode, _, _):
             if mode == .endOfChapter { return "Sleep at chapter end" }
+            if mode == .endOfItem { return "Sleep at \(noun.inSentence) end" }
             guard let remainingSeconds else { return "Sleep timer on" }
             let seconds = max(0, remainingSeconds)
             let minutes = max(1, seconds / 60 + (seconds % 60 == 0 ? 0 : 1))

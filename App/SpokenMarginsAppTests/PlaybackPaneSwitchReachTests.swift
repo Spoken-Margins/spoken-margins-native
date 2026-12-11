@@ -267,35 +267,152 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
-    /// #5968: on an iPhone SE on its side at accessibility5 the controls column rested scrolled down once Mark complete
-    /// showed (Test Desk, 2026-12-07, a long episode at 90%): the bar was above the column's visible top and the times
-    /// under Back's row. The column kept play/pause and the rows under it in view, and Mark complete made those taller.
-    /// It now keeps the bar, so at 86% with Mark complete there, the bar and both times sit under Back (and the title,
-    /// when the column has it) and end inside the window, and play/pause stays whole (`splitProblems`).
-    func testTheSplitColumnKeepsTheBarAndTimesInViewWhenMarkCompleteShows() async throws {
+    /// #5968, #5976, #5623 Design: on an iPhone SE on its side at accessibility3 and 5, past three quarters, the column
+    /// couldn't hold the bar, the times, the transport, Now's five-button row, Record and Mark complete, so Record was cut
+    /// at rest (and, before #5968, the bar scrolled away). Now's row (speed, Export, Mark complete) folds into ⋯ there:
+    /// at 86% the bar and both times sit under Back, play/pause, Add a Margin and the pencil are whole in the column at
+    /// rest, ⋯ is in Back's row, and Mark complete is in ⋯ rather than a row of its own. Fails on the unfolded row,
+    /// where Add a Margin rests below the column's bottom.
+    func testOnItsSideAtLargeTextNowsRowFoldsAndTheCoreIsWhole() async throws {
         let window = Self.windows[1]
         XCTAssertGreaterThan(window.size.width, window.size.height, "this test needs the landscape window")
         for size in [DynamicTypeSize.accessibility3, .accessibility5] {
             let place = "podcast at 86%, \(window.name), \(size)"
             let model = makePodcastModel()
             Self.move(model, to: .eightySixPercent)
+            XCTAssertEqual(model.playbackCompletionPresence, .offered, "\(place): Mark complete must be offered, or this proves nothing")
             let mounted = try mount(model, size: window.size, textSize: size)
             defer { mounted.close() }
             let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
             _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
-            // The row whose arrival scrolled the bar away must be there, or this proves nothing.
-            _ = try await tree.waitForNode("Mark complete in \(place)") { $0.identifier == "playback.markComplete.button" }
             var problems: [String] = []
             let pollDeadline = ContinuousClock.now + .seconds(10)
             repeat {
                 let nodes = tree.nodes()
                 problems = Self.splitProblems(in: nodes, window: window.size)
                     + Self.splitProgressProblems(in: nodes, window: window.size)
+                    + Self.splitCoreProblems(in: nodes, window: window.size)
+                if nodes.contains(where: { $0.identifier == "playback.markComplete.button" }) {
+                    problems.append("Mark complete is drawn in the column, not folded into ⋯")
+                }
                 if problems.isEmpty { break }
                 try await Task.sleep(for: .milliseconds(50))
             } while ContinuousClock.now < pollDeadline
             for problem in problems { XCTFail("\(place): \(problem)") }
         }
+    }
+
+    /// #6023: on an iPhone SE on its side at the default size, a podcast's two-line title and two-line show headed the
+    /// column and pushed Add a Margin off its bottom (a sliver showed). The show's name, then the title, give way first
+    /// (#5623 Design), so Add a Margin and the pencil are whole in the column at rest. The title takes two lines in the
+    /// column and the show wraps, as in the Test Desk capture on 5160607.
+    func testOnItsSideAtDefaultSizeALongTitleAndShowLeaveAddAMarginWhole() async throws {
+        let window = Self.windows[1]
+        let model = makePodcastModel()
+        model.selectedItem.title = "The long road to a better argument"
+        model.libraryItems = [LibraryItemRow(id: model.selectedItem.id, title: model.selectedItem.title, status: "Ready",
+                                             canDelete: true, mediaType: "podcast", hasNativeAudio: true,
+                                             sourceTitle: "Conversations With People Who Think Carefully About Things")]
+        let mounted = try mount(model, size: window.size, textSize: .large)
+        defer { mounted.close() }
+        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        _ = try await tree.waitForNode("the play button") { $0.identifier == "playback.play.button" }
+        var problems: [String] = []
+        let pollDeadline = ContinuousClock.now + .seconds(10)
+        repeat {
+            let nodes = tree.nodes()
+            problems = Self.splitProblems(in: nodes, window: window.size) + Self.splitCoreProblems(in: nodes, window: window.size)
+            if problems.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(50))
+        } while ContinuousClock.now < pollDeadline
+        for problem in problems { XCTFail("\(window.name), default size: \(problem)") }
+    }
+
+    /// #5623: on an iPhone 17 on its side at the largest size the Next Margin pill floated over the pane and covered the
+    /// first Margin's words, while the column's title held the lane's room (hosted snapshots on 9690b13). The pill now
+    /// outranks the title: on Margins and Timeline with a Margin ahead it sits in the column and touches no pane.
+    func testOnItsSideAtTheLargestSizeThePillSitsInTheColumn() async throws {
+        let window = CGSize(width: 874, height: 402)
+        for pane in ["playback.margins.button", "playback.timeline.button"] {
+            let place = "\(pane), iPhone 17 on its side, accessibility5"
+            let mounted = try mount(makePodcastModelWithMargins(), size: window, textSize: .accessibility5)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            _ = try await tree.waitForNode("the switch in \(place)") { $0.identifier == pane }
+            XCTAssertTrue(tree.activate { $0.identifier == pane }, "\(place): the switch slot did not take the tap")
+            var problems: [String] = []
+            let pollDeadline = ContinuousClock.now + .seconds(10)
+            repeat {
+                problems = []
+                let nodes = tree.nodes()
+                let column = nodes.first { $0.identifier == "playback.splitColumn" }?.frame
+                let pill = nodes.first { $0.identifier == "playback.nextMargin.pill" }?.frame
+                let paneFrame = nodes.first { ["margins.screen", "timeline.screen"].contains($0.identifier ?? "") }?.frame
+                if let column, let pill {
+                    if !column.insetBy(dx: -0.5, dy: -0.5).contains(pill) {
+                        problems.append("the pill at \(pill) is not inside the column \(column)")
+                    }
+                    if let paneFrame, paneFrame.intersects(pill.insetBy(dx: 0.5, dy: 0.5)) {
+                        problems.append("the pill at \(pill) covers the pane at \(paneFrame)")
+                    }
+                } else {
+                    problems.append("no column or no pill (column \(String(describing: column)), pill \(String(describing: pill)))")
+                }
+                if paneFrame == nil { problems.append("the pane's list is not in the accessibility tree") }
+                if problems.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < pollDeadline
+            for problem in problems { XCTFail("\(place): \(problem)") }
+        }
+    }
+
+    /// #5623: on an iPhone SE on its side the switch kept room for two bar buttons where only Find is, and at 196 pt its
+    /// words shrank and touched ("TimelineMargins"). Each slot now has its word's whole width and at least 6 pt either
+    /// side. The Design's 242 pt switch gives "Timeline" about 7 pt a side; the first 8 pt bar (branch-t3 on aada500)
+    /// asked for 1.3 pt more than the Design's width has, with the word unshrunk and clear of its neighbours.
+    func testOnItsSideOnAnIPhoneSETheSwitchWordsHaveRoom() async throws {
+        let window = Self.windows[1]
+        let mounted = try mount(makePodcastModel(), size: window.size, textSize: .large)
+        defer { mounted.close() }
+        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        _ = try await tree.waitForNode("the switch") { $0.identifier == "playback.margins.button" }
+        let font = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .subheadline,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize, weight: .semibold)
+        for (slot, word) in zip(Self.slots, ["Now", "Timeline", "Margins"]) {
+            let frame = try XCTUnwrap(tree.nodes().first { $0.identifier == slot }?.frame, "\(slot) is not drawn")
+            let needed = (word as NSString).size(withAttributes: [.font: font]).width + 12
+            XCTAssertGreaterThanOrEqual(frame.width + 0.5, needed, "\(slot) is \(frame.width) pt wide; \"\(word)\" needs \(needed)")
+        }
+    }
+
+    /// The column's core at rest (#5623 Design): play/pause, Add a Margin and the pencil whole inside the column and the
+    /// window, and Share and ⋯ in Back's row.
+    private static func splitCoreProblems(in nodes: [AccessibilityNode], window: CGSize) -> [String] {
+        let bounds = CGRect(origin: .zero, size: window).insetBy(dx: -0.5, dy: -0.5)
+        guard let column = nodes.first(where: { $0.identifier == "playback.splitColumn" })?.frame else {
+            return ["no controls column"]
+        }
+        var problems: [String] = []
+        for id in ["playback.play.button", "playback.interject.button", "playback.write.button"] {
+            guard let frame = nodes.first(where: { $0.identifier == id })?.frame else {
+                problems.append("\(id) is not in the accessibility tree")
+                continue
+            }
+            if !column.insetBy(dx: -0.5, dy: -0.5).contains(frame) || !bounds.contains(frame) {
+                problems.append("\(id) at \(frame) is not whole inside the column \(column) and the window")
+            }
+        }
+        guard let back = nodes.first(where: { $0.identifier == PlaybackLeadingControl.libraryExitIdentifier })?.frame else {
+            return problems + ["Back is not in the accessibility tree"]
+        }
+        for id in ["playback.shareMargins.button", "playback.paneMenu.button"] {
+            guard let frame = nodes.first(where: { $0.identifier == id })?.frame else {
+                problems.append("\(id) is not in the accessibility tree")
+                continue
+            }
+            if abs(frame.midY - back.midY) > 4 { problems.append("\(id) at \(frame) is not in Back's row \(back)") }
+        }
+        return problems
     }
 
     /// Where the bar and the times must be in the split's column at rest: below Back and the column's title (outside the

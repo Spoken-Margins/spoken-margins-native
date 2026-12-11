@@ -80,16 +80,16 @@ final class FirstSessionTests: XCTestCase {
         XCTAssertEqual(FirstSession.dayStamp(date, calendar: calendar), "2026-12-09")
     }
 
-    /// The Add sheet's first-session tiles: the two podcast ways in, then Import from Files; the rest come back after.
-    func testAddSheetShowsThreeTilesInTheFirstSession() {
-        XCTAssertEqual(AddSourcePresentation.tiles(canSearchPodcasts: true, firstSession: true), [.linkOrPodcast, .findPodcast, .importFromFiles])
-        XCTAssertEqual(AddSourcePresentation.tiles(canSearchPodcasts: false, firstSession: true), [.linkOrPodcast, .importFromFiles])
+    /// The Add sheet's first-session tiles: Find a Podcast and Import from Files, with the bar (#5876); the rest come back after.
+    func testAddSheetShowsTwoTilesInTheFirstSession() {
+        XCTAssertEqual(AddSourcePresentation.tiles(canSearchPodcasts: true, firstSession: true), [.findPodcast, .importFromFiles])
+        XCTAssertEqual(AddSourcePresentation.tiles(canSearchPodcasts: false, firstSession: true), [.importFromFiles])
         XCTAssertEqual(AddSourcePresentation.tiles(canSearchPodcasts: true, firstSession: false), AddSourcePresentation.tiles)
-        for hidden in [AddSourceTile.quickFolder, .liveSession, .spokenNote, .pastedText] {
+        for hidden in [AddSourceTile.quickFolder, .liveSession, .spokenNote] {
             XCTAssertFalse(AddSourcePresentation.tiles(canSearchPodcasts: true, firstSession: true).contains(hidden), "\(hidden)")
         }
         XCTAssertEqual(AddSourceTile.importFromFiles.detail(firstSession: true), "A document, book, audiobook or Margins packet")
         XCTAssertEqual(AddSourceTile.importFromFiles.detail(firstSession: false), AddSourceTile.importFromFiles.detail)
-        XCTAssertEqual(AddSourceTile.linkOrPodcast.detail(firstSession: true), AddSourceTile.linkOrPodcast.detail)
+        XCTAssertEqual(AddSourceTile.findPodcast.detail(firstSession: true), AddSourceTile.findPodcast.detail)
     }
 }

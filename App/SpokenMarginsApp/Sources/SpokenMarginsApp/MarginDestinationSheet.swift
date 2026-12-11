@@ -509,7 +509,8 @@ struct MarginDestinationRow: View {
 
 // MARK: - My notes (Design 2b)
 
-/// "Where are your notes?": a folder (an Obsidian vault or any folder) or Readwise. Readwise appears only here.
+/// "Where are your notes?": a folder (an Obsidian vault or any folder), Readwise or Zotero (#4342). Readwise and Zotero
+/// also have their own pages in Settings; from here each shows only its connect step.
 struct MarginDestinationNotesStep: View {
     let model: Gate1AppModel
     @ObservedObject var marginOutput: MarginOutputCoordinator
@@ -530,10 +531,8 @@ struct MarginDestinationNotesStep: View {
                     failure = nil
                     choosingFolder = true
                 }
-                if let pickedFolderName = folderPick.folderName {
-                    Text(fromSettings
-                         ? "\(pickedFolderName) is added. Send a test note from Notes Folder, then start delivery."
-                         : "Margins will go to \(pickedFolderName).")
+                if let pickedLine = folderPick.pickedLine(fromSettings: fromSettings) {
+                    Text(pickedLine)
                         .accessibilityIdentifier("marginDestination.notes.folderPicked")
                     Button("Done") {
                         folderPick.confirm(marginOutput, fromSettings: fromSettings)
@@ -547,14 +546,16 @@ struct MarginDestinationNotesStep: View {
                 NavigationLink {
                     ReadwiseConnectStep(sync: model.readwiseHighlightSync, done: done)
                 } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Readwise")
-                        Text("Send Margins to your Readwise Reader account.")
-                            .font(.footnote).foregroundStyle(AppColors.secondaryText)
-                    }
-                    .accessibilityElement(children: .combine)
+                    linkLabel(symbol: "book.closed", title: "Readwise", detail: "Send Margins to your Readwise Reader account.")
                 }
                 .accessibilityIdentifier("marginDestination.notes.readwise")
+                // #4342: Zotero's page in destination mode: connect, or its "Margins go out" section, then Done.
+                NavigationLink {
+                    ZoteroSettingsScreen(destinationDone: done)
+                } label: {
+                    linkLabel(symbol: "text.book.closed", title: "Zotero", detail: "Each Margin becomes a note on its paper.")
+                }
+                .accessibilityIdentifier("marginDestination.notes.zotero")
             }
         }
         .navigationTitle("Where are your notes?")
@@ -573,6 +574,24 @@ struct MarginDestinationNotesStep: View {
     }
 }
 
+extension MarginDestinationNotesStep {
+    /// Readwise's and Zotero's rows, lined up with the folder row's glyph (`MarginDestinationRow`); the link adds the
+    /// chevron.
+    func linkLabel(symbol: String, title: String, detail: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: symbol)
+                .foregroundStyle(AppColors.accent)
+                .frame(minWidth: 28)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail).font(.footnote).foregroundStyle(AppColors.secondaryText)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// The notes step's folder: what a pick and Done do (#5550), apart from the view so a test drives the same calls.
 ///
 /// A pick adds the folder the way Settings' Notes Folder does, paused, so it writes nothing. On first run the listener
@@ -580,26 +599,59 @@ struct MarginDestinationNotesStep: View {
 /// moved from the pick to Done by #5550: the Test Desk saw the note land before Done). From Settings it stays paused as
 /// Notes Folder does: "All Margins" would write a whole Library at one tap. Leaving the sheet without Done leaves the
 /// folder paused in Settings › Notes Folder, where Start Delivery starts it.
+///
+/// A folder that already is a notes destination adds nothing (#5641): the pick names that destination, and Done leaves it
+/// as it was, delivering or paused, since the listener set it up before (Default taken on #5641).
 @MainActor
 struct MarginDestinationFolderPick {
-    /// The destination the latest pick added, paused until Done.
+    /// The destination the latest pick added, paused until Done. Nil when the pick found an existing destination.
     private(set) var destinationID: String?
     private(set) var folderName: String?
+    /// The folder already was a destination's: true when it delivers now, false when it is paused. Nil for a new pick.
+    private(set) var existingDelivers: Bool?
 
     /// Adds the picked folder, replacing an earlier pick in this sheet that hasn't started. False when it couldn't be added.
     mutating func pick(_ url: URL, in marginOutput: MarginOutputCoordinator) -> Bool {
-        guard let destination = marginOutput.addDestination(folder: url, replacingUnstarted: destinationID) else {
+        guard let outcome = marginOutput.pickFolder(url, replacingUnstarted: destinationID) else {
             // An earlier pick may have been replaced already: offer no Done for a folder that isn't set up.
             destinationID = nil
             folderName = nil
+            existingDelivers = nil
             return false
         }
-        destinationID = destination.id
-        folderName = url.lastPathComponent
+        switch outcome {
+        case .added(let destination):
+            destinationID = destination.id
+            folderName = url.lastPathComponent
+            existingDelivers = nil
+        case .existing(let use):
+            destinationID = nil
+            switch use {
+            case .old(let destination):
+                folderName = destination.name
+                existingDelivers = destination.isEnabled
+            case .grown(let destination):
+                folderName = destination.name
+                existingDelivers = destination.isEnabled
+            }
+        }
         return true
     }
 
-    /// Done: on first run, the listener confirming the folder, so delivery starts now.
+    /// The line under the pick.
+    func pickedLine(fromSettings: Bool) -> String? {
+        guard let folderName else { return nil }
+        switch existingDelivers {
+        case true?: return "Margins already go to \(folderName)."
+        case false?: return "\(folderName) is already in Notes Folder, paused. Start delivery there to have Margins written."
+        case nil:
+            return fromSettings
+                ? "\(folderName) is added. Send a test note from Notes Folder, then start delivery."
+                : "Margins will go to \(folderName)."
+        }
+    }
+
+    /// Done: on first run, the listener confirming the folder this sheet added, so delivery starts now.
     func confirm(_ marginOutput: MarginOutputCoordinator, fromSettings: Bool) {
         guard !fromSettings, let destinationID else { return }
         marginOutput.setEnabled(destinationID, true)

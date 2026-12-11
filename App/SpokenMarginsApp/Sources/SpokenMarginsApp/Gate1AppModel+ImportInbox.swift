@@ -89,7 +89,8 @@ extension Gate1AppModel {
             // Inbox page turns its Retry back on (#4781).
             refreshImportInbox()
             importPendingSourceLinkHandoffs()
-            reportConfirmation("Import retry queued.")
+            let arrivalId = (entry.kind == .sourceLink ? "link:" : "text:") + entry.payloadID
+            postImportBanner(about: [arrivalId]) { [weak self] in self?.reportConfirmation("Import retry queued.") }
             return true
         } catch {
             reportFailure(error, context: "Import retry failed")
@@ -146,20 +147,41 @@ extension Gate1AppModel {
             do {
                 let handoffStore = try resolvedBrowserTextHandoffStore()
                 let handoff = try await Self.offMain { try handoffStore.handoff(payloadID: payloadID) }
+                noteShareSetupSeen(payloadID: payloadID) // read: setup is done whatever the import does (#5837)
+                // Before the launch's Library read decides whether the pick is owed, the claim is only provisional: a
+                // toolbar share on a later launch must still open and play its page, so wait for the decision (#5626).
+                await firstRunArrivalSink?.launchDecided(ceiling: .seconds(10))
                 // With something in Now Playing the import still shows its item and never touches playback (#1437).
                 let hadSession = hasActiveSession
-                let imported = hangTelemetry.labels.scoped("browserTextPayload.import") { importClippedPage(handoff) }
+                // While the first-run pick claims what arrives, the page joins its arrival: no item screen, no start (#5626).
+                let imported = hangTelemetry.labels.scoped("browserTextPayload.import") {
+                    firstRunArrivalSink?.isClaiming == true ? importClippedPageForArrival(handoff, payloadID: payloadID) : importClippedPage(handoff)
+                }
                 if imported {
-                    markOnboardingSteps([.savedFromShareSheet]) // the "Save pages from Safari" row ticks (#5836)
+                    // An open coach names the page it saved; this path's item id stays inside the import (#5837).
+                    if ShareSetupWatch.shared.isCoachOpen {
+                        // A share-extension page keeps its address in the source reference, not the source URL (Test Desk, #5626).
+                        let address = handoff.source.url
+                        ShareSetupWatch.shared.itemsArrived(
+                            libraryItems.filter { $0.sourceURL == address || $0.sourceReference == address }.map(\.id))
+                    }
                     try? await Self.offMain { try handoffStore.deletePayload(payloadID: payloadID) }
                     if hadSession { diagnostics["lastBrowserTextPayloadCleanup"] = "imported_without_session_replacement" }
                 }
             } catch Gate5BrowserTextHandoffStoreError.missingPayload(let payloadID) {
                 diagnostics["lastBrowserTextPayloadCleanup"] = "already_consumed:\(payloadID)"
             } catch {
-                reportFailure(error, context: "Browser text import failed")
+                postImportBanner(about: ["text:" + payloadID]) { [weak self] in self?.reportFailure(error, context: "Browser text import failed") }
             }
         }
+    }
+
+    /// The side effects of `reportPendingHandoffsAdded` without its banner, for items the first-run card showed (#5626).
+    private func settleArrivalItems(_ itemIds: [String], outcomes: [String: ImportOutcome]) {
+        var seen = Set<String>()
+        let unique = itemIds.filter { seen.insert($0).inserted }
+        settleSafariOfferAfterShare(addedItemCount: unique.count)
+        for itemId in unique where (outcomes[itemId] ?? .added) == .added { startPublicSourceCheck(itemId: itemId) }
     }
 
     /// Runs a handoff-folder read or write off the main thread; the folder is shared with the share extension, so
@@ -197,16 +219,33 @@ extension Gate1AppModel {
         var audioRefusals: [(fileName: String, error: Error)] = []
         // A private Google Doc shared from another app (#2998): dropped, not kept, with Show how for the copy steps.
         var privateGoogleDoc: URL?
-        // A page or link saved through the share extension ticks the "Save pages from Safari" row (#5836).
-        var savedPage = false
         // The failure goes last, so a success banner for another share in the same drain can't cover it.
+        // The handoff ids the first-run arrival was told about this pass, and the failures' ids for their banners (#5626).
+        var arrivalListed: [String] = []
+        var failedArticleIds: [String] = []
+        var transcriptRefusalIds: [String] = []
+        var audioRefusalIds: [String] = []
+        var privateGoogleDocId: String?
         defer {
-            reportPendingHandoffsAdded(itemIds: addedItemIds, outcomes: importOutcomes)
-            if savedPage { markOnboardingSteps([.savedFromShareSheet]) }
-            announceFailedSharedArticles(count: failedSharedArticles)
-            reportTranscriptHandoffRefusals(transcriptRefusals)
-            reportSharedAudioRefusals(audioRefusals)
-            if let privateGoogleDoc { reportPrivateGoogleDoc(privateGoogleDoc) }
+            firstRunArrivalSink?.arrivalEndPass(listed: arrivalListed, settled: [])
+            let (added, outcomes) = (addedItemIds, importOutcomes)
+            if ShareSetupWatch.shared.isCoachOpen {
+                // An open "Save pages from Safari" coach is the confirmation; its Saved state names the page (#5837).
+                ShareSetupWatch.shared.itemsArrived(added)
+            } else if !added.isEmpty {
+                // The card said it; what the banner's call does besides the banner still happens (#3449, #5892).
+                postImportBanner(about: added, dropped: { [weak self] in self?.settleArrivalItems(added, outcomes: outcomes) }) { [weak self] in
+                    self?.reportPendingHandoffsAdded(itemIds: added, outcomes: outcomes)
+                }
+            }
+            let (failedCount, transcripts, audio, doc) = (failedSharedArticles, transcriptRefusals, audioRefusals, privateGoogleDoc)
+            if failedCount > 0 { postImportBanner(about: failedArticleIds) { [weak self] in self?.announceFailedSharedArticles(count: failedCount) } }
+            if !transcripts.isEmpty { postImportBanner(about: transcriptRefusalIds) { [weak self] in self?.reportTranscriptHandoffRefusals(transcripts) } }
+            if !audio.isEmpty { postImportBanner(about: audioRefusalIds) { [weak self] in self?.reportSharedAudioRefusals(audio) } }
+            // Show how is the only way to the copy steps (the payload is deleted), so the card never stands in for it.
+            if let doc {
+                postImportBanner(about: privateGoogleDocId.map { [$0] } ?? [], carriesOwnAction: true) { [weak self] in self?.reportPrivateGoogleDoc(doc) }
+            }
         }
 
         do {
@@ -217,8 +256,12 @@ extension Gate1AppModel {
             let root = handoffStore.rootDirectory
             let lastShare = try await Self.offMain { ShareExtensionShareRecord.load(fromAppGroupRoot: root) }
             if let lastShare { diagnostics["lastShareExtension"] = lastShare.diagnosticValue }
-            let payloadIDs = try await Self.offMain { try handoffStore.pendingPayloadIDs() }
+            let listing = try await Self.offMain { try handoffStore.pendingPayloads() }
+            let payloadIDs = listing.map(\.id)
             diagnostics["pendingSourceLinkPayloads"] = "\(payloadIDs.count)"
+            let linkIds = payloadIDs.map { "link:" + $0 }
+            arrivalListed += linkIds
+            firstRunArrivalSink?.arrivalListed(linkIds, fileDates: Self.arrivalFileDates(listing, prefix: "link:"))
             // Started here so a failure below can be told apart: offline waits, online with a missing host fails (#5640).
             connectivity.start()
             // A connection failure leaves the link pending for the next activation or the network's
@@ -228,30 +271,47 @@ extension Gate1AppModel {
                 payloadIDs: payloadIDs,
                 importPayload: { payloadID in
                     let handoff = try await Self.offMain { try handoffStore.handoff(payloadID: payloadID) }
-                    if let itemId = try await self.importSourceLinkInBackground(handoff) { addedItemIds.append(itemId); savedPage = true }
+                    self.firstRunArrivalSink?.arrivalReading("link:" + payloadID, sourceURL: handoff.inputURL, title: nil)
+                    if let itemId = try await self.importSourceLinkInBackground(handoff) {
+                        addedItemIds.append(itemId)
+                        self.firstRunArrivalSink?.arrivalAdded("link:" + payloadID, itemId: itemId)
+                    }
                 },
                 deletePayload: { id in try await Self.offMain { try handoffStore.deletePayload(payloadID: id) } },
                 quarantine: { id, reason in try await Self.offMain { try handoffStore.quarantine(payloadID: id, reason: reason) } },
                 storeOutcome: Self.sourceLinkStoreOutcome,
                 network: { self.pendingHandoffNetworkState },
                 onlineFailures: pendingHandoffOnlineFailures,
-                record: { self.diagnostics["pendingSourceLinkPayload:\($0)"] = $1.diagnosticValue }
+                record: { self.diagnostics["pendingSourceLinkPayload:\($0)"] = $1.diagnosticValue },
+                // A share-sheet link ticks "Save pages from Safari" when it is read, even if it waits or fails (#5837).
+                arrival: { id in
+                    (try? await Self.offMain { try handoffStore.handoff(payloadID: id) }).map { .sourceLink(surface: $0.sourceSurface) }
+                },
+                onShareSetupSeen: { self.noteShareSetupSeen(payloadID: $0) }
             )
             noteSourceLinkDrain(report)
             privateGoogleDoc = report.privateGoogleDocs.last.flatMap(URL.init(string:))
+            privateGoogleDocId = noteSourceLinkArrival(report)
         } catch {
             diagnostics["pendingSourceLinkImport"] = "unavailable:\(SafeErrorText.describe(error))"
         }
 
         do {
             let handoffStore = try resolvedBrowserTextHandoffStore()
-            let payloadIDs = try await Self.offMain { try handoffStore.pendingPayloadIDs() }
+            let listing = try await Self.offMain { try handoffStore.pendingPayloads() }
+            let payloadIDs = listing.map(\.id)
             diagnostics["pendingBrowserTextPayloads"] = "\(payloadIDs.count)"
+            let textIds = payloadIDs.filter { !browserTextPayloadsInFlight.contains($0) }.map { "text:" + $0 }
+            arrivalListed += textIds
+            firstRunArrivalSink?.arrivalListed(textIds, fileDates: Self.arrivalFileDates(listing, prefix: "text:"))
             for payloadID in payloadIDs {
                 guard browserTextPayloadsInFlight.insert(payloadID).inserted else { continue }
                 defer { browserTextPayloadsInFlight.remove(payloadID) }
+                let arrivalId = "text:" + payloadID
                 do {
                     let handoff = try await Self.offMain { try handoffStore.handoff(payloadID: payloadID) }
+                    noteShareSetupSeen(payloadID: payloadID) // every page-text handoff comes from the share sheet (#5837)
+                    firstRunArrivalSink?.arrivalReading(arrivalId, sourceURL: handoff.source.url, title: handoff.source.title)
                     // A shared .txt that reads as a meeting transcript becomes a transcript item (#2997).
                     // A store that can't be written to is not an answer: the payload stays for the next drain, as a shared
                     // transcript file does, instead of going to the Import Inbox.
@@ -261,8 +321,14 @@ extension Gate1AppModel {
                         continue
                     }
                     switch route {
-                    case .transcript(let itemId): addedItemIds.append(itemId)
-                    case .refused(let message): transcriptRefusals.append(message)
+                    case .transcript(let itemId):
+                        addedItemIds.append(itemId)
+                        firstRunArrivalSink?.arrivalAdded(arrivalId, itemId: itemId)
+                    case .refused(let message):
+                        transcriptRefusals.append(message)
+                        transcriptRefusalIds.append(arrivalId)
+                        firstRunArrivalSink?.arrivalFailed(
+                            arrivalId, reason: ListenerErrorText.message(for: message), refusal: transcriptRefusalBannerText([message]))
                     case .ordinary:
                         // The item write keeps its label; the Library read after it runs off the main thread (#2256).
                         let imported = try hangTelemetry.labels.scoped("pendingBrowserTextImport") {
@@ -272,7 +338,7 @@ extension Gate1AppModel {
                         // The same file shared twice in one drain was added by its first share: the second is not "already here".
                         if imported.outcome != .added, !addedItemIds.contains(addedId) { importOutcomes[addedId] = imported.outcome }
                         addedItemIds.append(addedId)
-                        savedPage = true
+                        firstRunArrivalSink?.arrivalAdded(arrivalId, itemId: addedId)
                     }
                     try await Self.offMain { try handoffStore.deletePayload(payloadID: payloadID) }
                     diagnostics["pendingBrowserTextPayload:\(payloadID)"] = "imported"
@@ -288,6 +354,8 @@ extension Gate1AppModel {
                         try await Self.offMain { try handoffStore.quarantine(payloadID: payloadID, reason: error.localizedDescription) }
                         diagnostics["pendingBrowserTextPayload:\(payloadID)"] = "quarantined:\(SafeErrorText.describe(error))"
                         failedSharedArticles += 1
+                        failedArticleIds.append(arrivalId)
+                        firstRunArrivalSink?.arrivalFailed(arrivalId, reason: ListenerErrorText.message(for: error), refusal: nil)
                     } catch {
                         diagnostics["pendingBrowserTextPayload:\(payloadID)"] = "quarantine_failed:\(SafeErrorText.describe(error))"
                     }
@@ -301,11 +369,37 @@ extension Gate1AppModel {
         let transcripts = await drainTranscriptHandoffs()
         addedItemIds.append(contentsOf: transcripts.addedItemIds)
         transcriptRefusals.append(contentsOf: transcripts.refusals)
+        // These two report items and refusals, not handoff ids: their items join the arrival as they come (#5626).
+        for itemId in transcripts.addedItemIds { firstRunArrivalSink?.arrivalAdded("item:" + itemId, itemId: itemId) }
+        for refusal in transcripts.refusals {
+            let id = "transcript:\(UUID().uuidString)"
+            transcriptRefusalIds.append(id)
+            firstRunArrivalSink?.arrivalFailed(id, reason: ListenerErrorText.message(for: refusal), refusal: transcriptRefusalBannerText([refusal]))
+        }
 
         // MP3, M4A and M4B files the share extension copied unread, imported as a pick from Files is (#5683).
         let audio = await drainSharedAudioHandoffs()
         addedItemIds.append(contentsOf: audio.addedItemIds)
         audioRefusals.append(contentsOf: audio.refusals)
+        for itemId in audio.addedItemIds { firstRunArrivalSink?.arrivalAdded("item:" + itemId, itemId: itemId) }
+        for refusal in audio.refusals {
+            let id = "audio:" + refusal.fileName
+            audioRefusalIds.append(id)
+            firstRunArrivalSink?.arrivalFailed(
+                id, reason: ListenerErrorText.message(for: refusal.error), refusal: Self.sharedAudioRefusalText([refusal]))
+        }
+    }
+
+    /// A store listing's file dates under the arrival's ids: the card is the newest by them (#5626).
+    private nonisolated static func arrivalFileDates(_ listing: [(id: String, fileDate: Date)], prefix: String) -> [String: Date] {
+        Dictionary(listing.map { (prefix + $0.id, $0.fileDate) }, uniquingKeysWith: { _, last in last })
+    }
+
+    /// A share from the share sheet was read: "Save pages from Safari" is done (#5836's row ticks, the article sheet's
+    /// button goes), and an open coach turns to Saved (#5837).
+    private func noteShareSetupSeen(payloadID: String) {
+        markOnboardingSteps([.savedFromShareSheet])
+        ShareSetupWatch.shared.arrivalSeen(payloadID: payloadID)
     }
 
     /// The network as the pending-link drain sees it: unknown until the monitor's first report (#5640).
@@ -337,7 +431,10 @@ extension Gate1AppModel {
         guard let first = failures.first else { return }
         let lead = failures.count == 1 ? "A shared link couldn't be imported" : "\(failures.count) shared links couldn't be imported"
         let reason = first.hasSuffix(".") ? first : first + "."
-        reportFailure(
+        let failedIds = report.outcomes.compactMap { entry -> String? in
+            if case .quarantined = entry.outcome { return "link:" + entry.id } else { return nil }
+        }
+        postImportBanner(about: failedIds) { [weak self] in self?.reportFailure(
             "\(lead): \(reason) Retry or remove it in Settings, Import Inbox.",
             action: UserFeedbackEvent.Action(
                 title: "See why",
@@ -345,6 +442,26 @@ extension Gate1AppModel {
                 identifier: "feedback.sharedLinkFailed.seeWhy",
                 perform: { [weak self] in self?.openImportInbox() }
             )
-        )
+        ) }
+    }
+
+    /// Tells the first-run arrival what the link drain did with each link (#5626); returns a private Google Doc's id,
+    /// for its banner.
+    private func noteSourceLinkArrival(_ report: PendingHandoffDrain.Report) -> String? {
+        var privateDocId: String?
+        for (id, outcome) in report.outcomes {
+            let arrivalId = "link:" + id
+            switch outcome {
+            case .waitingForNetwork: firstRunArrivalSink?.arrivalWaiting(arrivalId)
+            case .quarantined(let reason), .notPlayable(let reason): firstRunArrivalSink?.arrivalFailed(arrivalId, reason: reason, refusal: nil)
+            case .needsSignIn(let documentURL):
+                privateDocId = arrivalId
+                firstRunArrivalSink?.arrivalFailed(
+                    arrivalId, reason: ListenerErrorText.message(for: GoogleDocNeedsSignInError(documentURL: documentURL)),
+                    refusal: GoogleDocImport.privateMessage)
+            case .imported, .deletedInvalidPayload, .missing: break // an import is told as it lands; the rest drop at the pass's end
+            }
+        }
+        return privateDocId
     }
 }

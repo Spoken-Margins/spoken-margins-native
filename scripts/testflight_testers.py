@@ -61,7 +61,12 @@ READY_TO_SUBMIT = 'READY_FOR_BETA_SUBMISSION'
 
 
 class Failure(Exception):
-    """A reason to change nothing; printed as an error and the step fails."""
+    """A reason to change nothing; printed as an error and the step fails. STATUS is App Store Connect's HTTP answer
+    when the failure is one (404, 409), so a caller can tell a write Apple can't see yet from a refusal."""
+
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 # ---- App Store Connect ------------------------------------------------------------------------------------------
@@ -79,8 +84,8 @@ def asc_send(method, path, token, payload):
             titles = '; '.join(e.get('detail') or e.get('title') or '' for e in json.load(error).get('errors', []))
         except (ValueError, AttributeError):
             titles = ''
-        raise Failure(f'App Store Connect answered {error.code} to {method} {path.split("?")[0]}: {titles[:300]}') \
-            from error
+        raise Failure(f'App Store Connect answered {error.code} to {method} {path.split("?")[0]}: {titles[:300]}',
+                      status=error.code) from error
     except (urllib.error.URLError, OSError) as error:
         raise Failure(f'could not reach App Store Connect ({type(error).__name__})') from error
 
@@ -130,6 +135,30 @@ def wait_until_processed(get, app, build, timeout, sleep=time.sleep, clock=time.
         if clock() >= deadline:
             raise Failure(f'Build {build} was not processed within {timeout} s (state: {state or "not listed"})')
         sleep(60)
+
+
+# App Store Connect lists a build as processed (VALID) a few minutes before its beta-group endpoint knows the build:
+# run 48830068216 (#6164) got 404 "There is no resource of type 'builds' with id ..." adding a build it had just listed.
+ADD_BUILD_PAUSE = 30
+ADD_BUILD_CEILING = 600  # assign's build was processed long before the Approve; ten minutes is ample
+
+
+def add_build_to_group(asc, group_id, build_id, deadline, already=lambda: False, sleep=time.sleep,
+                       clock=time.monotonic):
+    """Adds the build to the group, again every ADD_BUILD_PAUSE seconds while Apple answers 404 (the build not known
+    to the group endpoint yet), until DEADLINE on CLOCK. ALREADY is read before each try, so a build that automatic
+    distribution put in the group meanwhile is not added twice. Any other answer, or a 404 at the deadline, fails."""
+    while True:
+        if already():
+            return False
+        try:
+            asc.send('POST', f'/v1/betaGroups/{group_id}/relationships/builds',
+                     {'data': [{'type': 'builds', 'id': build_id}]})
+            return True
+        except Failure as error:
+            if error.status != 404 or clock() >= deadline:
+                raise
+        sleep(ADD_BUILD_PAUSE)
 
 
 def all_groups(get, app):
@@ -314,7 +343,7 @@ def notice(args, api=deploy_check.gh):
 
 # ---- Assign -----------------------------------------------------------------------------------------------------
 
-def assign(args, asc=None, run=git, today=None, sleep=time.sleep):
+def assign(args, asc=None, run=git, today=None, sleep=time.sleep, clock=time.monotonic):
     _tag, _sha, message = upload_tag(args.build, run)
     allowed, reasons = gate_verdict(args.build, message, today)
     if not allowed:
@@ -326,10 +355,10 @@ def assign(args, asc=None, run=git, today=None, sleep=time.sleep):
     if facts['expect'] != args.expect:
         raise Failure('the tester groups changed since the plan the owner approved; start a new run')
     build_id = facts['build_id']
-    ref = {'data': [{'type': 'builds', 'id': build_id}]}
     for kind, item in facts['todo']:
         if kind == 'group':
-            asc.send('POST', f'/v1/betaGroups/{item["id"]}/relationships/builds', ref)
+            add_build_to_group(asc, item['id'], build_id, clock() + ADD_BUILD_CEILING, sleep=sleep, clock=clock,
+                               already=lambda gid=item['id']: group_has_build(get, app, gid, args.build))
             print(f'Added Build {args.build} to {role(item)}.')
         elif kind == 'what-to-test':
             text = WHAT_TO_TEST.format(build=args.build)

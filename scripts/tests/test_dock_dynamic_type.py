@@ -66,14 +66,46 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertIn("MarginsFilterControls(filter: $filter, count: header.count,", body)
         self.assertIn("MarginsCountLine(count: nil,", body)
 
-    def test_the_pill_placement_decides_again_whenever_the_column_heights_change(self):
-        # #5623, audit on eda0757: settling only while nothing was held kept a column lane after a longer title grew the
-        # rows, and the column's scroll hid the lane with the pill in it. PlayerPillPlacementTests covers the decision.
+    def test_the_column_plan_settles_again_whenever_its_inputs_change(self):
+        # #5623, audit on eda0757: settling only while nothing was held kept a column lane after the rows grew, and the
+        # column's scroll hid the lane with the pill in it. PlayerSplitColumnPlanTests covers what a settle may change.
         playback = _strip((APP / "PlaybackScreen.swift").read_text())
-        handler = playback[playback.index(".onChange(of: pillPlacementHeights)"):]
+        handler = playback[playback.index(".onChange(of: columnPlanInputs)"):]
         handler = handler[:handler.index("\n")]
-        self.assertIn("settlePillPlacementSoon()", handler)
-        self.assertNotIn("heldPillPlacement", handler)
+        self.assertIn("settleColumnPlanSoon()", handler)
+        self.assertNotIn("heldColumnPlan", handler)
+
+    def test_the_column_plan_confirms_only_after_a_delivered_layout_pass(self):
+        # #5623, audit on 81b9ff5: the app bumped its pass on every settle and re-settled on a Task hop, so a re-settle
+        # that ran before any new layout read the old pane's heights, agreed with the first settle, and confirmed the
+        # pill over the first Margin. The pass moves only in the probe's geometry action, and a provisional plan asks the
+        # probe for its re-settle. PlayerSplitColumnPlanTests covers the Settler.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        self.assertEqual(playback.count("columnSettler.layoutPassed()"), 1)
+        probe = playback[playback.index("private var columnLayoutProbeView"):]
+        probe = probe[:probe.index(".accessibilityHidden(true)")]
+        self.assertIn(".frame(width: CGFloat(columnLayoutProbe & 1)", probe)
+        action = probe[probe.index(".onGeometryChange("):]
+        self.assertIn("columnSettler.layoutPassed()", action)
+        settle = playback[playback.index("private func settleColumnPlanSoon()"):playback.index("private var columnLayoutProbeView")]
+        self.assertNotIn("layoutPassed", settle)
+        self.assertNotIn("pass:", settle)
+        self.assertIn("if columnSettler.wantsSettleAfterLayout, !columnLayoutProbePending {", settle)
+        self.assertIn("columnLayoutProbePending = false", action, "the pending request clears when its pass arrives")
+        tail = settle[settle.index("columnSettler.settle("):]
+        self.assertNotIn("settleColumnPlanSoon()", tail, "a re-settle waits for the probe, not the next turn")
+        self.assertIn("{ columnLayoutProbeView }", playback, "the probe is drawn in the column")
+
+    def test_the_margins_panes_title_line_is_held_per_key(self):
+        # #5623 Design, audit on 81b9ff5: the pane's own title line read the live title, so a Margin coming up under one
+        # key brought the line back and moved the list down a line while the listener read.
+        playback = _strip((APP / "PlaybackScreen.swift").read_text())
+        self.assertIn(".environment(\\.marginsPaneColumnNamesItem, marginsPaneTitleInColumn)", playback)
+        rule = playback[playback.index("private var marginsPaneTitleInColumn"):]
+        rule = rule[:rule.index("\n    }")]
+        self.assertIn("columnSettler.columnNamesItemForPane", rule)
+        self.assertNotIn("titleInSplitColumn", rule)
+        self.assertNotIn("heldColumnPlan", rule)
 
     def test_the_compact_transport_glyphs_stop_growing_inside_their_circles(self):
         # #5803, Test Desk on 8de22e4: the compact dock's 44 pt circles stay that size at every text size, and at
@@ -130,7 +162,13 @@ class DockDynamicTypeTests(unittest.TestCase):
         # #5458 follow-up: in landscape at large text a fixed floor left play/pause above the scroll's visible top.
         playback = _strip((APP / "PlaybackScreen.swift").read_text())
         controls = playback[playback.index("private var playbackControls"):playback.index("private var marginRow")]
-        self.assertIn("playbackTransport().dockKeepsInView(activeSplit == nil)", controls)
+        self.assertIn("playbackTransport(skim: activeSplit != nil).dockKeepsInView(activeSplit == nil && !keepsMarginRowInView)",
+                      controls)
+        # #6157 (Test Desk on 6592e6e, AX5 on Now): while a friend's Margin plays the dock gives way to her card down to
+        # one row, and that row is Record and the pencil, so she can be answered; the transport keeps it otherwise.
+        self.assertIn("private var keepsMarginRowInView: Bool { activeSplit == nil && model.playingImportedCommentary != nil }",
+                      controls)
+        self.assertIn("{ dockMarginRows(compact: false) }.dockKeepsInView()", controls)
         dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())
         self.assertIn("BoundedDockHeight.keepInViewFloor(", dock)
         # #5483: on an iPhone SE in landscape at accessibility3 and 5 those rows don't fit under the pinned switch. The
@@ -162,9 +200,9 @@ class DockDynamicTypeTests(unittest.TestCase):
         # above its top; the bar's top of 0 (the column's first row) is a real place there.
         self.assertIn("PlayerSplitLayout.columnRestsOnKeptRow(", scroll)
         self.assertIn("scroller.scrollTo(DockKeepInView.keepID, anchor: .top)", scroll)
-        self.assertIn("playbackPosition.dockKeepsInView(activeSplit != nil)", playback)
-        # The title goes in the column only when it fits whole (never cut off).
-        self.assertIn("splitTitleFit.fits(", split)
+        self.assertRegex(playback, r"playbackPosition\s*\.environment\([^\n]*\)\s*\.dockKeepsInView\(activeSplit != nil\)")
+        # The title goes in the column only when it fits whole (never cut off): its heights come from TextKit.
+        self.assertIn("splitTitleHeights.measure(", split)
         self.assertIn("PlaybackPaneSwitchView(", split[split.index("private func splitSwitchRow"):])
         # The stacked dock is drawn only when the screen does not split, and the pane is the same view either way.
         self.assertRegex(playback, r"if let split = activeSplit \{\s*AnyView\(splitSwitchRow\(split\)\)\s*\} else if "
@@ -186,25 +224,30 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertRegex(toolbar, r"if onReturnToPlayback == nil \{\s*ToolbarItem\(placement: \.topBarTrailing\) "
                                   r"\{\s*TimelineExportButton\(")
 
-    def test_the_column_title_counts_the_skim_row_it_does_not_drop(self):
-        # Audit on b226fde (not established): while a card is pinned and the compact line is the show, the Skim row
-        # stays, yet its height was taken off the room the title needs. Only a row the column really drops comes off.
+    def test_on_its_side_the_skim_controls_join_the_transport_and_the_waiting_text_stays(self):
+        # #5623 Design: on an iPhone SE at the largest size the chapter row's own line was the first thing a short
+        # column lost, with the Skim arrows on it (#5976). On its side its controls sit at the transport's ends, and its
+        # waiting text, which also says why a start gave up (#5905), takes the times' place under the bar while it
+        # lasts, as the compact dock does (Design §5; audit on 342df1f: in Back's row it was cut on an iPhone SE).
         playback = _strip((APP / "PlaybackScreen.swift").read_text())
-        fit = playback[playback.index("private var titleInSplitColumn"):playback.index("private var chapterRowIsOptionalInSplit")]
-        optional_row = fit[fit.index("let optionalRow"):fit.index("return splitTitleFit.fits(")]
-        self.assertIn("columnTitleNamesItem", optional_row)
-        shows = playback[playback.index("private var columnShowsItemTitle"):playback.index("private var dropsChapterRowInSplit")]
-        self.assertIn("titleInSplitColumn && columnTitleNamesItem", re.sub(r"\s+", " ", shows))
-
-    def test_the_split_keeps_the_skim_row_while_it_holds_waiting_text(self):
-        # Merging #5905: the row's waiting text also says why a start gave up, after the status has left `.starting`.
-        # The column must keep the row whenever the row draws that text, so it reads the same value the row is given.
-        playback = _strip((APP / "PlaybackScreen.swift").read_text())
-        optional = playback[playback.index("private var chapterRowIsOptionalInSplit"):playback.index("private var columnShowsItemTitle")]
-        self.assertIn("model.playbackStartSlotText == nil", optional)
-        self.assertNotIn(".starting", optional)
+        rows = playback[playback.index("private var dockRows"):playback.index("private func dockMarginRows")]
+        self.assertRegex(rows, r"if activeSplit == nil \{\s*PlaybackChapterRowView\(")
+        self.assertRegex(rows, r"playbackPosition\s*\.environment\(\\\.playbackScrubberStatus, splitScrubberStatus\)")
+        column = playback[playback.index("private func splitColumn"):playback.index("private func splitSwitchRow")]
+        self.assertNotIn("playbackStartSlotText", column)
+        split = _strip((APP / "PlaybackSplitLayout.swift").read_text())
+        scrubber = split[split.index("struct PlaybackScrubberRow<"):split.index("struct PlaybackScrubberRowLayout")]
+        self.assertRegex(scrubber, r"if let status \{\s*VStack\(spacing: 6\) \{\s*bar\s*"
+                                   r"PlaybackScrubberStatusLine\(status: status\)")
+        line = split[split.index("struct PlaybackScrubberStatusLine"):]
+        self.assertIn(".fixedSize(horizontal: false, vertical: true)", line)
+        self.assertNotIn("lineLimit", line[:line.index("\n}\n")])
+        self.assertIn("playbackTransport(skim: activeSplit != nil)", rows)
         row = playback[playback.index("PlaybackChapterRowView("):playback.index("playbackPosition", playback.index("PlaybackChapterRowView("))]
         self.assertIn("waitingText: model.playbackStartSlotText", row)
+        transport = playback[playback.index("private func playbackTransport("):playback.index("private var playbackRateControl")]
+        self.assertIn("if skim { chapterControl(.backward) }", transport)
+        self.assertIn("if skim { chapterControl(.forward) }", transport)
 
     def test_the_bound_comes_from_the_tested_rule(self):
         dock = _strip((APP / "PlaybackBoundedDock.swift").read_text())

@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ci_step_budgets as b  # noqa: E402
@@ -138,6 +139,7 @@ class DriftTests(unittest.TestCase):
         timeouts = b.job_timeouts()
         self.assertIn('hosted fast: portable', timeouts)
         self.assertIn('hosted fast: Mac rest', timeouts)
+        self.assertIn('main-slow: the slow tier on main', timeouts)
         self.assertTrue(all(seconds >= 60 for seconds in timeouts.values()))
 
 
@@ -251,3 +253,46 @@ class TableTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MainSlowSourceTests(unittest.TestCase):
+    """#6087: since #5281 only main-slow.yml runs package-core on a hosted Mac, so collect must read it too."""
+
+    def test_collect_reads_main_slow_runs_and_their_plan_steps(self):
+        now = datetime.now(timezone.utc)
+        created = (now - timedelta(hours=3)).isoformat().replace('+00:00', 'Z')
+        started = (now - timedelta(hours=3)).isoformat().replace('+00:00', 'Z')
+        done = (now - timedelta(hours=2)).isoformat().replace('+00:00', 'Z')
+        runs = {'hosted-portable.yml': [{'id': 1, 'event': 'pull_request', 'created_at': created}],
+                'main-slow.yml': [{'id': 2, 'event': 'workflow_run', 'created_at': created}]}
+        jobs = {1: {'id': 11, 'name': 'hosted fast: portable'}, 2: {'id': 22, 'name': 'main-slow: the slow tier on main'}}
+        logs = {11: 'runner-tests: 300.0s — passed\n', 22: 'package-core: 895.592s — passed\n'}
+
+        def gh_json(path):
+            for workflow, listed in runs.items():
+                if f'/workflows/{workflow}/runs' in path:
+                    return [{'workflow_runs': listed}]
+            run = int(path.split('/runs/')[1].split('/')[0])
+            job = {**jobs[run], 'conclusion': 'success', 'created_at': started, 'started_at': started,
+                   'completed_at': done, 'steps': []}
+            return [{'jobs': [job]}]
+
+        def job_log(job_id, cache, failures=None, fetched=None):
+            return logs[job_id]
+
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(b, 'gh_json', gh_json), mock.patch.object(b, 'job_log', job_log), \
+                mock.patch.object(b, 'repo', lambda: 'o/r'):
+            b.collect(7, out=Path(folder))
+            samples = json.loads((Path(folder) / 'samples.json').read_text())['samples']
+        steps = {(row['run'], row['step']): row['seconds'] for row in samples if row['kind'] == 'plan-step'}
+        self.assertEqual(steps, {(1, 'runner-tests'): 300.0, (2, 'package-core'): 895.592})
+        limits = b.derive(samples)['limits']
+        self.assertNotIn('PARALLEL_CORE_CEILING', limits, 'one sample is under MIN_SAMPLES')
+
+    def test_main_slow_package_core_samples_set_the_parallel_ceiling(self):
+        samples = [sample(i, 'package-core', 900, days_ago=i / 10, job='main-slow: the slow tier on main')
+                   for i in range(12)]
+        limit = b.derive(samples, {'PARALLEL_CORE_CEILING': {'seconds': 1080}})['limits']['PARALLEL_CORE_CEILING']
+        self.assertEqual(limit['seconds'], 1380)  # 1.5 x 900 s, up to a whole minute
+

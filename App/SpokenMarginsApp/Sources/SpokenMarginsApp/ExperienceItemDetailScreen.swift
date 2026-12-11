@@ -61,6 +61,8 @@ struct ExperienceItemDetailScreen: View {
     @State private var makesDraftOf = false
     /// The friend help, from a friend's episode whose download failed (#5268).
     @State private var helpTopic: FriendHelpTopic?
+    /// "Report this answer" or "Stop answers through this link" picked in the ⋯ menu (#5818).
+    @State private var replyAnswerAction: ReplyAnswerMenuAction?
     /// Whether the open item is a PDF, so the menu offers "Export PDF with Margins" (#4338). Looked up off the main thread
     /// when the item opens, with the kept copy of its file when this iPhone holds one (`keptPDFOriginal`). With no copy
     /// the sheet asks the listener to choose the file (PR 6).
@@ -81,6 +83,8 @@ struct ExperienceItemDetailScreen: View {
     @State private var linkNoticeSentItemID: String?
     /// "Keep Sam’s readings together" under the friend's intro, from the second packet from one sender (#5033).
     @StateObject private var senderOffer = SenderCollectionOfferPresenter()
+    /// Which friends' cards have scrolled past, so the page stays on the cards when one leaves (#6141).
+    @State private var friendCardsPlace = FriendCardsPlace()
     private let episodeLinker = ImportedFileEpisodeLinker()
 
     /// Finds whether the open item is a PDF, or a Word document with a kept original (#4338, #4595). A PDF needs only the
@@ -134,8 +138,22 @@ struct ExperienceItemDetailScreen: View {
         }
     }
 
-    /// The scrolling page, its pinned start controls and its header.
+    /// The page, read for scrolling: a scroll view keeps its offset when a friend's card above the visible part leaves, so
+    /// the page goes back to the cards itself (#6141, `FriendCardsPlace`).
     private var chrome: some View {
+        ScrollViewReader { reader in
+            AnyView(page.onChange(of: friendCards) { before, after in
+                friendCardsPlace.cardsChanged(from: before, to: after, page: reader)
+            })
+        }
+    }
+
+    private var friendCards: FriendCardLeaving.Cards {
+        .init(itemId: model.selectedItem.id, cardIds: sharingCoordinator.importedLayers.map(\.id))
+    }
+
+    /// The scrolling page, its pinned start controls and its header.
+    private var page: some View {
         ScrollView {
             // A plain stack, not a lazy one: on a friend's item the lazy stack's placement and its on-screen
             // bookkeeping fed each other and never settled, freezing the screen on scroll (#3781). The sections are short.
@@ -243,9 +261,19 @@ struct ExperienceItemDetailScreen: View {
           ItemLastFailureCard(itemId: model.selectedItem.id)
           if !sharingCoordinator.importedLayers.isEmpty {
               Build23ImportedMarginPresentation(
-                  coordinator: sharingCoordinator, hidesHeading: friendIntro != nil, friendIntroShowing: friendIntro != nil
+                  coordinator: sharingCoordinator, hidesHeading: friendIntro != nil, friendIntroShowing: friendIntro != nil,
+                  place: friendCardsPlace
               )
+              .id(FriendCardsPlace.headingID)
           }
+          AnyView(belowFriendCards)
+        }
+    }
+
+    /// The sections under the friends' cards, as one block so its top marks where the cards were once the last one has
+    /// left (#6141). Same spacing as the page, so the block draws as the page did.
+    private var belowFriendCards: some View {
+        VStack(alignment: .leading, spacing: 22) {
           AnyView(reactionsEntry)
           SourceFollowSuggestionCard()
           ManualSourceFollowButton()
@@ -262,6 +290,7 @@ struct ExperienceItemDetailScreen: View {
           AnyView(itemLinks)
           AnyView(advanced)
         }
+        .id(FriendCardsPlace.afterCardsID)
     }
 
     private var pinnedStart: some View {
@@ -361,6 +390,9 @@ struct ExperienceItemDetailScreen: View {
                 .accessibilityHint("Opens the share page in your browser, where you can report this link.")
                 .accessibilityIdentifier("item.reportLink.\(entry.id)")
             }
+            // An answer through one of this phone's reply boxes: its card's report and stop controls, here as well, since
+            // the card goes with the answer's last visible Margin (#5818).
+            ReplyAnswerMenuSections(entries: sharingCoordinator.replyAnswerEntries, action: $replyAnswerAction)
             if !model.selectedItem.id.isEmpty {
                 Button("Move to Recently Deleted", systemImage: "trash", role: .destructive) {
                     confirmsTrash = true
@@ -443,6 +475,7 @@ struct ExperienceItemDetailScreen: View {
                 MakeDraftOfSheet(itemId: model.selectedItem.id).environmentObject(model)
             }
             .trackedSheet(item: $helpTopic) { FriendHelpScreen(focus: $0) }
+            .replyAnswerMenuPresentations($replyAnswerAction, replyBoxes: sharingCoordinator.replyBoxes)
         )
             .alert("Which episode is this?", isPresented: $asksForEpisodeLink) {
                 TextField("Episode link", text: $episodeLinkText)
@@ -1346,7 +1379,9 @@ struct ExperienceItemDetailScreen: View {
 
     private var downloadFailedUnderFriendsMargins: Bool {
         switch model.selectedPodcastDownloadState {
-        case .failed, .evicted: return !sharingCoordinator.importedLayers.isEmpty
+        // Follows visible friend Margins (#5818 Design, Default 7): a card kept for its About alone (a Listening Map, an
+        // open reply box) has nothing to hear, so the plain download-failed row shows.
+        case .failed, .evicted: return sharingCoordinator.importedLayers.contains { !$0.margins.isEmpty }
         default: return false
         }
     }

@@ -346,7 +346,7 @@ final class DraftRulesTests: XCTestCase {
                        .counted(added: 3, alreadyHere: 0))
         XCTAssertEqual(C.message(addedCount: 1, alreadyHere: 1, nowPlayingIsEmpty: true), "Added 1 to Library. 1 already in your Library.")
         XCTAssertEqual(C.message(addedCount: 2, alreadyHere: 3, nowPlayingIsEmpty: false),
-                       "Added 2 to Library without changing Now Playing. 3 already in your Library.")
+                       "Added 2 to Library. 3 already in your Library.")
         XCTAssertEqual(C.message(addedCount: 2, alreadyHere: 0, nowPlayingIsEmpty: true), "Added 2 to Library.")
     }
 

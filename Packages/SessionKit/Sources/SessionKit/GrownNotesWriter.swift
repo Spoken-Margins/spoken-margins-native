@@ -88,9 +88,15 @@ public actor GrownNotesWriter {
         }
     }
 
-    /// The status when the notes folder is gone.
-    public static func folderMissingLine(folderName: String) -> String {
-        "Needs attention: the \(NotesPlace.folderName) folder isn't in \(folderName)."
+    /// The status when the notes folder is gone. `notesFolderName` is the notes folder's own name (the last part of
+    /// `notesSubfolder`), never assumed to be "Spoken Margins" (#5551).
+    public static func folderMissingLine(folderName: String, notesFolderName: String = NotesPlace.folderName) -> String {
+        "Needs attention: the \(notesFolderName) folder isn't in \(folderName)."
+    }
+
+    /// Every file name this folder's record holds, written or not: the older-notes rename (#5551) never takes one.
+    public func fileNames(of destinationID: String) throws -> Set<String> {
+        Set((try load().destinations[destinationID]?.values ?? [:].values).map(\.fileName))
     }
 
     /// Whether this folder has written anything yet (Screen 2 shows "ready" rather than "It's in…" when it hasn't).
@@ -347,6 +353,21 @@ public actor GrownNotesWriter {
         let granted = AutomaticMarginWriter.beginAccess(to: access)
         defer { if granted { AutomaticMarginWriter.endAccess(to: access) } }
         return records.contains { SpokenNoteFolderWriter.isTaken(notesFolder.appendingPathComponent($0.fileName)) }
+    }
+
+    /// Whether `folder` holds one of this folder's own notes, not just a file by the same name (#5551, Choose It Again):
+    /// a file named in the record that still has the bytes the app wrote, or that names its note in `spoken_margins_note`
+    /// (kept through the listener's edits). A listener's own note sharing a name with one of these never counts.
+    public func holdsOwnFiles(of destinationID: String, in folder: URL, access: URL) throws -> Bool {
+        let records = try load().destinations[destinationID]?.values.filter(\.written) ?? []
+        let granted = AutomaticMarginWriter.beginAccess(to: access)
+        defer { if granted { AutomaticMarginWriter.endAccess(to: access) } }
+        return records.contains { record in
+            guard let text = try? String(contentsOf: folder.appendingPathComponent(record.fileName), encoding: .utf8) else { return false }
+            let digest = ListeningEdition.digest(text)
+            if digest == record.intended || digest == record.previous { return true }
+            return text.components(separatedBy: .newlines).prefix(40).contains(AutomaticMarginWriter.ownerMarker(noteID: record.noteID))
+        }
     }
 
     /// Change Folder into a folder holding none of this folder's notes (rule 9): its record starts afresh, so every

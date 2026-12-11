@@ -1,4 +1,4 @@
-import SessionKit
+@testable import SessionKit
 import SwiftUI
 import UIKit
 import XCTest
@@ -43,15 +43,58 @@ final class TimelineRailRowSizeTests: XCTestCase {
                                     "the title and the place stack, and neither is clipped")
     }
 
+    // MARK: #5624: a reply's chapter is a compact header, and a note is quiet
+
+    func testAReplyChapterIsAsTallAsAnItemChapterWithTheSameTitle() {
+        let title = "Salvage rights"
+        let item = chapterRow(title: title, corner: "40%", hidden: nil)
+        let reply = replyChapterRow(title: title)
+        XCTAssertEqual(height(reply, .large), height(item, .large), accuracy: 0.5,
+                       "the same compact header, one step in, with no fold control")
+    }
+
+    func testAtTheLargestSizeAReplyChapterHoldsItsTitleAndPlace() {
+        let title = "What the wreck records about the storm"
+        let row = replyChapterRow(title: title)
+        let textWidth = width - 24 - 20
+        let titleHeight = height(Text(title).font(.headline), .accessibility5, width: textWidth)
+        let cornerHeight = height(Text("40%").font(.caption.monospacedDigit()), .accessibility5, width: textWidth)
+        XCTAssertGreaterThanOrEqual(height(row, .accessibility5), titleHeight + cornerHeight + 4 + 20 + 6,
+                                    "the title and the place stack, and neither is clipped")
+    }
+
+    func testAFootnoteRowIsItsKindLineAndAtMostTwoQuietLines() {
+        let words = String(repeating: "The survey was funded by the harbour trust and run over three winters. ", count: 4)
+        let note = FootnoteTimelineEntry(label: "3", citationStart: 0, sentenceStart: 0, noteText: words)
+        let entry = TimelineRailEntry(id: "footnote.3", position: 48, rank: 0, provenance: .source, title: words, detail: "",
+                                      action: .footnote(note))
+        let row = TimelineRailRow(entry: entry, isCurrent: false, isFirst: false, isLast: false, action: {})
+        let textWidth = width - 30 - 14 - 30
+        let kindLine = height(Text("Footnote 3").font(.caption.weight(.semibold)), .large, width: textWidth)
+        let twoLines = height(Text(words).font(.subheadline).lineLimit(2), .large, width: textWidth)
+        XCTAssertLessThanOrEqual(height(row, .large), max(92, kindLine + 7 + twoLines + 30) + 12 + 1)
+    }
+
     // MARK: helpers
 
-    private func chapterRow(title: String, corner: String, hidden: Int) -> TimelineRailRow {
+    private func replyChapterRow(title: String) -> TimelineRailRow {
+        let turn = ConversationTurn(id: "turn-002", sessionId: "s", role: "assistant", turnType: "assistant_response",
+                                    status: "complete", sourceInterjectionIds: [])
+        let chapter = Chapter(id: "c", title: title, startChar: 0, endChar: 10, percent: 40)
+        var entry = TimelineRailEntry(id: "turnChapter.turn-002.c", position: 40, rank: 0, provenance: .assistantResponse,
+                                      title: title, detail: "", action: .turnChapter(turn, chapter))
+        entry.nestedIn = "AI Response 2"
+        entry.nestedProvenance = .assistantResponse
+        return TimelineRailRow(entry: entry, isCurrent: false, isFirst: false, isLast: false, action: {})
+    }
+
+    private func chapterRow(title: String, corner: String, hidden: Int?) -> TimelineRailRow {
         let chapter = Chapter(id: "c", title: title, startChar: 0, endChar: 10, percent: 50)
         let entry = TimelineRailEntry(id: "source.chapter.c", position: 50, rank: 0, provenance: .source, title: title,
                                       detail: "", action: .chapter(chapter),
                                       positionLabel: .init(corner: corner, spoken: corner))
         return TimelineRailRow(entry: entry, isCurrent: false, isFirst: false, isLast: false,
-                               hidden: .init(hiddenCount: hidden, hasNew: false, containsCurrent: false), action: {})
+                               hidden: hidden.map { .init(hiddenCount: $0, hasNew: false, containsCurrent: false) }, action: {})
     }
 
     private func height(_ view: some View, _ size: DynamicTypeSize, width: CGFloat? = nil) -> CGFloat {

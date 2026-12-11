@@ -21,6 +21,8 @@ final class FirstRunGuideModel: ObservableObject {
 
     /// Set by the catalog drawer, which keeps the launch order: the pick closed by Skip or by a tile reaching sound.
     var onPickClosed: (@MainActor () -> Void)?
+    /// What was shared before the first launch, offered on the pick (#5626). Its claim ends when the pick goes.
+    weak var arrival: FirstRunArrivalFeed?
 
     private let defaults: UserDefaults
     private var doneLineTask: Task<Void, Never>?
@@ -43,6 +45,7 @@ final class FirstRunGuideModel: ObservableObject {
     func withdrawPick() {
         showsPick = false
         openSheet = nil
+        arrival?.pickWithdrawn()
     }
 
     /// A friend's item opened: that listener has something to hear, so the pick is spent.
@@ -50,12 +53,14 @@ final class FirstRunGuideModel: ObservableObject {
         showsPick = false
         openSheet = nil
         markPickSeen()
+        arrival?.pickWithdrawn() // a page sent alongside the friend's file gets today's banner (#5626 Design)
     }
 
     func skip() {
         showsPick = false
         openSheet = nil
         markPickSeen()
+        arrival?.pickSpent()
         onPickClosed?()
         if guide.finish() { store() }
     }
@@ -66,6 +71,7 @@ final class FirstRunGuideModel: ObservableObject {
         showsPick = false
         openSheet = nil
         markPickSeen()
+        arrival?.pickSpent()
         onPickClosed?()
         if guide.soundStarted() { store() }
     }

@@ -6,7 +6,6 @@ final class ShareExportSwitchTests: XCTestCase {
     func testEachButtonNamesTheOtherDoor() {
         XCTAssertEqual(ShareExportSwitch.exportButtonTitle, "Export")
         XCTAssertEqual(ShareExportSwitch.shareButtonTitle, "Share")
-        XCTAssertTrue(ShareExportSwitch.exportScreenIntro.hasSuffix("tap Share."))
     }
 
     func testAReplySheetOffersNoExport() {

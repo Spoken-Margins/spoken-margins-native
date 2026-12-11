@@ -31,6 +31,19 @@ final class SleepTimerPhaseTests: XCTestCase {
         }
     }
 
+    /// #5736: End of Item ends on its own, with no cue and no fade, even in a chapter's last minute.
+    func testEndOfItemNeverWarnsOrFades() {
+        let chapters = [
+            MediaTimelineChapter(id: "a", title: "A", startMs: 0, transcriptSegmentId: "s-a"),
+            MediaTimelineChapter(id: "b", title: "B", startMs: 60_000, transcriptSegmentId: "s-b"),
+        ]
+        for mediaMs in [0, 55_000, 59_500, 119_900] {
+            XCTAssertEqual(SleepTimerPolicy.phase(
+                state: .armed(mode: .endOfItem, deadline: nil, chapterId: nil),
+                now: now, currentMediaTimeMs: mediaMs, chapters: chapters), .running, "at \(mediaMs) ms")
+        }
+    }
+
     func testOtherStates() {
         XCTAssertEqual(SleepTimerPolicy.phase(state: .inactive, now: now, currentMediaTimeMs: nil, chapters: []), .inactive)
         XCTAssertEqual(SleepTimerPolicy.phase(state: .expiryDeferred(mode: .minutes15), now: now, currentMediaTimeMs: nil, chapters: []), .ended)

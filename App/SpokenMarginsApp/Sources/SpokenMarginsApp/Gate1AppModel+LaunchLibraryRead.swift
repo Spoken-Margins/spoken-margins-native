@@ -43,6 +43,10 @@ final class LaunchLibraryRead {
 
     var isReading: Bool { pending != nil }
 
+    /// Whether the Library tab should say it is still loading: the read is running, or a caller took it over and is
+    /// finishing it now. The model publishes a change on both edges, since this object is not observed.
+    var isLoadingLibrary: Bool { pending != nil || afterTakeOver != nil }
+
     /// Returns at once unless a launch's Library read is still running; then when it has been finished, by the launch or by a
     /// caller that took it over, and the launch's `afterward` has run.
     func settled() async {
@@ -99,6 +103,7 @@ extension Gate1AppModel {
             return
         }
         let id = launchLibraryRead.begin(start, afterward: afterward)
+        objectWillChange.send() // the Library tab shows its loading line, not the empty state, while the read runs (#3752)
         let store = start.store, hidden = hiddenSenders.current
         let task = Task { @MainActor [weak self] in
             // Read again, once, when the Library rows were published while the read ran (a link handed off, a refresh):
@@ -121,6 +126,7 @@ extension Gate1AppModel {
                 protection = await Task.detached(priority: .userInitiated) { prefetch.read() }.value
             }
             guard let self, let pending = self.launchLibraryRead.finish(id) else { return } // taken over meanwhile
+            self.objectWillChange.send() // even an empty Library's read changes no row, and the loading line must go
             MainThreadOperationLabels.shared.scoped("launch.bootstrapLibrary") {
                 self.finishLibraryBootstrap(pending.start, read: LaunchLibraryRead.Result(snapshot: snapshot, protection: protection))
             }

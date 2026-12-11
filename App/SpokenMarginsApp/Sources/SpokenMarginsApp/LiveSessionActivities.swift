@@ -42,6 +42,26 @@ enum LiveSessionActivities {
         return state
     }
 
+    /// A running card goes stale at the session's 8-hour mark (#5628), so it reads "Ended automatically" even when the
+    /// app never runs again to say so.
+    static func runningStaleDate(startedAt: Date) -> Date {
+        startedAt.addingTimeInterval(WatchContract.autoEndAfter)
+    }
+
+    /// The card once the session ended itself: "Ended automatically at 11:48", with no Mark, Finish or Resume.
+    static func autoEndedState(from current: State, sessionId: String, stoppedAt: Date) -> State {
+        var state = current
+        state.sessionId = sessionId
+        state.endedAt = stoppedAt
+        state.resumeUntil = nil
+        state.isRecordingMargin = nil
+        state.endedAutomatically = true
+        return state
+    }
+
+    /// How long the "Ended automatically" card stays before it goes (#5628 Design, Default 11): the Resume window's length.
+    static let autoEndedCardKept: TimeInterval = WatchContract.resumeWindow
+
     /// True for a card that belongs to `sessionId`, or that an earlier build started and so names no session.
     private static func isCard(_ activity: Activity<LiveSessionActivityAttributes>, for sessionId: String) -> Bool {
         activity.content.state.sessionId.map { $0 == sessionId } ?? true
@@ -63,7 +83,10 @@ enum LiveSessionActivities {
         do {
             _ = try Activity<LiveSessionActivityAttributes>.request(
                 attributes: LiveSessionActivityAttributes(sessionStartedAt: session.startedAt),
-                content: ActivityContent(state: runningState(for: session, markCount: markCount, lastMarkAt: nil), staleDate: nil),
+                content: ActivityContent(
+                    state: runningState(for: session, markCount: markCount, lastMarkAt: nil),
+                    staleDate: runningStaleDate(startedAt: session.startedAt)
+                ),
                 pushType: nil
             )
         } catch {
@@ -103,7 +126,7 @@ enum LiveSessionActivities {
             let current = activity.content.state
             var state = runningState(for: session, markCount: current.markCount, lastMarkAt: current.lastMarkAt)
             state.isRecordingMargin = current.isRecordingMargin // a sync pass must not wipe "Recording" (#3499)
-            await activity.update(ActivityContent(state: state, staleDate: nil))
+            await activity.update(ActivityContent(state: state, staleDate: runningStaleDate(startedAt: session.startedAt)))
         }
     }
 
@@ -117,7 +140,7 @@ enum LiveSessionActivities {
             var state = activity.content.state
             guard !state.hasEnded else { continue }
             state.isRecordingMargin = LiveSessionCardRecording.flag(isRunning: true, isRecordingSpoken: isRecording())
-            await activity.update(ActivityContent(state: state, staleDate: nil))
+            await activity.update(ActivityContent(state: state, staleDate: runningStaleDate(startedAt: activity.attributes.sessionStartedAt)))
         }
     }
 
@@ -128,6 +151,24 @@ enum LiveSessionActivities {
             await activity.update(ActivityContent(state: state, staleDate: plan.resumeUntil))
         }
         NotificationCenter.default.post(name: cardsChanged, object: nil)
+    }
+
+    /// Turns the card for `sessionId` into "Ended automatically" and lets iOS take it away after `autoEndedCardKept`
+    /// (#5628). Not through `LiveSessionEndedActivity.plan`, which has no Resume window to offer and would remove it at
+    /// once. A card already ended this way is left as it is, and only a card that names the session is touched, so the
+    /// Library's refresh never turns another session's card.
+    static func showAutoEnded(sessionId: String, stoppedAt: Date, now: Date = Date()) async {
+        var changed = false
+        for activity in Activity<LiveSessionActivityAttributes>.activities
+        where activity.activityState == .active && activity.content.state.sessionId == sessionId
+            && activity.content.state.endedAutomatically != true {
+            let state = autoEndedState(from: activity.content.state, sessionId: sessionId, stoppedAt: stoppedAt)
+            let content = ActivityContent(state: state, staleDate: nil)
+            await activity.update(content)
+            await activity.end(content, dismissalPolicy: .after(now.addingTimeInterval(autoEndedCardKept)))
+            changed = true
+        }
+        if changed { NotificationCenter.default.post(name: cardsChanged, object: nil) }
     }
 
     static func endAll() async {

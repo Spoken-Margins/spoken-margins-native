@@ -265,9 +265,10 @@ public enum LiveSessionText {
         if let heading {
             text = heading
         } else {
-            text = "\(session.kind.label) session"
+            text = session.kind.sessionTitle
             if let bracket = session.bracket { text += ", \(bracket)" }
             text += "."
+            if LiveSessionAutoEnd.endedAutomatically(session) { text += " \(LiveSessionAutoEnd.words)." }
         }
         var placed: [LiveSessionAlignment.Placed] = []
         for margin in session.margins.sorted(by: { $0.markedAt < $1.markedAt }) {

@@ -596,7 +596,7 @@ struct AIBriefFlow: View {
         case .notAdded(let message):
             paste = .refused(Self.refusal(message))
             AccessibilityNotification.Announcement(Self.refusal(message)).post()
-        case .resolvingLink, .addedText, .openingShareLink:
+        case .resolvingLink, .addedText, .openingShareLink, .openingClubInvite:
             // Not reachable: the Your AI surface takes lists only.
             paste = .idle
         }

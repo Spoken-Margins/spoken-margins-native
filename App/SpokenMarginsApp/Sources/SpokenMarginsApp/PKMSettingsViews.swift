@@ -44,12 +44,15 @@ struct MarginOutputSettingsSection<Trailing: View>: View {
     @Binding var info: SettingsInfoDisclosure
     @ViewBuilder var trailing: () -> Trailing
     var body: some View {
-        MarginOutputDestinationsSection(coordinator: model.marginOutput, info: $info, trailing: trailing)
+        MarginOutputDestinationsSection(
+            coordinator: model.marginOutput, readwise: model.readwiseHighlightSync, info: $info, trailing: trailing)
     }
 }
 
 struct MarginOutputDestinationsSection<Trailing: View>: View {
     @ObservedObject var coordinator: MarginOutputCoordinator
+    /// Readwise sends Margins too (#172); its row shows while it is sending (#4342). Each row watches its own sync.
+    let readwise: ReadwiseHighlightSync
     @Binding var info: SettingsInfoDisclosure
     /// Rows drawn after Add Notes Folder, in the same section ("More Places for Margins").
     @ViewBuilder var trailing: () -> Trailing
@@ -75,6 +78,9 @@ struct MarginOutputDestinationsSection<Trailing: View>: View {
                     GrownNotesDestinationRow(row: row)
                 }
             }
+            // After the folders: Zotero, then Readwise, each only while it is sending (#4342).
+            ZoteroDestinationRow(sync: .shared)
+            ReadwiseDestinationRow(sync: readwise)
             // The explanation sits under the add button behind ⓘ (#5339). The button is borderless with a full-width
             // label, so a tap on the shown words or on ⓘ never opens the folder picker (a plain button in a Form row
             // takes the whole row's taps).
@@ -159,6 +165,58 @@ private struct MarginOutputDestinationRow: View {
     }
 }
 
+/// Zotero under "Margins go out to" (#4342), while sending is on: "12 notes · 3 papers skipped (2 not in My Library)",
+/// or why it is paused. It opens the same Zotero page as Connected Apps.
+struct ZoteroDestinationRow: View {
+    @ObservedObject var sync: ZoteroNoteSync
+
+    var body: some View {
+        let snapshot = sync.snapshot
+        if snapshot.isOn {
+            NavigationLink {
+                ZoteroSettingsScreen(sync: sync).miniPlayerKeepOut()
+            } label: {
+                let summary = snapshot.destinationSummary
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Zotero", systemImage: "text.book.closed")
+                    if summary.isFailure {
+                        ZoteroWarningLine(text: summary.text)
+                    } else {
+                        Text(summary.text).font(.footnote).foregroundStyle(AppColors.secondaryText)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            .accessibilityIdentifier("settings.marginOutput.zotero")
+        }
+    }
+}
+
+/// Readwise under "Margins go out to" (#4342): it sends Margins, so it is listed while "Send Margins to Readwise" is on,
+/// with the sync's own status line, failures drawn as failures. It opens Read Later, where its switch lives.
+struct ReadwiseDestinationRow: View {
+    @ObservedObject var sync: ReadwiseHighlightSync
+
+    var body: some View {
+        if sync.enabled {
+            NavigationLink {
+                ReadLaterScreen().miniPlayerKeepOut()
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Readwise", systemImage: "book.closed")
+                    if sync.statusIsFailure {
+                        FailureMessageLabel(sync.status).font(.footnote)
+                    } else if !sync.status.isEmpty {
+                        Text(sync.status).font(.footnote).foregroundStyle(AppColors.secondaryText)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            .accessibilityIdentifier("settings.marginOutput.readwise")
+        }
+    }
+}
+
 /// One notes folder's page (#5553): first whether anything is being written and the one action that matters now, then
 /// the Obsidian switches with a picture of what they do, then the note's shape, what each note holds, the folder's
 /// name and place, and Remove. Remove never deletes written files.
@@ -178,12 +236,16 @@ struct MarginOutputDestinationScreen: View {
             if let row = coordinator.rows.first(where: { $0.id == id }) {
                 let state = MarginOutputDestinationState(
                     needsAccess: row.needsAccess, isFailure: row.status.isFailure, isEnabled: row.destination.isEnabled)
+                // #5551: the switch card under the status; at the accessibility sizes it leads while the folder is
+                // delivering, and a status with a fix to make stays first. Hidden while the folder needs access.
+                let cardFirst = dynamicTypeSize.isAccessibilitySize && state == .delivering
+                if cardFirst, !row.needsAccess { switchCard(row) }
                 Section {
                     statusRow(row, state: state)
                     actions(row, state: state)
                 }
+                if !cardFirst, !row.needsAccess { switchCard(row) }
                 obsidianSection(row)
-                notesSection(row)
                 eachNoteSection(row)
                 Section("Name and place") {
                     LabeledContent("Name") {
@@ -214,7 +276,12 @@ struct MarginOutputDestinationScreen: View {
         .listRowPresenterHost(presenter)
         .navigationTitle(coordinator.destination(id)?.name ?? coordinator.grownDestination(id)?.name ?? "Notes Folder")
         .onAppear { name = coordinator.destination(id)?.name ?? "" }
-        .onDisappear { coordinator.rename(id, to: name) }
+        .onDisappear {
+            coordinator.rename(id, to: name)
+            // #5551: a rename's result stays in the card's place until the listener leaves this page. Cleared here, on
+            // the screen, not on the Form's rows, which can disappear when the Form re-hosts them (#5610).
+            coordinator.clearOlderNotesResult(id)
+        }
     }
 
     private func chooseFolder() {
@@ -360,37 +427,11 @@ struct MarginOutputDestinationScreen: View {
 
     // MARK: Notes and what each holds
 
-    private func notesSection(_ row: MarginOutputCoordinator.Row) -> some View {
-        Section {
-            // #6004: the two pictures above the Shape rows, neither ticked. Picking one switches this folder over
-            // to grown notes; it keeps writing where it did and the choice applies to later Margins only.
-            GrowNotesShapeChoice(selected: nil) { coordinator.switchOldToGrown(id, shape: $0) }
-                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-                .listRowBackground(Color.clear)
-            Picker("Shape", selection: Binding(
-                get: { row.destination.shape },
-                set: { coordinator.setShape(of: id, $0) }
-            )) {
-                ForEach(MarginNotesShape.allCases, id: \.self) { shape in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(shape.title)
-                        Text(shape.subtitle)
-                            .font(.footnote)
-                            .foregroundStyle(AppColors.secondaryText)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .tag(shape)
-                }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-        } header: {
-            Text("Notes")
-        } footer: {
-            if row.destination.shape == .itemOnCompletion {
-                Text(MarginNoteCoverage.perSourceShapeFooter)
-            }
-        }
+    /// #6004's two pictures, in the card that leads an older folder's page (#5551). Picking one switches this folder
+    /// over to the new notes; it keeps writing where it did and the choice applies to later Margins only. The Shape list
+    /// that set the same thing is gone.
+    private func switchCard(_ row: MarginOutputCoordinator.Row) -> some View {
+        OlderFolderSwitchCard(coordinator: coordinator, id: id, destination: row.destination)
     }
 
     private func eachNoteSection(_ row: MarginOutputCoordinator.Row) -> some View {

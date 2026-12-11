@@ -143,8 +143,42 @@ public enum NextMarginPillState: Equatable, Sendable {
     case next(NextMarginSkip)
     /// Nothing ahead and a second listen is possible: "Skip to Sam's Margins · 2 min".
     case secondListen(ItemListeningChoices.SecondListen)
+    /// At the item's end, the share callout (#6157): "Share replies with Shanti" or "Share your Margins".
+    case share(EndShare)
     /// Nothing to show.
     case hidden
+
+    /// What the pill offers to share at the item's end (#6157). The owner (2026-12-11): "when you get to the end of
+    /// something, maybe that pill should become the share callout". It offers only something new, so it never nags:
+    /// replies to a friend first, then Margins made on this listen; with neither the pill keeps its other shapes.
+    public enum EndShare: Equatable, Sendable {
+        /// "Share replies with Shanti": the listener has answered a named friend's Margin on this item.
+        case replies(title: String)
+        /// "Share your Margins": the listener made a Margin on this listen.
+        case yourMargins
+
+        public var title: String {
+            switch self {
+            case .replies(let title): title
+            case .yourMargins: "Share your Margins"
+            }
+        }
+
+        /// - Parameters:
+        ///   - replyBack: the item's reply offer (`ReplyBackOffer.make`); only its replies to a named friend count here.
+        ///   - sessionId: this playback session. A reply counts as one the friend hasn't got when it was made on this
+        ///     listen, or was never put in a packet (`sharedAs` empty). `sharedAs` is written when the file is built, so a
+        ///     cancelled Share also retires an older reply; a reply from an earlier listen that went into a packet never
+        ///     takes the end over again (audit on 604a142), and the second listen's pill comes back there.
+        ///   - madeMarginsThisListen: an active Margin of the listener's on the item was made in this playback session.
+        public static func decide(replyBack: ReplyBackOffer?, sessionId: String?, madeMarginsThisListen: Bool) -> EndShare? {
+            if let replyBack, replyBack.sharesReplies,
+               replyBack.replies.contains(where: { $0.sessionId == sessionId || ($0.sharedAs ?? []).isEmpty }) {
+                return .replies(title: replyBack.title)
+            }
+            return madeMarginsThisListen ? .yourMargins : nil
+        }
+    }
 
     /// - Parameters:
     ///   - isQuiet: the item is in a quiet listen (`QuietListen.isQuiet`).
@@ -155,12 +189,14 @@ public enum NextMarginPillState: Equatable, Sendable {
     ///   - secondListen: what a second listen would be (`ItemListeningChoices.secondListen`); nil when there is none.
     ///   - canStartSecondListen: some Margin of that second listen can start (placed and offered). Without one the pill
     ///     hides rather than offer a press that does nothing.
+    ///   - endShare: what to share at the end (`EndShare.decide`); shown only once `reachedEnd`.
     public static func resolve(
         isQuiet: Bool, nextSkip: NextMarginSkip?, hasTimedMargins: Bool, reachedEnd: Bool,
-        secondListen: ItemListeningChoices.SecondListen?, canStartSecondListen: Bool
+        secondListen: ItemListeningChoices.SecondListen?, canStartSecondListen: Bool, endShare: EndShare? = nil
     ) -> NextMarginPillState {
         if isQuiet { return .off }
         if let nextSkip { return .next(nextSkip) }
+        if reachedEnd, let endShare { return .share(endShare) } // the end's share callout comes before a second listen (#6157)
         guard let secondListen, canStartSecondListen else { return .hidden }
         // Margins already heard (your own, a friend's heard ones) sit behind the playhead once nothing is ahead, so
         // mid-listen they would only send the listener back: they wait for the end (#5794). A friend's unheard ones

@@ -20,6 +20,7 @@ KEEP_OUT = ".miniPlayerKeepOut()"
 NO_PILL = {
     ("CatalogDrawer.swift", "CatalogDrawerView"): "the catalog drawer is a sheet",
     ("FirstRunPickScreen.swift", "FirstRunDocumentSheet"): "a sheet from the first-run pick screen (#5602)",
+    ("ExportScreen.swift", "ExportPreviewSheet"): "the Export screen's Preview sheet (#5605)",
     ("ApplePodcastsImportGuide.swift", "ApplePodcastsImportRow"): "only in the catalog drawer and the Follow sheet, both sheets (#4290)",
     ("ExperienceAudioPreparationQueueScreen.swift", "*"): "a sheet from the Library",
     ("ExperienceMarginDetailView.swift", "*"): "a sheet from Margins",

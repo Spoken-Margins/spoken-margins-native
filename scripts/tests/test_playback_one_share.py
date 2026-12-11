@@ -11,6 +11,11 @@ Since #5803 Timeline and Margins draw a compact dock with no row under play. The
 at the top right, and Export is an item of the ⋯ beside it (`playbackExportMenuItem`), so each pane still has exactly one
 of each: the full dock's row draws the row's helpers and never the menu item, and the compact panes the other way round.
 
+One callout is allowed beside it (#6157, the owner 2026-12-11, "good plan"): at the item's end the floating Margins pill
+becomes "Share replies with <friend>" or "Share your Margins" when there is something new to share, and opens the same
+sheet as the row's Share. It is `sharePill` in `NextMarginPill.swift`, which this scan reads too, so any other Share
+there still fails.
+
 Only the player's own views are read: `Playback*.swift`, the pinned card on Now, and the Listening options sheet.
 The item screen, the Margins tab and the Export screen have their own Share and Export, as they should.
 """
@@ -27,6 +32,7 @@ DOCUMENT = '"doc.text"'
 SHARE_HELPER = "private func playbackShareButton("
 EXPORT_HELPER = "private func playbackExportButton("
 EXPORT_MENU_HELPER = "private func playbackExportMenuItem("
+END_SHARE_CALLOUT = "private func sharePill("
 # A share arrow inside a sentence, not a control: the saved-answer card's "tap ⬆ Share below" (#3905).
 SENTENCE_GLYPH = re.compile(r'Text\("\\\(parts\.before\)\\\(Image\(systemName: "square\.and\.arrow\.up"\)\)')
 # The guided tour's one-time "Open Session Export" card teaches Export; it is not a standing control.
@@ -35,7 +41,8 @@ TOUR_EXPORT = 'Button("Open Session Export", action: model.openExport)'
 
 def player_files():
     names = sorted(p for p in SOURCES.glob("Playback*.swift"))
-    names += [SOURCES / "PinnedMarginCardView.swift", SOURCES / "ListeningOptionsLayout.swift"]
+    names += [SOURCES / "PinnedMarginCardView.swift", SOURCES / "ListeningOptionsLayout.swift",
+              SOURCES / "NextMarginPill.swift"]
     return [p for p in names if p.exists()]
 
 
@@ -77,8 +84,8 @@ class PlaybackOneShareTests(unittest.TestCase):
                 or re.search(r'(Label|Text|Button)\("Share"', line) is not None
         offenders = []
         for path in player_files():
-            offenders += lines_outside(path, [SHARE_HELPER] if path.name == "PlaybackScreen.swift" else [],
-                                       is_share_control)
+            allowed = {"PlaybackScreen.swift": [SHARE_HELPER], "NextMarginPill.swift": [END_SHARE_CALLOUT]}
+            offenders += lines_outside(path, allowed.get(path.name, []), is_share_control)
         self.assertEqual([], offenders, "The player's only Share is the row's playbackShareButton (#5601). Remove the "
                                         "second Share, or move the row's, and say why in the PR.")
 
@@ -130,6 +137,8 @@ class PlaybackOneShareTests(unittest.TestCase):
         self.assertIsNotNone(function_span(lines, SHARE_HELPER))
         self.assertIsNotNone(function_span(lines, EXPORT_HELPER))
         self.assertIsNotNone(function_span(lines, EXPORT_MENU_HELPER))
+        pill = (SOURCES / "NextMarginPill.swift").read_text().splitlines()
+        self.assertIsNotNone(function_span(pill, END_SHARE_CALLOUT))
         self.assertGreaterEqual(len(player_files()), 10)
 
 

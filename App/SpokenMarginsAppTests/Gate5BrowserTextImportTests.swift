@@ -315,7 +315,7 @@ final class Gate5BrowserTextImportTests: XCTestCase {
         XCTAssertEqual(model.snapshot.status, statusBefore, "the share starts and stops nothing")
         XCTAssertEqual(model.snapshot.currentTextStart, positionBefore)
         XCTAssertTrue(model.libraryItems.contains { $0.id == "item-browser-during-playback" })
-        XCTAssertEqual(model.statusMessage, "Added Shared During Playback to Library without changing Now Playing.")
+        XCTAssertEqual(model.statusMessage, "Added Shared During Playback to Library.")
         XCTAssertEqual(model.diagnostics["lastBrowserTextPayloadCleanup"], "imported_without_session_replacement")
         XCTAssertThrowsError(try browserStore.handoff(payloadID: payloadID))
     }

@@ -3286,6 +3286,55 @@ body:not(:has(.mini-player)) .toasts {
   transition: width 250ms linear;
 }
 
+/* The listen-here card (#6054): the same row on the sender's row of the card, with its own draining line, while the
+   run goes on. */
+.mc-row .answer-offer {
+  position: relative;
+  padding-bottom: 6px;
+  margin-top: 6px;
+  /* Brought into view above the card's pinned buttons. */
+  scroll-margin-bottom: 160px;
+  animation: answer-rise 0.45s ease-out;
+}
+
+/* On the card's dark ground: white words, the lime of its other controls for Aa and the mic. */
+.mc-row .answer-row {
+  border-top-color: rgb(255 255 255 / 0.22);
+}
+
+.mc-row .answer-row-title {
+  color: #fff;
+}
+
+.mc-row .answer-type {
+  border-color: var(--listening-accent);
+  color: var(--listening-accent);
+}
+
+.mc-row .answer-speak {
+  background: var(--listening-accent);
+  color: var(--listening-bg);
+}
+
+/* The answer panel takes the place of the card's pinned buttons while the friend answers (Design, "The panel"). */
+.arrival-starts .card-answer {
+  max-width: 480px;
+  width: 100%;
+  margin: 0 auto;
+  border-radius: 22px 22px 14px 14px;
+  color: var(--ink);
+}
+
+.listen-sent {
+  margin: 6px 0 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-row .answer-offer {
+    animation: none;
+  }
+}
+
 .answer-sent-line {
   display: flex;
   align-items: flex-start;

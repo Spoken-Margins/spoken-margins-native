@@ -292,6 +292,9 @@ def asc_summary(document, now):
     return {'read_at': now.strftime('%Y-%m-%dT%H:%M:%SZ'), 'builds': rows}
 
 
+ASC_WHOLE_BUILDS = 10
+
+
 def write_asc(path, now):
     missing = [name for name in ('ASC_KEY_ID', 'ASC_ISSUER_ID', 'ASC_KEY_P8') if not os.environ.get(name)]
     if missing:
@@ -302,9 +305,27 @@ def write_asc(path, now):
     apps = [app for app in apps if app.get('attributes', {}).get('bundleId') == BUNDLE_ID]
     if len(apps) != 1:
         raise ReadError(f'expected one app for {BUNDLE_ID}, found {len(apps)}')
-    document = asc_get(f'/v1/builds?filter%5Bapp%5D={apps[0]["id"]}&sort=-uploadedDate&limit=10'
+    # 200, Apple's page limit, not 10: the owner's own builds (`39.2`, testflight-owner.yml, #6036) upload up to twice a
+    # day, and ten of them would push every `testflight/` upload out of the page (#6117 audit).
+    document = asc_get(f'/v1/builds?filter%5Bapp%5D={apps[0]["id"]}&sort=-uploadedDate&limit=200'
                        '&include=betaGroups,buildBetaDetail,preReleaseVersion', token)
-    Path(path).write_text(json.dumps(asc_summary(document, now), indent=1) + '\n')
+    Path(path).write_text(json.dumps(asc_summary(newest_builds(document), now), indent=1) + '\n')
+
+
+def newest_builds(document, whole=ASC_WHOLE_BUILDS):
+    """The `whole` newest whole-numbered builds (the `testflight/` uploads) and the newest owner build (`39.2`), in
+    the order Apple listed them. Owner builds alone could otherwise fill the report."""
+    kept, owner_seen = [], False
+    for build in document.get('data', []):
+        version = str(build.get('attributes', {}).get('version') or '')
+        if version.isdigit():
+            if whole > 0:
+                kept.append(build)
+                whole -= 1
+        elif not owner_seen:
+            kept.append(build)
+            owner_seen = True
+    return {**document, 'data': kept}
 
 
 # ---- Site, web app, server --------------------------------------------------------------------------------------

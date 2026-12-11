@@ -139,6 +139,7 @@ struct SettingsScreen: View, Equatable {
                 Section {
                     SettingsNotesFlowCard(
                         quickAccess: model.quickAccess, marginOutput: model.marginOutput,
+                        readwise: model.readwiseHighlightSync, zotero: ZoteroNoteSync.shared,
                         failureReasons: inputs.importInbox.map(\.reason))
                 } header: {
                     // The card is the Notes & Files row, so the group has its name like the others (#5609).
@@ -603,8 +604,9 @@ struct SettingsScreen: View, Equatable {
             }
             .accessibilityIdentifier("settings.yourAI.row")
             // #4341: the listener's own Zotero library, followed as papers from Following.
+            // #4342: papers in and Margins out, on one page; `text.book.closed`, since `books.vertical` is the Library tab's.
             NavigationLink { ZoteroSettingsScreen().miniPlayerKeepOut() } label: {
-                Label("Zotero", systemImage: "books.vertical")
+                Label("Zotero", systemImage: "text.book.closed")
             }
             .accessibilityIdentifier("settings.zotero.row")
             NavigationLink { ReadLaterScreen().miniPlayerKeepOut() } label: {

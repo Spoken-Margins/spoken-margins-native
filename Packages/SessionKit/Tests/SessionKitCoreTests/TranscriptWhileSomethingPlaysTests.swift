@@ -4,7 +4,7 @@ import XCTest
 @testable import SessionKitPersistence
 
 /// #2997 PR 4, the Design's `other-item-playing` row: importing a transcript while a podcast plays says
-/// "…without changing Now Playing.", offers no Play now, and leaves the playing item alone. The import is real
+/// "Added … to Library.", offers Play next and no Play now (#5876), and leaves the playing item alone. The import is real
 /// (a temporary SQLite store); the banner and the confirmation are the same types the app calls.
 final class TranscriptWhileSomethingPlaysTests: XCTestCase {
     private var root: URL!
@@ -72,8 +72,9 @@ final class TranscriptWhileSomethingPlaysTests: XCTestCase {
             let empty = AddedToLibraryConfirmation.nowPlayingIsEmpty(sessionId: "session-1", phase: phase)
             XCTAssertFalse(empty, "\(phase) holds Now Playing")
             let confirmation = AddedToLibraryConfirmation(title: bannerTitle, nowPlayingIsEmpty: empty)
-            XCTAssertEqual(confirmation.message, "Added \(bannerTitle) to Library without changing Now Playing.", "\(phase)")
+            XCTAssertEqual(confirmation.message, "Added \(bannerTitle) to Library.", "\(phase)")
             XCTAssertFalse(confirmation.offersPlayNow, "\(phase)")
+            XCTAssertEqual(confirmation.nextStep, .playNext, "\(phase)")
         }
 
         XCTAssertEqual(try store.loadItem(id: "podcast-playing"), playing, "the playing episode is untouched")

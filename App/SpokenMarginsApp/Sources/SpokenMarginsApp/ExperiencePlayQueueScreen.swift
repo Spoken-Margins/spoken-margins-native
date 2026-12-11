@@ -294,7 +294,7 @@ struct PlayQueueSheet: View, Equatable {
                     } header: {
                         Text("Plays in this order")
                     } footer: {
-                        Text("When what you are listening to ends, the first one here starts. A sleep timer stops the whole run.")
+                        Text("When what you are listening to ends, the first one here starts.")
                     }
                 }
             }

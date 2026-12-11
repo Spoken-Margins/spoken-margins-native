@@ -760,7 +760,10 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
         let pageTitle = htmlTitle(html)?.replacingOccurrences(of: " - Apple Podcasts", with: "") ?? title(from: url)
         if let feedURLString = jsonStringValue(named: "feedUrl", in: html),
            let feedURL = URL(string: feedURLString),
-           let result = try resolveRSSFeed(feedURL, request: request, expectedTitle: pageTitle, expectedURL: url.absoluteString),
+           // A show's page (no `?i=`) adds its newest episode (#5876): its title names the show, never an episode.
+           let result = try resolveRSSFeed(
+                feedURL, request: request, expectedTitle: ShowLinkRule.isAppleShowPage(url) ? nil : pageTitle,
+                expectedURL: url.absoluteString),
            result.status == .playable {
             return result
         }
@@ -795,7 +798,7 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
            let result = try await resolveRSSFeedAsync(
                 feedURL,
                 request: request,
-                expectedTitle: pageTitle,
+                expectedTitle: ShowLinkRule.isAppleShowPage(url) ? nil : pageTitle, // a show's page adds its newest episode (#5876)
                 expectedURL: url.absoluteString,
                 requestTimeoutSeconds: requestTimeoutSeconds
            ), result.status == .playable {

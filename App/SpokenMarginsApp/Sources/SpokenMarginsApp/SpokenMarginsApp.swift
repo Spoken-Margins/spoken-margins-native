@@ -60,6 +60,7 @@ struct SpokenMarginsApp: App {
     @StateObject private var sharingCoordinator: Build23SharingCoordinator
     @StateObject private var catalogDrawer: CatalogDrawerModel
     @StateObject private var firstRunGuide: FirstRunGuideModel
+    @StateObject private var firstRunArrival: FirstRunArrivalFeed
     @StateObject private var playbackStartCue: PlaybackStartCue
     @StateObject private var bridge: BridgeService
     @Environment(\.scenePhase) private var scenePhase
@@ -153,6 +154,15 @@ struct SpokenMarginsApp: App {
         )
         let guide = FirstRunGuideModel()
         _firstRunGuide = StateObject(wrappedValue: guide)
+        // Started before the share drain runs, so a page shared before the first launch is the pick's to offer (#5626).
+        let arrival = FirstRunArrivalFeed(
+            pickSeen: guide.pickSeen || UITestingHooks.suppressesFirstRun || SpokenMarginsTerms.acceptedVersion(in: .standard) != nil
+                || UserDefaults.standard.bool(forKey: CatalogDrawerModel.seenKey)
+                || (UserDefaults.standard.stringArray(forKey: Gate1AppModel.onboardingStepsKey) ?? []).contains(OnboardingStep.heardFirstMargin.rawValue),
+            probe: FirstRunArrivalFeed.handoffFolders()) // so the pick's first frame knows what was shared (#6147)
+        _firstRunArrival = StateObject(wrappedValue: arrival)
+        guide.arrival = arrival
+        model.firstRunArrivalSink = arrival
         HearItLandState.shared.onFirstMarginLeftUnheard = { [weak guide] in guide?.promptDismissed() }
         let drawer = CatalogDrawerModel(
             store: CatalogDrawerModel.makeStore(),
@@ -262,10 +272,17 @@ struct SpokenMarginsApp: App {
                 .onCompatibleChange(of: scenePhase) { phase in
                     if phase == .active {
                         MainThreadOperationLabels.shared.scoped("scene.active") { model.handleAppBecameActive() }
+                        // #4342: Margins to Zotero, a singleton beside the model (never an environment object). It reads
+                        // its kept key off the main thread. PaperSourcesState isn't touched here: the quiet check of a key
+                        // kept from before #4342 runs when the Zotero page opens, the only place sending can be turned on.
+                        MainThreadOperationLabels.shared.scoped("scene.active.zoteroNotes") {
+                            ZoteroNoteSync.shared.start(store: { [weak model] in model?.store })
+                        }
                         // A decision made in iOS Settings, or Margins that waited through a relaunch, are settled wherever the listener is (#4715).
                         SpeechAskController.shared.reconcile(model: model)
                     } else if phase == .inactive || phase == .background {
                         MainThreadOperationLabels.shared.scoped("scene.inactiveOrBackground") { model.handleAppBecameInactiveOrBackground(entersBackground: phase == .background) }
+                        MainThreadOperationLabels.shared.scoped("scene.inactiveOrBackground.zoteroNotes") { ZoteroNoteSync.shared.stop() }
                         #if canImport(BackgroundTasks) && canImport(UIKit)
                         if phase == .background {
                             // Read off main (#2508): the published list can predate the launch refresh.

@@ -157,11 +157,13 @@
  "features": [
   {
    "id": "add-paste-and-go",
-   "name": "Paste (on the Add sheet)",
+   "name": "Paste or type a link (Add sheet bar)",
    "job": "add something to my library",
    "use_cases": [
     "articles",
-    "podcasts"
+    "papers",
+    "podcasts",
+    "your_ai"
    ],
    "stage": "new",
    "shown_from": "new",
@@ -173,101 +175,11 @@
    "entry": {
     "screen": "ExperienceAddSourceFlow",
     "taps_from_launch": 2,
-    "cite": "ExperienceAddSourceFlow.swift:317"
+    "cite": "ExperienceAddSourceFlow.swift:57"
    },
    "output": {
     "kind": "in_app",
-    "what": "Library item from the copied link; the sheet closes, the item does not open",
-    "returns_via": null,
-    "terminal": null
-   },
-   "feeds": [
-    "item-details"
-   ],
-   "fed_by": [],
-   "siblings": [
-    "add-paste-text",
-    "add-source-link",
-    "clipboard-link-card"
-   ],
-   "origin": {
-    "issue": "unknown (Guess: PasteAndGoBar predates the tracker)",
-    "kind": "product",
-    "designed": false,
-    "design_ref": null
-   },
-   "status": "shipped",
-   "notes": "Flow-map job j08 (1 tap on the sheet). The same copied link is also offered by the Library's clipboard card; opening the Add sheet 'settles' that card (ExperienceLibraryScreen.swift:266).",
-   "role": "step"
-  },
-  {
-   "id": "add-paste-text",
-   "name": "Paste Text",
-   "job": "add something to my library",
-   "use_cases": [
-    "articles",
-    "your_ai"
-   ],
-   "stage": "familiar",
-   "shown_from": "familiar",
-   "needs": [
-    "c.cold"
-   ],
-   "before": "art.none",
-   "after": "art.added",
-   "entry": {
-    "screen": "AddSource.text",
-    "taps_from_launch": 2,
-    "cite": "ExperienceAddSourceFlow.swift:368"
-   },
-   "output": {
-    "kind": "in_app",
-    "what": "Library text item",
-    "returns_via": null,
-    "terminal": null
-   },
-   "feeds": [
-    "now-playing-player"
-   ],
-   "fed_by": [],
-   "siblings": [
-    "listening-options-conversation",
-    "share-extension-and-safari"
-   ],
-   "origin": {
-    "issue": "unknown (Guess: predates the tracker)",
-    "kind": "product",
-    "designed": false,
-    "design_ref": null
-   },
-   "status": "shipped",
-   "notes": "'Paste & Add' (ExperienceAddSourceFlow.swift:362). The share extension takes shared text such as a ChatGPT reply as its own item too (#662), overlapping this and Paste Assistant Response. Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift).",
-   "role": "step"
-  },
-  {
-   "id": "add-source-link",
-   "name": "Add to Library: Link or Podcast",
-   "job": "add something to my library",
-   "use_cases": [
-    "articles",
-    "papers",
-    "podcasts"
-   ],
-   "stage": "new",
-   "shown_from": "new",
-   "needs": [
-    "c.cold"
-   ],
-   "before": "art.none",
-   "after": "art.added",
-   "entry": {
-    "screen": "AddSource.link",
-    "taps_from_launch": 2,
-    "cite": "ExperienceAddSourceFlow.swift:304"
-   },
-   "output": {
-    "kind": "in_app",
-    "what": "Library item (article, PDF, episode)",
+    "what": "Library item from the copied or typed link (or the copied text); the sheet closes, one banner offers Play now, Play next or Follow",
     "returns_via": null,
     "terminal": null
    },
@@ -278,19 +190,17 @@
    ],
    "fed_by": [],
    "siblings": [
-    "add-paste-and-go",
-    "add-paste-text",
     "clipboard-link-card",
     "share-extension-and-safari"
    ],
    "origin": {
-    "issue": "unknown (Guess: predates the tracker)",
+    "issue": "#5876",
     "kind": "product",
-    "designed": false,
-    "design_ref": null
+    "designed": true,
+    "design_ref": "#5876 Design 2026-12-10"
    },
    "status": "shipped",
-   "notes": "Failure can hand off to Safari (PasteAndGoBar.swift:173) and come back via the Safari extension. Personas P3: an arXiv abstract link was refused after ~41 s (#5049).",
+   "notes": "#5876: the bar at the bottom of the Add sheet ('Paste text or a link', with Paste inside it) replaces Paste & go's row. It calls the same decision table as the Library card (ClipboardLinkOffer.pasteResult), so a copied link, a typed link and copied text all add, and one banner offers the next step. It absorbs two features removed in the same PR: add-source-link (the Link or Podcast tile and form, whose Paste button only filled the field; the bar's field takes typed links, and a failed link can still hand off to Safari, PasteAndGoBar.swift:297) and add-paste-text (the Paste Text tile and form; the bar's Paste adds copied text). First-session Add sheet tiles become Find a Podcast plus Import from Files, with the bar (#5873 starts from that set). Opening the Add sheet 'settles' the Library card (ExperienceLibraryScreen.swift:282-286), except while the card is busy.",
    "role": "step"
   },
   {
@@ -455,7 +365,7 @@
     "offline-storage"
    ],
    "fed_by": [
-    "add-source-link",
+    "add-paste-and-go",
     "import-from-files"
    ],
    "siblings": [
@@ -609,7 +519,7 @@
   },
   {
    "id": "clipboard-link-card",
-   "name": "Copied link card on the Library",
+   "name": "Add copied link card on the Library",
    "job": "add something to my library",
    "use_cases": [
     "articles",
@@ -629,7 +539,7 @@
    },
    "output": {
     "kind": "in_app",
-    "what": "Import or Import & Play of the copied link",
+    "what": "Library item from the copied link, with one banner offering Play now, Play next or Follow",
     "returns_via": null,
     "terminal": null
    },
@@ -640,7 +550,6 @@
    "fed_by": [],
    "siblings": [
     "add-paste-and-go",
-    "add-source-link",
     "follow-sheet-paste"
    ],
    "origin": {
@@ -650,8 +559,9 @@
     "design_ref": null
    },
    "status": "merged-unproven",
-   "notes": "Third door for the same copied link (card, Add sheet Paste, Link field Paste at ExperienceAddSourceFlow.swift:317). #1379 open, no Design comment.",
-   "role": "step"
+   "notes": "Was 'Link detected' (Import / Import & Play); #5876 renames it 'Add copied link' with one Paste. Paste always adds, then one banner offers the next step. It joins the Add sheet bar on one decision table (ClipboardLinkOffer.pasteResult), and stays until it has a result, which fixes its silent vanish (#4777). Links only (#1379); text goes through + then Paste. Its 'Your AI's reply' label and 24-hour window are unchanged (#5472). Opening the Add sheet settles it (ExperienceLibraryScreen.swift:282-286), except while it is busy.",
+   "role": "step",
+   "distinct_because": "offered on the Library before the listener asks, for a copied link only (owner, 2026-10-17); same decision table and result as the Add sheet bar"
   },
   {
    "id": "copy-with-context",
@@ -943,9 +853,12 @@
    "feeds": [
     "catalog-drawer",
     "first-margin-prompt",
-    "welcome-how-it-works"
+    "welcome-how-it-works",
+    "save-from-safari-coach"
    ],
-   "fed_by": [],
+   "fed_by": [
+    "share-extension-and-safari"
+   ],
    "siblings": [
     "guided-tour"
    ],
@@ -956,7 +869,7 @@
     "design_ref": "#5602 Design 2026-12-01"
    },
    "status": "shipped",
-   "notes": "Overlay over the root (Gate1RootView.swift:64); owed only to a truly new install (FirstRunGuide.swift:15-31). A friend's file comes first. Skip lands on the Library with the tour card.",
+   "notes": "Overlay over the root (Gate1RootView.swift:64); owed only to a truly new install (FirstRunGuide.swift:15-31). A friend's file comes first. Skip lands on the Library with the tour card. Something shared before the first launch opens the pick on it (\"You sent this\"), #5626.",
    "role": "step"
   },
   {
@@ -989,7 +902,7 @@
     "following-new-episodes"
    ],
    "fed_by": [
-    "add-source-link",
+    "add-paste-and-go",
     "share-extension-and-safari"
    ],
    "siblings": [
@@ -1003,7 +916,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "ManualSourceFollowButton (Gate1RootView.swift:232) is placed on the item screen and again in Listening options via PlaybackFollowOptionsView.swift:8, with a 'Pending feed choices' list there too: two doors to the same follow inside one item.",
+   "notes": "ManualSourceFollowButton (Gate1RootView.swift:232) is placed on the item screen and again in Listening options via PlaybackFollowOptionsView.swift:8, with a 'Pending feed choices' list there too: two doors to the same follow inside one item. The banner after an add (#5876) offers Follow for a show's link: that button is an entry to this feature, not a new door.",
    "role": "step"
   },
   {
@@ -1090,6 +1003,7 @@
     "design_ref": null
    },
    "status": "shipped",
+   "distinct_because": "the follow job's own paste, on the sheet opened to follow (#5876 keeps it): it follows the copied show; the add job's one door is the Add sheet bar and its Library card, whose Added banner offers Follow for a show's link",
    "notes": "One sheet whose only job is following (FollowSheet.swift:4). Empty Following also offers 'Paste a feed link' (ExperienceSourcesScreen.swift:223), which follows a copied link at once. #3205 had no Design comment.",
    "role": "step"
   },
@@ -1324,7 +1238,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Link or file opens the item with no Import step (ruling r01; #3291); Play on a fresh item with unheard friend Margins opens the arrival preview cover (flow-map e190, asked through arrivalPreviewDue). ▶ on a row of a friend's unstarted item opens it and asks the page's own condition; the preview shows when due (#5704, flow-map e193). 'From Cole' intro is FriendMarginsIntroViews.swift:5 (#3219). On a first launch it comes before the pick screen (FirstRunPickScreen.swift:7). The Now card's buttons are never cut: first arrangement that fits (PinnedMarginCard.buttonArrangements, #5707).",
+   "notes": "Link or file opens the item with no Import step (ruling r01; #3291); Play on a fresh item with unheard friend Margins opens the arrival preview cover (flow-map e190, asked through arrivalPreviewDue). ▶ on a row of a friend's unstarted item opens it and asks the page's own condition; the preview shows when due (#5704, flow-map e193). 'From Cole' intro is FriendMarginsIntroViews.swift:5 (#3219). On a first launch it comes before the pick screen (FirstRunPickScreen.swift:7). A friend's card shows only while it holds a Margin, a Listening Map or stops the listener can use (#5818). The Now card's buttons are never cut: first arrangement that fits (PinnedMarginCard.buttonArrangements, #5707).",
    "role": "step"
   },
   {
@@ -1469,14 +1383,14 @@
    },
    "output": {
     "kind": "in_app",
-    "what": "one tap to the welcome, the catalog drawer, or Help's Safari steps; each row ticks and leaves",
+    "what": "one tap to the welcome, the catalog drawer, or the Save pages from Safari coach; each row ticks and leaves",
     "returns_via": null,
     "terminal": null
    },
    "feeds": [
     "welcome-how-it-works",
     "catalog-drawer",
-    "share-extension-and-safari"
+    "save-from-safari-coach"
    ],
    "fed_by": [],
    "siblings": [
@@ -1492,6 +1406,54 @@
    "status": "merged-unproven",
    "notes": "Replaces the tour strip on a new install only (`firstSessionEligibleV1`). Ticks are derived (`GettingStarted.ticks`), so Help and the Library never disagree.",
    "role": "step"
+  },
+  {
+   "id": "save-from-safari-coach",
+   "name": "Save pages from Safari (practice on the real share sheet)",
+   "job": "set up how I'll bring things in",
+   "use_cases": [
+    "articles",
+    "papers",
+    "pkm"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [],
+   "before": "art.none",
+   "after": "art.added",
+   "entry": {
+    "screen": "FirstRunPickScreen",
+    "taps_from_launch": 2,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/SaveFromSafariSheet.swift"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "the practice page (Wikipedia's Marginalia) in the Library, playable with Play it, plus the share-sheet setup flag",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "share-extension-and-safari",
+    "now-playing-player"
+   ],
+   "fed_by": [
+    "first-run-pick",
+    "getting-started-rows",
+    "help-screen"
+   ],
+   "siblings": [
+    "help-screen"
+   ],
+   "origin": {
+    "issue": "#5837",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5837 Design 2026-12-11"
+   },
+   "status": "armed",
+   "notes": "Doors: the article sheet's Save pages from Safari button (hidden once a share has arrived), Getting started's Set up (GettingStartedActions.perform), and Help's first row of Put Spoken Margins on Your Share Sheet. Try it opens UIActivityViewController on the sample page; picking Spoken Margins runs the drain at once. Behind a tap, never on the way to sound.",
+   "role": "step",
+   "distinct_because": "the practice itself; the Getting started row is one of its doors, not a second way to do it"
   },
   {
    "id": "hands-free-stop-phrase",
@@ -1652,7 +1614,8 @@
     "terminal": null
    },
    "feeds": [
-    "guided-tour"
+    "guided-tour",
+    "save-from-safari-coach"
    ],
    "fed_by": [],
    "siblings": [
@@ -1673,7 +1636,7 @@
   {
    "id": "hidden-senders",
    "name": "Hidden senders and Margins (Show again)",
-   "job": "control what friends see about me",
+   "job": "control which friends' margins i hear",
    "use_cases": [
     "friends"
    ],
@@ -1707,7 +1670,7 @@
     "design_ref": null
    },
    "status": "merged-unproven",
-   "notes": "Appears only once something is hidden (HiddenSendersSettingsSection.swift:4-6), so it follows the flow. Hide itself is on the friend's Margin; #2846 open.",
+   "notes": "Appears only once something is hidden (HiddenSendersSettingsSection.swift:4-6), so it follows the flow. Hide itself is on the friend's Margin; #2846 open. A friend's card shows only while it holds a Margin, a Listening Map or stops the listener can use (#5818).",
    "role": "control"
   },
   {
@@ -1837,7 +1800,7 @@
     "show-less"
    ],
    "fed_by": [
-    "add-source-link",
+    "add-paste-and-go",
     "following-new-episodes",
     "share-extension-and-safari"
    ],
@@ -1914,7 +1877,7 @@
    "entry": {
     "screen": "ExperienceLibraryScreen",
     "taps_from_launch": 0,
-    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/ClipboardLinkOfferCard.swift:230"
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/ClipboardLinkOfferCard.swift:272"
    },
    "output": {
     "kind": "in_app",
@@ -2035,7 +1998,8 @@
    },
    "status": "shipped",
    "notes": "A link list (docs/link-list-format.md) arrives by Quick Folder, Files or the Add Link List shortcut and becomes a collection (ExperienceAddSourceFlow.swift:589). No separate 'Daily Brief' screen: it is a collection named by the AI.",
-   "role": "step"
+   "role": "step",
+   "distinct_because": "starts outside the app: a list file arrives from a Shortcut or the Quick Folder"
   },
   {
    "id": "listening-controls-settings",
@@ -2211,7 +2175,6 @@
     "now-playing-player"
    ],
    "siblings": [
-    "add-paste-text",
     "find-the-good-parts"
    ],
    "origin": {
@@ -2267,7 +2230,7 @@
     "design_ref": null
    },
    "status": "merged-unproven",
-   "notes": "Lock Screen card exists only while a live session runs (LiveSessionActivities.swift:62). #2481 open, ready, no Design comment.",
+   "notes": "Lock Screen card exists only while a live session runs (LiveSessionActivities.swift:62). #2481 open, ready, no Design comment. The running card goes stale at the session's 8-hour mark and reads \"Ended automatically\" (#5628).",
    "role": "step",
    "distinct_because": "works from the Lock Screen"
   },
@@ -2312,7 +2275,7 @@
     "design_ref": "#1989 Design 2026-12-03"
    },
    "status": "merged-unproven",
-   "notes": "A tile in the Add sheet on a fresh install ('Margins on a meeting or book', ExperiencePresentation.swift:128). Also offered by the destination sheet's More to try 'meetings' row (MarginDestinationMoreToTry.swift:25). Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift).",
+   "notes": "A tile in the Add sheet on a fresh install ('Margins on a meeting or book', ExperiencePresentation.swift:128). Also offered by the destination sheet's More to try 'meetings' row (MarginDestinationMoreToTry.swift:25). Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift). A session nobody ended ends itself 8 hours after its start, at its last Margin, and says \"Ended automatically\" (#5628, LiveSessionAutoEnd.swift); no Resume after it. The fourth kind is \"Lecture, video or something else\" (stored value `other`), titled \"Live session\".",
    "role": "step",
    "distinct_because": "captures while the meeting happens; the others import afterward"
   },
@@ -2914,7 +2877,7 @@
     "design_ref": "#5689 Design 2026-12-02; #5637 Design 2026-12-02"
    },
    "status": "shipped",
-   "notes": "NextMarginPill.swift:4-7. Same job as Skip to your Margins on the item screen; the two sit on different screens. #5803: over the compact dock on Timeline and Margins the pill has a lane of its own, so the list ends above it; it still floats over Now. #5623: on its side, on Timeline and Margins, the pill has a lane in the controls column when it fits whole; it floats over Now, and over the pane when the column has no room.",
+   "notes": "NextMarginPill.swift:4-7. Same job as Skip to your Margins on the item screen; the two sit on different screens. #5803: over the compact dock on Timeline and Margins the pill has a lane of its own, so the list ends above it; it still floats over Now. #5623: on its side, on Timeline and Margins, the pill has a lane in the controls column when it fits whole; it floats over Now, and over the pane when the column has no room. On its side, on Timeline and Margins, the pill outranks the title for the column's room (#5623).",
    "role": "step"
   },
   {
@@ -2985,7 +2948,7 @@
    },
    "output": {
     "kind": "leaves_app",
-    "what": "one Markdown note per source in a chosen folder, written on Mark Complete",
+    "what": "readable Markdown notes in the chosen folder or a Spoken Margins folder inside it: a note per source that grows, or one per Margin, written as each Margin is made; older folders switch with one tap and can rename their older notes",
     "returns_via": null,
     "terminal": "the notes folder IS the destination; the listener reads and links there"
    },
@@ -3066,7 +3029,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Speed is a tap-to-cycle chip on the dock (PlaybackScreen.swift:720) and again, with a long-press menu, inside Listening options together with the sleep timer, source text and Download Again (PlaybackScreen.swift:1241-1299). A rate popover with 'Transcript:'/'Prepared audio:' status lines exists but is never placed (PlaybackScreen.swift:1366, unused). #5803: Timeline and Margins draw a compact dock (progress line, time beside back/play/forward, Add a Margin); Now keeps the full dock, and the pane switch is the bottom row on every pane. On those panes speed is a picker in the top right ⋯, with Share beside it. #5623: the Margins pane's count reads 'N Margins'; with no Margins it shows the outline of one.",
+   "notes": "Speed is a tap-to-cycle chip on the dock (PlaybackScreen.swift:720) and again, with a long-press menu, inside Listening options together with the sleep timer, source text and Download Again (PlaybackScreen.swift:1241-1299). A rate popover with 'Transcript:'/'Prepared audio:' status lines exists but is never placed (PlaybackScreen.swift:1366, unused). #5803: Timeline and Margins draw a compact dock (progress line, time beside back/play/forward, Add a Margin); Now keeps the full dock, and the pane switch is the bottom row on every pane. On those panes speed is a picker in the top right ⋯, with Share beside it. #5623: the Margins pane's count reads 'N Margins'; with no Margins it shows the outline of one. On its side, Share and ⋯ sit beside Back on every pane; Now's row (speed, Export, Mark complete) folds into ⋯ when the column is short, and Skim sits at the transport's ends (#5623).",
    "role": "control",
    "distinct_because": "the player itself"
   },
@@ -3444,7 +3407,9 @@
     "returns_via": null,
     "terminal": null
    },
-   "feeds": [],
+   "feeds": [
+    "timeline-and-pictures"
+   ],
    "fed_by": [
     "copy-with-context"
    ],
@@ -3774,7 +3739,8 @@
    },
    "status": "merged-unproven",
    "notes": "Three homes: Add sheet tile, Following row per folder (ExperienceSourcesScreen.swift:215), and Settings › Notes & Files rows (SettingsScreen.swift:572). Picked folder becomes a collection per #3769 (ExperienceAddSourceFlow.swift:589). #3770 open. Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift).",
-   "role": "step"
+   "role": "step",
+   "distinct_because": "a standing routine: files that land in the folder later are added without opening the app"
   },
   {
    "id": "read-later-services",
@@ -4188,7 +4154,7 @@
     "design_ref": "#4050 Design 2026-12-03"
    },
    "status": "merged-unproven",
-   "notes": "Cards with Would skip m of n preview (RulesScreen.swift:225-240). A worthSending reply pasted via Paste & go opens Rules (J18 step 8).",
+   "notes": "Cards with Would skip m of n preview (RulesScreen.swift:225-240). A worthSending reply pasted through the Add sheet bar opens Rules (J18 step 8).",
    "role": "step"
   },
   {
@@ -4386,14 +4352,15 @@
     "terminal": null
    },
    "feeds": [
-    "item-details"
+    "item-details",
+    "first-run-pick"
    ],
    "fed_by": [
-    "getting-started-rows"
+    "getting-started-rows",
+    "save-from-safari-coach"
    ],
    "siblings": [
-    "add-paste-text",
-    "add-source-link"
+    "add-paste-and-go"
    ],
    "origin": {
     "issue": "unknown (Guess: Gate 5 era, before the tracker; #658, #662 are later fixes)",
@@ -4402,7 +4369,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Flow-map edges e176, e177, e180 land on the item screen. Nothing in the app shows a new listener that the extension or shortcut exists. Guess: discovery is only through Help.",
+   "notes": "Flow-map edges e176, e177, e180 land on the item screen. #5837: the Save pages from Safari coach teaches the share sheet on a new listener's article path, from Getting started and from Help; any share from the extension sets `savedFromShareSheet` when the drain reads it (`ShareSetupRule`).",
    "role": "step",
    "distinct_because": "starts outside the app, in Safari or another app's share sheet"
   },
@@ -4831,7 +4798,7 @@
    },
    "output": {
     "kind": "leaves_app",
-    "what": "a note item; Mark Complete writes it to the export folder (#3661), Export gives text or audio+text (#3660)",
+    "what": "a note item; Mark Complete writes it to every delivering notes folder, older and new (#3661, #5551), Export gives text or audio+text (#3660)",
     "returns_via": null,
     "terminal": "the notes folder IS the destination"
    },
@@ -4938,7 +4905,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Four doors: pane switch, pull past the end of Now, Listening options dock, and guided tour (flow-map e108, e109, e125, e128). Pictures load only when the Timeline opens (#4411, owner's call 2026-11-17). #5803: inside the player the Timeline's own Export is gone; the player's Export is in the top right ⋯ (standalone Timeline keeps its Export).",
+   "notes": "Four doors: pane switch, pull past the end of Now, Listening options dock, and guided tour (flow-map e108, e109, e125, e128). Pictures load only when the Timeline opens (#4411, owner's call 2026-11-17). #5803: inside the player the Timeline's own Export is gone; the player's Export is in the top right ⋯ (standalone Timeline keeps its Export). Rows say their kind and place once: the kind line names it (Footnote 3, Table 2, AI Response 2), the words follow, and a reply's chapters and Margins nest under it (#5624).",
    "role": "step"
   },
   {
@@ -5325,8 +5292,8 @@
    },
    "feeds": [],
    "fed_by": [
-    "web-reply-share",
-    "web-listener-arrival"
+    "web-listener-arrival",
+    "web-reply-share"
    ],
    "siblings": [
     "share-beta-instructions"
@@ -5462,8 +5429,8 @@
     "first-margin-prompt"
    ],
    "fed_by": [
-    "terms-before-you-listen",
-    "getting-started-rows"
+    "getting-started-rows",
+    "terms-before-you-listen"
    ],
    "siblings": [
     "guided-tour",

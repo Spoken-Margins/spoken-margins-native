@@ -55,6 +55,45 @@ final class SettingsNotesFlowTests: XCTestCase {
         XCTAssertEqual(SettingsNotesFlow(incoming: [], outgoing: [], failedImports: 1).problemLine, "1 share couldn't be added")
     }
 
+    /// #4342: Zotero and Readwise go out too, after the folders, each only while it is sending.
+    func testZoteroAndReadwiseJoinTheOutSide() {
+        let folderOnly = SettingsNotesFlow(incoming: [], outgoing: [margins])
+        XCTAssertEqual(folderOnly.outTitle, "Margins")
+        XCTAssertEqual(folderOnly.outSymbol, "folder")
+        XCTAssertNil(folderOnly.problemLine)
+
+        let zoteroOnly = SettingsNotesFlow(incoming: [], outgoing: [.zotero])
+        XCTAssertEqual(zoteroOnly.outTitle, "Zotero")
+        XCTAssertEqual(zoteroOnly.outSymbol, "text.book.closed")
+        XCTAssertEqual(zoteroOnly.accessibilityLabel, "No folder brings files in. Margins go out to Zotero.")
+
+        let readwiseOnly = SettingsNotesFlow(incoming: [], outgoing: [.readwise])
+        XCTAssertEqual(readwiseOnly.outTitle, "Readwise")
+        XCTAssertEqual(readwiseOnly.outSymbol, "book.closed")
+
+        let all = SettingsNotesFlow(incoming: [clippings], outgoing: [margins, .zotero, .readwise])
+        XCTAssertEqual(all.outTitle, "Margins +2")
+        XCTAssertEqual(all.outSymbol, "folder")
+        XCTAssertTrue(all.accessibilityLabel.contains("Margins go out to Margins, Zotero and Readwise."))
+
+        let zoteroAndReadwise = SettingsNotesFlow(incoming: [], outgoing: [.zotero, .readwise])
+        XCTAssertEqual(zoteroAndReadwise.outTitle, "Zotero +1")
+        XCTAssertEqual(SettingsNotesFlow(incoming: [], outgoing: [margins, .zotero]).accessibilityLabel,
+                       "No folder brings files in. Margins go out to Margins and Zotero.")
+    }
+
+    /// "Zotero paused" shows when nothing failed to import; a failed import stays first.
+    func testZoteroPausedComesAfterImportFailures() {
+        let paused = SettingsNotesFlow(incoming: [], outgoing: [.zotero], zoteroPaused: true)
+        XCTAssertEqual(paused.problemLine, "Zotero paused")
+        XCTAssertNil(paused.problemReason)
+        XCTAssertTrue(paused.accessibilityLabel.hasSuffix("Zotero paused."))
+        let both = SettingsNotesFlow(incoming: [], outgoing: [.zotero], failedImports: 2,
+                                     failureReasons: ["The page has no readable text.", "The page has no readable text."], zoteroPaused: true)
+        XCTAssertEqual(both.problemLine, "2 shares couldn't be added")
+        XCTAssertEqual(both.problemReason, "The page has no readable text.")
+    }
+
     /// With no majority the card still says why: the most common reason, or that each differs.
     func testHeadlineWithoutAMajority() {
         XCTAssertEqual(ImportInboxReason.headline(["One reason here.", "One reason here.", "Two reason here.", "Three reason here.", "Four reason here."]), "Most often: One reason here.")

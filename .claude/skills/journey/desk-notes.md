@@ -14,8 +14,9 @@ instead of from its own long history. [SKILL.md](SKILL.md) is the rulebook; this
 - Give it back once: `scripts/lane-sim-boot --done "$UDID"` (prints `released: watcher stopped, shut down, erased and
   kept in the desk pool`). A second `--done` can shut down another run that has since taken the device.
 - Build before you take the device: a simulator slot halves the build slots, and nothing runs while a device boots.
-- Mute before a run that might play audio (`osascript -e 'set volume with output muted'`), unmute at the end
-  (`... without output muted`). Never change the Mac's default input or output.
+- Never mute the Mac or set its volume (no `osascript … set volume`): on 2026-12-11 it muted the owner's AirPods
+  again and again. Simulator sound is already pinned to BlackHole. If a run needs silence, mute the app or the
+  simulator, never the Mac. Never change the Mac's default input or output.
 
 ## Two ways to check a screen
 
@@ -201,6 +202,43 @@ to the requested names before uploading.
   `xcrun simctl io <udid> recordVideo` and ffmpeg frames at 15 fps.
 - 2026-12-10: taps made while the "Your Margin is saved" card is up after Save & resume can open "Send it to
   someone". Swipe the sheet down; never tap Send this Margin.
+- 2026-12-10, delete-crash repro: long text through `axe type` outruns the app. Keys keep arriving for up to a minute
+  and the accessibility tree errors ("No translation object returned") or goes stale meanwhile, while the app is fine.
+  Poll `scripts/ax-look` until it answers, check the field, then tap Add. Keep typed text under about 100 characters.
+- 2026-12-10: the full swipe on a Library row needs the drag to cover most of the row. A quick swipe may only open it;
+  a row whose centre moved left is open, not deleted. Drag the open row left again, slowly.
+- 2026-12-10: Build 39 (fb350449) has the older Add sheet: "Link or Podcast", type, then `sourceLink.import.button`.
+  Newer builds type in the bar at the bottom. Wait for the sheet to close before tapping anything near the top right.
+- 2026-12-11, PR 6142: Safari's share sheet cells don't show in `ax-look`. After Safari's More (344,816) and "Share",
+  Spoken Margins was at (245,637) for a page and (156,636) for a long-pressed link; check a screenshot first. A tip over
+  a fresh Safari closes at (364,620).
+- 2026-12-11, PR 6142: a shared page brings its own text, so the first-run "Getting it…" card never shows. To see it,
+  share a link instead: `axe touch -x … -y … --down --up --delay 1.2` on a link in Safari, Share…, Spoken Margins.
+- 2026-12-11, PR 6142: Safari's toolbar button: Page Menu (114,816), Manage Extensions, the switch at (330,222), Done,
+  then terminate Safari and reopen the page. "Open this page in Spoken Margins?" sits under the extension's popup: tap
+  the popup's Done (357,451), then Open (340,441). The page opens but waits for Start listening, as on `main`.
+- 2026-12-11, PR 6140: a screen that needs a server answer can still be hand-tapped. A throwaway app-hosted test seeds a
+  temporary database, stubs the server calls, shows the screen in a `UIWindow` and waits on a command file. Run it with
+  `scripts/xcodebuild-lane … test-without-building` and tap with AXe. It is a look, not a real-use proof.
+- 2026-12-11, PR 6140: a leftover build folder failed a commit switch with "cannot find … in scope". `.build` is a link:
+  delete the folder it points to under `~/Library/Caches/SpokenMarginsBuilds/` as well.
+- 2026-12-11, #6157: on a friend's item, Play opens a chooser ("Start with unheard Margins", "Start from the
+  beginning", "Episode first"); `ax-look` still shows the item screen behind it, so read a screenshot.
+- 2026-12-11, #6157: a friend's Margin that has played won't play again in the same listen, even with Autoplay on
+  All Margins. Each check that needs it playing needs a fresh install. Kit Margins are 2 to 4 seconds long: loop on
+  `ax-look` until `importedCommentary.returnToSource` shows, then pause at once.
+- 2026-12-11, #6157: a proof's Real input must name a `docs/sharing-test-kit` packet (`kit-….spokenmargins`); a
+  packet made with the co-op tool reads as a fixture to `scripts/real_use_proof.py`. The kit has no Margin at an
+  item's end: kit-1's last is text-only at 7:00. `simctl openurl` can't open a file inside the repo (Operation not
+  permitted): copy it to the scratchpad first.
+- 2026-12-11, #6157: `sim_input_guard.py` can say NOT PINNED on a pool device that was fine earlier. Run it with
+  `--pin` once, then the plain guard before each Record tap.
+- 2026-12-11, #6130: a big Library without touching the container: copy text files (the repo's docs/*.md as .txt)
+  to the scratchpad and `simctl openurl` each one, 1.2 s apart; each becomes a Library item.
+- 2026-12-11: `simctl io` hung on a pool device (a screenshot ran 5 minutes, recordVideo wouldn't stop). Kill your
+  own processes, `--done` it once and take another pool device; don't retry on the hung one.
+- 2026-12-11, #5628: the 8-hour live-session end can't be reached without moving timestamps in the app's
+  container, which the desk doesn't do; the issue's Owner check asks for it, so ask the coordinator first.
 
 ## Queue state
 

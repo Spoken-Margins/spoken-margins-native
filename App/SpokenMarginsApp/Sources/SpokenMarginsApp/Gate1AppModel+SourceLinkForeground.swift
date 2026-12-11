@@ -70,8 +70,10 @@ extension Gate1AppModel {
             // Resolving took seconds: a start that began meanwhile keeps the audio, and this item is only added (#2135).
             let startNow = SourceLinkImportGate.mayStartPlayback(
                 requested: shouldStartSession, anotherSessionIsActive: hasActiveSession)
-            if result.isPDFDocument { return try await importPDFFromLinkField(url) }
-            if let article = await readLinkAsArticleOrOfferSafari(url, after: result, startSession: startNow) {
+            // One route table for a copied link, host-tested in CopiedLinkRouteTests (#5876).
+            let route = CopiedLinkRoute.of(copiedURL: request.inputURL, result: result)
+            if route == .pdf { try await importPDFFromLinkField(url); return true }
+            if route == .article, let article = await readLinkAsArticleOrOfferSafari(url, after: result, startSession: startNow) {
                 guard let itemId = importBrowserTextItem(article, opensItem: false) else { return false }
                 rememberSharedLinkVoiceover(sharedURL: url, article: article, itemId: itemId, fetched: fetched)
                 return true
@@ -204,7 +206,9 @@ extension Gate1AppModel {
                     ))
                     return false
                 }
-                reportAddedToLibrary(title: item.title, itemId: item.id)
+                // A show's link (a feed, or an Apple show page) added its newest episode: the banner offers Follow (#5876).
+                reportAddedToLibrary(title: item.title, itemId: item.id,
+                                     show: ShowLinkRule.offer(copiedURL: request.inputURL, result: result))
                 return true
             }
             let store = try requireStore()

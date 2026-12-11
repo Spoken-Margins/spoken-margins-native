@@ -216,30 +216,16 @@ final class QueueSwipeAppTests: XCTestCase {
         XCTAssertEqual(try kinds(of: queuedIds, in: store), ["file"])
     }
 
-    /// The model's Quick Folder reads the standard defaults: put its keys back after the test.
-    private func restoreQuickFolderDefaultsAfterTheTest() {
-        let keys = [
-            "quickAccessFolderBookmark", "quickAccessFolderName", "quickAccessFolderPath", "quickAccessLastCheckedAt",
-            "quickAccessFolderProblem", "quickAccessFolderChosenAt", "dismissedQuickAccessFilesV1",
-            QuickFolderListStore.listKey, QuickFolderListStore.retiredDismissalsKey,
-        ] + QuickAccessFolderState.retiredKeys
-        let prior = keys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
-        addTeardownBlock {
-            for (key, value) in prior {
-                if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
-            }
-        }
-    }
-
     /// #4274: new Quick Folder files only wait on Following. A refresh that finds them (at launch, on pull to refresh, or
     /// here) never imports them, never touches the queue or the loaded item, and says nothing; the listener's own Add to
     /// Queue still queues one. Seeded with the retired switch on, so on the code before #4274 the inbox imports and queues
     /// the three files the moment the refresh ends, and the queue and Library assertions fail.
     func testNewQuickFolderFilesNeverChangeThePlayQueue() async throws {
-        restoreQuickFolderDefaultsAfterTheTest()
+        QuickFolderStandardDefaults.startEmpty(in: self)
         UserDefaults.standard.set(true, forKey: "quickFolderFeedsQueueV1")
         let priorQueue = queuedIds
         let (model, _) = try makeModel()
+        QuickFolderStandardDefaults.endScans(of: model, in: self)
         addTeardownBlock { @MainActor in
             PlayQueueController.update(model) { queue in
                 queue.clear()
@@ -291,5 +277,8 @@ final class QueueSwipeAppTests: XCTestCase {
         if let added = queuedIds.last {
             XCTAssertTrue(model.libraryItems.contains { $0.id == added }, "the queued id is the item one.md saved")
         }
+        // The import rescans the folder when it ends (`refreshQuickFolderWhenFinished`). Let that scan answer here, not
+        // after the teardown put the shared defaults back, where it saved this folder for the next test's model (#6175).
+        try await pollUntil { model.sourceImportTask == nil && !model.quickAccess.isRefreshing }
     }
 }

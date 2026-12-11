@@ -77,6 +77,26 @@ final class WrittenMarginTapAppTests: XCTestCase {
         try await fixture.waitUntil("the episode plays again after the reading") { model.snapshot.status == .playing }
     }
 
+    // #6157: on Build 39 the owner heard a friend's Margin at the end of an item and had no way to answer it. Writing
+    // while it plays now opens the written Margin as a reply to it, where it refused with "Return to the source".
+    func testWritingWhileAFriendsMarginPlaysOpensAReplyToIt() async throws {
+        let fixture = try await ReturnFixture.make(sourcePlaying: true, writtenWords: uniqueWords())
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        try await fixture.seedReading(ready: true)
+        XCTAssertTrue(model.jumpToImportedCommentary(interjectionID: fixture.record.id))
+        model.listenToPendingImportedCommentary()
+        let playing = try XCTUnwrap(model.playingImportedCommentary, "the friend's Margin plays")
+        let expected = try XCTUnwrap(MarginReplyDraft(parent: playing.interjection, in: playing.layer)).link
+
+        model.beginWrittenMargin()
+
+        let draft = try XCTUnwrap(model.writtenMarginDraft, "the written Margin opens: \(String(describing: model.lastError))")
+        XCTAssertEqual(draft.reply?.link, expected, "it answers the friend's Margin")
+        XCTAssertNil(model.playingImportedCommentary, "the friend's voice stops for the writing")
+        model.cancelWrittenMargin()
+    }
+
     // #3907: while a friend's written Margin is read, the episode is paused and silent (never "ducked"), and the audio
     // session lowers only other apps' audio, and only when the listener mixes with other audio and asked for it to be
     // lowered. Two asserts, one reading: the real source player's clock and the session options iOS would act on. Whether

@@ -234,7 +234,8 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         await Task.yield() // the note is now waiting on the writer actor
         coordinator.setEnabled("new", false)
         let paused = coordinator.statuses["new"]?.message
-        XCTAssertTrue(paused?.hasPrefix("Paused") == true, paused ?? "no status")
+        // The pause's own line since #5553; "Paused" itself is now the destination's state label.
+        XCTAssertTrue(paused?.hasPrefix("Margins stay in your Library") == true, paused ?? "no status")
         await note.value
 
         XCTAssertEqual(coordinator.statuses["new"]?.message, paused, "the late test note kept the newer status")
@@ -253,8 +254,88 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.rows.first?.folderName, "Vault")
         XCTAssertNotEqual(first.id, second.id)
         XCTAssertEqual(try f.makeCoordinator(nil).destinations.map(\.id), [first.id, second.id], "both are saved")
-        let again = try XCTUnwrap(coordinator.addDestination(folder: vault))
-        XCTAssertEqual(again.name, "Vault 2", "a second destination for the same name stays distinguishable")
+        let sameName = try XCTUnwrap(coordinator.addDestination(folder: try f.folder("Elsewhere/Vault")))
+        XCTAssertEqual(sameName.name, "Vault 2", "a second folder with the same name stays distinguishable")
+    }
+
+    /// #5641: the Test Desk picked the folder of an existing destination "Margins" again and got "Margins 2" for the same
+    /// folder, so every Margin would have been written twice. The same folder, however it is spelled, adds nothing.
+    func testTheSameFolderPickedAgainAddsNothing() throws {
+        let f = try Fixture()
+        let margins = try f.folder("Margins")
+        let coordinator = try f.makeCoordinator()
+        let first = try XCTUnwrap(coordinator.addDestination(folder: margins))
+        coordinator.setEnabled(first.id, true)
+        coordinator.stop()
+
+        let spellings = [
+            margins,
+            URL(fileURLWithPath: margins.path + "/"),
+            margins.appendingPathComponent("..").appendingPathComponent("Margins"),
+            margins.resolvingSymlinksInPath(),
+        ]
+        for spelling in spellings {
+            let again = try XCTUnwrap(coordinator.addDestination(folder: spelling), spelling.path)
+            XCTAssertEqual(again.id, first.id, spelling.path)
+        }
+        XCTAssertEqual(coordinator.destinations.map(\.id), [first.id], "nothing was added")
+        XCTAssertEqual(coordinator.destinations.first?.isEnabled, true, "the existing destination keeps delivering")
+        XCTAssertEqual(try f.makeCoordinator(nil).destinations.map(\.id), [first.id], "nothing extra was saved")
+    }
+
+    /// #5641 through the sheet: picking an existing destination's folder names it, adds nothing, and Done leaves it as it
+    /// was. A later pick of another folder never removes the destination that was there before.
+    func testTheSheetsPickOfAnExistingFolderReusesItAndNeverRemovesIt() throws {
+        let f = try Fixture()
+        let margins = try f.folder("Margins"), other = try f.folder("Other")
+        let coordinator = try f.makeCoordinator([MarginOutputDestination(id: "kept", name: "Margins", bookmark: try f.bookmark(margins), isEnabled: false)])
+        var sheet = MarginDestinationFolderPick()
+
+        XCTAssertTrue(sheet.pick(margins, in: coordinator))
+        XCTAssertNil(sheet.destinationID, "nothing was added for Done to start")
+        XCTAssertEqual(sheet.folderName, "Margins")
+        XCTAssertEqual(sheet.existingDelivers, false)
+        XCTAssertEqual(sheet.pickedLine(fromSettings: false), "Margins is already in Notes Folder, paused. Start delivery there to have Margins written.")
+        XCTAssertEqual(coordinator.destinations.map(\.id), ["kept"])
+        sheet.confirm(coordinator, fromSettings: false)
+        XCTAssertEqual(coordinator.destinations.map(\.isEnabled), [false], "Done leaves a destination it didn't add as it was")
+
+        // Another folder: added beside the existing one, which stays.
+        XCTAssertTrue(sheet.pick(other, in: coordinator))
+        let added = try XCTUnwrap(sheet.destinationID)
+        XCTAssertEqual(coordinator.destinations.map(\.id), ["kept", added])
+        // The sheet's own pick picked again stays the sheet's: still one, still started by Done.
+        XCTAssertTrue(sheet.pick(other, in: coordinator))
+        XCTAssertEqual(sheet.destinationID, added)
+        XCTAssertEqual(coordinator.destinations.map(\.id), ["kept", added])
+        // Back to the existing folder: the sheet's unstarted pick goes, the existing destination stays.
+        XCTAssertTrue(sheet.pick(margins, in: coordinator))
+        XCTAssertEqual(coordinator.destinations.map(\.id), ["kept"])
+        XCTAssertEqual(try f.makeCoordinator(nil).destinations.map(\.id), ["kept"])
+    }
+
+    /// #5641's sibling: a grown notes folder (#6004) picked in the sheet adds no old destination beside it, which would
+    /// write the same Margins a second time; `pickGrownFolder` already does the reverse (rule 3).
+    func testTheSheetsPickOfAGrownFolderAddsNothing() async throws {
+        let f = try Fixture()
+        let vault = try f.folder("Vault")
+        let grown = GrownNotesDestination(
+            name: "Vault", bookmark: try f.bookmark(vault), notesSubfolder: "Spoken Margins", linksNotes: false
+        )
+        try GrownNotesDestinationStore(fileURL: f.root.appendingPathComponent("destinations.json").appendingPathExtension("grown-notes.json"))
+            .save([grown])
+        let coordinator = try f.makeCoordinator([])
+        defer { coordinator.stop() }
+        try await pollUntil { coordinator.grownDestinations.count == 1 }
+
+        for picked in [vault, vault.appendingPathComponent("Spoken Margins", isDirectory: true)] {
+            var sheet = MarginDestinationFolderPick()
+            XCTAssertTrue(sheet.pick(picked, in: coordinator), picked.path)
+            XCTAssertNil(sheet.destinationID, picked.path)
+            XCTAssertEqual(sheet.pickedLine(fromSettings: true), "Margins already go to Vault.")
+        }
+        XCTAssertTrue(coordinator.destinations.isEmpty, "no old destination beside the grown one")
+        XCTAssertNil(coordinator.addDestination(folder: vault))
     }
 
     /// #5550: on first run the Test Desk saw the note in the folder as soon as it was picked, before Done. This drives

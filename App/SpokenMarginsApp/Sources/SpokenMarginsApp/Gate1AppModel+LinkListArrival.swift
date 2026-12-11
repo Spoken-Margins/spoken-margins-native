@@ -274,31 +274,6 @@ extension Gate1AppModel {
 
     // MARK: - Paste & go
 
-    /// Reads a pasted reply off the main actor and gives its list to the arrival. Paste & go's bar watches its own read
-    /// in `linkListArrival.read`. The caller has checked `classifyPaste` and the gate.
-    func beginPastedLinkList(_ text: String, html: String?, startSession: Bool) {
-        let readID = linkListArrival.beginRead(.pasteAndGo)
-        sourceImportTask = Task { [weak self] in
-            // `readPaste` also refuses a JSON list that lost its format line, so it is never read aloud (#5472).
-            let recognition = await Task.detached(priority: .userInitiated) { LinkListText.readPaste(text) }.value
-            guard let self else { return }
-            switch recognition {
-            case .notALinkList:
-                // The marker was only in prose around something else: the text goes the way it always did.
-                self.sourceImportTask = nil
-                // The add itself runs on the main actor; the label lets the hang probe name it, as Paste & go's own does.
-                self.hangTelemetry.labels.scoped("pasteAndGo") {
-                    self.finishPastedTextThatIsNotAList(text, html: html, startSession: startSession, readID: readID)
-                }
-            case .rejected(let message):
-                self.sourceImportTask = nil
-                self.linkListArrival.finishRead(readID, .refused(message))
-            case .linkList(let list):
-                await self.runPastedLinkList(list, readID: readID)
-            }
-        }
-    }
-
     /// Runs a pasted list through the arrival and ends read `readID` with its result, for the surface that started it.
     /// The caller holds `sourceImportTask`; this releases it.
     func runPastedLinkList(_ list: LinkListFile, readID: Int, showsOwnArrival: Bool = false) async {
@@ -326,32 +301,21 @@ extension Gate1AppModel {
     // MARK: - A reply from the listener's AI, on the Library card or the Your AI screen (#5472, Design 2c)
 
     /// A Paste on the Library's copied-link card (`.card`) or on Your AI's "Paste your AI's reply" row (`.yourAI`).
-    /// Both decide through `ClipboardLinkOffer.pasteResult(for:surface:)`: a list goes to the arrival, a single link is
-    /// added only from the card, and text is never added from either. The surface follows its own read in
-    /// `linkListArrival.read`, as Paste & go's bar does.
+    /// Both decide through `ClipboardLinkOffer.pasteResult(for:surface:)` (`pasteThroughTable`, the Add sheet's bar's
+    /// route too): a list goes to the arrival, a single link is added only from the card, and text is never added from
+    /// either. The surface follows its own read in `linkListArrival.read`, as the bar does.
     /// - Parameter showsOwnArrival: Your AI's brief shows "In your Library" itself (#5604), so a list that only fills a
     ///   Library collection shows no banner.
     func pasteAIReply(_ content: String?, surface: ClipboardLinkOffer.Surface, showsOwnArrival: Bool = false) -> PasteAndGoOutcome {
-        let result = ClipboardLinkOffer.pasteResult(for: content, surface: surface)
-        switch result {
-        case .linkList(let text), .maybeUnmarkedList(let text):
-            guard !linkListArrivalIsBusy else { return .notAdded(Self.collectionImportBusyMessage) }
-            beginAIReply(text, surface: surface, showsOwnArrival: showsOwnArrival)
-            return .readingLinkList
-        case .aiRules(let text):
-            guard !linkListArrivalIsBusy else { return .notAdded(Self.collectionImportBusyMessage) }
-            beginAIRulesReply(text, surface: LinkListPasteRead.Surface(surface))
-            return .readingLinkList
-        case .link(let url):
-            return pasteAndGoWithoutLinkList(url.absoluteString)
-        case .assistantPrompt, .notALink, .nothingPasted:
-            return .notAdded(result.message(on: surface) ?? YourAIWords.notAList)
-        }
+        pasteThroughTable(content, surface: surface, showsOwnArrival: showsOwnArrival)
     }
 
     /// Reads a reply off the main actor (it can be up to 1 MB) and runs its list. Text that holds no list is refused with
-    /// the surface's words; only the card adds a single link found that way.
-    private func beginAIReply(_ text: String, surface: ClipboardLinkOffer.Surface, showsOwnArrival: Bool) {
+    /// the surface's words; only the card and the bar add a single link found that way, and only the bar adds the text.
+    func beginAIReply(
+        _ text: String, surface: ClipboardLinkOffer.Surface, html: String? = nil, startSession: Bool = false,
+        showsOwnArrival: Bool
+    ) {
         let readID = linkListArrival.beginRead(LinkListPasteRead.Surface(surface))
         sourceImportTask = Task { [weak self] in
             let reading = await Task.detached(priority: .userInitiated) { ClipboardLinkOffer.readReply(text, surface: surface) }.value
@@ -368,14 +332,27 @@ extension Gate1AppModel {
                 // reason, and a friend's link opening its review is done, as an added list is. The add runs on the main
                 // actor; the label lets the hang probe name it, as Paste & go's own does.
                 let outcome = self.hangTelemetry.labels.scoped("pasteAndGo") {
-                    self.pasteAndGoWithoutLinkList(url.absoluteString)
+                    self.pasteAndGoWithoutLinkList(url.absoluteString, startSession: startSession)
                 }
-                switch outcome {
-                case .notAdded(let reason): self.linkListArrival.finishRead(readID, .refused(reason))
-                case .openingShareLink, .addedText: self.linkListArrival.finishRead(readID, .added)
-                case .resolvingLink, .readingLinkList: self.linkListArrival.finishRead(readID, .idle)
+                self.finishReplyRead(readID, outcome)
+            case .text(let title, let body):
+                // The bar only (#5876): a reply that named "entries" but held no list is added as text, as Paste & go did.
+                self.sourceImportTask = nil
+                let outcome = self.hangTelemetry.labels.scoped("pasteAndGo") {
+                    self.addPastedText(title: title, body: body, html: html)
                 }
+                self.finishReplyRead(readID, outcome)
             }
+        }
+    }
+
+    /// Ends a reply read that turned out to be a single link or text: a refusal shows its reason, an added text or an
+    /// opened friend's link or club invite is done, and a link import shows its own progress from here.
+    private func finishReplyRead(_ readID: Int, _ outcome: PasteAndGoOutcome) {
+        switch outcome {
+        case .notAdded(let reason): linkListArrival.finishRead(readID, .refused(reason))
+        case .openingShareLink, .openingClubInvite, .addedText: linkListArrival.finishRead(readID, .added)
+        case .resolvingLink, .readingLinkList: linkListArrival.finishRead(readID, .idle)
         }
     }
 
@@ -409,19 +386,6 @@ extension Gate1AppModel {
             }
         }
         return .readingLinkList
-    }
-
-    /// Text that holds the link list marker but no list goes through Paste & go as plain text or a link, as before.
-    private func finishPastedTextThatIsNotAList(_ text: String, html: String?, startSession: Bool, readID: Int) {
-        switch pasteAndGoWithoutLinkList(text, html: html, startSession: startSession) {
-        case .notAdded(let message):
-            linkListArrival.finishRead(readID, .refused(message))
-        case .addedText, .openingShareLink:
-            linkListArrival.finishRead(readID, .added)
-        case .resolvingLink, .readingLinkList:
-            // The link import shows its own progress under the bar and closes the sheet when it is done.
-            linkListArrival.finishRead(readID, .idle)
-        }
     }
 }
 

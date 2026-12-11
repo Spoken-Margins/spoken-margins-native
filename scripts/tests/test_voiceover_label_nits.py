@@ -62,11 +62,13 @@ class VoiceOverLabelNitTests(unittest.TestCase):
 
     def test_a_button_swapped_for_a_spinner_keeps_its_name(self):
         # One cause, two places: a control whose content becomes a bare ProgressView loses its spoken name.
-        add = _read("ExperienceAddSourceFlow.swift")
-        self.assertIn('.accessibilityLabel(model.isResolvingSourceLink ? "Adding to Library" : "Add to Library")', add)
+        # The Add sheet's bar (#5876) keeps Paste and Add as words while it works and shows progress above the field,
+        # so neither control turns into a spinner.
         paste = _read("PasteAndGoBar.swift")
-        spinner = paste[paste.index("ProgressView()"):]
-        self.assertIn('.accessibilityLabel("Adding the link")', spinner[:600])
+        action = paste[paste.index("private var trailingAction"):paste.index("private func paste(")]
+        self.assertNotIn("ProgressView", action)
+        self.assertIn('.accessibilityLabel("Add to Library")', action)
+        self.assertIn('.accessibilityLabel("Paste and add from clipboard")', action)
 
     def test_playback_has_one_button_called_library(self):
         text = _read("PlaybackScreen.swift")

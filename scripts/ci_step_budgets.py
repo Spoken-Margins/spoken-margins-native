@@ -11,7 +11,7 @@ hand-set numbers with numbers from the runs themselves.
     python3 scripts/ci_step_budgets.py profile               # samples -> per-job and per-step timings, for planning
 
 `collect` reads the successful runs of hosted-portable.yml (merge groups, pushes, dispatches and PRs: a passed step is
-a passed step whichever event ran it) through `gh`. For each successful job it keeps the job's own time, each workflow
+a passed step whichever event ran it) and main-slow.yml (the Mac SessionKit steps on main, #6087) through `gh`. For each successful job it keeps the job's own time, each workflow
 step's time, and each verify-tests.py step line (`runner-tests: 1180.376s — passed`) from the job's log. The logs are
 cached under artifacts/ci-step-durations/logs/ and never printed.
 
@@ -42,6 +42,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = 'hosted-portable.yml'
+# main-slow.yml runs --plan main-mac, the only hosted run of the Mac SessionKit steps since #5281 (2026-11-24) took
+# them out of the PR and merge-queue jobs. Read only from hosted-portable, package-core had no new sample after
+# 2026-11-24, so PARALLEL_CORE_CEILING stayed at the 1080 s those older runs gave while main-slow's package-core ran
+# 506-899 s (p95 892 s, 83% of the limit, 2026-12-05 to 12-09), and the drift alarm, which reads the same samples,
+# never saw it. On 2026-12-10 the step hit the ceiling with 17 of 11,697 tests left (#6087).
+WORKFLOWS = (WORKFLOW, 'main-slow.yml')
 OUT = ROOT / 'artifacts' / 'ci-step-durations'
 TABLE = ROOT / 'scripts' / 'ci_step_budgets.json'
 DRIFT_ISSUE_TITLE = 'CI step drift'
@@ -145,14 +151,17 @@ def collect(days, out=OUT, per_window=40):
     for week in range(0, days, 7):
         start = (now - timedelta(days=min(week + 7, days))).strftime('%Y-%m-%dT%H:%M:%SZ')
         end = (now - timedelta(days=week)).strftime('%Y-%m-%dT%H:%M:%SZ')
-        pages = gh_json(f'repos/{repo()}/actions/workflows/{WORKFLOW}/runs?status=success&per_page=100&created={start}..{end}')
-        week_runs = [run for page in pages for run in page['workflow_runs']]
-        if len(week_runs) >= 1000:
-            print(f'warning: {start}..{end} listed {len(week_runs)} runs, the API cap; older runs that week are missing',
-                  file=sys.stderr)
-        listed.update((run['id'], run) for run in week_runs)
+        for workflow in WORKFLOWS:
+            pages = gh_json(f'repos/{repo()}/actions/workflows/{workflow}/runs?status=success&per_page=100&created={start}..{end}')
+            week_runs = [run for page in pages for run in page['workflow_runs']]
+            if len(week_runs) >= 1000:
+                print(f'warning: {workflow} {start}..{end} listed {len(week_runs)} runs, the API cap; older runs that '
+                      'week are missing', file=sys.stderr)
+            listed.update((run['id'], {**run, 'workflow': workflow}) for run in week_runs)
     listed = list(listed.values())
-    runs = choose_runs(listed, now, per_window)
+    # Chosen per workflow: a few main-slow runs a day must not lose their place to a thousand PR runs.
+    runs = [run for workflow in WORKFLOWS
+            for run in choose_runs([r for r in listed if r['workflow'] == workflow], now, per_window)]
     cache = out / 'logs'
     cache.mkdir(parents=True, exist_ok=True)
     failures, fetched = [], []
@@ -268,8 +277,15 @@ def table(out=OUT, path=TABLE):
               f'p95 {value.get("p95")} s over {value.get("samples")} runs')
 
 
-def job_timeouts(workflow=ROOT / '.github' / 'workflows' / WORKFLOW):
-    """{check name: timeout seconds} from the workflow's jobs, read line by line (no YAML library in stdlib)."""
+def job_timeouts(workflows=None):
+    """{check name: timeout seconds} from the jobs of the workflows collect reads, line by line (no YAML library)."""
+    timeouts = {}
+    for workflow in workflows or [ROOT / '.github' / 'workflows' / name for name in WORKFLOWS]:
+        timeouts.update(workflow_job_timeouts(workflow))
+    return timeouts
+
+
+def workflow_job_timeouts(workflow):
     timeouts, name = {}, None
     for line in workflow.read_text().splitlines():
         if re.match(r'^  [A-Za-z0-9_-]+:\s*$', line):
@@ -320,7 +336,7 @@ def drift(samples, limits, timeouts, now=None):
 
 
 def drift_report(findings, data):
-    head = (f'Read {data["runs"]} of the {data.get("listed", data["runs"])} successful hosted-portable runs from the last '
+    head = (f'Read {data["runs"]} of the {data.get("listed", data["runs"])} successful hosted-portable and main-slow runs from the last '
             f'{data["days"]} days at {data["collected"]}. '
             f'Rule: a step drifts when its p50 rises more than {int(DRIFT_P50_RISE * 100)}% over two weeks, or its '
             f'p95 passes {int(DRIFT_P95_SHARE * 100)}% of its limit.\n\n')

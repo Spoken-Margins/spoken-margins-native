@@ -529,14 +529,13 @@ final class Gate1AppModel: ObservableObject {
     var sourceImportTask: Task<Void, Never>?
     var offlineServicesStartupTasks: [Task<Void, Never>] = [] // `startOfflineServices`; cancelled with the model (#2195)
     var liveSpeechFallbackItemIds: Set<String> = []
-    var suppressedAutomaticAudioPreparationItemIds = Set(
-        UserDefaults.standard.stringArray(forKey: Gate1AppModel.suppressedAudioPreparationItemIdsKey) ?? []
-    )
+    var suppressedAutomaticAudioPreparationItemIds = Set(UserDefaults.standard.stringArray(forKey: Gate1AppModel.suppressedAudioPreparationItemIdsKey) ?? [])
     var startupAudioPreparation = StartupAudioPreparationState() // pending, failed and cooling-down items (#2653)
     var pendingHandoffDrainGate = RunAgainGate(), followedSourceRefreshGate = RunAgainGate() // a request during a pass makes it go round again (#2136)
     let followedSourcePassEnd = PassEndWaiters() // a pull refused by a running pass waits for its end (#4955)
     /// Browser-text payloads one path is importing now; the link open and the drain both suspend, so each skips what the other holds (#2510).
     var browserTextPayloadsInFlight = Set<String>()
+    weak var firstRunArrivalSink: (any FirstRunArrivalSink)? // the first-run pick's claim on what arrives at a first launch (#5626)
     let pendingHandoffNetworkRetry = PendingHandoffNetworkRetry()
     /// Connection failures per pending link while online; the third fails the link instead of waiting (#5640).
     let pendingHandoffOnlineFailures = PendingHandoffOnlineFailures()
@@ -1275,9 +1274,9 @@ final class Gate1AppModel: ObservableObject {
     func importBrowserTextItem(_ handoff: BrowserTextHandoff, opensItem: Bool = true) -> String? {
         do {
             if hasActiveSession || (!opensItem && !handoff.requestedContinuation.startSession) {
-                let itemId = try importBrowserTextInBackground(handoff)
+                let (itemId, outcome) = try importBrowserTextInBackgroundWithOutcome(handoff) // .alreadyHere is said (#5876)
                 if opensItem { openItem(id: itemId) } // #1437: a share shows its item whatever is in Now Playing; playback is untouched
-                reportAddedToLibrary(title: handoff.source.title, itemId: itemId)
+                reportAddedToLibrary(title: handoff.source.title, itemId: itemId, alreadyHere: outcome == .alreadyHere)
                 return itemId
             }
             let store = try requireStore()
@@ -1592,7 +1591,7 @@ final class Gate1AppModel: ObservableObject {
         followedPlayIntent.cancel() // the listener moved on: a pending Play now must not take over (#2124)
         applyMusicMixDecision(at: "start_new")
         cancelSkimBridge(restoringOrigin: true, resumeSource: false)
-        cancelSleepTimer()
+        cancelSleepTimerUnlessCarried(into: id) // a minutes timer the queue carried into this item keeps running (#5736)
         sharedMarginOffers.removeAll()
         pendingImportedCommentary = nil
         stopSpeechPreviews()
@@ -1643,7 +1642,7 @@ final class Gate1AppModel: ObservableObject {
         noteCatchUp(.otherItemOpened)
         followedPlayIntent.cancel() // the listener moved on: a pending Play now must not take over (#2124)
         applyMusicMixDecision(at: "resume_session")
-        cancelSleepTimer()
+        cancelSleepTimerUnlessCarried(into: session.itemId) // #5736, as in `startNewSession`
         sharedMarginOffers.removeAll()
         pendingImportedCommentary = nil
         guard !requireTermsDecisionBeforePlayback(.resumeSession(session.id)) else { return }
