@@ -1,0 +1,212 @@
+#if canImport(AVFoundation)
+import AVFoundation
+#endif
+import Foundation
+import SessionKit
+
+/// Renders the week's plan (`ListenBackPlan`, #5630) into one audio file with a chapter per Margin.
+///
+/// A composition of local clips (the source's lead-ins, the listener's voice, friends' replies) and short system-voice
+/// lines, exported once. It is given file URLs and never touches the network: a lead-in with no local copy is the
+/// planner's context text, read aloud, or nothing. A line that fails or sticks is skipped and the week still plays; a
+/// recording whose file is gone is read from its words, or skipped.
+public struct ListenBackRenderer: Sendable {
+    /// Where the audio of each Margin is on the phone. Every closure is called off the main thread.
+    public struct Sources: Sendable {
+        /// The source's local file and the Margin's time in it, for its lead-in; nil when the source isn't on the phone.
+        public var leadIn: @Sendable (_ marginId: String) -> (url: URL, marginMs: Int)?
+        /// The listener's recording: the leveled voice, or the raw one when leveling is missing.
+        public var ownVoice: @Sendable (_ marginId: String) -> URL?
+        /// A friend's recording.
+        public var friendVoice: @Sendable (_ marginId: String) -> URL?
+        /// Words to read when a recording is missing.
+        public var words: @Sendable (_ marginId: String) -> String?
+
+        public init(
+            leadIn: @escaping @Sendable (String) -> (url: URL, marginMs: Int)?,
+            ownVoice: @escaping @Sendable (String) -> URL?,
+            friendVoice: @escaping @Sendable (String) -> URL?,
+            words: @escaping @Sendable (String) -> String?
+        ) {
+            self.leadIn = leadIn
+            self.ownVoice = ownVoice
+            self.friendVoice = friendVoice
+            self.words = words
+        }
+    }
+
+    public struct Rendered: Equatable, Sendable {
+        public var audioURL: URL
+        public var durationMs: Int
+        /// One chapter per Margin (`ListenBackItem.chapterId`) after an opening one, with the script's words as segments.
+        public var timeline: MediaTimeline
+    }
+
+    public enum Failure: Error, Equatable {
+        case nothingToPlay
+        case exportFailed
+        case noSpace
+    }
+
+    /// Room the render wants before it starts.
+    public static let neededBytes: Int64 = 40 * 1_024 * 1_024
+    static let leadInFadeMs = 1_000
+
+    private let voiceIdentifier: String?
+
+    public init(voiceIdentifier: String? = nil) {
+        self.voiceIdentifier = voiceIdentifier
+    }
+
+    /// Renders `plan` into `outputURL`, using `workFolder` for the spoken lines. Throws `CancellationError` when cancelled
+    /// (the partial file is removed); pauses while the phone is hot.
+    public func render(plan: ListenBackPlan, sources: Sources, workFolder: URL, outputURL: URL) async throws -> Rendered {
+        #if canImport(AVFoundation)
+        let files = FileManager.default
+        try files.createDirectory(at: workFolder, withIntermediateDirectories: true)
+        if let free = (try? workFolder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+            .volumeAvailableCapacityForImportantUsage, free < Self.neededBytes {
+            throw Failure.noSpace
+        }
+        let tone = workFolder.appendingPathComponent("tone.wav")
+        try SharedMarginCue.doubleChimeWAVData().write(to: tone, options: .atomic)
+        let voice = SystemVoiceChunkRenderer()
+
+        let composition = AVMutableComposition()
+        guard let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+            throw Failure.exportFailed
+        }
+        let mixParameters = AVMutableAudioMixInputParameters(track: track)
+        var cursor = CMTime.zero
+        var chapterStarts: [(id: String, title: String, startMs: Int, words: [String])] = []
+        var lineIndex = 0
+
+        func ms(_ time: CMTime) -> Int { Int((CMTimeGetSeconds(time) * 1_000).rounded()) }
+        func time(_ ms: Int) -> CMTime { CMTime(value: CMTimeValue(ms), timescale: 1_000) }
+
+        /// Appends `range` of the file's first audio track. False when the file can't be read.
+        func append(_ url: URL, range: CMTimeRange? = nil) async -> CMTimeRange? {
+            let asset = AVURLAsset(url: url)
+            guard let source = try? await asset.loadTracks(withMediaType: .audio).first,
+                  let duration = try? await asset.load(.duration) else { return nil }
+            let whole = CMTimeRange(start: .zero, duration: duration)
+            let wanted = (range ?? whole).intersection(whole)
+            guard wanted.duration > .zero else { return nil }
+            do {
+                try track.insertTimeRange(wanted, of: source, at: cursor)
+            } catch { return nil }
+            let placed = CMTimeRange(start: cursor, duration: wanted.duration)
+            cursor = CMTimeAdd(cursor, wanted.duration)
+            return placed
+        }
+
+        func speak(_ text: String) async -> Bool {
+            lineIndex += 1
+            let file = workFolder.appendingPathComponent("line-\(lineIndex).caf")
+            guard (try? await voice.render(text: text, voiceIdentifier: voiceIdentifier, matching: tone, to: file, timeout: 20)) != nil else {
+                return false
+            }
+            return await append(file) != nil
+        }
+
+        var currentChapter: String?
+        var openingWords: [String] = []
+        for part in plan.parts {
+            try Task.checkCancellation()
+            try await Self.waitWhileHot()
+            if part.marginId != currentChapter, let id = part.marginId {
+                currentChapter = id
+                let title = plan.stops.first { $0.candidate.marginId == id }?.chapterTitle ?? ""
+                chapterStarts.append((ListenBackItem.chapterId(marginId: id), title, ms(cursor), []))
+            }
+            // The closing line stays in the last Margin's chapter, so a thought at the end answers that Margin.
+            func note(_ words: String) {
+                if chapterStarts.isEmpty { openingWords.append(words) } else { chapterStarts[chapterStarts.count - 1].words.append(words) }
+            }
+            switch part.segment {
+            case .line(let text):
+                if await speak(text) { note(text) }
+            case .tone:
+                _ = await append(tone)
+            case .gap(let gapMs):
+                composition.insertEmptyTimeRange(CMTimeRange(start: cursor, duration: time(gapMs)))
+                cursor = CMTimeAdd(cursor, time(gapMs))
+            case .leadInAudio(let id):
+                guard let source = sources.leadIn(id) else { break }
+                let leadMs = ListeningMoment.rule(for: .listenBack).leadInMs
+                let start = max(0, source.marginMs - leadMs)
+                guard source.marginMs > start,
+                      let placed = await append(source.url, range: CMTimeRange(start: time(start), end: time(source.marginMs))) else { break }
+                let fade = min(time(Self.leadInFadeMs), placed.duration)
+                mixParameters.setVolumeRamp(fromStartVolume: 0, toEndVolume: 1, timeRange: CMTimeRange(start: placed.start, duration: fade))
+            case .marginAudio(let id):
+                if let url = sources.ownVoice(id), await append(url) != nil { break }
+                if let words = sources.words(id), !words.isEmpty, await speak("You said: \(words)") { note(words) }
+            case .friendAudio(let id):
+                if let url = sources.friendVoice(id), await append(url) != nil { break }
+                if let words = sources.words(id), !words.isEmpty, await speak(words) { note(words) }
+            }
+        }
+        guard cursor > .zero, !chapterStarts.isEmpty else { throw Failure.nothingToPlay }
+
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = [mixParameters]
+        guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetAppleM4A) else {
+            throw Failure.exportFailed
+        }
+        exporter.audioMix = mix
+        let temporary = outputURL.deletingLastPathComponent().appendingPathComponent("week.tmp-\(UUID().uuidString.lowercased()).m4a")
+        try files.createDirectory(at: outputURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        do {
+            try Task.checkCancellation()
+            try await exporter.export(to: temporary, as: .m4a)
+            try Task.checkCancellation()
+        } catch {
+            try? files.removeItem(at: temporary)
+            if error is CancellationError || Task.isCancelled { throw CancellationError() }
+            throw Failure.exportFailed
+        }
+        try? files.removeItem(at: outputURL)
+        try files.moveItem(at: temporary, to: outputURL)
+        // The spoken lines are only parts of the episode; the tone stays for the next render.
+        for index in 0...lineIndex { try? files.removeItem(at: workFolder.appendingPathComponent("line-\(index).caf")) }
+
+        let durationMs = ms(cursor)
+        return Rendered(audioURL: outputURL, durationMs: durationMs,
+                        timeline: Self.timeline(opening: openingWords, chapters: chapterStarts, durationMs: durationMs))
+        #else
+        throw Failure.exportFailed
+        #endif
+    }
+
+    /// The timeline the Timeline pane and Skim read: an opening segment, then one segment and one chapter per Margin.
+    static func timeline(opening: [String], chapters: [(id: String, title: String, startMs: Int, words: [String])], durationMs: Int) -> MediaTimeline {
+        var segments: [MediaTimelineSegment] = []
+        var timelineChapters: [MediaTimelineChapter] = []
+        var characters = 0
+        func addSegment(id: String, start: Int, end: Int, words: [String]) {
+            let text = words.joined(separator: " ")
+            segments.append(MediaTimelineSegment(id: id, startMs: start, endMs: max(start, end), startChar: characters,
+                                                 endChar: characters + text.count, text: text))
+            characters += text.count + 1
+        }
+        let firstStart = chapters.first?.startMs ?? durationMs
+        if firstStart > 0 { addSegment(id: "lb-opening-segment", start: 0, end: firstStart, words: opening) }
+        for (index, chapter) in chapters.enumerated() {
+            let end = index + 1 < chapters.count ? chapters[index + 1].startMs : durationMs
+            let segmentId = "\(chapter.id)-segment"
+            addSegment(id: segmentId, start: chapter.startMs, end: end, words: chapter.words)
+            timelineChapters.append(MediaTimelineChapter(id: chapter.id, title: chapter.title, startMs: chapter.startMs,
+                                                         transcriptSegmentId: segmentId))
+        }
+        return MediaTimeline(segments: segments, chapters: timelineChapters, durationMs: durationMs)
+    }
+
+    /// Rendering pauses while the phone is at `.serious` or hotter, and goes on when it cools.
+    static func waitWhileHot() async throws {
+        while ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical {
+            try Task.checkCancellation()
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+    }
+}
