@@ -63,17 +63,18 @@ final class FriendCardLeavingLayoutTests: XCTestCase {
         )
     }
 
-    /// Sam resent, so Sam has a card above Ben's and one below it. Scrolled into Ben's card at AX5, "Hide this sender" on
-    /// Sam takes both: the page loses the height of the card above too, and the screen stays on Ben's card.
+    /// One sender resent under another name, so their cards are Ana's above Ben's and Cy's below it. Scrolled into Ben's
+    /// card at AX5, "Hide this sender" on Ana takes both: the page loses the height of the card above too, and the
+    /// screen stays on Ben's card. (The cards come in save order, then by id: the ids sort in the order they are saved.)
     func testAtAX5ASendersCardAboveTheScreenGoingKeepsTheScreenOnTheCardBetween() async throws {
-        let (model, coordinator) = try openItemWithFriends(["sam-1", "ben", "sam-2"], sameSender: ["sam-1", "sam-2"])
+        let (model, coordinator) = try openItemWithFriends(["ana", "ben", "cy"], sameSender: ["ana", "cy"])
         let mounted = try mount(model: model, coordinator: coordinator, size: .accessibilityExtraExtraExtraLarge)
         defer { mounted.close() }
         let scroll = try await pageScrollView(mounted)
         let ben = try await mounted.waitForNode("Ben's card") { $0.identifier == provenanceID("ben") }
         try await scrollContent(scroll, in: mounted, toTop: windowFrame(ben, in: mounted).minY - cardPadding + 400)
 
-        try await hideSender(of: "sam-1", alsoGone: ["sam-2"], model: model, coordinator: coordinator)
+        try await hideSender(of: "ana", alsoGone: ["cy"], model: model, coordinator: coordinator)
 
         let after = try await settledNode(mounted, scroll, "Ben's card") { $0.identifier == provenanceID("ben") }
         let shown = shownFrame(of: scroll, in: mounted.window)
