@@ -8,13 +8,15 @@ import Foundation
 /// playback settings and Show again read the item's full list, and Show again brings the card back as it was.
 public enum FriendLayerCards {
     /// The live layers of `layers` that still have a card: one with a Margin the listener can see, a Listening Map from
-    /// that friend, a stop set (#5475, which keeps its own card), an answer through one of `replyBoxes` that is still
-    /// open, or no entry in `records` at all. A Listening Map and a no-records layer are kept on purpose, as
+    /// that friend, a stop set (#5475, which keeps its own card), an answer through one of `replyBoxes` that the server
+    /// has not ended, or no entry in `records` at all. A Listening Map and a no-records layer are kept on purpose, as
     /// `OwnMarginEchoes.friendMargins` keeps a layer that never held Margins.
     ///
-    /// An open box's answer keeps its card because the card's About is the only place "Stop answers through this link"
-    /// and "Report this answer" are drawn (`ReplyBoxCardActions`): without it the box stays open with no way to close
-    /// it. Once the box is stopped, or the server has ended it, nothing more can arrive and the card goes like any other.
+    /// A reply box's answer keeps its card because the card's About is the only place "Report this answer" and "Stop
+    /// answers through this link" are drawn (`ReplyBoxCardActions`): the answer has no share link, so ⋯ › "Report this
+    /// link" doesn't cover it. A stopped box still takes a report (`ReplyBoxActions.report` only skips the close), so the
+    /// card stays after a stop too. Once the server has ended the box, a report can't be filed and nothing more can
+    /// arrive, so the card goes like any other.
     public static func shown(
         _ layers: [ImportedCommentaryLayer], records: [String: [ImportedCommentaryInterjection]],
         replyBoxes: [ReplyBoxRecord] = []
@@ -23,13 +25,14 @@ public enum FriendLayerCards {
             guard layer.deletedAt == nil else { return false }
             guard let margins = records[layer.id] else { return true }
             return !margins.isEmpty || !(layer.listeningMapProposals ?? []).isEmpty || layer.isStopLayer
-                || answersCanStillArrive(on: layer.id, replyBoxes: replyBoxes)
+                || answerControlsStillWork(on: layer.id, replyBoxes: replyBoxes)
         }
     }
 
-    /// Whether `layerId` came through a reply box that can still take answers, so its card holds "Stop answers".
-    public static func answersCanStillArrive(on layerId: String, replyBoxes: [ReplyBoxRecord]) -> Bool {
+    /// Whether `layerId` came through a reply box the server hasn't ended, so its card's "Report this answer" (and,
+    /// while the box is open, "Stop answers") can still act.
+    public static func answerControlsStillWork(on layerId: String, replyBoxes: [ReplyBoxRecord]) -> Bool {
         guard let record = ReplyBoxActions.answer(carrying: layerId, in: replyBoxes)?.record else { return false }
-        return !record.closed && !record.ended
+        return !record.ended
     }
 }

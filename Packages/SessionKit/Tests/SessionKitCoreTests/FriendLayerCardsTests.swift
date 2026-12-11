@@ -59,10 +59,10 @@ final class FriendLayerCardsTests: XCTestCase {
         }
         XCTAssertEqual(shown([ana, ben], ["ana": [], "ben": benMargins]), ["ben"])
     }
-    /// The audit of #6138: an answer through a reply box is its own layer, and "Stop answers through this link" and
-    /// "Report this answer" are drawn only in its card. Hiding the answer's last Margin must not take the only way to
-    /// close a box that is still open; once the box is stopped or ended, the card goes like any other.
-    func testAnOpenReplyBoxsAnswerKeepsItsCardUntilTheBoxCloses() {
+    /// The audits of #6138 and #6140: an answer through a reply box is its own layer, and "Stop answers through this
+    /// link" and "Report this answer" are drawn only in its card. Hiding the answer's last Margin must not take them: a
+    /// stopped box still takes a report. Once the server has ended the box, the card goes like any other.
+    func testAReplyBoxsAnswerKeepsItsCardUntilTheBoxEnds() {
         let answer = layer("answer")
         func box(closed: Bool = false, ended: Bool = false, carrying layerId: String = "answer") -> ReplyBoxRecord {
             ReplyBoxRecord(
@@ -74,7 +74,7 @@ final class FriendLayerCardsTests: XCTestCase {
             FriendLayerCards.shown([answer], records: ["answer": margins], replyBoxes: boxes).map(\.id)
         }
         XCTAssertEqual(shown([box()]), ["answer"], "open box: its card holds Stop answers")
-        XCTAssertEqual(shown([box(closed: true)]), [], "answers stopped: nothing more can arrive")
+        XCTAssertEqual(shown([box(closed: true)]), ["answer"], "answers stopped: Report this answer still files")
         XCTAssertEqual(shown([box(ended: true)]), [], "the server ended the box")
         XCTAssertEqual(shown([box(carrying: "someone-else")]), [], "another layer's box keeps nothing here")
         XCTAssertEqual(shown([]), [], "no box records: an ordinary layer")

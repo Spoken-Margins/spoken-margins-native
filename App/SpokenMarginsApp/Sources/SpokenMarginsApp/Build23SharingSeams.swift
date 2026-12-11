@@ -774,8 +774,8 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
         // Paragraph numbers for text positions (#1974); the text is only read as far as the furthest offset.
         let furthestOffset = item.importedCommentaryInterjections.values.joined().compactMap(\.resolution.localStartChar).max()
         let paragraphs = furthestOffset.map { MarginPlaceIndex(chapters: [], text: item.text, readingUpTo: $0) }
-        // A layer whose every Margin was hidden or reported has no card (#5818), unless it is an answer whose reply box is
-        // still open: its card holds "Stop answers through this link". `reportEntries` still reads the full list.
+        // A layer whose every Margin was hidden or reported has no card (#5818), unless it is an answer through a reply box
+        // the server hasn't ended: its card holds "Report this answer" and "Stop answers". `reportEntries` reads the full list.
         return FriendLayerCards.shown(
             item.importedCommentaryLayers, records: item.importedCommentaryInterjections, replyBoxes: replyBoxRecords)
             .map { layer in
