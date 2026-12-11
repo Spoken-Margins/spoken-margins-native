@@ -293,9 +293,11 @@ struct ReplyAnswerMenuSections: View {
         ForEach(entries) { entry in
             Section(entry.heading) {
                 Button(entry.reportTitle, systemImage: "flag") { action = .report(entry) }
+                    .accessibilityHint("Reports this answer to Spoken Margins and hides it on this phone.")
                     .accessibilityIdentifier("item.replyAnswer.\(entry.id).report")
                 if entry.canStop {
                     Button(entry.stopTitle, systemImage: "nosign", role: .destructive) { action = .stop(entry) }
+                        .accessibilityHint("New answers through this link won't reach you. The answers already here stay.")
                         .accessibilityIdentifier("item.replyAnswer.\(entry.id).stop")
                 }
             }
