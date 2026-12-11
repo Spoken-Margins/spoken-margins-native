@@ -166,11 +166,16 @@ public enum NextMarginPillState: Equatable, Sendable {
 
         /// - Parameters:
         ///   - replyBack: the item's reply offer (`ReplyBackOffer.make`); only its replies to a named friend count here.
-        ///     It can't tell a sent reply from one whose sheet was cancelled (`sharedAs` is written when the file is
-        ///     built), so a reply stays on offer, as it does on the Margins screen.
+        ///   - sessionId: this playback session. A reply counts as one the friend hasn't got when it was made on this
+        ///     listen, or was never put in a packet (`sharedAs` empty). `sharedAs` is written when the file is built, so a
+        ///     cancelled Share also retires an older reply; a reply from an earlier listen that went into a packet never
+        ///     takes the end over again (audit on 604a142), and the second listen's pill comes back there.
         ///   - madeMarginsThisListen: an active Margin of the listener's on the item was made in this playback session.
-        public static func decide(replyBack: ReplyBackOffer?, madeMarginsThisListen: Bool) -> EndShare? {
-            if let replyBack, replyBack.sharesReplies { return .replies(title: replyBack.title) }
+        public static func decide(replyBack: ReplyBackOffer?, sessionId: String?, madeMarginsThisListen: Bool) -> EndShare? {
+            if let replyBack, replyBack.sharesReplies,
+               replyBack.replies.contains(where: { $0.sessionId == sessionId || ($0.sharedAs ?? []).isEmpty }) {
+                return .replies(title: replyBack.title)
+            }
             return madeMarginsThisListen ? .yourMargins : nil
         }
     }

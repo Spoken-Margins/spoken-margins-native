@@ -486,15 +486,17 @@ extension Gate1AppModel {
 
     /// A written Margin that answers a shared one when `reply` is set (#473).
     func beginWrittenMargin(answering explicitReply: MarginReplyDraft?) {
+        let reply = explicitReply ?? sharedMarginThisMarginAnswers() // heard over it or just before (#473)
+        guard !recordingNavigationIsLocked, !isMarginCaptureCoolingDown else { return } // the pencil sits beside Add a Margin (#148)
         // Writing during a friend's Margin answers it (#6157), by the Reply path: the source moves to the Margin's
         // place, the voice stops, and the written Margin opens as a reply there. That path calls back here with the
-        // voice stopped, so this runs once.
-        if explicitReply == nil, let playing = playingImportedCommentary,
+        // voice stopped, so this runs once. After the shield above, so the second tap of a double-tapped Save, landing
+        // on the pencil as her voice resumes, still does nothing (audit on 604a142). A stop's Margin answers no one
+        // (#5475), so it keeps the refusal below.
+        if explicitReply == nil, let playing = playingImportedCommentary, !playing.layer.isStopLayer,
            let row = sharedMarginRows.first(where: { $0.interjection.id == playing.interjection.id && $0.layer.id == playing.layer.id }) {
             return replyToSharedMargin(row, inWriting: true)
         }
-        let reply = explicitReply ?? sharedMarginThisMarginAnswers() // heard over it or just before (#473)
-        guard !recordingNavigationIsLocked, !isMarginCaptureCoolingDown else { return } // the pencil sits beside Add a Margin (#148)
         guard snapshot.skimBridgeState == nil, playingImportedCommentary == nil else {
             reportFailure("Return to the source before writing a Margin.")
             return

@@ -308,7 +308,7 @@ struct MarginsTabSource {
             && QuietListen.reachedEnd(progressPercent: model.snapshot.currentPlaybackProgressPercent)
         // At the end the pill becomes the share callout when there is something new to share (#6157).
         let endShare = atEnd ? NextMarginPillState.EndShare.decide(
-            replyBack: model.replyBackOffer(itemID: itemId),
+            replyBack: model.replyBackOffer(itemID: itemId), sessionId: model.snapshot.sessionId,
             madeMarginsThisListen: model.snapshot.sessionId.map { session in
                 model.marginRows.contains {
                     $0.interjection.itemId == itemId && $0.interjection.sessionId == session
