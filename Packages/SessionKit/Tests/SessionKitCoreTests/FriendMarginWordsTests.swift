@@ -115,4 +115,37 @@ final class FriendMarginWordsTests: XCTestCase {
         try repository.saveImportedCommentaryInterjection(stale)
         XCTAssertEqual(try repository.loadImportedCommentaryInterjections(layerId: "layer").first?.localTranscript, "I love this line.")
     }
+
+    /// #6155 audit: the speech client throws on silence instead of returning blank words, so silence must be told apart
+    /// from a real failure, or a silent Margin is transcribed again after every launch.
+    func testSilenceIsToldApartFromOtherFailures() {
+        let rows: [(String, Bool)] = [
+            ("persistenceFailed(\"empty_transcript(duration_ms=4000,bytes=28361)\")", true),
+            ("persistenceFailed(\"empty_transcript(duration_ms=unknown,bytes=-1)\")", true),
+            ("persistenceFailed(\"long_form_speech_transcript_empty\")", true),
+            ("persistenceFailed(\"interjection_audio_chunk_empty(index=1,count=1)\")", true),
+            ("Error Domain=kAFAssistantErrorDomain Code=1110 \"No speech detected\" UserInfo={}", true),
+            ("persistenceFailed(\"speech_recognizer_unavailable\")", false),
+            ("persistenceFailed(\"on_device_speech_recognition_unavailable\")", false),
+            ("persistenceFailed(\"audio_file_missing\")", false),
+            ("persistenceFailed(\"speech_recognition_not_yet_asked\")", false),
+            ("persistenceFailed(\"source_audio_chunk_empty(index=1,count=2)\")", false),
+            ("", false),
+        ]
+        for (description, heardNothing) in rows {
+            XCTAssertEqual(TranscriptionHeardNothing.matches(description: description), heardNothing, description)
+        }
+    }
+
+    /// The silence markers are the client's own words: renaming one there without here would bring the retries back.
+    func testTheClientStillThrowsTheSilenceMarkers() throws {
+        let adapters = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Sources/SessionKitAudio/AudioAdapters.swift")
+        let source = try String(contentsOf: adapters, encoding: .utf8)
+        for marker in ["empty_transcript(", "long_form_speech_transcript_empty", "interjection_audio_chunk_empty("] {
+            XCTAssertTrue(source.contains(marker), "SystemSpeechTranscriptionClient no longer throws \(marker)")
+            XCTAssertTrue(TranscriptionHeardNothing.matches(description: marker), marker)
+        }
+    }
 }

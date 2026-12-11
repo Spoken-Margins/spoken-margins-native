@@ -10,8 +10,8 @@ import SessionKitPersistence
 ///
 /// One Margin at a time, off the main thread. Speech Recognition not yet answered holds the work quietly until Allow
 /// (`HeldTranscription.friendMarginWords`). Any other failure (no on-device recogniser, the audio file gone) is not
-/// stored and is not tried again until the next launch. A recording with no words heard stores blank words, so it is
-/// tried once.
+/// stored and is not tried again until the next launch. A recording with no words heard (the client throws, `TranscriptionHeardNothing`) stores blank
+/// words, so it is tried once.
 @MainActor
 final class FriendMarginWords {
     typealias Transcribe = @Sendable (_ audioPath: String) async throws -> String
@@ -81,6 +81,8 @@ final class FriendMarginWords {
         let words: String
         do {
             words = try await transcribe(path)
+        } catch where TranscriptionHeardNothing.matches(error) {
+            words = "" // silence: stored blank, so it is tried once (the client throws rather than return no words)
         } catch {
             if HeldTranscription.isHold(error) {
                 heldIds.insert(margin.id)
