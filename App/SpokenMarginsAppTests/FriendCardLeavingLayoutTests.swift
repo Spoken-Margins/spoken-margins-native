@@ -44,9 +44,10 @@ final class FriendCardLeavingLayoutTests: XCTestCase {
         defer { mounted.close() }
         let scroll = try await pageScrollView(mounted)
         let ana = try await mounted.waitForNode("Ana's card") { $0.identifier == provenanceID("ana") }
-        // The first thing drawn below Ana's card: it moves up into the cards' place.
+        // The first thing drawn below Ana's card, whose last row is its About: it moves up into the cards' place.
         let nodes = windowNodes(mounted)
-        let cardBottom = try XCTUnwrap(nodes.filter { $0.identifier?.hasPrefix("build23.imported.") == true }.map(\.frame.maxY).max())
+        let inCard = nodes.filter { $0.identifier?.hasPrefix("build23.imported.") == true || $0.label == FriendArrivalWords.aboutTitle }
+        let cardBottom = try XCTUnwrap(inCard.map(\.frame.maxY).max())
         let next = try XCTUnwrap(nodes.filter { $0.frame.minY > cardBottom && key($0) != nil }.min { $0.frame.minY < $1.frame.minY },
                                  "something is drawn below the card")
         let nextKey = try XCTUnwrap(key(next))
