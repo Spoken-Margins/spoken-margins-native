@@ -208,6 +208,19 @@ to the requested names before uploading.
   a row whose centre moved left is open, not deleted. Drag the open row left again, slowly.
 - 2026-12-10: Build 39 (fb350449) has the older Add sheet: "Link or Podcast", type, then `sourceLink.import.button`.
   Newer builds type in the bar at the bottom. Wait for the sheet to close before tapping anything near the top right.
+- 2026-12-11, PR 6142: Safari's share sheet cells don't show in `ax-look`. After Safari's More (344,816) and "Share",
+  Spoken Margins was at (245,637) for a page and (156,636) for a long-pressed link; check a screenshot first. A tip over
+  a fresh Safari closes at (364,620).
+- 2026-12-11, PR 6142: a shared page brings its own text, so the first-run "Getting it…" card never shows. To see it,
+  share a link instead: `axe touch -x … -y … --down --up --delay 1.2` on a link in Safari, Share…, Spoken Margins.
+- 2026-12-11, PR 6142: Safari's toolbar button: Page Menu (114,816), Manage Extensions, the switch at (330,222), Done,
+  then terminate Safari and reopen the page. "Open this page in Spoken Margins?" sits under the extension's popup: tap
+  the popup's Done (357,451), then Open (340,441). The page opens but waits for Start listening, as on `main`.
+- 2026-12-11, PR 6140: a screen that needs a server answer can still be hand-tapped. A throwaway app-hosted test seeds a
+  temporary database, stubs the server calls, shows the screen in a `UIWindow` and waits on a command file. Run it with
+  `scripts/xcodebuild-lane … test-without-building` and tap with AXe. It is a look, not a real-use proof.
+- 2026-12-11, PR 6140: a leftover build folder failed a commit switch with "cannot find … in scope". `.build` is a link:
+  delete the folder it points to under `~/Library/Caches/SpokenMarginsBuilds/` as well.
 
 ## Queue state
 
