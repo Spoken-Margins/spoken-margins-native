@@ -284,7 +284,9 @@ jobs:
     # tick even when main-t3 is already green on the commit.
     if: needs.decide.outputs.launch == 'true'
     runs-on: xcode-27
-    timeout-minutes: 120
+    # 180, not 120 (2026-12-11, #6176): run 48843381612 hit the 120-minute cap with the Release step unfinished and recorded no
+    # result, after earlier runs took 98 and 112 minutes. The step's own limit stays inside this job's.
+    timeout-minutes: 180
     permissions:
       contents: read
       statuses: write
