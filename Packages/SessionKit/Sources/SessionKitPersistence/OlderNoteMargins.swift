@@ -17,9 +17,16 @@ public enum OlderNoteMargins {
         return margins
     }
 
-    /// The items an older per-source folder never wrote (see `OlderFolderSwitch.earlierItems`).
-    public static func earlierItems(store: SQLiteSessionStore, journalDigests: Set<String>) throws -> [String] {
-        OlderFolderSwitch.earlierItems(items: try GrownNotesComposer.items(store: store), journalDigests: journalDigests)
+    /// The Margins an older per-source folder never wrote (see `OlderFolderSwitch.earlierMargins`).
+    public static func earlierMargins(
+        store: SQLiteSessionStore, journalDigests: Set<String>, itemNotesSince: Date?
+    ) throws -> [String] {
+        let items = try GrownNotesComposer.items(store: store)
+        var completedAt: [String: Date] = [:]
+        for item in items { completedAt[item.id] = try store.loadItem(id: item.id).sourceCompletedAt }
+        return OlderFolderSwitch.earlierMargins(
+            items: items, completedAt: completedAt, itemNotesSince: itemNotesSince, journalDigests: journalDigests
+        )
     }
 
     /// The Margin the switch card names its files after.

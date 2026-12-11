@@ -30,9 +30,10 @@ public struct GrownNotesDestination: Codable, Equatable, Identifiable, Sendable 
     /// True from the pick until the first note is written or delivery starts. A folder still marked so at launch was
     /// made by a pick the app ended during, and is removed (only a pick-made folder ever carries it).
     public var awaitingFirstNote = false
-    /// An older per-source folder switched over (#5551): the items that had Margins at the switch but no note in it yet
-    /// (it wrote only finished sources). Their Margins are written whatever `marginsSince` says. Nil for every other folder.
-    public var earlierItems: [String]?
+    /// An older per-source folder switched over (#5551): the ids of the Margins it owed at the switch, with no note in it
+    /// yet (see `OlderFolderSwitch.earlierMargins`). They are written whatever `marginsSince` says. Nil for every other
+    /// folder.
+    public var earlierMargins: [String]?
 
     public init(
         id: String = UUID().uuidString, name: String, bookmark: Data, notesSubfolder: String?, linksNotes: Bool,
@@ -62,7 +63,7 @@ public struct GrownNotesDestination: Codable, Equatable, Identifiable, Sendable 
 
     private enum CodingKeys: String, CodingKey {
         case id, name, bookmark, notesSubfolder, linksNotes, vaultName, pathInVault, shape, shapeChosen, marginsSince, includesContext, isEnabled
-        case awaitingFirstNote, earlierItems
+        case awaitingFirstNote, earlierMargins
     }
 
     /// As `MarginOutputDestination`: a missing field takes its default; one present but unreadable (a newer build's
@@ -87,7 +88,7 @@ public struct GrownNotesDestination: Codable, Equatable, Identifiable, Sendable 
         includesContext = value(.includesContext, default: true)
         isEnabled = value(.isEnabled, default: true)
         awaitingFirstNote = value(.awaitingFirstNote, default: false)
-        earlierItems = value(.earlierItems, default: [String]?.none)
+        earlierMargins = value(.earlierMargins, default: [String]?.none)
         if unreadable { isEnabled = false }
     }
 
@@ -154,7 +155,7 @@ public struct GrownNotesDestinationStore: Sendable {
     /// Switches an older folder over (rule 10's "an older folder switched over"): it is saved here first, then taken out
     /// of the old store, so a switch stopped halfway leaves it in both, and `merged` lets this file win.
     public func switchOver(
-        _ old: MarginOutputDestination, oldStore: MarginOutputDestinationStore, place: NotesPlace, earlierItems: [String]? = nil
+        _ old: MarginOutputDestination, oldStore: MarginOutputDestinationStore, place: NotesPlace, earlierMargins: [String]? = nil
     ) throws -> GrownNotesDestination {
         var current = try load()
         var switched = GrownNotesDestination(
@@ -162,7 +163,7 @@ public struct GrownNotesDestinationStore: Sendable {
             linksNotes: place.linksNotes || old.linksNotes, vaultName: place.vaultName, pathInVault: place.pathInVault,
             shape: .item, shapeChosen: false, marginsSince: Date(), includesContext: old.includesContext, isEnabled: old.isEnabled
         )
-        switched.earlierItems = earlierItems.flatMap { $0.isEmpty ? nil : $0 }
+        switched.earlierMargins = earlierMargins.flatMap { $0.isEmpty ? nil : $0 }
         if let existing = current.first(where: { $0.id == old.id }) { switched = existing } else { current.append(switched) }
         try save(current)
         let remaining = (try oldStore.load() ?? []).filter { $0.id != old.id }

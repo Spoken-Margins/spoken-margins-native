@@ -854,7 +854,7 @@ extension MarginOutputCoordinator {
     /// Switches an older folder over: it keeps writing in the folder it wrote in, and Margins already written stay
     /// where they are (rules 3, 8 and 10).
     private func switchOver(
-        _ old: MarginOutputDestination, writingIn folder: URL, samePicked: Bool, place: NotesPlace, earlierItems: [String]? = nil
+        _ old: MarginOutputDestination, writingIn folder: URL, samePicked: Bool, place: NotesPlace, earlierMargins: [String]? = nil
     ) async throws -> GrownNotesDestination {
         // The picked folder was the old one: its vault is known only when the old folder is the vault itself or lies in one.
         let inChildVault = place.notesSubfolder?.contains("/") == true
@@ -873,7 +873,7 @@ extension MarginOutputCoordinator {
         let (switched, loaded) = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(GrownNotesDestination, [GrownNotesDestination]), Error>) in
             queue.async {
                 continuation.resume(with: Result {
-                    let switched = try store.switchOver(old, oldStore: oldStore, place: keep, earlierItems: earlierItems)
+                    let switched = try store.switchOver(old, oldStore: oldStore, place: keep, earlierMargins: earlierMargins)
                     return (switched, try store.load())
                 })
             }
@@ -918,15 +918,17 @@ extension MarginOutputCoordinator {
                 }
                 return NotesPlace(notesSubfolder: nil, linksNotes: linked, vaultName: nil, pathInVault: nil)
             }.value
-            // An older per-source folder wrote only finished sources: the Margins on the others are still owed (#5551).
-            var earlierItems: [String]?
+            // An older per-source folder wrote only finished sources: the Margins on the others are still owed (#5551),
+            // except those it never meant to write or already wrote as per-Margin notes.
+            var earlierMargins: [String]?
             if old.shape == .itemOnCompletion, let store = store() {
                 let digests = Set(try await currentWriter().entries(forDestination: id).map(\.noteDigest))
-                earlierItems = try await Task.detached(priority: .userInitiated) {
-                    try OlderNoteMargins.earlierItems(store: store, journalDigests: digests)
+                let since = old.itemNotesSince
+                earlierMargins = try await Task.detached(priority: .userInitiated) {
+                    try OlderNoteMargins.earlierMargins(store: store, journalDigests: digests, itemNotesSince: since)
                 }.value
             }
-            _ = try await switchOver(old, writingIn: folder, samePicked: true, place: resolved, earlierItems: earlierItems)
+            _ = try await switchOver(old, writingIn: folder, samePicked: true, place: resolved, earlierMargins: earlierMargins)
             setGrownShape(of: id, shape)
             grownPlanners[id] = nil
             deliverSoon()
@@ -954,9 +956,9 @@ extension MarginOutputCoordinator {
             accessURL = access
             let notesFolder = destination.notesFolder(in: access)
             let since = destination.marginsSince
-            let earlier = Set(destination.earlierItems ?? [])
+            let earlier = Set(destination.earlierMargins ?? [])
             let items = try await Task.detached(priority: .userInitiated) {
-                try GrownNotesComposer.items(store: store, marginsSince: since, onlyItemID: itemID, earlierItems: earlier)
+                try GrownNotesComposer.items(store: store, marginsSince: since, onlyItemID: itemID, earlierMargins: earlier)
             }.value
             let writer = try currentGrownWriter()
             let report = try await writer.deliver(items: items, destination: destination, access: access, notesFolder: notesFolder)
@@ -1008,9 +1010,9 @@ extension MarginOutputCoordinator {
                 var fileName: String?
                 if firstWrite, changed, let itemID, let store = store(), let current = grownDestination(id) {
                     let since = current.marginsSince
-                    let earlier = Set(current.earlierItems ?? [])
+                    let earlier = Set(current.earlierMargins ?? [])
                     let items = try await Task.detached(priority: .userInitiated) {
-                        try GrownNotesComposer.items(store: store, marginsSince: since, onlyItemID: itemID, earlierItems: earlier)
+                        try GrownNotesComposer.items(store: store, marginsSince: since, onlyItemID: itemID, earlierMargins: earlier)
                     }.value
                     fileName = try await writer.deliver(items: items, destination: current, access: access, notesFolder: notesFolder).fileByMargin[marginID]
                 }
@@ -1250,7 +1252,7 @@ extension MarginOutputCoordinator {
             let key = [
                 "grown", destination.id, path, destination.shape.rawValue, String(destination.linksNotes),
                 String(destination.includesContext), String(destination.marginsSince?.timeIntervalSince1970 ?? 0),
-                (destination.earlierItems ?? []).joined(separator: ","),
+                (destination.earlierMargins ?? []).joined(separator: ","),
             ].joined(separator: "|")
             let planner = grownPlanners[destination.id] ?? MarginNotePassPlanner()
             let pass = try await Task.detached(priority: .utility) { try planner.plan(store: store, targetKey: key) }.value
@@ -1259,10 +1261,10 @@ extension MarginOutputCoordinator {
                 var sessionIds: Set<String>?
                 if case .sessions(let changed) = pass.scope { sessionIds = changed }
                 let since = destination.marginsSince
-                let earlier = Set(destination.earlierItems ?? [])
+                let earlier = Set(destination.earlierMargins ?? [])
                 // Composed on a background task; the writer is an actor, so the writes stay off the main thread too.
                 let items = try await Task.detached(priority: .utility) {
-                    try GrownNotesComposer.items(store: store, sessionIds: sessionIds, marginsSince: since, earlierItems: earlier)
+                    try GrownNotesComposer.items(store: store, sessionIds: sessionIds, marginsSince: since, earlierMargins: earlier)
                 }.value
                 guard isCurrentGrown(destination) else { return }
                 let recreate = grownRecreate.remove(destination.id) != nil

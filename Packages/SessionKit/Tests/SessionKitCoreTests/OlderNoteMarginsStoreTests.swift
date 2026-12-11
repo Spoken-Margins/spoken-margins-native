@@ -37,22 +37,35 @@ final class OlderNoteMarginsStoreTests: XCTestCase {
         ))
     }
 
-    func testEarlierItemsKeepTheirEarlierMarginsAndOnlyThose() throws {
+    func testEarlierMarginsAreKeptAndOnlyThose() throws {
         try addMargin("a", item: 1, words: "Before on one.", at: 100)
         try addMargin("b", item: 2, words: "Before on two.", at: 100)
         let switchedAt = Date(timeIntervalSince1970: 1_777_000_500)
         let plain = try GrownNotesComposer.items(store: store, marginsSince: switchedAt)
-        XCTAssertTrue(plain.isEmpty, "without earlierItems, Margins before the switch are left out")
-        let owed = try GrownNotesComposer.items(store: store, marginsSince: switchedAt, earlierItems: ["item-1"])
+        XCTAssertTrue(plain.isEmpty, "without earlierMargins, Margins before the switch are left out")
+        try addMargin("a2", item: 1, words: "Also before on one.", at: 200)
+        let owed = try GrownNotesComposer.items(store: store, marginsSince: switchedAt, earlierMargins: ["a"])
         XCTAssertEqual(owed.map(\.id), ["item-1"])
-        XCTAssertEqual(owed.first?.margins.map(\.id), ["a"])
+        XCTAssertEqual(owed.first?.margins.map(\.id), ["a"], "only the owed Margin, not the item's others")
     }
 
-    func testEarlierItemsLeaveOutItemsTheOldFolderWrote() throws {
+    func testEarlierMarginsLeaveOutWhatTheOldFolderWroteOrNeverMeantTo() throws {
         try addMargin("a", item: 1, words: "One.", at: 100)
         try addMargin("b", item: 2, words: "Two.", at: 100)
-        let wrote: Set<String> = [ListeningEdition.digest(ItemMarginNote.noteID(itemId: "item-1"))]
-        XCTAssertEqual(try OlderNoteMargins.earlierItems(store: store, journalDigests: wrote), ["item-2"])
+        try addMargin("b2", item: 2, words: "Two, per-Margin.", at: 50)
+        let wrote: Set<String> = [
+            ListeningEdition.digest(ItemMarginNote.noteID(itemId: "item-1")), OlderNotesRenamer.noteDigest(sessionID: "s-2", marginID: "b2"),
+        ]
+        XCTAssertEqual(try OlderNoteMargins.earlierMargins(store: store, journalDigests: wrote, itemNotesSince: nil), ["b"])
+        // Item 2 finished before per-source was turned on: never meant to get a note.
+        let since = Date(timeIntervalSince1970: 1_777_000_300)
+        var item = try store.loadItem(id: "item-2")
+        item.sourceCompletedAt = since.addingTimeInterval(-60)
+        try store.saveItem(item)
+        XCTAssertEqual(try OlderNoteMargins.earlierMargins(store: store, journalDigests: wrote, itemNotesSince: since), [])
+        item.sourceCompletedAt = since.addingTimeInterval(60)
+        try store.saveItem(item)
+        XCTAssertEqual(try OlderNoteMargins.earlierMargins(store: store, journalDigests: wrote, itemNotesSince: since), ["b"])
     }
 
     func testTheLookupIsKeyedTheWayTheOldWriterJournalled() throws {

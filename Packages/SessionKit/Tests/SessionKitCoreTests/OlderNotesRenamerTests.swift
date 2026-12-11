@@ -241,28 +241,60 @@ final class OlderNotesRenamerTests: XCTestCase {
 
     // MARK: Switching an older per-source folder
 
-    func testEarlierItemsAreTheItemsWithNoOldNote() {
+    func testEarlierMarginsAreTheMarginsOfSourcesWithNoOldNote() {
         let done = GrownItem(id: "done", title: "Done", source: nil, publisher: nil, margins: [GrownMargin(id: "a", sessionId: "s", words: "x")])
         let unfinished = GrownItem(id: "open", title: "Open", source: nil, publisher: nil, margins: [GrownMargin(id: "b", sessionId: "s", words: "y")])
         let empty = GrownItem(id: "empty", title: "Empty", source: nil, publisher: nil, margins: [])
         let digests: Set<String> = [ListeningEdition.digest(ItemMarginNote.noteID(itemId: "done"))]
-        XCTAssertEqual(OlderFolderSwitch.earlierItems(items: [done, unfinished, empty], journalDigests: digests), ["open"])
+        XCTAssertEqual(OlderFolderSwitch.earlierMargins(
+            items: [done, unfinished, empty], completedAt: [:], itemNotesSince: nil, journalDigests: digests
+        ), ["b"])
     }
 
-    func testSwitchOverRecordsEarlierItemsAndAnOlderBuildIgnoresThem() throws {
+    /// The audit on 6f7d6a2, scenario A: a folder wrote per-Margin notes, then went per-source. A Margin with a
+    /// `Margin-<digest>.md` note is not owed again (the rename gives it its readable name); one recorded after is.
+    func testEarlierMarginsLeaveOutMarginsWithAPerMarginNote() {
+        let item = GrownItem(id: "x", title: "X", source: nil, publisher: nil, margins: [
+            GrownMargin(id: "written", sessionId: "s", words: "Had its own note."),
+            GrownMargin(id: "later", sessionId: "s", words: "After per-source."),
+        ])
+        let digests: Set<String> = [OlderNotesRenamer.noteDigest(sessionID: "s", marginID: "written")]
+        XCTAssertEqual(OlderFolderSwitch.earlierMargins(
+            items: [item], completedAt: [:], itemNotesSince: Date(timeIntervalSince1970: 1_000), journalDigests: digests
+        ), ["later"])
+    }
+
+    /// Scenario B: sources finished before per-source was turned on were never meant to get a note, so the switch
+    /// doesn't write one for each. A source finished since, or not finished, is owed.
+    func testEarlierMarginsLeaveOutSourcesFinishedBeforePerSource() {
+        let since = Date(timeIntervalSince1970: 1_000)
+        let items = ["before", "after", "open"].map {
+            GrownItem(id: $0, title: $0, source: nil, publisher: nil, margins: [GrownMargin(id: "m-\($0)", sessionId: "s-\($0)", words: "w")])
+        }
+        let completedAt = ["before": since.addingTimeInterval(-1), "after": since]
+        XCTAssertEqual(OlderFolderSwitch.earlierMargins(
+            items: items, completedAt: completedAt, itemNotesSince: since, journalDigests: []
+        ), ["m-after", "m-open"])
+        // A folder set per-source from the start (no date) wrote every finished source: each without a note is owed.
+        XCTAssertEqual(OlderFolderSwitch.earlierMargins(
+            items: items, completedAt: completedAt, itemNotesSince: nil, journalDigests: []
+        ), ["m-before", "m-after", "m-open"])
+    }
+
+    func testSwitchOverRecordsEarlierMarginsAndAnOlderBuildIgnoresThem() throws {
         let store = GrownNotesDestinationStore(fileURL: root.appendingPathComponent("grown-destinations.json"))
         let oldStore = MarginOutputDestinationStore(fileURL: root.appendingPathComponent("destinations.json"))
         let old = MarginOutputDestination(id: destination, name: "Reading Vault", bookmark: Data([1]))
         try oldStore.save([old])
-        let switched = try store.switchOver(old, oldStore: oldStore, place: NotesPlace(notesSubfolder: nil, linksNotes: false, vaultName: nil, pathInVault: nil), earlierItems: ["open"])
-        XCTAssertEqual(switched.earlierItems, ["open"])
-        XCTAssertEqual(try store.load().first?.earlierItems, ["open"])
+        let switched = try store.switchOver(old, oldStore: oldStore, place: NotesPlace(notesSubfolder: nil, linksNotes: false, vaultName: nil, pathInVault: nil), earlierMargins: ["b"])
+        XCTAssertEqual(switched.earlierMargins, ["b"])
+        XCTAssertEqual(try store.load().first?.earlierMargins, ["b"])
         // A destination saved without the key (an earlier build since #6041) reads as none.
         var plain = switched
-        plain.earlierItems = nil
+        plain.earlierMargins = nil
         let data = try JSONEncoder().encode(plain)
-        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("earlierItems"))
-        XCTAssertNil(try JSONDecoder().decode(GrownNotesDestination.self, from: data).earlierItems)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("earlierMargins"))
+        XCTAssertNil(try JSONDecoder().decode(GrownNotesDestination.self, from: data).earlierMargins)
     }
 
     // MARK: Spoken Notes into a grown folder

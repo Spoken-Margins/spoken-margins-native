@@ -221,12 +221,22 @@ public struct OlderNotesRenamer: Sendable {
     }
 }
 
-/// An older per-source folder switching over (#5551): which items still need their Margins written.
+/// An older per-source folder switching over (#5551): which Margins it still owes.
 public enum OlderFolderSwitch {
-    /// The items with Margins that have no item note in this folder's old journal: an older per-source folder wrote only
-    /// finished sources, so these were never written. `journalDigests` are the folder's journal keys after the id.
-    public static func earlierItems(items: [GrownItem], journalDigests: Set<String>) -> [String] {
-        items.filter { !$0.margins.isEmpty && !journalDigests.contains(ListeningEdition.digest(ItemMarginNote.noteID(itemId: $0.id))) }
-            .map(\.id)
+    /// The ids of the Margins this folder never wrote and would have: an older per-source folder wrote only sources
+    /// finished from `itemNotesSince` on, so a source with no item note in its journal still owes its Margins. Left out:
+    /// a source finished before `itemNotesSince` (turning per-source on never wrote those), and any Margin the journal
+    /// holds a per-Margin note for (written before the folder went per-source), so no Margin lands in two notes.
+    /// `journalDigests` are the folder's journal keys; `completedAt` is each item's `sourceCompletedAt`.
+    public static func earlierMargins(
+        items: [GrownItem], completedAt: [String: Date], itemNotesSince: Date?, journalDigests: Set<String>
+    ) -> [String] {
+        items.flatMap { item -> [String] in
+            if journalDigests.contains(ListeningEdition.digest(ItemMarginNote.noteID(itemId: item.id))) { return [] }
+            if let itemNotesSince, let completed = completedAt[item.id], completed < itemNotesSince { return [] }
+            return item.margins
+                .filter { !journalDigests.contains(OlderNotesRenamer.noteDigest(sessionID: $0.sessionId, marginID: $0.id)) }
+                .map(\.id)
+        }
     }
 }
