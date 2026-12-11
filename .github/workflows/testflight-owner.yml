@@ -1,0 +1,317 @@
+# The owner's own builds through TestFlight, to an internal group of one, with no tap (#6036).
+#
+# Owner's call, 2026-12-08: "I create a new group on App Store Connect that has just me in it, and the new builds are
+# signed and sent to only that internal group that just is me, so I get my new updates from that", and on the
+# Approve tap: "what I really want is that it doesn't push anything to external testers without an approve." So this
+# run needs no tap. Giving a build to the other internal testers or to the friends beta still waits for his Approve
+# (testflight-upload.yml, testflight-testers.yml), and these builds can't go there at all: they are exported
+# internal-only (scripts/TestFlightOwnerUploadOptions.plist), which App Store Connect refuses to send to external
+# testing or review.
+#
+# What it replaces: the Mac's phone build installed over Wi-Fi or a cable (scripts/phone-build), which needs the Mac
+# awake and near the phone. The Desktop install stays as the fallback.
+#
+#   1. `plan` (environment `phone-build`, GET requests only): the newest main commit the release gate passed
+#      (scripts/main_t3_gate.py: main-t3 and release-launch, #6028; it refuses while the gate checks main-t3 alone),
+#      skipped when no app code changed since the last owner upload; the next build number, <highest upload>.<n>
+#      (39.1, 39.2 after upload 39), so the numbers other testers see never jump and project.yml is not changed. It
+#      refuses if any other group gets every build automatically, or the group of one holds anyone else.
+#   2. `group` (environment `phone-build`): creates the group of one if missing (internal, automatic distribution, the
+#      account holder only). It never edits a group that exists.
+#   3. `upload` (environment `phone-build`): the phone build's archive (Config/PhoneBuild.xcconfig: the same app the
+#      Desktop install gives him, share links and clubs on), numbered as planned, cloud-signed and uploaded
+#      internal-only, as testflight-upload.yml does it.
+#   4. `wait` (environment `phone-build`): until App Store Connect has processed it; adds it to the group of one if
+#      automatic distribution did not, and fails if it is in any other group.
+#   5. `tag` (environment `agent-identity`, beside `wait`): owner-testflight/<version>-build-<n> as the App. Not testflight/, so
+#      testflight-testers-request never asks the owner to give an owner build to other testers.
+#
+# Trust: schedule (main) and workflow_dispatch only; every job refuses any other ref, and both environments admit main
+# only. There is no pull_request, pull_request_target, issue_comment or workflow_run trigger, and there must never be:
+# that would hand the signing key to code nobody reviewed. The archive checks out the planned commit, an ancestor of
+# main that the release gate passed.
+#
+# Schedule: 10:00 and 22:00 UTC (5 AM and 5 PM Eastern in winter), so a build has usually passed Apple's processing
+# by 6. A hand start (`force`) uploads even when no app code changed.
+#
+# Cost and catch: about 15 to 25 hosted macOS minutes per upload (as testflight-upload), at most two a day and none
+# when no app code changed; four short Linux jobs, the wait capped at 45 minutes. No tap. It catches the case the
+# Desktop install misses: the Mac asleep or away from the phone, so no new build reaches him. Waste signal: he keeps
+# installing from the Desktop anyway, or owner builds go uninstalled for a week.
+name: testflight-owner
+
+on:
+  schedule:
+    - cron: '0 10 * * *'
+    - cron: '0 22 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Upload even if no app code changed since the last owner build'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight-owner
+  cancel-in-progress: false
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: phone-build
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      statuses: read  # main-t3 and release-launch, for the release gate
+    outputs:
+      needed: ${{ steps.plan.outputs.needed }}
+      sha: ${{ steps.plan.outputs.sha }}
+      build: ${{ steps.plan.outputs.build }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - name: Check the ref
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::main only"; exit 1; }'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+          filter: blob:none
+      - name: Check the export options
+        run: python3 scripts/testflight_owner.py export-check
+      - name: Which commit, which build number, and the group of one
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TIP: ${{ github.sha }}
+          FORCE: ${{ inputs.force && 'yes' || 'no' }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          extra=()
+          [ "$FORCE" = "yes" ] && extra+=(--force)
+          python3 scripts/testflight_owner.py plan --tip "$TIP" "${extra[@]}"
+
+  group:
+    needs: plan
+    if: ${{ needs.plan.outputs.needed == 'true' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    environment: phone-build
+    timeout-minutes: 5
+    outputs:
+      group: ${{ steps.group.outputs.group }}
+    steps:
+      - name: Check the ref
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::main only"; exit 1; }'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: The group of one, created if missing
+        id: group
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: python3 scripts/testflight_owner.py group
+
+  upload:
+    name: Archive, sign and upload
+    needs: [plan, group]
+    if: ${{ needs.group.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: xcode-27
+    environment: phone-build
+    timeout-minutes: 90
+    outputs:
+      tag_message: ${{ steps.message.outputs.text }}
+    env:
+      SHA: ${{ needs.plan.outputs.sha }}
+      BUILD: ${{ needs.plan.outputs.build }}
+      DERIVED: ${{ github.workspace }}/.build/owner-dd
+      SPM: ${{ github.workspace }}/.build/spm
+      OUT: ${{ github.workspace }}/.build/owner-out
+    steps:
+      - name: Check the ref
+        run: |
+          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::main only"; exit 1; }
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ && "$BUILD" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "::error::bad plan outputs"; exit 1; }
+          echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.sha }}
+
+      # As testflight-upload: Swift package sources read-only from phone-build's main-only cache; no compiled code
+      # from a cache.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        continue-on-error: true
+        with:
+          path: ${{ env.SPM }}
+          key: phone-spm-${{ hashFiles('SpokenMarginsNative.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/SessionKit/Package.resolved') }}
+          restore-keys: phone-spm-
+
+      - name: Fetch LFS files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" lfs pull
+
+      - name: Signing team
+        run: |
+          team=$(/usr/libexec/PlistBuddy -c 'Print :teamID' scripts/TestFlightOwnerUploadOptions.plist)
+          [[ "$team" =~ ^[A-Z0-9]{10}$ ]] || { echo "::error::No team ID in scripts/TestFlightOwnerUploadOptions.plist"; exit 1; }
+          printf 'DEVELOPMENT_TEAM = %s\n' "$team" > Config/Local.xcconfig
+
+      - name: Resolve the Swift packages
+        run: |
+          mkdir -p "$OUT"
+          set -o pipefail
+          xcodebuild -resolvePackageDependencies -project SpokenMarginsNative.xcodeproj -scheme SpokenMarginsApp \
+            -derivedDataPath "$DERIVED" -clonedSourcePackagesDirPath "$SPM" 2>&1 | tee "$OUT/resolve.log"
+
+      # The phone build's settings (Config/PhoneBuild.xcconfig), the planned build number for every target, and a
+      # placeholder signature that keeps each target's entitlements for the cloud-signed export.
+      - name: Archive the Release app
+        run: |
+          started=$(date +%s)
+          set -o pipefail
+          xcodebuild -project SpokenMarginsNative.xcodeproj -scheme SpokenMarginsApp -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$DERIVED" -clonedSourcePackagesDirPath "$SPM" \
+            -xcconfig Config/PhoneBuild.xcconfig -archivePath "$OUT/SpokenMargins.xcarchive" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER= \
+            "CURRENT_PROJECT_VERSION=$BUILD" "SM_BUILD_COMMIT=$SHA" archive 2>&1 \
+            | tee "$OUT/archive.log" | grep -aE 'error:|ARCHIVE' || true
+          if ! grep -q 'ARCHIVE SUCCEEDED' "$OUT/archive.log"; then
+            echo "::group::Full error block from archive.log"
+            grep -aE -B2 -A40 'error:' "$OUT/archive.log" | head -400 || true
+            echo "::endgroup::"
+            echo "::error::The archive failed; archive.log is attached to this run."
+            exit 1
+          fi
+          echo "Archived in $(( $(date +%s) - started )) s." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the archive
+        run: |
+          python3 scripts/testflight_owner.py archive --archive "$OUT/SpokenMargins.xcarchive" --build "$BUILD" --sha "$SHA"
+          app="$OUT/SpokenMargins.xcarchive/Products/Applications/SpokenMarginsApp.app"
+          codesign -d --entitlements :- "$app" 2>/dev/null | grep -q 'group.com.spokenmargins.native' \
+            || { echo "::error::The archived app lost its app group entitlement."; exit 1; }
+          for appex in "$app"/PlugIns/*.appex; do
+            codesign -d --entitlements :- "$appex" 2>/dev/null | grep -q 'group.com.spokenmargins.native' \
+              || { echo "::error::$(basename "$appex") lost its app group entitlement."; exit 1; }
+          done
+
+      - name: Tag message from the archive
+        id: message
+        run: |
+          python3 scripts/sm_live.py --tag-message "$OUT/SpokenMargins.xcarchive" > "$OUT/tag-message.txt"
+          {
+            echo 'text<<SM_TAG_MESSAGE_END'
+            cat "$OUT/tag-message.txt"
+            echo 'SM_TAG_MESSAGE_END'
+          } >> "$GITHUB_OUTPUT"
+
+      # testflight-upload's export, with the internal-only options (plan's export-check keeps them otherwise alike).
+      - name: Export internal-only and upload, cloud-signed
+        env:
+          P8: ${{ secrets.ASC_KEY_P8 }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          umask 077
+          printf '%s\n' "$P8" > "$RUNNER_TEMP/AuthKey.p8"
+          set -o pipefail
+          # Homebrew's rsync breaks Xcode's packaging step.
+          PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH" xcodebuild -exportArchive \
+            -archivePath "$OUT/SpokenMargins.xcarchive" -exportOptionsPlist scripts/TestFlightOwnerUploadOptions.plist \
+            -exportPath "$OUT/export" -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER" > "$OUT/upload.log" 2>&1 || true
+          rm -f "$RUNNER_TEMP/AuthKey.p8"
+          grep -aE 'error:|EXPORT|[Uu]pload' "$OUT/upload.log" | head -60 || true
+          grep -q 'EXPORT SUCCEEDED' "$OUT/upload.log" || { echo "::error::The export or upload failed."; exit 1; }
+
+      # Only archive.log: upload.log names the signing key's ID.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: testflight-owner-log-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .build/owner-out/archive.log
+            .build/owner-out/resolve.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8" Config/Local.xcconfig
+
+      - name: Report time
+        if: always()
+        run: |
+          [ -n "${STARTED:-}" ] || exit 0
+          echo "testflight-owner took $(( $(date +%s) - STARTED ))s on xcode-27 (Xcode 27.0)." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Its own job, so a re-run after a real upload waits again instead of uploading twice.
+  wait:
+    needs: [plan, group, upload]
+    if: ${{ !cancelled() && needs.upload.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    environment: phone-build
+    timeout-minutes: 50
+    steps:
+      - name: Check the ref
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::main only"; exit 1; }'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Processed, and in the group of one only
+        env:
+          BUILD: ${{ needs.plan.outputs.build }}
+          GROUP: ${{ needs.group.outputs.group }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: python3 scripts/testflight_owner.py wait --build "$BUILD" --group "$GROUP" --timeout 2700
+
+  # Right after the upload, beside `wait`: the tag is what the next plan reads as the last owner upload, so a wait
+  # that times out must not lead the next run to upload the same commit again.
+  tag:
+    needs: [plan, upload]
+    if: ${{ !cancelled() && needs.upload.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    environment: agent-identity
+    timeout-minutes: 5
+    steps:
+      - name: Check the ref
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::main only"; exit 1; }'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Act as the spoken-margins-agent App
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.SM_APP_ID }}
+          private-key: ${{ secrets.SM_APP_PRIVATE_KEY }}
+      - name: Tag the uploaded commit
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          BUILD: ${{ needs.plan.outputs.build }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          MESSAGE: ${{ needs.upload.outputs.tag_message }}
+        run: |
+          printf '%s\n' "$MESSAGE" > "$RUNNER_TEMP/tag-message.txt"
+          python3 scripts/testflight_owner.py tag --build "$BUILD" --version "$VERSION" --sha "$SHA" \
+            --message-file "$RUNNER_TEMP/tag-message.txt"

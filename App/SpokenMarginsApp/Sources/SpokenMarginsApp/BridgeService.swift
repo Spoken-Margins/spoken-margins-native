@@ -26,8 +26,8 @@ final class BridgeService: ObservableObject {
 
     static func makeStore() -> BridgeManifestStore? {
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
-              let buildString = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
-              let build = Int(buildString), build > 0 else { return nil }
+              let build = BuildIdentity.wholeBuild(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
+        else { return nil }
         return BridgeManifestStore(
             cacheDirectory: support.appending(path: "Bridge", directoryHint: .isDirectory),
             appBuild: build,

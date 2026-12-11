@@ -410,6 +410,28 @@ class Summary(unittest.TestCase):
             self.assertNotIn(private, text)
 
 
+class NewestBuilds(unittest.TestCase):
+    """Owner builds (`39.n`, #6036) upload twice a day; they must not push the `testflight/` uploads out (#6117 audit)."""
+
+    @staticmethod
+    def doc(versions):
+        return {'data': [{'id': v, 'attributes': {'version': v}} for v in versions], 'included': [{'id': 'x'}]}
+
+    def test_owner_builds_never_crowd_out_the_uploads(self):
+        versions = [f'39.{n}' for n in range(30, 0, -1)] + ['39', '38', '37']
+        kept = live.newest_builds(self.doc(versions), whole=2)
+        self.assertEqual([b['id'] for b in kept['data']], ['39.30', '39', '38'])
+        self.assertEqual(kept['included'], [{'id': 'x'}])
+
+    def test_only_whole_builds_and_no_owner_build(self):
+        kept = live.newest_builds(self.doc(['40', '39', '38']), whole=2)
+        self.assertEqual([b['id'] for b in kept['data']], ['40', '39'])
+
+    def test_the_page_asked_for_is_apples_largest(self):
+        asked = FindsTheApp().builds_path([FindsTheApp.app('1', live.BUNDLE_ID)])
+        self.assertIn('limit=200', asked)
+
+
 class Output(unittest.TestCase):
     def test_json_and_the_warning_line(self):
         out = io.StringIO()
