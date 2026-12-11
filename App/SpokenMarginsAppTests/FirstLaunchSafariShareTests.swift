@@ -148,7 +148,9 @@ final class FirstLaunchSafariShareTests: XCTestCase {
     func testHeldItemsFromAKilledFirstLaunchGetOneBannerNextLaunch() async throws {
         let defaults = try freshDefaults()
         defaults.set([Self.itemID, "item-deleted-since"], forKey: FirstRunArrivalFeed.heldItemIdsKey)
-        let (model, _, drawer, arrival) = try launch(defaults: defaults, libraryWasEmpty: false)
+        // The drawer holds the guide weakly, as the app's own StateObject keeps it: the test keeps it too.
+        let (model, guide, drawer, arrival) = try launch(defaults: defaults, libraryWasEmpty: false)
+        defer { withExtendedLifetime(guide) {} }
         // The earlier launch imported the page; this one finds it in the Library and its id kept.
         model.firstRunArrivalSink = nil
         await drain(model)
