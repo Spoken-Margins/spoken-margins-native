@@ -55,6 +55,9 @@ public struct ParsedFeedItem: Equatable, Sendable {
     /// Any other value, or no tag, is false. It restricts what leaves the device on its own
     /// (`AutomaticSourceAccess`); it is not proof that the feed is private.
     public var publisherBlocked: Bool = false
+    /// The item's Podcasting 2.0 `<podcast:transcript>` links, in feed order (#6159). Following keeps them so an episode
+    /// added from a followed show gets the same transcript a pasted link does (`RSSFeedParser` in the link resolver).
+    public var transcriptLinks: [SourceTranscriptLink] = []
 }
 
 public struct ParsedFeed: Equatable, Sendable {
@@ -90,6 +93,10 @@ public final class FeedParser: @unchecked Sendable {
     private let limits: FeedParserLimits
     public init(limits: FeedParserLimits = FeedParserLimits()) { self.limits = limits }
 
+    /// `<podcast:transcript>` links kept per item (#6159), so a hostile feed can't swell every stored entry. Real feeds
+    /// list one to four formats.
+    public static let maximumTranscriptLinksPerItem = 8
+
     public func parse(data: Data, contentType: String? = nil) throws -> ParsedFeed {
         guard data.count <= limits.maximumBytes else { throw FeedParserError.responseTooLarge }
         let trimmed = data.drop { $0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09 }
@@ -98,6 +105,7 @@ public final class FeedParser: @unchecked Sendable {
         }
         let delegate = XMLFeedDelegate(limits: limits)
         let parser = XMLParser(data: data)
+        parser.shouldReportNamespacePrefixes = true // `podcast:transcript` is read by its declared namespace (#6159)
         parser.shouldResolveExternalEntities = false
         parser.externalEntityResolvingPolicy = .never
         parser.delegate = delegate
@@ -209,6 +217,10 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
     var atomIcon = ""
     var channelBlocked = false
     var items: [ParsedFeedItem] = []
+    /// Prefixes the feed binds to the Podcasting 2.0 namespace (#6159). The parser runs without namespace processing,
+    /// so `podcast:transcript` counts only when its prefix was declared with that namespace, as the link resolver's
+    /// parser requires.
+    private var podcastingPrefixes: Set<String> = []
     var tooDeep = false
     private var inChannelImage = false
     private var depth = 0
@@ -225,6 +237,9 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
         let name = normalized(qName ?? elementName)
         currentElement = name
         text = ""
+        for (key, value) in attributeDict where key.lowercased().hasPrefix("xmlns:") && Self.isPodcasting20Namespace(value) {
+            podcastingPrefixes.insert(String(key.dropFirst("xmlns:".count)).lowercased())
+        }
         if name == "rss" { format = .rss }
         if name == "feed" && format == nil { format = .atom }
         if name == "item" || name == "entry" {
@@ -232,6 +247,11 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
             item = ItemBuilder()
         }
         if inEntry { collectItemImage(name: name, attributes: attributeDict) }
+        if inEntry, name == "transcript", isPodcastingElement(qName ?? elementName),
+           (item?.transcriptLinks.count ?? 0) < FeedParser.maximumTranscriptLinksPerItem,
+           let link = Self.transcriptLink(attributes: attributeDict) {
+            item?.transcriptLinks.append(link)
+        }
         if !inEntry, name == "image" {
             // `<itunes:image href>` carries the link itself; RSS `<image>` holds a `<url>` child.
             if let href = attributeDict["href"] {
@@ -259,6 +279,31 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
            item?.enclosureImage == nil {
             item?.enclosureImage = attributeDict["url"]
         }
+    }
+
+    func parser(_ parser: XMLParser, didStartMappingPrefix prefix: String, toURI namespaceURI: String) {
+        if Self.isPodcasting20Namespace(namespaceURI) { podcastingPrefixes.insert(prefix.lowercased()) }
+    }
+
+    private func isPodcastingElement(_ qualifiedName: String) -> Bool {
+        let parts = qualifiedName.split(separator: ":", maxSplits: 1)
+        return parts.count == 2 && podcastingPrefixes.contains(parts[0].lowercased())
+    }
+
+    /// The same namespaces and attribute rules as the link resolver's `RSSFeedParser` (`appendTranscriptLink`).
+    static func isPodcasting20Namespace(_ namespace: String) -> Bool {
+        let trimmed = namespace.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == "https://podcastindex.org/namespace/1.0"
+            || trimmed == "https://github.com/podcastindex-org/podcast-namespace/blob/main/docs/1.0.md"
+    }
+
+    static func transcriptLink(attributes: [String: String]) -> SourceTranscriptLink? {
+        var normalized: [String: String] = [:]
+        for (key, value) in attributes { normalized[key.lowercased()] = value.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard let url = normalized["url"], !url.isEmpty else { return nil }
+        let type = normalized["type"] ?? normalized["mime-type"] ?? normalized["mimetype"] ?? ""
+        guard !type.isEmpty else { return nil }
+        return SourceTranscriptLink(url: url, type: type, language: normalized["language"] ?? normalized["lang"], rel: normalized["rel"])
     }
 
     /// An entry's own picture candidates, kept apart so `ItemBuilder` can apply the precedence.
@@ -347,6 +392,7 @@ private struct ItemBuilder {
     var enclosureImage: String?
     var enclosure: (url: String, type: String?, length: Int?)?
     var blocked = false
+    var transcriptLinks: [SourceTranscriptLink] = []
     /// Keeps the first enclosure that isn't a picture (#4640).
     mutating func noteEnclosure(url: String, type: String?, length: String?) {
         guard enclosure == nil, !url.isEmpty, !(type ?? "").lowercased().hasPrefix("image/") else { return }
@@ -379,7 +425,8 @@ private struct ItemBuilder {
             enclosureURL: enclosure?.url,
             enclosureType: enclosure?.type,
             enclosureLengthBytes: enclosure?.length,
-            publisherBlocked: blocked
+            publisherBlocked: blocked,
+            transcriptLinks: transcriptLinks
         )
     }
 }
