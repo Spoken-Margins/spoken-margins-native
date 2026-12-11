@@ -35,7 +35,7 @@ final class SaveFromSafariCoachTests: XCTestCase {
             quarantine: { _, _ in },
             network: { .offline },
             arrival: { arrivals[$0] },
-            onShareSetupSeen: { seenCalls += 1 }
+            onShareSetupSeen: { _ in seenCalls += 1 }
         )
         XCTAssertEqual(report.outcomes.map(\.outcome), [.waitingForNetwork])
         XCTAssertTrue(report.shareSetupSeen)
@@ -49,7 +49,7 @@ final class SaveFromSafariCoachTests: XCTestCase {
             "b": .sourceLink(surface: "share_sheet_pdf"),
             "c": .sourceLink(surface: "share_sheet"),
         ]
-        var seenCalls = 0
+        var seenIDs: [String] = []
         let report = await PendingHandoffDrain.run(
             payloadIDs: ["a", "b", "c"],
             importPayload: { id in if id == "b" { throw URLError(.badServerResponse) } },
@@ -57,10 +57,10 @@ final class SaveFromSafariCoachTests: XCTestCase {
             quarantine: { _, _ in },
             network: { .online },
             arrival: { arrivals[$0] },
-            onShareSetupSeen: { seenCalls += 1 }
+            onShareSetupSeen: { seenIDs.append($0) }
         )
         XCTAssertTrue(report.shareSetupSeen)
-        XCTAssertEqual(seenCalls, 1, "told once per pass")
+        XCTAssertEqual(seenIDs, ["b", "c"], "each share-sheet payload by id, the in-app one never")
 
         let inAppOnly = await PendingHandoffDrain.run(
             payloadIDs: ["a"],
@@ -73,6 +73,28 @@ final class SaveFromSafariCoachTests: XCTestCase {
         // A drain with no arrival reader (every caller before #5837) reports nothing.
         let unread = await PendingHandoffDrain.run(payloadIDs: ["c"], importPayload: { _ in }, deletePayload: { _ in }, quarantine: { _, _ in })
         XCTAssertFalse(unread.shareSetupSeen)
+    }
+
+    /// The audit's case: a link waiting offline is read by every drain; only its first read is a new share.
+    func testARereadPayloadIsNotANewShare() async {
+        var ledger = ShareArrivalLedger()
+        for _ in 0..<3 {
+            _ = await PendingHandoffDrain.run(
+                payloadIDs: ["waiting"],
+                importPayload: { _ in throw URLError(.notConnectedToInternet) },
+                deletePayload: { _ in },
+                quarantine: { _, _ in },
+                network: { .offline },
+                arrival: { _ in .sourceLink(surface: "share_sheet_pdf") },
+                onShareSetupSeen: { ledger.note($0) }
+            )
+        }
+        XCTAssertEqual(ledger.count, 1)
+        let atOpen = ledger.count
+        _ = ledger.note("waiting") // a coach opened now, and the next drain reads the same link again
+        XCTAssertEqual(ledger.count, atOpen, "a re-read never turns the coach to Saved")
+        XCTAssertTrue(ledger.note("new-share"))
+        XCTAssertGreaterThan(ledger.count, atOpen)
     }
 
     func testCoachStates() {

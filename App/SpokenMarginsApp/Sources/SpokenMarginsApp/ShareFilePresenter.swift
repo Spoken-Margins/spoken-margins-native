@@ -34,9 +34,16 @@ enum ShareFilePresenter {
 
     /// The same, telling `completion` which activity the listener picked (iOS gives an extension's bundle identifier) and
     /// whether it finished. "Save pages from Safari" (#5837) reads it to tell a save to Spoken Margins from a cancel.
-    static func presentReportingActivity(items: [Any], completion: @escaping (_ activityType: String?, _ completed: Bool) -> Void) {
+    /// `anchor` is the button's frame in window coordinates: on an iPad the popover points at it (#5837 Design).
+    static func presentReportingActivity(items: [Any], anchor: CGRect = .zero,
+                                         completion: @escaping (_ activityType: String?, _ completed: Bool) -> Void) {
         guard let top = topViewController() else { return completion(nil, false) }
         let controller = makeController(items: items, anchoredIn: top.view)
+        if let popover = controller.popoverPresentationController, !anchor.isEmpty {
+            popover.sourceView = top.view
+            popover.sourceRect = top.view.convert(anchor, from: nil)
+            popover.permittedArrowDirections = .any
+        }
         controller.completionWithItemsHandler = { activityType, completed, _, _ in completion(activityType?.rawValue, completed) }
         top.present(controller, animated: true)
     }

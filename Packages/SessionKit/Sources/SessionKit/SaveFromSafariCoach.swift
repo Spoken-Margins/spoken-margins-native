@@ -97,6 +97,20 @@ public enum ShareSetupRule {
     }
 }
 
+/// The share payloads an open coach has heard of, by id. A link left waiting for the network is read again by every
+/// drain, so only an id not seen before is a new share (#5837 audit): a re-read must never turn a coach to Saved.
+public struct ShareArrivalLedger: Equatable, Sendable {
+    public private(set) var seen: Set<String> = []
+    /// How many different payloads have been seen.
+    public var count: Int { seen.count }
+
+    public init() {}
+
+    /// Records `payloadID`; true when it is new.
+    @discardableResult
+    public mutating func note(_ payloadID: String) -> Bool { seen.insert(payloadID).inserted }
+}
+
 /// The coach's states after Try it (Design, Screens 3 to 6), as a pure reducer so a host test covers each.
 public enum SaveFromSafariCoachState: Equatable, Sendable {
     /// The steps and Try it; nothing shared yet.

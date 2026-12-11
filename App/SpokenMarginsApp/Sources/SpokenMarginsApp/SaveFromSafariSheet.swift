@@ -13,8 +13,10 @@ final class ShareSetupWatch: ObservableObject {
 
     /// The Library's Getting started row opens the coach from the root, beside Help.
     @Published var isRootCoachPresented = false
-    /// Share-extension arrivals the drain has read (`ShareSetupRule`), counted so an open coach sees a new one.
-    @Published private(set) var arrivals = 0
+    /// Share-extension payloads the drain has read (`ShareSetupRule`), by id, so a link re-read while it waits is
+    /// not a new share; an open coach compares `arrivals` with its count at open.
+    @Published private(set) var ledger = ShareArrivalLedger()
+    var arrivals: Int { ledger.count }
     /// Items the drain added while a coach was open, in order.
     @Published private(set) var arrivedItemIds: [String] = []
     private var openCoaches = 0
@@ -23,7 +25,7 @@ final class ShareSetupWatch: ObservableObject {
 
     func coachAppeared() { openCoaches += 1 }
     func coachDisappeared() { openCoaches = max(0, openCoaches - 1) }
-    func arrivalSeen() { arrivals += 1 }
+    func arrivalSeen(payloadID: String) { ledger.note(payloadID) }
     func itemsArrived(_ itemIds: [String]) { arrivedItemIds.append(contentsOf: itemIds) }
 }
 
@@ -32,6 +34,7 @@ final class ShareSetupWatch: ObservableObject {
 struct SaveFromSafariSheet: View {
     @EnvironmentObject private var model: Gate1AppModel
     @ObservedObject private var watch = ShareSetupWatch.shared
+    @ObservedObject private var itemArtwork = ItemArtworkModel.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Called with the saved item's id when the listener taps Play it. The caller closes what it must and plays.
@@ -46,6 +49,8 @@ struct SaveFromSafariSheet: View {
     @State private var now = Date()
     @State private var heldStep: Int?
     @State private var holdToken = 0
+    /// Try it's frame on screen, so an iPad's share popover points at it (Screens, 2).
+    @State private var tryItFrame: CGRect = .zero
     /// The baseline is taken once: SwiftUI may run `onAppear` again when the share sheet over the coach closes.
     @State private var baselineTaken = false
     @State private var countedOpen = false
@@ -62,11 +67,17 @@ struct SaveFromSafariSheet: View {
 
     private var arrivalSeen: Bool { watch.arrivals > arrivalsAtOpen }
 
-    /// The page the coach saved: an item the drain added since the coach opened, or the sample page already in the
-    /// Library (shared again from Help, or saved from real Safari, whose page text arrives with its address).
+    private var isSaved: Bool {
+        if case .saved = state { return true } else { return false }
+    }
+
+    /// The page the coach saved: an item the drain added since the coach opened. Only after this coach's own share
+    /// went to Spoken Margins may the sample page already in the Library stand in (shared again from Help, it is
+    /// "already here"); a share from elsewhere waits for its own item (#5837 audit).
     private var savedItem: LibraryItemRow? {
         let added = watch.arrivedItemIds.dropFirst(itemsAtOpen)
         if let item = added.lazy.compactMap({ id in model.libraryItems.first { $0.id == id } }).first { return item }
+        guard sheetResult == .ours else { return nil }
         let sample = SaveFromSafariCoach.samplePageURL.absoluteString
         return model.libraryItems.first { $0.sourceURL == sample }
     }
@@ -88,6 +99,8 @@ struct SaveFromSafariSheet: View {
             default: coachView
             }
         }
+        // The check rises in when the coach turns to Saved; with Reduce Motion it just appears.
+        .motionAnimation(.spring(duration: 0.45), value: isSaved)
         .background(AppColors.bone.ignoresSafeArea())
         .accessibilityElement(children: .contain)
         .presentationDetents([.large])
@@ -202,7 +215,8 @@ struct SaveFromSafariSheet: View {
         let token = holdToken
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(SaveFromSafariCoach.heldSceneSeconds))
-            if holdToken == token { heldStep = nil } // a later tap holds for its own 6 s
+            // A later tap holds for its own 6 s. With Reduce Motion the picture changes only on a tap, so it stays.
+            if holdToken == token, !reduceMotion { heldStep = nil }
         }
     }
 
@@ -233,6 +247,7 @@ struct SaveFromSafariSheet: View {
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(isSharing)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { tryItFrame = $0 }
                 .accessibilityIdentifier("saveFromSafari.tryIt")
             }
         }
@@ -247,7 +262,7 @@ struct SaveFromSafariSheet: View {
         since = nil
         loopStart = Date()
         #if canImport(UIKit)
-        ShareFilePresenter.presentReportingActivity(items: [SaveFromSafariCoach.samplePageURL]) { activityType, completed in
+        ShareFilePresenter.presentReportingActivity(items: [SaveFromSafariCoach.samplePageURL], anchor: tryItFrame) { activityType, completed in
             isSharing = false
             if completed, activityType == SaveFromSafariCoach.shareExtensionActivityType {
                 sheetResult = .ours
@@ -324,12 +339,18 @@ struct SaveFromSafariSheet: View {
         case .later: line = SaveFromSafariCoach.later
         }
         return HStack(spacing: 12) {
-            Image(systemName: "doc.text")
-                .font(.title2)
-                .foregroundStyle(AppColors.evergreen)
-                .frame(width: 56, height: 56)
-                .background(AppColors.softGreen, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .accessibilityHidden(true)
+            // The item's art as the Library draws it (a site icon for a page); the glyph while it loads or has none.
+            ArtworkThumbnail(
+                url: savedItem.flatMap { itemArtwork.url(forItem: $0.id, includingSiteIcon: true) },
+                fallback: AnyView(Image(systemName: "doc.text")
+                    .font(.title2)
+                    .foregroundStyle(AppColors.evergreen)
+                    .frame(width: 56, height: 56)
+                    .background(AppColors.softGreen))
+            )
+            .frame(width: 56, height: 56)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline).foregroundStyle(AppColors.text)
                 HStack(spacing: 6) {

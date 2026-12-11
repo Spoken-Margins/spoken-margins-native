@@ -255,13 +255,13 @@ public enum PendingHandoffDrain {
         onlineFailures: PendingHandoffOnlineFailures? = nil,
         record: (String, PendingHandoffOutcome) -> Void = { _, _ in },
         arrival: (String) async -> ShareArrival? = { _ in nil },
-        onShareSetupSeen: () -> Void = {}
+        onShareSetupSeen: (String) -> Void = { _ in }
     ) async -> Report {
         var report = Report()
         for payloadID in payloadIDs {
             // Read before the import, so the setup counts at once and whatever the import does (#5837).
             if let read = await arrival(payloadID), ShareSetupRule.counts(read) {
-                if !report.shareSetupSeen { onShareSetupSeen() }
+                onShareSetupSeen(payloadID)
                 report.shareSetupSeen = true
             }
             let outcome: PendingHandoffOutcome

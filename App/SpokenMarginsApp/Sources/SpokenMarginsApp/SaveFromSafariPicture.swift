@@ -1,8 +1,11 @@
 import SessionKit
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// The coach's picture (#5837 Design, Screens 2): a phone outline showing the four share-sheet steps, one scene at a
-/// time, with an ochre (`ochreText`) ring on each tap. The system's parts are drawn in the app's panel and bone tokens, shaped like iOS's sheet, so the listener knows the
+/// time, with an ochre (`ochreText`) ring on each tap. The system's parts are drawn in iOS's own greys, so the listener knows the
 /// real sheet when it comes up. The coach picks the scene (one clock lights the picture and its step row together);
 /// with Reduce Motion it changes only on a row tap. VoiceOver reads one label instead of the drawing.
 ///
@@ -196,11 +199,19 @@ private struct AppSquare: View {
     }
 }
 
-/// The share sheet's parts, drawn in the app's measured tokens (the colour audit covers these, not system greys):
-/// a panel sheet with bone rows reads as iOS's grouped sheet in both appearances.
+/// iOS's own sheet greys, which follow light and dark the way the real share sheet does: the Design asks for them so
+/// the listener knows the real sheet when it comes up (#5837, Screens 2). Allowed by name in
+/// `AppColorUsageGuardTests.systemColorBaseline`; nothing is drawn in them that needs the audit's contrast.
 private enum SystemGrey {
+    #if canImport(UIKit)
+    static let sheet = Color(uiColor: .systemGroupedBackground)
+    static let raised = Color(uiColor: .secondarySystemGroupedBackground)
+    static let control = Color(uiColor: .systemGray4)
+    static let ink = Color(uiColor: .label)
+    #else
     static let sheet = AppColors.panel
     static let raised = AppColors.bone
     static let control = AppColors.border
     static let ink = AppColors.text
+    #endif
 }
