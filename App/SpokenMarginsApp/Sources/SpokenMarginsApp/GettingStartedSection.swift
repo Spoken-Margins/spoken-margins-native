@@ -1,14 +1,11 @@
 import SessionKit
 import SwiftUI
 
-/// Where Help should scroll when it opens: the Library's "Set up" row opens it at the Safari section (#5836) until the
-/// practice screen (#5837) replaces that step.
+/// What Help hands back to the root once its sheet has gone (#5836).
 @MainActor
-final class HelpScrollRequest: ObservableObject {
+final class HelpScrollRequest {
     static let shared = HelpScrollRequest()
-    static let safariSectionId = "help.safari"
 
-    @Published var target: String?
     /// A root-level presentation Help asked for, run once Help's sheet has gone (a sheet can't present over another).
     var afterHelpDismiss: (() -> Void)?
 
@@ -22,7 +19,9 @@ final class HelpScrollRequest: ObservableObject {
 /// What each Getting started row's button does, shared by the Library and Help so the two never disagree.
 @MainActor
 enum GettingStartedActions {
-    static func perform(_ row: GettingStarted.Row, model: Gate1AppModel, drawer: CatalogDrawerModel, inHelp: Bool) {
+    /// `openCoachInHelp` presents "Save pages from Safari" over Help, which can't be covered by a root sheet (#5837).
+    static func perform(_ row: GettingStarted.Row, model: Gate1AppModel, drawer: CatalogDrawerModel, inHelp: Bool,
+                        openCoachInHelp: (() -> Void)? = nil) {
         switch row {
         case .margin:
             model.playWelcomeFromStart()
@@ -35,8 +34,8 @@ enum GettingStartedActions {
                 drawer.present()
             }
         case .safari:
-            HelpScrollRequest.shared.target = HelpScrollRequest.safariSectionId
-            if !inHelp { model.isHelpPresented = true }
+            // The practice on the real share sheet (#5837), not Help's text.
+            if inHelp { openCoachInHelp?() } else { ShareSetupWatch.shared.isRootCoachPresented = true }
         }
     }
 }

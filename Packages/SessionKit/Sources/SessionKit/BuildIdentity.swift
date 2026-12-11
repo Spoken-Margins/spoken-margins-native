@@ -15,6 +15,15 @@ public enum BuildIdentity {
         return "\(version) (\(build)) · \(commit.prefix(7))"
     }
 
+    /// The whole build number a server rule compares against (`minimumBuild`): 39 for "39", and 39 for "39.2", the
+    /// owner's TestFlight builds numbered after upload 39 (#6036). Nil for anything else.
+    public static func wholeBuild(_ value: String?) -> Int? {
+        guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              text.range(of: #"^[0-9]+(\.[0-9]+){0,2}$"#, options: .regularExpression) != nil,
+              let whole = text.split(separator: ".").first.flatMap({ Int($0) }), whole > 0 else { return nil }
+        return whole
+    }
+
     private static func nonEmpty(_ value: Any?) -> String? {
         guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
               !text.hasPrefix("$(") else { return nil }

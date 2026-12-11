@@ -147,6 +147,7 @@ extension Gate1AppModel {
             do {
                 let handoffStore = try resolvedBrowserTextHandoffStore()
                 let handoff = try await Self.offMain { try handoffStore.handoff(payloadID: payloadID) }
+                noteShareSetupSeen(payloadID: payloadID) // read: setup is done whatever the import does (#5837)
                 // With something in Now Playing the import still shows its item and never touches playback (#1437).
                 let hadSession = hasActiveSession
                 // While the first-run pick claims what arrives, the page joins its arrival: no item screen, no start (#5626).
@@ -154,7 +155,10 @@ extension Gate1AppModel {
                     firstRunArrivalSink?.isClaiming == true ? importClippedPageForArrival(handoff, payloadID: payloadID) : importClippedPage(handoff)
                 }
                 if imported {
-                    markOnboardingSteps([.savedFromShareSheet]) // the "Save pages from Safari" row ticks (#5836)
+                    // An open coach names the page it saved; this path's item id stays inside the import (#5837).
+                    if ShareSetupWatch.shared.isCoachOpen {
+                        ShareSetupWatch.shared.itemsArrived(libraryItems.filter { $0.sourceURL == handoff.source.url }.map(\.id))
+                    }
                     try? await Self.offMain { try handoffStore.deletePayload(payloadID: payloadID) }
                     if hadSession { diagnostics["lastBrowserTextPayloadCleanup"] = "imported_without_session_replacement" }
                 }
@@ -209,8 +213,6 @@ extension Gate1AppModel {
         var audioRefusals: [(fileName: String, error: Error)] = []
         // A private Google Doc shared from another app (#2998): dropped, not kept, with Show how for the copy steps.
         var privateGoogleDoc: URL?
-        // A page or link saved through the share extension ticks the "Save pages from Safari" row (#5836).
-        var savedPage = false
         // The failure goes last, so a success banner for another share in the same drain can't cover it.
         // The handoff ids the first-run arrival was told about this pass, and the failures' ids for their banners (#5626).
         var arrivalListed: [String] = []
@@ -221,13 +223,15 @@ extension Gate1AppModel {
         defer {
             firstRunArrivalSink?.arrivalEndPass(listed: arrivalListed, settled: [])
             let (added, outcomes) = (addedItemIds, importOutcomes)
-            if !added.isEmpty {
+            if ShareSetupWatch.shared.isCoachOpen {
+                // An open "Save pages from Safari" coach is the confirmation; its Saved state names the page (#5837).
+                ShareSetupWatch.shared.itemsArrived(added)
+            } else if !added.isEmpty {
                 // The card said it; what the banner's call does besides the banner still happens (#3449, #5892).
                 postImportBanner(about: added, dropped: { [weak self] in self?.settleArrivalItems(added, outcomes: outcomes) }) { [weak self] in
                     self?.reportPendingHandoffsAdded(itemIds: added, outcomes: outcomes)
                 }
             }
-            if savedPage { markOnboardingSteps([.savedFromShareSheet]) }
             let (failedCount, transcripts, audio, doc) = (failedSharedArticles, transcriptRefusals, audioRefusals, privateGoogleDoc)
             if failedCount > 0 { postImportBanner(about: failedArticleIds) { [weak self] in self?.announceFailedSharedArticles(count: failedCount) } }
             if !transcripts.isEmpty { postImportBanner(about: transcriptRefusalIds) { [weak self] in self?.reportTranscriptHandoffRefusals(transcripts) } }
@@ -263,7 +267,7 @@ extension Gate1AppModel {
                     let handoff = try await Self.offMain { try handoffStore.handoff(payloadID: payloadID) }
                     self.firstRunArrivalSink?.arrivalReading("link:" + payloadID, sourceURL: handoff.inputURL, title: nil)
                     if let itemId = try await self.importSourceLinkInBackground(handoff) {
-                        addedItemIds.append(itemId); savedPage = true
+                        addedItemIds.append(itemId)
                         self.firstRunArrivalSink?.arrivalAdded("link:" + payloadID, itemId: itemId)
                     }
                 },
@@ -272,7 +276,12 @@ extension Gate1AppModel {
                 storeOutcome: Self.sourceLinkStoreOutcome,
                 network: { self.pendingHandoffNetworkState },
                 onlineFailures: pendingHandoffOnlineFailures,
-                record: { self.diagnostics["pendingSourceLinkPayload:\($0)"] = $1.diagnosticValue }
+                record: { self.diagnostics["pendingSourceLinkPayload:\($0)"] = $1.diagnosticValue },
+                // A share-sheet link ticks "Save pages from Safari" when it is read, even if it waits or fails (#5837).
+                arrival: { id in
+                    (try? await Self.offMain { try handoffStore.handoff(payloadID: id) }).map { .sourceLink(surface: $0.sourceSurface) }
+                },
+                onShareSetupSeen: { self.noteShareSetupSeen(payloadID: $0) }
             )
             noteSourceLinkDrain(report)
             privateGoogleDoc = report.privateGoogleDocs.last.flatMap(URL.init(string:))
@@ -295,6 +304,7 @@ extension Gate1AppModel {
                 let arrivalId = "text:" + payloadID
                 do {
                     let handoff = try await Self.offMain { try handoffStore.handoff(payloadID: payloadID) }
+                    noteShareSetupSeen(payloadID: payloadID) // every page-text handoff comes from the share sheet (#5837)
                     firstRunArrivalSink?.arrivalReading(arrivalId, sourceURL: handoff.source.url, title: handoff.source.title)
                     // A shared .txt that reads as a meeting transcript becomes a transcript item (#2997).
                     // A store that can't be written to is not an answer: the payload stays for the next drain, as a shared
@@ -322,7 +332,6 @@ extension Gate1AppModel {
                         // The same file shared twice in one drain was added by its first share: the second is not "already here".
                         if imported.outcome != .added, !addedItemIds.contains(addedId) { importOutcomes[addedId] = imported.outcome }
                         addedItemIds.append(addedId)
-                        savedPage = true
                         firstRunArrivalSink?.arrivalAdded(arrivalId, itemId: addedId)
                     }
                     try await Self.offMain { try handoffStore.deletePayload(payloadID: payloadID) }
@@ -378,6 +387,13 @@ extension Gate1AppModel {
     /// A store listing's file dates under the arrival's ids: the card is the newest by them (#5626).
     private nonisolated static func arrivalFileDates(_ listing: [(id: String, fileDate: Date)], prefix: String) -> [String: Date] {
         Dictionary(listing.map { (prefix + $0.id, $0.fileDate) }, uniquingKeysWith: { _, last in last })
+    }
+
+    /// A share from the share sheet was read: "Save pages from Safari" is done (#5836's row ticks, the article sheet's
+    /// button goes), and an open coach turns to Saved (#5837).
+    private func noteShareSetupSeen(payloadID: String) {
+        markOnboardingSteps([.savedFromShareSheet])
+        ShareSetupWatch.shared.arrivalSeen(payloadID: payloadID)
     }
 
     /// The network as the pending-link drain sees it: unknown until the monitor's first report (#5640).

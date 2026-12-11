@@ -201,6 +201,13 @@ to the requested names before uploading.
   `xcrun simctl io <udid> recordVideo` and ffmpeg frames at 15 fps.
 - 2026-12-10: taps made while the "Your Margin is saved" card is up after Save & resume can open "Send it to
   someone". Swipe the sheet down; never tap Send this Margin.
+- 2026-12-10, delete-crash repro: long text through `axe type` outruns the app. Keys keep arriving for up to a minute
+  and the accessibility tree errors ("No translation object returned") or goes stale meanwhile, while the app is fine.
+  Poll `scripts/ax-look` until it answers, check the field, then tap Add. Keep typed text under about 100 characters.
+- 2026-12-10: the full swipe on a Library row needs the drag to cover most of the row. A quick swipe may only open it;
+  a row whose centre moved left is open, not deleted. Drag the open row left again, slowly.
+- 2026-12-10: Build 39 (fb350449) has the older Add sheet: "Link or Podcast", type, then `sourceLink.import.button`.
+  Newer builds type in the bar at the bottom. Wait for the sheet to close before tapping anything near the top right.
 
 ## Queue state
 

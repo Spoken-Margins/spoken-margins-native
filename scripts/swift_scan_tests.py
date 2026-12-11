@@ -65,6 +65,8 @@ NOT_SCANS = {
     'test_phone_auto_install': ('tests the twice-daily phone install job in a scratch repository; its App/ and '
                                 '*.swift paths are made-up commits there, not reads of the real tree'),
     'test_main_t3': PIPELINE,
+    'test_testflight_owner': ('tests the owner TestFlight upload (#6036); App/ and Packages/ appear in it and in '
+                              'testflight_owner.py only as the paths that count as an app change'),
     'test_conflict_resolver': PIPELINE,
     'test_check_build29_database': ('checks that Build 29 opens the database, on its own fixtures; it reads only '
                                     'SessionKit\'s Package.resolved, which sends a PR to the Mac checks'),

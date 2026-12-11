@@ -345,4 +345,36 @@ final class PreviousRunExitTests: XCTestCase {
             XCTAssertNil(exit.fields["hangFramesBinary"])
         }
     }
+
+    /// Build 39, 2026-12-10: deleting the item paused in the player aborted the app inside the system's view code, and the
+    /// event kept only `main`, the one app frame, so it named no cause. The exception's name and the system frames do.
+    func testACrashInsideTheSystemsCodeKeepsTheExceptionNameAndTheWholeStack() {
+        let json = """
+        { "timeStampBegin" : "2026-12-10 09:27:59", "timeStampEnd" : "2026-12-10 09:27:59",
+          "crashDiagnostics" : [ {
+            "callStackTree" : { "callStackPerThread" : true, "callStacks" : [ { "threadAttributed" : true, "callStackRootFrames" : [
+              { "binaryName" : "SpokenMarginsApp", "binaryUUID" : "924C", "offsetIntoBinaryTextSegment" : 15235008, "sampleCount" : 1,
+                "subFrames" : [ { "binaryName" : "UIKitCore", "binaryUUID" : "U", "offsetIntoBinaryTextSegment" : 4096, "sampleCount" : 1,
+                  "subFrames" : [ { "binaryName" : "CoreFoundation", "binaryUUID" : "C", "offsetIntoBinaryTextSegment" : 255, "sampleCount" : 1,
+                    "subFrames" : [ { "binaryName" : "libsystem_kernel.dylib", "binaryUUID" : "K", "offsetIntoBinaryTextSegment" : 16, "sampleCount" : 1 } ] } ] } ] } ] } ] },
+            "diagnosticMetaData" : {
+              "exceptionType" : 10, "exceptionCode" : 0, "signal" : 6, "terminationReason" : "Namespace SIGNAL, Code 0x6",
+              "exceptionReason" : { "composedMessage" : "Invalid update: My Secret Diary.pdf", "className" : "NSException",
+                                    "exceptionName" : "NSInternalInconsistencyException", "exceptionType" : "ObjectiveC" } } } ] }
+        """
+        let exit = PreviousRunExit.summarize(diagnosticPayloads: [data(json)], metricPayloads: [], appBinaryNames: ["SpokenMarginsApp"])
+        XCTAssertEqual(exit.fields["crashFrames"], "0xe877c0", "the app's one frame, as before")
+        XCTAssertEqual(exit.fields["crashExceptionName"], "NSInternalInconsistencyException")
+        XCTAssertEqual(exit.fields["crashExceptionClass"], "NSException")
+        XCTAssertEqual(exit.fields["crashStack"], "libsystem_kernel.dylib:0x10,CoreFoundation:0xff,UIKitCore:0x1000,app:0xe877c0",
+                       "innermost first; without it the event names nothing but main")
+        let everything = exit.fields.keys.joined(separator: " ") + " " + exit.fields.values.joined(separator: " ")
+        XCTAssertFalse(everything.contains("Diary"), "the exception's message can quote what the listener was reading")
+        XCTAssertFalse(everything.contains("Invalid update"))
+    }
+
+    func testAHangKeepsNoSystemStack() {
+        let exit = PreviousRunExit.summarize(diagnosticPayloads: [data(hangWithStacks)], metricPayloads: [], appBinaryNames: ["SpokenMarginsApp"])
+        XCTAssertNil(exit.fields["crashStack"])
+    }
 }

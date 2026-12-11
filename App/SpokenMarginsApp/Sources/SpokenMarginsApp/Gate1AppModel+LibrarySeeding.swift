@@ -34,6 +34,7 @@ extension Gate1AppModel {
         if let pending = launchLibraryRead.takePending() {
             finishLibraryBootstrap(pending, read: nil)
             launchLibraryRead.runAfterTakeOver()
+            objectWillChange.send() // the Library tab's loading line goes (#3752)
             return
         }
         guard let start = startLibraryBootstrap() else { return }

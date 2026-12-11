@@ -853,7 +853,8 @@
    "feeds": [
     "catalog-drawer",
     "first-margin-prompt",
-    "welcome-how-it-works"
+    "welcome-how-it-works",
+    "save-from-safari-coach"
    ],
    "fed_by": [
     "share-extension-and-safari"
@@ -1382,14 +1383,14 @@
    },
    "output": {
     "kind": "in_app",
-    "what": "one tap to the welcome, the catalog drawer, or Help's Safari steps; each row ticks and leaves",
+    "what": "one tap to the welcome, the catalog drawer, or the Save pages from Safari coach; each row ticks and leaves",
     "returns_via": null,
     "terminal": null
    },
    "feeds": [
     "welcome-how-it-works",
     "catalog-drawer",
-    "share-extension-and-safari"
+    "save-from-safari-coach"
    ],
    "fed_by": [],
    "siblings": [
@@ -1405,6 +1406,54 @@
    "status": "merged-unproven",
    "notes": "Replaces the tour strip on a new install only (`firstSessionEligibleV1`). Ticks are derived (`GettingStarted.ticks`), so Help and the Library never disagree.",
    "role": "step"
+  },
+  {
+   "id": "save-from-safari-coach",
+   "name": "Save pages from Safari (practice on the real share sheet)",
+   "job": "set up how I'll bring things in",
+   "use_cases": [
+    "articles",
+    "papers",
+    "pkm"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [],
+   "before": "art.none",
+   "after": "art.added",
+   "entry": {
+    "screen": "FirstRunPickScreen",
+    "taps_from_launch": 2,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/SaveFromSafariSheet.swift"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "the practice page (Wikipedia's Marginalia) in the Library, playable with Play it, plus the share-sheet setup flag",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "share-extension-and-safari",
+    "now-playing-player"
+   ],
+   "fed_by": [
+    "first-run-pick",
+    "getting-started-rows",
+    "help-screen"
+   ],
+   "siblings": [
+    "help-screen"
+   ],
+   "origin": {
+    "issue": "#5837",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5837 Design 2026-12-11"
+   },
+   "status": "armed",
+   "notes": "Doors: the article sheet's Save pages from Safari button (hidden once a share has arrived), Getting started's Set up (GettingStartedActions.perform), and Help's first row of Put Spoken Margins on Your Share Sheet. Try it opens UIActivityViewController on the sample page; picking Spoken Margins runs the drain at once. Behind a tap, never on the way to sound.",
+   "role": "step",
+   "distinct_because": "the practice itself; the Getting started row is one of its doors, not a second way to do it"
   },
   {
    "id": "hands-free-stop-phrase",
@@ -1565,7 +1614,8 @@
     "terminal": null
    },
    "feeds": [
-    "guided-tour"
+    "guided-tour",
+    "save-from-safari-coach"
    ],
    "fed_by": [],
    "siblings": [
@@ -4306,7 +4356,8 @@
     "first-run-pick"
    ],
    "fed_by": [
-    "getting-started-rows"
+    "getting-started-rows",
+    "save-from-safari-coach"
    ],
    "siblings": [
     "add-paste-and-go"
@@ -4318,7 +4369,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Flow-map edges e176, e177, e180 land on the item screen. Nothing in the app shows a new listener that the extension or shortcut exists. Guess: discovery is only through Help.",
+   "notes": "Flow-map edges e176, e177, e180 land on the item screen. #5837: the Save pages from Safari coach teaches the share sheet on a new listener's article path, from Getting started and from Help; any share from the extension sets `savedFromShareSheet` when the drain reads it (`ShareSetupRule`).",
    "role": "step",
    "distinct_because": "starts outside the app, in Safari or another app's share sheet"
   },

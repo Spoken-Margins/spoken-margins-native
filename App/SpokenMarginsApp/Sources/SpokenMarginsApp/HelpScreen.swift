@@ -4,11 +4,10 @@ import SwiftUI
 struct HelpScreen: View {
     @EnvironmentObject private var model: Gate1AppModel
     @EnvironmentObject private var drawer: CatalogDrawerModel
-    @ObservedObject private var scrollRequest = HelpScrollRequest.shared
+    @State private var showsSaveFromSafari = false
 
     var body: some View {
         NavigationStack {
-            ScrollViewReader { proxy in
             List {
                 if model.isFirstSessionEligible {
                     // A new install (#5873): one way to learn the app, then the Library's open Getting started rows.
@@ -20,7 +19,9 @@ struct HelpScreen: View {
                                 GettingStartedRowView(row: row, isDone: false,
                                                       needsInternet: row == .follow && model.connectivity.isOffline,
                                                       horizontalPadding: 0) {
-                                    GettingStartedActions.perform(row, model: model, drawer: drawer, inHelp: true)
+                                    GettingStartedActions.perform(row, model: model, drawer: drawer, inHelp: true) {
+                                        showsSaveFromSafari = true
+                                    }
                                 }
                             }
                         }
@@ -86,12 +87,23 @@ struct HelpScreen: View {
                     }
                 }
                 Section(SafariArticleHelp.title) {
-                    // The scroll target is the section's first row: a Section's own id isn't a reliable target in a List.
                     SafariShareStepsPicture()
-                        .id(HelpScrollRequest.safariSectionId)
                     SafariExtensionHelpRow()
                 }
                 Section(ShareSheetHelp.title) {
+                    // #5837: the practice on the real share sheet; the full steps below stay as the reference.
+                    Button { showsSaveFromSafari = true } label: {
+                        HStack {
+                            Label(SaveFromSafariCoach.title, systemImage: "safari")
+                                .foregroundStyle(AppColors.text)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(AppColors.secondaryText)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .accessibilityIdentifier("help.saveFromSafari")
                     Text(ShareSheetHelp.intro)
                         .accessibilityIdentifier("help.shareSheet.intro")
                     ForEach(Array(ShareSheetHelp.steps.enumerated()), id: \.offset) { index, step in
@@ -153,14 +165,13 @@ struct HelpScreen: View {
                     Text("To report a problem, use Share Diagnostics in Settings. To make the same file from a Shortcut, for example to send it with a screenshot, add the Export Diagnostics action from the Shortcuts app.")
                 }
             }
-            .onChange(of: scrollRequest.target, initial: true) { _, target in
-                guard let target else { return }
-                // After the List has laid out its sections once.
-                DispatchQueue.main.async {
-                    withMotion { proxy.scrollTo(target, anchor: .top) }
-                    scrollRequest.target = nil
+            // Play it closes Help first, then plays from the root (a sheet can't present over another).
+            .trackedSheet(isPresented: $showsSaveFromSafari) {
+                SaveFromSafariSheet { itemId in
+                    HelpScrollRequest.shared.afterHelpDismiss = { _ = model.startItem(id: itemId) }
+                    model.isHelpPresented = false
                 }
-            }
+                .environmentObject(model)
             }
             .navigationTitle("Help")
             .navigationBarTitleDisplayMode(.inline)

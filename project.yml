@@ -18,7 +18,9 @@ settings:
     # SM_PHONE_BUILD on through `-xcconfig Config/PhoneBuild.xcconfig`, the one list they share (#3354); Debug turns
     # it on so the lane compiles and tests the code. It writes the app's Info.plist key SMPhoneBuild, which both
     # phone builds check. An upload is a Release archive without the file, so nothing listed here reaches testers or
-    # App Review (2026-10-17: gates are build-time).
+    # App Review (2026-10-17: gates are build-time). The one exception is the owner's own TestFlight build
+    # (.github/workflows/testflight-owner.yml, #6036): the phone build, exported internal-only to a group of one, which
+    # App Store Connect refuses to send to external testers or review.
     SM_PHONE_BUILD_CONDITIONS_YES: SM_LOCKED_MARGIN_SPIKE
     SM_PHONE_BUILD_CONDITIONS_NO: ""
     # Share-link creation (#2236), set when the app is built, never at run time (2026-10-17). It writes the app's

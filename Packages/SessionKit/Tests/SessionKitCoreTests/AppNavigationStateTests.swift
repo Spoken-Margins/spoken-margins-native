@@ -161,4 +161,52 @@ final class AppNavigationStateTests: XCTestCase {
         XCTAssertEqual(navigation.paths[.library], [.item("library-item")], "Back from the collection leaves the paths")
         XCTAssertEqual(navigation.place, before)
     }
+
+    /// #5619: tapping the Library tab while a collection's screen is open goes back to the Library itself, on the
+    /// first tap, and leaves the other tabs alone.
+    func testTappingTheSelectedLibraryTabClosesTheOpenCollection() {
+        var navigation = AppNavigationState()
+        navigation.push(.item("source-item"), in: .sources, recordingIsLocked: false)
+        navigation.libraryScroll = FollowingScrollMemory(topEntryId: "b", order: ["a", "b"])
+        navigation.libraryCollection = "collection-ai"
+
+        navigation.tapTab(.library, recordingIsLocked: false)
+
+        XCTAssertNil(navigation.libraryCollection, "one tap on the selected tab closes the collection")
+        XCTAssertEqual(navigation.selectedRoot, .library)
+        XCTAssertEqual(navigation.paths[.sources], [.item("source-item")], "other tabs keep their screens")
+        XCTAssertEqual(navigation.libraryScroll, FollowingScrollMemory(topEntryId: "b", order: ["a", "b"]))
+
+        let atRoot = navigation
+        navigation.tapTab(.library, recordingIsLocked: false)
+        XCTAssertEqual(navigation, atRoot, "a tap at the Library root changes nothing")
+    }
+
+    /// Switching tabs keeps the open collection, so coming back to the Library shows it again; only a tap on the tab
+    /// already showing closes it.
+    func testSwitchingTabsKeepsTheOpenCollection() {
+        var navigation = AppNavigationState()
+        navigation.libraryCollection = "collection-ai"
+
+        navigation.tapTab(.margins, recordingIsLocked: false)
+        XCTAssertEqual(navigation.selectedRoot, .margins)
+        XCTAssertEqual(navigation.libraryCollection, "collection-ai")
+
+        navigation.tapTab(.library, recordingIsLocked: false)
+        XCTAssertEqual(navigation.selectedRoot, .library)
+        XCTAssertEqual(navigation.libraryCollection, "collection-ai", "arriving on the Library is not a re-tap")
+    }
+
+    /// A root chosen by code (a link, a request from the model) never closes the collection, and a locked recording
+    /// keeps the tab tap from doing anything.
+    func testOnlyAnUnlockedTabTapClosesTheCollection() {
+        var navigation = AppNavigationState()
+        navigation.libraryCollection = "collection-ai"
+
+        navigation.select(.library, recordingIsLocked: false)
+        XCTAssertEqual(navigation.libraryCollection, "collection-ai")
+
+        navigation.tapTab(.library, recordingIsLocked: true)
+        XCTAssertEqual(navigation.libraryCollection, "collection-ai")
+    }
 }

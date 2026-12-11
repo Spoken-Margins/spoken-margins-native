@@ -391,6 +391,9 @@ struct FirstRunArticleSheet: View {
     @State private var isAdding = false
     @State private var host: String?
     @State private var problem: (title: String, detail: String)?
+    @State private var showsSaveFromSafari = false
+    /// Play it on the coach: the article sheet closes once the coach has gone, and the pick plays it (#5837).
+    @State private var playAfterCoach: String?
 
     var body: some View {
         VStack(spacing: 16) {
@@ -439,20 +442,37 @@ struct FirstRunArticleSheet: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("firstRun.article.paste")
             }
-            Text("Or tap Share in your browser, then Spoken Margins.")
-                .font(.footnote)
-                .foregroundStyle(AppColors.secondaryText)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            // The grey line became a button to the coach (#5837); once a share from Safari has arrived it is not needed.
+            if !model.isOnboardingStepComplete(.savedFromShareSheet) {
+                Button(SaveFromSafariCoach.title, systemImage: "safari") { showsSaveFromSafari = true }
+                    .font(.body.weight(.semibold))
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+                    .tint(AppColors.evergreen)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, -6) // 10 pt under Paste
+                    .accessibilityIdentifier("firstRun.article.safari")
+            }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
         .background(AppColors.bone.ignoresSafeArea())
-        .presentationDetents([.height(340), .large])
+        .presentationDetents([.height(376), .large])
         .presentationDragIndicator(.visible)
-        // A link shared from Safari while the sheet is up arrives the usual way; the sheet makes room for it.
+        // A link shared from Safari while the sheet is up arrives the usual way; the sheet makes room for it. The share
+        // drain doesn't set `sourceLinkImportState`, so the coach's practice share leaves this sheet up under it (#5837).
         .onChange(of: model.sourceLinkImportState) { _, state in if state == "success" { dismiss() } }
+        .trackedSheet(isPresented: $showsSaveFromSafari, onDismiss: {
+            guard let itemId = playAfterCoach else { return }
+            playAfterCoach = nil
+            itemToPlay = itemId
+            dismiss()
+        }) {
+            SaveFromSafariSheet { playAfterCoach = $0 }
+                .environmentObject(model)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("firstRun.article.sheet")
     }
