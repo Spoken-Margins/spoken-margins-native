@@ -37,7 +37,7 @@ holds a tick or a run.
 
 Holds (every slip fails toward spending less): Dial Off or no Threads box; HALT (usage breaker:
 Claude) on #337; Paced usage at the hold line or ahead of trend, or no fresh report; less than
-MIN_FREE_GIB free; memory pressure not normal; every Dial Claude slot busy; a broken git object store that a
+MIN_FREE_GIB free; memory pressure not normal; daytime on the owner's Mac (only 22:00 to 07:00 local runs unattended work); every Dial Claude slot busy; a broken git object store that a
 child found before its `git worktree add` (#5279), until the tick's re-check is clean.
 
 Usage:
@@ -105,6 +105,10 @@ HANDOFF_WINDOW = dt.timedelta(hours=48)
 MAX_WORKERS = int(os.environ.get('SM_CLAUDE_WORKER_MAX', '1'))  # the Mac has two build slots and one simulator
 MARGIN = 3                 # points below the Dial's stop line where new work holds (as the Dial gate)
 TREND_SLACK = 10           # points ahead of the trend line allowed (as the Dial gate; owner 2026-10-19)
+# The owner's rule (2026-12-11): unattended work runs on his Mac only overnight, 10 PM to 7 AM local time. In the
+# daytime his Mac serves attended sessions and the Test Desk. `SM_UNATTENDED_ANYTIME=1` lifts it for one run by hand.
+UNATTENDED_FROM_HOUR = 22
+UNATTENDED_TO_HOUR = 7
 MIN_FREE_GIB = 20          # the Mac finisher's pause line; the owner overlay wants 10 GiB plus 4 per build
 # Milestones are releases named by app version (owner, 2026-11-07; #3636): with no override, the lowest open
 # version ranks first, then the next ones, then every other milestone. The variable still forces an order.
@@ -171,6 +175,17 @@ def parse_time(s: str) -> dt.datetime:
 
 def utc_stamp(now: dt.datetime) -> str:
     return now.astimezone(dt.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+
+
+def window_hold(local: dt.datetime) -> Optional[str]:
+    """The reason to hold because it is daytime on the owner's Mac, or None inside the overnight window.
+    `local` is the Mac's local time. The window runs from UNATTENDED_FROM_HOUR across midnight to UNATTENDED_TO_HOUR."""
+    if os.environ.get('SM_UNATTENDED_ANYTIME') == '1':
+        return None
+    if local.hour >= UNATTENDED_FROM_HOUR or local.hour < UNATTENDED_TO_HOUR:
+        return None
+    return (f'daytime on the owner\'s Mac ({local:%H:%M} local): unattended runs go only from '
+            f'{UNATTENDED_FROM_HOUR}:00 to {UNATTENDED_TO_HOUR}:00')
 
 
 def pacing_hold(gate, now: dt.datetime, dial: dict, usage_info: dict, free_bytes: Optional[int],
@@ -839,9 +854,10 @@ class Ops:
                  run: Callable = default_run, claude: Optional[Callable] = None,
                  now: Callable = now_utc, alive: Callable = pid_alive,
                  free_bytes: Optional[Callable] = None, memory_ok: Callable = memory_normal,
-                 token: Callable = keychain_token, echo: bool = True, ledger_dir: Optional[Path] = None):
+                 window: Callable = window_hold, token: Callable = keychain_token, echo: bool = True, ledger_dir: Optional[Path] = None):
         self.home, self.repo_root, self.own_root = home, repo_root, own_root
         self.run, self.now, self.alive, self.memory_ok = run, now, alive, memory_ok
+        self.window = window
         self.claude = claude or (lambda wt, prompt, transcript, out_dir: default_claude(
             wt, prompt, transcript, out_dir, token))
         self.free_bytes = free_bytes or (lambda: shutil.disk_usage(str(Path.home())).free)
@@ -1114,7 +1130,8 @@ def tick(ops: Ops, dry_run: bool = False, spawn: Optional[Callable] = None) -> d
             path.unlink(missing_ok=True)
 
     slot = free_slot(live, MAX_WORKERS)
-    hold = pacing_hold(gate, now, dial, usage_info, free, ops.memory_ok()) or store_hold(ops, lift=not dry_run)
+    hold = (ops.window(now.astimezone()) or pacing_hold(gate, now, dial, usage_info, free, ops.memory_ok())
+            or store_hold(ops, lift=not dry_run))
     if hold:
         decision['why'] = f'holding: {hold}'
     elif busy >= dial['threads']:

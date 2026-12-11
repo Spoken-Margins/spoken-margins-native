@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import textwrap
 import unittest
 import unittest.mock
@@ -365,7 +366,7 @@ class TickOps(w.Ops):
     def __init__(self, tmp, dial=DIAL, usage_pct=50, comments=(), issues=(), prs=(), halted=False, design=(), **kw):
         super().__init__(home=Path(tmp) / 'home', repo_root=w.REPO_ROOT, now=lambda: NOW, alive=lambda pid: True,
                          free_bytes=kw.pop('free_bytes', lambda: 500 * 2**30), memory_ok=kw.pop('memory_ok', lambda: True),
-                         echo=False, ledger_dir=Path(tmp) / 'ledger', **kw)
+                         echo=False, ledger_dir=Path(tmp) / 'ledger', window=kw.pop('window', lambda local: None), **kw)
         self.dial, self.thread_comments = dial, list(comments)
         self.issue_list, self.pr_list = list(issues), list(prs)
         self.design_list = list(design)
@@ -399,6 +400,39 @@ class TickOps(w.Ops):
     def issue(self, number): return next(i for i in self.issue_list if i['number'] == number)
     def open_prs(self): return self.pr_list
     def pull(self, number): return next(p for p in self.pr_list if p['number'] == number)
+
+
+class WindowHoldTests(unittest.TestCase):
+    """The owner's rule, 2026-12-11: unattended runs on his Mac only from 22:00 to 07:00 local time."""
+
+    def at(self, hour, minute=0):
+        return dt.datetime(2026, 12, 11, hour, minute)
+
+    def test_overnight_is_open_across_midnight(self):
+        for hour in (22, 23, 0, 3, 6):
+            self.assertIsNone(w.window_hold(self.at(hour, 59 if hour == 6 else 0)), hour)
+
+    def test_daytime_holds_with_the_reason(self):
+        for hour, minute in ((7, 0), (12, 40), (18, 0), (21, 59)):
+            reason = w.window_hold(self.at(hour, minute))
+            self.assertIn('daytime', reason, (hour, minute))
+            self.assertIn('22:00 to 7:00', reason)
+
+    def test_one_run_by_hand_can_lift_it(self):
+        with unittest.mock.patch.dict(os.environ, {'SM_UNATTENDED_ANYTIME': '1'}):
+            self.assertIsNone(w.window_hold(self.at(12)))
+
+    def test_a_tick_in_the_daytime_starts_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ops = TickOps(tmp, issues=[issue(7)], window=w.window_hold)
+            ops.now = lambda: dt.datetime(2026, 12, 11, 17, 40, tzinfo=dt.timezone.utc)
+            with unittest.mock.patch.dict(os.environ, {'TZ': 'America/Chicago'}):
+                time.tzset()
+                started = []
+                decision = w.tick(ops, spawn=lambda o, slot, number, kind: started.append(number) or 1)
+            time.tzset()
+        self.assertEqual(started, [])
+        self.assertIn('daytime', decision['why'])
 
 
 class TickTests(unittest.TestCase):
