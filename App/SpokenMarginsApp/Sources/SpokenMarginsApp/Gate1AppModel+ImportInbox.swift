@@ -148,6 +148,9 @@ extension Gate1AppModel {
                 let handoffStore = try resolvedBrowserTextHandoffStore()
                 let handoff = try await Self.offMain { try handoffStore.handoff(payloadID: payloadID) }
                 noteShareSetupSeen(payloadID: payloadID) // read: setup is done whatever the import does (#5837)
+                // Before the launch's Library read decides whether the pick is owed, the claim is only provisional: a
+                // toolbar share on a later launch must still open and play its page, so wait for the decision (#5626).
+                await firstRunArrivalSink?.launchDecided(ceiling: .seconds(10))
                 // With something in Now Playing the import still shows its item and never touches playback (#1437).
                 let hadSession = hasActiveSession
                 // While the first-run pick claims what arrives, the page joins its arrival: no item screen, no start (#5626).

@@ -5,7 +5,10 @@ import SessionKit
 @MainActor
 protocol FirstRunArrivalSink: AnyObject {
     /// True from launch until the pick is spent, while the pick may be owed: what arrives is the pick's to show.
+    /// False while a "Save pages from Safari" coach is open: its Saved state is the confirmation (#5837).
     var isClaiming: Bool { get }
+    /// Returns once the launch has decided whether the pick is owed (at once when it has), or after `ceiling`.
+    func launchDecided(ceiling: Duration) async
     /// `fileDates`: each handoff's file date; the card is the newest by it.
     func arrivalListed(_ ids: [String], fileDates: [String: Date])
     /// `sourceURL`: the handoff's link as shared; the arrival takes the host from it as the source line does.
@@ -47,14 +50,38 @@ final class FirstRunArrivalFeed: ObservableObject, FirstRunArrivalSink {
     private var knownIds = Set<String>()
     /// The ids an earlier, killed launch held, read before this launch's own arrivals can overwrite the key.
     private let previouslyHeld: [String]
+    /// Whether a "Save pages from Safari" coach is up. Its practice share is the coach's to confirm: fed to the
+    /// arrival, the card's appearance would close the article sheet the coach sits on (#5837, J11 step 5).
+    private let coachIsOpen: @MainActor () -> Bool
 
-    init(defaults: UserDefaults = .standard, pickSeen: Bool) {
+    init(defaults: UserDefaults = .standard, pickSeen: Bool,
+         coachIsOpen: @escaping @MainActor () -> Bool = { ShareSetupWatch.shared.isCoachOpen }) {
         self.defaults = defaults
+        self.coachIsOpen = coachIsOpen
         previouslyHeld = defaults.stringArray(forKey: Self.heldItemIdsKey) ?? []
         claim = pickSeen ? .off : .undecided
     }
 
-    var isClaiming: Bool { claim != .off }
+    var isClaiming: Bool { claim != .off && !coachIsOpen() }
+
+    private var decisionWaiters: [CheckedContinuation<Void, Never>] = []
+
+    func launchDecided(ceiling: Duration) async {
+        guard claim == .undecided else { return }
+        // The ceiling is a backstop, not the wait: a launch that never decides (no pick guide) must not keep the share.
+        let backstop = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: ceiling)
+            self?.resumeDecisionWaiters()
+        }
+        await withCheckedContinuation { decisionWaiters.append($0) }
+        backstop.cancel()
+    }
+
+    private func resumeDecisionWaiters() {
+        let waiting = decisionWaiters
+        decisionWaiters = []
+        waiting.forEach { $0.resume() }
+    }
 
     /// What the pick screen shows in place of its question and tiles; nil for the plain pick.
     func shown(accessibilitySize: Bool) -> FirstRunArrival.Shown? {
@@ -65,6 +92,7 @@ final class FirstRunArrivalFeed: ObservableObject, FirstRunArrivalSink {
     /// The launch's Library read is in: whether this launch owes the pick. `postHeld` posts today's banner for items
     /// an earlier claim held when the app was killed before a choice.
     func decideLaunch(pickOwed: Bool, existingItemIds: Set<String>, postHeld: ([String]) -> Void) {
+        defer { resumeDecisionWaiters() }
         if pickOwed {
             guard claim != .off else { return }
             claim = .claiming

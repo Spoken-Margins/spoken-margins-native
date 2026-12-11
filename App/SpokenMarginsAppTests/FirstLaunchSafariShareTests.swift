@@ -136,6 +136,47 @@ final class FirstLaunchSafariShareTests: XCTestCase {
         XCTAssertEqual(addedBanners, [])
     }
 
+    /// J11 step 5 (#5837): the coach's practice share, made from the article sheet on the pick, is the coach's to
+    /// confirm. Fed to the arrival, the card appeared and its `onArrive` closed the sheet, and the coach with it.
+    func testACoachsPracticeShareOnThePickStaysWithTheCoach() async throws {
+        let (model, guide, drawer, arrival) = try launch(defaults: try freshDefaults())
+        drawer.noteLaunch(of: model)
+        drawer.settleFirstRun(at: .library)
+        XCTAssertTrue(guide.showsPick)
+        guide.openSheet = .article
+        let watch = ShareSetupWatch.shared
+        let arrivedBefore = watch.arrivedItemIds.count
+        watch.coachAppeared()
+        defer { watch.coachDisappeared() }
+
+        await drain(model)
+
+        // A card would fire FirstRunArrivalSlot's onArrive, which closes the article sheet and the coach on it.
+        XCTAssertNil(arrival.shown(accessibilitySize: false), "the card took over from the coach")
+        XCTAssertEqual(guide.openSheet, .article)
+        XCTAssertEqual(Array(watch.arrivedItemIds.dropFirst(arrivedBefore)), [Self.itemID], "the coach never heard of the page")
+        XCTAssertEqual(addedBanners, [], "a banner drew over the coach")
+    }
+
+    /// A Safari toolbar share waits for the launch to decide whether the pick is owed before it picks its path: on a
+    /// later launch it opens and plays its page as before, instead of joining a claim that turns out not to be owed.
+    func testAToolbarShareWaitsForTheLaunchDecision() async throws {
+        let arrival = FirstRunArrivalFeed(defaults: try freshDefaults(), pickSeen: false, coachIsOpen: { false })
+        let decided = DecidedFlag()
+        let waiter = Task { @MainActor in
+            await arrival.launchDecided(ceiling: .seconds(60))
+            decided.value = true
+        }
+        await Task.yield()
+        XCTAssertFalse(decided.value, "the share went on before the launch was decided")
+        arrival.decideLaunch(pickOwed: false, existingItemIds: []) { _ in }
+        await waiter.value
+        XCTAssertTrue(decided.value)
+        XCTAssertFalse(arrival.isClaiming, "a launch that owes no pick still claimed the share")
+        // Decided already: no wait at all.
+        await arrival.launchDecided(ceiling: .seconds(60))
+    }
+
     func testAListenerWhoSawThePickGetsTodaysBannerAndNoArrival() async throws {
         let (model, _, drawer, arrival) = try launch(defaults: try freshDefaults(), pickSeen: true)
         drawer.noteLaunch(of: model)
@@ -163,4 +204,9 @@ final class FirstLaunchSafariShareTests: XCTestCase {
         XCTAssertEqual(addedBanners.count, 1, "messages: \(messages)")
         XCTAssertNil(defaults.stringArray(forKey: FirstRunArrivalFeed.heldItemIdsKey))
     }
+}
+
+@MainActor
+private final class DecidedFlag {
+    var value = false
 }
