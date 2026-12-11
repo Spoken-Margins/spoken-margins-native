@@ -2455,7 +2455,7 @@ struct PlaybackScreen: View {
                             TimelineRow(
                                 percent: margin.resolution.localMediaTimeMs.map(formatPlaybackTime) ?? "SHR",
                                 title: "Shared Margin · \(SharedPacketArrival.senderName(layer.displayLabel) ?? "a friend")",
-                                subtitle: margin.approvedTranscript
+                                subtitle: margin.shownTranscript
                             )
                         }
                         .buttonStyle(.plain)
