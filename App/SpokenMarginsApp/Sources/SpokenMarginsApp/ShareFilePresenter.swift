@@ -32,6 +32,15 @@ enum ShareFilePresenter {
         top.present(controller, animated: true)
     }
 
+    /// The same, telling `completion` which activity the listener picked (iOS gives an extension's bundle identifier) and
+    /// whether it finished. "Save pages from Safari" (#5837) reads it to tell a save to Spoken Margins from a cancel.
+    static func presentReportingActivity(items: [Any], completion: @escaping (_ activityType: String?, _ completed: Bool) -> Void) {
+        guard let top = topViewController() else { return completion(nil, false) }
+        let controller = makeController(items: items, anchoredIn: top.view)
+        controller.completionWithItemsHandler = { activityType, completed, _, _ in completion(activityType?.rawValue, completed) }
+        top.present(controller, animated: true)
+    }
+
     /// The sheet itself, apart from presenting it, so a test can check what it carries and how it is anchored.
     static func makeController(fileURL: URL, anchoredIn view: UIView) -> UIActivityViewController {
         makeController(items: activityItems(for: fileURL), anchoredIn: view)

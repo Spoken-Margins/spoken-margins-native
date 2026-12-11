@@ -208,6 +208,9 @@ public enum PendingHandoffDrain {
         /// Links whose host couldn't be found, left waiting only because the network hadn't reported yet, so nobody
         /// knew if the phone was online (#5640). Online they would have failed.
         public var undecidedWaitingCount = 0
+        /// A payload this pass read came from the share sheet (`ShareSetupRule`), whatever its outcome: "Save pages
+        /// from Safari" counts as done even when the link waits for internet or fails (#5837).
+        public var shareSetupSeen = false
         public var waitingCount: Int { outcomes.filter { $0.outcome == .waitingForNetwork }.count }
         public var quarantinedCount: Int {
             outcomes.filter {
@@ -250,10 +253,17 @@ public enum PendingHandoffDrain {
         storeOutcome: (any Error) -> PendingHandoffOutcome? = { _ in nil },
         network: () -> PendingHandoffNetworkState = { .unknown },
         onlineFailures: PendingHandoffOnlineFailures? = nil,
-        record: (String, PendingHandoffOutcome) -> Void = { _, _ in }
+        record: (String, PendingHandoffOutcome) -> Void = { _, _ in },
+        arrival: (String) async -> ShareArrival? = { _ in nil },
+        onShareSetupSeen: () -> Void = {}
     ) async -> Report {
         var report = Report()
         for payloadID in payloadIDs {
+            // Read before the import, so the setup counts at once and whatever the import does (#5837).
+            if let read = await arrival(payloadID), ShareSetupRule.counts(read) {
+                if !report.shareSetupSeen { onShareSetupSeen() }
+                report.shareSetupSeen = true
+            }
             let outcome: PendingHandoffOutcome
             do {
                 try await importPayload(payloadID)
