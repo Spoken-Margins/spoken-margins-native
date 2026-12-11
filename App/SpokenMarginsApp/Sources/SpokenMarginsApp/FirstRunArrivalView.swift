@@ -259,7 +259,7 @@ struct FirstRunArrivalView: View {
     private func placeholderBar(height: CGFloat, fraction: CGFloat) -> some View {
         GeometryReader { proxy in
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(AppColors.border.opacity(0.7))
+                .fill(AppColors.border.opacity(0.75))
                 .frame(width: proxy.size.width * fraction, height: height)
                 .frame(maxHeight: .infinity)
         }
@@ -417,6 +417,12 @@ struct FirstRunArrivalArt: View {
 private struct FirstRunArrivalMiniPage: View {
     let isPDF: Bool
 
+    /// The page's title rule: an `ochre` fill on a PDF (a fill, never text), the text colour otherwise.
+    private var ruleColor: Color {
+        if isPDF { return AppColors.ochre }
+        return AppColors.text
+    }
+
     var body: some View {
         UnevenRoundedRectangle(
             topLeadingRadius: isPDF ? 4 : 6, bottomLeadingRadius: 6, bottomTrailingRadius: 6,
@@ -424,7 +430,7 @@ private struct FirstRunArrivalMiniPage: View {
             .fill(AppColors.panel)
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Capsule().fill(isPDF ? AppColors.ochre : AppColors.text).frame(width: isPDF ? 19 : 26, height: isPDF ? 3 : 4)
+                    Capsule().fill(ruleColor).frame(width: isPDF ? 19 : 26, height: isPDF ? 3 : 4)
                     ForEach(0..<3, id: \.self) { _ in
                         Capsule().fill(AppColors.border).frame(width: 22, height: 3)
                     }

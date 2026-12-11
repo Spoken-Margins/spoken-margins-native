@@ -306,7 +306,7 @@ extension Gate1AppModel {
                     case .refused(let message):
                         transcriptRefusals.append(message)
                         transcriptRefusalIds.append(arrivalId)
-                        firstRunArrivalSink?.arrivalFailed(arrivalId, reason: message.localizedDescription)
+                        firstRunArrivalSink?.arrivalFailed(arrivalId, reason: ListenerErrorText.message(for: message))
                     case .ordinary:
                         // The item write keeps its label; the Library read after it runs off the main thread (#2256).
                         let imported = try hangTelemetry.labels.scoped("pendingBrowserTextImport") {
@@ -334,7 +334,7 @@ extension Gate1AppModel {
                         diagnostics["pendingBrowserTextPayload:\(payloadID)"] = "quarantined:\(SafeErrorText.describe(error))"
                         failedSharedArticles += 1
                         failedArticleIds.append(arrivalId)
-                        firstRunArrivalSink?.arrivalFailed(arrivalId, reason: error.localizedDescription)
+                        firstRunArrivalSink?.arrivalFailed(arrivalId, reason: ListenerErrorText.message(for: error))
                     } catch {
                         diagnostics["pendingBrowserTextPayload:\(payloadID)"] = "quarantine_failed:\(SafeErrorText.describe(error))"
                     }
@@ -353,7 +353,7 @@ extension Gate1AppModel {
         for refusal in transcripts.refusals {
             let id = "transcript:\(UUID().uuidString)"
             transcriptRefusalIds.append(id)
-            firstRunArrivalSink?.arrivalFailed(id, reason: refusal.localizedDescription)
+            firstRunArrivalSink?.arrivalFailed(id, reason: ListenerErrorText.message(for: refusal))
         }
 
         // MP3, M4A and M4B files the share extension copied unread, imported as a pick from Files is (#5683).
@@ -422,7 +422,7 @@ extension Gate1AppModel {
             case .quarantined(let reason), .notPlayable(let reason): firstRunArrivalSink?.arrivalFailed(arrivalId, reason: reason)
             case .needsSignIn(let documentURL):
                 privateDocId = arrivalId
-                firstRunArrivalSink?.arrivalFailed(arrivalId, reason: GoogleDocNeedsSignInError(documentURL: documentURL).localizedDescription)
+                firstRunArrivalSink?.arrivalFailed(arrivalId, reason: ListenerErrorText.message(for: GoogleDocNeedsSignInError(documentURL: documentURL)))
             case .imported, .deletedInvalidPayload, .missing: break // an import is told as it lands; the rest drop at the pass's end
             }
         }

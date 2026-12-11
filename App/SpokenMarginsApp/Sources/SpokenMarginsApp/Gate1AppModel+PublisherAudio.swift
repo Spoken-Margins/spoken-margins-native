@@ -68,7 +68,7 @@ extension Gate1AppModel {
             }
             return true
         } catch {
-            firstRunArrivalSink?.arrivalFailed("text:" + payloadID, reason: error.localizedDescription)
+            firstRunArrivalSink?.arrivalFailed("text:" + payloadID, reason: ListenerErrorText.message(for: error))
             postImportBanner(about: ["text:" + payloadID]) { [weak self] in self?.reportFailure(error, context: "Browser text import failed") }
             return false
         }
