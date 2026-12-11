@@ -63,6 +63,26 @@ final class FriendCardLeavingLayoutTests: XCTestCase {
         )
     }
 
+    /// Sam resent, so Sam has a card above Ben's and one below it. Scrolled into Ben's card at AX5, "Hide this sender" on
+    /// Sam takes both: the page loses the height of the card above too, and the screen stays on Ben's card.
+    func testAtAX5ASendersCardAboveTheScreenGoingKeepsTheScreenOnTheCardBetween() async throws {
+        let (model, coordinator) = try openItemWithFriends(["sam-1", "ben", "sam-2"], sameSender: ["sam-1", "sam-2"])
+        let mounted = try mount(model: model, coordinator: coordinator, size: .accessibilityExtraExtraExtraLarge)
+        defer { mounted.close() }
+        let scroll = try await pageScrollView(mounted)
+        let ben = try await mounted.waitForNode("Ben's card") { $0.identifier == provenanceID("ben") }
+        try await scrollContent(scroll, in: mounted, toTop: windowFrame(ben, in: mounted).minY - cardPadding + 400)
+
+        try await hideSender(of: "sam-1", alsoGone: ["sam-2"], model: model, coordinator: coordinator)
+
+        let after = try await settledNode(mounted, scroll, "Ben's card") { $0.identifier == provenanceID("ben") }
+        let shown = shownFrame(of: scroll, in: mounted.window)
+        XCTAssertTrue(
+            after.frame.minY >= shown.minY - 1 && after.frame.minY <= shown.minY + 120,
+            "Ben's card heads the screen: its top at \(after.frame.minY), the shown part \(shown.minY)...\(shown.maxY)"
+        )
+    }
+
     /// At the default size, with Ana's top on screen just under the bar, the page stays put and Ben's card moves up into
     /// her card's place.
     func testAtTheDefaultSizeACardWhoseTopIsOnScreenLeavesThePageWhereItIs() async throws {
@@ -74,6 +94,8 @@ final class FriendCardLeavingLayoutTests: XCTestCase {
         try await scrollContent(scroll, in: mounted, toTop: windowFrame(ana, in: mounted).minY - cardPadding - 30)
         let offset = scroll.contentOffset.y
         let anaTop = try XCTUnwrap(windowNode(mounted, provenanceID("ana"))).frame.minY
+        let shownBefore = shownFrame(of: scroll, in: mounted.window)
+        XCTAssertEqual(anaTop, shownBefore.minY + cardPadding + 30, accuracy: 2, "the page scrolled so Ana's card is 30 pt on screen")
 
         try await hideSender(of: "ana", model: model, coordinator: coordinator)
 
@@ -81,11 +103,8 @@ final class FriendCardLeavingLayoutTests: XCTestCase {
         let shown = shownFrame(of: scroll, in: mounted.window)
         XCTAssertTrue(shown.contains(CGPoint(x: ben.frame.midX, y: ben.frame.minY + 1)),
                       "Ben's card is on screen: its top at \(ben.frame.minY), the shown part \(shown.minY)...\(shown.maxY)")
-        let maxOffset = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
-        if offset <= maxOffset {
-            XCTAssertEqual(scroll.contentOffset.y, offset, accuracy: 1, "the page did not move")
-            XCTAssertEqual(ben.frame.minY, anaTop, accuracy: 2, "Ben's card took Ana's place")
-        }
+        XCTAssertEqual(scroll.contentOffset.y, offset, accuracy: 1, "the page did not move")
+        XCTAssertEqual(ben.frame.minY, anaTop, accuracy: 2, "Ben's card took Ana's place")
     }
 
     /// Two friends at AX5, Ana's card top `cardTopAboveTheScreen` points above the visible part; Ana's card goes, and
@@ -112,14 +131,17 @@ final class FriendCardLeavingLayoutTests: XCTestCase {
 
     // MARK: - Fixtures
 
-    /// "item-pill" with one friend's card per id, each from its own sender and named for it; the screen open on it.
-    private func openItemWithFriends(_ ids: [String]) throws -> (Gate1AppModel, Build23SharingCoordinator) {
+    /// "item-pill" with one friend's card per id, each from its own sender (the ids in `sameSender` share one) and named
+    /// for it; the screen open on it.
+    private func openItemWithFriends(_ ids: [String], sameSender: Set<String> = []) throws -> (Gate1AppModel, Build23SharingCoordinator) {
+        let sharedSender = UUID().uuidString.replacingOccurrences(of: "-", with: "")
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
         self.model = model
         model.resetAndSeed()
         let store = try XCTUnwrap(model.store)
         for id in ids {
-            let sender = UUID().uuidString.replacingOccurrences(of: "-", with: "") // 32 characters: a valid sender id
+            // 32 characters: a valid sender id.
+            let sender = sameSender.contains(id) ? sharedSender : UUID().uuidString.replacingOccurrences(of: "-", with: "")
             let layer = ImportedCommentaryLayer(
                 id: id, itemId: "item-pill", packageDigest: "digest-\(UUID().uuidString)", packageId: "package-\(id)",
                 itemIdentity: SharedItemIdentity(itemType: .text, title: "Source"),
@@ -141,11 +163,13 @@ final class FriendCardLeavingLayoutTests: XCTestCase {
     }
 
     /// "Hide this sender", confirmed: the card goes once the item is read again.
-    private func hideSender(of layerID: String, model: Gate1AppModel, coordinator: Build23SharingCoordinator) async throws {
+    private func hideSender(of layerID: String, alsoGone: [String] = [], model: Gate1AppModel,
+                            coordinator: Build23SharingCoordinator) async throws {
+        let gone = Set([layerID] + alsoGone)
         coordinator.send(.hideSender(layerID: layerID))
         await model.settleItemReload()
-        try await pollUntil(timeout: .seconds(20)) { !coordinator.importedLayers.contains { $0.id == layerID } }
-        XCTAssertFalse(coordinator.importedLayers.contains { $0.id == layerID }, "\(layerID)'s card went")
+        try await pollUntil(timeout: .seconds(20)) { !coordinator.importedLayers.contains { gone.contains($0.id) } }
+        XCTAssertFalse(coordinator.importedLayers.contains { gone.contains($0.id) }, "\(gone.sorted())'s cards went")
     }
 
     private func mount(model: Gate1AppModel, coordinator: Build23SharingCoordinator, size: UIContentSizeCategory) throws -> MountedTree {

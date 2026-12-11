@@ -26,13 +26,10 @@ final class FriendCardsPlace {
 
     fileprivate func card(_ layerID: String, at edges: Edges) { self.edges[layerID] = edges }
 
-    /// Moves the page when a card the screen was on has left; otherwise leaves it where it is.
+    /// Moves the page when a card has left from the screen's top or above it; otherwise leaves it where it is.
     func cardsChanged(from before: FriendCardLeaving.Cards, to after: FriendCardLeaving.Cards, page: ScrollViewProxy) {
-        let holding = Set(before.cardIds.filter { id in
-            guard let card = edges[id] else { return false }
-            return FriendCardLeaving.Position(top: Double(card.top), bottom: Double(card.bottom)) == .holdsScreen
-        })
-        let target = FriendCardLeaving.target(from: before, to: after, holdingScreen: holding)
+        let positions = edges.mapValues { FriendCardLeaving.Position(top: Double($0.top), bottom: Double($0.bottom)) }
+        let target = FriendCardLeaving.target(from: before, to: after, positions: positions)
         edges = edges.filter { after.cardIds.contains($0.key) }
         switch target {
         case .card(let layerID): page.scrollTo(Self.cardID(layerID), anchor: .top)
