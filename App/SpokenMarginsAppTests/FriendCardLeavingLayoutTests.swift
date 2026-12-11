@@ -117,7 +117,7 @@ final class FriendCardLeavingLayoutTests: XCTestCase {
         let scroll = try await pageScrollView(mounted)
         let ana = try await mounted.waitForNode("Ana's card") { $0.identifier == provenanceID("ana") }
         let benBefore = try XCTUnwrap(windowNode(mounted, provenanceID("ben")))
-        XCTAssertGreaterThan(benBefore.frame.minY - ana.frame.minY, 700, "at AX5 a card is taller than the screen: the report's case")
+        XCTAssertGreaterThan(benBefore.frame.minY - windowFrame(ana, in: mounted).minY, 700, "at AX5 a card is taller than the screen: the report's case")
 
         try await scrollContent(scroll, in: mounted, toTop: windowFrame(ana, in: mounted).minY - cardPadding + cardTopAboveTheScreen)
         try await hideSender(of: "ana", model: model, coordinator: coordinator)
@@ -205,13 +205,16 @@ final class FriendCardLeavingLayoutTests: XCTestCase {
         return try XCTUnwrap(found, "the item page's scroll view")
     }
 
-    /// Scrolls so the point at `windowY` (read at the current offset) sits at the top of the shown part.
+    /// Scrolls so the point at `windowY` (read at the current offset) sits at the top of the shown part. The page must
+    /// reach that far: an offset held at the end would test another case than the test's name.
     private func scrollContent(_ scroll: UIScrollView, in mounted: MountedTree, toTop windowY: CGFloat) async throws {
         let shown = shownFrame(of: scroll, in: mounted.window)
         let maxOffset = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
-        let target = min(scroll.contentOffset.y + windowY - shown.minY, maxOffset)
-        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: target), animated: false)
+        let target = scroll.contentOffset.y + windowY - shown.minY
+        XCTAssertLessThanOrEqual(target, maxOffset + 1, "the page reaches the asked-for place")
+        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: min(target, maxOffset)), animated: false)
         try await settle(scroll)
+        XCTAssertEqual(scroll.contentOffset.y, min(target, maxOffset), accuracy: 1, "the page stayed where it was scrolled")
     }
 
     /// Waits on the state: the offset and the content size the same on three reads in a row.
