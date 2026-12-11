@@ -200,7 +200,7 @@ final class Gate1FlowUITests: XCTestCase {
         // Opened from the player, Export's Back returns to the player (#5601); Library then shows the mini-player.
         app.buttons["export.home.button"].tap()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 4))
-        app.buttons["playback.home.button"].tap()
+        app.buttons["playback.exit.button"].tap()
         XCTAssertTrue(element("home.screen").waitForExistence(timeout: 4))
         XCTAssertTrue(element("miniPlayer.bar").waitForExistence(timeout: 4))
         XCTAssertTrue(element("miniPlayer.close.button").exists)
@@ -390,8 +390,9 @@ final class Gate1FlowUITests: XCTestCase {
         let timelineButton = scrollToElement("playback.timeline.button")
         XCTAssertEqual(timelineButton.label, "Timeline")
         XCTAssertFalse(timelineButton.label.contains("\n"))
-        // Export is on the player's own row, beside Share, since #5601 (it was inside Listening options, #2717).
-        XCTAssertTrue(scrollToButtonIdentified("playback.export.button").isHittable)
+        // Mid-item Export is in the ⋯ at the top right, and Share beside it, since #6166; both come into the dock with
+        // Mark complete at the end of an item.
+        XCTAssertFalse(app.buttons["playback.export.button"].exists, "Export is in the dock only at the end of an item")
         XCTAssertEqual(app.buttons.matching(identifier: "playback.shareMargins.button").count, 1, "One Share on the player")
 
         let playbackScroll = app.scrollViews.firstMatch
@@ -535,7 +536,7 @@ final class Gate1FlowUITests: XCTestCase {
         XCTAssertTrue(seededStart.waitForExistence(timeout: 4))
         seededStart.tap()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
-        app.buttons["playback.home.button"].tap()
+        app.buttons["playback.exit.button"].tap()
 
         XCTAssertTrue(element("home.screen").waitForExistence(timeout: 4))
         let miniPlayer = element("miniPlayer.bar")
@@ -586,7 +587,7 @@ final class Gate1FlowUITests: XCTestCase {
         // mini player by design (NarrationOwnership.miniPlayerVisibility, "session_finished"), so the bar was gone by
         // the second Following visit. A paused session is still Now Playing, which is what the tabs must keep.
         pausePlaybackIfNeeded()
-        app.buttons["playback.home.button"].tap()
+        app.buttons["playback.exit.button"].tap()
         XCTAssertTrue(element("miniPlayer.bar").waitForExistence(timeout: 4))
         assertMiniPlayerClearsRootNavigation()
 
@@ -942,7 +943,7 @@ final class Gate1FlowUITests: XCTestCase {
         captureScreen(named: "second-edition-native-accessibility-size")
         XCTAssertFalse(element("playback.sleepTimer.button").exists, "Maximum native Dynamic Type did not activate the accessible control layout")
         let viewport = app.windows.firstMatch.frame
-        for id in ["playback.play.button", "playback.interject.button", "playback.options.button"] {
+        for id in ["playback.play.button", "playback.interject.button", "playback.exit.button"] {
             let control = element(id)
             XCTAssertTrue(control.waitForExistence(timeout: 4), id)
             XCTAssertTrue(control.isHittable, "\(id) requires scrolling past content")
@@ -1020,7 +1021,7 @@ final class Gate1FlowUITests: XCTestCase {
         pausePlaybackIfNeeded()
         // The Export menu shows once a Margin of the listener's own exists (#5873); the fixture holds none.
         saveWrittenMarginOnPlayback("A Margin to export.")
-        app.buttons["playback.home.button"].tap()
+        app.buttons["playback.exit.button"].tap()
         XCTAssertTrue(element("library.screen").waitForExistence(timeout: 4))
 
         tapRoot("Margins")
@@ -1059,7 +1060,7 @@ final class Gate1FlowUITests: XCTestCase {
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
         pausePlaybackIfNeeded()  // so the article can't run out while the Export menu is open (#5884)
         saveWrittenMarginOnPlayback("A Margin to export.") // the Export menu needs one of your own (#5873)
-        scrollToElement("playback.home.button").tap()
+        scrollToElement("playback.exit.button").tap()
         XCTAssertTrue(element("library.screen").waitForExistence(timeout: 4))
         tapRoot("Margins")
         scrollToElement("margins.exportMenu.button").tap()
@@ -1079,9 +1080,20 @@ final class Gate1FlowUITests: XCTestCase {
         app.descendants(matching: .any)[identifier]
     }
 
+    /// Export from the player (#6166): on the end line once Mark complete is offered, otherwise the ⋯'s item. Callers
+    /// pause first, so the menu is not opened while the seeded article plays (#5884).
     private func openPlaybackExport() {
-        let export = scrollToElement("playback.export.button") // on the player's row since #5601
-        XCTAssertTrue(export.isHittable)
+        let onEndLine = app.buttons["playback.export.button"]
+        if onEndLine.exists {
+            XCTAssertTrue(onEndLine.isHittable)
+            onEndLine.tap()
+            return
+        }
+        let more = element("playback.paneMenu.button")
+        XCTAssertTrue(more.waitForExistence(timeout: 5), "The ⋯ at the top right is missing")
+        more.tap()
+        let export = app.buttons["playback.paneMenu.export"]
+        XCTAssertTrue(export.waitForExistence(timeout: 5), "The ⋯ has no Export")
         export.tap()
     }
 
@@ -1238,7 +1250,7 @@ final class Gate1FlowUITests: XCTestCase {
 
     private func openRootMarginsFromPlayback() {
         // Home sits in the secondary controls row, which can be below the fold at AX5.
-        scrollToButtonIdentified("playback.home.button").tap()
+        scrollToButtonIdentified("playback.exit.button").tap()
         tapRoot("Margins")
         XCTAssertTrue(element("margins.screen").waitForExistence(timeout: 4), "The Margins root did not open")
     }

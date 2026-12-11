@@ -5,10 +5,10 @@ import XCTest
 @testable import SpokenMarginsApp
 
 /// #5601: the owner saw two Share buttons on the Now tab at the end of an item ("End of the last scene", under a minute
-/// left) and no Export, and asked for it at least three times. The player had three Shares (the row's, one beside Mark
-/// complete and one under the Margin buttons once finished), all opening the same sheet, and Export only inside More.
-/// These mount the real playback screen and count what is drawn. `scripts/tests/test_playback_one_share.py` guards the
-/// same rule on every PR from the sources.
+/// left) and no Export, and asked for it at least three times. #6166 (2026-12-11): he found the row under play crowded
+/// and Now's top right empty, so Share and ⋯ moved to the top right, the row went, and Export and Share come into the
+/// dock with Mark complete. These mount the real playback screen and count what is drawn.
+/// `scripts/tests/test_playback_one_share.py` guards the same rule on every PR from the sources.
 @MainActor
 final class PlaybackWaysOutTests: XCTestCase {
     private static let phones: [(name: String, size: CGSize)] = [
@@ -16,6 +16,8 @@ final class PlaybackWaysOutTests: XCTestCase {
         ("iPhone SE class", CGSize(width: 375, height: 667)),
     ]
     private static let retiredShares = ["playback.share.button", "playback.finished.share.button"]
+    private static let retiredRow = ["playback.home.button", "playback.options.button"]
+    private static let endShare = PlaybackScreen.endLineShareIdentifier
     private static let queuedId = "ways-out-queued"
 
     private var automationWasEnabled: Int32?
@@ -28,27 +30,31 @@ final class PlaybackWaysOutTests: XCTestCase {
         if let automationWasEnabled { AccessibilityAutomation.set(automationWasEnabled) }
     }
 
-    /// Fails on the `main` before #5601: once finished, the screen drew the row's Share and a second labelled Share,
-    /// and no Export at all.
-    func testOneShareAndOneExportWhileListeningAndOnceFinished() async throws {
+    /// Near the end, and once finished: the top right's Share, and one end line with Export and its Share. Fails on the
+    /// `main` before #6166, whose row drew one Share and no end line.
+    func testAtTheEndTheEndLineDrawsExportAndShareBesideTheTopRightShare() async throws {
         for phase in [SessionPhase.itemPlayback, .finished] {
             for phone in Self.phones {
                 for typeSize: DynamicTypeSize in [.large, .xxxLarge, .accessibility3, .accessibility5] {
                     let name = "\(phone.name) \(typeSize) \(phase.rawValue)"
                     let mounted = try mount(makeModel(phase: phase, session: true), size: phone.size, typeSize: typeSize)
                     defer { mounted.close() }
-                    let share = try await mounted.waitForNode("Share in \(name)") { $0.identifier == "playback.shareMargins.button" }
+                    let end = try await mounted.waitForNode("End Share in \(name)") { $0.identifier == Self.endShare }
                     let nodes = mounted.nodes()
-                    XCTAssertEqual(nodes.filter { $0.identifier == "playback.shareMargins.button" }.count, 1, "\(name): Share count")
+                    XCTAssertEqual(nodes.filter { $0.identifier == "playback.shareMargins.button" }.count, 1, "\(name): top right Share")
+                    XCTAssertEqual(nodes.filter { $0.identifier == Self.endShare }.count, 1, "\(name): end Share")
                     XCTAssertEqual(nodes.filter { $0.identifier == "playback.export.button" }.count, 1, "\(name): Export count")
-                    for retired in Self.retiredShares {
+                    XCTAssertEqual(nodes.filter { $0.identifier == "playback.markComplete.button" }.count,
+                                   phase == .finished ? 0 : 1, "\(name): Mark complete")
+                    for retired in Self.retiredShares + Self.retiredRow {
                         XCTAssertFalse(nodes.contains { $0.identifier == retired }, "\(name): \(retired) is back")
                     }
                     let export = try XCTUnwrap(nodes.first { $0.identifier == "playback.export.button" })
-                    XCTAssertEqual(share.label, "Share Margins")
+                    XCTAssertEqual(end.label, "Share Margins")
                     XCTAssertEqual(export.label, "Export")
                     XCTAssertFalse(export.traits.contains(.notEnabled), "\(name): Export is dimmed with a session")
-                    for node in [share, export] {
+                    XCTAssertLessThan(abs(export.frame.midY - end.frame.midY), 2, "\(name): Export and Share are not one line")
+                    for node in [end, export] {
                         XCTAssertGreaterThanOrEqual(node.frame.height, TapTarget.minimum - 0.5, "\(name): \(node.label ?? "") under 44 pt")
                         XCTAssertGreaterThanOrEqual(node.frame.minX, -0.5, "\(name): \(node.label ?? "") starts left of the window")
                         XCTAssertLessThanOrEqual(node.frame.maxX, mounted.window.bounds.maxX + 0.5,
@@ -59,14 +65,24 @@ final class PlaybackWaysOutTests: XCTestCase {
         }
     }
 
-    /// At the default size the row shows words, Export and Share among them, on both phone sizes.
-    func testTheWordsRowIsShownAtTheDefaultSize() async throws {
+    /// Mid-item, Now draws Share only at the top right, Export only in the ⋯, and nothing under the transport.
+    func testMidItemShareIsAtTheTopRightAndNothingSitsUnderTheTransport() async throws {
         for phone in Self.phones {
-            let mounted = try mount(makeModel(phase: .itemPlayback, session: true), size: phone.size, typeSize: .large)
-            defer { mounted.close() }
-            _ = try await mounted.waitForNode("Export in \(phone.name)") { $0.identifier == "playback.export.button" }
-            XCTAssertTrue(mounted.nodes().contains { $0.identifier == "playback.secondaryRow.words" },
-                          "\(phone.name): the words row did not fit at the default size")
+            for typeSize: DynamicTypeSize in [.large, .accessibility5] {
+                let name = "\(phone.name) \(typeSize)"
+                let model = makeModel(phase: .itemPlayback, session: true)
+                model.snapshot.currentTextStart = 10
+                let mounted = try mount(model, size: phone.size, typeSize: typeSize)
+                defer { mounted.close() }
+                let share = try await mounted.waitForNode("Share in \(name)") { $0.identifier == "playback.shareMargins.button" }
+                let nodes = mounted.nodes()
+                XCTAssertTrue(nodes.contains { $0.identifier == "playback.paneMenu.button" }, "\(name): the ⋯ is missing")
+                for gone in [Self.endShare, "playback.export.button", "playback.markComplete.button"] + Self.retiredRow {
+                    XCTAssertFalse(nodes.contains { $0.identifier == gone }, "\(name): \(gone) is drawn mid-item")
+                }
+                let play = try XCTUnwrap(nodes.first { $0.identifier == "playback.play.button" })
+                XCTAssertLessThan(share.frame.maxY, play.frame.minY, "\(name): Share is not above the transport")
+            }
         }
     }
 
@@ -117,7 +133,7 @@ final class PlaybackWaysOutTests: XCTestCase {
     }
 
     /// Audit of bd8cae2: with an item queued, five icons, the speed and Next ran off a 375 pt phone above the default
-    /// text size. Every row control stays inside the window and none overlaps another.
+    /// text size. Since #6166: the transport with its flanks, and the end line, stay inside the window and none overlaps.
     func testWithAQueuedItemTheRowStaysInsideASmallPhone() async throws {
         for typeSize in [DynamicTypeSize.large, .xLarge, .xxxLarge, .accessibility3, .accessibility5] {
             let phone = Self.phones[1]
@@ -131,11 +147,14 @@ final class PlaybackWaysOutTests: XCTestCase {
             defer { PlayQueueController.update(model) { $0.clear() } }
             let mounted = try mount(model, size: phone.size, typeSize: typeSize)
             defer { mounted.close() }
-            _ = try await mounted.waitForNode("Next in \(name)") { $0.identifier == PlaybackQueueNextButton.identifier }
+            // At the end of the item the chapter row offers Next in queue, so the transport's own Next may be left out.
+            _ = try await mounted.waitForNode("End Share in \(name)") { $0.identifier == Self.endShare }
             let nodes = mounted.nodes()
             var frames: [(String, CGRect)] = []
-            for identifier in ["playback.home.button", "playback.rate.button", "playback.export.button",
-                               "playback.shareMargins.button", "playback.options.button", PlaybackQueueNextButton.identifier] {
+            let next = nodes.contains { $0.identifier == PlaybackQueueNextButton.identifier }
+                ? [PlaybackQueueNextButton.identifier] : ["playback.nextInQueue.button"]
+            for identifier in ["playback.rate.button", "playback.back.button", "playback.play.button", "playback.forward.button",
+                               "playback.markComplete.button", "playback.export.button", Self.endShare] + next {
                 guard let node = nodes.first(where: { $0.identifier == identifier }) else {
                     XCTFail("\(name): \(identifier) is missing")
                     continue

@@ -71,13 +71,14 @@ class VoiceOverLabelNitTests(unittest.TestCase):
         self.assertIn('.accessibilityLabel("Paste and add from clipboard")', action)
 
     def test_playback_has_one_button_called_library(self):
+        # Since #6166 the top-left button is the player's only way to the Library: it wears the Library's glyph and is
+        # called "Library" (#5036 called it "Back to Library" while the row under play had a second Library button).
         text = _read("PlaybackScreen.swift")
         exit_button = text[text.index("private func libraryExitButton("):]
         exit_button = exit_button[:exit_button.index(".accessibilityIdentifier(PlaybackLeadingControl.libraryExitIdentifier)")]
-        self.assertIn('.accessibilityLabel("Back to Library")', exit_button)
-        home = text[:text.index('accessibilityIdentifier("playback.home.button")')]
-        self.assertIn('.accessibilityLabel("Library")', home[-200:])
-
+        self.assertIn('.accessibilityLabel("Library")', exit_button)
+        self.assertIn('"books.vertical"', exit_button)
+        self.assertNotIn('"playback.home.button"', text)
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,10 +1,11 @@
 import SessionKit
 import SwiftUI
 
-/// The ⋯ at the top right of Timeline and Margins (#5803). Those panes draw the compact dock, so the row under play
-/// (Library, speed, Export, Share, More) isn't there; its controls are here instead, the owner's "hidden in a (...) button
-/// in the top right with share button being permanently available". Share is beside this menu, never in it. Library has
-/// no item: the back chevron at the top left does the same.
+/// The ⋯ at the top right of every pane (#5803; Now since #6166). Timeline and Margins draw the compact dock, so speed,
+/// Next in queue, Export and Mark complete are here, the owner's "hidden in a (...) button in the top right with share
+/// button being permanently available". On Now speed and Next flank the transport and Mark complete is in the dock, so
+/// the menu holds Export until the end line draws it, and Listening options. Share is beside this menu, never in it.
+/// Library has no item: the Library button at the top left does that.
 ///
 /// On its side the column has this menu on Now too (#5623). There Now's own row draws speed, Export and Mark complete
 /// while it fits, so the menu leaves them out (`includesNowRowItems` false), and holds them again once the row folds.
@@ -17,16 +18,28 @@ struct PlaybackPaneMenu<ExportItem: View>: View {
     let queuedNext: (title: String, isDisabled: Bool, play: () -> Void)?
     let markCompleteOffered: Bool
     let openListeningOptions: () -> Void
-    /// Speed, Export and Mark complete are in the menu: false only where Now's own row draws them.
-    let includesNowRowItems: Bool
+    /// Each is in the menu unless the pane draws it elsewhere: Now's landscape row (#5623), or Now upright (#6166).
+    let includesSpeed: Bool
+    let includesExport: Bool
+    let includesMarkComplete: Bool
     let exportItem: ExportItem
 
     init(queuedNext: (title: String, isDisabled: Bool, play: () -> Void)?, markCompleteOffered: Bool,
          includesNowRowItems: Bool = true,
          openListeningOptions: @escaping () -> Void, @ViewBuilder exportItem: () -> ExportItem) {
+        self.init(queuedNext: queuedNext, markCompleteOffered: markCompleteOffered, includesSpeed: includesNowRowItems,
+                  includesExport: includesNowRowItems, includesMarkComplete: includesNowRowItems,
+                  openListeningOptions: openListeningOptions, exportItem: exportItem)
+    }
+
+    init(queuedNext: (title: String, isDisabled: Bool, play: () -> Void)?, markCompleteOffered: Bool,
+         includesSpeed: Bool, includesExport: Bool, includesMarkComplete: Bool,
+         openListeningOptions: @escaping () -> Void, @ViewBuilder exportItem: () -> ExportItem) {
         self.queuedNext = queuedNext
         self.markCompleteOffered = markCompleteOffered
-        self.includesNowRowItems = includesNowRowItems
+        self.includesSpeed = includesSpeed
+        self.includesExport = includesExport
+        self.includesMarkComplete = includesMarkComplete
         self.openListeningOptions = openListeningOptions
         self.exportItem = exportItem()
     }
@@ -34,7 +47,7 @@ struct PlaybackPaneMenu<ExportItem: View>: View {
     var body: some View {
         Menu {
             // A picker, not Now's tap-to-cycle: a menu closes on each tap, so cycling would take a tap per step.
-            if includesNowRowItems {
+            if includesSpeed {
                 Picker(selection: rate) {
                     ForEach(SpeechRateRule.supportedMultipliers, id: \.self) { multiplier in
                         Text(String(format: "%.2f×", multiplier)).tag(multiplier)
@@ -59,8 +72,8 @@ struct PlaybackPaneMenu<ExportItem: View>: View {
                 .accessibilityHint("Starts it now. What is playing now keeps its place.")
                 .accessibilityIdentifier("playback.paneMenu.next")
             }
-            if includesNowRowItems { exportItem }
-            if includesNowRowItems, markCompleteOffered {
+            if includesExport { exportItem }
+            if includesMarkComplete, markCompleteOffered {
                 Button { model.markItemCompleted(id: model.selectedItem.id) } label: {
                     Label("Mark complete", systemImage: "checkmark.circle")
                 }

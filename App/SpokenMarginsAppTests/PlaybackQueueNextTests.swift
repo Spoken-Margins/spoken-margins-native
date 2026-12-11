@@ -6,8 +6,9 @@ import XCTest
 
 /// #5357: the owner's long Substack post, on its third section of about ten, showed Skim either side of the chapter
 /// title and nothing that reached the queue. The chapter row offers "Next in queue" only on an item's last stretch
-/// (#3914). The dock's bottom row now carries Next on every chapter while a queued item waits. These mount the real
-/// playback screen and read its accessibility tree.
+/// (#3914). The dock now carries Next on every chapter while a queued item waits: since #6166 at the right end of the
+/// transport, beside skip forward, and only while the chapter row isn't offering it. These mount the real playback
+/// screen and read its accessibility tree.
 @MainActor
 final class PlaybackQueueNextTests: XCTestCase {
     private static let phones: [(name: String, size: CGSize)] = [
@@ -15,9 +16,9 @@ final class PlaybackQueueNextTests: XCTestCase {
         ("iPhone SE class", CGSize(width: 375, height: 667)),
     ]
     private static let queuedId = "queue-next-queued"
+    /// The transport's row since #6166: speed, the skips, play, and Next.
     private static let rowIdentifiers = [
-        "playback.home.button", "playback.rate.button", "playback.export.button", "playback.shareMargins.button",
-        "playback.options.button",
+        "playback.rate.button", "playback.back.button", "playback.play.button", "playback.forward.button",
         PlaybackQueueNextButton.identifier,
     ]
 
@@ -69,13 +70,14 @@ final class PlaybackQueueNextTests: XCTestCase {
             assertInside(next.frame, mounted.window, "\(phone.name): Next")
             XCTAssertGreaterThanOrEqual(next.frame.height, TapTarget.minimum - 0.5, "\(phone.name): Next is shorter than 44 pt")
             XCTAssertGreaterThanOrEqual(next.frame.width, TapTarget.minimum - 0.5, "\(phone.name): Next is narrower than 44 pt")
-            let layout = mounted.nodes().first { $0.identifier?.hasPrefix("playback.secondaryRow.") == true }?.identifier
-            print("PlaybackQueueNext \(phone.name) .large: \(layout ?? "no layout identifier found")")
+            let forward = try XCTUnwrap(mounted.nodes().first { $0.identifier == "playback.forward.button" })
+            XCTAssertGreaterThanOrEqual(next.frame.minX, forward.frame.maxX - 0.5, "\(phone.name): Next is not right of skip forward")
+            XCTAssertLessThan(abs(next.frame.midY - forward.frame.midY), 2, "\(phone.name): Next is not on the transport's line")
         }
     }
 
-    /// Every control of the row is in the window and none overlaps another, at the larger sizes too. At accessibility
-    /// sizes Next is a line of its own.
+    /// Every control of the transport's row is in the window and none overlaps another, at the larger sizes too: the
+    /// circles have fixed sizes and the flanks are 44 pt slots, so the row is 328 pt at every size (#6166).
     func testTheRowsControlsNeitherLeaveTheScreenNorOverlapAtLargeText() async throws {
         let sizes: [DynamicTypeSize] = [.xxxLarge, .accessibility3, .accessibility5]
         for phone in Self.phones {
@@ -85,13 +87,7 @@ final class PlaybackQueueNextTests: XCTestCase {
                 defer { mounted.close() }
                 let next = try await mounted.waitForNode("Next in \(name)") { $0.identifier == PlaybackQueueNextButton.identifier }
                 let nodes = mounted.nodes()
-                if size.isAccessibilitySize {
-                    // The full-width line of its own (layout C), read from the button rather than its container.
-                    XCTAssertGreaterThan(next.frame.width, mounted.window.bounds.width / 2, "\(name): Next is not a line of its own")
-                    XCTAssertGreaterThanOrEqual(next.frame.height, 52 - 0.5, "\(name): Next is shorter than 52 pt")
-                }
-                let layout = nodes.first { $0.identifier?.hasPrefix("playback.secondaryRow.") == true }?.identifier
-                print("PlaybackQueueNext \(name): \(layout ?? "no layout identifier found")")
+                XCTAssertGreaterThanOrEqual(next.frame.width, TapTarget.minimum - 0.5, "\(name): Next is narrower than 44 pt")
                 var frames: [(String, CGRect)] = []
                 for identifier in Self.rowIdentifiers {
                     guard let node = nodes.first(where: { $0.identifier == identifier }) else {
@@ -119,21 +115,19 @@ final class PlaybackQueueNextTests: XCTestCase {
         }
     }
 
-    /// With an empty queue, the row has no Next. (Since #5601 it uses the words, icons and two-line layouts with or
-    /// without a queue, so a layout identifier is no longer a sign of Next.)
+    /// With an empty queue, the transport has no Next (its slot stays, empty, so play stays centred).
     func testAnEmptyQueueShowsNoNext() async throws {
         for phone in Self.phones {
             let mounted = try mount(makeArticleModel(queued: false), size: phone.size, typeSize: .large)
             defer { mounted.close() }
-            _ = try await mounted.waitForNode("Library in \(phone.name)") { $0.identifier == "playback.home.button" }
+            _ = try await mounted.waitForNode("Speed in \(phone.name)") { $0.identifier == "playback.rate.button" }
             let nodes = mounted.nodes()
             XCTAssertFalse(nodes.contains { $0.identifier == PlaybackQueueNextButton.identifier }, "\(phone.name): Next with nothing queued")
         }
     }
 
-    /// #5501: Library, the speed, Share and More are one row (Export joined it in #5601) that can't shrink. At accessibility5 it ran about 2.7 pt off
-    /// both edges of an iPhone SE, with or without a queue (only the queued case was measured). Every size, both phones,
-    /// nothing queued.
+    /// #5501: the old row under play couldn't shrink and ran about 2.7 pt off both edges of an iPhone SE at accessibility5.
+    /// Since #6166 the speed flanks the transport, a row that can't shrink either: every size, both phones, nothing queued.
     func testTheRowWithNothingQueuedStaysInsideTheWindowAtLargeText() async throws {
         let identifiers = Self.rowIdentifiers.filter { $0 != PlaybackQueueNextButton.identifier }
         for phone in Self.phones {
@@ -141,7 +135,7 @@ final class PlaybackQueueNextTests: XCTestCase {
                 let name = "\(phone.name) \(size), nothing queued"
                 let mounted = try mount(makeArticleModel(queued: false), size: phone.size, typeSize: size)
                 defer { mounted.close() }
-                _ = try await mounted.waitForNode("Library in \(name)") { $0.identifier == "playback.home.button" }
+                _ = try await mounted.waitForNode("Speed in \(name)") { $0.identifier == "playback.rate.button" }
                 let nodes = mounted.nodes()
                 for identifier in identifiers {
                     guard let node = nodes.first(where: { $0.identifier == identifier }) else {
