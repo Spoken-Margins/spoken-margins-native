@@ -940,7 +940,10 @@ struct PlaybackScreen: View {
                     .dockKeepsInView(activeSplit != nil)
             }
             // At large text in a short landscape window, the transport and every row under it stay in view (#5458).
-            playbackTransport(skim: activeSplit != nil).dockKeepsInView(activeSplit == nil)
+            // While a friend's Margin plays, the Margin row is the kept one instead (#6157, Test Desk on 6592e6e at AX5):
+            // the dock gives way to her card (#5483) down to one row's height, and that row must be the way to answer
+            // her. Her card's Skip this Margin stops her voice meanwhile; the transport is a scroll up.
+            playbackTransport(skim: activeSplit != nil).dockKeepsInView(activeSplit == nil && !keepsMarginRowInView)
             if activeSplit == nil {
                 playbackDockBottomRow
                     .foregroundStyle(.white)
@@ -949,9 +952,16 @@ struct PlaybackScreen: View {
                 splitNowRow
             }
             // On its side Mark complete is in Now's row, or in ⋯ once the row folds, never a row of its own (#5976).
-            dockMarginRows(compact: activeSplit != nil)
+            if keepsMarginRowInView {
+                VStack(spacing: PlaybackPositionSlider.rowGapOverlap) { dockMarginRows(compact: false) }.dockKeepsInView()
+            } else {
+                dockMarginRows(compact: activeSplit != nil)
+            }
         }
     }
+
+    /// The stacked dock keeps Record and the pencil in view, not the transport, while a friend's Margin plays (#6157).
+    private var keepsMarginRowInView: Bool { activeSplit == nil && model.playingImportedCommentary != nil }
 
     /// Whether Now's own row is folded into ⋯ on its side (#5623).
     private var nowRowFolded: Bool { activeSplit != nil && dockPane == .now && (heldColumnPlan?.nowFolded ?? false) }
