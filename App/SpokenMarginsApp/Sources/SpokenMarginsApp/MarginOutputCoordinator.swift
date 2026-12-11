@@ -1164,9 +1164,10 @@ extension MarginOutputCoordinator {
         guard let entries = try? await writer.entries(forDestination: id) else { return nil }
         let perSource = old.shape == .itemOnCompletion
         let digests = Set(entries.map(\.noteDigest))
-        guard let example = try? await Task.detached(priority: .userInitiated, operation: {
+        let read = Task.detached(priority: .userInitiated) {
             try OlderNoteMargins.example(store: store, journalDigests: digests, perSource: perSource)
-        }).value else { return nil }
+        }
+        guard let example = try? await read.value else { return nil }
         let now = example.oldNoteDigest.flatMap { digest in entries.first { $0.noteDigest == digest } }.map { entry in
             entry.fileName ?? OlderNoteName.short(marginNoteDigest: entry.noteDigest)
         }
