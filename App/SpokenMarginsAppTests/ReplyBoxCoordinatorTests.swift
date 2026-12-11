@@ -234,6 +234,7 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
                           itemId: "item-shared", receivedAt: Date(timeIntervalSince1970: 1_777_000_000))])
         try store.saveClub(club)
         await model.clubs.reloadRecords()
+        let coordinator = try openTheItemWithAnasCard(model, store: store)
         let layer = try XCTUnwrap(try store.loadImportedCommentaryLayer(id: Self.layerId))
 
         await model.clubs.finishMarginReport(
@@ -241,8 +242,62 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(model.clubs.record(club.clubId)?.reportedPostNumbers, [1], "skipped on the club screen")
         XCTAssertTrue(model.hiddenSenders.isMarginHidden(Self.marginId), "hidden in the book and on every screen")
+        // #5818: the Test Desk saw Ana's card stay on the item screen with "No Margins here" after this report.
+        try await assertAnasCardGoes(model, coordinator: coordinator)
         await model.clubs.leave(club.clubId)
         XCTAssertNil(model.clubs.record(club.clubId), "Leave deleted the record")
         XCTAssertTrue(model.hiddenSenders.isMarginHidden(Self.marginId), "still hidden once Leave deleted the club's record")
+    }
+
+    /// #5818: "Hide this Margin" on a card's only Margin takes the card away; Show again brings it back.
+    func testHidingACardsLastMarginTakesTheCardAndShowAgainBringsItBack() async throws {
+        let (model, store, _) = try makeModel(routes: Routes())
+        let coordinator = try openTheItemWithAnasCard(model, store: store)
+
+        coordinator.send(.hideMargin(layerID: Self.layerId, marginID: Self.marginId))
+
+        try await assertAnasCardGoes(model, coordinator: coordinator)
+        model.showMargin(Self.marginId)
+        try await pollUntil { coordinator.importedLayers.contains { $0.id == Self.layerId } }
+        XCTAssertEqual(coordinator.importedLayers.first { $0.id == Self.layerId }?.margins.map(\.id), [Self.marginId])
+    }
+
+    /// #5818: the last Margin's confirm carries "Hide this sender", since the card that held the sender's own button goes.
+    func testHideThisSenderFromTheLastMarginsConfirmTakesTheCard() async throws {
+        let (model, store, _) = try makeModel(routes: Routes())
+        let ana = "0123456789abcdef0123456789abcdef"
+        defer { model.showSender(ana) } // the hide store lives in Application Support; leave it as found
+        let coordinator = try openTheItemWithAnasCard(model, store: store, senderId: ana)
+        XCTAssertEqual(coordinator.importedLayers.first { $0.id == Self.layerId }?.senderId, ana, "the confirm offers it")
+
+        coordinator.send(.hideSender(layerID: Self.layerId))
+
+        try await assertAnasCardGoes(model, coordinator: coordinator)
+        XCTAssertTrue(model.hiddenSenders.isHidden(ana))
+    }
+
+    /// Saves the item Ana's answer is on, opens it, and returns its sharing coordinator showing Ana's card with the Margin.
+    private func openTheItemWithAnasCard(
+        _ model: Gate1AppModel, store: SQLiteSessionStore, senderId: String? = nil
+    ) throws -> Build23SharingCoordinator {
+        try store.saveItem(Item(id: "item-shared", title: "Essay", mediaType: "text", text: "Quiet mornings are best.",
+            externalReference: nil, status: "ready"))
+        var layer = try XCTUnwrap(try store.loadImportedCommentaryLayer(id: Self.layerId))
+        layer.itemId = "item-shared"
+        layer.senderId = senderId
+        try store.saveImportedCommentaryLayer(layer)
+        model.openItem(id: "item-shared")
+        XCTAssertEqual(model.activeItemId, "item-shared")
+        let coordinator = Build23SharingCoordinator(model: model)
+        XCTAssertEqual(coordinator.importedLayers.first { $0.id == Self.layerId }?.margins.map(\.id), [Self.marginId],
+                       "Ana's card shows her Margin before the hide")
+        return coordinator
+    }
+
+    /// The item reloads in the background after a hide: wait for Ana's Margin to leave it, then her card must be gone too.
+    private func assertAnasCardGoes(_ model: Gate1AppModel, coordinator: Build23SharingCoordinator) async throws {
+        try await pollUntil { model.selectedItem.importedCommentaryInterjections[Self.layerId, default: []].isEmpty }
+        await model.settleItemReload()
+        XCTAssertFalse(coordinator.importedLayers.contains { $0.id == Self.layerId }, "no card from Ana, not an empty one")
     }
 }
