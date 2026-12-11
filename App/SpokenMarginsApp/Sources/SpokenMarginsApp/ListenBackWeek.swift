@@ -62,7 +62,7 @@ final class ListenBackWeek: ObservableObject {
                 let loaded = await Task.detached(priority: .utility) { ListenBackHistory.load(from: folder) }.value
                 guard let self, let model else { return }
                 if !self.historyLoaded { self.history = loaded; self.historyLoaded = true }
-                self.refresh(model: model)
+                model.hangTelemetry.labels.scoped("listenBack.refresh") { self.refresh(model: model) }
             }
             return
         }
@@ -449,7 +449,7 @@ final class ListenBackWeek: ObservableObject {
                 self.card = history.episode.map { self.state(for: $0, model: model) } ?? .hidden
                 if self.playWhenReady, let episode = history.episode {
                     self.playWhenReady = false
-                    model.startNewSession(id: episode.itemId)
+                    model.hangTelemetry.labels.scoped("listenBack.play") { model.startNewSession(id: episode.itemId) }
                 }
             }
         }
