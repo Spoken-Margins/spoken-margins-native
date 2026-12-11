@@ -773,7 +773,7 @@ struct LibraryReadingLine: View {
             ProgressView()
             Text("Loading your Library…")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(AppColors.secondaryText)
         }
         .frame(maxWidth: .infinity, minHeight: 120)
         .accessibilityElement(children: .combine)
