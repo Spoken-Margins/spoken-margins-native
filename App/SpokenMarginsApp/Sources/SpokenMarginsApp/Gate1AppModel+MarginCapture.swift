@@ -486,17 +486,19 @@ extension Gate1AppModel {
 
     /// A written Margin that answers a shared one when `reply` is set (#473).
     func beginWrittenMargin(answering explicitReply: MarginReplyDraft?) {
-        // Heard over it or just before (#473); the friend's Margin playing now is the one it answers (#6157).
-        let playingFriendMargin = playingImportedCommentary.flatMap { MarginReplyDraft(parent: $0.interjection, in: $0.layer) }
-        let reply = explicitReply ?? sharedMarginThisMarginAnswers() ?? playingFriendMargin
+        // Writing during a friend's Margin answers it (#6157), by the Reply path: the source moves to the Margin's
+        // place, the voice stops, and the written Margin opens as a reply there. That path calls back here with the
+        // voice stopped, so this runs once.
+        if explicitReply == nil, let playing = playingImportedCommentary,
+           let row = sharedMarginRows.first(where: { $0.interjection.id == playing.interjection.id && $0.layer.id == playing.layer.id }) {
+            return replyToSharedMargin(row, inWriting: true)
+        }
+        let reply = explicitReply ?? sharedMarginThisMarginAnswers() // heard over it or just before (#473)
         guard !recordingNavigationIsLocked, !isMarginCaptureCoolingDown else { return } // the pencil sits beside Add a Margin (#148)
-        guard snapshot.skimBridgeState == nil else {
+        guard snapshot.skimBridgeState == nil, playingImportedCommentary == nil else {
             reportFailure("Return to the source before writing a Margin.")
             return
         }
-        // Writing during a friend's Margin answers it (#6157): the voice stops, as Reply's written path stops it, and
-        // the source stays paused at the Margin's place, where the written Margin is anchored.
-        if playingImportedCommentary != nil { stopImportedCommentaryPlayback(resumeSource: false) }
         do {
             let store = try requireStore()
             if engine == nil { installEngine(try makeEngine(store: store)) }
