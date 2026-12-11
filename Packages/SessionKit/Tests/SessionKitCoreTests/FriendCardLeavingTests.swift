@@ -50,12 +50,12 @@ final class FriendCardLeavingTests: XCTestCase {
         XCTAssertNil(FriendCardLeaving.target(from: cards(["ben"]), to: cards(["ben"]), holdingScreen: ["ben"]))
     }
 
-    /// The edges: a top exactly at the visible top is shown; a bottom exactly at it is above.
+    /// The edges, measured from the visible top: a top exactly at it is shown; a bottom exactly at it is above.
     func testPositionAgainstTheVisibleTop() {
-        XCTAssertEqual(FriendCardLeaving.Position(top: 100, bottom: 900, visibleTop: 100), .topShown)
-        XCTAssertEqual(FriendCardLeaving.Position(top: 300, bottom: 900, visibleTop: 100), .topShown)
-        XCTAssertEqual(FriendCardLeaving.Position(top: 99, bottom: 900, visibleTop: 100), .holdsScreen)
-        XCTAssertEqual(FriendCardLeaving.Position(top: -800, bottom: 101, visibleTop: 100), .holdsScreen)
-        XCTAssertEqual(FriendCardLeaving.Position(top: -800, bottom: 100, visibleTop: 100), .above)
+        XCTAssertEqual(FriendCardLeaving.Position(top: 0, bottom: 800), .topShown)
+        XCTAssertEqual(FriendCardLeaving.Position(top: 30, bottom: 800), .topShown)
+        XCTAssertEqual(FriendCardLeaving.Position(top: -1, bottom: 800), .holdsScreen)
+        XCTAssertEqual(FriendCardLeaving.Position(top: -900, bottom: 1), .holdsScreen)
+        XCTAssertEqual(FriendCardLeaving.Position(top: -900, bottom: 0), .above)
     }
 }

@@ -30,7 +30,7 @@ public enum FriendCardLeaving {
         case whereCardsWere
     }
 
-    /// Where a card sits against the visible part of the page.
+    /// Where a card sits against the visible part of the page, from its edges measured down from the visible top.
     public enum Position: Equatable, Sendable {
         /// Its top is on screen, or below it.
         case topShown
@@ -39,8 +39,8 @@ public enum FriendCardLeaving {
         /// Wholly above the visible part.
         case above
 
-        public init(top: Double, bottom: Double, visibleTop: Double) {
-            if top >= visibleTop { self = .topShown } else if bottom > visibleTop { self = .holdsScreen } else { self = .above }
+        public init(top: Double, bottom: Double) {
+            if top >= 0 { self = .topShown } else if bottom > 0 { self = .holdsScreen } else { self = .above }
         }
     }
 
