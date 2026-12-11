@@ -856,7 +856,9 @@
     "welcome-how-it-works",
     "save-from-safari-coach"
    ],
-   "fed_by": [],
+   "fed_by": [
+    "share-extension-and-safari"
+   ],
    "siblings": [
     "guided-tour"
    ],
@@ -867,7 +869,7 @@
     "design_ref": "#5602 Design 2026-12-01"
    },
    "status": "shipped",
-   "notes": "Overlay over the root (Gate1RootView.swift:64); owed only to a truly new install (FirstRunGuide.swift:15-31). A friend's file comes first. Skip lands on the Library with the tour card.",
+   "notes": "Overlay over the root (Gate1RootView.swift:64); owed only to a truly new install (FirstRunGuide.swift:15-31). A friend's file comes first. Skip lands on the Library with the tour card. Something shared before the first launch opens the pick on it (\"You sent this\"), #5626.",
    "role": "step"
   },
   {
@@ -4350,7 +4352,8 @@
     "terminal": null
    },
    "feeds": [
-    "item-details"
+    "item-details",
+    "first-run-pick"
    ],
    "fed_by": [
     "getting-started-rows",

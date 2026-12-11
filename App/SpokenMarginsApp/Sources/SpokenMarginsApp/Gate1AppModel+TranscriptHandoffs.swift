@@ -108,12 +108,17 @@ extension Gate1AppModel {
     /// The banner for transcript files that could not be added: the file's own sentence for one, one line naming up to
     /// three for several. It goes after the other banners of a drain, so a success for another share can't cover it.
     func reportTranscriptHandoffRefusals(_ refusals: [TranscriptImportMessage]) {
-        guard !refusals.isEmpty else { return }
+        if let words = transcriptRefusalBannerText(refusals) { reportFailure(words) }
+    }
+
+    /// The banner's words; the first-run arrival's card shows them for one refusal (#5626).
+    func transcriptRefusalBannerText(_ refusals: [TranscriptImportMessage]) -> String? {
+        guard !refusals.isEmpty else { return nil }
         switch TranscriptPickBanner.make(
             added: [], refusals: refusals, documentsImported: 0, documentFailureNames: [], pickedCount: refusals.count
         ) {
-        case .failure(let words), .confirmation(let words): reportFailure(words)
-        case .addedOne: break
+        case .failure(let words), .confirmation(let words): return words
+        case .addedOne: return nil
         }
     }
 }

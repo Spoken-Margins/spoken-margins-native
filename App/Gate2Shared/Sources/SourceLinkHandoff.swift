@@ -169,6 +169,11 @@ public struct SourceLinkHandoffStore: @unchecked Sendable {
     }
 
     public func pendingPayloadIDs() throws -> [String] {
+        try pendingPayloads().map(\.id)
+    }
+
+    /// The pending payloads oldest first, each with its file date: the first-run arrival's card is the newest (#5626).
+    public func pendingPayloads() throws -> [(id: String, fileDate: Date)] {
         let directory = baseDirectory.appendingPathComponent(Self.payloadDirectoryName, isDirectory: true)
         guard fileManager.fileExists(atPath: directory.path) else { return [] }
         let urls = try fileManager.contentsOfDirectory(
@@ -176,17 +181,14 @@ public struct SourceLinkHandoffStore: @unchecked Sendable {
             includingPropertiesForKeys: [.contentModificationDateKey],
             options: [.skipsHiddenFiles]
         )
-        return urls
-            .filter { $0.pathExtension == "json" }
-            .sorted { lhs, rhs in
-                let lhsDate = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                let rhsDate = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                if lhsDate == rhsDate {
-                    return lhs.lastPathComponent < rhs.lastPathComponent
-                }
-                return lhsDate < rhsDate
-            }
-            .map { $0.deletingPathExtension().lastPathComponent }
+        let dated: [(url: URL, date: Date)] = urls.filter { $0.pathExtension == "json" }.map { url in
+            let date: Date? = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            return (url, date ?? .distantPast)
+        }
+        let sorted = dated.sorted { lhs, rhs in
+            lhs.date == rhs.date ? lhs.url.lastPathComponent < rhs.url.lastPathComponent : lhs.date < rhs.date
+        }
+        return sorted.map { (id: $0.url.deletingPathExtension().lastPathComponent, fileDate: $0.date) }
     }
 
     public func deletePayload(payloadID: String) throws {

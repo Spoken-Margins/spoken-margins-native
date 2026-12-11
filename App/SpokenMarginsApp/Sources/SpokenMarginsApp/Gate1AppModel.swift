@@ -529,14 +529,13 @@ final class Gate1AppModel: ObservableObject {
     var sourceImportTask: Task<Void, Never>?
     var offlineServicesStartupTasks: [Task<Void, Never>] = [] // `startOfflineServices`; cancelled with the model (#2195)
     var liveSpeechFallbackItemIds: Set<String> = []
-    var suppressedAutomaticAudioPreparationItemIds = Set(
-        UserDefaults.standard.stringArray(forKey: Gate1AppModel.suppressedAudioPreparationItemIdsKey) ?? []
-    )
+    var suppressedAutomaticAudioPreparationItemIds = Set(UserDefaults.standard.stringArray(forKey: Gate1AppModel.suppressedAudioPreparationItemIdsKey) ?? [])
     var startupAudioPreparation = StartupAudioPreparationState() // pending, failed and cooling-down items (#2653)
     var pendingHandoffDrainGate = RunAgainGate(), followedSourceRefreshGate = RunAgainGate() // a request during a pass makes it go round again (#2136)
     let followedSourcePassEnd = PassEndWaiters() // a pull refused by a running pass waits for its end (#4955)
     /// Browser-text payloads one path is importing now; the link open and the drain both suspend, so each skips what the other holds (#2510).
     var browserTextPayloadsInFlight = Set<String>()
+    weak var firstRunArrivalSink: (any FirstRunArrivalSink)? // the first-run pick's claim on what arrives at a first launch (#5626)
     let pendingHandoffNetworkRetry = PendingHandoffNetworkRetry()
     /// Connection failures per pending link while online; the third fails the link instead of waiting (#5640).
     let pendingHandoffOnlineFailures = PendingHandoffOnlineFailures()
