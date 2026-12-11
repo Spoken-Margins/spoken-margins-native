@@ -68,3 +68,24 @@ public enum LiveSessionAutoEnd {
         }
     }
 }
+
+/// What the finish card of a session that ended itself shows (#5628 Design, screen 2): its last Margin, marked "Ended
+/// here · 11:48 AM", so the end is shown rather than described.
+public enum LiveSessionAutoEndWords {
+    /// The Margin the session ended at: the last one taken at or before its end.
+    public static func lastMargin(of session: LiveSession) -> LiveSessionMargin? {
+        guard let end = session.endedAt else { return nil }
+        return session.margins.filter { $0.markedAt <= end }.max { $0.markedAt < $1.markedAt }
+    }
+
+    /// "Ended here · 11:48 AM", with the date added when it isn't today: "Ended here · Dec 7, 11:48 AM".
+    public static func endedHere(
+        _ margin: LiveSessionMargin, now: Date, calendar: Calendar = .current, locale: Locale = .current
+    ) -> String {
+        var style = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        if !calendar.isDate(margin.markedAt, inSameDayAs: now) {
+            style = Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        }
+        return "Ended here · \(margin.markedAt.formatted(style))"
+    }
+}

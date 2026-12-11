@@ -148,6 +148,21 @@ final class LiveSessionAutoEndTests: XCTestCase {
         XCTAssertFalse(OutsideBookWords.blockHeading(tapped, timeZone: utc).contains("automatically"))
     }
 
+    func testTheFinishCardShowsTheLastMarginWhereItEnded() throws {
+        let ended = try XCTUnwrap(LiveSessionAutoEnd.apply(session(marginsAt: [60, 2 * hour, 9 * hour]), now: t0.addingTimeInterval(10 * hour)))
+        let last = try XCTUnwrap(LiveSessionAutoEndWords.lastMargin(of: ended))
+        XCTAssertEqual(last.markedAt, t0.addingTimeInterval(2 * hour), "the Margin after the 8 hours is not where it ended")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let locale = Locale(identifier: "en_US")
+        let today = LiveSessionAutoEndWords.endedHere(last, now: t0.addingTimeInterval(3 * hour), calendar: calendar, locale: locale)
+        XCTAssertTrue(today.hasPrefix("Ended here · 10:00"), today)
+        XCTAssertFalse(today.contains("Jan"), today)
+        let later = LiveSessionAutoEndWords.endedHere(last, now: t0.addingTimeInterval(48 * hour), calendar: calendar, locale: locale)
+        XCTAssertTrue(later.contains("Jan 15"), later)
+        XCTAssertNil(LiveSessionAutoEndWords.lastMargin(of: try XCTUnwrap(LiveSessionAutoEnd.apply(session(), now: t0.addingTimeInterval(9 * hour)))))
+    }
+
     // MARK: The worker
 
     func testEveryReadSeesTheSessionEndedAndTheFilesAgree() async throws {
