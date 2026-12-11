@@ -66,6 +66,17 @@ public enum SaveFromSafariCoach {
     public static let sceneSeconds: Double = 3
     public static let heldSceneSeconds: Double = 6
 
+    /// The one rule for which step the picture shows and the rows light (#5837 audit: two places chose it and
+    /// disagreed). In order: a step the listener tapped since the last Try it; Not saved's step 2; under Reduce Motion
+    /// step 1 standing still (nil at AX sizes, where there is no picture to follow); otherwise the loop.
+    /// Try it clears the tapped step, so Not saved always opens on step 2.
+    public static func litStep(tapped: Int?, notSaved: Bool, reduceMotion: Bool, loop: Int?) -> Int? {
+        if let tapped { return tapped }
+        if notSaved { return 1 }
+        if reduceMotion { return loop == nil ? nil : 0 }
+        return loop
+    }
+
     /// The scene (0 to 3) the looping picture shows `elapsed` seconds after it started. After Try it the loop runs
     /// only scenes 2 and 3 (indexes 1 and 2), the ones the share sheet is on.
     public static func scene(elapsed: Double, afterTryIt: Bool) -> Int {

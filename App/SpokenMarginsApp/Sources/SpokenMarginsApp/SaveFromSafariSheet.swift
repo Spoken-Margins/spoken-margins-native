@@ -49,8 +49,8 @@ struct SaveFromSafariSheet: View {
     @State private var now = Date()
     @State private var heldStep: Int?
     @State private var holdToken = 0
-    /// Try it's frame on screen, so an iPad's share popover points at it (Screens, 2).
-    @State private var tryItFrame: CGRect = .zero
+    /// A UIKit view behind Try it, so an iPad's share popover points at the button itself (Screens, 2).
+    @State private var tryItAnchor = PopoverAnchor()
     /// The baseline is taken once: SwiftUI may run `onAppear` again when the share sheet over the coach closes.
     @State private var baselineTaken = false
     @State private var countedOpen = false
@@ -134,13 +134,19 @@ struct SaveFromSafariSheet: View {
             header
             if isAccessibilitySize {
                 // The picture goes, the steps scroll, and Try it stays pinned (Screens, 7).
-                ScrollView { steps(lit: heldStep ?? (notSaved ? 1 : nil)).padding(.top, 12) }
+                ScrollView {
+                    steps(lit: SaveFromSafariCoach.litStep(tapped: heldStep, notSaved: notSaved, reduceMotion: reduceMotion, loop: nil))
+                        .padding(.top, 12)
+                }
                 tryItBlock.padding(.vertical, 12)
             } else {
                 // One clock for the picture and the lit row, so the two never disagree.
                 TimelineView(AnimationTimelineSchedule(minimumInterval: 0.25, paused: reduceMotion || heldStep != nil)) { context in
-                    let scene = heldStep ?? (notSaved ? 1 : reduceMotion ? 0 : SaveFromSafariCoach.scene(
-                        elapsed: context.date.timeIntervalSince(loopStart), afterTryIt: isSharing || sheetResult != nil))
+                    let scene = SaveFromSafariCoach.litStep(
+                        tapped: heldStep, notSaved: notSaved, reduceMotion: reduceMotion,
+                        loop: SaveFromSafariCoach.scene(
+                            elapsed: context.date.timeIntervalSince(loopStart), afterTryIt: isSharing || sheetResult != nil)
+                    ) ?? 0
                     HStack(alignment: .top, spacing: 16) {
                         SaveFromSafariPicture(scene: scene, isPad: isPad)
                             .frame(width: 124, height: 216)
@@ -247,7 +253,9 @@ struct SaveFromSafariSheet: View {
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(isSharing)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { tryItFrame = $0 }
+                #if canImport(UIKit)
+                .background { PopoverAnchorView(anchor: tryItAnchor) }
+                #endif
                 .accessibilityIdentifier("saveFromSafari.tryIt")
             }
         }
@@ -261,8 +269,10 @@ struct SaveFromSafariSheet: View {
         sheetResult = nil
         since = nil
         loopStart = Date()
+        heldStep = nil // Not saved opens on step 2, whatever was tapped before (`SaveFromSafariCoach.litStep`)
+        holdToken += 1
         #if canImport(UIKit)
-        ShareFilePresenter.presentReportingActivity(items: [SaveFromSafariCoach.samplePageURL], anchor: tryItFrame) { activityType, completed in
+        ShareFilePresenter.presentReportingActivity(items: [SaveFromSafariCoach.samplePageURL], anchor: tryItAnchor.view) { activityType, completed in
             isSharing = false
             if completed, activityType == SaveFromSafariCoach.shareExtensionActivityType {
                 sheetResult = .ours
@@ -371,6 +381,32 @@ struct SaveFromSafariSheet: View {
         .accessibilityIdentifier("saveFromSafari.savedRow")
     }
 }
+
+/// Holds the UIKit view behind a button, for a popover's `sourceView`. A class, so SwiftUI doesn't redraw on it.
+final class PopoverAnchor {
+    #if canImport(UIKit)
+    weak var view: UIView?
+    #else
+    var view: AnyObject?
+    #endif
+}
+
+#if canImport(UIKit)
+/// An empty UIKit view the size of the view it sits behind; it hands itself to `anchor`.
+struct PopoverAnchorView: UIViewRepresentable {
+    let anchor: PopoverAnchor
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        anchor.view = view
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) { anchor.view = uiView }
+}
+#endif
 
 /// One numbered step. A tap shows its scene in the picture and holds it.
 private struct SaveFromSafariStepRow: View {

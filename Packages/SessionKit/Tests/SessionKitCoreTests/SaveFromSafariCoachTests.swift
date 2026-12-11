@@ -135,6 +135,19 @@ final class SaveFromSafariCoachTests: XCTestCase {
         XCTAssertEqual(ShareSheetHelp.steps.count, 5)
     }
 
+    /// The audit's case on 2d01c5b: under Reduce Motion a tapped step 3 stayed lit through a cancelled Try it. Try it
+    /// clears the tap (the sheet does), so Not saved shows step 2; a tap after Not saved wins again.
+    func testLitStepOrder() {
+        typealias C = SaveFromSafariCoach
+        XCTAssertEqual(C.litStep(tapped: nil, notSaved: true, reduceMotion: true, loop: 2), 1)
+        XCTAssertEqual(C.litStep(tapped: nil, notSaved: true, reduceMotion: false, loop: nil), 1, "AX sizes too")
+        XCTAssertEqual(C.litStep(tapped: 3, notSaved: true, reduceMotion: true, loop: 2), 3, "a tap after Not saved")
+        XCTAssertEqual(C.litStep(tapped: nil, notSaved: false, reduceMotion: true, loop: 2), 0)
+        XCTAssertNil(C.litStep(tapped: nil, notSaved: false, reduceMotion: true, loop: nil))
+        XCTAssertEqual(C.litStep(tapped: nil, notSaved: false, reduceMotion: false, loop: 2), 2)
+        XCTAssertNil(C.litStep(tapped: nil, notSaved: false, reduceMotion: false, loop: nil))
+    }
+
     func testPictureLoop() {
         XCTAssertEqual((0..<5).map { SaveFromSafariCoach.scene(elapsed: Double($0) * 3, afterTryIt: false) }, [0, 1, 2, 3, 0])
         XCTAssertEqual((0..<4).map { SaveFromSafariCoach.scene(elapsed: Double($0) * 3, afterTryIt: true) }, [1, 2, 1, 2])
