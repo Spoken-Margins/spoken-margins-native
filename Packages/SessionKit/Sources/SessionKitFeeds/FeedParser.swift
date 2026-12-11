@@ -93,6 +93,10 @@ public final class FeedParser: @unchecked Sendable {
     private let limits: FeedParserLimits
     public init(limits: FeedParserLimits = FeedParserLimits()) { self.limits = limits }
 
+    /// `<podcast:transcript>` links kept per item (#6159), so a hostile feed can't swell every stored entry. Real feeds
+    /// list one to four formats.
+    public static let maximumTranscriptLinksPerItem = 8
+
     public func parse(data: Data, contentType: String? = nil) throws -> ParsedFeed {
         guard data.count <= limits.maximumBytes else { throw FeedParserError.responseTooLarge }
         let trimmed = data.drop { $0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09 }
@@ -244,6 +248,7 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
         }
         if inEntry { collectItemImage(name: name, attributes: attributeDict) }
         if inEntry, name == "transcript", isPodcastingElement(qName ?? elementName),
+           (item?.transcriptLinks.count ?? 0) < FeedParser.maximumTranscriptLinksPerItem,
            let link = Self.transcriptLink(attributes: attributeDict) {
             item?.transcriptLinks.append(link)
         }

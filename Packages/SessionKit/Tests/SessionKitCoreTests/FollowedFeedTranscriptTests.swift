@@ -84,6 +84,11 @@ final class FollowedFeedTranscriptTests: XCTestCase {
         """
         let entry = try XCTUnwrap(FeedParser().parse(data: Data(atom.utf8)).items.first)
         XCTAssertEqual(entry.transcriptLinks, [SourceTranscriptLink(url: "https://x.example/e.vtt", type: "text/vtt")])
+
+        let many = (1...20).map { #"<p2:transcript url="https://x.example/\#($0).vtt" type="text/vtt"/>"# }.joined()
+        let flood = rss.replacingOccurrences(of: "<p2:transcript type=\"text/vtt\"/>", with: many)
+        XCTAssertEqual(try XCTUnwrap(FeedParser().parse(data: Data(flood.utf8)).items.first).transcriptLinks.count,
+                       FeedParser.maximumTranscriptLinksPerItem, "a feed can't swell the stored entry with links")
     }
 
     /// A candidate that already has transcript links keeps them; an entry saved before this build decodes with none.
