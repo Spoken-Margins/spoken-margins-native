@@ -132,6 +132,25 @@ public struct AppNavigationState: Equatable, Sendable {
         selectedRoot = root
     }
 
+    /// The listener's tap on a tab in the tab bar or sidebar. A tap on another tab switches to it, as `select` does. A tap
+    /// on the tab already showing takes it back to its root, as iOS tabs do: in the Library that closes an open
+    /// collection's screen in one tap, whatever was pushed on it (#5619). The Library's filter, view and scroll place stay.
+    /// Only the tab bar calls this; a root chosen by code (`select`) never pops anything.
+    public mutating func tapTab(_ root: AppRoot, recordingIsLocked: Bool) {
+        guard !recordingIsLocked else { return }
+        guard root == selectedRoot else {
+            selectedRoot = root
+            return
+        }
+        popToRoot(root)
+    }
+
+    /// Closes every screen pushed on `root`'s tab.
+    public mutating func popToRoot(_ root: AppRoot) {
+        paths[root] = []
+        if root == .library { libraryCollection = nil }
+    }
+
     public mutating func push(_ route: AppRoute, in root: AppRoot? = nil, recordingIsLocked: Bool) {
         guard !recordingIsLocked else { return }
         let destination = root ?? selectedRoot

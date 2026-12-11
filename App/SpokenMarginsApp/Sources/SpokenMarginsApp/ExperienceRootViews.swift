@@ -19,7 +19,9 @@ struct ExperienceRootTabs: View {
     private var rootSelection: Binding<AppRoot> {
         Binding(
             get: { navigation.selectedRoot },
-            set: { navigation.select($0, recordingIsLocked: model.recordingNavigationIsLocked) }
+            // SwiftUI sets the selection on every tab tap, the selected tab's included: that tap returns the tab to its
+            // root (#5619).
+            set: { navigation.tapTab($0, recordingIsLocked: model.recordingNavigationIsLocked) }
         )
     }
 

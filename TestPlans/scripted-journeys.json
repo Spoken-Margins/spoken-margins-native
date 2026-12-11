@@ -171,6 +171,10 @@
     {
       "test": "SpokenMarginsAppUITests/Gate1FlowUITests/testAmbiguousPodcastImportImmediatelyReplacesAddSourceWithEpisodePicker",
       "journey": "Add a podcast link: an ambiguous link goes straight to the episode picker (changed for the Add sheet bar, #5876)"
+    },
+    {
+      "test": "SpokenMarginsAppUITests/LibraryTabReselectUITests",
+      "journey": "J8 Library collections: one tap on the selected Library tab closes an open collection (#5619, found on the owner's phone)"
     }
   ]
 }
