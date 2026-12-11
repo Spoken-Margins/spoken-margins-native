@@ -239,6 +239,7 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
         try store.saveImportedCommentaryInterjection(ImportedCommentaryInterjection(
             id: second, layerId: Self.layerId, packageScopedId: "margin-002", createdAt: Date(timeIntervalSince1970: 1_777_000_001),
             anchorEvidence: PortableAnchorEvidence(anchorType: .text, exactText: "quiet mornings"), approvedTranscript: "And more"))
+        model.showMargin(second) // the hide store lives in Application Support: start clear, and leave it as found
         defer { model.showMargin(second) }
         let coordinator = try openTheItemWithAnasCard(model, store: store)
         XCTAssertEqual(coordinator.importedLayers.first { $0.id == Self.layerId }?.margins.count, 2)
