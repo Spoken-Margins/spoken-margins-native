@@ -62,8 +62,12 @@ def group(gid, name, internal=True, auto=False, public=False):
 
 
 class FakeAsc:
-    def __init__(self, groups, testers=None, versions=('38', '39'), holders=1, in_group=None, holder_sticks=True):
+    def __init__(self, groups, testers=None, versions=('38', '39'), holders=1, in_group=None, holder_sticks=True,
+                 build_404s=0, holder_409=False, auto_after=None):
         self.groups = list(groups)
+        self.build_404s = build_404s  # how many adds of a build Apple answers 404 before it knows the build (#6164)
+        self.holder_409 = holder_409  # the holder add answers 409, yet the holder reads back (run 48829305386)
+        self.auto_after = auto_after  # automatic distribution puts the build in group O after this many 404s
         self.holder_sticks = holder_sticks
         self.testers = testers or {}
         self.versions = list(versions)
@@ -104,7 +108,18 @@ class FakeAsc:
         match = re.match(r'/v1/betaGroups/(\w+)/relationships/betaTesters', path)
         if match and self.holder_sticks:
             self.testers[match.group(1)] = [HOLDER]
+        if match and self.holder_409:
+            raise to.testers.Failure(f'App Store Connect answered 409 to POST {path}: Tester(s) cannot be assigned',
+                                     status=409)
         match = re.match(r'/v1/betaGroups/(\w+)/relationships/builds', path)
+        if match and self.build_404s:
+            self.build_404s -= 1
+            if self.auto_after is not None:
+                self.auto_after -= 1
+                if self.auto_after == 0:
+                    self.in_group.setdefault('O', []).append(payload['data'][0]['id'][1:])
+            raise to.testers.Failure(f'App Store Connect answered 404 to POST {path}: There is no resource of type '
+                                     "'builds'", status=404)
         if match:
             self.in_group.setdefault(match.group(1), []).append(payload['data'][0]['id'][1:])
         return None
@@ -268,7 +283,49 @@ class GroupTests(unittest.TestCase):
     def test_group_fails_when_the_account_holder_does_not_read_back(self):
         asc = FakeAsc([FRIENDS, INTERNAL, OURS], testers={'O': []}, holder_sticks=False)
         with self.assertRaisesRegex(to.Failure, 'account holder'):
-            quiet(to.group, SimpleNamespace(), asc=asc)
+            quiet(to.group, SimpleNamespace(), asc=asc, sleep=lambda s: None)
+
+    def test_a_409_adding_the_holder_passes_when_the_holder_reads_back(self):
+        # Run 48829305386 (#6164): 409 "Tester(s) cannot be assigned", and the next run read the holder in the group.
+        asc = FakeAsc([FRIENDS, INTERNAL, OURS], testers={'O': []}, holder_409=True)
+        result, out = quiet(to.group, SimpleNamespace(), asc=asc, sleep=lambda s: None)
+        self.assertEqual(result, 0)
+        self.assertIn('group=O', out)
+
+    def test_a_409_adding_the_holder_fails_when_the_holder_never_reads_back(self):
+        asc = FakeAsc([FRIENDS, INTERNAL, OURS], testers={'O': []}, holder_sticks=False, holder_409=True)
+        slept = []
+        with self.assertRaisesRegex(to.Failure, 'account holder'):
+            quiet(to.group, SimpleNamespace(), asc=asc, sleep=slept.append)
+        self.assertEqual(len(slept), to.READ_BACK_TRIES - 1)
+
+    def test_a_new_group_apple_lists_late_is_read_again_not_failed(self):
+        asc = FakeAsc([FRIENDS, INTERNAL])
+        real_get, hidden = asc.get, {'n': 2}
+
+        def lagging(path):
+            reply = real_get(path)
+            if path.startswith('/v1/betaGroups?') and hidden['n'] and any(g['id'] == 'NEW' for g in asc.groups):
+                hidden['n'] -= 1
+                return {'data': [g for g in reply['data'] if g['id'] != 'NEW']}
+            return reply
+        asc.get = lagging
+        slept = []
+        result, out = quiet(to.group, SimpleNamespace(), asc=asc, sleep=slept.append)
+        self.assertEqual(result, 0)
+        self.assertIn('group=NEW', out)
+        self.assertTrue(slept)
+
+    def test_a_409_adding_the_holder_to_a_new_group_passes_when_the_holder_reads_back(self):
+        asc = FakeAsc([FRIENDS, INTERNAL], holder_409=True)
+        result, out = quiet(to.group, SimpleNamespace(), asc=asc, sleep=lambda s: None)
+        self.assertEqual(result, 0)
+        self.assertIn('group=NEW', out)
+
+    def test_a_409_that_never_reads_back_fails_with_apples_reason(self):
+        asc = FakeAsc([FRIENDS, INTERNAL, OURS], testers={'O': []}, holder_sticks=False, holder_409=True)
+        with self.assertRaisesRegex(to.Failure, 'Tester\\(s\\) cannot be assigned'):
+            quiet(to.group, SimpleNamespace(), asc=asc, sleep=lambda s: None)
 
     def test_group_adds_no_one_to_a_group_that_holds_someone_else(self):
         asc = FakeAsc([FRIENDS, INTERNAL, OURS], testers={'O': ['friend@example.com']})
@@ -337,6 +394,52 @@ class WaitTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertIn(('POST', '/v1/betaGroups/O/relationships/builds',
                        {'data': [{'type': 'builds', 'id': 'B39.1'}]}), asc.sent)
+
+    def test_a_404_on_a_just_processed_build_is_tried_again_until_it_lands(self):
+        # Run 48830068216 (#6164): App Store Connect listed Build 38.1 VALID, then answered 404 to adding it.
+        asc = FakeAsc([FRIENDS, INTERNAL, OURS], versions=['39', '39.1'], build_404s=3)
+        slept = []
+        result, out = quiet(to.wait, SimpleNamespace(build='39.1', group='O', timeout=2700), asc=asc,
+                            sleep=slept.append, clock=lambda: 0)
+        self.assertEqual(result, 0)
+        adds = [s for s in asc.sent if s[1] == '/v1/betaGroups/O/relationships/builds']
+        self.assertEqual(len(adds), 4)
+        self.assertEqual(asc.in_group['O'], ['39.1'])
+        self.assertEqual(slept.count(to.testers.ADD_BUILD_PAUSE), 3)
+        self.assertIn('Added Build 39.1', out)
+
+    def test_a_build_automatic_distribution_adds_meanwhile_is_not_added_again(self):
+        asc = FakeAsc([FRIENDS, INTERNAL, OURS], versions=['39', '39.1'], build_404s=5, auto_after=2)
+        result, _ = quiet(to.wait, SimpleNamespace(build='39.1', group='O', timeout=2700), asc=asc,
+                          sleep=lambda s: None, clock=lambda: 0)
+        self.assertEqual(result, 0)
+        self.assertEqual(len([s for s in asc.sent if s[1].endswith('/relationships/builds')]), 2)
+        self.assertEqual(asc.in_group['O'], ['39.1'])
+
+    def test_a_404_past_the_ceiling_fails_and_names_the_build(self):
+        asc = FakeAsc([FRIENDS, INTERNAL, OURS], versions=['39', '39.1'], build_404s=1000)
+        moments = iter(range(0, 100000, 30))
+        with self.assertRaisesRegex(to.Failure, 'still did not know Build 39.1'):
+            quiet(to.wait, SimpleNamespace(build='39.1', group='O', timeout=600), asc=asc, sleep=lambda s: None,
+                  clock=lambda: next(moments))
+
+    def test_any_other_refusal_of_the_add_fails_at_once(self):
+        asc = FakeAsc([FRIENDS, INTERNAL, OURS], versions=['39', '39.1'])
+
+        def refuse(method, path, payload):
+            raise to.testers.Failure('App Store Connect answered 403 to POST x: forbidden', status=403)
+        asc.send = refuse
+        with self.assertRaisesRegex(to.testers.Failure, '403'):
+            quiet(to.wait, SimpleNamespace(build='39.1', group='O', timeout=2700), asc=asc, sleep=lambda s: None,
+                  clock=lambda: 0)
+
+    def test_slow_processing_still_leaves_the_add_its_own_window(self):
+        asc = FakeAsc([FRIENDS, INTERNAL, OURS], versions=['39', '39.1'], build_404s=3)
+        moments = iter([0, 2100] + list(range(2100, 100000, 30)))  # processed 2100 s in, near the 2700 s ceiling
+        result, _ = quiet(to.wait, SimpleNamespace(build='39.1', group='O', timeout=2700), asc=asc,
+                          sleep=lambda s: None, clock=lambda: next(moments))
+        self.assertEqual(result, 0)
+        self.assertEqual(asc.in_group['O'], ['39.1'])
 
     def test_fails_when_the_build_is_in_another_group(self):
         asc = FakeAsc([FRIENDS, INTERNAL, OURS], versions=['39', '39.1'], in_group={'O': ['39.1'], 'I': ['39.1']})
