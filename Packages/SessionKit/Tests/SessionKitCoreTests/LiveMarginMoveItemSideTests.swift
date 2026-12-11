@@ -367,7 +367,7 @@ final class LiveMarginMoveItemSideTests: XCTestCase {
         let live = quick(margins)
         let root = directory.appending(path: "support", directoryHint: .isDirectory)
         try LiveSessionCollection(root: root).save(live)
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let plan = try LiveMarginMove.plan(margins: margins, session: live, itemId: "ep", repository: store)
         let moved = try LiveMarginMove.execute(plan: plan, repository: store)
         _ = try await files.removeMovedMargins(ids: plan.liveMarginIds, fromSession: live.id)

@@ -26,7 +26,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
     }
 
     func testAnOlderSaveArrivingLateNeverOverwritesANewerOne() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let newer = LiveSession(id: "live", title: "newer", startedAt: t0)
         let older = LiveSession(id: "live", title: "older", startedAt: t0)
         let wroteNewer = try await worker.save(newer, generation: 2)
@@ -38,7 +38,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
     }
 
     func testAStaleSaveDoesNotBringBackADiscardedSession() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await worker.save(LiveSession(id: "live", startedAt: t0), generation: 1)
         await worker.discard(sessionId: "live", generation: 3)
         try await worker.save(LiveSession(id: "live", startedAt: t0), generation: 2)
@@ -47,7 +47,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
     }
 
     func testAWatchMarginIsFiledOnceAndItsRecordingMovedIntoPlace() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await worker.save(LiveSession(id: "live", startedAt: t0), generation: 1)
         let transfer = try dropInInbox(worker, id: "abc", at: 30)
 
@@ -76,7 +76,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
     /// Slice 1a: the hidden inbox goes. A Watch Margin with no session makes a quick session the listener can see,
     /// instead of waiting unseen for the next session (what build dbaa231 did).
     func testAWatchMarginWithNoSessionMakesAQuickSessionInsteadOfWaiting() async throws {
-        let worker = LiveSessionFileWorker(root: root, makeId: { "q1" })
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root, makeId: { "q1" })
         let transfer = try dropInInbox(worker, id: "early", at: 0)
         let pass = await worker.fileWatchInbox(now: t0.addingTimeInterval(5))
         XCTAssertEqual(pass.filed.map(\.marginId), [transfer.marginId])
@@ -95,7 +95,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
     /// The screen saves its own copy, which can't yet hold a Watch Margin or transcript the worker just filed.
     /// That save must not drop them before the screen takes them in.
     func testAScreenSaveRacingTheReconcileKeepsTheWatchMarginAndItsWords() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let screen = LiveSession(id: "live", startedAt: t0, margins: [LiveSessionMargin(id: "typed", text: "hi", markedAt: t0)])
         try await worker.save(screen, generation: 1)
         let transfer = try dropInInbox(worker, id: "w1", at: 10)
@@ -121,7 +121,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
     /// recording) dropped it. The worker files it into the stored session by id, ended or not, and a screen save
     /// that hasn't seen it keeps it.
     func testAPhoneSpokenMarginFilesIntoItsSessionEvenAfterEndAndSurvivesAStaleScreenSave() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         var screen = LiveSession(id: "live", startedAt: t0, margins: [LiveSessionMargin(id: "typed", text: "hi", markedAt: t0)])
         try await worker.save(screen, generation: 1)
         screen.endedAt = t0.addingTimeInterval(600) // End tapped while the Margin was still recording
@@ -142,7 +142,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
     }
 
     func testAPhoneSpokenMarginForADiscardedSessionIsRefused() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await worker.save(LiveSession(id: "live", startedAt: t0), generation: 1)
         await worker.discard(sessionId: "live", generation: 2)
         let filed = await worker.attachSpokenMargin(
@@ -155,7 +155,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
     }
 
     func testAPhoneSpokenMarginIsFiledOnce() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await worker.save(LiveSession(id: "live", startedAt: t0), generation: 1)
         for _ in 0..<2 {
             await worker.attachSpokenMargin(
@@ -170,7 +170,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
     /// Build dbaa231: with any stored session, even an ended one, every Watch Margin went into it. Slice 1a check 4: an
     /// hour after the meeting ended, a Watch Margin makes a new quick session, not the meeting.
     func testAWatchMarginAnHourAfterTheMeetingEndedDoesNotGoIntoIt() async throws {
-        let worker = LiveSessionFileWorker(root: root, makeId: { "later" })
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root, makeId: { "later" })
         try await worker.save(LiveSession(id: "meet", startedAt: t0, endedAt: t0.addingTimeInterval(1_800)), generation: 1)
         let transfer = try dropInInbox(worker, id: "hour-later", at: 1_800 + 3_600)
         let pass = await worker.fileWatchInbox(now: t0.addingTimeInterval(1_800 + 3_700))
@@ -182,7 +182,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
     }
 
     func testAWatchMarginWhileOurPlayerPlaysIsHandedBackForTheItem() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let transfer = try dropInInbox(worker, id: "pod", at: 100)
         let run = LiveSessionFiling.PlayerRun(itemId: "ep", startedAt: t0, endedAt: t0.addingTimeInterval(200), startPositionMs: 5_000, rate: 1)
         let pass = await worker.fileWatchInbox(playerRuns: [run], now: t0.addingTimeInterval(200))
@@ -207,7 +207,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
     }
 
     func testTheItemTakingTheMarginClearsTheRecordingAndAnswersWhatWasPlaying() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         _ = try dropInInbox(worker, id: "pod", at: 100)
         let run = LiveSessionFiling.PlayerRun(itemId: "ep", startedAt: t0, endedAt: t0.addingTimeInterval(200), startPositionMs: 5_000, rate: 1)
         let pass = await worker.fileWatchInbox(playerRuns: [run], now: t0.addingTimeInterval(200))
@@ -225,7 +225,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
     }
 
     func testAMarginAimedAtTheEpisodeIsAnsweredAsFiledOnThisEpisode() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let transfer = WatchMarginTransfer(
             id: "aimed", wallStart: t0.addingTimeInterval(100), durationMs: 2_000, itemTarget: WatchItemTarget(itemId: "ep", positionMs: 7_000)
         )
@@ -244,7 +244,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
     }
 
     func testAnAppThatEndedBeforeTheItemTookTheMarginFilesItOnTheNextPass() async throws {
-        let worker = LiveSessionFileWorker(root: root, makeId: { "next" })
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root, makeId: { "next" })
         let transfer = try dropInInbox(worker, id: "pod", at: 100)
         let run = LiveSessionFiling.PlayerRun(itemId: "ep", startedAt: t0, endedAt: t0.addingTimeInterval(200), startPositionMs: 5_000, rate: 1)
         _ = await worker.fileWatchInbox(playerRuns: [run], now: t0.addingTimeInterval(200))
@@ -256,7 +256,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
     }
 
     func testAMarginTheItemCouldNotTakeIsAnsweredWithTheSessionItReallyWentTo() async throws {
-        let worker = LiveSessionFileWorker(root: root, makeId: { "q" })
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root, makeId: { "q" })
         _ = try dropInInbox(worker, id: "pod", at: 100)
         let run = LiveSessionFiling.PlayerRun(itemId: "ep", startedAt: t0, endedAt: t0.addingTimeInterval(200), startPositionMs: 5_000, rate: 1)
         let pass = await worker.fileWatchInbox(playerRuns: [run], now: t0.addingTimeInterval(200))
@@ -271,7 +271,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
     }
 
     func testAWatchMarginForADeletedSessionIsRefusedAndNotBroughtBack() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await worker.save(LiveSession(id: "meet", startedAt: t0, endedAt: t0.addingTimeInterval(600)), generation: 1)
         await worker.discard(sessionId: "meet", generation: 2)
         _ = try dropInInbox(worker, id: "late-copy", at: 300)
@@ -289,7 +289,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
     }
 
     func testADeletedMarginIsNotBroughtBackByALateCopy() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await worker.save(LiveSession(id: "live", startedAt: t0), generation: 1)
         let transfer = try dropInInbox(worker, id: "w", at: 10)
         _ = await worker.fileWatchInbox(now: t0.addingTimeInterval(20))
@@ -300,7 +300,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
         try await worker.save(screen, generation: 2)
         // A second copy on the sure lane arrives after a reinstall cleared the inbox's record.
         try? FileManager.default.removeItem(at: try XCTUnwrap(worker.receivedDirectory))
-        let fresh = LiveSessionFileWorker(root: root)
+        let fresh = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         _ = try dropInInbox(fresh, id: "w", at: 10)
         let pass = await fresh.fileWatchInbox(now: t0.addingTimeInterval(30))
         XCTAssertEqual(pass.answers.map(\.outcome), [.rejected])
@@ -310,7 +310,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
 
     /// Slice 1a point 7: Lock Screen Marks with no session file by the rule instead of waiting to be thrown away.
     func testLockScreenMarksFileByTheRule() async throws {
-        let worker = LiveSessionFileWorker(root: root, makeId: { "marks" })
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root, makeId: { "marks" })
         try await worker.save(LiveSession(id: "meet", startedAt: t0, endedAt: t0.addingTimeInterval(600)), generation: 1)
         _ = await worker.fileMarks([t0.addingTimeInterval(60), t0.addingTimeInterval(5_000)], now: t0.addingTimeInterval(5_000))
         let meeting = await worker.session(id: "meet")
@@ -324,7 +324,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
     }
 
     func testAScreenSaveOfAQuickSessionDoesNotUndoAMerge() async throws {
-        let worker = LiveSessionFileWorker(root: root, makeId: { "a" })
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root, makeId: { "a" })
         _ = await worker.fileMarks([t0], now: t0)
         let loadedQuick = await worker.session(id: "quick-a")
         let screenCopy = try XCTUnwrap(loadedQuick)

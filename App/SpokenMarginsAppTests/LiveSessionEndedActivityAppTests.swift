@@ -72,7 +72,7 @@ final class LiveSessionEndedActivityAppTests: XCTestCase {
     func testFinishOnTheCardStopsARecordingWithNoScreenOpen() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await files.save(LiveSession(id: "s", startedAt: Date().addingTimeInterval(-60)), generation: 1)
         // A stand-in recorder, so the recording can be filed and Finish told apart from a discard (#4311).
         let recorder = StandInMarginRecorder()

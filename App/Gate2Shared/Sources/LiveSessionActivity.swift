@@ -29,12 +29,16 @@ public struct LiveSessionActivityAttributes: ActivityAttributes {
         /// Photo capsule beside Speak and Write. Optional, like the fields above, so a card started by an earlier build
         /// still decodes and reads as not offering Photo.
         public var offersPhoto: Bool?
+        /// True when nobody ended the session and it ended itself 8 hours after its start (#5628): the card then reads
+        /// "Ended automatically" with no Resume. Optional, like the fields above, so an earlier card still decodes.
+        public var endedAutomatically: Bool?
 
         public init(
             markCount: Int, lastMarkAt: Date? = nil, clockOrigin: Date? = nil, clockTitle: String? = nil,
             sessionId: String? = nil, endedAt: Date? = nil, resumeUntil: Date? = nil,
-            isRecordingMargin: Bool? = nil, offersPhoto: Bool? = nil
+            isRecordingMargin: Bool? = nil, offersPhoto: Bool? = nil, endedAutomatically: Bool? = nil
         ) {
+            self.endedAutomatically = endedAutomatically
             self.markCount = markCount
             self.lastMarkAt = lastMarkAt
             self.clockOrigin = clockOrigin
@@ -52,10 +56,17 @@ public struct LiveSessionActivityAttributes: ActivityAttributes {
         /// True once the session has ended and the card is only waiting out the Resume window.
         public var hasEnded: Bool { endedAt != nil }
 
+        /// True when the card says "Ended automatically" (#5628): the app ended it after 8 hours, or the running card went
+        /// stale at its 8-hour mark with the app not running. A card recording a Margin keeps its Finish button.
+        public func readsEndedAutomatically(isStale: Bool) -> Bool {
+            if hasEnded { return endedAutomatically == true }
+            return isStale && !isRecordingNow
+        }
+
         /// What VoiceOver reads for the card's state glyph (the stop, waveform and bookmark symbols in the Dynamic
         /// Island), which is otherwise the symbol's own name (#3722).
         public var stateAccessibilityLabel: String {
-            if hasEnded { return "Session ended" }
+            if hasEnded { return endedAutomatically == true ? "Session ended automatically" : "Session ended" }
             return isRecordingNow ? "Recording" : "Session running"
         }
     }

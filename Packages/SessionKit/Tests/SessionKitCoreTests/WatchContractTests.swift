@@ -272,7 +272,7 @@ final class WatchContractTests: XCTestCase {
         let onWatch = mine.home(now: t0, phoneReachable: false)
         XCTAssertEqual(onWatch.place, .onWatch)
         XCTAssertEqual(onWatch.symbol, "applewatch")
-        XCTAssertTrue(onWatch.line(now: t0).hasPrefix("Other · on Watch · "))
+        XCTAssertTrue(onWatch.line(now: t0).hasPrefix("Live session · on Watch · "), "the fourth kind is titled Live session (#5628)")
         XCTAssertEqual(mine.sessionIdForMargin(now: t0), "live-w")
         XCTAssertNil(WatchSessionModel().sessionIdForMargin(now: t0), "no session: the phone files it by time")
     }

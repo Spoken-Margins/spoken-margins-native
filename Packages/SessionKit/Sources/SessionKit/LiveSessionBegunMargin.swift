@@ -46,6 +46,9 @@ public enum LiveSessionBegunMargin {
         switch session.endReason {
         case LiveSessionWatchSessions.EndReason.watch.rawValue:
             return "This session was ended on your Watch at \(at). \(promise)"
+        case LiveSessionAutoEnd.reason:
+            // Nobody tapped End (#5628): the time is the stop it chose, its last Margin.
+            return "This session ended automatically at \(WatchContractFormat.timeOfDay(endedAt, timeZone: timeZone)). \(promise)"
         case LiveSessionWatchSessions.EndReason.replaced.rawValue:
             if let note = session.endNote?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
                 return "\(note). \(promise)"
