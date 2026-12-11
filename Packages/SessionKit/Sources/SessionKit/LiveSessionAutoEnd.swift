@@ -89,3 +89,39 @@ public enum LiveSessionAutoEndWords {
         return "Ended here · \(margin.markedAt.formatted(style))"
     }
 }
+
+/// A Debug-only way to move the live-session clock forward, so the Test Desk can prove the 8-hour rule on a simulator
+/// without waiting 8 hours or writing into the app's container (#5628). Launch the app with the environment variable
+/// `SPOKEN_MARGINS_LIVE_SESSION_CLOCK_OFFSET_HOURS=9` (through `simctl launch`, set it as
+/// `SIMCTL_CHILD_SPOKEN_MARGINS_LIVE_SESSION_CLOCK_OFFSET_HOURS=9`) or the argument
+/// `--live-session-clock-offset-hours=9`: the session store then reads "now" as 9 hours later. It moves only the time
+/// the 8-hour rule reads, nothing else in the app. A Release build compiles the override out and always reads the real
+/// clock.
+public enum LiveSessionClockOverride {
+    public static let environmentKey = "SPOKEN_MARGINS_LIVE_SESSION_CLOCK_OFFSET_HOURS"
+    public static let argumentPrefix = "--live-session-clock-offset-hours="
+    /// The largest offset taken, so a typo can't move the clock years ahead.
+    public static let maxHours: Double = 24 * 14
+
+    /// The offset in seconds the launch asks for, or nil when it asks for none or something unreadable. Pure, so it is
+    /// host-tested; the argument wins over the environment.
+    public static func offset(environment: [String: String], arguments: [String]) -> TimeInterval? {
+        let fromArgument = arguments.last { $0.hasPrefix(argumentPrefix) }.map { String($0.dropFirst(argumentPrefix.count)) }
+        guard let raw = (fromArgument ?? environment[environmentKey])?.trimmingCharacters(in: .whitespaces),
+              let hours = Double(raw), hours.isFinite, hours > 0, hours <= maxHours else { return nil }
+        return hours * 60 * 60
+    }
+
+    /// The clock the app's session store reads: the real one, moved forward in a Debug build launched with an offset.
+    public static func appClock(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        arguments: [String] = ProcessInfo.processInfo.arguments
+    ) -> @Sendable () -> Date {
+        #if DEBUG
+        if let offset = offset(environment: environment, arguments: arguments) {
+            return { Date().addingTimeInterval(offset) }
+        }
+        #endif
+        return { Date() }
+    }
+}
