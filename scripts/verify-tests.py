@@ -167,10 +167,9 @@ OPTIMIZED_SETTINGS = (
     *[f'SM_SWIFT_COMPILATION_MODE_{name}=singlefile' for name in OPTIMIZED_TEST_BUNDLES],
 )
 # The optimised app compiles in about the time the Release build takes (38 to 40 minutes on a hosted Mac, #6050);
-# the Debug-mode test bundle adds minutes. The limit is a ceiling, not the plan: release-launch's 120-minute job holds
-# about 4 minutes of setup, 40 of Release build, this build, the screen tests and the launch, so it has room while this
-# build stays near 50 minutes. Its measured minutes are in each run's release-launch.json; one near the limit is the
-# signal to move the screen tests to their own job.
+# the Debug-mode test bundle adds minutes. The limit is a ceiling, not the plan. Since #6176 this build runs in
+# release-launch's `screens` part, on its own hosted Mac beside the Release build, so the two compiles no longer add up;
+# each part's measured minutes are in its release-launch-<part>.json and the run's summary.
 OPTIMIZED_BUILD_TIMEOUT = 3600
 
 

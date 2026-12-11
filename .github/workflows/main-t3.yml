@@ -277,18 +277,32 @@ jobs:
   # main-stack limit, then the Release app is opened on a fresh simulator. It writes the `release-launch` status, and
   # scripts/main_t3_gate.py passes a commit for the phone or TestFlight only with it and `main-t3` both green. 89e4337
   # passed main-t3 on 2026-12-07 and crashed opening the player on the owner's phone the next morning (#5993).
+  #
+  # #6176: two parts on two hosted Macs at once, because in one job its two whole-app optimised compiles ran one after
+  # the other and the check took about 105 minutes (43 Release build, 44 optimised test build, 8 simulator, 5 tests, 4
+  # launch on 124a0d2), against main-t3's 55. `build` compiles Release and opens it; `screens` builds the optimised app
+  # tests and runs the screen tests. The `release-launch-status` job below joins their results into the one status; a
+  # part that died or never reported makes it `error`, never green. Cost and catch: one more hosted Mac while a commit
+  # is tested (three of the five-Mac limit at most, four while a bisect runs), about 10 more machine minutes for the
+  # second setup; it cuts the gate's wait by the length of one compile.
   release-launch:
-    name: 'release-launch: the Release app opened on an iPhone-sized stack'
+    name: 'release-launch (${{ matrix.part }}): the Release app opened on an iPhone-sized stack'
     needs: decide
     # Decided on its own status (scripts/main_t3.py decide): a fault or a run lost in `pending` is retried at the next
     # tick even when main-t3 is already green on the commit.
     if: needs.decide.outputs.launch == 'true'
     runs-on: xcode-27
+    strategy:
+      # Both parts always finish: a red build part must not cancel the screen tests, whose result is evidence too.
+      fail-fast: false
+      matrix:
+        part: [build, screens]
     timeout-minutes: 120
     permissions:
       contents: read
       statuses: write
     env:
+      PART: ${{ matrix.part }}
       GH_REPO: ${{ github.repository }}
       SHA: ${{ needs.decide.outputs.sha }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -305,6 +319,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           lfs: false
+      # Both parts post it; the same `pending` twice changes nothing, and the joined result comes only after both.
       - name: Say it has started
         env:
           GH_TOKEN: ${{ github.token }}
@@ -345,15 +360,20 @@ jobs:
           path: ${{ env.SM_SPM_DIR }}
           key: spm-${{ hashFiles('SpokenMarginsNative.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/SessionKit/Package.resolved') }}
           restore-keys: spm-
-      # Restored, never saved: the Debug suite's job owns the rolling cache, and Release compiles are separate entries.
-      - name: Restore the Xcode compilation cache
+      # #6176: the screens part's optimised compiles have a rolling cache of their own. The Debug suite's cache held no
+      # optimised entry, so restoring it here only cost the unpack. The prefix is not `xcode-cas-sparse-27.0-`, so no
+      # Debug job's restore-keys ever picks this cache up instead of its own. The build part's Release compile runs
+      # without the compilation cache (the real Release configuration, no added settings), so it restores nothing.
+      - name: Restore the optimised compilation cache
+        if: matrix.part == 'screens'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/cas-pack
-          key: xcode-cas-sparse-27.0-release-${{ github.run_id }}
-          restore-keys: xcode-cas-sparse-27.0-
-      - name: Unpack the Xcode compilation cache
+          key: xcode-cas-optimised-27.0-screens-${{ github.run_id }}
+          restore-keys: xcode-cas-optimised-27.0-screens-
+      - name: Unpack the optimised compilation cache
+        if: matrix.part == 'screens'
         run: CAS="$RUNNER_TEMP/lane-state/compilation-cache" PACK="$RUNNER_TEMP/cas-pack" bash scripts/ci-cas-cache.sh unpack
       - name: Python 3.12
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
@@ -367,27 +387,77 @@ jobs:
         env:
           GH_TOKEN: ''
         run: PYTHON=python3 bash scripts/bootstrap-python-tools.sh
-      # No token in this step: it runs the commit's own build and app.
-      - name: Compile Release, run its screen tests, open the app
+      # No token in this step: it runs the commit's own build and app. A commit from before the split (#6176, a `sha`
+      # dispatch of an older commit) has no --part: its build part runs its whole one-job check and the screens part
+      # nothing, and the status job posts that one result as before.
+      - name: 'Run the part: Release build and launch, or the optimised screen tests'
         id: run
-        run: python3 scripts/release_launch.py run --sha "$SHA" --out "$RUNNER_TEMP/release-launch.json" --evidence "$SM_LANE_EVIDENCE_DIR/release-${SHA:0:7}"
-      # Always: a missing result (cancel, timeout, a dead step) posts `error`, so the gate never reads a stale pending.
-      - name: Record the result
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/release_launch.py status --result "$RUNNER_TEMP/release-launch.json" --sha "$SHA" --run-url "$RUN_URL"
+        run: |
+          out="$RUNNER_TEMP/release-launch-$PART.json"
+          evidence="$SM_LANE_EVIDENCE_DIR/release-$PART-${SHA:0:7}"
+          if grep -q -- "'--part'" scripts/release_launch.py; then
+            python3 scripts/release_launch.py run --part "$PART" --sha "$SHA" --out "$out" --evidence "$evidence"
+          elif [ "$PART" = build ]; then
+            python3 scripts/release_launch.py run --sha "$SHA" --out "$out" --evidence "$evidence"
+          else
+            echo "${SHA:0:7} predates the two-part check (#6176); the build part runs the whole check."
+          fi
+      # Saved only after a green part, as main-t3 does: its builds finished, so the store holds finished compiles.
+      - name: Pack the optimised compilation cache
+        id: cas-pack
+        if: always() && matrix.part == 'screens' && steps.run.outcome == 'success'
+        run: CAS="$RUNNER_TEMP/lane-state/compilation-cache" PACK="$RUNNER_TEMP/cas-pack" bash scripts/ci-cas-cache.sh pack
+      - name: Save the optimised compilation cache
+        if: always() && steps.cas-pack.outputs.ok == 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/cas-pack
+          key: xcode-cas-optimised-27.0-screens-${{ github.run_id }}
+      # Always: the status job reads the part's result from here, and a part with no file posts `error`.
       - name: Keep the evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: release-launch-evidence
+          name: release-launch-${{ matrix.part }}
           path: |
-            ${{ runner.temp }}/release-launch.json
+            ${{ runner.temp }}/release-launch-${{ matrix.part }}.json
             ${{ runner.temp }}/lane-evidence/**/*.log
             ${{ runner.temp }}/lane-evidence/**/*.json
           if-no-files-found: ignore
           retention-days: 14
+
+  # #6176: the one `release-launch` status from both parts. Always, once the parts were meant to run: a part cancelled,
+  # timed out or dead before its result posts `error`, so the gate never reads a stale pending or a half as the whole.
+  release-launch-status:
+    name: 'release-launch: join the two parts into one status'
+    needs: [decide, release-launch]
+    if: ${{ always() && needs.decide.outputs.launch == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      statuses: write
+      actions: read  # download the parts' artifacts of this run
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ needs.decide.outputs.sha }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      # The trunk's own script reads the files as data; it runs none of the commit's code.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ vars.SM_TRUNK || 'main' }}
+          persist-credentials: false
+      - name: The parts' results
+        run: |
+          for part in build screens; do
+            gh run download "$GITHUB_RUN_ID" --name "release-launch-$part" --dir "$RUNNER_TEMP/parts/$part" || echo "no artifact from the $part part"
+            found=$(find "$RUNNER_TEMP/parts/$part" -name "release-launch-$part.json" -print -quit 2>/dev/null || true)
+            if [ -n "$found" ]; then cp "$found" "$RUNNER_TEMP/release-launch-$part.json"; fi
+          done
+      - name: Record the result
+        run: python3 scripts/release_launch.py status --result "$RUNNER_TEMP/release-launch-build.json" --result "$RUNNER_TEMP/release-launch-screens.json" --sha "$SHA" --run-url "$RUN_URL"
 
   # #5671: a run that ended in a runner fault starts one more run of the same commit now, on a fresh hosted Mac,
   # instead of leaving main unchecked until the next tick up to 3 hours later. A fault is `error` (the suite ran and

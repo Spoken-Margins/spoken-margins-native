@@ -537,7 +537,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn('push', self.load('main-t3.yml'))
         self.assertEqual(data['concurrency'], {'group': 'main-t3', 'cancel-in-progress': False})
         # The bisect job (#4574) runs in the same run, so the group holds every probe too; no job has a group of its own.
-        self.assertEqual(sorted(data['jobs']), ['bisect', 'decide', 'release-launch', 'retry', 't3'])  # release-launch: #6028
+        self.assertEqual(sorted(data['jobs']), ['bisect', 'decide', 'release-launch', 'release-launch-status', 'retry',
+                                                't3'])  # release-launch: #6028; its two parts' joined status: #6176
         self.assertEqual(data['jobs']['release-launch']['if'], "needs.decide.outputs.launch == 'true'")
         self.assertIn('launch', data['jobs']['decide']['outputs'])
         self.assertIn('launch_only', self.load('main-t3.yml')['workflow_dispatch']['inputs'])  # #6028
