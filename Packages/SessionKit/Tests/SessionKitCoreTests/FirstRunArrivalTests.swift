@@ -249,6 +249,14 @@ final class FirstRunArrivalTests: XCTestCase {
         XCTAssertNil(FirstRunArrivalWords.sourceLine(sourceURL: nil))
         XCTAssertEqual(FirstRunArrivalWords.sourceLine(sourceURL: "https://www.example.com./a"), "example.com")
         XCTAssertEqual(FirstRunArrivalWords.sourceLine(sourceURL: "See https://www.example.com/a"), "example.com")
+        // A share-extension page: no source URL, its address in the source reference (Test Desk on ff57dea).
+        XCTAssertEqual(FirstRunArrivalWords.readySourceLine(
+            sourceURL: nil, sourceReference: "https://www.tidewater-review.example/slow", pendingHost: nil), "tidewater-review.example")
+        XCTAssertEqual(FirstRunArrivalWords.readySourceLine(
+            sourceURL: "https://a.example/x", sourceReference: "https://b.example/y", pendingHost: "c.example"), "a.example")
+        XCTAssertEqual(FirstRunArrivalWords.readySourceLine(
+            sourceURL: nil, sourceReference: "file:///tmp/a.pdf", pendingHost: "c.example"), "c.example")
+        XCTAssertNil(FirstRunArrivalWords.readySourceLine(sourceURL: nil, sourceReference: "/tmp/a.pdf", pendingHost: nil))
         XCTAssertEqual(FirstRunArrivalWords.kindLine(kind: "Article", length: "14 min"), "Article · 14 min")
         XCTAssertEqual(FirstRunArrivalWords.kindLine(kind: "PDF", length: nil), "PDF")
         XCTAssertEqual(FirstRunArrivalWords.pendingTitle(title: nil, host: "example.com"), "A page from example.com")

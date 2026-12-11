@@ -213,6 +213,13 @@ public enum FirstRunArrivalWords {
         return nil
     }
 
+    /// The Ready card's source line. A page from the share extension keeps its address in the row's source reference,
+    /// not its source URL, so both are read; the host the arrival already showed is the last resort, so the line the
+    /// Loading card held never disappears at Ready.
+    public static func readySourceLine(sourceURL: String?, sourceReference: String?, pendingHost: String?) -> String? {
+        sourceLine(sourceURL: sourceURL) ?? sourceLine(sourceURL: sourceReference) ?? pendingHost
+    }
+
     /// "Article · 14 min", as the Library row says the kind and length.
     public static func kindLine(kind: String, length: String?) -> String {
         guard let length, !length.isEmpty else { return kind }

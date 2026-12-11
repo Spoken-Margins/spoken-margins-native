@@ -343,7 +343,8 @@ struct FirstRunArrivalView: View {
             if card.state == .ready, let itemId = card.itemId, let row = rows.first(where: { $0.id == itemId }) {
                 isReady = true
                 title = row.title
-                source = FirstRunArrivalWords.sourceLine(sourceURL: row.sourceURL)
+                source = FirstRunArrivalWords.readySourceLine(
+                    sourceURL: row.sourceURL, sourceReference: row.sourceReference, pendingHost: card.host)
                 let kind = LibraryRowWording.kindLabel(
                     mediaType: row.mediaType, sourceReference: row.sourceReference,
                     sourceReferenceType: row.sourceReferenceType, usesNewReader: row.usesNewReader)
