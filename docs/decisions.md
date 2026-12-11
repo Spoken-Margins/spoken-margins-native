@@ -884,3 +884,8 @@ These came in the project chat, so most have no comment of his to link. Each cit
 - **What changes.** "Build now" builds the newest commit on `main` that passed both `main-t3` and the new `release-launch` check (a real Release build that launches on a simulator, #6034). When the tip has no result, it starts the checks on the tip and builds the newest commit that has passed. It never builds an unchecked commit.
 - **Supersedes** the 2026-11-25 "just build it" rule for the button: `--no-tests` ran no tests and skipped the `main-t3` gate (header of `scripts/phone-build`, 2026-11-25). That skip is gone. The rule for every other phone build and for the TestFlight upload is unchanged: only a commit with a green `main-t3` and a green `release-launch`.
 - **Why.** The Build 39 crash on opening the player (#5993) hit his phone because a Debug-sized simulator build never showed a stack overflow that a phone Release build did.
+
+## CI and lane scripts need the owner's tap (2026-12-10, #5928)
+- **The question.** The `needs-owner-tap` search was empty although #5928 (a hosted-runner recovery in `scripts/ci-ios-runtime.sh` and `scripts/lane_sim.py`) sat unarmed as "his tap" by habit: the rules reserved only `.github/` and `scripts/lane_merge_rules.py`, so it could never carry the label.
+- **His words:** "I think this is significant enough that it should require my tap."
+- **What changes.** The owner-tap paths now also cover `scripts/ci-*`, `scripts/lane_*` and `scripts/lane-*` (the same list in `lane_merge_rules.py`, `owner_tap_alert.py`, `owner_review_tap.py`, `sm_status.py`, and CODEOWNERS). A PR touching them merges only on his tap, and carries `needs-owner-tap` once its checks are green. Tests under `scripts/tests/` are not covered.

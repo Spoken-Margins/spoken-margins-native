@@ -644,9 +644,9 @@ class LaneFormatsStayInStep(unittest.TestCase):
 
     def test_the_owner_tap_paths_match_the_runners(self):
         self.assertIn("OWNER_TAP_FILES = {'scripts/lane_merge_rules.py'}", self.rules)
-        self.assertIn("OWNER_TAP_PREFIXES = ('.github/',)", self.rules)
+        self.assertIn("OWNER_TAP_PREFIXES = ('.github/', 'scripts/ci-', 'scripts/lane_', 'scripts/lane-')", self.rules)
         self.assertEqual(status.OWNER_TAP_FILES, {'scripts/lane_merge_rules.py'})
-        self.assertEqual(status.OWNER_TAP_PREFIXES, ('.github/',))
+        self.assertEqual(status.OWNER_TAP_PREFIXES, ('.github/', 'scripts/ci-', 'scripts/lane_', 'scripts/lane-'))
 
     def test_the_audited_kinds_match_the_runners(self):
         runner = re.search(r"AUDITED = \{(.*?)\}", self.rules).group(1)

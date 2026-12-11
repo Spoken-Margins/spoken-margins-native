@@ -377,7 +377,7 @@ class OwnerApprovalTests(unittest.TestCase):
         github = FakeGitHub({1: approved(1, auto=False, paths=('scripts/lane_merge_rules.py',)),
                              2: approved(2, auto=False, paths=('Web/src/foo.ts', '.github/CODEOWNERS')),
                              3: approved(3, auto=False, paths=('Web/src/foo.ts',)),
-                             4: approved(4, auto=False, paths=('scripts/lane_merge_rules_test.py', 'x/.github/y')),
+                             4: approved(4, auto=False, paths=('scripts/tests/test_lane_merge_rules.py', 'x/.github/y')),
                              5: approved(5, auto=False, paths=())})
         self.assertEqual((run(github, '--sweep')[0], github.merged), (0, [1, 2]))
 

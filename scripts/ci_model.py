@@ -612,25 +612,25 @@ def scenarios() -> list[Scenario]:
                  ['docs/contributing/example.md'], steps=[(1, 'label', 'automerge', 'user')]),
         Scenario('b-lane-no-audit', 'A lane-touching PR armed by a person, with no audit yet: merge policy holds it '
                  'until the Claude audit posts and re-runs the check.',
-                 ['scripts/lane_conflicts.py'], steps=[(1, 'label', 'automerge', 'user')]),
+                 ['scripts/merge_policy.py'], steps=[(1, 'label', 'automerge', 'user')]),
         Scenario('b2-lane-audit-from-outside', 'As b, but the hosted audit is paused (no token, or the head failed '
                  'twice) and the clean audit is posted from outside a workflow run (the local launchd audit, or a '
                  'person): nothing re-runs merge policy.',
-                 ['scripts/lane_conflicts.py'],
+                 ['scripts/merge_policy.py'],
                  steps=[(1, 'label', 'automerge', 'user'), (30, 'audit', 'user')], flags={'audit_paused': True}),
         Scenario('b3-lane-audit-while-policy-runs', 'As b, but the PR\'s merge policy run is still going when the '
                  'audit posts (a label event just started it): the audit skips the re-run and nothing asks again.',
-                 ['scripts/lane_conflicts.py'], steps=[(1, 'label', 'automerge', 'user')],
+                 ['scripts/merge_policy.py'], steps=[(1, 'label', 'automerge', 'user')],
                  flags={'policy_run_in_progress': True}),
         Scenario('b4-lane-armed-before-checks', 'As b, but the PR is armed before its hosted checks finish (created '
                  'with the label, or a fix pushed after arming). Before #4755 the head\'s `rearm` job dispatched the '
                  'disabled lane.yml and failed, the audit read that red check as "checks failed" and never audited, '
                  'so merge policy never turned green; the `rearm` jobs are gone since #4769.',
-                 ['scripts/lane_conflicts.py'], steps=[(0, 'label', 'automerge', 'user')]),
+                 ['scripts/merge_policy.py'], steps=[(0, 'label', 'automerge', 'user')]),
         Scenario('b5-lane-conflicts-cancelled', 'As b, but the head\'s lane-conflicts `check` ends cancelled (its one '
                  'concurrency group cancels older runs on a burst of pushes; not a required check): before #5249 the '
                  'audit read it as "checks failed" and never audited, as #5161, #5177, #5185 and #5186 sat 3 to 4 hours.',
-                 ['scripts/lane_conflicts.py'], steps=[(0, 'label', 'automerge', 'user')],
+                 ['scripts/merge_policy.py'], steps=[(0, 'label', 'automerge', 'user')],
                  flags={'cancelled_jobs': {('lane-conflicts.yml', 'check')}}),
         Scenario('c-token-label', 'automerge added with GITHUB_TOKEN (by another workflow): the bridge does not start, '
                  'and only the 15-minute sweep queues it.',

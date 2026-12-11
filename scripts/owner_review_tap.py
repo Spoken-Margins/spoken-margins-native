@@ -23,7 +23,7 @@ DECISIVE = ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED')
 # the tap only on a PR touching one: elsewhere nobody asked for it, and the bridge must not queue a PR on it (#5274
 # audit).
 OWNER_TAP_FILES = {'scripts/lane_merge_rules.py'}
-OWNER_TAP_PREFIXES = ('.github/',)
+OWNER_TAP_PREFIXES = ('.github/', 'scripts/ci-', 'scripts/lane_', 'scripts/lane-')
 
 
 def touches_tap_paths(paths) -> bool:

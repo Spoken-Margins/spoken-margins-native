@@ -67,7 +67,10 @@ class CodeownersTests(unittest.TestCase):
         merge_rules = load_rules()
         held = sorted(merge_rules.OWNER_TAP_FILES)
         for prefix in merge_rules.OWNER_TAP_PREFIXES:
-            held.append(prefix + 'workflows/merge-policy.yml')
+            if prefix == '.github/':
+                held.append(prefix + 'workflows/merge-policy.yml')
+        # The CI and lane scripts (owner, 2026-12-10, #5928) are held by prefix; sample real files of each.
+        held += ['scripts/ci-ios-runtime.sh', 'scripts/lane_sim.py', 'scripts/lane-sim-boot']
         for path in held:
             self.assertEqual(owners_of(path, rules), [OWNER], f'{path} is held for the owner but CODEOWNERS misses it')
 

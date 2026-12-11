@@ -1279,7 +1279,7 @@ def build_prompt(batch: list[dict], blocks: list[str], base_sha: str) -> str:
 # workflow_dispatch of owner-tap-alert.yml until main carries it (#1492). So it removes and re-adds the
 # `owner-tap-check` label; the labeled run of .github/workflows/owner-tap-alert.yml posts the alert as the bot.
 OWNER_TAP_FILES = {"scripts/lane_merge_rules.py"}
-OWNER_TAP_PREFIXES = (".github/",)
+OWNER_TAP_PREFIXES = (".github/", "scripts/ci-", "scripts/lane_", "scripts/lane-")
 OWNER_TAP_LABEL = "owner-tap-check"
 
 
