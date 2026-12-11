@@ -146,7 +146,7 @@ def joined_status(results: list, sha: str) -> tuple[str, str]:
         for part in PARTS:
             if found[part][0] == state:
                 return state, T.truncate(f'{PART_WORDS[part]}: {found[part][1]}', T.DESCRIPTION_LIMIT)
-    minutes = [r.get('minutes', {}).get('total') for r in results]
+    minutes = [r['minutes'].get('total') for r in results if isinstance(r.get('minutes'), dict)]
     longest = max((m for m in minutes if isinstance(m, (int, float))), default=None)
     passed = next((r.get('passed', 0) for r in results if r.get('part') == 'screens'), 0)
     text = f'Release compiled and launched; {passed} optimised screen tests passed'
@@ -379,8 +379,11 @@ def read_result(path: str):
 
 def command_status(args) -> int:
     results = [read_result(path) for path in args.result]
-    state, text = joined_status([r for r in results if r is not None], args.sha) if any(r is not None for r in results) \
-        else status_from_result(None)
+    try:
+        state, text = joined_status([r for r in results if r is not None], args.sha) \
+            if any(r is not None for r in results) else status_from_result(None)
+    except Exception as error:  # noqa: BLE001 - odd data in a result file posts `error`, never leaves `pending`
+        state, text = 'error', T.truncate(f'the release-launch results could not be read: {error!r}', T.DESCRIPTION_LIMIT)
     post(args.sha, state, text, args.run_url)
     print(f'{CONTEXT} {state} on {args.sha[:7]}: {text}')
     return 0

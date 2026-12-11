@@ -125,6 +125,10 @@ class TwoPartTests(unittest.TestCase):
                         [self.part('build'), 'not a dict'],
                         [self.part('build'), self.part('screens', state='pending')]):
             self.assertEqual(R.joined_status(results, SHA)[0], 'error', results)
+        # Odd minutes in two passing parts don't stop the status from posting (a crash would leave `pending`).
+        state, text = R.joined_status([self.part('build', minutes='x'), self.part('screens', minutes=None)], SHA)
+        self.assertEqual(state, 'success')
+        self.assertNotIn('min on two Macs', text)
 
     def test_a_one_job_result_posts_as_before(self):
         """An older commit (no --part) runs its whole check in the build part, which writes a part-less record."""
