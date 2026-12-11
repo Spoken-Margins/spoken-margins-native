@@ -45,6 +45,14 @@ enum UITestingHooks {
         environment: ProcessInfo.processInfo.environment
     )
 
+    /// Seconds the cold launch waits between the early pill's read and the Library read (#6181), so a Test Desk run on a
+    /// small Library can see and tap the early pill. `SPOKEN_MARGINS_UI_TEST_LIBRARY_READ_DELAY=4`; at most 30. Read
+    /// without `--ui-testing`, so a plain relaunch keeps the listener's own Library.
+    static var launchLibraryReadDelaySeconds: Double? {
+        guard let value = environment("SPOKEN_MARGINS_UI_TEST_LIBRARY_READ_DELAY").flatMap(Double.init), value > 0 else { return nil }
+        return min(value, 30)
+    }
+
     /// The launch swaps the microphone and speech recognition for stand-ins.
     static var usesStandInAudioServices: Bool {
         UITestingLaunchSeed.usesStandInAudioServices(
@@ -213,6 +221,7 @@ enum UITestingHooks {
     static func seedLinkStandingIfRequested() {}
     static let seed = UITestingLaunchSeed.none
     static var usesStandInAudioServices: Bool { false }
+    static var launchLibraryReadDelaySeconds: Double? { nil }
     static var importsCoopLayer: Bool { false }
     static var seedsMarginsTab: Bool { false }
     static var importsSilentCoopMargin: Bool { false }

@@ -136,6 +136,10 @@ extension Gate1AppModel {
                 self.launchLibraryRead.showResumePreview(preview, for: id)
                 if preview != nil { self.objectWillChange.send() }
             }
+            // Debug only: a Test Desk run holds the Library read so it can tap the early pill (#6181).
+            if let delay = UITestingHooks.launchLibraryReadDelaySeconds {
+                try? await Task.sleep(for: .seconds(delay))
+            }
             // Read again, once, when the Library rows were published while the read ran (a link handed off, a refresh):
             // the launch then shows what they showed, not an older read.
             var snapshot: Swift.Result<LibraryReadSnapshot, Error>
