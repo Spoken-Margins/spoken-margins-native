@@ -37,6 +37,8 @@ public struct ReplyBackOffer: Equatable, Sendable {
     public static let introCaption = "Your Margins stay on this phone unless you share them. Share them with anyone you like."
 
     public var friendName: String { ReplyBackOffer.names(friendLabels) }
+    /// Whether the offer holds a reply to a named friend, so its title says "Share replies with …" (#6157).
+    public var sharesReplies: Bool { answersNamedFriend }
     /// The row's words and the sheet's heading (#3906): Share, the one verb for sending to a person, and what the
     /// sheet holds. "Share replies with Ana" when a Margin answers a friend's; "Share your Margins with Ana" when the
     /// listener's new Margins are not replies, so the row never calls them replies. "Share your Margins" on an

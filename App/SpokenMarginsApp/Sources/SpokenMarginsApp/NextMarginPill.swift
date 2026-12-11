@@ -8,6 +8,8 @@ import SwiftUI
 ///    listen. Where the press goes is `NextMarginSkip`; it only moves the player when pressed, never by itself.
 /// 3. Nothing ahead and a second listen is possible: "Skip to Sam's Margins · 2 min", filled, the item screen's own
 ///    words and action.
+/// 4. At the item's end with something new to share: "Share replies with Shanti" or "Share your Margins", filled, which
+///    opens the player's own Share (#6157). It comes before shape 3.
 /// The tab's content scrolls under it.
 struct NextMarginPill: View {
     @EnvironmentObject private var model: Gate1AppModel
@@ -40,6 +42,7 @@ struct NextMarginPill: View {
             case .off: offPill(source)
             case .next(let skip): onPill(skip, source: source)
             case .secondListen(let listen): secondListenPill(listen, source: source)
+            case .share(let share): sharePill(share)
             case .hidden: EmptyView()
             }
         }
@@ -69,6 +72,7 @@ struct NextMarginPill: View {
         case .off: 1
         case .next: 2
         case .secondListen: 3
+        case .share: 4
         case .hidden: 0
         }
     }
@@ -148,6 +152,22 @@ struct NextMarginPill: View {
         .motionTransition(.opacity)
     }
 
+    // MARK: 4. At the end: the share callout (#6157)
+
+    /// The same sheet as the player's Share (#5601: no second Share door, only a callout for it): with replies to a
+    /// friend it opens on "Share replies with <friend>", otherwise on the review of this item's Margins.
+    private func sharePill(_ share: NextMarginPillState.EndShare) -> some View {
+        Button { model.openPlaybackShare() } label: {
+            SecondListenPillLabel(title: share.title, systemImage: "square.and.arrow.up")
+        }
+        .buttonStyle(.plain)
+        .accessibilityShowsLargeContentViewer { Label(share.title, systemImage: "square.and.arrow.up") }
+        .accessibilityLabel(share.title)
+        .accessibilityHint("Opens the review of your Margins here, with Share ready")
+        .accessibilityIdentifier("playback.endShare.pill")
+        .motionTransition(.move(edge: .bottom).combined(with: .opacity)) // rises in
+    }
+
     // MARK: 3. Nothing ahead: the second listen
 
     private func secondListenPill(_ listen: ItemListeningChoices.SecondListen, source: MarginsTabSource) -> some View {
@@ -212,10 +232,12 @@ struct NextMarginCountdownLabel: View {
 /// "Skip to Sam's Margins · 2 min", filled. It wraps rather than run past its own edge.
 struct SecondListenPillLabel: View {
     let title: String
+    /// The share callout's arrow at the end (#6157); the Margin bubble otherwise.
+    var systemImage = "bubble.left"
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "bubble.left")
+            Image(systemName: systemImage)
                 .accessibilityHidden(true)
             Text(title)
                 .multilineTextAlignment(.leading)

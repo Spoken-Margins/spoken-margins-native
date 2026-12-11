@@ -67,6 +67,22 @@ final class ReplyBackTests: XCTestCase {
         XCTAssertEqual(offer.candidates.map(offer.isPreselected), [true, false])
     }
 
+    /// #6157: the end's share callout says "Share replies with <friend>" only for a reply to a named friend; Margins made
+    /// on this listen that answer no one say "Share your Margins"; with neither, no callout.
+    func testTheEndShareCalloutOffersRepliesFirstThenThisListensMargins() throws {
+        let replyOffer = try XCTUnwrap(ReplyBackOffer.make(localMargins: [own("reply", madeAt: 200, replyingTo: "ana")], layers: [layer("ana")]))
+        XCTAssertTrue(replyOffer.sharesReplies)
+        XCTAssertEqual(NextMarginPillState.EndShare.decide(replyBack: replyOffer, madeMarginsThisListen: false),
+                       .replies(title: "Share replies with Ana"))
+        let othersOnly = try XCTUnwrap(ReplyBackOffer.make(localMargins: [own("extra", madeAt: 210)], layers: [layer("ana")]))
+        XCTAssertFalse(othersOnly.sharesReplies)
+        XCTAssertEqual(NextMarginPillState.EndShare.decide(replyBack: othersOnly, madeMarginsThisListen: true), .yourMargins)
+        XCTAssertNil(NextMarginPillState.EndShare.decide(replyBack: othersOnly, madeMarginsThisListen: false),
+                     "Margins from an earlier listen don't call for a Share at this one's end")
+        XCTAssertNil(NextMarginPillState.EndShare.decide(replyBack: nil, madeMarginsThisListen: false))
+        XCTAssertEqual(NextMarginPillState.EndShare.decide(replyBack: nil, madeMarginsThisListen: true), .yourMargins)
+    }
+
     /// #4688: each pass numbers its Margins from "ij-001", so a reply in a replay can share its id with a Margin of the
     /// first listen that answers nothing. Only the reply starts picked.
     func testOnlyTheReplyStartsPickedWhenAnotherPassHasAMarginWithItsId() throws {

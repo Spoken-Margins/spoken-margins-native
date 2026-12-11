@@ -1000,17 +1000,19 @@ struct PlaybackScreen: View {
         return PlaybackScrubberStatus(text: text, gaveUp: model.playbackStartGaveUp)
     }
 
-    /// Add a Margin with the pencil, or Return to Source in its place, and on Now Mark complete under them. The compact
-    /// dock draws the same rows without Mark complete, which is in its ⋯ (#5803); its diagnostics stay mounted (#2968).
+    /// Add a Margin with the pencil, and under it Mark complete on Now, or Return to Source while a friend's Margin plays.
+    /// The row stays while a friend's Margin plays, so the listener can answer it (#6157, the owner's 2026-10-25 call
+    /// that a Margin made then is a reply); only Skim, which refuses Margins, puts Return to Source in the row's place.
+    /// The compact dock draws the same rows without Mark complete, which is in its ⋯ (#5803); its diagnostics stay
+    /// mounted (#2968). `PlayerDockMarginRows` decides the rows.
     @ViewBuilder
     private func dockMarginRows(compact: Bool) -> some View {
-        if model.playingImportedCommentary != nil {
-            Button(action: model.returnToSourceFromImportedCommentary) {
-                Text("Return to Source").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(InterjectButtonStyle())
-            .accessibilityIdentifier("importedCommentary.returnToSource")
-        } else if model.snapshot.skimBridgeState != nil {
+        let rows = PlayerDockMarginRows.rows(
+            friendMarginPlaying: model.playingImportedCommentary != nil,
+            skimPlaying: model.snapshot.skimBridgeState != nil,
+            finished: model.snapshot.phase == .finished,
+            compact: compact)
+        if rows.contains(.returnFromSkimButton) {
             Button {
                 model.returnFromSkim()
             } label: {
@@ -1018,16 +1020,30 @@ struct PlaybackScreen: View {
             }
             .buttonStyle(InterjectButtonStyle())
             .accessibilityIdentifier("playback.skim.return.button")
-        } else if model.snapshot.phase == .finished {
-            // #142: the same spoken + written row as during playback, so the flow is finish, add a recap Margin,
-            // then Share, which is the row's Share directly above (#5601: no second Share here).
-            marginRow
-        } else {
-            // Computed here, where the screen follows the playback clock; the diagnostics sit behind a row that
-            // is always there, because a button that shows nothing gets no appear or change callbacks (#2968).
-            let completion = model.playbackCompletionPresence
-            marginRow.background { PlaybackMarkCompleteDiagnostics(presence: completion) }
-            if !compact { PlaybackMarkCompleteButton(presence: completion) }
+        }
+        if rows.contains(.addMargin) {
+            if model.playingImportedCommentary == nil && model.snapshot.phase != .finished {
+                // Computed here, where the screen follows the playback clock; the diagnostics sit behind a row that
+                // is always there, because a button that shows nothing gets no appear or change callbacks (#2968).
+                let completion = model.playbackCompletionPresence
+                marginRow.background { PlaybackMarkCompleteDiagnostics(presence: completion) }
+                if rows.contains(.markComplete) { PlaybackMarkCompleteButton(presence: completion) }
+            } else {
+                // #142: once finished, the same spoken + written row as during playback, so the flow is finish, add a
+                // recap Margin, then Share, which is the row's Share directly above (#5601: no second Share here).
+                marginRow
+            }
+        }
+        if rows.contains(.returnToSourceLine) {
+            // Smaller than the row above it, in the place Mark complete takes on Now, which is hidden meanwhile.
+            Button(action: model.returnToSourceFromImportedCommentary) {
+                Label("Return to Source", systemImage: "arrow.uturn.backward").minimumTapTarget()
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.white)
+            .buttonStyle(.plain)
+            .accessibilityHint("Stops this Margin and plays on from where you were")
+            .accessibilityIdentifier("importedCommentary.returnToSource")
         }
     }
 
