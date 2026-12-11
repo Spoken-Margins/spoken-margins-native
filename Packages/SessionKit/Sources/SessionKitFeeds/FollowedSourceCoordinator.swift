@@ -846,6 +846,7 @@ public actor FollowedSourceCoordinator {
             // Where the episode came from, carried to the item it is added as (#5340).
             if item.publisherBlocked { entry.publisherBlocked = true }
             if feedIsPrivate { entry.fromPrivateFeed = true }
+            if !item.transcriptLinks.isEmpty { entry.transcriptLinks = item.transcriptLinks } // #6159
             // Before anything reads the state (Add every new item takes `.unseen` entries only). An episode the
             // listener already added stays imported.
             if entry.state != .imported, entry.state != .dismissed, isMarkedNotForMe(entry, feedKey: feedKey) {

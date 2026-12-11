@@ -128,14 +128,20 @@ struct MarginsTabSource {
         return "margins.row.\(row.id)"
     }
 
-    /// Whether this row's Margin is the one playing now (its voice, or its moment's lead-in).
+    /// Whether this row's Margin is the one playing now (its voice, or its moment's lead-in while the source is inside
+    /// that lead-in). Being the moment's next target is not playing: a target far ahead keeps its row and jump (#6154).
     func isPlaying(_ row: MarginsControlCenter.Row, model: Gate1AppModel) -> Bool {
         if let shared = sharedRow(row) {
             if model.playingImportedCommentary?.interjection.id == shared.interjection.id { return true }
-            return model.marginMoment?.target.marginId == shared.id
+            return momentShowsPlaying(shared.id, model: model)
         }
-        if let own = ownRow(row) { return model.marginMoment?.target.marginId == own.id } // `marginIdentity`: session::id
+        if let own = ownRow(row) { return momentShowsPlaying(own.id, model: model) } // `marginIdentity`: session::id
         return false
+    }
+
+    private func momentShowsPlaying(_ marginId: String, model: Gate1AppModel) -> Bool {
+        guard let moment = model.marginMoment else { return false }
+        return moment.showsPlaying(marginId: marginId, atPosition: model.marginMomentPositionMs(in: model.snapshot))
     }
 
     /// "Jump to this Margin" / "Start with this Margin": the lead-in, then the Margin, as the old row's Play did.
@@ -295,7 +301,8 @@ struct MarginsTabSource {
         }
     }
 
-    /// The Next Margin pill's state for this item (`NextMarginPillState`): off, the countdown, or the second listen.
+    /// The Next Margin pill's state for this item (`NextMarginPillState`): off, the countdown, the end's share callout, or
+    /// the second listen.
     func pillState(model: Gate1AppModel) -> NextMarginPillState {
         if model.isQuietListen(itemId: itemId) { return .off }
         if let skip = nextSkip(playheadMs: model.snapshot.currentMediaTimeMs ?? 0, autoplay: model.marginsAutoplay) {
@@ -305,8 +312,17 @@ struct MarginsTabSource {
         let listen = secondListen
         let atEnd = model.snapshot.itemId == itemId
             && QuietListen.reachedEnd(progressPercent: model.snapshot.currentPlaybackProgressPercent)
+        // At the end the pill becomes the share callout when there is something new to share (#6157).
+        let endShare = atEnd ? NextMarginPillState.EndShare.decide(
+            replyBack: model.replyBackOffer(itemID: itemId), sessionId: model.snapshot.sessionId,
+            madeMarginsThisListen: model.snapshot.sessionId.map { session in
+                model.marginRows.contains {
+                    $0.interjection.itemId == itemId && $0.interjection.sessionId == session
+                        && $0.interjection.status == "active" && $0.interjection.targetType == .item
+                }
+            } ?? false) : nil
         return NextMarginPillState.resolve(
             isQuiet: false, nextSkip: nil, hasTimedMargins: countedRows.contains { $0.timeMs != nil }, reachedEnd: atEnd,
-            secondListen: listen, canStartSecondListen: listen.map { canStart($0) } ?? false)
+            secondListen: listen, canStartSecondListen: listen.map { canStart($0) } ?? false, endShare: endShare)
     }
 }

@@ -17,6 +17,11 @@ On 2026-12-11 (#6166) the owner found the row under play crowded and Now's top r
    the landscape split. Now's ⋯ lists Export only while the end line doesn't (`PlayerNowControls.menuIncludesExport`).
 4. Nothing under the transport upright: no Library (Back is Library), no More (it is the ⋯), no row.
 
+One callout is allowed beside them (#6157, the owner 2026-12-11, "good plan"): at the item's end the floating Margins pill
+becomes "Share replies with <friend>" or "Share your Margins" when there is something new to share, and opens the same
+sheet as Share. While it shows, the end line leaves its Share out, so the end has one share prompt. It is `sharePill` in `NextMarginPill.swift`, which this scan reads too, so any other Share
+there still fails.
+
 Only the player's own views are read: `Playback*.swift`, the pinned card on Now, and the Listening options sheet.
 The item screen, the Margins tab and the Export screen have their own Share and Export, as they should.
 """
@@ -33,6 +38,7 @@ DOCUMENT = '"doc.text"'
 SHARE_HELPER = "private func playbackShareButton("
 EXPORT_HELPER = "private func playbackExportButton("
 EXPORT_MENU_HELPER = "private func playbackExportMenuItem("
+END_SHARE_CALLOUT = "private func sharePill("
 # A share arrow inside a sentence, not a control: the saved-answer card's "tap ⬆ Share below" (#3905).
 SENTENCE_GLYPH = re.compile(r'Text\("\\\(parts\.before\)\\\(Image\(systemName: "square\.and\.arrow\.up"\)\)')
 # The guided tour's one-time "Open Session Export" card teaches Export; it is not a standing control.
@@ -41,7 +47,8 @@ TOUR_EXPORT = 'Button("Open Session Export", action: model.openExport)'
 
 def player_files():
     names = sorted(p for p in SOURCES.glob("Playback*.swift"))
-    names += [SOURCES / "PinnedMarginCardView.swift", SOURCES / "ListeningOptionsLayout.swift"]
+    names += [SOURCES / "PinnedMarginCardView.swift", SOURCES / "ListeningOptionsLayout.swift",
+              SOURCES / "NextMarginPill.swift"]
     return [p for p in names if p.exists()]
 
 
@@ -101,10 +108,10 @@ class PlaybackOneShareTests(unittest.TestCase):
                 or re.search(r'(Label|Text|Button)\("Share"', line) is not None
         offenders = []
         for path in player_files():
-            offenders += lines_outside(path, [SHARE_HELPER] if path.name == "PlaybackScreen.swift" else [],
-                                       is_share_control)
-        self.assertEqual([], offenders, "The player's only Share is playbackShareButton (#5601). Remove the "
-                                        "second Share, or move the first, and say why in the PR.")
+            allowed = {"PlaybackScreen.swift": [SHARE_HELPER], "NextMarginPill.swift": [END_SHARE_CALLOUT]}
+            offenders += lines_outside(path, allowed.get(path.name, []), is_share_control)
+        self.assertEqual([], offenders, "The player's only Share is playbackShareButton, and #6157's end pill its one "
+                                        "callout (#5601). Remove the second Share, or move the first, and say why in the PR.")
 
     def test_share_is_drawn_only_at_the_top_right_and_on_nows_end_line(self):
         text = (SOURCES / "PlaybackScreen.swift").read_text()
@@ -112,6 +119,13 @@ class PlaybackOneShareTests(unittest.TestCase):
                          "Share belongs at the top right of each pane and on Now's end line only (#6166)")
         for place in ["private var paneTopRightButtons", "private var nowTopRightButtons"]:
             self.assertIn("playbackShareButton(", section(text, place, "\n    }\n"), place)
+
+    def test_the_end_line_gives_way_to_the_end_share_pill(self):
+        """One end-of-item share prompt (#6166, #6157): the end line's Share is left out while the pill is the callout."""
+        text = (SOURCES / "PlaybackScreen.swift").read_text()
+        self.assertIn("pillIsShareCallout: endSharePillShowing", section(text, "private func nowEndLine(", "\n    }\n"))
+        self.assertIn("if case .share = MarginsTabSource(model: model).pillState(model: model)",
+                      section(text, "private var endSharePillShowing", "\n    }\n"))
 
     def test_the_player_has_one_export_door(self):
         """Every control on the player that opens Export is `playbackExportButton` or `playbackExportMenuItem`, apart
@@ -162,6 +176,8 @@ class PlaybackOneShareTests(unittest.TestCase):
         lines = (SOURCES / "PlaybackScreen.swift").read_text().splitlines()
         for header in [SHARE_HELPER, EXPORT_HELPER, EXPORT_MENU_HELPER] + SHARE_PLACES + EXPORT_BUTTON_PLACES:
             self.assertIsNotNone(function_span(lines, header), header)
+        pill = (SOURCES / "NextMarginPill.swift").read_text().splitlines()
+        self.assertIsNotNone(function_span(pill, END_SHARE_CALLOUT))
         self.assertGreaterEqual(len(player_files()), 10)
 
 

@@ -194,6 +194,25 @@ final class QuietListenTests: XCTestCase {
             "Episode first. Sam's Margins stay quiet for this listen.", "only the unheard count")
     }
 
+    // #6157: at the end the pill becomes the share callout when there is something new to share, ahead of a second
+    // listen; never before the end, never over a Margin ahead, and never in a quiet listen.
+    func testAtTheEndThePillBecomesTheShareCallout() throws {
+        let listen = try XCTUnwrap(secondListen())
+        let share = NextMarginPillState.EndShare.replies(title: "Share replies with Shanti")
+        func resolve(quiet: Bool = false, skip: NextMarginSkip? = nil, end: Bool, endShare: NextMarginPillState.EndShare?) -> NextMarginPillState {
+            NextMarginPillState.resolve(isQuiet: quiet, nextSkip: skip, hasTimedMargins: true, reachedEnd: end,
+                                        secondListen: listen, canStartSecondListen: true, endShare: endShare)
+        }
+        XCTAssertEqual(resolve(end: true, endShare: share), .share(share))
+        XCTAssertEqual(resolve(end: true, endShare: .yourMargins), .share(.yourMargins))
+        XCTAssertEqual(resolve(end: true, endShare: nil), .secondListen(listen), "nothing new: today's pill")
+        XCTAssertEqual(resolve(end: false, endShare: share), .secondListen(listen), "only at the end")
+        XCTAssertEqual(resolve(quiet: true, end: true, endShare: share), .off)
+        let skip = try XCTUnwrap(NextMarginSkip.next(playheadMs: 0, marginTimesMs: [60_000]))
+        XCTAssertEqual(resolve(skip: skip, end: true, endShare: share), .next(skip))
+        XCTAssertEqual(NextMarginPillState.EndShare.yourMargins.title, "Share your Margins")
+    }
+
     // MARK: Helpers
 
     private func state(

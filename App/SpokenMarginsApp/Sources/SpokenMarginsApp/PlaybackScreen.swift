@@ -946,14 +946,24 @@ struct PlaybackScreen: View {
             // At large text in a short landscape window, the transport and every row under it stay in view (#5458).
             // Upright, speed and Next in queue flank the transport and no row sits under it (#6166): Library is Back,
             // Share and ⋯ are at the top right, and Export and Share come in with Mark complete under Add a Margin.
-            playbackTransport(skim: activeSplit != nil, flanks: activeSplit == nil).dockKeepsInView(activeSplit == nil)
+            // While a friend's Margin plays, the Margin row is the kept one instead (#6157, Test Desk on 6592e6e at AX5):
+            // the dock gives way to her card (#5483) down to one row's height, and that row must be the way to answer
+            // her. Her card's Skip this Margin stops her voice meanwhile; the transport is a scroll up.
+            playbackTransport(skim: activeSplit != nil, flanks: activeSplit == nil).dockKeepsInView(activeSplit == nil && !keepsMarginRowInView)
             if activeSplit != nil, !nowRowFolded {
                 splitNowRow
             }
             // On its side Mark complete is in Now's row, or in ⋯ once the row folds, never a row of its own (#5976).
-            dockMarginRows(compact: activeSplit != nil)
+            if keepsMarginRowInView {
+                VStack(spacing: PlaybackPositionSlider.rowGapOverlap) { dockMarginRows(compact: false) }.dockKeepsInView()
+            } else {
+                dockMarginRows(compact: activeSplit != nil)
+            }
         }
     }
+
+    /// The stacked dock keeps Record and the pencil in view, not the transport, while a friend's Margin plays (#6157).
+    private var keepsMarginRowInView: Bool { activeSplit == nil && model.playingImportedCommentary != nil }
 
     /// Whether Now's own row is folded into ⋯ on its side (#5623).
     private var nowRowFolded: Bool { activeSplit != nil && dockPane == .now && (heldColumnPlan?.nowFolded ?? false) }
@@ -1002,18 +1012,19 @@ struct PlaybackScreen: View {
         return PlaybackScrubberStatus(text: text, gaveUp: model.playbackStartGaveUp)
     }
 
-    /// Add a Margin with the pencil, or Return to Source in its place, and on Now the end line under them (Mark complete,
-    /// Export, Share; #6166). The compact dock draws the same rows without it: its ⋯ holds them (#5803). The
-    /// diagnostics stay mounted (#2968).
+    /// Add a Margin with the pencil, and under it on Now the end line (Mark complete, Export, Share; #6166), or Return to
+    /// Source while a friend's Margin plays. The row stays while a friend's Margin plays, so the listener can answer it
+    /// (#6157, the owner's 2026-10-25 call that a Margin made then is a reply); only Skim, which refuses Margins, puts
+    /// Return to Source in the row's place. The compact dock draws the same rows without the end line, whose controls
+    /// are in its ⋯ (#5803); the diagnostics stay mounted (#2968). `PlayerDockMarginRows` decides the rows.
     @ViewBuilder
     private func dockMarginRows(compact: Bool) -> some View {
-        if model.playingImportedCommentary != nil {
-            Button(action: model.returnToSourceFromImportedCommentary) {
-                Text("Return to Source").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(InterjectButtonStyle())
-            .accessibilityIdentifier("importedCommentary.returnToSource")
-        } else if model.snapshot.skimBridgeState != nil {
+        let rows = PlayerDockMarginRows.rows(
+            friendMarginPlaying: model.playingImportedCommentary != nil,
+            skimPlaying: model.snapshot.skimBridgeState != nil,
+            finished: model.snapshot.phase == .finished,
+            compact: compact)
+        if rows.contains(.returnFromSkimButton) {
             Button {
                 model.returnFromSkim()
             } label: {
@@ -1021,29 +1032,49 @@ struct PlaybackScreen: View {
             }
             .buttonStyle(InterjectButtonStyle())
             .accessibilityIdentifier("playback.skim.return.button")
-        } else if model.snapshot.phase == .finished {
-            // #142: the same spoken + written row as during playback, so the flow is finish, add a recap Margin,
-            // then Export or Share on the end line under it (#6166).
-            marginRow
-            if !compact { nowEndLineView(nowEndLine(completion: .notYet)) }
-        } else {
-            // Computed here, where the screen follows the playback clock; the diagnostics sit behind a row that
-            // is always there, because a button that shows nothing gets no appear or change callbacks (#2968).
-            let completion = model.playbackCompletionPresence
-            marginRow.background { PlaybackMarkCompleteDiagnostics(presence: completion) }
-            if !compact { nowEndLineView(nowEndLine(completion: completion)) }
+        }
+        if rows.contains(.addMargin) {
+            if model.playingImportedCommentary == nil && model.snapshot.phase != .finished {
+                // Computed here, where the screen follows the playback clock; the diagnostics sit behind a row that
+                // is always there, because a button that shows nothing gets no appear or change callbacks (#2968).
+                let completion = model.playbackCompletionPresence
+                marginRow.background { PlaybackMarkCompleteDiagnostics(presence: completion) }
+                if rows.contains(.markComplete) { nowEndLineView(nowEndLine(completion: completion)) }
+            } else {
+                // #142: once finished, the same spoken + written row as during playback, so the flow is finish, add a
+                // recap Margin, then Export or Share on the end line under it (#6166).
+                marginRow
+                if model.snapshot.phase == .finished, !compact { nowEndLineView(nowEndLine(completion: .notYet)) }
+            }
+        }
+        if rows.contains(.returnToSourceLine) {
+            // Smaller than the row above it, in the place Mark complete takes on Now, which is hidden meanwhile.
+            Button(action: model.returnToSourceFromImportedCommentary) {
+                Label("Return to Source", systemImage: "arrow.uturn.backward").minimumTapTarget()
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.white)
+            .buttonStyle(.plain)
+            .accessibilityHint("Stops this Margin and plays on from where you were")
+            .accessibilityIdentifier("importedCommentary.returnToSource")
         }
     }
 
     /// What Now's end line draws (#6166, `PlayerNowControls.endLine`): nothing before Mark complete is offered, then Mark
-    /// complete, Export and Share together, Export and Share staying once it is tapped and once the item finishes.
-    /// The end-of-item share pill (#6157) isn't on `main` yet, so nothing here is a share callout; when it lands, its
-    /// state goes in `pillIsShareCallout` so the item has one end-of-item share prompt.
+    /// complete, Export and Share together, Export and Share staying once it is tapped and once the item finishes. While
+    /// the floating pill is the end-of-item share callout (#6157), the line leaves its Share out: one share prompt.
     private func nowEndLine(completion: PlaybackCompletionOffer.Presence) -> PlayerNowControls.EndLine {
         PlayerNowControls.endLine(
             completion: completion, finished: model.snapshot.phase == .finished, compact: activeSplit != nil,
             friendMarginPlaying: model.playingImportedCommentary != nil,
-            skimPlaying: model.snapshot.skimBridgeState != nil, pillIsShareCallout: false)
+            skimPlaying: model.snapshot.skimBridgeState != nil, pillIsShareCallout: endSharePillShowing)
+    }
+
+    /// Whether the floating Margins pill is showing its end-of-item share callout (#6157), as `NextMarginPill` decides.
+    private var endSharePillShowing: Bool {
+        guard !model.recordingNavigationIsLocked else { return false }
+        if case .share = MarginsTabSource(model: model).pillState(model: model) { return true }
+        return false
     }
 
     /// The end line under Add a Margin on Now (#6166): "Mark complete", then Export and Share, which the owner asked to

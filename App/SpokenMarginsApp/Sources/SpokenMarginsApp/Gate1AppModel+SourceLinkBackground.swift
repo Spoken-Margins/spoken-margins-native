@@ -170,9 +170,10 @@ extension Gate1AppModel {
         diagnostics["lastBackgroundSourceLinkImport"] = item.id
         markOnboardingSteps([.addedOwnSource, .addedPodcast])
         schedulePodcastDownloadIfNeeded(itemId: item.id)
-        if item.media?.url == result.selectedCandidate?.audioURL, item.transcriptId == nil {
+        // `engineResult`: a followed entry's feed transcript links ride on it, not on the bare audio's result (#6159).
+        if item.media?.url == engineResult.selectedCandidate?.audioURL, item.transcriptId == nil {
             scheduleSourceTranscriptImportIfAvailable(
-                result.selectedCandidate?.transcriptLinks ?? result.candidates.flatMap(\.transcriptLinks),
+                engineResult.selectedCandidate?.transcriptLinks ?? engineResult.candidates.flatMap(\.transcriptLinks),
                 itemId: item.id
             )
         }
