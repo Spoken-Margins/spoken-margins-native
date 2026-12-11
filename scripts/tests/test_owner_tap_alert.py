@@ -665,6 +665,14 @@ class Workflow(unittest.TestCase):
         self.assertIn('"owner-tap-check","owner-tap"', self.text)
         self.assertRegex(self.text, r"(?m)^  schedule:\n    - cron: '\d+(,\d+)* \* \* \* \*'$")
 
+    def test_pull_request_paths_cover_every_owner_tap_path(self):
+        # A PR touching only scripts/lane_sim.py is an owner-tap PR, so its labeled events must start a run (#6113).
+        paths = re.search(r"(?m)^  pull_request:\n(?:    .*\n)*?    paths: \[(.*)\]$", self.text)
+        self.assertIsNotNone(paths)
+        globs = {g.strip().strip("'") for g in paths.group(1).split(',')}
+        want = set(lane.OWNER_TAP_FILES) | {p + '**' if p.endswith('/') else p + '*' for p in lane.OWNER_TAP_PREFIXES}
+        self.assertEqual(globs, want)
+
     def test_the_owners_review_starts_a_check(self):
         # His approval is his tap (2026-11-24), so his review event re-decides the `needs-owner-tap` label.
         self.assertIn('  pull_request_review:\n    types: [submitted, dismissed]\n', self.text)

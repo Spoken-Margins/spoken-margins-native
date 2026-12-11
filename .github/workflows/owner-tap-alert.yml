@@ -38,7 +38,8 @@ on:
     # Not opened or synchronize: the head's checks have only just started, and their own last job decides.
     # `owner-tap` labeled or unlabeled: the PR is tapped (or not any more), so the list drops it or takes it back (#4939).
     types: [reopened, ready_for_review, labeled, unlabeled]
-    paths: ['.github/**', 'scripts/lane_merge_rules.py']
+    # Every owner-tap path (scripts/lane_merge_rules.py), or the audit's `owner-tap-check` relabel starts no run (#6113).
+    paths: ['.github/**', 'scripts/lane_merge_rules.py', 'scripts/ci-*', 'scripts/lane_*', 'scripts/lane-*']
   # The owner's review (2026-11-24): his approval of the head is his tap as the `owner-tap` label is
   # (scripts/owner_review_tap.py), so the list drops the PR when he approves and takes it back when his approval is
   # dismissed or he asks for changes. GitHub takes no `paths` filter here; the script reads the PR's files first.
