@@ -128,14 +128,20 @@ struct MarginsTabSource {
         return "margins.row.\(row.id)"
     }
 
-    /// Whether this row's Margin is the one playing now (its voice, or its moment's lead-in).
+    /// Whether this row's Margin is the one playing now (its voice, or its moment's lead-in while the source is inside
+    /// that lead-in). Being the moment's next target is not playing: a target far ahead keeps its row and jump (#6154).
     func isPlaying(_ row: MarginsControlCenter.Row, model: Gate1AppModel) -> Bool {
         if let shared = sharedRow(row) {
             if model.playingImportedCommentary?.interjection.id == shared.interjection.id { return true }
-            return model.marginMoment?.target.marginId == shared.id
+            return momentShowsPlaying(shared.id, model: model)
         }
-        if let own = ownRow(row) { return model.marginMoment?.target.marginId == own.id } // `marginIdentity`: session::id
+        if let own = ownRow(row) { return momentShowsPlaying(own.id, model: model) } // `marginIdentity`: session::id
         return false
+    }
+
+    private func momentShowsPlaying(_ marginId: String, model: Gate1AppModel) -> Bool {
+        guard let moment = model.marginMoment else { return false }
+        return moment.showsPlaying(marginId: marginId, atPosition: model.marginMomentPositionMs(in: model.snapshot))
     }
 
     /// "Jump to this Margin" / "Start with this Margin": the lead-in, then the Margin, as the old row's Play did.

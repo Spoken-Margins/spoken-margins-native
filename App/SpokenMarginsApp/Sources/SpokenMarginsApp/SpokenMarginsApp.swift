@@ -158,7 +158,8 @@ struct SpokenMarginsApp: App {
         let arrival = FirstRunArrivalFeed(
             pickSeen: guide.pickSeen || UITestingHooks.suppressesFirstRun || SpokenMarginsTerms.acceptedVersion(in: .standard) != nil
                 || UserDefaults.standard.bool(forKey: CatalogDrawerModel.seenKey)
-                || (UserDefaults.standard.stringArray(forKey: Gate1AppModel.onboardingStepsKey) ?? []).contains(OnboardingStep.heardFirstMargin.rawValue))
+                || (UserDefaults.standard.stringArray(forKey: Gate1AppModel.onboardingStepsKey) ?? []).contains(OnboardingStep.heardFirstMargin.rawValue),
+            probe: FirstRunArrivalFeed.handoffFolders()) // so the pick's first frame knows what was shared (#6147)
         _firstRunArrival = StateObject(wrappedValue: arrival)
         guide.arrival = arrival
         model.firstRunArrivalSink = arrival

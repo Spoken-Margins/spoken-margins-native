@@ -29,6 +29,7 @@ public enum SharedEpisodeFeedEntry {
             episodeGUID: guid
         )
         if item.publisherBlocked { entry.publisherBlocked = true }
+        if !item.transcriptLinks.isEmpty { entry.transcriptLinks = item.transcriptLinks } // #6159
         return entry
     }
 

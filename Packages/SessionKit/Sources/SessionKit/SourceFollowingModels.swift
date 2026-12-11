@@ -106,6 +106,10 @@ public struct FeedEntry: Codable, Equatable, Sendable, Identifiable {
     /// The entry came from a feed whose own address holds an access secret (#168, #5340), so its audio link is that
     /// subscriber's even when it looks ordinary. True or nil. Builds 34 and 36 ignore the key.
     public var fromPrivateFeed: Bool? = nil
+    /// The episode's `<podcast:transcript>` links from the feed (#6159), passed on when the episode is added, since its
+    /// bare audio address resolves with none. Nil for entries saved before, until a refresh that finds the feed changed
+    /// (a 304 keeps the stored entries); older builds ignore the key.
+    public var transcriptLinks: [SourceTranscriptLink]? = nil
 
     public init(id: String, subscriptionId: String, canonicalURL: String, audioURL: String? = nil, title: String, author: String? = nil, summary: String? = nil, publishedAt: Date? = nil, state: FeedEntryState = .unseen, bodyWordCount: Int? = nil, fullBody: String? = nil, publisherPlatform: String? = nil, publisherNarrationConfirmed: Bool? = nil, publisherNarrationGenerated: Bool? = nil, audioDurationMs: Int? = nil, episodeGUID: String? = nil, firstSeenAt: Date? = nil) {
         self.id = id

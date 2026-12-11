@@ -102,7 +102,21 @@ struct ExperienceLibraryScreen: View {
     /// One identity per row, the Continue row included, so completing the top row removes that row (#585). In the
     /// Collections view a collection is one row standing for its items (#3769).
     private var listEntries: [LibraryCollectionEntry] {
-        model.libraryListing(currentItemID: continueItem?.id)
+        model.libraryListing(currentItemID: continueSlot.shownID)
+    }
+
+    /// What the Continue row stands for while the Library is on screen (#6129): deleting that item never moves another
+    /// row to the top in the same update, which aborted the app inside UIKit's list on Build 39.
+    @State private var continueSlot = LibraryContinueSlot()
+
+    private struct ContinueInputs: Equatable {
+        let candidate: String?
+        let active: String?
+        let rowIDs: Set<String>
+    }
+
+    private var continueInputs: ContinueInputs {
+        ContinueInputs(candidate: continueItem?.id, active: model.activePlaybackItemId, rowIDs: Set(model.libraryItems.map(\.id)))
     }
 
     /// The item rows Select can tick, in the list's order; collection rows are not ticked.
@@ -187,7 +201,13 @@ struct ExperienceLibraryScreen: View {
                 restoreScroll(in: ids, using: proxy)
                 selection.keepOnly(selectableIDs)
             }
-            .onAppear { if restoredScroll { scrollTracker.thaw() } }
+            .onAppear {
+                if restoredScroll { scrollTracker.thaw() }
+                continueSlot.appeared(candidate: continueItem?.id)
+            }
+            .onChange(of: continueInputs) { _, inputs in
+                continueSlot.update(candidate: inputs.candidate, activeItemID: inputs.active, rowIDs: inputs.rowIDs)
+            }
             .onDisappear { rememberScroll() }
             .background(AppColors.bone)
             .scrollContentBackground(.hidden)
