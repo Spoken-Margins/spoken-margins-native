@@ -332,8 +332,9 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
         model.openItem(id: "item-shared")
         XCTAssertEqual(model.activeItemId, "item-shared")
         let coordinator = Build23SharingCoordinator(model: model)
-        XCTAssertEqual(coordinator.importedLayers.first { $0.id == Self.layerId }?.margins.first?.id, Self.marginId,
-                       "Ana's card shows her Margin before the hide")
+        // `contains`, not `first`: the club-report test adds a second Margin, and the card orders them by place.
+        let margins = coordinator.importedLayers.first { $0.id == Self.layerId }?.margins.map(\.id) ?? []
+        XCTAssertTrue(margins.contains(Self.marginId), "Ana's card shows her Margin before the hide")
         return coordinator
     }
 
