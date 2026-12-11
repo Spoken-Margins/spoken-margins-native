@@ -1238,7 +1238,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Link or file opens the item with no Import step (ruling r01; #3291); Play on a fresh item with unheard friend Margins opens the arrival preview cover (flow-map e190, asked through arrivalPreviewDue). ▶ on a row of a friend's unstarted item opens it and asks the page's own condition; the preview shows when due (#5704, flow-map e193). 'From Cole' intro is FriendMarginsIntroViews.swift:5 (#3219). On a first launch it comes before the pick screen (FirstRunPickScreen.swift:7).",
+   "notes": "Link or file opens the item with no Import step (ruling r01; #3291); Play on a fresh item with unheard friend Margins opens the arrival preview cover (flow-map e190, asked through arrivalPreviewDue). ▶ on a row of a friend's unstarted item opens it and asks the page's own condition; the preview shows when due (#5704, flow-map e193). 'From Cole' intro is FriendMarginsIntroViews.swift:5 (#3219). On a first launch it comes before the pick screen (FirstRunPickScreen.swift:7). A friend's card shows only while it holds a Margin, a Listening Map or stops the listener can use (#5818).",
    "role": "step"
   },
   {
@@ -1636,7 +1636,7 @@
   {
    "id": "hidden-senders",
    "name": "Hidden senders and Margins (Show again)",
-   "job": "control what friends see about me",
+   "job": "control which friends' margins i hear",
    "use_cases": [
     "friends"
    ],
@@ -1670,7 +1670,7 @@
     "design_ref": null
    },
    "status": "merged-unproven",
-   "notes": "Appears only once something is hidden (HiddenSendersSettingsSection.swift:4-6), so it follows the flow. Hide itself is on the friend's Margin; #2846 open.",
+   "notes": "Appears only once something is hidden (HiddenSendersSettingsSection.swift:4-6), so it follows the flow. Hide itself is on the friend's Margin; #2846 open. A friend's card shows only while it holds a Margin, a Listening Map or stops the listener can use (#5818).",
    "role": "control"
   },
   {
