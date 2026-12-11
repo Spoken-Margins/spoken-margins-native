@@ -32,6 +32,23 @@ enum ShareFilePresenter {
         top.present(controller, animated: true)
     }
 
+    /// The same, telling `completion` which activity the listener picked (iOS gives an extension's bundle identifier) and
+    /// whether it finished. "Save pages from Safari" (#5837) reads it to tell a save to Spoken Margins from a cancel.
+    /// `anchor` is the view behind the button: on an iPad the popover points at it (#5837 Design). UIKit places it
+    /// from the view itself, so no coordinate space is converted.
+    static func presentReportingActivity(items: [Any], anchor: UIView? = nil,
+                                         completion: @escaping (_ activityType: String?, _ completed: Bool) -> Void) {
+        guard let top = topViewController() else { return completion(nil, false) }
+        let controller = makeController(items: items, anchoredIn: top.view)
+        if let popover = controller.popoverPresentationController, let anchor, anchor.window != nil {
+            popover.sourceView = anchor
+            popover.sourceRect = anchor.bounds
+            popover.permittedArrowDirections = .any
+        }
+        controller.completionWithItemsHandler = { activityType, completed, _, _ in completion(activityType?.rawValue, completed) }
+        top.present(controller, animated: true)
+    }
+
     /// The sheet itself, apart from presenting it, so a test can check what it carries and how it is anchored.
     static func makeController(fileURL: URL, anchoredIn view: UIView) -> UIActivityViewController {
         makeController(items: activityItems(for: fileURL), anchoredIn: view)
