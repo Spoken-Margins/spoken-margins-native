@@ -434,6 +434,9 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
     /// The links the item's friend Margins came from, for "Report" in the item's ⋯ menu (#2239). Empty for Margins
     /// from a file.
     @Published private(set) var reportEntries: [ShareLinkReport.Entry] = []
+    /// The answers through this phone's reply boxes, for "Report this answer" and "Stop answers through this link" in
+    /// the item's ⋯ menu (#5818): a card goes with its last visible Margin, so the controls don't depend on it.
+    @Published private(set) var replyAnswerEntries: [ReplyAnswerMenu.Entry] = []
     /// The reply boxes behind card D on a friend's card (#4675).
     var replyBoxes: ReplyBoxCoordinator { model.replyBoxes }
     /// The item the verified packet was built from, named in a reply box's record (#4675). Taken when the build started
@@ -458,6 +461,7 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
         importedLayers = initial.0
         introReceipt = initial.1
         reportEntries = ShareLinkReport.entries(for: model.selectedItem.importedCommentaryLayers)
+        replyAnswerEntries = ReplyAnswerMenu.entries(for: model.selectedItem.importedCommentaryLayers, replyBoxes: boxes.records)
         // The records land after the item (a relaunch restores the item, then reads them off the main thread), so either
         // change redoes the cards. A published value reaches the sink before its property holds it: read what is delivered.
         model.$selectedItem.combineLatest(boxes.$records).dropFirst().sink { [weak self] item, records in
@@ -468,6 +472,8 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
             if self.introReceipt != receipt { self.introReceipt = receipt }
             let entries = ShareLinkReport.entries(for: item.importedCommentaryLayers)
             if self.reportEntries != entries { self.reportEntries = entries }
+            let answers = ReplyAnswerMenu.entries(for: item.importedCommentaryLayers, replyBoxes: records)
+            if self.replyAnswerEntries != answers { self.replyAnswerEntries = answers }
         }.store(in: &modelChangeCancellables)
         // A different package (or none) starts the episode recovery over.
         model.$spokenMarginsPackageImportReview
@@ -761,23 +767,20 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
         // An answer that came through a reply box (#4675) offers no "Tell <friend> you got it": the browser friend's page
         // already said it was sent, and that friend has no packet thread to answer in.
         let receipts = ReplyReceipt.offers(on: item).excluding { ReplyBoxActions.answer(carrying: $0, in: replyBoxRecords) != nil }
-        let layers = makeLayerSnapshots(from: item, receipts: receipts, replyBoxRecords: replyBoxRecords)
+        let layers = makeLayerSnapshots(from: item, receipts: receipts)
         let intro = receipts.newest.flatMap { offer in
             layers.first { $0.id == offer.layerId }.map { ReplyReceiptButton.Content(offer: offer, itemTitle: $0.itemTitle) }
         }
         return (layers, intro)
     }
 
-    private func makeLayerSnapshots(
-        from item: ItemDetailState, receipts: ReplyReceipt.ItemOffers, replyBoxRecords: [ReplyBoxRecord]
-    ) -> [Build23ImportedLayerSnapshot] {
+    private func makeLayerSnapshots(from item: ItemDetailState, receipts: ReplyReceipt.ItemOffers) -> [Build23ImportedLayerSnapshot] {
         // Paragraph numbers for text positions (#1974); the text is only read as far as the furthest offset.
         let furthestOffset = item.importedCommentaryInterjections.values.joined().compactMap(\.resolution.localStartChar).max()
         let paragraphs = furthestOffset.map { MarginPlaceIndex(chapters: [], text: item.text, readingUpTo: $0) }
-        // A layer whose every Margin was hidden or reported has no card (#5818), unless it is an answer through a reply box
-        // the server hasn't ended: its card holds "Report this answer" and "Stop answers". `reportEntries` reads the full list.
-        return FriendLayerCards.shown(
-            item.importedCommentaryLayers, records: item.importedCommentaryInterjections, replyBoxes: replyBoxRecords)
+        // A layer whose every Margin was hidden or reported has no card (#5818), a reply box's answer too: the ⋯ menu's
+        // `reportEntries` and `replyAnswerEntries` read the full list, so its report and stop controls stay reachable.
+        return FriendLayerCards.shown(item.importedCommentaryLayers, records: item.importedCommentaryInterjections)
             .map { layer in
                 let margins = item.importedCommentaryInterjections[layer.id, default: []]
                     .map { Self.importedMarginSnapshot($0, in: layer, placementPass: item.sharedMarginPlacement, paragraphs: paragraphs, durationMs: item.mediaDurationMs) }

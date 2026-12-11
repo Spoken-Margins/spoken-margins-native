@@ -42,9 +42,8 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
         try await super.tearDown()
     }
 
-    /// A model with a friend's answer on an item and the reply box it came through (open, unless `boxEnded`: the server
-    /// ended it, so nothing more arrives and a report can't be filed).
-    private func makeModel(routes: Routes, boxEnded: Bool = false) throws -> (Gate1AppModel, SQLiteSessionStore, ReplyBoxRecord) {
+    /// A model with a friend's answer on an item and the reply box it came through.
+    private func makeModel(routes: Routes) throws -> (Gate1AppModel, SQLiteSessionStore, ReplyBoxRecord) {
         let database = FileManager.default.temporaryDirectory.appendingPathComponent("reply-box-\(UUID().uuidString).sqlite")
         addTeardownBlock { try? FileManager.default.removeItem(at: database) }
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: database)
@@ -60,7 +59,7 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
             approvedTranscript: "An answer through the link"))
         let record = ReplyBoxRecord(
             box: .random(), linkId: String(repeating: "b", count: 32), itemId: "item-shared", sharedPackageDigest: "sha256:shared",
-            createdAt: date, expiresAt: Date().addingTimeInterval(30 * 86_400), cursor: 1, ended: boxEnded,
+            createdAt: date, expiresAt: Date().addingTimeInterval(30 * 86_400), cursor: 1,
             answers: [.init(seq: 1, layerId: Self.layerId)])
         try store.saveReplyBox(record)
         model.replyBoxes.send = routes.send
@@ -227,9 +226,7 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
     /// friend's row after Leave deleted the record. The report now hides every Margin of the layer through the
     /// Hide-this-Margin store too, as a reply box's report does.
     func testReportingAClubMarginHidesItEverywhereNotOnlyOnTheClubScreen() async throws {
-        // The fixture's layer is also an answer through a reply box; with that box ended, nothing but the club post holds
-        // the card, as for any club Margin (a box that can still take a report keeps its answer's card, #6140).
-        let (model, store, _) = try makeModel(routes: Routes(), boxEnded: true)
+        let (model, store, _) = try makeModel(routes: Routes())
         let club = ClubRecord(
             invite: .random(), name: "Thursday Readers", creatorLabel: nil, role: .joined,
             joinedAt: Date(timeIntervalSince1970: 1_777_000_000), cursor: 1,
@@ -263,7 +260,7 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
 
     /// #5818: "Hide this Margin" on a card's only Margin takes the card away; Show again brings it back.
     func testHidingACardsLastMarginTakesTheCardAndShowAgainBringsItBack() async throws {
-        let (model, store, _) = try makeModel(routes: Routes(), boxEnded: true)
+        let (model, store, _) = try makeModel(routes: Routes())
         let coordinator = try openTheItemWithAnasCard(model, store: store)
         try await pollUntil { !model.replyBoxes.records.isEmpty } // the cards are worked out with the box records read
 
@@ -275,33 +272,31 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.importedLayers.first { $0.id == Self.layerId }?.margins.map(\.id), [Self.marginId])
     }
 
-    /// The audits of #6138 on 59125c7 and #6140 on d90ddd9: an answer through a reply box is its own layer, and "Stop
-    /// answers through this link" and "Report this answer" are drawn only in its card's About (`ReplyBoxCardActions`).
-    /// Hiding its only Margin took the card, so the box stayed open with no way to stop it, and the answer could not be
-    /// reported. The card stays, with no Margin row, and after answers are stopped it still offers the report.
-    func testAReplyBoxsAnswerKeepsItsCardForStopAndReport() async throws {
+    /// The audits of #6138 on 59125c7 and #6140 on fb64991: an answer through a reply box is its own layer, and its card's
+    /// About holds "Report this answer" and "Stop answers through this link". The card goes with its last visible Margin,
+    /// as the #5818 Design says, and the item's ⋯ menu keeps offering both controls (`replyAnswerEntries`); once answers
+    /// are stopped it still offers the report.
+    func testAReplyBoxsAnswerLosesItsCardButTheMenuKeepsStopAndReport() async throws {
         let routes = Routes()
         routes.answer("close", 204)
         let (model, store, record) = try makeModel(routes: routes)
         let coordinator = try openTheItemWithAnasCard(model, store: store)
         try await pollUntil { !model.replyBoxes.records.isEmpty }
+        try await pollUntil { !coordinator.replyAnswerEntries.isEmpty }
+        XCTAssertEqual(coordinator.replyAnswerEntries.map(\.id), [Self.layerId], "offered while the card shows too")
 
         coordinator.send(.hideMargin(layerID: Self.layerId, marginID: Self.marginId))
-        try await pollUntil { model.selectedItem.importedCommentaryInterjections[Self.layerId, default: []].isEmpty }
-        await model.settleItemReload()
 
-        let card = try XCTUnwrap(
-            coordinator.importedLayers.first { $0.id == Self.layerId }, "the card holding Stop answers stays while the box is open")
-        XCTAssertTrue(card.margins.isEmpty, "no Margin row: the hidden Margin stays hidden")
-        XCTAssertEqual(model.replyBoxes.answer(carrying: Self.layerId)?.record.closed, false, "card D's Stop answers shows")
+        try await assertAnasCardGoes(model, coordinator: coordinator)
+        let entry = try XCTUnwrap(coordinator.replyAnswerEntries.first { $0.id == Self.layerId }, "the menu keeps the answer")
+        XCTAssertEqual(entry.boxId, record.boxId)
+        XCTAssertTrue(entry.canStop, "Stop answers through this link is offered while the box is open")
 
         await model.replyBoxes.stopAnswers(boxId: record.boxId)
 
         XCTAssertEqual(try store.loadReplyBox(id: record.boxId)?.closed, true)
-        try await pollUntil { model.replyBoxes.answer(carrying: Self.layerId)?.record.closed == true }
-        await model.settleItemReload()
-        XCTAssertTrue(
-            coordinator.importedLayers.contains { $0.id == Self.layerId }, "a stopped box still takes Report this answer")
+        try await pollUntil { coordinator.replyAnswerEntries.first { $0.id == Self.layerId }?.canStop == false }
+        XCTAssertFalse(coordinator.importedLayers.contains { $0.id == Self.layerId }, "still no empty card")
     }
 
     /// #5818: the last Margin's confirm carries "Hide this sender", since the card that held the sender's own button goes.

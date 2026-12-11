@@ -59,25 +59,11 @@ final class FriendLayerCardsTests: XCTestCase {
         }
         XCTAssertEqual(shown([ana, ben], ["ana": [], "ben": benMargins]), ["ben"])
     }
-    /// The audits of #6138 and #6140: an answer through a reply box is its own layer, and "Stop answers through this
-    /// link" and "Report this answer" are drawn only in its card. Hiding the answer's last Margin must not take them: a
-    /// stopped box still takes a report. Once the server has ended the box, the card goes like any other.
-    func testAReplyBoxsAnswerKeepsItsCardUntilTheBoxEnds() {
+    /// The audit of #6140 on fb64991: an answer through a reply box follows the same card rule, whatever its box's state.
+    /// Its "Report this answer" and "Stop answers through this link" live on in the item's ⋯ menu (`ReplyAnswerMenuTests`).
+    func testAReplyBoxsAnswerLosesItsCardWithItsLastVisibleMargin() {
         let answer = layer("answer")
-        func box(closed: Bool = false, ended: Bool = false, carrying layerId: String = "answer") -> ReplyBoxRecord {
-            ReplyBoxRecord(
-                box: .random(), linkId: String(repeating: "b", count: 32), itemId: "item", sharedPackageDigest: "sha256:shared",
-                createdAt: date, expiresAt: date.addingTimeInterval(30 * 86_400), cursor: 1, closed: closed,
-                closedAt: closed ? date : nil, ended: ended, answers: [.init(seq: 1, layerId: layerId)])
-        }
-        func shown(_ boxes: [ReplyBoxRecord], margins: [ImportedCommentaryInterjection] = []) -> [String] {
-            FriendLayerCards.shown([answer], records: ["answer": margins], replyBoxes: boxes).map(\.id)
-        }
-        XCTAssertEqual(shown([box()]), ["answer"], "open box: its card holds Stop answers")
-        XCTAssertEqual(shown([box(closed: true)]), ["answer"], "answers stopped: Report this answer still files")
-        XCTAssertEqual(shown([box(ended: true)]), [], "the server ended the box")
-        XCTAssertEqual(shown([box(carrying: "someone-else")]), [], "another layer's box keeps nothing here")
-        XCTAssertEqual(shown([]), [], "no box records: an ordinary layer")
-        XCTAssertEqual(shown([box(closed: true)], margins: [margin("m1", layer: "answer")]), ["answer"], "a visible Margin")
+        XCTAssertEqual(shown([answer], ["answer": []]), [], "every Margin hidden or reported")
+        XCTAssertEqual(shown([answer], ["answer": [margin("m1", layer: "answer")]]), ["answer"], "a visible Margin")
     }
 }

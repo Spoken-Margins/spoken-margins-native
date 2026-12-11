@@ -268,3 +268,83 @@ struct ReportFormSheet<Top: View>: View {
         finish(completion)
     }
 }
+
+/// What the item's ⋯ menu asked of a reply-box answer (#5818).
+enum ReplyAnswerMenuAction: Identifiable, Equatable {
+    case report(ReplyAnswerMenu.Entry)
+    case stop(ReplyAnswerMenu.Entry)
+
+    var id: String {
+        switch self {
+        case .report(let entry): "report.\(entry.id)"
+        case .stop(let entry): "stop.\(entry.id)"
+        }
+    }
+}
+
+/// The item ⋯ menu's sections for answers through this phone's reply boxes (#5818): "Report this answer" and, while
+/// answers still come, "Stop answers through this link", under the answer's name. The same controls as the card's About
+/// (`ReplyBoxCardActions`), here too because the card goes with the answer's last visible Margin.
+struct ReplyAnswerMenuSections: View {
+    let entries: [ReplyAnswerMenu.Entry]
+    @Binding var action: ReplyAnswerMenuAction?
+
+    var body: some View {
+        ForEach(entries) { entry in
+            Section(entry.heading) {
+                Button(entry.reportTitle, systemImage: "flag") { action = .report(entry) }
+                    .accessibilityIdentifier("item.replyAnswer.\(entry.id).report")
+                if entry.canStop {
+                    Button(entry.stopTitle, systemImage: "nosign", role: .destructive) { action = .stop(entry) }
+                        .accessibilityIdentifier("item.replyAnswer.\(entry.id).stop")
+                }
+            }
+        }
+    }
+}
+
+extension View {
+    /// The report sheet and the stop confirm for `ReplyAnswerMenuSections`: the card's own sheet and words.
+    func replyAnswerMenuPresentations(
+        _ action: Binding<ReplyAnswerMenuAction?>, replyBoxes: ReplyBoxCoordinator
+    ) -> some View {
+        modifier(ReplyAnswerMenuPresentations(action: action, replyBoxes: replyBoxes))
+    }
+}
+
+private struct ReplyAnswerMenuPresentations: ViewModifier {
+    @Binding var action: ReplyAnswerMenuAction?
+    let replyBoxes: ReplyBoxCoordinator
+
+    private var reporting: ReplyAnswerMenu.Entry? {
+        if case .report(let entry) = action { return entry }
+        return nil
+    }
+
+    private var stopping: ReplyAnswerMenu.Entry? {
+        if case .stop(let entry) = action { return entry }
+        return nil
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .trackedSheet(item: Binding(get: { reporting }, set: { if $0 == nil, reporting != nil { action = nil } })) { entry in
+                ReplyReportSheet(replyBoxes: replyBoxes, boxId: entry.boxId, seq: entry.seq, layerID: entry.id)
+            }
+            .confirmationDialog(
+                ReplyArrivalWords.stopConfirmTitle,
+                isPresented: Binding(get: { stopping != nil }, set: { if !$0, stopping != nil { action = nil } }),
+                titleVisibility: .visible,
+                presenting: stopping
+            ) { entry in
+                Button(ReplyArrivalWords.stopConfirmButton, role: .destructive) {
+                    let replyBoxes = replyBoxes
+                    Task { await replyBoxes.stopAnswers(boxId: entry.boxId) }
+                }
+                .accessibilityIdentifier("item.replyAnswer.\(entry.id).stop.confirm")
+                Button(ReplyArrivalWords.cancel, role: .cancel) {}
+            } message: { entry in
+                Text(ReplyArrivalWords.stopConfirmMessage(senderLabel: entry.senderLabel))
+            }
+    }
+}
