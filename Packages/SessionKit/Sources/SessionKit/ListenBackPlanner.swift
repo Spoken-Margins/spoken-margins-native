@@ -36,6 +36,7 @@ public struct ListenBackCandidate: Equatable, Sendable {
         }
     }
 
+    /// The Margin's key in the week (`ListenBackItem.marginKey`: session and id), or a friend's Margin id.
     public var marginId: String
     public var itemId: String
     public var sourceTitle: String
@@ -366,15 +367,19 @@ public enum ListenBackStaleness {
 
     public static let maxAge: TimeInterval = 7 * 24 * 3_600
 
-    /// A short, stable fingerprint of what a Margin sounds like: its state, its recording and its words.
+    /// A short, stable fingerprint of what a Margin sounds like in the week: its state and its recording, or a written
+    /// one's words. A voice Margin's transcript arriving changes nothing heard, so it doesn't remake the week.
     public static func fingerprint(_ margin: Interjection) -> String {
-        fnv1a("\(margin.status)|\(margin.audioPath ?? "")|\(margin.displayText ?? margin.cleanedTranscript ?? margin.transcript ?? "")")
+        let written = margin.captureKind == .written || margin.audioPath == nil
+        let sound = written ? (margin.displayText ?? margin.cleanedTranscript ?? margin.transcript ?? "") : (margin.audioPath ?? "")
+        return fnv1a("\(margin.status)|\(written ? "w" : "v")|\(sound)")
     }
 
     public static func verdict(
         episode: ListenBackHistory.Episode, ownMargins: [Interjection], visibleSharedIds: Set<String>, now: Date
     ) -> Verdict {
-        let byId = Dictionary(ownMargins.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // Keyed by session and id (`ListenBackItem.marginKey`), as the episode's Margins are.
+        let byId = Dictionary(ownMargins.map { (ListenBackItem.marginKey($0), $0) }, uniquingKeysWith: { first, _ in first })
         for id in episode.marginIds {
             guard let margin = byId[id], margin.status == "active" else { return .remakeBeforePlaying }
             if let stored = episode.fingerprints[id], stored != fingerprint(margin) { return .remakeBeforePlaying }
@@ -386,7 +391,7 @@ public enum ListenBackStaleness {
         let thoughts = Set(episode.thoughtIds)
         let newer = ownMargins.contains { margin in
             margin.status == "active" && margin.createdAt > episode.madeAt
-                && !thoughts.contains(margin.id) && !ListenBackItem.isThought(marginId: margin.id)
+                && !thoughts.contains(ListenBackItem.marginKey(margin)) && !ListenBackItem.isThought(marginId: margin.id)
         }
         return newer ? .newerWeek : .fresh
     }
@@ -395,9 +400,9 @@ public enum ListenBackStaleness {
     /// it plays, so hiding that sender remakes it.
     public static func fingerprints(plan: ListenBackPlan, ownMargins: [Interjection]) -> [String: String] {
         var result: [String: String] = [:]
-        let byId = Dictionary(ownMargins.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let byId = Dictionary(ownMargins.map { (ListenBackItem.marginKey($0), $0) }, uniquingKeysWith: { first, _ in first })
         for stop in plan.stops {
-            if let margin = byId[stop.candidate.marginId] { result[margin.id] = fingerprint(margin) }
+            if let margin = byId[stop.candidate.marginId] { result[stop.candidate.marginId] = fingerprint(margin) }
             for reply in stop.candidate.replies { result["reply:\(reply.marginId)"] = "reply" }
             if case .friendMargin(_, let id, _) = stop.candidate.leadIn { result["reply:\(id)"] = "reply" }
         }
@@ -427,7 +432,8 @@ public enum ListenBackThought {
         return margins.last { $0.start <= playheadMs }?.id ?? first.id
     }
 
-    /// The thought as a Margin on the answered Margin's item, session and place. It copies the place (anchor, target,
+    /// The thought as a Margin on the answered Margin's item, session and place. `captureId` must be new for each thought
+    /// (a UUID): the week's draft ids repeat, and a repeated id would replace an earlier thought in the same session. It copies the place (anchor, target,
     /// percent), never the answered Margin's words, audio, stars or shares, and it sorts right after it in the notebook
     /// (same place, later `createdAt`). The answered Margin is not changed.
     public static func make(

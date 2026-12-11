@@ -40,7 +40,7 @@ struct ListenBackNowView: View {
     @ViewBuilder private func margin(_ episode: ListenBackHistory.Episode, at: Int) -> some View {
         let number = episode.marginNumber(atMs: at)
         let id = episode.marginIds.indices.contains(number - 1) ? episode.marginIds[number - 1] : nil
-        let row = id.flatMap { id in model.marginRows.first { $0.interjection.id == id } }
+        let row = id.flatMap { ListenBackWeek.row($0, in: model) }
         eyebrow("LISTEN BACK · \(number) OF \(episode.marginIds.count)")
         Text(row?.itemTitle ?? model.selectedItem.title)
             .font(.system(.largeTitle, design: .serif).weight(.bold))
@@ -88,7 +88,7 @@ struct ListenBackNowView: View {
                     .font(.system(size: 18, design: .serif))
                     .foregroundStyle(AppColors.interjectText)
                     .fixedSize(horizontal: false, vertical: true)
-                if week.thoughtAnswering == row.interjection.id {
+                if week.thoughtAnswering == ListenBackItem.marginKey(row.interjection) {
                     Text("✓ Thought saved")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(AppColors.evergreen)

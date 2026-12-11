@@ -36,6 +36,9 @@ final class ListenBackWeek: ObservableObject {
 
     private var historyLoaded = false
     private var prepareTask: Task<Void, Never>?
+    /// The detached render itself: cancelling `prepareTask` doesn't reach it, so Stop and a new prepare cancel this too.
+    private var renderWork: Task<Outcome, Never>?
+    private var savedPausedAtMs: Int?
     private var playWhenReady = false
     /// Own Margins in the current episode, by id: a thought copies the place of one of them.
     private var planned: [String: Interjection] = [:]
@@ -71,15 +74,16 @@ final class ListenBackWeek: ObservableObject {
         if prepareTask != nil { return } // the card already says "Getting it ready…"
         if let episode {
             let verdict = ListenBackStaleness.verdict(
-                episode: episode, ownMargins: own, visibleSharedIds: Set(model.sharedMarginRows.map(\.interjection.id)), now: Date())
-            let underWay = episodeIsUnderWay(model)
+                episode: episode, ownMargins: own, visibleSharedIds: Set(model.sharedMarginRows.map(Self.friendKey)), now: Date())
             switch verdict {
             case .fresh:
                 updateCovers(episode, model: model)
                 card = state(for: episode, model: model)
                 return
-            case .newerWeek where underWay:
-                // A paused or playing week is kept until it ends.
+            case .newerWeek where episodeIsUnderWay(model), .remakeBeforePlaying where episodeIsUnderWay(model):
+                // A paused or playing week is kept until it ends: remaking it would take the file and place from under
+                // the player. A changed Margin is heard as it was made into the week.
+                updateCovers(episode, model: model)
                 card = state(for: episode, model: model)
                 return
             case .newerWeek, .remakeBeforePlaying:
@@ -89,8 +93,17 @@ final class ListenBackWeek: ObservableObject {
         prepare(model: model, requested: false)
     }
 
+    /// A friend's Margin's key in the week: its layer and id, since packet-scoped ids repeat across packets.
+    static func friendKey(_ row: SharedMarginRow) -> String { "\(row.layer.id)/\(row.interjection.id)" }
+
+    /// The own Margin row behind a key of the week (`ListenBackItem.marginKey`).
+    static func row(_ key: String, in model: Gate1AppModel) -> MarginRow? {
+        model.marginRows.first { ListenBackItem.marginKey($0.interjection) == key }
+    }
+
     private func updateCovers(_ episode: ListenBackHistory.Episode, model: Gate1AppModel) {
-        let itemOf = Dictionary(model.marginRows.map { ($0.interjection.id, $0.interjection.itemId) }, uniquingKeysWith: { first, _ in first })
+        let itemOf = Dictionary(model.marginRows.map { (ListenBackItem.marginKey($0.interjection), $0.interjection.itemId) },
+                                uniquingKeysWith: { first, _ in first })
         var covers: [String] = []
         for id in episode.marginIds {
             if let item = itemOf[id], !covers.contains(item) { covers.append(item) }
@@ -123,7 +136,9 @@ final class ListenBackWeek: ObservableObject {
     /// Stop on "Getting it ready…": the partial file is discarded.
     func stopPreparing(model: Gate1AppModel) {
         prepareTask?.cancel()
+        renderWork?.cancel()
         prepareTask = nil
+        renderWork = nil
         playWhenReady = false
         card = episode.map { state(for: $0, model: model) } ?? .hidden
     }
@@ -174,6 +189,11 @@ final class ListenBackWeek: ObservableObject {
                 changed.pausedAtMs = at
                 history.episode = changed
             }
+            // The place goes to disk when the week stops, and every 15 s while it plays, so a relaunch finds it paused.
+            if !snapshot.status.isPlaybackActive || abs((savedPausedAtMs ?? 0) - at) >= 15_000, savedPausedAtMs != changed.pausedAtMs {
+                savedPausedAtMs = changed.pausedAtMs
+                saveHistory()
+            }
         }
         let count = changed.marginIds.count
         let at = snapshot.currentMediaTimeMs ?? 0
@@ -194,6 +214,7 @@ final class ListenBackWeek: ObservableObject {
     /// Hands the engine the redirect that saves a Margin made on the week as a thought on its source. Called whenever the
     /// model installs an engine.
     func install(on engine: SessionEngine, model: Gate1AppModel) {
+        loadHistoryIfNeeded()
         engine.marginRedirect = { [weak self, weak model] draft in
             MainActor.assumeIsolated { self?.thought(for: draft, model: model) }
         }
@@ -201,24 +222,32 @@ final class ListenBackWeek: ObservableObject {
 
     /// The thought to save for `draft`, a Margin as the engine would save it on the week; nil for any other item.
     private func thought(for draft: Interjection, model: Gate1AppModel?) -> Interjection? {
+        guard ListenBackItem.isListenBack(itemId: draft.itemId) else { return nil }
+        if !historyLoaded, let folder = Self.folder() {
+            // A Margin made on the week before the history was read (a relaunch straight into the week): read it now, a
+            // small file, rather than leave the thought on the week.
+            history = ListenBackHistory.load(from: folder)
+            historyLoaded = true
+        }
         guard let episode, episode.itemId == draft.itemId,
               let answeredId = ListenBackThought.answeredMarginId(chapters: episode.chapters, playheadMs: draft.anchor.mediaTimeMs ?? 0),
               let answered = answeredMargin(answeredId, episode: episode, model: model) else { return nil }
         let thought = ListenBackThought.make(
-            answering: answered, captureId: draft.id, kind: draft.captureKind == .written ? .written : .audio,
+            answering: answered, captureId: UUID().uuidString.lowercased(), kind: draft.captureKind == .written ? .written : .audio,
             audioPath: draft.audioPath, text: draft.displayText, now: Date())
-        history.episode?.thoughtIds.append(thought.id)
+        history.episode?.thoughtIds.append(ListenBackItem.marginKey(thought))
         thoughtAnswering = answeredId
         saveHistory()
         model?.refreshMarginRowsInBackground(forItem: answered.itemId)
         return thought
     }
 
-    private func answeredMargin(_ id: String, episode: ListenBackHistory.Episode, model: Gate1AppModel?) -> Interjection? {
-        if let margin = planned[id] { return margin }
-        if let row = model?.marginRows.first(where: { $0.interjection.id == id }) { return row.interjection }
-        // After a relaunch, before the Margins tab has read every Margin.
-        guard let sessionId = episode.sessionIds[id] else { return nil }
+    private func answeredMargin(_ key: String, episode: ListenBackHistory.Episode, model: Gate1AppModel?) -> Interjection? {
+        if let margin = planned[key] { return margin }
+        if let model, let row = Self.row(key, in: model) { return row.interjection }
+        // After a relaunch, before the Margins tab has read every Margin: the key names the session.
+        guard let slash = key.firstIndex(of: "/") else { return nil }
+        let sessionId = String(key[..<slash]), id = String(key[key.index(after: slash)...])
         return try? model?.store?.loadInterjection(id: id, sessionId: sessionId)
     }
 
@@ -226,7 +255,7 @@ final class ListenBackWeek: ObservableObject {
     func thoughts(model: Gate1AppModel) -> [MarginRow] {
         guard let ids = episode?.thoughtIds, !ids.isEmpty else { return [] }
         let wanted = Set(ids)
-        return model.marginRows.filter { wanted.contains($0.interjection.id) }.sorted { $0.interjection.createdAt < $1.interjection.createdAt }
+        return model.marginRows.filter { wanted.contains(ListenBackItem.marginKey($0.interjection)) }.sorted { $0.interjection.createdAt < $1.interjection.createdAt }
     }
 
     // MARK: Preparing
@@ -235,12 +264,28 @@ final class ListenBackWeek: ObservableObject {
         model.marginRows.map(\.interjection).filter { $0.status == "active" && !ListenBackItem.isListenBack(itemId: $0.itemId) }
     }
 
+    /// History writes go one after another, so an older copy never lands after a newer one.
+    private static let historyWrites = DispatchQueue(label: "ListenBackWeek.history", qos: .utility)
+
+    private nonisolated static func folder() -> URL? {
+        (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
+            .map { ListenBackItem.folder(applicationSupport: $0) }
+    }
+
     private func saveHistory() {
-        guard let support = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                                          appropriateFor: nil, create: true) else { return }
+        guard let folder = Self.folder() else { return }
         let history = self.history
-        let folder = ListenBackItem.folder(applicationSupport: support)
-        Task.detached(priority: .utility) { try? history.save(to: folder) }
+        Self.historyWrites.async { try? history.save(to: folder) }
+    }
+
+    private func loadHistoryIfNeeded() {
+        guard !historyLoaded, let folder = Self.folder() else { return }
+        Task { [weak self] in
+            let loaded = await Task.detached(priority: .utility) { ListenBackHistory.load(from: folder) }.value
+            guard let self, !self.historyLoaded else { return }
+            self.history = loaded
+            self.historyLoaded = true
+        }
     }
 
     /// Everything the planner and renderer need, read from what the model already publishes.
@@ -250,7 +295,6 @@ final class ListenBackWeek: ObservableObject {
         var ownVoices: [String: URL]
         var friendVoices: [String: URL]
         var words: [String: String]
-        var sessions: [String: String]
     }
 
     private struct ListenBackFile: Sendable {
@@ -261,23 +305,23 @@ final class ListenBackWeek: ObservableObject {
     private func inputs(model: Gate1AppModel) -> Inputs {
         let library = Dictionary(model.libraryItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let window = ListenBackPlanner.window(now: Date())
-        var result = Inputs(candidates: [], leadIns: [:], ownVoices: [:], friendVoices: [:], words: [:], sessions: [:])
+        var result = Inputs(candidates: [], leadIns: [:], ownVoices: [:], friendVoices: [:], words: [:])
         let shared = model.sharedMarginRows
         for row in model.marginRows {
             let margin = row.interjection
             guard margin.status == "active", !ListenBackItem.isListenBack(itemId: margin.itemId),
                   margin.createdAt >= window.start else { continue }
-            let id = margin.id
+            let id = ListenBackItem.marginKey(margin)
             let words = (margin.displayText ?? margin.cleanedTranscript ?? margin.transcript)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             result.words[id] = words
-            result.sessions[id] = margin.sessionId
             let voice: ListenBackCandidate.Voice
             if margin.captureKind == .written || margin.audioPath == nil {
                 voice = .written(words: words)
             } else {
                 if let path = margin.audioPath, let url = model.resolvedInterjectionAudioURL(for: path) {
-                    result.ownVoices[id] = model.leveledMarginURL(url, itemId: margin.itemId, anchorMediaTimeMs: margin.anchor.mediaTimeMs)
+                    // The leveled copy when it is ready; the week starts no leveling of its own.
+                    result.ownVoices[id] = Gate1AppModel.leveledMargins.readyCopy(for: url) ?? url
                 }
                 voice = .recorded(durationMs: 0, words: words.isEmpty ? nil : words) // measured off the main thread
             }
@@ -285,14 +329,15 @@ final class ListenBackWeek: ObservableObject {
             if let parent = Self.parent(of: margin, in: shared) {
                 let name = parent.layer.displayLabel ?? "A friend"
                 let parentWords = parent.interjection.approvedTranscript
-                result.words[parent.interjection.id] = parentWords
+                let parentKey = Self.friendKey(parent)
+                result.words[parentKey] = parentWords
                 if let url = WrittenMarginReadings.audio(for: parent.interjection, in: parent.layer,
                                                          voiceFile: model.resolvedApplicationSupportAssetURL(for:)).voiceURL {
-                    result.friendVoices[parent.interjection.id] = url
-                    leadIn = .friendMargin(senderName: name, marginId: parent.interjection.id,
+                    result.friendVoices[parentKey] = url
+                    leadIn = .friendMargin(senderName: name, marginId: parentKey,
                                            voice: .recorded(durationMs: parent.interjection.audioDurationMs ?? 0, words: parentWords))
                 } else {
-                    leadIn = .friendMargin(senderName: name, marginId: parent.interjection.id, voice: .written(words: parentWords))
+                    leadIn = .friendMargin(senderName: name, marginId: parentKey, voice: .written(words: parentWords))
                 }
             } else if margin.targetType == .item, let ms = margin.anchor.mediaTimeMs, let file = model.localEpisodeFile(for: margin.itemId) {
                 result.leadIns[id] = ListenBackFile(url: file, marginMs: ms)
@@ -305,14 +350,15 @@ final class ListenBackWeek: ObservableObject {
             var replies: [ListenBackCandidate.Reply] = []
             for reply in Self.replies(to: margin, in: shared) {
                 let name = reply.layer.displayLabel ?? "A friend"
-                result.words[reply.interjection.id] = reply.interjection.approvedTranscript
+                let replyKey = Self.friendKey(reply)
+                result.words[replyKey] = reply.interjection.approvedTranscript
                 if let url = WrittenMarginReadings.audio(for: reply.interjection, in: reply.layer,
                                                          voiceFile: model.resolvedApplicationSupportAssetURL(for:)).voiceURL {
-                    result.friendVoices[reply.interjection.id] = url
-                    replies.append(.init(marginId: reply.interjection.id, senderName: name,
+                    result.friendVoices[replyKey] = url
+                    replies.append(.init(marginId: replyKey, senderName: name,
                                          voice: .recorded(durationMs: reply.interjection.audioDurationMs ?? 0, words: reply.interjection.approvedTranscript)))
                 } else {
-                    replies.append(.init(marginId: reply.interjection.id, senderName: name, voice: .written(words: reply.interjection.approvedTranscript)))
+                    replies.append(.init(marginId: replyKey, senderName: name, voice: .written(words: reply.interjection.approvedTranscript)))
                 }
             }
             let inLibrary = library[margin.itemId] != nil
@@ -334,7 +380,10 @@ final class ListenBackWeek: ObservableObject {
     /// The friend's Margin an own Margin answers, when it is in this Library.
     private static func parent(of margin: Interjection, in shared: [SharedMarginRow]) -> SharedMarginRow? {
         guard let link = margin.replyTo else { return nil }
-        return shared.first { $0.interjection.packageScopedId == link.parentPackageScopedId && $0.layer.itemId == margin.itemId }
+        return shared.first {
+            $0.interjection.packageScopedId == link.parentPackageScopedId && $0.layer.packageDigest == link.parentPackageDigest
+                && $0.layer.itemId == margin.itemId
+        }
     }
 
     /// Friends' replies to an own Margin: shared Margins whose reply link names a packet this Margin was sent in.
@@ -363,6 +412,7 @@ final class ListenBackWeek: ObservableObject {
             return
         }
         prepareTask?.cancel()
+        renderWork?.cancel()
         playWhenReady = requested
         let inputs = inputs(model: model)
         let heard = history.heardMarginIds
@@ -372,15 +422,18 @@ final class ListenBackWeek: ObservableObject {
         let now = Date()
         // "Getting it ready…": with Stop after a tap, and with ▶ (play once ready) when it was started by the tab.
         card = .preparing(requested: requested)
+        let work = Task.detached(priority: .utility) {
+            await Self.make(inputs: inputs, heard: heard, previous: previous, ownMargins: ownMargins, folder: folder,
+                            store: store, now: now)
+        }
+        renderWork = work
         prepareTask = Task { [weak self, weak model] in
-            let outcome = await Task.detached(priority: .utility) {
-                await Self.make(inputs: inputs, heard: heard, previous: previous, ownMargins: ownMargins, folder: folder,
-                                store: store, now: now)
-            }.value
-            guard let self, !Task.isCancelled else { return }
+            let outcome = await work.value
+            guard let self, !Task.isCancelled, !work.isCancelled else { return }
             self.prepareTask = nil
+            self.renderWork = nil
             switch outcome {
-            case .notEligible:
+            case .notEligible, .cancelled:
                 self.card = .hidden
             case .failed(let reason):
                 self.card = .failed(reason: reason)
@@ -404,6 +457,7 @@ final class ListenBackWeek: ObservableObject {
 
     private enum Outcome: Sendable {
         case notEligible
+        case cancelled
         case failed(String)
         case made(ListenBackHistory, [String: Interjection])
     }
@@ -436,7 +490,12 @@ final class ListenBackWeek: ObservableObject {
         } catch ListenBackRenderer.Failure.noSpace {
             return .failed("Needs 40 MB free")
         } catch {
-            return Task.isCancelled ? .notEligible : .failed("Stopped partway")
+            return Task.isCancelled ? .cancelled : .failed("Stopped partway")
+        }
+        // Stopped after the render: nothing is saved, and the old week stays.
+        if Task.isCancelled {
+            try? FileManager.default.removeItem(at: output)
+            return .cancelled
         }
         let item = ListenBackItem.makeItem(plan: plan, audioURL: rendered.audioURL, durationMs: rendered.durationMs, createdAt: now)
         do {
@@ -462,11 +521,10 @@ final class ListenBackWeek: ObservableObject {
             fingerprints: ListenBackStaleness.fingerprints(plan: plan, ownMargins: ownMargins), weekTotal: plan.weekTotal,
             sourceCount: plan.sourceCount, durationMs: rendered.durationMs,
             chapterStartsMs: plan.marginIds.map { starts[ListenBackItem.chapterId(marginId: $0)] ?? 0 },
-            sessionIds: inputs.sessions.filter { plan.marginIds.contains($0.key) },
             voiceStartsMs: plan.marginIds.map { rendered.marginStartsMs[$0] ?? starts[ListenBackItem.chapterId(marginId: $0)] ?? 0 })
         try? history.save(to: folder)
-        let byId = Dictionary(ownMargins.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return .made(history, byId.filter { plan.marginIds.contains($0.key) })
+        let byKey = Dictionary(ownMargins.map { (ListenBackItem.marginKey($0), $0) }, uniquingKeysWith: { first, _ in first })
+        return .made(history, byKey.filter { plan.marginIds.contains($0.key) })
     }
 
     /// A recording's length from its file; with no file, its words read aloud stand in.

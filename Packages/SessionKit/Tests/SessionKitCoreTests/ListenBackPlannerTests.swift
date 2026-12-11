@@ -192,18 +192,19 @@ final class ListenBackPlannerTests: XCTestCase {
 
     // MARK: Staleness
 
-    private func margin(_ id: String, made: Date, text: String = "words", status: String = "active") -> Interjection {
+    private func margin(_ id: String, made: Date, text: String = "words", status: String = "active", audio: String? = "a.m4a",
+                        session: String = "s") -> Interjection {
         Interjection(
-            id: id, itemId: "pod", sessionId: "s", targetType: .item, targetId: "pod", createdAt: made, roughPercent: 10,
+            id: id, itemId: "pod", sessionId: session, targetType: .item, targetId: "pod", createdAt: made, roughPercent: 10,
             anchor: Anchor(anchorType: .media, startChar: 0, endChar: 0, anchorBefore: "", anchorAfter: "", mediaTimeMs: 1_000),
-            audioPath: "a.m4a", audioStatus: "saved", transcriptionStatus: "transcribed", transcript: text, cleanedTranscript: nil,
-            displayText: text, status: status)
+            audioPath: audio, audioStatus: "saved", transcriptionStatus: "transcribed", transcript: text, cleanedTranscript: nil,
+            displayText: text, status: status, captureKind: audio == nil ? .written : .audio)
     }
 
     private func episode(_ margins: [Interjection], madeAt: Date, thoughts: [String] = [], replies: [String] = []) -> ListenBackHistory.Episode {
-        var fingerprints = Dictionary(uniqueKeysWithValues: margins.map { ($0.id, ListenBackStaleness.fingerprint($0)) })
+        var fingerprints = Dictionary(uniqueKeysWithValues: margins.map { (ListenBackItem.marginKey($0), ListenBackStaleness.fingerprint($0)) })
         for reply in replies { fingerprints["reply:\(reply)"] = "reply" }
-        return .init(itemId: "w", weekStart: daysAgo(6), weekEnd: madeAt, madeAt: madeAt, marginIds: margins.map(\.id),
+        return .init(itemId: "w", weekStart: daysAgo(6), weekEnd: madeAt, madeAt: madeAt, marginIds: margins.map { ListenBackItem.marginKey($0) },
                      fingerprints: fingerprints, weekTotal: margins.count, sourceCount: 1, durationMs: 1, thoughtIds: thoughts)
     }
 
@@ -223,9 +224,20 @@ final class ListenBackPlannerTests: XCTestCase {
         XCTAssertEqual(ListenBackStaleness.verdict(episode: week, ownMargins: margins, visibleSharedIds: ["sam-1"], now: now), .fresh)
         XCTAssertEqual(ListenBackStaleness.verdict(episode: week, ownMargins: [margins[0]], visibleSharedIds: ["sam-1"], now: now),
                        .remakeBeforePlaying)
-        let edited = [margins[0], margin("b", made: daysAgo(3), text: "changed")]
-        XCTAssertEqual(ListenBackStaleness.verdict(episode: week, ownMargins: edited, visibleSharedIds: ["sam-1"], now: now),
+        let rerecorded = [margins[0], margin("b", made: daysAgo(3), audio: "b2.m4a")]
+        XCTAssertEqual(ListenBackStaleness.verdict(episode: week, ownMargins: rerecorded, visibleSharedIds: ["sam-1"], now: now),
                        .remakeBeforePlaying)
+        // A voice Margin's words arriving or being tidied changes nothing heard.
+        let transcribed = [margins[0], margin("b", made: daysAgo(3), text: "changed")]
+        XCTAssertEqual(ListenBackStaleness.verdict(episode: week, ownMargins: transcribed, visibleSharedIds: ["sam-1"], now: now), .fresh)
+        // A written Margin's words are what the week reads, so an edit remakes it.
+        let written = [margin("w", made: daysAgo(2), audio: nil)]
+        XCTAssertEqual(ListenBackStaleness.verdict(episode: episode(written, madeAt: daysAgo(1)),
+                                                   ownMargins: [margin("w", made: daysAgo(2), text: "edited", audio: nil)],
+                                                   visibleSharedIds: [], now: now), .remakeBeforePlaying)
+        // The same id in another session is another Margin: it never stands in for a deleted one.
+        XCTAssertEqual(ListenBackStaleness.verdict(episode: week, ownMargins: [margins[0], margin("b", made: daysAgo(3), session: "other")],
+                                                   visibleSharedIds: ["sam-1"], now: now), .remakeBeforePlaying)
         let trashed = [margins[0], margin("b", made: daysAgo(3), status: "deleted")]
         XCTAssertEqual(ListenBackStaleness.verdict(episode: week, ownMargins: trashed, visibleSharedIds: ["sam-1"], now: now),
                        .remakeBeforePlaying)

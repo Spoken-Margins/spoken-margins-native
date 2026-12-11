@@ -56,7 +56,16 @@ public enum ListenBackItem {
         return id.isEmpty ? nil : id
     }
 
-    public static func isThought(marginId: String) -> Bool { marginId.hasPrefix(thoughtIdPrefix) }
+    /// A Margin's key in the week: its session and id. A voice Margin's id (`ij-001`) repeats in every session, so the id
+    /// alone could name two Margins.
+    public static func marginKey(sessionId: String, id: String) -> String { "\(sessionId)/\(id)" }
+
+    public static func marginKey(_ margin: Interjection) -> String { marginKey(sessionId: margin.sessionId, id: margin.id) }
+
+    /// Whether a Margin id, or a key, names a thought saved while hearing the week.
+    public static func isThought(marginId: String) -> Bool {
+        marginId.hasPrefix(thoughtIdPrefix) || marginId.contains("/" + thoughtIdPrefix)
+    }
 
     /// "Dec 2–8", or "Nov 28 – Dec 4" across a month.
     public static func dateRange(weekStart: Date, weekEnd: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
@@ -145,8 +154,6 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
         public var thoughtIds: [String]
         /// Where each Margin's chapter starts in the file, in `marginIds` order, so a thought finds the Margin it answers.
         public var chapterStartsMs: [Int]
-        /// Each Margin's session, so the Margin a thought answers can be read back after a relaunch.
-        public var sessionIds: [String: String]
         /// Where the listener left the week, for "Paused · Margin 3 of 12".
         public var pausedAtMs: Int?
         /// Where each Margin's own part starts (after its lead-in), in `marginIds` order; empty when not known.
@@ -155,7 +162,7 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
         public init(
             itemId: String, weekStart: Date, weekEnd: Date, madeAt: Date, marginIds: [String], fingerprints: [String: String],
             weekTotal: Int, sourceCount: Int, durationMs: Int, heardAt: Date? = nil, thoughtIds: [String] = [],
-            chapterStartsMs: [Int] = [], sessionIds: [String: String] = [:], pausedAtMs: Int? = nil, voiceStartsMs: [Int] = []
+            chapterStartsMs: [Int] = [], pausedAtMs: Int? = nil, voiceStartsMs: [Int] = []
         ) {
             self.itemId = itemId
             self.weekStart = weekStart
@@ -169,7 +176,6 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
             self.heardAt = heardAt
             self.thoughtIds = thoughtIds
             self.chapterStartsMs = chapterStartsMs
-            self.sessionIds = sessionIds
             self.pausedAtMs = pausedAtMs
             self.voiceStartsMs = voiceStartsMs
         }
