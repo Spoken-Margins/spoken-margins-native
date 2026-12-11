@@ -7,9 +7,11 @@ import SessionKit
 /// placed source Margins by place, then unplaced ones in the order recorded, then Margins on an AI reply.
 public enum GrownNotesComposer {
     /// `sessionIds` nil reads every session; a set reads only those. `marginsSince` keeps only Margins recorded from then
-    /// on. `onlyItemID` gathers just that item (the first note, written before delivery is switched on).
+    /// on, except on the items in `earlierItems` (an older per-source folder switched over, #5551), whose Margins are all
+    /// kept. `onlyItemID` gathers just that item (the first note, written before delivery is switched on).
     public static func items(
-        store: SQLiteSessionStore, sessionIds: Set<String>? = nil, marginsSince: Date? = nil, onlyItemID: String? = nil
+        store: SQLiteSessionStore, sessionIds: Set<String>? = nil, marginsSince: Date? = nil, onlyItemID: String? = nil,
+        earlierItems: Set<String> = []
     ) throws -> [GrownItem] {
         let engine = SessionEngine(
             profile: RuntimeCapabilityProfile(id: "grown-notes", displayName: "Grown notes", capabilities: [:]),
@@ -46,7 +48,7 @@ public enum GrownNotesComposer {
                 for margin in stored.sorted(by: { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }) {
                     let words = margin.cleanedTranscript ?? margin.transcript
                     guard SessionExportMarkdownRenderer.writesMarginNote(captureKind: margin.captureKind, text: words) else { continue }
-                    if let marginsSince, margin.recordedAt(in: session) < marginsSince { continue }
+                    if let marginsSince, margin.recordedAt(in: session) < marginsSince, !earlierItems.contains(itemId) { continue }
                     let exportedMargin = exported[margin.id]
                     let grown = GrownMargin(
                         id: margin.id, sessionId: session.id, words: words, hasPlace: margin.hasPlace,

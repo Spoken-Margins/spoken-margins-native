@@ -780,15 +780,36 @@ struct GrownNotesDestinationSections: View {
     /// Its folder picker and Remove question open from the destination screen, outside its Form (#5615): on these
     /// sections they closed whenever the Form re-hosted the rows, the #5610 class.
     @Environment(\.listRowPresenter) private var presenter
+    /// Where the notes folder sits ("My Vault", "iCloud Drive"), read once the page appears.
+    @State private var place: String?
 
     var body: some View {
         if let row = coordinator.grownRows.first(where: { $0.id == id }) {
-            Section("Destination") {
-                Label(row.folderName, systemImage: "folder")
-                if let sub = row.destination.notesSubfolder, !sub.isEmpty {
-                    Text("Notes go in \(sub.replacingOccurrences(of: "/", with: " › ")).")
-                        .font(.footnote).foregroundStyle(AppColors.secondaryText)
+            let notesFolderName = row.destination.notesFolderName(pickedName: row.folderName)
+            // #5551: a notes folder renamed or moved in Files leads the page; otherwise the older notes still named by code.
+            if !row.needsAccess {
+                if row.folderMissing {
+                    GrownMissingFolderSection(coordinator: coordinator, id: id, notesFolderName: notesFolderName)
+                } else {
+                    OlderNotesSection(
+                        coordinator: coordinator, id: id,
+                        revision: [id, row.destination.notesSubfolder ?? "", row.destination.vaultName ?? ""].joined(separator: "|")
+                    )
                 }
+            }
+            Section("Destination") {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label {
+                        Text(notesFolderName)
+                    } icon: {
+                        Image(systemName: "folder").foregroundStyle(row.folderMissing ? AppColors.secondaryText : AppColors.evergreen)
+                    }
+                    if let place {
+                        Text("In \(place)").font(.footnote).foregroundStyle(AppColors.secondaryText)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .task(id: [notesFolderName, row.folderName].joined(separator: "|")) { place = coordinator.grownNotesPlace(id) }
                 Button(row.needsAccess ? "Reselect Folder" : "Change Folder", systemImage: "folder.badge.gearshape") { chooseFolder() }
                 if row.needsAccess { FailureMessageLabel("Needs folder access").font(.footnote) }
             }
@@ -810,10 +831,9 @@ struct GrownNotesDestinationSections: View {
                 Text("A change applies to Margins from now on. Margins already in a note stay there.")
             }
             Section("Delivery") {
-                StatusMessageText(message: row.status.message, isFailure: row.status.isFailure)
-                if row.folderMissing {
-                    Button("Try Again") { coordinator.retryGrown(id) }
-                        .accessibilityIdentifier("settings.grownNotes.tryAgain")
+                // A missing notes folder says so in its own card above, with Choose It Again and Make a New Folder.
+                if !row.folderMissing || row.needsAccess {
+                    StatusMessageText(message: row.status.message, isFailure: row.status.isFailure)
                 }
                 Button(row.destination.isEnabled ? "Pause" : "Start Delivery") {
                     coordinator.setGrownEnabled(id, !row.destination.isEnabled)

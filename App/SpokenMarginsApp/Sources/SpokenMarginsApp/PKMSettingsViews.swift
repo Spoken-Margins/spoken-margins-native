@@ -236,12 +236,16 @@ struct MarginOutputDestinationScreen: View {
             if let row = coordinator.rows.first(where: { $0.id == id }) {
                 let state = MarginOutputDestinationState(
                     needsAccess: row.needsAccess, isFailure: row.status.isFailure, isEnabled: row.destination.isEnabled)
+                // #5551: the switch card under the status; at the accessibility sizes it leads while the folder is
+                // delivering, and a status with a fix to make stays first. Hidden while the folder needs access.
+                let cardFirst = dynamicTypeSize.isAccessibilitySize && state == .delivering
+                if cardFirst, !row.needsAccess { switchCard(row) }
                 Section {
                     statusRow(row, state: state)
                     actions(row, state: state)
                 }
+                if !cardFirst, !row.needsAccess { switchCard(row) }
                 obsidianSection(row)
-                notesSection(row)
                 eachNoteSection(row)
                 Section("Name and place") {
                     LabeledContent("Name") {
@@ -418,37 +422,11 @@ struct MarginOutputDestinationScreen: View {
 
     // MARK: Notes and what each holds
 
-    private func notesSection(_ row: MarginOutputCoordinator.Row) -> some View {
-        Section {
-            // #6004: the two pictures above the Shape rows, neither ticked. Picking one switches this folder over
-            // to grown notes; it keeps writing where it did and the choice applies to later Margins only.
-            GrowNotesShapeChoice(selected: nil) { coordinator.switchOldToGrown(id, shape: $0) }
-                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-                .listRowBackground(Color.clear)
-            Picker("Shape", selection: Binding(
-                get: { row.destination.shape },
-                set: { coordinator.setShape(of: id, $0) }
-            )) {
-                ForEach(MarginNotesShape.allCases, id: \.self) { shape in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(shape.title)
-                        Text(shape.subtitle)
-                            .font(.footnote)
-                            .foregroundStyle(AppColors.secondaryText)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .tag(shape)
-                }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-        } header: {
-            Text("Notes")
-        } footer: {
-            if row.destination.shape == .itemOnCompletion {
-                Text(MarginNoteCoverage.perSourceShapeFooter)
-            }
-        }
+    /// #6004's two pictures, in the card that leads an older folder's page (#5551). Picking one switches this folder
+    /// over to the new notes; it keeps writing where it did and the choice applies to later Margins only. The Shape list
+    /// that set the same thing is gone.
+    private func switchCard(_ row: MarginOutputCoordinator.Row) -> some View {
+        OlderFolderSwitchCard(coordinator: coordinator, id: id, destination: row.destination)
     }
 
     private func eachNoteSection(_ row: MarginOutputCoordinator.Row) -> some View {

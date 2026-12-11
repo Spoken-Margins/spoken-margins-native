@@ -88,9 +88,15 @@ public actor GrownNotesWriter {
         }
     }
 
-    /// The status when the notes folder is gone.
-    public static func folderMissingLine(folderName: String) -> String {
-        "Needs attention: the \(NotesPlace.folderName) folder isn't in \(folderName)."
+    /// The status when the notes folder is gone. `notesFolderName` is the notes folder's own name (the last part of
+    /// `notesSubfolder`), never assumed to be "Spoken Margins" (#5551).
+    public static func folderMissingLine(folderName: String, notesFolderName: String = NotesPlace.folderName) -> String {
+        "Needs attention: the \(notesFolderName) folder isn't in \(folderName)."
+    }
+
+    /// Every file name this folder's record holds, written or not: the older-notes rename (#5551) never takes one.
+    public func fileNames(of destinationID: String) throws -> Set<String> {
+        Set((try load().destinations[destinationID]?.values ?? [:].values).map(\.fileName))
     }
 
     /// Whether this folder has written anything yet (Screen 2 shows "ready" rather than "It's in…" when it hasn't).

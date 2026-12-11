@@ -109,6 +109,13 @@ final class GrownNotesTests: XCTestCase {
                        "The Quiet Engine – Idle time is not wasted time")
         XCTAssertEqual(GrownNote.marginStem(title: "The Quiet Engine", margin: margin("m1", nil)).stem, "The Quiet Engine – Margin at 12m34s")
         XCTAssertEqual(GrownNote.moreStem(title: "The Quiet Engine", n: 2), "The Quiet Engine – more 2")
+        // #5551: the names older notes are renamed to.
+        XCTAssertEqual(GrownNote.itemStem(title: "صوت البحر"), "صوت البحر")
+        XCTAssertEqual(GrownNote.itemStem(title: "Waves 🌊"), "Waves 🌊")
+        XCTAssertEqual(GrownNote.itemStem(title: "Cafe\u{301}"), "Café")
+        XCTAssertEqual(GrownNote.itemStem(title: "Cafe\u{301}").unicodeScalars.count, 4, "NFD in, NFC out")
+        let long = GrownNote.marginStem(title: String(repeating: "Tides ", count: 50), margin: margin("m1", String(repeating: "word ", count: 60)))
+        XCTAssertLessThanOrEqual((long.stem + " 500.md").utf8.count, 255)
     }
 
     func testMarginNoteHasFromLineAndContextQuote() {

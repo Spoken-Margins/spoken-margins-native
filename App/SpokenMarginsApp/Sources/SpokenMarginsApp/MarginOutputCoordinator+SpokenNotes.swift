@@ -36,7 +36,11 @@ extension MarginOutputCoordinator {
     /// what is already there is left, not rewritten or copied.
     func saveSpokenNote(noteId: String, title: String, applicationSupport: URL?) async -> SpokenNoteFolderOutcome {
         let targets = destinations.filter(\.isEnabled)
-        guard !targets.isEmpty else { return destinations.isEmpty ? .noFolder : .folderPaused }
+        // Folders set up through "Grow your notes" (#6004) get Spoken Notes too (#5551), in their notes folder.
+        let grownTargets = grownDestinations.filter(\.isEnabled)
+        guard !targets.isEmpty || !grownTargets.isEmpty else {
+            return destinations.isEmpty && grownDestinations.isEmpty ? .noFolder : .folderPaused
+        }
         let prepared: SpokenNoteFolderExporter.Prepared
         switch await SpokenNoteFolderExporter.prepare(noteId: noteId, title: title, applicationSupport: applicationSupport) {
         case .success(let made): prepared = made
@@ -69,6 +73,41 @@ extension MarginOutputCoordinator {
                     prepared.files, noteId: noteId, to: folder, destinationID: current.id,
                     destinationName: current.name, audioSignature: prepared.audioSignature)
                 // A file the listener changed is said so, even when another one was written.
+                deliveries.append(.init(folderName: current.name, state: !result.keptEdits.isEmpty ? .keptEdits : (result.written.isEmpty ? .upToDate : .saved)))
+            } catch {
+                deliveries.append(.init(folderName: current.name, state: .failed(ListenerErrorText.message(for: error))))
+            }
+        }
+        for destination in grownTargets {
+            guard let current = grownDestination(destination.id), current.isEnabled else { continue }
+            let access: URL
+            do { access = try MainThreadOperationLabels.shared.scoped("spokenNoteResolveFolder") { try resolveGrownFolder(of: current) } } catch {
+                deliveries.append(.init(folderName: current.name, state: .folderUnavailable))
+                continue
+            }
+            let folder = current.notesFolder(in: access)
+            guard seenFolders.insert(folder.standardizedFileURL.path).inserted else { continue }
+            do {
+                let hasWritten = try await currentGrownWriter().hasWritten(destinationID: current.id)
+                // A notes folder renamed or moved away is never made again by a Spoken Note: the folder's page asks.
+                let made = await Task.detached(priority: .utility) { () -> Bool in
+                    let granted = access.startAccessingSecurityScopedResource()
+                    defer { if granted { access.stopAccessingSecurityScopedResource() } }
+                    var isDirectory: ObjCBool = false
+                    let exists = FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory) && isDirectory.boolValue
+                    switch GrownSpokenNoteTarget.action(notesFolderExists: exists, hasWritten: hasWritten) {
+                    case .write: return true
+                    case .skip: return false
+                    case .create: return (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil
+                    }
+                }.value
+                guard made else {
+                    deliveries.append(.init(folderName: current.name, state: .folderUnavailable))
+                    continue
+                }
+                let result = try await writer.deliver(
+                    prepared.files, noteId: noteId, to: folder, destinationID: current.id,
+                    destinationName: current.name, audioSignature: prepared.audioSignature, access: access)
                 deliveries.append(.init(folderName: current.name, state: !result.keptEdits.isEmpty ? .keptEdits : (result.written.isEmpty ? .upToDate : .saved)))
             } catch {
                 deliveries.append(.init(folderName: current.name, state: .failed(ListenerErrorText.message(for: error))))

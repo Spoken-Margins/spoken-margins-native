@@ -90,6 +90,43 @@ public actor AutomaticMarginWriter {
         return state
     }
 
+    /// One plain entry of the journal, as the older-notes rename (#5551) reads it.
+    public struct JournalEntry: Equatable, Sendable {
+        /// The digest of the note's id: the key after `<destination id>:`.
+        public var noteDigest: String
+        public var intended: String
+        public var previous: String?
+        public var fileName: String?
+        public var nameStyle: String?
+        /// The name the note has in its folder now.
+        public var currentName: String { fileName ?? "Margin-\(noteDigest).md" }
+    }
+
+    /// This destination's entries, read-only: the older-notes rename (#5551) counts and renames from them.
+    public func entries(forDestination destinationID: String) throws -> [JournalEntry] {
+        let prefix = destinationID + ":"
+        return try loadJournal().compactMap { key, entry in
+            guard key.hasPrefix(prefix) else { return nil }
+            return JournalEntry(
+                noteDigest: String(key.dropFirst(prefix.count)), intended: entry.intended, previous: entry.previous,
+                fileName: entry.fileName, nameStyle: entry.nameStyle
+            )
+        }.sorted { $0.noteDigest < $1.noteDigest }
+    }
+
+    /// Records new names for notes the older-notes rename (#5551) moved, by the digest of each note's id. An entry that
+    /// isn't there any more is left out; nothing else in an entry changes.
+    public func setFileNames(_ names: [String: String], destinationID: String) throws {
+        guard !names.isEmpty else { return }
+        var journal = try loadJournal()
+        for (noteDigest, name) in names {
+            let key = destinationID + ":" + noteDigest
+            guard journal[key] != nil else { continue }
+            journal[key]?.fileName = name
+        }
+        try saveJournal(journal)
+    }
+
     private func saveJournal(_ journal: [String: Entry]) throws {
         try FileManager.default.createDirectory(at: journalURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(journal).write(to: journalURL, options: .atomic)
