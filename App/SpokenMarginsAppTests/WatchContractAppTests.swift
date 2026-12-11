@@ -54,7 +54,7 @@ final class WatchContractAppTests: XCTestCase {
     /// recorded in it, with the Watch's clock two minutes ahead, is filed there and answered "Filed in Meeting, about
     /// 1:10".
     func testAWatchStartedMeetingRunsOnThePhoneAndItsMarginIsFiledThere() async throws {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let receiver = makeReceiver(files)
         let clock = WatchClockStamp(offset: 120, measuredAt: Date())
         let watchStart = Date().addingTimeInterval(-200 + 120) // the phone's -200 s on a Watch two minutes ahead
@@ -96,7 +96,7 @@ final class WatchContractAppTests: XCTestCase {
     /// The fast lane: a Margin's details after its file landed are answered "already filed", so the Watch shows Filed
     /// at once; before the file lands they get no answer, so the Watch keeps it.
     func testTheFastLaneAnswersOnlyAMarginThePhoneHasFiled() async throws {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let receiver = makeReceiver(files)
         let margin = WatchMarginTransfer(id: "w-fast", wallStart: Date(), durationMs: 1_000, sha256: try sha("aac-fast"))
 
@@ -113,7 +113,7 @@ final class WatchContractAppTests: XCTestCase {
     /// #3494: a fresh fast-lane transport command reaches the player at once, a stale one or a sure-lane copy never does, and the reply board names the
     /// item the player has loaded.
     func testAFreshTransportRunsAStaleOneDoesNotAndTheReplyBoardNamesTheItem() async throws {
-        let receiver = makeReceiver(LiveSessionFileWorker(root: root))
+        let receiver = makeReceiver(LiveSessionFileWorker(clock: { .distantPast }, root: root))
         var ran: [WatchTransport] = []
         receiver.runTransport = { ran.append($0) }
         let playing = WatchNowPlaying(itemId: "ep", title: "Episode", isPlaying: true, positionMs: 5_000, positionAt: Date())
@@ -138,7 +138,7 @@ final class WatchContractAppTests: XCTestCase {
     /// #3494: a command the player refuses changes nothing that would send a board, yet the Watch has already flipped its
     /// button. The board still goes out once more after the command, so the Watch ends up with the player's real state.
     func testTheBoardGoesOutOnceMoreAfterATransportCommandEvenWhenNothingChanged() async throws {
-        let receiver = makeReceiver(LiveSessionFileWorker(root: root))
+        let receiver = makeReceiver(LiveSessionFileWorker(clock: { .distantPast }, root: root))
         // #4058: the reply's own board and this settle board come from different tasks and can publish in either order.
         // #4313: telling them apart by clock ("a board computed one settle after the command") also passed for a reply that
         // slow, so a build without the settle board went green on a loaded runner. The reply is now held behind a filing
@@ -171,7 +171,7 @@ final class WatchContractAppTests: XCTestCase {
 
     /// Hello after a lost answer: the reply answers what the phone filed; the rest gets nothing and is sent again.
     func testHelloClearsAStuckWaitingList() async throws {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let receiver = makeReceiver(files)
         try deliver(receiver, WatchMarginTransfer(id: "w-lost", wallStart: Date(), durationMs: 1_000), bytes: "aac-lost")
         await receiver.processInbox().value
@@ -188,7 +188,7 @@ final class WatchContractAppTests: XCTestCase {
     /// Owner check 5: End on the Watch ends the phone's session, Resume reopens it, End again ends it; a session screen
     /// open on the phone follows, and its own save never reopens it.
     func testEndResumeEndFromTheWatchAndTheOpenScreenFollows() async throws {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let receiver = makeReceiver(files)
         let start = Date().addingTimeInterval(-300)
         try await files.save(LiveSession(id: "live-phone", kind: .meeting, title: "Budget meeting", startedAt: start), generation: 1)
@@ -222,7 +222,7 @@ final class WatchContractAppTests: XCTestCase {
     /// `endedLine`, so there they don't compile); the Resume and saved-session tests pin the neighbouring cases.
     func testAMarginBegunBeforeAWatchEndIsSavedIntoTheEndedSession() async throws {
         for (kind, whereNote) in [(ElsewhereKind.meeting, String?.none), (.audiobook, "p. 40")] {
-            let files = LiveSessionFileWorker(root: root)
+            let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
             let receiver = makeReceiver(files)
             let id = "live-\(kind.rawValue)"
             try await files.save(LiveSession(id: id, kind: kind, title: "Budget", startedAt: Date().addingTimeInterval(-300)), generation: 1)
@@ -254,7 +254,7 @@ final class WatchContractAppTests: XCTestCase {
     /// #3847: a Watch start replaces the phone's session; the Margin the listener was writing stays in the session on
     /// screen, not the new one, and the line uses the Watch's own words.
     func testAMarginBegunBeforeAWatchStartReplacedTheSessionStaysInTheOldOne() async throws {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let receiver = makeReceiver(files)
         try await files.save(LiveSession(id: "live-phone", kind: .meeting, title: "Budget meeting", startedAt: Date().addingTimeInterval(-300)), generation: 1)
         let screen = LiveSessionController(sessionId: "live-phone", files: files)
@@ -280,7 +280,7 @@ final class WatchContractAppTests: XCTestCase {
     /// #3847: ended on the Watch and resumed while the listener is still writing; Save then stores it as in a running
     /// session, with no note, and the line is gone.
     func testAMarginSavedAfterTheWatchResumedTheSessionHasNoNote() async throws {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let receiver = makeReceiver(files)
         try await files.save(LiveSession(id: "live-phone", kind: .meeting, title: "Budget meeting", startedAt: Date().addingTimeInterval(-300)), generation: 1)
         let screen = LiveSessionController(sessionId: "live-phone", files: files)
@@ -303,7 +303,7 @@ final class WatchContractAppTests: XCTestCase {
 
     /// #3847: a session saved to the Library takes no more Margins, and the answer says so, so the screen can keep the draft.
     func testASavedSessionRefusesAMarginAndTheDraftIsNotDropped() async throws {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         var saved = LiveSession(id: "live-saved", kind: .meeting, title: "Done", startedAt: Date().addingTimeInterval(-300))
         saved.endedAt = Date().addingTimeInterval(-60)
         saved.savedItemId = "item-1"
@@ -321,7 +321,7 @@ final class WatchContractAppTests: XCTestCase {
 
     /// The phone starting a session ends the one the Watch started, and the board says so in words.
     func testThePhoneEndingAWatchSessionIsToldToTheWatch() async throws {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let receiver = makeReceiver(files)
         let lecture = WatchSessionInfo(id: "live-lecture", kind: .other, title: "Lecture", owner: .watch, startedAt: Date().addingTimeInterval(-600))
         _ = await receiver.handle(try overTheWire(envelope(.sessionStart(lecture)))).value
@@ -341,7 +341,7 @@ final class WatchContractAppTests: XCTestCase {
 
     /// Delete on the Watch takes a Margin the phone filed out again, and a late copy is refused.
     func testDeleteOnTheWatchWithdrawsTheMargin() async throws {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let receiver = makeReceiver(files)
         let margin = WatchMarginTransfer(id: "w-oops", wallStart: Date(), durationMs: 1_000)
         try deliver(receiver, margin, bytes: "aac-oops")

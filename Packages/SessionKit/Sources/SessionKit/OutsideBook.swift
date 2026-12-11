@@ -204,7 +204,8 @@ public enum OutsideBookWords {
     /// The text block's heading: "Tue 1 Dec, 41:20 to 1:31:40." or "Tue 1 Dec."
     public static func blockHeading(_ session: LiveSession, timeZone: TimeZone = .current) -> String {
         let day = day(session.statedStartedAt ?? session.startedAt, timeZone: timeZone)
-        return range(of: session).map { "\(day), \($0)." } ?? "\(day)."
+        let heading = range(of: session).map { "\(day), \($0)." } ?? "\(day)."
+        return LiveSessionAutoEnd.endedAutomatically(session) ? "\(heading) \(LiveSessionAutoEnd.words)." : heading
     }
 
     /// A session header's footnote on the book page: "41:20 → 1:31:40", or "No Margins" for a session without any.

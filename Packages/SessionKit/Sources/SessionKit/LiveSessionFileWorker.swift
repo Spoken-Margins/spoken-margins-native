@@ -78,12 +78,15 @@ public actor LiveSessionFileWorker {
         public var marginCount: Int
         /// When Resume stops being offered, while it is (#2883).
         public var resumableUntil: Date?
+        /// True when nobody ended it and it ended itself 8 hours after its start (#5628).
+        public var endedAutomatically: Bool
 
         /// Public so the app's tests can put rows on the Live row (#3723); the worker builds them the same way.
         public init(
             id: String, title: String, kind: ElsewhereKind, isQuick: Bool, isRunning: Bool, startedAt: Date,
-            endedAt: Date?, marginCount: Int, resumableUntil: Date?
+            endedAt: Date?, marginCount: Int, resumableUntil: Date?, endedAutomatically: Bool = false
         ) {
+            self.endedAutomatically = endedAutomatically
             self.id = id
             self.title = title
             self.kind = kind
@@ -143,8 +146,15 @@ public actor LiveSessionFileWorker {
         }
     }
     private let makeId: @Sendable () -> String
+    /// The time the 8-hour rule reads when a caller gives none (#5628). Tests that aren't about the rule fix it in the
+    /// past, so sessions they start at fixed dates never end themselves as the real calendar moves on.
+    private let clock: @Sendable () -> Date
 
-    public init(root: URL?, makeId: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() }) {
+    public init(
+        clock: @escaping @Sendable () -> Date = { Date() }, root: URL?,
+        makeId: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() }
+    ) {
+        self.clock = clock
         self.root = root
         self.collection = root.map(LiveSessionCollection.init(root:))
         self.makeId = makeId
@@ -172,8 +182,22 @@ public actor LiveSessionFileWorker {
 
     // MARK: Reading
 
+    /// The store, with the 8-hour rule applied (#5628, `LiveSessionAutoEnd`). Every read goes through here, a cached one
+    /// included, since a session crosses its 8 hours inside a running process. A session the rule ends is written at
+    /// once (file, cache and `current.json` alike) and noted for the screen, so a stale screen save can't reopen it.
     @discardableResult
-    func sessions() -> [String: LiveSession] {
+    func sessions(now: Date? = nil) -> [String: LiveSession] {
+        let all = storedSessions()
+        let now = now ?? clock()
+        let ended = all.values.compactMap { LiveSessionAutoEnd.apply($0, now: now) }.sorted { $0.id < $1.id }
+        guard !ended.isEmpty else { return all }
+        for session in ended { unseenLifecycle[session.id] = Lifecycle(session) }
+        try? persist(ended)
+        return cache ?? all
+    }
+
+    /// The store as read from disk once and written through since, with no rule applied.
+    private func storedSessions() -> [String: LiveSession] {
         if let cache { return cache }
         guard let collection else { return [:] }
         try? collection.migrateLegacyCurrent()
@@ -216,8 +240,9 @@ public actor LiveSessionFileWorker {
     }
 
     /// The sessions not yet saved, for the Library's Live row: the running one first, then the most recent.
-    public func summaries(now: Date = Date()) -> [Summary] {
-        let all = sessions()
+    public func summaries(now: Date? = nil) -> [Summary] {
+        let now = now ?? clock()
+        let all = sessions(now: now)
         return all.values
             .filter { $0.savedItemId == nil }
             .map { session in
@@ -225,7 +250,8 @@ public actor LiveSessionFileWorker {
                     id: session.id, title: Self.title(of: session), kind: session.kind, isQuick: session.isQuick == true,
                     isRunning: session.isQuick != true && session.endedAt == nil,
                     startedAt: session.startedAt, endedAt: session.endedAt, marginCount: session.margins.count,
-                    resumableUntil: LiveSessionWatchSessions.resumableUntil(id: session.id, sessions: all).flatMap { $0 > now ? $0 : nil }
+                    resumableUntil: LiveSessionWatchSessions.resumableUntil(id: session.id, sessions: all).flatMap { $0 > now ? $0 : nil },
+                    endedAutomatically: LiveSessionAutoEnd.endedAutomatically(session)
                 )
             }
             .sorted { lhs, rhs in
@@ -819,7 +845,7 @@ public actor LiveSessionFileWorker {
     static func title(of session: LiveSession) -> String {
         let title = session.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard title.isEmpty else { return title }
-        return session.isQuick == true ? "Quick session" : "\(session.kind.label) session"
+        return session.isQuick == true ? "Quick session" : session.kind.sessionTitle
     }
 
     static func name(of session: LiveSession) -> String {
@@ -840,8 +866,10 @@ public actor LiveSessionFileWorker {
 
     func persist(_ changed: [LiveSession]) throws {
         guard let collection else { return }
-        var all = sessions()
-        for session in changed {
+        var all = storedSessions()
+        for var session in changed {
+            // A Margin filed late into a session that ended itself moves its end, whichever path filed it (#5628).
+            LiveSessionAutoEnd.settle(&session)
             try collection.save(session)
             all[session.id] = session
         }
@@ -870,6 +898,8 @@ public actor LiveSessionFileWorker {
         if let lifecycle = unseenLifecycle[session.id] {
             if Lifecycle(session) == lifecycle {
                 unseenLifecycle[session.id] = nil // the screen has it
+            } else if lifecycle.endReason == LiveSessionAutoEnd.reason, session.endedAt != nil, session.endReason == nil {
+                unseenLifecycle[session.id] = nil // End tapped on the screen before it saw the automatic end: the tap wins (#5628)
             } else {
                 lifecycle.apply(to: &merged)
                 for index in merged.margins.indices {

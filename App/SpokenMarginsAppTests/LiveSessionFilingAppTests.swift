@@ -39,7 +39,7 @@ final class LiveSessionFilingAppTests: XCTestCase {
 
     /// Owner check 1: with nothing running, a Watch Margin shows in the Library as a quick session.
     func testAWatchMarginWithNoSessionLandsInAQuickSessionTheLibraryShows() async throws {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let receiver = makeReceiver(files)
         let transfer = try deliverWatchFile(receiver, id: "w-quick", at: Date())
 
@@ -71,7 +71,7 @@ final class LiveSessionFilingAppTests: XCTestCase {
         let meeting = LiveSession(id: "live-budget", kind: .meeting, title: "Budget meeting", startedAt: started, startPositionMs: 0)
         try LiveSessionStore.save(meeting, in: root) // today's current.json, as the build before this one wrote it
 
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let receiver = makeReceiver(files)
         await receiver.processInbox().value // what `activate()` runs at launch
 
@@ -100,7 +100,7 @@ final class LiveSessionFilingAppTests: XCTestCase {
     func testAWatchMarginAnHourAfterTheEndMakesAQuickSession() async throws {
         let ended = Date().addingTimeInterval(-3_600)
         try LiveSessionStore.save(LiveSession(id: "live-done", title: "Standup", startedAt: ended.addingTimeInterval(-900), endedAt: ended), in: root)
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let receiver = makeReceiver(files)
         _ = try deliverWatchFile(receiver, id: "w-later", at: Date())
         await receiver.processInbox().value
@@ -112,7 +112,7 @@ final class LiveSessionFilingAppTests: XCTestCase {
 
     /// What an earlier build left waiting in the hidden inbox files on the first pass (slice 1a point 5).
     func testWhatTheHiddenInboxHeldFilesOnTheFirstPass() async throws {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let inbox = try XCTUnwrap(files.inboxDirectory)
         try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
         let left = WatchMarginTransfer(id: "left-behind", wallStart: Date().addingTimeInterval(-86_400), durationMs: 900)
@@ -129,7 +129,7 @@ final class LiveSessionFilingAppTests: XCTestCase {
 
     /// Slice 1a point 7: a Lock Screen Mark taken with no session is filed, not thrown away when the next session starts.
     func testALockScreenMarkWithNoSessionIsFiled() async throws {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let mark = Date().addingTimeInterval(-120)
         let receiver = makeReceiver(files, marks: [mark])
         await receiver.processInbox().value
