@@ -15,13 +15,18 @@ extension Gate1AppModel {
     /// Reply to `row` by voice, or in writing. The source moves to the Margin's position first, so the reply is
     /// anchored to the moment it answers.
     func replyToSharedMargin(_ row: SharedMarginRow, inWriting: Bool) {
+        replyToSharedMargin(row.interjection, in: row.layer, inWriting: inWriting)
+    }
+
+    /// The same for a Margin and its layer, as a playing friend's Margin holds them (#6157: Write while it plays).
+    func replyToSharedMargin(_ margin: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, inWriting: Bool) {
         guard !rejectNavigationOrSessionMutationWhileRecording("reply_to_shared_margin") else { return }
-        guard !row.layer.isStopLayer else { return } // no reply to a stop (#5475): it came from no one's packet
-        guard let itemID = row.layer.itemId else {
+        guard !layer.isStopLayer else { return } // no reply to a stop (#5475): it came from no one's packet
+        guard let itemID = layer.itemId else {
             reportFailure("The source for this shared Margin isn't in your Library.")
             return
         }
-        guard let place = SharedMarginReplyPlace(row.interjection) else {
+        guard let place = SharedMarginReplyPlace(margin) else {
             reportFailure("This shared Margin has no position in your copy, so a reply can't be placed.")
             return
         }
@@ -34,7 +39,7 @@ extension Gate1AppModel {
         case .text(let charOffset): guard seekText(toCharOffset: charOffset) else { return }
         }
         screen = .playback
-        guard let reply = MarginReplyDraft(parent: row.interjection, in: row.layer) else { return }
+        guard let reply = MarginReplyDraft(parent: margin, in: layer) else { return }
         if inWriting {
             beginWrittenMargin(answering: reply)
             return

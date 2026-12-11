@@ -301,7 +301,8 @@ struct MarginsTabSource {
         }
     }
 
-    /// The Next Margin pill's state for this item (`NextMarginPillState`): off, the countdown, or the second listen.
+    /// The Next Margin pill's state for this item (`NextMarginPillState`): off, the countdown, the end's share callout, or
+    /// the second listen.
     func pillState(model: Gate1AppModel) -> NextMarginPillState {
         if model.isQuietListen(itemId: itemId) { return .off }
         if let skip = nextSkip(playheadMs: model.snapshot.currentMediaTimeMs ?? 0, autoplay: model.marginsAutoplay) {
@@ -311,8 +312,17 @@ struct MarginsTabSource {
         let listen = secondListen
         let atEnd = model.snapshot.itemId == itemId
             && QuietListen.reachedEnd(progressPercent: model.snapshot.currentPlaybackProgressPercent)
+        // At the end the pill becomes the share callout when there is something new to share (#6157).
+        let endShare = atEnd ? NextMarginPillState.EndShare.decide(
+            replyBack: model.replyBackOffer(itemID: itemId), sessionId: model.snapshot.sessionId,
+            madeMarginsThisListen: model.snapshot.sessionId.map { session in
+                model.marginRows.contains {
+                    $0.interjection.itemId == itemId && $0.interjection.sessionId == session
+                        && $0.interjection.status == "active" && $0.interjection.targetType == .item
+                }
+            } ?? false) : nil
         return NextMarginPillState.resolve(
             isQuiet: false, nextSkip: nil, hasTimedMargins: countedRows.contains { $0.timeMs != nil }, reachedEnd: atEnd,
-            secondListen: listen, canStartSecondListen: listen.map { canStart($0) } ?? false)
+            secondListen: listen, canStartSecondListen: listen.map { canStart($0) } ?? false, endShare: endShare)
     }
 }
