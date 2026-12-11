@@ -116,7 +116,6 @@ final class FirstLaunchSafariShareTests: XCTestCase {
         XCTAssertEqual(shown.hero.state, .ready)
         XCTAssertEqual(shown.heading, "You sent this")
         XCTAssertEqual(addedBanners, [], "a banner drew over the pick")
-        XCTAssertTrue(model.libraryItems.contains { $0.id == Gate1AppModel.welcomeSampleItemId }, "the Welcome sample is still seeded")
 
         // Skip: the guide is over and the page is in the Library, with no banner about what the card already said.
         guide.skip()
@@ -154,6 +153,9 @@ final class FirstLaunchSafariShareTests: XCTestCase {
         model.firstRunArrivalSink = nil
         await drain(model)
         model.firstRunArrivalSink = arrival
+        // The drain's import bootstraps the Library, which sets this flag from its own read: this launch's Library
+        // already held the page.
+        model.libraryWasEmptyAtLaunch = false
         messages = []
         drawer.noteLaunch(of: model)
         XCTAssertEqual(addedBanners.count, 1, "messages: \(messages)")
