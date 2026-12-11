@@ -59,7 +59,7 @@ struct PinnedMarginCardView: View {
         // keeps the card's own line: it would change the card's height for 420 ms.
         if card.stage == .waitingForTap, let pending = model.pendingImportedCommentary,
            let said = PinnedMarginCard.waitingTranscript(
-               pending.interjection.approvedTranscript, playsByItself: model.effectiveRevealMode(pending) == .guided) {
+               pending.interjection.shownTranscript, playsByItself: model.effectiveRevealMode(pending) == .guided) {
             return said
         }
         guard model.playingImportedCommentary == nil, model.pendingImportedCommentary == nil else { return card.detail }

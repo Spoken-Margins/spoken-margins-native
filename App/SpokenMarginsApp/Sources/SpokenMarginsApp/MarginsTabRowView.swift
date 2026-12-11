@@ -94,6 +94,7 @@ struct MarginsTabRowView: View {
                     header.marginHeaderLine(trailingInset: headerInset)
                     if !entry.isReply, let leadIn = row.leadIn { leadInLine(leadIn) }
                     words
+                    if row.wordsWrittenHere, case .text = row.words { writtenHereLine }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -189,6 +190,15 @@ struct MarginsTabRowView: View {
         }
     }
 
+    /// Under words this phone wrote out from a friend's voice (#6155), so they aren't taken for words the friend typed.
+    private var writtenHereLine: some View {
+        Text(MarginsControlCenter.wordsWrittenHereLine)
+            .font(.footnote)
+            .foregroundStyle(AppColors.watchSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("\(identifier).writtenHere")
+    }
+
     @State private var fullHeight: CGFloat = 0
     @State private var shownHeight: CGFloat = 0
     private func updateTruncation() {
@@ -246,7 +256,9 @@ struct MarginsTabRowView: View {
         if goesTo { parts.append("Not read aloud") }
         if isPlaying { parts.append("Playing") }
         switch row.words {
-        case .text(let text): parts.append(text)
+        case .text(let text):
+            parts.append(text)
+            if row.wordsWrittenHere { parts.append(MarginsControlCenter.wordsWrittenHereLine) }
         case .coming: parts.append(attention ?? "No transcript yet")
         }
         return parts.joined(separator: ", ")

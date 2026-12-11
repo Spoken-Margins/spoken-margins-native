@@ -658,6 +658,11 @@ public struct ImportedCommentaryInterjection: Codable, Equatable, Sendable, Iden
     /// landmark part (#6017), so it can be placed in a streamed copy. Nil for packets without one. Optional in local
     /// JSON; older builds ignore the key.
     public var landmarkClips: LandmarkClipPair?
+    /// Words this phone wrote out from the Margin's own voice, because the packet carried none (blank or placeholder
+    /// words, `SharedMarginPlaceholderWords`): Cole, 2026-12-11, #6155. Blank once tried with nothing heard, so it is not tried again.
+    /// Local only: packets never carry it, the sender's `approvedTranscript` is never changed, and older builds
+    /// ignore the key when they read the record.
+    public var localTranscript: String?
 
     public init(
         id: String,
@@ -717,6 +722,28 @@ public struct ImportedCommentaryInterjection: Codable, Equatable, Sendable, Iden
         guard let storedAt = stored?.senderLeadInAt, storedAt > (senderLeadInAt ?? .distantPast) else { return }
         senderLeadInMs = stored?.senderLeadInMs
         senderLeadInAt = storedAt
+    }
+
+    /// Whether the sender's words are missing: blank, or a voice Margin's placeholder words (#3027).
+    public var senderSentNoWords: Bool {
+        let text = approvedTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty || SharedMarginPlaceholderWords.matches(text)
+    }
+
+    /// The words to show for this Margin: the sender's own, or, when they sent none, the words this phone wrote out
+    /// from the voice (#6155). The sender's placeholder words stay when there are neither, so rows still say the words are coming.
+    public var shownTranscript: String {
+        guard senderSentNoWords, let local = localTranscript?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !local.isEmpty else { return approvedTranscript }
+        return local
+    }
+
+    /// Whether the words shown are this phone's, not the sender's.
+    public var showsWordsWrittenHere: Bool { shownTranscript != approvedTranscript }
+
+    /// A voice Margin that arrived without words and that this phone hasn't tried to write out yet (#6155).
+    public var needsWordsWrittenHere: Bool {
+        audioPath != nil && senderSentNoWords && localTranscript == nil
     }
 
     /// Whether the phone's voice reads this Margin out loud: it is a written Margin, and the listener's choice, else the
