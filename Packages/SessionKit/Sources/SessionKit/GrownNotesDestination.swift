@@ -30,6 +30,10 @@ public struct GrownNotesDestination: Codable, Equatable, Identifiable, Sendable 
     /// True from the pick until the first note is written or delivery starts. A folder still marked so at launch was
     /// made by a pick the app ended during, and is removed (only a pick-made folder ever carries it).
     public var awaitingFirstNote = false
+    /// An older per-source folder switched over (#5551): the ids of the Margins it owed at the switch, with no note in it
+    /// yet (see `OlderFolderSwitch.earlierMargins`). They are written whatever `marginsSince` says. Nil for every other
+    /// folder.
+    public var earlierMargins: [String]?
 
     public init(
         id: String = UUID().uuidString, name: String, bookmark: Data, notesSubfolder: String?, linksNotes: Bool,
@@ -59,7 +63,7 @@ public struct GrownNotesDestination: Codable, Equatable, Identifiable, Sendable 
 
     private enum CodingKeys: String, CodingKey {
         case id, name, bookmark, notesSubfolder, linksNotes, vaultName, pathInVault, shape, shapeChosen, marginsSince, includesContext, isEnabled
-        case awaitingFirstNote
+        case awaitingFirstNote, earlierMargins
     }
 
     /// As `MarginOutputDestination`: a missing field takes its default; one present but unreadable (a newer build's
@@ -84,6 +88,7 @@ public struct GrownNotesDestination: Codable, Equatable, Identifiable, Sendable 
         includesContext = value(.includesContext, default: true)
         isEnabled = value(.isEnabled, default: true)
         awaitingFirstNote = value(.awaitingFirstNote, default: false)
+        earlierMargins = value(.earlierMargins, default: [String]?.none)
         if unreadable { isEnabled = false }
     }
 
@@ -150,7 +155,7 @@ public struct GrownNotesDestinationStore: Sendable {
     /// Switches an older folder over (rule 10's "an older folder switched over"): it is saved here first, then taken out
     /// of the old store, so a switch stopped halfway leaves it in both, and `merged` lets this file win.
     public func switchOver(
-        _ old: MarginOutputDestination, oldStore: MarginOutputDestinationStore, place: NotesPlace
+        _ old: MarginOutputDestination, oldStore: MarginOutputDestinationStore, place: NotesPlace, earlierMargins: [String]? = nil
     ) throws -> GrownNotesDestination {
         var current = try load()
         var switched = GrownNotesDestination(
@@ -158,6 +163,7 @@ public struct GrownNotesDestinationStore: Sendable {
             linksNotes: place.linksNotes || old.linksNotes, vaultName: place.vaultName, pathInVault: place.pathInVault,
             shape: .item, shapeChosen: false, marginsSince: Date(), includesContext: old.includesContext, isEnabled: old.isEnabled
         )
+        switched.earlierMargins = earlierMargins.flatMap { $0.isEmpty ? nil : $0 }
         if let existing = current.first(where: { $0.id == old.id }) { switched = existing } else { current.append(switched) }
         try save(current)
         let remaining = (try oldStore.load() ?? []).filter { $0.id != old.id }
@@ -169,5 +175,68 @@ public struct GrownNotesDestinationStore: Sendable {
     public static func merged(old: [MarginOutputDestination], grown: [GrownNotesDestination]) -> [MarginOutputDestination] {
         let grownIDs = Set(grown.map(\.id))
         return old.filter { !grownIDs.contains($0.id) }
+    }
+}
+
+extension GrownNotesDestination {
+    /// Choose It Again (#5551): the listener picked the notes folder itself where it is now (renamed or moved in Files).
+    /// The notes go straight into it, and the place inside a vault follows it, so Open in Obsidian finds the note. Links
+    /// stay as they were. With links on, a pick that would need "which vault?" keeps a place with no vault.
+    public func chosenAgain(picked: URL, fileManager: FileManager = .default) -> GrownNotesDestination {
+        var moved = self
+        moved.notesSubfolder = nil
+        moved.vaultName = nil
+        moved.pathInVault = nil
+        if linksNotes, case .place(let place) = NotesPlace.resolve(picked: picked, route: .obsidian, fileManager: fileManager),
+           place.notesSubfolder == nil {
+            moved.vaultName = place.vaultName
+            moved.pathInVault = place.pathInVault
+        }
+        return moved
+    }
+
+    /// What a folder picked by Change Folder, Reselect Folder or Choose It Again is to this one (#5551). The notes folder
+    /// inside the pick is asked first, so a vault root holding a file of the listener's named like one of the notes never
+    /// takes the notes out of their folder. The pick counts as the notes folder itself only while that folder is missing
+    /// and the notes go in a folder inside the pick. `holdsFiles` asks whether a folder holds any file this record names;
+    /// `holdsOwnFiles` whether one of those files is still the app's own note, so a vault root holding only a listener's
+    /// note by the same name is never taken for the missing notes folder.
+    public func pick(
+        _ picked: URL, notesFolderMissing: Bool, holdsFiles: @Sendable (URL) async throws -> Bool,
+        holdsOwnFiles: @Sendable (URL) async throws -> Bool
+    ) async throws -> GrownFolderPick {
+        if try await holdsFiles(notesFolder(in: picked)) { return .carriesOn }
+        if notesSubfolder != nil, notesFolderMissing, try await holdsOwnFiles(picked) { return .chosenAgain }
+        return .startsAfresh
+    }
+
+    /// The notes folder's own name, for the page and the missing-folder line: the last part of `notesSubfolder`, or the
+    /// picked folder's name when the notes go straight into it.
+    public func notesFolderName(pickedName: String) -> String {
+        OlderFolderCardWords.notesFolderName(notesSubfolder: notesSubfolder, pickedName: pickedName)
+    }
+}
+
+/// See `GrownNotesDestination.pick(_:notesFolderMissing:holdsFiles:holdsOwnFiles:)`.
+public enum GrownFolderPick: Equatable, Sendable {
+    /// The notes folder inside the pick holds this folder's notes: everything carries on.
+    case carriesOn
+    /// The pick is the missing notes folder itself, renamed or moved in Files: the notes go straight into it.
+    case chosenAgain
+    /// Neither: the record is forgotten and notes start afresh in the pick.
+    case startsAfresh
+}
+
+/// What a Spoken Note does with a grown notes folder (#5551).
+public enum GrownSpokenNoteTarget: Equatable, Sendable {
+    case write
+    /// The folder never had a note: it is made, as the grown writer makes it.
+    case create
+    /// The notes folder went missing after notes were written: a Spoken Note never makes it again; the page already asks.
+    case skip
+
+    public static func action(notesFolderExists: Bool, hasWritten: Bool) -> GrownSpokenNoteTarget {
+        if notesFolderExists { return .write }
+        return hasWritten ? .skip : .create
     }
 }

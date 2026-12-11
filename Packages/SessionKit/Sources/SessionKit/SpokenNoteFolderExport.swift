@@ -54,13 +54,16 @@ public actor SpokenNoteFolderWriter {
         to folder: URL,
         destinationID: String,
         destinationName: String,
-        audioSignature: String
+        audioSignature: String,
+        access: URL? = nil
     ) throws -> Result {
         let fileManager = FileManager.default
         let key = SpokenNoteFolderJournal.key(destinationID: destinationID, noteId: noteId)
         var journal = try SpokenNoteFolderJournal.load(from: journalURL)
-        let granted = AutomaticMarginWriter.beginAccess(to: folder)
-        defer { if granted { AutomaticMarginWriter.endAccess(to: folder) } }
+        // A grown notes folder (#5551) is a folder inside the one the listener picked: the picked one holds the access.
+        let scope = access ?? folder
+        let granted = AutomaticMarginWriter.beginAccess(to: scope)
+        defer { if granted { AutomaticMarginWriter.endAccess(to: scope) } }
 
         var entry: SpokenNoteFolderEntry
         Self.sweepStalePartials(in: folder)

@@ -161,6 +161,12 @@ enum GrowNotesInk {
 /// badge and a semibold label, so colour never carries it alone. With `selected` nil neither is ticked (an older folder).
 struct GrowNotesShapeChoice: View {
     let selected: GrownNotesShape?
+    /// An older folder's page (#5551): the file name each choice gives the example Margin, under its label. Nil elsewhere.
+    var names: [GrownNotesShape: String]? = nil
+    /// An older folder's page draws the pictures smaller (#5551); nil keeps the first-run size.
+    var drawingHeight: CGFloat? = nil
+    /// Added to each picture's VoiceOver hint, on an older folder's page (#5551).
+    var extraHint: String? = nil
     let choose: (GrownNotesShape) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -169,7 +175,10 @@ struct GrowNotesShapeChoice: View {
             ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         layout {
             ForEach([GrownNotesShape.item, .margin], id: \.self) { shape in
-                GrowNotesShapeButton(shape: shape, isSelected: selected == shape) { choose(shape) }
+                GrowNotesShapeButton(
+                    shape: shape, isSelected: selected == shape, name: names?[shape], drawingHeight: drawingHeight,
+                    extraHint: extraHint
+                ) { choose(shape) }
             }
         }
     }
@@ -178,8 +187,12 @@ struct GrowNotesShapeChoice: View {
 struct GrowNotesShapeButton: View {
     let shape: GrownNotesShape
     let isSelected: Bool
+    var name: String? = nil
+    var drawingHeight: CGFloat? = nil
+    var extraHint: String? = nil
     let action: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func title(_ shape: GrownNotesShape) -> String {
         switch shape {
@@ -195,20 +208,34 @@ struct GrowNotesShapeButton: View {
         }
     }
 
+    /// An older folder's page at the accessibility sizes draws a full-width row with no picture (#5551).
+    private var isRow: Bool { drawingHeight != nil && dynamicTypeSize.isAccessibilitySize }
+
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 8) {
-                GrowNotesPicture(shape: shape)
-                    .frame(height: dynamicTypeSize.isAccessibilitySize ? 104 : 236)
-                Text(Self.title(shape))
-                    .font(.callout.weight(isSelected ? .semibold : .medium))
-                    .foregroundStyle(AppColors.text)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+            Group {
+                if isRow {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        mark
+                        VStack(alignment: .leading, spacing: 4) {
+                            label
+                            nameLine
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(14)
+                } else {
+                    VStack(spacing: 8) {
+                        GrowNotesPicture(shape: shape)
+                            .frame(height: drawingHeight ?? (dynamicTypeSize.isAccessibilitySize ? 104 : 236))
+                        label
+                        nameLine
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.top, 8)
+                    .padding(.bottom, 14)
+                }
             }
-            .padding(.horizontal, 8)
-            .padding(.top, 8)
-            .padding(.bottom, 14)
             .frame(maxWidth: .infinity)
             .background(AppColors.bone, in: RoundedRectangle(cornerRadius: 18))
             .overlay {
@@ -216,23 +243,61 @@ struct GrowNotesShapeButton: View {
                     .strokeBorder(isSelected ? AppColors.evergreen : AppColors.border, lineWidth: isSelected ? 2.5 : 1)
             }
             .overlay(alignment: .topTrailing) {
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .accessibilityHidden(true)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(AppColors.onEvergreen)
-                        .frame(width: 26, height: 26)
-                        .background(AppColors.evergreen, in: Circle())
-                        .padding(9)
-                }
+                if !isRow { mark.padding(9) }
             }
             .contentShape(RoundedRectangle(cornerRadius: 18))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Self.title(shape))
-        .accessibilityHint(Self.detail(shape))
+        .accessibilityHint(accessibilityHint)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("growNotes.shape.\(shape.rawValue)")
+    }
+
+    private var accessibilityHint: String {
+        [Self.detail(shape), extraHint, name].compactMap { $0 }.joined(separator: " ")
+    }
+
+    private var label: some View {
+        Text(Self.title(shape))
+            .font(.callout.weight(isSelected ? .semibold : .medium))
+            .foregroundStyle(AppColors.text)
+            .multilineTextAlignment(isRow ? .leading : .center)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The file name this choice gives the example Margin; it rises in when it arrives.
+    @ViewBuilder
+    private var nameLine: some View {
+        if let name {
+            Text(name)
+                .font(.footnote)
+                .foregroundStyle(AppColors.secondaryText)
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .multilineTextAlignment(isRow ? .leading : .center)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
+        }
+    }
+
+    /// The tick on the chosen picture; an empty ring on one not chosen, so a pair with nothing ticked reads as a
+    /// choice (#5551).
+    @ViewBuilder
+    private var mark: some View {
+        if isSelected {
+            Image(systemName: "checkmark")
+                .accessibilityHidden(true)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(AppColors.onEvergreen)
+                .frame(width: 26, height: 26)
+                .background(AppColors.evergreen, in: Circle())
+        } else {
+            Circle()
+                .strokeBorder(AppColors.secondaryText, lineWidth: 2)
+                .frame(width: 24, height: 24)
+                .frame(width: 26, height: 26)
+                .accessibilityHidden(true)
+        }
     }
 }

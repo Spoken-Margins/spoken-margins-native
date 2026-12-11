@@ -2946,7 +2946,7 @@
    },
    "output": {
     "kind": "leaves_app",
-    "what": "one Markdown note per source in a chosen folder, written on Mark Complete",
+    "what": "readable Markdown notes in the chosen folder or a Spoken Margins folder inside it: a note per source that grows, or one per Margin, written as each Margin is made; older folders switch with one tap and can rename their older notes",
     "returns_via": null,
     "terminal": "the notes folder IS the destination; the listener reads and links there"
    },
@@ -4795,7 +4795,7 @@
    },
    "output": {
     "kind": "leaves_app",
-    "what": "a note item; Mark Complete writes it to the export folder (#3661), Export gives text or audio+text (#3660)",
+    "what": "a note item; Mark Complete writes it to every delivering notes folder, older and new (#3661, #5551), Export gives text or audio+text (#3660)",
     "returns_via": null,
     "terminal": "the notes folder IS the destination"
    },
