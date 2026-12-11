@@ -234,7 +234,14 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
                           itemId: "item-shared", receivedAt: Date(timeIntervalSince1970: 1_777_000_000))])
         try store.saveClub(club)
         await model.clubs.reloadRecords()
+        // A second Margin in the post: the report hides them one at a time, each with its own reload (#5818, burst).
+        let second = "margin-club-post-second"
+        try store.saveImportedCommentaryInterjection(ImportedCommentaryInterjection(
+            id: second, layerId: Self.layerId, packageScopedId: "margin-002", createdAt: Date(timeIntervalSince1970: 1_777_000_001),
+            anchorEvidence: PortableAnchorEvidence(anchorType: .text, exactText: "quiet mornings"), approvedTranscript: "And more"))
+        defer { model.showMargin(second) }
         let coordinator = try openTheItemWithAnasCard(model, store: store)
+        XCTAssertEqual(coordinator.importedLayers.first { $0.id == Self.layerId }?.margins.count, 2)
         let layer = try XCTUnwrap(try store.loadImportedCommentaryLayer(id: Self.layerId))
 
         await model.clubs.finishMarginReport(
@@ -242,6 +249,7 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(model.clubs.record(club.clubId)?.reportedPostNumbers, [1], "skipped on the club screen")
         XCTAssertTrue(model.hiddenSenders.isMarginHidden(Self.marginId), "hidden in the book and on every screen")
+        XCTAssertTrue(model.hiddenSenders.isMarginHidden(second), "every Margin of the reported post")
         // #5818: the Test Desk saw Ana's card stay on the item screen with "No Margins here" after this report.
         try await assertAnasCardGoes(model, coordinator: coordinator)
         await model.clubs.leave(club.clubId)
@@ -266,7 +274,8 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
     func testHideThisSenderFromTheLastMarginsConfirmTakesTheCard() async throws {
         let (model, store, _) = try makeModel(routes: Routes())
         let ana = "0123456789abcdef0123456789abcdef"
-        defer { model.showSender(ana) } // the hide store lives in Application Support; leave it as found
+        model.showSender(ana) // the hide store lives in Application Support: start clear, and leave it as found
+        defer { model.showSender(ana) }
         let coordinator = try openTheItemWithAnasCard(model, store: store, senderId: ana)
         XCTAssertEqual(coordinator.importedLayers.first { $0.id == Self.layerId }?.senderId, ana, "the confirm offers it")
 
@@ -289,7 +298,7 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
         model.openItem(id: "item-shared")
         XCTAssertEqual(model.activeItemId, "item-shared")
         let coordinator = Build23SharingCoordinator(model: model)
-        XCTAssertEqual(coordinator.importedLayers.first { $0.id == Self.layerId }?.margins.map(\.id), [Self.marginId],
+        XCTAssertEqual(coordinator.importedLayers.first { $0.id == Self.layerId }?.margins.first?.id, Self.marginId,
                        "Ana's card shows her Margin before the hide")
         return coordinator
     }
