@@ -19,9 +19,9 @@ still queued or running is not dispatched over (it would only queue behind it); 
 failure, not a crash that skips the remaining workflows.
 
 Since #5154: a workflow whose schedule is fixed times of day (SLOTS: `phone-build` at 12:00 and 21:30 UTC, `main-t3`'s
-two pre-phone-build ticks) is also dispatched when its newest slot is more than SLOT_GRACE past with no run since. An
+two pre-phone-build ticks, the owner's TestFlight builds at 10:00 and 22:00) is also dispatched when its newest slot is more than SLOT_GRACE past with no run since. An
 interval alone can't see a missed slot of a twice-a-day job: on 2026-11-23 the 12:00 phone build never ran and the 21:30
-one started 1h48m late. Both workflows skip a commit they already handled, so a dispatch that finds nothing new is cheap.
+one started 1h48m late. Each skips a commit it already handled, so a dispatch that finds nothing new is cheap.
 """
 from __future__ import annotations
 
@@ -61,6 +61,7 @@ WORKFLOWS = {
 SLOTS = {
     'phone-build.yml': ('12:00', '21:30'),
     'main-t3.yml': ('13:30', '22:30'),
+    'testflight-owner.yml': ('10:00', '22:00'),  # its first slot, 2026-12-11 10:00, never ran (#6036)
 }
 # A slot is overdue this long after its time with no run since (#5154: "more than an hour overdue"). A run created up
 # to SLOT_EARLY before the slot covers it: a hand-started or interval run just before the slot built the same commit.

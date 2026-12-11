@@ -32,7 +32,8 @@
 # main that the release gate passed.
 #
 # Schedule: 10:00 and 22:00 UTC (5 AM and 5 PM Eastern in winter), so a build has usually passed Apple's processing
-# by 6. A hand start (`force`) uploads even when no app code changed.
+# by 6. When GitHub drops a tick, the VPS dispatch backstop (ops/dispatch-backstop) starts this about
+# an hour later. A hand start (`force`) uploads even when no app code changed.
 #
 # Cost and catch: about 15 to 25 hosted macOS minutes per upload (as testflight-upload), at most two a day and none
 # when no app code changed; four short Linux jobs, the wait capped at 45 minutes. No tap. It catches the case the
