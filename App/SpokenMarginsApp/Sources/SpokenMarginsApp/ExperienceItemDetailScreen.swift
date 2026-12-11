@@ -1346,7 +1346,9 @@ struct ExperienceItemDetailScreen: View {
 
     private var downloadFailedUnderFriendsMargins: Bool {
         switch model.selectedPodcastDownloadState {
-        case .failed, .evicted: return !sharingCoordinator.importedLayers.isEmpty
+        // Follows visible friend Margins (#5818 Design, Default 7): a card kept for its About alone (a Listening Map, an
+        // open reply box) has nothing to hear, so the plain download-failed row shows.
+        case .failed, .evicted: return sharingCoordinator.importedLayers.contains { !$0.margins.isEmpty }
         default: return false
         }
     }
