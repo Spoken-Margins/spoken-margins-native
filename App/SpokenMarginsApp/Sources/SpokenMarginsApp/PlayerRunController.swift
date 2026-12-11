@@ -31,8 +31,9 @@ enum PlayerRunController {
         // The Watch moves the position on by itself, so only a change it could not predict is sent (#3494).
         // A spoken note's file goes with the board, so a Watch Margin carries the clock its place is on (#4779). Only a
         // note has two clocks; other items send none and keep the board small.
+        ListenBackWeek.shared.observe(snapshot: snapshot) // the week's paused place and its end (#5630)
         let item = model.engine?.currentItem
-        let noteFile = item.flatMap { SpokenNoteItem.isSpokenNote(mediaType: $0.mediaType) ? $0.media?.url : nil }
+        let noteFile = item.flatMap { ListenBackItem.isNativeGeneratedAudio(mediaType: $0.mediaType) ? $0.media?.url : nil }
         let next = WatchNowPlayingFeed.nowPlaying(from: snapshot, at: time, mediaFile: noteFile)
         if WatchNowPlayingFeed.shouldPublish(previous: publishedNowPlaying, next: next) {
             publishedNowPlaying = next

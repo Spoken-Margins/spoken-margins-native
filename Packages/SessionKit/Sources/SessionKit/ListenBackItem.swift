@@ -42,8 +42,9 @@ public enum ListenBackItem {
         idPrefix + dayStamp(weekStart, calendar: calendar)
     }
 
-    public static func audioFileName(weekStart: Date, calendar: Calendar = .current) -> String {
-        "week-\(dayStamp(weekStart, calendar: calendar)).m4a"
+    /// Each render gets a file of its own (`token`), so a remake never writes over a file a player may still hold open.
+    public static func audioFileName(weekStart: Date, token: String, calendar: Calendar = .current) -> String {
+        "week-\(dayStamp(weekStart, calendar: calendar))-\(token).m4a"
     }
 
     public static func chapterId(marginId: String) -> String { chapterPrefix + marginId }
@@ -101,6 +102,21 @@ public enum ListenBackItem {
 
     public static func transcriptId(itemId: String) -> String { "transcript-\(itemId)" }
 
+    /// The week's folder under Application Support.
+    public static func folder(applicationSupport: URL) -> URL {
+        applicationSupport.appendingPathComponent(folderName, isDirectory: true)
+    }
+
+    /// The file the week plays, found by name in today's Application Support: the stored URL names an older container
+    /// after an update or restore, as interjection paths do. Nil for another item, or when the file is gone.
+    public static func playbackURL(for item: some LibraryItemFields, applicationSupport: URL) -> URL? {
+        guard isListenBack(mediaType: item.mediaType), let stored = item.media?.url, let url = URL(string: stored) else { return nil }
+        let name = url.lastPathComponent
+        guard name.hasPrefix("week-"), name.hasSuffix(".m4a") else { return nil }
+        let file = folder(applicationSupport: applicationSupport).appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: file.path) ? file : nil
+    }
+
     private static func dayStamp(_ date: Date, calendar: Calendar) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
@@ -127,10 +143,19 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
         public var heardAt: Date?
         /// Thoughts saved while hearing it (`ListenBackThought`).
         public var thoughtIds: [String]
+        /// Where each Margin's chapter starts in the file, in `marginIds` order, so a thought finds the Margin it answers.
+        public var chapterStartsMs: [Int]
+        /// Each Margin's session, so the Margin a thought answers can be read back after a relaunch.
+        public var sessionIds: [String: String]
+        /// Where the listener left the week, for "Paused · Margin 3 of 12".
+        public var pausedAtMs: Int?
+        /// Where each Margin's own part starts (after its lead-in), in `marginIds` order; empty when not known.
+        public var voiceStartsMs: [Int]
 
         public init(
             itemId: String, weekStart: Date, weekEnd: Date, madeAt: Date, marginIds: [String], fingerprints: [String: String],
-            weekTotal: Int, sourceCount: Int, durationMs: Int, heardAt: Date? = nil, thoughtIds: [String] = []
+            weekTotal: Int, sourceCount: Int, durationMs: Int, heardAt: Date? = nil, thoughtIds: [String] = [],
+            chapterStartsMs: [Int] = [], sessionIds: [String: String] = [:], pausedAtMs: Int? = nil, voiceStartsMs: [Int] = []
         ) {
             self.itemId = itemId
             self.weekStart = weekStart
@@ -143,6 +168,23 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
             self.durationMs = durationMs
             self.heardAt = heardAt
             self.thoughtIds = thoughtIds
+            self.chapterStartsMs = chapterStartsMs
+            self.sessionIds = sessionIds
+            self.pausedAtMs = pausedAtMs
+            self.voiceStartsMs = voiceStartsMs
+        }
+
+        /// The chapters a thought is placed by (`ListenBackThought.answeredMarginId`).
+        public var chapters: [MediaTimelineChapter] {
+            zip(marginIds, chapterStartsMs).map { id, start in
+                MediaTimelineChapter(id: ListenBackItem.chapterId(marginId: id), title: "", startMs: start, transcriptSegmentId: "")
+            }
+        }
+
+        /// Which Margin (1-based) plays at `ms`, for "Margin 3 of 12".
+        public func marginNumber(atMs ms: Int) -> Int {
+            guard !chapterStartsMs.isEmpty else { return 1 }
+            return (chapterStartsMs.lastIndex { $0 <= ms } ?? 0) + 1
         }
     }
 

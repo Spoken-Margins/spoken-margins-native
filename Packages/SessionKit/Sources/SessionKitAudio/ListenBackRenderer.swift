@@ -40,6 +40,9 @@ public struct ListenBackRenderer: Sendable {
         public var durationMs: Int
         /// One chapter per Margin (`ListenBackItem.chapterId`) after an opening one, with the script's words as segments.
         public var timeline: MediaTimeline
+        /// Where each Margin's own part (the tone, then the voice or "You wrote") starts, by Margin id: the Now pane
+        /// counts down the lead-in to it.
+        public var marginStartsMs: [String: Int] = [:]
     }
 
     public enum Failure: Error, Equatable {
@@ -80,6 +83,7 @@ public struct ListenBackRenderer: Sendable {
         var cursor = CMTime.zero
         var chapterStarts: [(id: String, title: String, startMs: Int, words: [String])] = []
         var lineIndex = 0
+        var marginStarts: [String: Int] = [:]
 
         func ms(_ time: CMTime) -> Int { Int((CMTimeGetSeconds(time) * 1_000).rounded()) }
         func time(_ ms: Int) -> CMTime { CMTime(value: CMTimeValue(ms), timescale: 1_000) }
@@ -127,6 +131,7 @@ public struct ListenBackRenderer: Sendable {
             case .line(let text):
                 if await speak(text) { note(text) }
             case .tone:
+                if let id = part.marginId, marginStarts[id] == nil { marginStarts[id] = ms(cursor) }
                 _ = await append(tone)
             case .gap(let gapMs):
                 composition.insertEmptyTimeRange(CMTimeRange(start: cursor, duration: time(gapMs)))
@@ -173,7 +178,8 @@ public struct ListenBackRenderer: Sendable {
 
         let durationMs = ms(cursor)
         return Rendered(audioURL: outputURL, durationMs: durationMs,
-                        timeline: Self.timeline(opening: openingWords, chapters: chapterStarts, durationMs: durationMs))
+                        timeline: Self.timeline(opening: openingWords, chapters: chapterStarts, durationMs: durationMs),
+                        marginStartsMs: marginStarts)
         #else
         throw Failure.exportFailed
         #endif

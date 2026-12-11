@@ -1,0 +1,207 @@
+import SessionKit
+import SwiftUI
+
+/// Now Playing's Now pane while the week plays (#5630): the Margin being heard, with its source and place, its words,
+/// a friend's reply under it, and "Keep listening here". At the end, "That's your week" and the thoughts added.
+/// The panes, the control row and Add a Margin are the player's own; a Margin added here is a thought on the source.
+struct ListenBackNowView: View {
+    @EnvironmentObject private var model: Gate1AppModel
+    @ObservedObject private var week = ListenBackWeek.shared
+    @State private var playbackTick = 0 // the lead-in countdown follows the playhead
+    @State private var notebook: MarginsReadingTarget?
+
+    var body: some View {
+        let _ = playbackTick
+        let at = model.snapshot.currentMediaTimeMs ?? 0
+        VStack(alignment: .leading, spacing: 16) {
+            if let episode = week.episode {
+                if model.snapshot.phase == .finished || at >= episode.durationMs - 1_000 {
+                    end(episode)
+                } else {
+                    margin(episode, at: at)
+                }
+            } else {
+                Text(model.selectedItem.title)
+                    .font(.system(.largeTitle, design: .serif).weight(.bold))
+                    .foregroundStyle(AppColors.text)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
+        .trackedSheet(item: $notebook) { target in
+            MarginsReadingView(itemId: target.itemId, itemTitle: target.itemTitle).environmentObject(model)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("listenBack.now")
+    }
+
+    // MARK: One Margin
+
+    @ViewBuilder private func margin(_ episode: ListenBackHistory.Episode, at: Int) -> some View {
+        let number = episode.marginNumber(atMs: at)
+        let id = episode.marginIds.indices.contains(number - 1) ? episode.marginIds[number - 1] : nil
+        let row = id.flatMap { id in model.marginRows.first { $0.interjection.id == id } }
+        eyebrow("LISTEN BACK · \(number) OF \(episode.marginIds.count)")
+        Text(row?.itemTitle ?? model.selectedItem.title)
+            .font(.system(.largeTitle, design: .serif).weight(.bold))
+            .foregroundStyle(AppColors.text)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+        if let row {
+            Text(placeLine(row))
+                .font(.subheadline)
+                .foregroundStyle(AppColors.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+            marginCard(row, episode: episode, number: number, at: at)
+            ForEach(ListenBackWeek.replies(to: row.interjection, in: model.sharedMarginRows), id: \.id) { reply in
+                replyCard(name: reply.layer.displayLabel ?? "A friend", words: reply.interjection.approvedTranscript)
+            }
+            if canKeepListening(row) {
+                Button { MarginMomentTap.start(row, model: model, fromLeadIn: true) } label: {
+                    Text("Keep listening here")
+                        .font(.headline)
+                        .foregroundStyle(AppColors.listeningAccent)
+                        .padding(.horizontal, 18)
+                        .frame(minHeight: 44)
+                        .overlay(Capsule().stroke(AppColors.listeningAccent, lineWidth: 1.5))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Keep listening to \(row.itemTitle) from just before this Margin")
+                .accessibilityIdentifier("listenBack.keepListening")
+            }
+        }
+    }
+
+    private func marginCard(_ row: MarginRow, episode: ListenBackHistory.Episode, number: Int, at: Int) -> some View {
+        let words = row.fullText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return HStack(alignment: .top, spacing: 12) {
+            RoundedRectangle(cornerRadius: 2).fill(AppColors.ochre).frame(width: 4).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "waveform").accessibilityHidden(true)
+                    Text(meta(row, episode: episode, number: number, at: at))
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(AppColors.ochre)
+                Text(words.isEmpty ? MarginsReadingView.wordsComing : words)
+                    .font(.system(size: 18, design: .serif))
+                    .foregroundStyle(AppColors.interjectText)
+                    .fixedSize(horizontal: false, vertical: true)
+                if week.thoughtAnswering == row.interjection.id {
+                    Text("✓ Thought saved")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(AppColors.evergreen)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .accessibilityIdentifier("listenBack.thoughtSaved")
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppColors.captureBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func replyCard(name: String, words: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            RoundedRectangle(cornerRadius: 2).fill(AppColors.plum).frame(width: 4).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("\(name) replied").font(.footnote.weight(.semibold)).foregroundStyle(AppColors.plum)
+                Text(words).font(.system(.body, design: .serif)).foregroundStyle(AppColors.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "The episode, then your Margin in 0:06" during the lead-in; then "Your Margin · 0:24", or "You wrote".
+    private func meta(_ row: MarginRow, episode: ListenBackHistory.Episode, number: Int, at: Int) -> String {
+        let voiceStart = episode.voiceStartsMs.indices.contains(number - 1) ? episode.voiceStartsMs[number - 1] : nil
+        if let voiceStart, at < voiceStart {
+            return "\(leadInNoun(row)), then your Margin in \(Self.clock(voiceStart - at))"
+        }
+        if row.isWritten { return "You wrote" }
+        return "Your Margin · \(Self.clock(max(0, at - (voiceStart ?? at))))"
+    }
+
+    private func leadInNoun(_ row: MarginRow) -> String {
+        if row.interjection.replyTo != nil { return "The reply" }
+        switch model.libraryItems.first(where: { $0.id == row.interjection.itemId })?.mediaType.lowercased() {
+        case "podcast", "audiobook": return "The episode"
+        case "pdf": return "The PDF"
+        default: return "The article"
+        }
+    }
+
+    /// "Planet Money · Ch. 3 · 21:03 · Sunday": the show or site, the place line and the day it was made.
+    private func placeLine(_ row: MarginRow) -> String {
+        let weekday = DateFormatter()
+        weekday.setLocalizedDateFormatFromTemplate("EEEE")
+        let source = model.libraryItems.first { $0.id == row.interjection.itemId }?.sourceTitle
+        let place = row.interjection.hasPlace ? row.placeDescription() : nil
+        return [source, place, weekday.string(from: row.interjection.createdAt)]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// Hidden when the source is gone, is an outside book, or the Margin is on an AI reply.
+    private func canKeepListening(_ row: MarginRow) -> Bool {
+        let itemId = row.interjection.itemId
+        return row.interjection.targetType == .item
+            && model.libraryItems.contains { $0.id == itemId }
+            && OutsideBookShelf.shared.index?.entry(itemId: itemId) == nil
+            && MarginRowTap.action(for: row.interjection) == .playMoment
+    }
+
+    // MARK: The end
+
+    @ViewBuilder private func end(_ episode: ListenBackHistory.Episode) -> some View {
+        let thoughts = week.thoughts(model: model)
+        eyebrow("LISTEN BACK · \(ListenBackItem.dateRange(weekStart: episode.weekStart, weekEnd: episode.weekEnd).uppercased())")
+        Text("That's your week")
+            .font(.system(.largeTitle, design: .serif).weight(.bold))
+            .foregroundStyle(AppColors.text)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .accessibilityAddTraits(.isHeader)
+        Text(thoughts.isEmpty
+             ? "\(episode.marginIds.count) Margins heard"
+             : "\(episode.marginIds.count) Margins heard · \(thoughts.count) \(thoughts.count == 1 ? "thought" : "thoughts") added")
+            .font(.subheadline)
+            .foregroundStyle(AppColors.secondaryText)
+        ForEach(thoughts) { row in
+            Button { notebook = MarginsReadingTarget(itemId: row.interjection.itemId, itemTitle: row.itemTitle) } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    RoundedRectangle(cornerRadius: 2).fill(AppColors.ochre).frame(width: 4).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(row.itemTitle) · \(row.interjection.hasPlace ? row.placeDescription() : "") · today")
+                            .font(.footnote.weight(.semibold)).foregroundStyle(AppColors.ochre)
+                        Text(row.fullText.isEmpty ? MarginsReadingView.wordsComing : row.fullText)
+                            .font(.system(.body, design: .serif)).foregroundStyle(AppColors.interjectText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(AppColors.captureBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens its Margins")
+        }
+    }
+
+    private func eyebrow(_ text: String) -> some View {
+        Text(text)
+            .font(.caption.weight(.bold))
+            .tracking(1.15)
+            .foregroundStyle(AppColors.listeningAccent)
+            .accessibilityLabel(text.capitalized)
+    }
+
+    static func clock(_ ms: Int) -> String {
+        let seconds = max(0, ms) / 1_000
+        return "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
+    }
+}

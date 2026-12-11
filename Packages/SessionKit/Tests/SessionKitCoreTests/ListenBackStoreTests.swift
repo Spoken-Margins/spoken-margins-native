@@ -68,4 +68,31 @@ final class ListenBackStoreTests: XCTestCase {
         let choices = try await reader.shortcutItemChoices(startedOnly: false)
         XCTAssertFalse(choices.contains { $0.id.hasPrefix(ListenBackItem.idPrefix) })
     }
+
+    /// The notebook opened from the Margins tab reads under an item's own chapters, not 10-minute spans (#5630).
+    func testNotebookHeadingsForAnItemThatIsNotOpen() throws {
+        let store = try SQLiteSessionStore(path: path)
+        let podcast = Item(id: "pod", title: "Planet Money", mediaType: "podcast", text: nil, externalReference: "https://e/x.mp3",
+                           status: "ready", media: ItemMedia(sourceType: .remoteStream, url: "https://e/x.mp3", durationMs: 1_800_000))
+        try store.saveItem(podcast)
+        try store.saveTranscriptTimeline(SourceTranscriptTimeline(
+            id: "transcript-pod", itemId: "pod", createdAt: Date(),
+            timeline: MediaTimeline(segments: [MediaTimelineSegment(id: "s0", startMs: 0, endMs: 1_000, text: "Hi")],
+                                    chapters: [MediaTimelineChapter(id: "c1", title: "Cold open", startMs: 0, transcriptSegmentId: "s0"),
+                                               MediaTimelineChapter(id: "c2", title: "The Middlegarchs", startMs: 900_000, transcriptSegmentId: "s0")],
+                                    durationMs: 1_800_000)))
+        let headings = try XCTUnwrap(try store.notebookHeadings(itemId: "pod"))
+        XCTAssertEqual(headings.unit, .media)
+        XCTAssertEqual(headings.chapters.map(\.title), ["Cold open", "The Middlegarchs"])
+        let notebook = ItemNotebook.build(unit: .media, chapters: headings.chapters, end: headings.end,
+                                          ownMargins: [margin(on: "pod", session: "s")].map { var m = $0; m.anchor.mediaTimeMs = 1_000_000; return m })
+        XCTAssertEqual(notebook.sections.first { !$0.entries.isEmpty }?.title, "The Middlegarchs")
+
+        let article = Item(id: "art", title: "An article", mediaType: "text", text: "One.\nTwo.\nThree.", externalReference: nil, status: "ready")
+        try store.saveItem(article)
+        let text = try XCTUnwrap(try store.notebookHeadings(itemId: "art"))
+        XCTAssertEqual(text.unit, .text)
+        XCTAssertEqual(text.paragraphStarts.count, 3)
+        XCTAssertNil(try store.notebookHeadings(itemId: "gone"))
+    }
 }

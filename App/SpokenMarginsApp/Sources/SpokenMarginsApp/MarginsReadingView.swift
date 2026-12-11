@@ -1,4 +1,5 @@
 import SessionKit
+import SessionKitPersistence
 import SwiftUI
 
 /// Which item's reading view a "Read all" opened (#5685).
@@ -29,6 +30,9 @@ struct MarginsReadingView: View {
     /// An outside book's sessions (#1989), read off the main thread when the view opens on a book: its headings are
     /// the sessions, not paragraphs of the notes.
     @State private var bookRecord: LiveSessionRecord?
+    /// Another item's chapters, paragraphs and end, read lightly off the main thread when the view opens on it (#5630), so
+    /// its notebook reads under its own chapters wherever it opens. Until they arrive it shows spans, with no spinner.
+    @State private var headings: ItemNotebookHeadings?
 
     let itemId: String
     let itemTitle: String
@@ -37,7 +41,7 @@ struct MarginsReadingView: View {
         let drafts = drafts
         let source = MarginsTabSource(model: model, itemId: itemId, drafts: drafts)
         let sections = bookRecord.map { MarginsReadingSections.outsideBook(record: $0, threads: MarginsTabList.threads(source.rows)) }
-            ?? Self.sections(source: source, model: model, drafts: drafts)
+            ?? Self.sections(source: source, model: model, drafts: drafts, headings: headings)
         let listen = source.secondListen
         let canHear = listen.map { source.canStart($0) } ?? false
         ScrollView {
@@ -86,6 +90,11 @@ struct MarginsReadingView: View {
         .task(id: itemId) {
             if itemId != model.selectedItem.id { loadedDrafts = await model.loadDraftDetail(itemId: itemId) }
         }
+        .task(id: "headings-\(itemId)") {
+            guard itemId != model.selectedItem.id, let store = model.store else { return }
+            let itemId = itemId
+            headings = try? await StoreReader(store).read(priority: .userInitiated) { try $0.notebookHeadings(itemId: itemId) }
+        }
         .task(id: "book-\(itemId)") {
             guard OutsideBookShelf.shared.index?.entry(itemId: itemId) != nil,
                   let directory = Gate1AppModel.liveSessionDirectory else { return }
@@ -102,10 +111,11 @@ struct MarginsReadingView: View {
     }
 
     /// The sections: the open item's own chapters, scenes or spans; for another item (opened from the Margins tab) the
-    /// notebook is built from the rows the Margins list holds, which carry no chapters, so its headings are spans.
+    /// notebook is built from the rows the Margins list holds, under the item's own chapters or paragraphs once `headings`
+    /// are read (#5630), and spans until then.
     /// On a written-over item (#5523) a moved Margin sits at its new place and a missing one goes last (`drafts`).
     static func sections(
-        source: MarginsTabSource, model: Gate1AppModel, drafts: DraftDetail
+        source: MarginsTabSource, model: Gate1AppModel, drafts: DraftDetail, headings: ItemNotebookHeadings? = nil
     ) -> [MarginsReadingSections.Section] {
         if source.itemId == model.selectedItem.id {
             // The item screen's preview reads its rows from the same page (#5989).
@@ -122,10 +132,15 @@ struct MarginsReadingView: View {
         var layers: [ImportedCommentaryLayer] = []
         for row in shared where !layers.contains(where: { $0.id == row.layer.id }) { layers.append(row.layer) }
         let unit: ItemNotebook.Unit = source.rows.contains { $0.timeMs != nil } ? .media : .text
+        // Headings in another unit than the rows' would place Margins by the wrong measure: spans instead.
+        let heads = headings?.unit == unit ? headings : nil
         let notebook = ItemNotebook.build(
-            unit: unit, ownMargins: ownMargins, sharedMargins: shared.map(\.interjection),
+            unit: unit, chapters: heads?.chapters ?? [], paragraphStarts: heads?.paragraphStarts ?? [], end: heads?.end,
+            ownMargins: ownMargins, sharedMargins: shared.map(\.interjection),
             senderNames: ItemNotebook.senderNames(from: layers))
-        return MarginsReadingSections.build(notebook: notebook, threads: threads, unit: unit, drafts: drafts)
+        return MarginsReadingSections.build(
+            notebook: notebook, threads: threads, unit: unit, end: heads?.end, paragraphStarts: heads?.paragraphStarts ?? [],
+            drafts: drafts)
     }
 
     /// A moved Margin's row at its new place (#5523), for its place line only: the copy's percent, with no chapter or
