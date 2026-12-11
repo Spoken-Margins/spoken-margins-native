@@ -160,7 +160,10 @@ extension Gate1AppModel {
                 if imported {
                     // An open coach names the page it saved; this path's item id stays inside the import (#5837).
                     if ShareSetupWatch.shared.isCoachOpen {
-                        ShareSetupWatch.shared.itemsArrived(libraryItems.filter { $0.sourceURL == handoff.source.url }.map(\.id))
+                        // A share-extension page keeps its address in the source reference, not the source URL (Test Desk, #5626).
+                        let address = handoff.source.url
+                        ShareSetupWatch.shared.itemsArrived(
+                            libraryItems.filter { $0.sourceURL == address || $0.sourceReference == address }.map(\.id))
                     }
                     try? await Self.offMain { try handoffStore.deletePayload(payloadID: payloadID) }
                     if hadSession { diagnostics["lastBrowserTextPayloadCleanup"] = "imported_without_session_replacement" }
