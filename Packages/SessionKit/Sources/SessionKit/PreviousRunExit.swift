@@ -9,7 +9,9 @@ import Foundation
 /// OS version, bundle or exception text, so nothing in it can tell whose phone it came from. For a crash, CPU
 /// exception or hang it also keeps the top frames of the heaviest thread that lie in the app's own binary, as
 /// offsets into that binary plus the binary's build UUID (#2099). Those name the code the app shipped, which
-/// the Mac can symbolicate, and nothing about the listener.
+/// the Mac can symbolicate, and nothing about the listener. A crash also keeps its exception's name and class and the
+/// innermost frames of its stack in every binary, as framework names and offsets, since an abort inside the system's
+/// own code leaves no app frame but `main` (Build 39, 2026-12-10).
 ///
 /// MetricKit hands the same report over again for 24 hours, so `Seen` remembers how far earlier launches
 /// already reported and a report is only counted once.
@@ -124,6 +126,9 @@ public struct PreviousRunExit: Sendable, Equatable {
                         fields[field] = frames.offsets.joined(separator: ",")
                         fields[field + "Binary"] = frames.binary
                     }
+                    if section.key == "crashDiagnostics" {
+                        addCrashCause(of: latest, meta: meta, appBinaryNames: appBinaryNames, to: &fields)
+                    }
                 }
             }
             for section in diagnosticSections {
@@ -167,7 +172,49 @@ public struct PreviousRunExit: Sendable, Equatable {
     /// "Heaviest" is the thread MetricKit attributes the report to, else the one with the most samples; down
     /// the stack it follows the child with the most samples. Nil when the tree has no such frame.
     private static func topFrames(of tree: Any?, inBinaries binaries: Set<String>) -> (offsets: [String], binary: String)? {
-        guard !binaries.isEmpty, let tree = tree as? [String: Any],
+        guard !binaries.isEmpty, let path = heaviestPath(of: tree) else { return nil }
+        let own = path.filter { frame in
+            guard let name = frame["binaryName"] as? String else { return false }
+            return binaries.contains(name)
+        }
+        guard let innermost = own.last, let uuid = innermost["binaryUUID"] as? String else { return nil }
+        let sameBuild = own.filter { $0["binaryUUID"] as? String == uuid }
+        let offsets = sameBuild.reversed().prefix(maxFrames).compactMap { frame -> String? in
+            guard let offset = count(frame["offsetIntoBinaryTextSegment"]), offset >= 0 else { return nil }
+            return "0x" + String(offset, radix: 16)
+        }
+        guard !offsets.isEmpty, let binary = label(uuid) else { return nil }
+        return (Array(offsets), binary)
+    }
+
+    /// How many frames of a crash's whole stack `crashStack` keeps, innermost first.
+    static let maxCrashStackFrames = 16
+
+    /// What a crash's own frames can't say (Build 39, 2026-12-10): an abort inside the system's view code left only `main`
+    /// among the app's frames, so nothing named the cause. For a crash this keeps the exception's name and class (the
+    /// system's identifiers, such as `NSInternalInconsistencyException`; never its message, which can quote what the
+    /// listener was reading) and the innermost frames of the crashing stack from every binary, as `binary+0xoffset`, with
+    /// the app's own as `app+0x...`. System framework names and offsets say nothing about the listener; a binary name
+    /// that is not plain text reads `other`.
+    private static func addCrashCause(of entry: [String: Any], meta: [String: Any], appBinaryNames: Set<String>,
+                                      to fields: inout [String: String]) {
+        let reason = meta["exceptionReason"] as? [String: Any] ?? [:]
+        if let name = label(reason["exceptionName"]) { fields["crashExceptionName"] = name }
+        if let type = label(reason["className"]) { fields["crashExceptionClass"] = type }
+        guard let path = heaviestPath(of: entry["callStackTree"]) else { return }
+        let frames = path.reversed().prefix(maxCrashStackFrames).compactMap { frame -> String? in
+            guard let offset = count(frame["offsetIntoBinaryTextSegment"]), offset >= 0 else { return nil }
+            let name = frame["binaryName"] as? String ?? ""
+            let binary = appBinaryNames.contains(name) ? "app" : (label(name).map { $0.replacingOccurrences(of: " ", with: "_").replacingOccurrences(of: ",", with: "_") } ?? "other")
+            return "\(binary)+0x" + String(offset, radix: 16)
+        }
+        if !frames.isEmpty { fields["crashStack"] = frames.joined(separator: ",") }
+    }
+
+    /// The heaviest thread's busiest path in `tree` (MetricKit's `callStackTree`), outermost first: the thread MetricKit
+    /// attributes the report to, else the one with the most samples, then at each level the child with the most samples.
+    private static func heaviestPath(of tree: Any?) -> [[String: Any]]? {
+        guard let tree = tree as? [String: Any],
               let stacks = tree["callStacks"] as? [[String: Any]] else { return nil }
         func weight(_ frames: [[String: Any]]) -> Int { frames.reduce(0) { $0 + (count($1["sampleCount"]) ?? 0) } }
         func roots(_ stack: [String: Any]) -> [[String: Any]] { stack["callStackRootFrames"] as? [[String: Any]] ?? [] }
@@ -182,18 +229,7 @@ public struct PreviousRunExit: Sendable, Equatable {
             level = next["subFrames"] as? [[String: Any]] ?? []
             if path.count > 512 { break }
         }
-        let own = path.filter { frame in
-            guard let name = frame["binaryName"] as? String else { return false }
-            return binaries.contains(name)
-        }
-        guard let innermost = own.last, let uuid = innermost["binaryUUID"] as? String else { return nil }
-        let sameBuild = own.filter { $0["binaryUUID"] as? String == uuid }
-        let offsets = sameBuild.reversed().prefix(maxFrames).compactMap { frame -> String? in
-            guard let offset = count(frame["offsetIntoBinaryTextSegment"]), offset >= 0 else { return nil }
-            return "0x" + String(offset, radix: 16)
-        }
-        guard !offsets.isEmpty, let binary = label(uuid) else { return nil }
-        return (Array(offsets), binary)
+        return path.isEmpty ? nil : path
     }
 
     private struct Report {
