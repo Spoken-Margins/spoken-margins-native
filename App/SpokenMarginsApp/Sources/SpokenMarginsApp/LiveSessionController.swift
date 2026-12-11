@@ -33,6 +33,8 @@ final class LiveSessionController: ObservableObject {
     private var endedCardExpiry: Task<Void, Never>?
     /// The 8-hour read is on its way, so the poll doesn't start another (#5628).
     private var autoEndReadInFlight = false
+    /// After a read that found the session still running (the store's clock disagreed), the poll waits this long.
+    private var autoEndRetryAfter: Date?
     /// The session ended itself while a spoken Margin recorded: the card turns once that Margin is done.
     private var autoEndCardPending = false
     private let spokenCapture: LiveSessionSpokenCapture
@@ -652,13 +654,17 @@ final class LiveSessionController: ObservableObject {
     private func checkAutoEnd(now: Date) {
         guard let current = session else { return }
         if current.endedAt == nil {
-            guard now >= LiveSessionAutoEnd.deadline(for: current), !autoEndReadInFlight else { return }
+            // The rule's own limits: quick and saved sessions never end themselves.
+            guard current.isQuick != true, current.savedItemId == nil, now >= LiveSessionAutoEnd.deadline(for: current),
+                  !autoEndReadInFlight, autoEndRetryAfter.map({ now >= $0 }) ?? true else { return }
             autoEndReadInFlight = true
             let id = current.id
             Task { [weak self, files] in
                 let stored = await files.session(id: id)
-                self?.autoEndReadInFlight = false
-                if let stored { self?.takeIn(stored) }
+                guard let self else { return }
+                autoEndReadInFlight = false
+                if stored?.endedAt == nil { autoEndRetryAfter = Date().addingTimeInterval(60) }
+                if let stored { takeIn(stored) }
             }
         } else if autoEndCardPending, !isRecordingSpoken {
             showAutoEndedActivity(for: current)

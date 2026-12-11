@@ -191,8 +191,9 @@ public actor LiveSessionFileWorker {
         let now = now ?? clock()
         let ended = all.values.compactMap { LiveSessionAutoEnd.apply($0, now: now) }.sorted { $0.id < $1.id }
         guard !ended.isEmpty else { return all }
+        // Only an end that was written is noted for the screen: a failed write leaves the store and the screen as they were.
+        guard (try? persist(ended)) != nil else { return all }
         for session in ended { unseenLifecycle[session.id] = Lifecycle(session) }
-        try? persist(ended)
         return cache ?? all
     }
 
