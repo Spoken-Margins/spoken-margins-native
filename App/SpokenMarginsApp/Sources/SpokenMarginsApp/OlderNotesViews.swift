@@ -93,7 +93,6 @@ struct OlderNotesSection: View {
             let counted = await coordinator.olderNotesCount(id)
             withMotion { count = counted }
         }
-        .onDisappear { coordinator.clearOlderNotesResult(id) }
     }
 
     private func card(_ count: OlderNotesCount) -> some View {

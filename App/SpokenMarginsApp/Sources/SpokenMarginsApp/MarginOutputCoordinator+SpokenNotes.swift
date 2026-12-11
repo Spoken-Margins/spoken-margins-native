@@ -37,7 +37,8 @@ extension MarginOutputCoordinator {
     func saveSpokenNote(noteId: String, title: String, applicationSupport: URL?) async -> SpokenNoteFolderOutcome {
         let targets = destinations.filter(\.isEnabled)
         // Folders set up through "Grow your notes" (#6004) get Spoken Notes too (#5551), in their notes folder.
-        let grownTargets = grownDestinations.filter(\.isEnabled)
+        // A folder still awaiting its first note was made by a pick and may yet be removed: no Spoken Note makes it.
+        let grownTargets = grownDestinations.filter { $0.isEnabled && !$0.awaitingFirstNote }
         guard !targets.isEmpty || !grownTargets.isEmpty else {
             return destinations.isEmpty && grownDestinations.isEmpty ? .noFolder : .folderPaused
         }

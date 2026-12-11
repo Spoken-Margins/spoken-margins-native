@@ -1223,6 +1223,8 @@ extension MarginOutputCoordinator {
 
     private func olderNotesRenamer(_ id: String) async throws -> OlderNotesRenamer? {
         guard let destination = grownDestination(id), let store = store() else { return nil }
+        // A folder that was never an older one has no old notes: no Library walk for it.
+        guard !(try await currentWriter().entries(forDestination: id)).isEmpty else { return nil }
         let access = try MainThreadOperationLabels.shared.scoped("grownNotesResolveFolder") { try resolveGrownFolder(of: destination) }
         let margins = try await Task.detached(priority: .userInitiated) { try OlderNoteMargins.load(store: store) }.value
         return OlderNotesRenamer(

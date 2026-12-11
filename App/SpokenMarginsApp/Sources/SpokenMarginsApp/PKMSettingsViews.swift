@@ -276,7 +276,12 @@ struct MarginOutputDestinationScreen: View {
         .listRowPresenterHost(presenter)
         .navigationTitle(coordinator.destination(id)?.name ?? coordinator.grownDestination(id)?.name ?? "Notes Folder")
         .onAppear { name = coordinator.destination(id)?.name ?? "" }
-        .onDisappear { coordinator.rename(id, to: name) }
+        .onDisappear {
+            coordinator.rename(id, to: name)
+            // #5551: a rename's result stays in the card's place until the listener leaves this page. Cleared here, on
+            // the screen, not on the Form's rows, which can disappear when the Form re-hosts them (#5610).
+            coordinator.clearOlderNotesResult(id)
+        }
     }
 
     private func chooseFolder() {

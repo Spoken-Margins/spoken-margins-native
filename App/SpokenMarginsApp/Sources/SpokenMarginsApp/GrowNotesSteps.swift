@@ -835,6 +835,10 @@ struct GrownNotesDestinationSections: View {
                 if !row.folderMissing || row.needsAccess {
                     StatusMessageText(message: row.status.message, isFailure: row.status.isFailure)
                 }
+                if row.folderMissing && row.needsAccess {
+                    Button("Try Again") { coordinator.retryGrown(id) }
+                        .accessibilityIdentifier("settings.grownNotes.tryAgain")
+                }
                 Button(row.destination.isEnabled ? "Pause" : "Start Delivery") {
                     coordinator.setGrownEnabled(id, !row.destination.isEnabled)
                 }

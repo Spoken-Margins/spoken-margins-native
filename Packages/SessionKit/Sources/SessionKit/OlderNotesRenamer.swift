@@ -27,6 +27,7 @@ public struct OlderNotesCount: Equatable, Sendable {
     public struct Example: Equatable, Sendable {
         public var old: String
         public var new: String
+        public init(old: String, new: String) { self.old = old; self.new = new }
     }
 
     public init(renamable: Int = 0, edited: Int = 0, example: Example? = nil) {
@@ -45,6 +46,7 @@ public struct OlderNotesRenameResult: Equatable, Sendable {
     public struct Failure: Equatable, Sendable {
         public var name: String
         public var message: String
+        public init(name: String, message: String) { self.name = name; self.message = message }
     }
 
     public init(renamed: Int = 0, kept: Int = 0, failed: [Failure] = []) {
