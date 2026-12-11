@@ -14,14 +14,17 @@ run counts: its PR-event runs check one PR, and only the sweep queues a PR armed
 a few minutes ago is skipped.
 
 **Fixed daily slots (#5154).** `phone-build` (12:00 and 21:30 UTC) has no interval: it must run near a time of day. It and
-`main-t3`'s two pre-phone-build ticks (13:30 and 22:30 UTC) are listed in `SLOTS`, as is `testflight-owner` (10:00 and
-22:00 UTC, #6036), whose first slot on 2026-12-11 never ran. Each tick finds the newest slot that is
+`main-t3`'s two pre-phone-build ticks (13:30 and 22:30 UTC) are listed in `SLOTS`. Each tick finds the newest slot that is
 more than an hour past and dispatches when no run was created from 30 minutes before that slot onwards. On 2026-11-23 the
 12:00 phone build never ran and the 21:30 one started 1h48m late; replayed against the real run list, the backstop would
-have dispatched it at 13:00. `main-t3` dispatches when either its 3-hour interval or a slot says so, once. Each workflow
-skips a commit it already handled (`main-t3` by its commit status, `phone-build` by an unexpired build,
-`testflight-owner` by its upload tag), so a dispatch that
+have dispatched it at 13:00. `main-t3` dispatches when either its 3-hour interval or a slot says so, once. Both workflows
+skip a commit they already handled (`main-t3` by its commit status, `phone-build` by an unexpired build), so a dispatch that
 finds nothing new costs one short Linux job.
+
+**This timer as the only clock (#6036).** `testflight-owner` (10:00 and 22:00 UTC) has no `schedule:` in its workflow file.
+GitHub dropped its first slot on 2026-12-11, and one clock is simpler than two, so it is listed in `SERVER_ONLY`: the first
+tick at or after the slot starts it (at about :07 past), with no hour's wait. A server that was down catches up on its next
+tick. If this timer stops, no owner build starts; the sweep (rule 15) reports the missed slot two hours later.
 
 Each tick logs one line per workflow (`journalctl -u sm-dispatch-backstop`):
 

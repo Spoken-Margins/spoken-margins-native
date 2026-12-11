@@ -26,14 +26,14 @@
 #   5. `tag` (environment `agent-identity`, beside `wait`): owner-testflight/<version>-build-<n> as the App. Not testflight/, so
 #      testflight-testers-request never asks the owner to give an owner build to other testers.
 #
-# Trust: schedule (main) and workflow_dispatch only; every job refuses any other ref, and both environments admit main
+# Trust: workflow_dispatch only; every job refuses any other ref, and both environments admit main
 # only. There is no pull_request, pull_request_target, issue_comment or workflow_run trigger, and there must never be:
 # that would hand the signing key to code nobody reviewed. The archive checks out the planned commit, an ancestor of
 # main that the release gate passed.
 #
 # Schedule: 10:00 and 22:00 UTC (5 AM and 5 PM Eastern in winter), so a build has usually passed Apple's processing
-# by 6. When GitHub drops a tick, the VPS dispatch backstop (ops/dispatch-backstop) starts this about
-# an hour later. A hand start (`force`) uploads even when no app code changed.
+# by 6. The clock is the VPS timer (SLOTS and SERVER_ONLY in ops/dispatch-backstop), not a `schedule:` here: GitHub
+# dropped this workflow's first tick (owner, 2026-12-11: "server only"). A hand start (`force`) uploads even when no app code changed.
 #
 # Cost and catch: about 15 to 25 hosted macOS minutes per upload (as testflight-upload), at most two a day and none
 # when no app code changed; four short Linux jobs, the wait capped at 45 minutes. No tap. It catches the case the
@@ -42,9 +42,6 @@
 name: testflight-owner
 
 on:
-  schedule:
-    - cron: '0 10 * * *'
-    - cron: '0 22 * * *'
   workflow_dispatch:
     inputs:
       force:

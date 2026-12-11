@@ -370,9 +370,9 @@ class WorkflowTests(unittest.TestCase):
         self.flow = parse(self.PATH)
         self.text = self.PATH.read_text()
 
-    def test_triggers_are_the_schedule_and_a_hand_start_only(self):
+    def test_the_only_trigger_is_a_dispatch(self):
         triggers = self.flow.get('on') or self.flow.get(True)
-        self.assertEqual(set(triggers), {'schedule', 'workflow_dispatch'})
+        self.assertEqual(set(triggers), {'workflow_dispatch'})
 
     def test_every_job_refuses_any_ref_but_main(self):
         for name, job in self.flow['jobs'].items():

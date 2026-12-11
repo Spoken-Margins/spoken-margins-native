@@ -105,13 +105,20 @@ class SlotTests(unittest.TestCase):
                 self.assertFalse(go)
                 self.assertIn(f'still {status}', why)
 
-    def test_the_owner_testflight_slots_are_watched(self):
-        # 2026-12-11: the 10:00 slot never ran and nothing restarted it (#6036).
-        slots = b.SLOTS['testflight-owner.yml']
-        self.assertTrue(b.decide_slots(at(23, '11:05'), slots, None)[0])
-        self.assertFalse(b.decide_slots(at(23, '10:50'), slots, run_at(22, '22:10'))[0])
-        self.assertTrue(b.decide_slots(at(23, '23:05'), slots, run_at(23, '16:49', 'workflow_dispatch'))[0])
-        self.assertFalse(b.decide_slots(at(23, '23:05'), slots, run_at(23, '22:40'))[0])
+    def test_a_server_only_workflow_starts_at_its_slot_with_no_grace(self):
+        # #6036: testflight-owner has no GitHub schedule, so this timer starts it on time. The 10:00 slot of 12-11
+        # never ran under GitHub's.
+        name = 'testflight-owner.yml'
+        for now, last, starts in ((at(23, '10:07'), run_at(22, '22:08'), True), (at(23, '10:07'), None, True),
+                                  (at(23, '09:52'), run_at(22, '22:08'), False),
+                                  (at(23, '10:22'), run_at(23, '10:07'), False),
+                                  (at(23, '10:22'), run_at(23, '10:07', status='in_progress'), False),
+                                  (at(23, '15:07'), run_at(22, '22:08'), True),  # the server was down
+                                  (at(23, '22:07'), run_at(23, '16:49', 'workflow_dispatch'), True)):
+            with self.subTest(now=now, last=last):
+                github = FakeGitHub({name: last})
+                b.tick('tok', now, out=io.StringIO(), get=github, workflows={}, slots={name: b.SLOTS[name]})
+                self.assertEqual(bool(github.posts), starts)
 
     def test_the_reason_names_the_slot_and_how_late(self):
         go, why = b.decide_slots(at(23, '13:05'), PHONE, run_at(23, '01:55'))
