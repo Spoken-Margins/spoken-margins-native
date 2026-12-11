@@ -156,7 +156,9 @@ struct SpokenMarginsApp: App {
         _firstRunGuide = StateObject(wrappedValue: guide)
         // Started before the share drain runs, so a page shared before the first launch is the pick's to offer (#5626).
         let arrival = FirstRunArrivalFeed(
-            pickSeen: guide.pickSeen || UITestingHooks.suppressesFirstRun || SpokenMarginsTerms.acceptedVersion(in: .standard) != nil)
+            pickSeen: guide.pickSeen || UITestingHooks.suppressesFirstRun || SpokenMarginsTerms.acceptedVersion(in: .standard) != nil
+                || UserDefaults.standard.bool(forKey: CatalogDrawerModel.seenKey)
+                || (UserDefaults.standard.stringArray(forKey: Gate1AppModel.onboardingStepsKey) ?? []).contains(OnboardingStep.heardFirstMargin.rawValue))
         _firstRunArrival = StateObject(wrappedValue: arrival)
         guide.arrival = arrival
         model.firstRunArrivalSink = arrival

@@ -63,7 +63,9 @@ extension Gate1AppModel {
             lookUpVoiceover(itemId: itemId, address: handoff.source.url, title: handoff.source.title)
             firstRunArrivalSink?.arrivalAdded("text:" + payloadID, itemId: itemId)
             // Dropped when the card shows it; posted if this launch turns out not to owe the pick.
-            postImportBanner(about: [itemId]) { [weak self] in self?.reportAddedToLibrary(title: handoff.source.title, itemId: itemId) }
+            postImportBanner(about: [itemId], dropped: { [weak self] in self?.startPublicSourceCheck(itemId: itemId) }) { [weak self] in
+                self?.reportAddedToLibrary(title: handoff.source.title, itemId: itemId)
+            }
             return true
         } catch {
             firstRunArrivalSink?.arrivalFailed("text:" + payloadID, reason: error.localizedDescription)

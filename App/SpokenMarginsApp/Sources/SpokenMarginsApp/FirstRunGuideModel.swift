@@ -53,7 +53,7 @@ final class FirstRunGuideModel: ObservableObject {
         showsPick = false
         openSheet = nil
         markPickSeen()
-        arrival?.pickSpent()
+        arrival?.pickWithdrawn() // a page sent alongside the friend's file gets today's banner (#5626 Design)
     }
 
     func skip() {

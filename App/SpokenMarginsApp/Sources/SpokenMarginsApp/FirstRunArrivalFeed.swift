@@ -13,8 +13,9 @@ protocol FirstRunArrivalSink: AnyObject {
     func arrivalFailed(_ id: String, reason: String)
     func arrivalEndPass(listed: [String], settled: Set<String>)
     /// True when the banner is the claim's: dropped if the arrival shows what it is about, else held until the
-    /// claim ends. `ids` are item ids or handoff ids; empty means "about nothing the card shows".
-    func holdsBanner(about ids: [String], post: @escaping @MainActor () -> Void) -> Bool
+    /// claim ends. `ids` are item ids or handoff ids; empty means "about nothing the card shows". `dropped` runs
+    /// instead of `post` when the card said it: what the banner's call did besides the banner.
+    func holdsBanner(about ids: [String], post: @escaping @MainActor () -> Void, dropped: (@MainActor () -> Void)?) -> Bool
 }
 
 /// #5626: a page (or PDF, or recording) shared to Spoken Margins before its first launch is offered on the pick
@@ -37,11 +38,14 @@ final class FirstRunArrivalFeed: ObservableObject, FirstRunArrivalSink {
     @Published private(set) var claim: Claim
 
     private let defaults: UserDefaults
-    private var heldBanners: [(ids: [String], post: @MainActor () -> Void)] = []
+    private var heldBanners: [(ids: [String], post: @MainActor () -> Void, dropped: (@MainActor () -> Void)?)] = []
     private var knownIds = Set<String>()
+    /// The ids an earlier, killed launch held, read before this launch's own arrivals can overwrite the key.
+    private let previouslyHeld: [String]
 
     init(defaults: UserDefaults = .standard, pickSeen: Bool) {
         self.defaults = defaults
+        previouslyHeld = defaults.stringArray(forKey: Self.heldItemIdsKey) ?? []
         claim = pickSeen ? .off : .undecided
     }
 
@@ -56,21 +60,27 @@ final class FirstRunArrivalFeed: ObservableObject, FirstRunArrivalSink {
     /// The launch's Library read is in: whether this launch owes the pick. `postHeld` posts today's banner for items
     /// an earlier claim held when the app was killed before a choice.
     func decideLaunch(pickOwed: Bool, existingItemIds: Set<String>, postHeld: ([String]) -> Void) {
-        let kept = (defaults.stringArray(forKey: Self.heldItemIdsKey) ?? []).filter(existingItemIds.contains)
         if pickOwed {
             guard claim != .off else { return }
             claim = .claiming
             return
         }
+        // What this launch drained gets its own banners from `end`; the earlier launch's items get one.
+        let kept = previouslyHeld.filter { existingItemIds.contains($0) && !arrival.shows(id: $0) }
         defaults.removeObject(forKey: Self.heldItemIdsKey)
-        if !kept.isEmpty { postHeld(kept) }
         end(postingShown: true)
+        if !kept.isEmpty, !heldPosted {
+            heldPosted = true
+            postHeld(kept)
+        }
     }
 
-    /// The pick was spent by sound, Skip or a friend's item: banners about what the card showed are dropped.
+    /// The pick was spent by sound or Skip: banners about what the card showed are dropped.
     func pickSpent() { end(postingShown: false) }
 
-    /// A friend's file made the pick give way: the arrival's items get today's banners too.
+    private var heldPosted = false
+
+    /// A friend's file made the pick give way, or its item spent the pick: the arrival's items get today's banners too.
     func pickWithdrawn() { end(postingShown: true) }
 
     func showPickTiles() { tilesAsked = true }
@@ -111,9 +121,9 @@ final class FirstRunArrivalFeed: ObservableObject, FirstRunArrivalSink {
         arrival.endPass(listed: listed, settled: settled)
     }
 
-    func holdsBanner(about ids: [String], post: @escaping @MainActor () -> Void) -> Bool {
+    func holdsBanner(about ids: [String], post: @escaping @MainActor () -> Void, dropped: (@MainActor () -> Void)?) -> Bool {
         guard isClaiming else { return false }
-        heldBanners.append((ids, post))
+        heldBanners.append((ids, post, dropped))
         return true
     }
 
@@ -136,7 +146,7 @@ final class FirstRunArrivalFeed: ObservableObject, FirstRunArrivalSink {
         defaults.removeObject(forKey: Self.heldItemIdsKey)
         for banner in banners {
             let aboutTheCard = !banner.ids.isEmpty && banner.ids.allSatisfy { shown.shows(id: $0) }
-            if postingShown || !aboutTheCard { banner.post() }
+            if postingShown || !aboutTheCard { banner.post() } else { banner.dropped?() }
         }
     }
 }
@@ -144,8 +154,8 @@ final class FirstRunArrivalFeed: ObservableObject, FirstRunArrivalSink {
 extension Gate1AppModel {
     /// A share drain's banner (#5626): while the first-run pick claims what arrives it is the claim's, posted only if
     /// the card didn't say it.
-    func postImportBanner(about ids: [String], _ post: @escaping @MainActor () -> Void) {
-        if let sink = firstRunArrivalSink, sink.holdsBanner(about: ids, post: post) { return }
+    func postImportBanner(about ids: [String], dropped: (@MainActor () -> Void)? = nil, _ post: @escaping @MainActor () -> Void) {
+        if let sink = firstRunArrivalSink, sink.holdsBanner(about: ids, post: post, dropped: dropped) { return }
         post()
     }
 }

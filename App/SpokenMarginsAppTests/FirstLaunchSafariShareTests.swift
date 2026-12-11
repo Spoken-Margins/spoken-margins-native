@@ -148,12 +148,12 @@ final class FirstLaunchSafariShareTests: XCTestCase {
     /// A kill before a choice: the next launch owes no pick, and says once that the page came.
     func testHeldItemsFromAKilledFirstLaunchGetOneBannerNextLaunch() async throws {
         let defaults = try freshDefaults()
+        defaults.set([Self.itemID, "item-deleted-since"], forKey: FirstRunArrivalFeed.heldItemIdsKey)
         let (model, _, drawer, arrival) = try launch(defaults: defaults, libraryWasEmpty: false)
         // The earlier launch imported the page; this one finds it in the Library and its id kept.
         model.firstRunArrivalSink = nil
         await drain(model)
         model.firstRunArrivalSink = arrival
-        defaults.set([Self.itemID, "item-deleted-since"], forKey: FirstRunArrivalFeed.heldItemIdsKey)
         messages = []
         drawer.noteLaunch(of: model)
         XCTAssertEqual(addedBanners.count, 1, "messages: \(messages)")

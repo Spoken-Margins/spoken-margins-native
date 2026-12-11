@@ -161,9 +161,17 @@ extension Gate1AppModel {
             } catch Gate5BrowserTextHandoffStoreError.missingPayload(let payloadID) {
                 diagnostics["lastBrowserTextPayloadCleanup"] = "already_consumed:\(payloadID)"
             } catch {
-                reportFailure(error, context: "Browser text import failed")
+                postImportBanner(about: ["text:" + payloadID]) { [weak self] in self?.reportFailure(error, context: "Browser text import failed") }
             }
         }
+    }
+
+    /// The side effects of `reportPendingHandoffsAdded` without its banner, for items the first-run card showed (#5626).
+    private func settleArrivalItems(_ itemIds: [String], outcomes: [String: ImportOutcome]) {
+        var seen = Set<String>()
+        let unique = itemIds.filter { seen.insert($0).inserted }
+        settleSafariOfferAfterShare(addedItemCount: unique.count)
+        for itemId in unique where (outcomes[itemId] ?? .added) == .added { startPublicSourceCheck(itemId: itemId) }
     }
 
     /// Runs a handoff-folder read or write off the main thread; the folder is shared with the share extension, so
@@ -213,7 +221,12 @@ extension Gate1AppModel {
         defer {
             firstRunArrivalSink?.arrivalEndPass(listed: arrivalListed, settled: [])
             let (added, outcomes) = (addedItemIds, importOutcomes)
-            if !added.isEmpty { postImportBanner(about: added) { [weak self] in self?.reportPendingHandoffsAdded(itemIds: added, outcomes: outcomes) } }
+            if !added.isEmpty {
+                // The card said it; what the banner's call does besides the banner still happens (#3449, #5892).
+                postImportBanner(about: added, dropped: { [weak self] in self?.settleArrivalItems(added, outcomes: outcomes) }) { [weak self] in
+                    self?.reportPendingHandoffsAdded(itemIds: added, outcomes: outcomes)
+                }
+            }
             if savedPage { markOnboardingSteps([.savedFromShareSheet]) }
             let (failedCount, transcripts, audio, doc) = (failedSharedArticles, transcriptRefusals, audioRefusals, privateGoogleDoc)
             if failedCount > 0 { postImportBanner(about: failedArticleIds) { [weak self] in self?.announceFailedSharedArticles(count: failedCount) } }
