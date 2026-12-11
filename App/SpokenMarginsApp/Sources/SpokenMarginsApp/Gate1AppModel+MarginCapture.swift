@@ -486,12 +486,17 @@ extension Gate1AppModel {
 
     /// A written Margin that answers a shared one when `reply` is set (#473).
     func beginWrittenMargin(answering explicitReply: MarginReplyDraft?) {
-        let reply = explicitReply ?? sharedMarginThisMarginAnswers() // heard over it or just before (#473)
+        // Heard over it or just before (#473); the friend's Margin playing now is the one it answers (#6157).
+        let playingFriendMargin = playingImportedCommentary.flatMap { MarginReplyDraft(parent: $0.interjection, in: $0.layer) }
+        let reply = explicitReply ?? sharedMarginThisMarginAnswers() ?? playingFriendMargin
         guard !recordingNavigationIsLocked, !isMarginCaptureCoolingDown else { return } // the pencil sits beside Add a Margin (#148)
-        guard snapshot.skimBridgeState == nil, playingImportedCommentary == nil else {
+        guard snapshot.skimBridgeState == nil else {
             reportFailure("Return to the source before writing a Margin.")
             return
         }
+        // Writing during a friend's Margin answers it (#6157): the voice stops, as Reply's written path stops it, and
+        // the source stays paused at the Margin's place, where the written Margin is anchored.
+        if playingImportedCommentary != nil { stopImportedCommentaryPlayback(resumeSource: false) }
         do {
             let store = try requireStore()
             if engine == nil { installEngine(try makeEngine(store: store)) }
