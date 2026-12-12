@@ -1345,6 +1345,76 @@ class MergePolicyHeldPrAudit(unittest.TestCase):
             self.assertTrue(A.risky_areas([p]), f"{p} is held for an audit by the merge policy but not risky here")
 
 
+class DesignedScreenPrAudit(unittest.TestCase):
+    """#5676: a PR that builds a designed issue in app code is audited against the Design, and the merge policy holds
+    exactly those PRs for that audit (both ask design_queue.designed_screen_issues). #3658 shipped the spoken note
+    without whole-note play, rename or export: a screen PR was neither audited nor held."""
+    SCREEN = [{"filename": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/SpokenNoteView.swift", "additions": 9,
+               "deletions": 2}]
+    TESTS_ONLY = [{"filename": "App/SpokenMarginsAppTests/SpokenNoteTests.swift", "additions": 9, "deletions": 2}]
+    DESIGN = {"body": "**Design**\n\nThe note plays whole.", "author_association": "OWNER", "user": {"login": "owner"},
+              "created_at": "2026-11-09T10:00:00Z"}
+    STRANGER = {**DESIGN, "author_association": "NONE", "user": {"login": "mallory"}}
+
+    def find(self, files, issue_comments, body, state="ok"):
+        reads = []
+
+        def comments(number):
+            if number == 366:
+                return []
+            reads.append(number)
+            found = issue_comments.get(number, [])
+            if isinstance(found, Exception):
+                raise found
+            return found
+        with patch.object(A, "fetch_comments", side_effect=comments), patch.object(A, "fetch_files", return_value=files), \
+             patch.object(A, "head_checks_state", return_value=(state, [])), patch.object(A, "FAILURES", {}):
+            cands, skips, _ = A.find_candidates([pr(body=body)])
+        return cands, skips, reads
+
+    def test_a_designed_screen_pr_is_audited_once_its_checks_finish(self):
+        for body in ("Closes #3658.", "Part of #3658"):
+            with self.subTest(body=body):
+                cands, skips, _ = self.find(self.SCREEN, {3658: [self.DESIGN]}, body)
+                self.assertEqual([c["number"] for c in cands], [366])
+                self.assertEqual(cands[0]["reason"], "designed screen: #3658")
+                self.assertIn(3658, cands[0]["issues"])  # so the audit is handed the Design it holds the PR on
+                self.assertEqual(skips, {})
+        cands, skips, _ = self.find(self.SCREEN, {3658: [self.DESIGN]}, "Part of #3658", state="pending")
+        self.assertEqual((cands, skips), ([], {"checks pending": 1}))
+
+    def test_an_undesigned_or_test_only_pr_is_not_audited_and_reads_no_issue_without_app_code(self):
+        for files, comments, body in ((self.SCREEN, {3658: []}, "Part of #3658"),
+                                      (self.SCREEN, {3658: [self.STRANGER]}, "Part of #3658"),
+                                      (self.SCREEN, {3658: [self.DESIGN]}, "Not this: `Part of #3658`"),
+                                      (self.TESTS_ONLY, {3658: [self.DESIGN]}, "Part of #3658")):
+            with self.subTest(files=files[0]["filename"], body=body):
+                cands, skips, reads = self.find(files, comments, body)
+                self.assertEqual((cands, skips), ([], {"no lane report": 1}))
+                if files is self.TESTS_ONLY:
+                    self.assertEqual(reads, [])
+
+    def test_an_issue_it_cannot_read_counts_as_designed(self):
+        # The policy holds a PR whose issue it can't read; skipping the audit then would leave the PR waiting.
+        cands, _, _ = self.find(self.SCREEN, {3658: RuntimeError("HTTP 502")}, "Part of #3658")
+        self.assertEqual([c["reason"] for c in cands], ["designed screen: #3658"])
+
+    def test_the_policy_holds_the_prs_the_audit_picks(self):
+        rules_spec = importlib.util.spec_from_file_location(
+            "lane_merge_rules_for_audit_test_5676", Path(__file__).resolve().parents[2] / "scripts" / "lane_merge_rules.py")
+        rules = importlib.util.module_from_spec(rules_spec)
+        rules_spec.loader.exec_module(rules)
+        for files, comments, body in ((self.SCREEN, {3658: [self.DESIGN]}, "Part of #3658"),
+                                      (self.SCREEN, {3658: []}, "Part of #3658"),
+                                      (self.TESTS_ONLY, {3658: [self.DESIGN]}, "Part of #3658")):
+            with self.subTest(files=files[0]["filename"], comments=len(comments[3658])):
+                cands, _, _ = self.find(files, comments, body)
+                designed = A.design_queue.designed_screen_issues(A.changed_paths(files), body, 366,
+                                                                 lambda n: comments.get(n, []), A.REPO)
+                held = rules.merge_blockers({"files": [], "lane_paths": []}, [], HEAD, designed=designed)
+                self.assertEqual(bool(cands), bool(held))
+
+
 class OwnerTapPrAudit(unittest.TestCase):
     """A PR only the owner merges is never armed, so it gets no lane report; its finished checks stand in (#2052)."""
     TAP_FILES = [{"filename": ".github/workflows/hosted-portable.yml", "additions": 3, "deletions": 1}]

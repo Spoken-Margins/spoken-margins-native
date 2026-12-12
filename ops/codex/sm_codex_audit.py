@@ -210,7 +210,7 @@ RISKY_PATTERNS = {
         r"^scripts/(xcodebuild-lane|host-test-lane|install-lane-guard\.py|test-scope\.py"
         r"|hot_file_ratchet\.py|merge_audit\.py|merge_policy\.py|signoff_check\.py|verify-tests\.py|trunk\.py"
         r"|required_checks\.py|dispatch_required_check\.py"
-        r"|owner_review_tap\.py|real_use_proof\.py"
+        r"|owner_review_tap\.py|real_use_proof\.py|design_queue\.py"
         r"|parallel_unittest\.py|runner_test_seconds\.json|ci_step_budgets\.json)$",
         r"^TestPlans/(AppBehavior|AudioAdapters)\.xctestplan$",
     ],
@@ -573,13 +573,16 @@ def lane_report_missing_for_head(why: str) -> bool:
 
 def evaluate(pr: dict, comments: list[dict], files: list[dict] | None,
              issue_comments: list[dict] | None = None, force: bool = False,
-             tap_checks_done: bool = False) -> tuple[bool, str, dict | None]:
+             tap_checks_done: bool = False, designed: list[int] | None = None) -> tuple[bool, str, dict | None]:
     """evaluate_pr, plus the re-audit plan (reaudit_trigger) when the head is audited again, else None.
 
     `tap_checks_done` (#2052, #4693): the head has no lane report and its checks have finished with none failed,
     which stands in for a lane PASS. An owner-tap PR is never armed, so it gets no lane report; and with the lane
     off for the merge queue (2026-11-20) no PR does. An owner-tap PR is then always audited; any other still has to
-    be risky or asked for.
+    be risky, build a designed issue in app code, or be asked for.
+
+    `designed` (#5676): the issues whose Design the PR builds in app code (design_queue.designed_screen_issues, the
+    same answer the merge policy holds the PR on), so a designed screen PR is audited against its Design.
     """
     head = pr["headRefOid"]
     if pr.get("isDraft"):
@@ -606,6 +609,8 @@ def evaluate(pr: dict, comments: list[dict], files: list[dict] | None,
     areas = risky_areas(changed_paths(files))
     if areas:
         return True, "risky: " + ",".join(areas), None
+    if designed:
+        return True, "designed screen: " + ",".join(f"#{n}" for n in designed), None
     if runner_waits_on_audit(comments):
         return True, "runner waits on an audit", None
     if audit_requested(comments + (issue_comments or [])):
@@ -972,6 +977,23 @@ def fetch_issue(number: int) -> dict | None:
     return json.loads(res.stdout)
 
 
+def designed_issues(pr: dict, files: list[dict]) -> list[int]:
+    """#5676: the issues whose Design this PR builds in app code; [] when none. The merge policy holds the PR for a
+    clean audit on the same answer (design_queue.designed_screen_issues). An issue whose comments can't be read counts
+    as designed: auditing a PR that didn't need it costs one run, while skipping one the policy holds leaves it waiting."""
+    unread: list[int] = []
+
+    def comments_of(number: int) -> list[dict]:
+        try:
+            return fetch_comments(number)
+        except Exception as exc:  # noqa: BLE001 - see the docstring: fail toward auditing
+            log(f"#{pr['number']}: could not read #{number}'s comments for its Design ({str(exc)[:120]}); auditing")
+            unread.append(number)
+            return []
+    found = design_queue.designed_screen_issues(changed_paths(files), pr.get("body"), pr["number"], comments_of, REPO)
+    return found + [n for n in unread if n not in found]
+
+
 FAILURES: dict = {}  # PR number -> {head, fails}, loaded once per run
 
 
@@ -992,10 +1014,14 @@ def find_candidates(prs: list[dict], force: bool = False) -> tuple[list[dict], d
             tap_checks_done = False
             # No lane report on the head: an owner-tap PR is never armed (#2052), and with the lane off for the merge
             # queue no PR gets one (#4693). The head's finished checks stand in, read only for a PR that could be audited.
+            designed: list[int] | None = None
             if lane_report_missing_for_head(why):
                 files = fetch_files(n)
                 tap = touches_owner_tap(files)
-                if tap or risky_areas(changed_paths(files)):
+                risky = risky_areas(changed_paths(files))
+                # #5676: a designed screen PR is audited (and held) like a risky one; read only when nothing else is
+                designed = [] if tap or risky else designed_issues(pr, files)
+                if tap or risky or designed:
                     state, _ = head_checks_state(pr["headRefOid"])
                     if state == "ok":
                         tap_checks_done = True
@@ -1003,14 +1029,19 @@ def find_candidates(prs: list[dict], force: bool = False) -> tuple[list[dict], d
                         why = f"owner-tap PR, checks {state}" if tap else f"checks {state}"
             if why == "need files" or tap_checks_done:
                 files = files or fetch_files(n)
-                ok, why, plan = evaluate(pr, comments, files, force=force, tap_checks_done=tap_checks_done)
+                if designed is None:
+                    designed = [] if touches_owner_tap(files) or risky_areas(changed_paths(files)) \
+                        else designed_issues(pr, files)
+                ok, why, plan = evaluate(pr, comments, files, force=force, tap_checks_done=tap_checks_done,
+                                         designed=designed)
                 issue_comments: list[dict] = []
                 issues = linked_issue_numbers(pr)
+                issues += [i for i in designed or [] if i not in issues]  # #5676: the audit reads the Design it holds on
                 if not ok and why == "not risky, no request":
                     for inum in issues:
                         issue_comments += fetch_comments(inum)
                     ok, why, plan = evaluate(pr, comments, files, issue_comments, force=force,
-                                             tap_checks_done=tap_checks_done)
+                                             tap_checks_done=tap_checks_done, designed=designed)
                 if ok and failed_count(FAILURES, n, plan["key"] if plan else pr["headRefOid"]) >= MAX_FAILED_AUDITS:
                     ok, why = False, AUDIT_FAILED_TWICE
                 if ok:

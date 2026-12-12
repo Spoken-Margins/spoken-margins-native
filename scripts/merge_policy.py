@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The "merge policy" check: the merge rules GitHub has no setting for, for its merge queue (#4693).
 
-GitHub's merge queue tests the exact merge and merges it. Four of the lane's rules are not a GitHub setting, so this
+GitHub's merge queue tests the exact merge and merges it. The lane's rules are not a GitHub setting, so this
 one check carries them, on the PR and again in the queue:
 
 1. Audio, persistence, packet and lane changes need a clean Codex or Claude audit of the PR's head
@@ -27,6 +27,10 @@ one check carries them, on the PR and again in the queue:
    the PR's own issue passes, so the two-PR split and a proof still owed are untouched. A PR naming no issue is not
    held here; scripts/pr_issue_link.py flags it. One issue read per named issue. Stacked PRs (into another branch) are
    outside this check, whose workflow runs only for `main`; scripts/sm_sweep.py rule 16 and scripts/sm_status.py show them.
+8. A PR that changes the app's code (under `App/`, outside its test targets) and names, with `Closes #N` or `Part of #N`,
+   an issue with a trusted **Design** comment is held for a clean audit of its head, like rule 1 (#5676). The audit
+   picks the same PRs (scripts/design_queue.py designed_screen_issues), so none is held without an audit running.
+   One comments read per named issue, at most three, and only for a PR that changes app code.
 
 The rules themselves are not copied here: they are imported from lane_merge_rules.py, test-scope.py and signoff_check.py
 in the same checkout, which the workflow takes from main, never from the PR. The PR's commits are fetched as git data
@@ -476,7 +480,9 @@ def blockers(github: GitHub, tree: Path, base: str, number: int, head: str, clas
     if inherited is None:
         inherited = rules().inherited_check(types.SimpleNamespace(repo=github.repo, pr=number), tree, base, head,
                                             api=reads or SharedReads(github))
-    reasons = list(rules().merge_blockers(scope, comments, head, inherited))
+    import design_queue
+    designed = design_queue.designed_screen_issues(paths, pull.get('body'), number, github.issue_comments, github.repo)
+    reasons = list(rules().merge_blockers(scope, comments, head, inherited, designed))
     tap = rules().owner_tap_paths(scope)
     labels = {label.get('name') for label in pull.get('labels') or []}
     if tap and OWNER_TAP_LABEL not in labels and not owner_review_tap.owner_approved(github.reviews(number), head):
