@@ -14,8 +14,9 @@ instead of from its own long history. [SKILL.md](SKILL.md) is the rulebook; this
 - Give it back once: `scripts/lane-sim-boot --done "$UDID"` (prints `released: watcher stopped, shut down, erased and
   kept in the desk pool`). A second `--done` can shut down another run that has since taken the device.
 - Build before you take the device: a simulator slot halves the build slots, and nothing runs while a device boots.
-- Mute before a run that might play audio (`osascript -e 'set volume with output muted'`), unmute at the end
-  (`... without output muted`). Never change the Mac's default input or output.
+- Never mute the Mac or set its volume (no `osascript … set volume`): on 2026-12-11 it muted the owner's AirPods
+  again and again. Simulator sound is already pinned to BlackHole. If a run needs silence, mute the app or the
+  simulator, never the Mac. Never change the Mac's default input or output.
 
 ## Two ways to check a screen
 
@@ -221,6 +222,23 @@ to the requested names before uploading.
   `scripts/xcodebuild-lane … test-without-building` and tap with AXe. It is a look, not a real-use proof.
 - 2026-12-11, PR 6140: a leftover build folder failed a commit switch with "cannot find … in scope". `.build` is a link:
   delete the folder it points to under `~/Library/Caches/SpokenMarginsBuilds/` as well.
+- 2026-12-11, #6157: on a friend's item, Play opens a chooser ("Start with unheard Margins", "Start from the
+  beginning", "Episode first"); `ax-look` still shows the item screen behind it, so read a screenshot.
+- 2026-12-11, #6157: a friend's Margin that has played won't play again in the same listen, even with Autoplay on
+  All Margins. Each check that needs it playing needs a fresh install. Kit Margins are 2 to 4 seconds long: loop on
+  `ax-look` until `importedCommentary.returnToSource` shows, then pause at once.
+- 2026-12-11, #6157: a proof's Real input must name a `docs/sharing-test-kit` packet (`kit-….spokenmargins`); a
+  packet made with the co-op tool reads as a fixture to `scripts/real_use_proof.py`. The kit has no Margin at an
+  item's end: kit-1's last is text-only at 7:00. `simctl openurl` can't open a file inside the repo (Operation not
+  permitted): copy it to the scratchpad first.
+- 2026-12-11, #6157: `sim_input_guard.py` can say NOT PINNED on a pool device that was fine earlier. Run it with
+  `--pin` once, then the plain guard before each Record tap.
+- 2026-12-11, #6130: a big Library without touching the container: copy text files (the repo's docs/*.md as .txt)
+  to the scratchpad and `simctl openurl` each one, 1.2 s apart; each becomes a Library item.
+- 2026-12-11: `simctl io` hung on a pool device (a screenshot ran 5 minutes, recordVideo wouldn't stop). Kill your
+  own processes, `--done` it once and take another pool device; don't retry on the hung one.
+- 2026-12-11, #5628: the 8-hour live-session end can't be reached without moving timestamps in the app's
+  container, which the desk doesn't do; the issue's Owner check asks for it, so ask the coordinator first.
 
 ## Queue state
 

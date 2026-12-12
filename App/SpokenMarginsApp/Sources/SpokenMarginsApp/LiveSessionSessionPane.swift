@@ -41,12 +41,8 @@ struct LiveSessionSessionPane<Header: View>: View {
             VStack(alignment: .leading, spacing: 10) {
                 header()
                 card {
-                    Picker("Kind", selection: Binding(get: { session.kind }, set: setKind)) {
-                        ForEach(ElsewhereKind.allCases, id: \.self) { Text($0.pickerLabel).tag($0) }
-                    }
-                    .segmentedUnlessLargeText()
-                    .disabled(!isRunning)
-                    .accessibilityIdentifier("liveSession.kind")
+                    LiveSessionKindMenu(kind: Binding(get: { session.kind }, set: setKind))
+                        .disabled(!isRunning)
                     AppTextField(session.kind == .meeting ? "Meeting name" : "Title", text: $titleDraft)
                         .textFieldStyle(.roundedBorder)
                         .focused($focus, equals: .title)

@@ -22,7 +22,11 @@ struct LiveSessionActivityWidget: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    if let stopped = context.state.endedAt {
+                    if context.state.readsEndedAutomatically(isStale: context.isStale) {
+                        Image(systemName: "stop.circle")
+                            .font(.caption)
+                            .accessibilityLabel("Live session, ended automatically")
+                    } else if let stopped = context.state.endedAt {
                         HStack(spacing: 4) {
                             Image(systemName: "stop.circle")
                                 .accessibilityLabel(context.state.stateAccessibilityLabel)
@@ -35,11 +39,15 @@ struct LiveSessionActivityWidget: Widget {
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(context.state.hasEnded ? "Ended" : context.state.isRecordingNow ? "Recording" : markLabel(context.state.markCount))
+                    Text(context.state.hasEnded || context.state.readsEndedAutomatically(isStale: context.isStale)
+                        ? "Ended" : context.state.isRecordingNow ? "Recording" : markLabel(context.state.markCount))
                         .font(.caption)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    if context.state.hasEnded {
+                    if context.state.readsEndedAutomatically(isStale: context.isStale) {
+                        Text(LiveSessionActivityWords.endedAutomatically)
+                            .font(.headline)
+                    } else if context.state.hasEnded {
                         LiveSessionResumeButton(sessionId: context.state.sessionId, isStale: context.isStale)
                     } else if context.state.isRecordingNow {
                         LiveSessionFinishButton()
@@ -51,10 +59,10 @@ struct LiveSessionActivityWidget: Widget {
                     }
                 }
             } compactLeading: {
-                Image(systemName: context.state.hasEnded ? "stop.circle" : context.state.isRecordingNow ? "waveform" : "bookmark")
+                Image(systemName: context.state.hasEnded || context.state.readsEndedAutomatically(isStale: context.isStale) ? "stop.circle" : context.state.isRecordingNow ? "waveform" : "bookmark")
                     .accessibilityLabel(context.state.stateAccessibilityLabel)
             } compactTrailing: {
-                if context.state.hasEnded {
+                if context.state.hasEnded || context.state.readsEndedAutomatically(isStale: context.isStale) {
                     Text("Ended")
                         .font(.caption)
                 } else if context.state.isRecordingNow {
@@ -65,7 +73,7 @@ struct LiveSessionActivityWidget: Widget {
                         .font(.caption.monospacedDigit())
                 }
             } minimal: {
-                Image(systemName: context.state.hasEnded ? "stop.circle" : context.state.isRecordingNow ? "waveform" : "bookmark")
+                Image(systemName: context.state.hasEnded || context.state.readsEndedAutomatically(isStale: context.isStale) ? "stop.circle" : context.state.isRecordingNow ? "waveform" : "bookmark")
                     .accessibilityLabel(context.state.stateAccessibilityLabel)
             }
             .widgetURL(LiveSessionDeepLink.url())
@@ -181,7 +189,9 @@ struct LiveSessionActivityCard: View {
 
     var body: some View {
         Group {
-            if let stopped = state.endedAt {
+            if state.readsEndedAutomatically(isStale: isStale) {
+                autoEndedCard
+            } else if let stopped = state.endedAt {
                 endedCard(stopped: stopped)
             } else {
                 runningCard
@@ -253,6 +263,44 @@ struct LiveSessionActivityCard: View {
             LiveSessionResumeButton(sessionId: state.sessionId, isStale: isStale)
         }
     }
+}
+
+extension LiveSessionActivityCard {
+    /// "Ended automatically" (#5628 Design, screen 3): nobody ended the session and it ended itself 8 hours after its
+    /// start. No Mark, no Margin links and no Resume; "at 11:48" once the app has worked out where it ended.
+    fileprivate var autoEndedCard: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Live session")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .lineLimit(1)
+                Text(LiveSessionActivityWords.endedAutomatically)
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                if let stopped = state.endedAt {
+                    Text("at \(stopped, style: .time)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.8))
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "stop.circle")
+                .font(.title2)
+                .foregroundStyle(.white)
+                .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Live session, ended automatically.")
+    }
+}
+
+/// Words the live session's card shares with the app.
+enum LiveSessionActivityWords {
+    static let endedAutomatically = "Ended automatically"
 }
 
 /// Resume, for the window after End. Once the card is stale (the window closed) there is nothing to tap.

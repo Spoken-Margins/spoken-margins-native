@@ -592,10 +592,7 @@ struct LiveSessionView: View, Equatable {
                         .foregroundStyle(AppColors.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Picker("Kind", selection: $kind) {
-                    ForEach(ElsewhereKind.allCases, id: \.self) { Text($0.pickerLabel).tag($0) }
-                }
-                .segmentedUnlessLargeText()
+                LiveSessionKindMenu(kind: $kind, identifier: "liveSession.setup.kind")
             }
             AppTextField(kind == .meeting ? "Meeting name" : "Title", text: $title)
                 .textFieldStyle(.roundedBorder)
@@ -891,7 +888,8 @@ struct LiveSessionView: View, Equatable {
         if session.kind == .meeting, session.startPositionMs == nil, controller.isRunning {
             caption = "Set the meeting clock in Session"
         }
-        if controller.hasEnded { caption = caption.map { "Ended · \($0)" } ?? "Ended" }
+        // The finish card's title already says it ended, so the clock says what it shows (#5628 Design, Default 15).
+        if controller.hasEnded { caption = caption.map { "Session time · \($0)" } ?? "Session time" }
         return LiveSessionDockClock(main: sessionTime, caption: caption, accessibility: "Session time \(sessionTime)")
     }
 
@@ -899,7 +897,7 @@ struct LiveSessionView: View, Equatable {
 
     private var anchorTitle: String {
         guard let session = controller.session else { return "Live session" }
-        return session.title.isEmpty ? "\(session.kind.label) session" : session.title
+        return session.title.isEmpty ? session.kind.sessionTitle : session.title
     }
 
     /// "about 1:23:10" or "Chapter 3", else how long the session has run.
@@ -1328,16 +1326,18 @@ struct LiveSessionView: View, Equatable {
         }
     }
 
-    /// The ended session's choices, at the top of the Session pane. Resume is in the dock, where End was.
+    /// The ended session's choices, at the top of the Session pane. Resume is in the dock, where End was. It sits straight
+    /// on the screen with no panel of its own, so the last Margin of a session that ended itself is the only card; the
+    /// dock's Margins count already gives the count (#5628 Design, Default 14).
     private func finishCard(_ session: LiveSession) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(session.isQuick == true ? "Quick session" : "Session ended")
-                    .font(.system(.title3, design: .serif).weight(.bold))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                Text(LiveSessionLineUpPreview.countLabel(session.margins.count))
-                    .font(.subheadline).foregroundStyle(AppColors.watchSecondary)
+        let endedItself = LiveSessionAutoEnd.endedAutomatically(session)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(session.isQuick == true ? "Quick session" : (endedItself ? LiveSessionAutoEnd.words : "Session ended"))
+                .font(.system(.title3, design: .serif).weight(.bold))
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("liveSession.finish.title")
+            if endedItself, let last = LiveSessionAutoEndWords.lastMargin(of: session) {
+                endedHere(last, session: session)
             }
             ForEach(Array(LiveSessionPlaceMap.conflicts(in: session).enumerated()), id: \.offset) { _, conflict in
                 Text(conflict.description()).font(.caption).foregroundStyle(AppColors.watchSecondary)
@@ -1394,13 +1394,16 @@ struct LiveSessionView: View, Equatable {
                     Button("Cancel", role: .cancel) {}
                 }
             }
-            Button { showsLineUp = true } label: {
-                Label("Line Up with a Transcript", systemImage: "text.alignleft").frame(maxWidth: .infinity, minHeight: 44)
+            // A session with no Margins offers only Discard: Line Up and Save would make an empty notes item, so they are
+            // hidden rather than greyed out (#5628 Design, Default 5).
+            if !session.margins.isEmpty {
+                Button { showsLineUp = true } label: {
+                    Label("Line Up with a Transcript", systemImage: "text.alignleft").frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .filledActionButton()
             }
-            .filledActionButton()
-            .disabled(session.margins.isEmpty) // it would make an empty notes item
             // A session on a book saves into that book, never as a second item with the book's name (#1989).
-            if !(OutsideBook.isBookKind(session.kind) && session.bookItemId != nil) {
+            if !session.margins.isEmpty, !(OutsideBook.isBookKind(session.kind) && session.bookItemId != nil) {
                 Button {
                     guard finish.beginSaving() else { return }
                     Task {
@@ -1420,7 +1423,7 @@ struct LiveSessionView: View, Equatable {
                 }
                 .buttonStyle(.bordered)
                 .tint(.white)
-                .disabled(finish.isSaving || session.margins.isEmpty)
+                .disabled(finish.isSaving)
             }
             if session.savedItemId == nil, LiveMarginMove.offersMove(in: session) {
                 Button { moveRequest = MoveRequest(marginIds: nil) } label: {
@@ -1438,9 +1441,23 @@ struct LiveSessionView: View, Equatable {
             .buttonStyle(.bordered)
             .tint(AppColors.watchDanger)
         }
-        .padding(12)
+        .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppColors.watchControl, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    /// The last Margin of a session that ended itself, drawn as the Margins pane draws it, its time label replaced by
+    /// "Ended here · 11:48 AM": the end is shown, not described (#5628 Design, screen 2). A tap opens it, as there.
+    private func endedHere(_ margin: LiveSessionMargin, session: LiveSession) -> some View {
+        PlaybackMarginRowView(
+            title: margin.isSpoken ? (margin.spokenTranscript ?? "Spoken Margin, not transcribed yet") : margin.savedText,
+            detail: LiveSessionAutoEndWords.endedHere(margin, now: Date()),
+            isShared: false, identifier: "liveSession.finish.endedHere",
+            canPlay: false,
+            playHint: "Open it in Margins to hear or edit it.",
+            thumbnail: margin.validPhoto.map { AnyView(LiveSessionPhotoThumbnail(source: .kept($0))) },
+            showDetails: { openMargin = MarginTarget(id: margin.id) },
+            play: { openMargin = MarginTarget(id: margin.id) }
+        )
     }
 }
 

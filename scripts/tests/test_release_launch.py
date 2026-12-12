@@ -90,6 +90,102 @@ class StatusTests(unittest.TestCase):
         self.assertLessEqual(len(R.status_from_result({'state': 'failure', 'description': 'y' * 500})[1]), 140)
 
 
+class TwoPartTests(unittest.TestCase):
+    """#6176: main-t3.yml runs the check as two parts on two Macs; the one status is green only when both passed."""
+
+    def part(self, part, state='success', sha=SHA, **extra):
+        return {'sha': sha, 'part': part, 'state': state, 'description': f'{part} {state}', 'passed': 28,
+                'minutes': {'total': 50.2 if part == 'build' else 61.7}, **extra}
+
+    def test_green_only_when_both_parts_passed(self):
+        state, text = R.joined_status([self.part('build'), self.part('screens')], SHA)
+        self.assertEqual(state, 'success')
+        self.assertIn('28 optimised screen tests passed', text)
+        self.assertIn('62 min', text)
+        for missing in ('build', 'screens'):
+            state, text = R.joined_status([self.part(p) for p in R.PARTS if p != missing], SHA)
+            self.assertEqual(state, 'error', f'a {missing} part that never reported proves nothing')
+            self.assertIn(R.PART_WORDS[missing], text)
+        self.assertEqual(R.joined_status([], SHA)[0], 'error')
+
+    def test_the_worst_part_sets_the_state_and_leads_the_words(self):
+        for build, screens, want, lead in (('failure', 'success', 'failure', 'build'),
+                                           ('success', 'failure', 'failure', 'screens'),
+                                           ('error', 'failure', 'failure', 'screens'),
+                                           ('success', 'error', 'error', 'screens'),
+                                           ('error', 'success', 'error', 'build')):
+            state, text = R.joined_status([self.part('build', build), self.part('screens', screens)], SHA)
+            self.assertEqual((state, text.split(':')[0]), (want, R.PART_WORDS[lead]), (build, screens))
+            self.assertLessEqual(len(text), 140)
+
+    def test_the_part_files_are_data(self):
+        for results in ([self.part('build'), self.part('build')],  # a part twice
+                        [self.part('build'), self.part('screens', sha='b' * 40)],  # another commit
+                        [self.part('build'), {'part': 'other', 'state': 'success', 'sha': SHA}],
+                        [self.part('build'), 'not a dict'],
+                        [self.part('build'), self.part('screens', state='pending')]):
+            self.assertEqual(R.joined_status(results, SHA)[0], 'error', results)
+        # Odd minutes in two passing parts don't stop the status from posting (a crash would leave `pending`).
+        state, text = R.joined_status([self.part('build', minutes='x'), self.part('screens', minutes=None)], SHA)
+        self.assertEqual(state, 'success')
+        self.assertNotIn('min on two Macs', text)
+
+    def test_a_one_job_result_posts_as_before(self):
+        """An older commit (no --part) runs its whole check in the build part, which writes a part-less record."""
+        whole = {'sha': SHA, 'state': 'success', 'description': 'Release compiled; ...'}
+        self.assertEqual(R.joined_status([whole], SHA), ('success', 'Release compiled; ...'))
+        self.assertEqual(R.joined_status([{**whole, 'sha': 'b' * 40}], SHA)[0], 'error')
+
+    def test_status_reads_each_file_and_a_missing_one_is_an_error(self):
+        import json
+        from types import SimpleNamespace
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as folder:
+            build, screens = Path(folder) / 'b.json', Path(folder) / 's.json'
+            build.write_text(json.dumps(self.part('build')))
+            posted = []
+            with mock.patch.object(R, 'post', lambda *a: posted.append(a)):
+                args = SimpleNamespace(result=[str(build), str(screens)], sha=SHA, run_url='u')
+                R.command_status(args)
+                screens.write_text(json.dumps(self.part('screens')))
+                R.command_status(args)
+                R.command_status(SimpleNamespace(result=[str(Path(folder) / 'none.json')], sha=SHA, run_url='u'))
+            self.assertEqual([p[1] for p in posted], ['error', 'success', 'error'])
+
+    def test_each_part_runs_only_its_steps(self):
+        self.assertEqual(R.part_state('screens', None, 'success', None), 'success')
+        self.assertEqual(R.part_state('screens', None, None, None), 'error')
+        self.assertEqual(R.part_state('build', 'success', None, 'success'), 'success', 'the launch needs no tests')
+        self.assertEqual(R.part_state('build', 'success', None, None), 'error', 'a launch that never ran')
+        self.assertEqual(R.part_state('build', 'failure', None, None), 'failure')
+        self.assertEqual(R.part_state('all', 'success', 'success', 'success'), 'success')
+        self.assertEqual(R.part_state('all', 'success', None, 'success'), 'error', 'one job still needs its tests')
+        self.assertEqual(R.part_state('all', 'success', 'failure', None), 'failure')
+
+    def test_main_t3_runs_both_parts_and_joins_them_always(self):
+        import yaml
+        jobs = yaml.safe_load((SCRIPTS.parent / '.github/workflows/main-t3.yml').read_text())['jobs']
+        launch = jobs['release-launch']
+        self.assertEqual(launch['strategy']['matrix']['part'], list(R.PARTS))
+        self.assertIs(launch['strategy']['fail-fast'], False)
+        run = next(step for step in launch['steps'] if step.get('id') == 'run')['run']
+        self.assertIn('run --part "$PART"', run)
+        joined = jobs['release-launch-status']
+        self.assertEqual(joined['needs'], ['decide', 'release-launch'])
+        self.assertEqual(joined['if'], "${{ always() && needs.decide.outputs.launch == 'true' }}")
+        self.assertEqual(joined['runs-on'], 'ubuntu-latest')
+        record = joined['steps'][-1]['run']
+        for part in R.PARTS:
+            self.assertIn(f'--result "$RUNNER_TEMP/release-launch-{part}.json"', record)
+        # No other job posts the final status: the parts only say `pending`.
+        posts = [step['run'] for step in launch['steps'] if 'release_launch.py status' in str(step.get('run'))]
+        self.assertEqual(posts, [])
+        # The parts' optimised cache never shares a prefix the Debug jobs restore from.
+        text = (SCRIPTS.parent / '.github/workflows/main-t3.yml').read_text()
+        self.assertNotIn('restore-keys: xcode-cas-sparse-27.0-release', text)
+        self.assertNotRegex(text, r'key: xcode-cas-sparse-27\.0-[^\n]*screens')
+
+
 class FilesTests(unittest.TestCase):
     def test_finds_the_release_app_and_new_crash_reports_only(self):
         with tempfile.TemporaryDirectory() as folder:

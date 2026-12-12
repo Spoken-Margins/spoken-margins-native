@@ -27,11 +27,20 @@ What `run` does, in order (each step's failure is the check's failure):
 The device binary itself can't run on a simulator (another architecture); this is the same commit, configuration and
 optimiser, which is what the 12-08 crashes depended on.
 
+Two hosted Macs, side by side (#6176). Run in one job, steps 1 and 2 are two whole-app optimised compiles one after
+the other (about 40 minutes each on a 3-core hosted Mac), so the check took about 105 minutes and set the release
+gate's wait. main-t3.yml runs it as two parts on two Macs at once, and one small job joins their results:
+- `--part build`: step 1, then step 3 on that Release app. The launch needs only the Release app, not the tests.
+- `--part screens`: step 2 alone.
+- `--part all` (the default, for a local run): the three steps in one go, as before.
+No step is dropped: the status is green only when both parts passed.
+
 Subcommands:
-- run --sha SHA --out FILE [--tests "A B"]: the check on the checked-out commit. No GitHub call and no token: it runs
-  the commit's own code. Writes FILE and exits 0 only on a pass.
-- status --result FILE --sha SHA --run-url URL: the trusted step, which posts FILE's verdict as the `release-launch`
-  commit status (FILE is data here). A missing or broken FILE posts `error`.
+- run --sha SHA --out FILE [--part all|build|screens] [--tests "A B"]: the check on the checked-out commit. No GitHub
+  call and no token: it runs the commit's own code. Writes FILE and exits 0 only on a pass.
+- status --result FILE [--result FILE ...] --sha SHA --run-url URL: the trusted step, which joins the FILEs' verdicts
+  and posts them as the `release-launch` commit status (the FILEs are data here). A missing or broken FILE, or a part
+  that never reported, posts `error`.
 - pending --sha SHA --run-url URL: posts `pending` before the run starts.
 
 Stdlib only.
@@ -106,6 +115,45 @@ def status_from_result(result) -> tuple[str, str]:
     return result['state'], T.truncate(str(result.get('description') or result['state']), T.DESCRIPTION_LIMIT)
 
 
+PARTS = ('build', 'screens')
+# What each part proves, so a joined status says which half failed.
+PART_WORDS = {'build': 'Release build and launch', 'screens': 'optimised screen tests'}
+
+
+def joined_status(results: list, sha: str) -> tuple[str, str]:
+    """(state, description) for the `release-launch` status from the parts' result files (#6176), which are data.
+
+    One file of part `all` is the one-job run and posts as before. Otherwise both PARTS must have reported, each for
+    `sha`: a part missing, unreadable, doubled or for another commit is `error` (it proves nothing), never green. The
+    state is the worst of the parts (`failure`, then `error`); the description leads with the part that set it."""
+    if len(results) == 1 and isinstance(results[0], dict) and results[0].get('part', 'all') == 'all':
+        state, text = status_from_result(results[0])
+        if results[0].get('sha') not in (None, sha):
+            return 'error', 'the result file names another commit'
+        return state, text
+    found = {}
+    for result in results:
+        part = result.get('part') if isinstance(result, dict) else None
+        if part not in PARTS or part in found:
+            return 'error', 'a release-launch result file names no known part, or a part twice'
+        if result.get('sha') != sha:
+            return 'error', f'the {PART_WORDS[part]} result names another commit'
+        found[part] = status_from_result(result)
+    missing = [part for part in PARTS if part not in found]
+    if missing:
+        return 'error', f'the {PART_WORDS[missing[0]]} part left no result (it stopped early)'
+    for state in ('failure', 'error'):
+        for part in PARTS:
+            if found[part][0] == state:
+                return state, T.truncate(f'{PART_WORDS[part]}: {found[part][1]}', T.DESCRIPTION_LIMIT)
+    minutes = [r['minutes'].get('total') for r in results if isinstance(r.get('minutes'), dict)]
+    longest = max((m for m in minutes if isinstance(m, (int, float))), default=None)
+    passed = next((r.get('passed', 0) for r in results if r.get('part') == 'screens'), 0)
+    text = f'Release compiled and launched; {passed} optimised screen tests passed'
+    return 'success', T.truncate(text + (f'; {round(longest)} min on two Macs' if longest is not None else ''),
+                                 T.DESCRIPTION_LIMIT)
+
+
 RELEASE_DERIVED = '.build/release-launch'
 
 
@@ -129,10 +177,6 @@ def new_crash_reports(folder: Path, since: float) -> list:
         return []
     return [p.name for p in folder.iterdir()
             if p.name.startswith('SpokenMarginsApp') and p.suffix in ('.ips', '.crash') and p.stat().st_mtime >= since]
-
-
-class _Skip(Exception):
-    """Step 1 failed: the screen tests and the launch don't run."""
 
 
 # ---- The Mac steps -------------------------------------------------------------------------------
@@ -223,21 +267,11 @@ def plain_launch(app: Path, evidence: Path) -> tuple[str, str, float]:
             simctl('delete', udid)
 
 
-def command_run(args) -> int:
-    os.chdir(ROOT)
-    os.environ['SM_XCODE_OPTIMIZE'] = '1'
-    evidence = Path(args.evidence)
-    evidence.mkdir(parents=True, exist_ok=True)
+def screen_tests(args, names: list, evidence: Path) -> tuple[str, dict, list, float]:
+    """Step 2: (state, results, details, seconds) of the optimised screen tests on a fresh simulator clone."""
     started = time.time()
-    names = B.parse_tests(args.tests) if args.tests else default_tests(ROOT)
     details, results, verdict = [], {'passed': 0, 'failed': [], 'retried': []}, 'INCONCLUSIVE'
-    build_state, build_line, build_seconds = release_build(evidence)
-    if build_state != 'success':
-        verdict = {'failure': 'FAIL'}.get(build_state, 'INCONCLUSIVE')
-        details = [build_line]
     try:
-        if build_state != 'success':
-            raise _Skip()
         lane = T.load_lane_t3()
         from test_inventory import plan_tests
         plans = {plan: plan_tests(ROOT, name) for plan, name in lane.PLANS.items()}
@@ -248,44 +282,80 @@ def command_run(args) -> int:
         else:
             verdict, _, details, _, results = T.run_suite(args.sha, args.run_id, evidence, grouped=grouped,
                                                           label='release-launch', log_retries=False)
-    except _Skip:
-        pass
     except Exception as error:  # noqa: BLE001 - a stop in the machinery is a runner fault, not the commit's
         details = [f'release_launch.py stopped: {error!r}']
-    tests_state = T.state_after_build_fault(T.VERDICT_STATE.get(verdict, 'error'), results,
-                                            T.fetch_fault_in_builds(evidence))
-    tests_seconds = time.time() - started - build_seconds
-    launch_state, launch_line, launch_seconds = None, 'not run: the Release tests did not pass', 0.0
-    app = release_app(ROOT)
-    if tests_state == 'success' and app:
-        launch_state, launch_line, launch_seconds = plain_launch(app, evidence)
-    elif tests_state == 'success':
-        launch_state, launch_line = 'error', 'the Release build left no SpokenMarginsApp.app to launch'
-    state = overall(tests_state, launch_state)
-    if state == 'success':
-        text = (f'Release compiled; {results.get("passed", 0)} optimised screen tests passed; app launched; '
-                f'{round((time.time() - started) / 60)} min')
-    elif build_state != 'success':
+    state = T.state_after_build_fault(T.VERDICT_STATE.get(verdict, 'error'), results, T.fetch_fault_in_builds(evidence))
+    return state, results, details, time.time() - started
+
+
+def part_state(part: str, build_state: str | None, tests_state: str | None, launch_state: str | None) -> str:
+    """The state of one part (#6176): `all` needs all three steps, `build` its build and launch, `screens` its tests."""
+    if part == 'screens':
+        return tests_state or 'error'
+    if build_state != 'success':
+        return build_state or 'error'
+    return overall('success' if part == 'build' else (tests_state or 'error'), launch_state)
+
+
+def command_run(args) -> int:
+    os.chdir(ROOT)
+    os.environ['SM_XCODE_OPTIMIZE'] = '1'
+    evidence = Path(args.evidence)
+    evidence.mkdir(parents=True, exist_ok=True)
+    started = time.time()
+    part = args.part
+    names = B.parse_tests(args.tests) if args.tests else default_tests(ROOT)
+    details, results = [], {'passed': 0, 'failed': [], 'retried': []}
+    build_state, build_line, build_seconds = None, 'not run in this part', 0.0
+    tests_state, tests_seconds = None, 0.0
+    launch_state, launch_line, launch_seconds = None, 'not run in this part', 0.0
+    if part in ('all', 'build'):
+        build_state, build_line, build_seconds = release_build(evidence)
+        if build_state != 'success':
+            details = [build_line]
+    if part == 'screens' or (part == 'all' and build_state == 'success'):
+        tests_state, results, details, tests_seconds = screen_tests(args, names, evidence)
+    # The launch needs the Release app; in one job it also waits for the tests, as it always has.
+    if part in ('all', 'build') and build_state == 'success' and (part == 'build' or tests_state == 'success'):
+        app = release_app(ROOT)
+        if app:
+            launch_state, launch_line, launch_seconds = plain_launch(app, evidence)
+        else:
+            launch_state, launch_line = 'error', 'the Release build left no SpokenMarginsApp.app to launch'
+    elif part == 'all':
+        launch_line = 'not run: the Release tests did not pass'
+    state = part_state(part, build_state, tests_state, launch_state)
+    if part in ('all', 'build') and build_state != 'success':
         text = build_line
-    elif tests_state != 'success':
+    elif part in ('all', 'screens') and tests_state != 'success':
         text = 'Optimised screen tests: ' + T.description(tests_state, results, details)
-    else:
+    elif part in ('all', 'build') and launch_state != 'success':
         text = f'Release launch: {launch_line}'
-    record = {'sha': args.sha, 'state': state, 'description': T.truncate(text, T.DESCRIPTION_LIMIT), 'tests': names,
+    else:
+        text = {'all': f'Release compiled; {results.get("passed", 0)} optimised screen tests passed; app launched',
+                'build': 'Release compiled; app launched',
+                'screens': f'{results.get("passed", 0)} optimised screen tests passed'}[part]
+        text += f'; {round((time.time() - started) / 60)} min'
+    # Each phase's minutes, in the record and the summary (#6176: the evidence the next speed-up is chosen from).
+    minutes = {'release_build': round(build_seconds / 60, 1), 'screen_tests': round(tests_seconds / 60, 1),
+               'launch': round(launch_seconds / 60, 1), 'total': round((time.time() - started) / 60, 1)}
+    record = {'sha': args.sha, 'part': part, 'state': state, 'description': T.truncate(text, T.DESCRIPTION_LIMIT),
+              'tests': names if part != 'build' else [],
               'tests_state': tests_state, 'launch_state': launch_state, 'launch': launch_line,
-              'build_state': build_state,
-              'minutes': {'release_build': round(build_seconds / 60, 1), 'screen_tests': round(tests_seconds / 60, 1), 'launch': round(launch_seconds / 60, 1),
-                          'total': round((time.time() - started) / 60, 1)},
+              'build_state': build_state, 'minutes': minutes,
               'passed': results.get('passed', 0), 'failed': [t for t, _ in results.get('failed', [])][:T.FAILURES_SHOWN],
               'details': [T.truncate(d, 500) for d in details[:15]]}
     Path(args.out).write_text(json.dumps(record, indent=2) + '\n')
     T.write_outputs(state=state)
-    T.write_summary('\n'.join([f'## release-launch on `{args.sha[:7]}`: {state}', '', record['description'], '',
-                               f'- Release build: {build_line}',
-                               f'- Optimised screen tests: {tests_state} ({record["passed"]} passed)',
-                               f'- Plain launch: {launch_line}',
-                               f'- Minutes: {record["minutes"]}', *[f'- {d}' for d in record['details']]]))
-    print(f'release-launch on {args.sha[:7]}: {state} ({record["description"]}); minutes {record["minutes"]}', flush=True)
+    lines = [f'## release-launch ({part}) on `{args.sha[:7]}`: {state}', '', record['description'], '']
+    if part in ('all', 'build'):
+        lines.append(f'- Release build: {build_line}')
+    if part in ('all', 'screens'):
+        lines.append(f'- Optimised screen tests: {tests_state} ({record["passed"]} passed)')
+    if part in ('all', 'build'):
+        lines.append(f'- Plain launch: {launch_line}')
+    T.write_summary('\n'.join(lines + [f'- Minutes: {minutes}', *[f'- {d}' for d in record['details']]]))
+    print(f'release-launch ({part}) on {args.sha[:7]}: {state} ({record["description"]}); minutes {minutes}', flush=True)
     return 0 if state == 'success' else 1
 
 
@@ -299,14 +369,21 @@ def post(sha: str, state: str, text: str, run_url: str) -> None:
          stdin=json.dumps(payload(state, text, run_url)))
 
 
-def command_status(args) -> int:
+def read_result(path: str):
+    """One result file as data, or None when it is missing or not JSON."""
     try:
-        result = json.loads(Path(args.result).read_text())
+        return json.loads(Path(path).read_text())
     except (OSError, ValueError):
-        result = None
-    state, text = status_from_result(result)
-    if isinstance(result, dict) and result.get('sha') not in (None, args.sha):
-        state, text = 'error', 'the result file names another commit'
+        return None
+
+
+def command_status(args) -> int:
+    results = [read_result(path) for path in args.result]
+    try:
+        state, text = joined_status([r for r in results if r is not None], args.sha) \
+            if any(r is not None for r in results) else status_from_result(None)
+    except Exception as error:  # noqa: BLE001 - odd data in a result file posts `error`, never leaves `pending`
+        state, text = 'error', T.truncate(f'the release-launch results could not be read: {error!r}', T.DESCRIPTION_LIMIT)
     post(args.sha, state, text, args.run_url)
     print(f'{CONTEXT} {state} on {args.sha[:7]}: {text}')
     return 0
@@ -323,11 +400,13 @@ def main(argv=None) -> int:
     run = sub.add_parser('run')
     run.add_argument('--sha', required=True, type=G.full_sha)
     run.add_argument('--out', required=True)
+    run.add_argument('--part', choices=('all', *PARTS), default='all',
+                     help='build: Release build and launch; screens: the optimised screen tests; all: both (#6176)')
     run.add_argument('--tests', default='', help='test classes instead of RELEASE_LAUNCH_TESTS')
     run.add_argument('--run-id', default=os.environ.get('GITHUB_RUN_ID', 'local'))
     run.add_argument('--evidence', default=os.environ.get('SM_LANE_EVIDENCE_DIR', str(ROOT / 'artifacts/release-launch')))
     status = sub.add_parser('status')
-    status.add_argument('--result', required=True)
+    status.add_argument('--result', required=True, action='append', help='a part\'s result file; repeat for each part')
     status.add_argument('--sha', required=True, type=G.full_sha)
     status.add_argument('--run-url', required=True)
     pending = sub.add_parser('pending')

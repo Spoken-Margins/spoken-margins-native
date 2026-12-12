@@ -88,7 +88,7 @@ final class LiveSessionResumeTests: XCTestCase {
     private func worker() throws -> (LiveSessionFileWorker, URL) {
         let root = FileManager.default.temporaryDirectory.appending(path: "resume-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        return (LiveSessionFileWorker(root: root), root)
+        return (LiveSessionFileWorker(clock: { .distantPast }, root: root), root)
     }
 
     func testThePhoneResumesAStoredSessionAndTheStoreAndSummaryAgree() async throws {

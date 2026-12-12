@@ -1238,7 +1238,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Link or file opens the item with no Import step (ruling r01; #3291); Play on a fresh item with unheard friend Margins opens the arrival preview cover (flow-map e190, asked through arrivalPreviewDue). ▶ on a row of a friend's unstarted item opens it and asks the page's own condition; the preview shows when due (#5704, flow-map e193). 'From Cole' intro is FriendMarginsIntroViews.swift:5 (#3219). On a first launch it comes before the pick screen (FirstRunPickScreen.swift:7).",
+   "notes": "Link or file opens the item with no Import step (ruling r01; #3291); Play on a fresh item with unheard friend Margins opens the arrival preview cover (flow-map e190, asked through arrivalPreviewDue). ▶ on a row of a friend's unstarted item opens it and asks the page's own condition; the preview shows when due (#5704, flow-map e193). 'From Cole' intro is FriendMarginsIntroViews.swift:5 (#3219). On a first launch it comes before the pick screen (FirstRunPickScreen.swift:7). A friend's card shows only while it holds a Margin, a Listening Map or stops the listener can use (#5818).",
    "role": "step"
   },
   {
@@ -1636,7 +1636,7 @@
   {
    "id": "hidden-senders",
    "name": "Hidden senders and Margins (Show again)",
-   "job": "control what friends see about me",
+   "job": "control which friends' margins i hear",
    "use_cases": [
     "friends"
    ],
@@ -1670,7 +1670,7 @@
     "design_ref": null
    },
    "status": "merged-unproven",
-   "notes": "Appears only once something is hidden (HiddenSendersSettingsSection.swift:4-6), so it follows the flow. Hide itself is on the friend's Margin; #2846 open.",
+   "notes": "Appears only once something is hidden (HiddenSendersSettingsSection.swift:4-6), so it follows the flow. Hide itself is on the friend's Margin; #2846 open. A friend's card shows only while it holds a Margin, a Listening Map or stops the listener can use (#5818).",
    "role": "control"
   },
   {
@@ -2230,7 +2230,7 @@
     "design_ref": null
    },
    "status": "merged-unproven",
-   "notes": "Lock Screen card exists only while a live session runs (LiveSessionActivities.swift:62). #2481 open, ready, no Design comment.",
+   "notes": "Lock Screen card exists only while a live session runs (LiveSessionActivities.swift:62). #2481 open, ready, no Design comment. The running card goes stale at the session's 8-hour mark and reads \"Ended automatically\" (#5628).",
    "role": "step",
    "distinct_because": "works from the Lock Screen"
   },
@@ -2275,7 +2275,7 @@
     "design_ref": "#1989 Design 2026-12-03"
    },
    "status": "merged-unproven",
-   "notes": "A tile in the Add sheet on a fresh install ('Margins on a meeting or book', ExperiencePresentation.swift:128). Also offered by the destination sheet's More to try 'meetings' row (MarginDestinationMoreToTry.swift:25). Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift).",
+   "notes": "A tile in the Add sheet on a fresh install ('Margins on a meeting or book', ExperiencePresentation.swift:128). Also offered by the destination sheet's More to try 'meetings' row (MarginDestinationMoreToTry.swift:25). Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift). A session nobody ended ends itself 8 hours after its start, at its last Margin, and says \"Ended automatically\" (#5628, LiveSessionAutoEnd.swift); no Resume after it. The fourth kind is \"Lecture, video or something else\" (stored value `other`), titled \"Live session\".",
    "role": "step",
    "distinct_because": "captures while the meeting happens; the others import afterward"
   },
