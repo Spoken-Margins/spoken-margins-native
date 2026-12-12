@@ -5,83 +5,54 @@ final class TypeTreeWarmupTests: XCTestCase {
     private protocol Shows { associatedtype Shown }
     private struct Leaf { var count: Int }
     private struct Pair<A, B> { var first: A; var second: B }
-    private struct Screen: Shows { typealias Shown = Pair<Leaf, String>; var title: String; var rows: (Leaf, Bool) }
-    private final class Model { var screen = Screen(title: "", rows: (Leaf(count: 0), false)) }
-    private struct Holder { var model: Model; var make: (Int) -> Leaf; var maybe: Leaf? }
+    private struct Screen: Shows { typealias Shown = Pair<Leaf, (Leaf, Bool)>; var title: String }
+    private struct Wrapper<Content> { var content: Content }
+    private final class Model {}
 
-    /// What a caller hands back as `children`: the associated type, as the app does with a view's `Body`.
-    private func shown(_ type: Any.Type) -> [Any.Type] {
-        func open<S: Shows>(_: S.Type) -> Any.Type { S.Shown.self }
-        guard let shows = type as? any Shows.Type else { return [] }
-        return [open(shows)]
+    /// What a caller hands back as `children`: the associated type, as the app does with a view's `Body`, and a
+    /// container's content, as the app does for `ModifiedContent` and the stacks.
+    private func children(_ type: Any.Type) -> [Any.Type] {
+        func shown<S: Shows>(_: S.Type) -> Any.Type { S.Shown.self }
+        if let shows = type as? any Shows.Type { return [shown(shows)] }
+        if type == Pair<Leaf, (Leaf, Bool)>.self { return [Leaf.self, (Leaf, Bool).self] }
+        return []
     }
 
     private func names(_ types: [Any.Type]) -> [String] { types.map { String(describing: $0) } }
 
-    func testFieldTypesOfStructsAndTuplesInOrder() {
-        XCTAssertEqual(names(TypeTreeWarmup.fieldTypes(of: Screen.self)), ["String", "(Leaf, Bool)"])
-        XCTAssertEqual(names(TypeTreeWarmup.fieldTypes(of: (Int, Leaf).self)), ["Int", "Leaf"])
-        XCTAssertEqual(names(TypeTreeWarmup.fieldTypes(of: Pair<Leaf, Int>.self)), ["Leaf", "Int"])
+    func testTupleElementTypesInOrder() {
+        XCTAssertEqual(names(TypeTreeWarmup.tupleElementTypes(of: (Int, Leaf).self)), ["Int", "Leaf"])
+        XCTAssertEqual(names(TypeTreeWarmup.tupleElementTypes(of: (a: String, b: Wrapper<Leaf>, Model, Bool?).self)),
+                       ["String", "Wrapper<Leaf>", "Model", "Optional<Bool>"])
+        XCTAssertEqual(names(TypeTreeWarmup.tupleElementTypes(of: (Leaf, (Int, Bool)).self)), ["Leaf", "(Int, Bool)"])
+        let wide = TypeTreeWarmup.tupleElementTypes(of: (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, String).self)
+        XCTAssertEqual(wide.count, 11)
+        XCTAssertTrue(wide.last == String.self)
     }
 
-    func testClassesFunctionsEnumsAndClassFieldsGiveNoFieldTypes() {
-        XCTAssertTrue(TypeTreeWarmup.fieldTypes(of: Model.self).isEmpty)
-        XCTAssertTrue(TypeTreeWarmup.fieldTypes(of: ((Int) -> Leaf).self).isEmpty)
-        XCTAssertTrue(TypeTreeWarmup.fieldTypes(of: Leaf?.self).isEmpty)
-        XCTAssertTrue(TypeTreeWarmup.fieldTypes(of: (any Shows).self).isEmpty)
-        XCTAssertTrue(TypeTreeWarmup.fieldTypes(of: Any.self).isEmpty)
-        XCTAssertTrue(TypeTreeWarmup.fieldTypes(of: AnyObject.self).isEmpty)
-        XCTAssertTrue(TypeTreeWarmup.fieldTypes(of: Leaf.Type.self).isEmpty)
-        XCTAssertTrue(TypeTreeWarmup.fieldTypes(of: Never.self).isEmpty)
-        // The class field is left out; the function and the optional are kept as types, with nothing inside.
-        XCTAssertEqual(names(TypeTreeWarmup.fieldTypes(of: Holder.self)), ["(Int) -> Leaf", "Optional<Leaf>"])
-    }
-
-    func testKindsSortedByTheMetadataWord() {
-        XCTAssertTrue(TypeTreeWarmup.isStructOrTuple(Leaf.self))
-        XCTAssertTrue(TypeTreeWarmup.isStructOrTuple((Int, Leaf).self))
-        XCTAssertTrue(TypeTreeWarmup.isStructOrTuple(Pair<Model, Int>.self))
-        for other: Any.Type in [Model.self, Leaf?.self, (any Shows).self, ((Int) -> Leaf).self, Any.self, Leaf.Type.self] {
-            XCTAssertFalse(TypeTreeWarmup.isStructOrTuple(other), "\(other)")
+    func testEveryOtherKindGivesNoElements() {
+        for other: Any.Type in [Leaf.self, Model.self, Leaf?.self, (any Shows).self, ((Int) -> Leaf).self, Any.self,
+                                AnyObject.self, Leaf.Type.self, Never.self, Void.self, Pair<Int, Int>.self] {
+            XCTAssertTrue(TypeTreeWarmup.tupleElementTypes(of: other).isEmpty, "\(other)")
         }
     }
 
-    /// A struct with an existential field: the walk reaches the existential type and must not read inside it.
-    func testAWalkThroughExistentialFieldsDoesNotCrash() {
-        struct Boxed { var any: Any; var shows: any Shows; var error: (any Error)? }
-        let result = TypeTreeWarmup.walk(roots: [Boxed.self], limit: 100)
-        XCTAssertFalse(result.stoppedEarly)
-        XCTAssertGreaterThanOrEqual(result.types, 4)
-    }
-
-    func testWalkFollowsFieldsAndChildrenEachTypeOnce() {
+    func testWalkFollowsTuplesAndChildrenEachTypeOnce() {
         var order: [String] = []
-        let result = TypeTreeWarmup.walk(roots: [Screen.self, Screen.self], limit: 100, children: shown) {
+        let result = TypeTreeWarmup.walk(roots: [Screen.self, Screen.self], limit: 100, children: children) {
             order.append(String(describing: $0))
         }
-        XCTAssertFalse(result.stoppedEarly)
-        XCTAssertEqual(result.types, order.count)
-        // Breadth first: the root, its fields in order, then what `children` added; the duplicate root is dropped.
-        XCTAssertEqual(Array(order.prefix(4)), ["Screen", "String", "(Leaf, Bool)", "Pair<Leaf, String>"])
-        XCTAssertTrue(order.contains("Leaf") && order.contains("Int") && order.contains("Bool"))
-        // Every type once, the associated type reached only through `children`.
-        XCTAssertEqual(Set(order).count, order.count)
-        XCTAssertTrue(order.contains("Pair<Leaf, String>"))
+        XCTAssertEqual(result, .init(types: 5, stoppedEarly: false))
+        // Breadth first; the duplicate root, and the Leaf reached twice, are visited once.
+        XCTAssertEqual(order, ["Screen", "Pair<Leaf, (Leaf, Bool)>", "Leaf", "(Leaf, Bool)", "Bool"])
     }
 
     func testWalkStopsAtTheLimitAndWhenAsked() {
-        XCTAssertEqual(TypeTreeWarmup.walk(roots: [Screen.self], limit: 3, children: shown),
+        XCTAssertEqual(TypeTreeWarmup.walk(roots: [Screen.self], limit: 3, children: children),
                        .init(types: 3, stoppedEarly: true))
         var asked = 0
         let stopped = TypeTreeWarmup.walk(roots: [Screen.self], limit: 100, shouldStop: { asked += 1; return asked > 2 },
-                                          children: shown)
+                                          children: children)
         XCTAssertEqual(stopped, .init(types: 2, stoppedEarly: true))
-    }
-
-    func testARecursiveFieldTypeEndsTheWalk() {
-        struct Node { var next: [Node]; var value: Int }
-        let result = TypeTreeWarmup.walk(roots: [Node.self], limit: 1_000)
-        XCTAssertFalse(result.stoppedEarly)
-        XCTAssertLessThan(result.types, 50)
     }
 }

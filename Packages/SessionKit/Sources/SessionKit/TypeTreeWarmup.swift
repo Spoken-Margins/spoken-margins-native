@@ -1,5 +1,3 @@
-@_spi(Reflection) import Swift
-
 /// Walks a tree of types so the Swift runtime does its one-time work for each of them ahead of time, on whichever thread
 /// calls it (#5741).
 ///
@@ -9,10 +7,11 @@
 /// the runtime's cache scans the app's conformance records, and its answer is then cached for the whole process. So
 /// doing the same lookups earlier, off the main thread, leaves the player's first draw with cache hits.
 ///
-/// This type knows nothing of SwiftUI. It visits each type once, starting from `roots`: every stored field's type
-/// (structs and tuples; classes, enums, functions and existentials have none it reads), plus whatever `children` adds,
-/// which is where the app hands back a view's `Body` type. Touching a generic type's metadata instantiates it and checks
-/// its generic requirements, which is the lookup work; `visit` adds the app's own casts.
+/// This type knows nothing of SwiftUI. It visits each type once, starting from `roots`: a tuple's element types, plus
+/// whatever `children` adds, which is where the app hands back a view's `Body` type and a container's content types.
+/// Touching a generic type's metadata instantiates it and checks its generic requirements, which is the lookup work;
+/// `visit` adds the app's own casts. It reads no struct's fields: the stdlib's field walk (`_forEachField`) is not in
+/// Apple's SDK, and the runtime's field records need its private name demangler.
 public enum TypeTreeWarmup {
     public struct Result: Equatable, Sendable {
         /// Types visited.
@@ -48,30 +47,32 @@ public enum TypeTreeWarmup {
             next += 1
             visited += 1
             visit(type)
-            fieldTypes(of: type).forEach(enqueue)
+            tupleElementTypes(of: type).forEach(enqueue)
             children(type).forEach(enqueue)
         }
         return Result(types: visited, stoppedEarly: false)
     }
 
-    /// The types of a struct's or a tuple's stored fields, in order. Empty for every other kind of type: classes are
-    /// left out on purpose (a view tree holds its models by reference, and walking a model's fields warms nothing a
-    /// view needs).
-    public static func fieldTypes(of type: Any.Type) -> [Any.Type] {
-        // `_forEachField` dereferences a value for an existential type and crashes, so only structs and tuples go in.
-        guard isStructOrTuple(type) else { return [] }
-        var types: [Any.Type] = []
-        _ = _forEachField(of: type, options: []) { _, _, fieldType, kind in
-            if kind != .class { types.append(fieldType) }
-            return true
+    /// A tuple type's element types, in order; empty for any other type. A `ViewBuilder` block of several views is a
+    /// `TupleView` of a tuple, so this is how the walk reaches each of them.
+    ///
+    /// Read from the tuple's metadata, whose layout the Swift ABI fixes (`TargetTupleTypeMetadata`): the kind word
+    /// (0x301), the element count, the labels pointer, then one (type metadata, offset) pair per element, all
+    /// pointer-sized. Only a tuple's metadata is read this way: the kind word is checked first.
+    public static func tupleElementTypes(of type: Any.Type) -> [Any.Type] {
+        guard isTuple(type) else { return [] }
+        let base = unsafeBitCast(type, to: UnsafeRawPointer.self)
+        let word = MemoryLayout<UInt>.size
+        let count = base.load(fromByteOffset: word, as: Int.self)
+        guard count >= 0, count < 1_000 else { return [] }
+        return (0..<count).map { index in
+            base.load(fromByteOffset: 3 * word + index * 2 * word, as: Any.Type.self)
         }
-        return types
     }
 
-    /// The type metadata's kind word, which the Swift ABI fixes: 0x200 a struct, 0x301 a tuple. A class's first word is
-    /// its isa pointer on Apple platforms, far above both.
-    static func isStructOrTuple(_ type: Any.Type) -> Bool {
-        let kind = unsafeBitCast(type, to: UnsafeRawPointer.self).load(as: UInt.self)
-        return kind == 0x200 || kind == 0x301
+    /// The type metadata's kind word, which the Swift ABI fixes: 0x301 for a tuple. A class's first word is its isa
+    /// pointer on Apple platforms, far above it.
+    static func isTuple(_ type: Any.Type) -> Bool {
+        unsafeBitCast(type, to: UnsafeRawPointer.self).load(as: UInt.self) == 0x301
     }
 }

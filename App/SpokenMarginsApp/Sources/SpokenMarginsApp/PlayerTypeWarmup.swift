@@ -8,8 +8,8 @@ import SessionKit
 /// Release): SwiftUI built the player's views for the first time, and the runtime's first-use conformance lookups for
 /// them (`swift_conformsToProtocol…`, `_checkGenericRequirements`) scanned the app's conformance records under
 /// whichever view asked first. Those answers are cached for the process, so this walks the same types on a utility
-/// queue soon after launch: each view's `Body` type, each modifier's, their stored fields, and the `DynamicProperty`
-/// check SwiftUI makes on every field. The player's first draw then finds them cached.
+/// queue soon after launch: each view's `Body` type, each modifier's, the content types of the containers below, and a
+/// `DynamicProperty` cast on each, as SwiftUI makes on a view's fields. The player's first draw then finds them cached.
 ///
 /// It reads only type metadata: no view is made, no body runs, nothing touches the model. What it did goes to
 /// Diagnostics as `warmup.player` (types walked, milliseconds, whether it stopped early).
@@ -56,8 +56,8 @@ enum PlayerTypeWarmup {
         return ["types": "\(result.types)", "ms": "\(ms)", "stoppedEarly": "\(result.stoppedEarly)"]
     }
 
-    /// What a type adds beyond its stored fields: a view's or a modifier's `Body`, and the content types the
-    /// containers below keep only inside a closure.
+    /// What a type leads to: a view's or a modifier's `Body`, and a container's content types. (A tuple's elements, the
+    /// views of a `ViewBuilder` block, the walk finds itself.)
     nonisolated static func children(of type: Any.Type) -> [Any.Type] {
         var found: [Any.Type] = []
         if let view = type as? any View.Type { found.append(bodyType(of: view)) }
@@ -70,7 +70,8 @@ enum PlayerTypeWarmup {
     private nonisolated static func bodyType<M: ViewModifier>(of _: M.Type) -> Any.Type { M.Body.self }
 }
 
-/// A SwiftUI container whose content type a field walk can't reach: it keeps the content in a closure, or in an enum.
+/// A SwiftUI container and the generic content types it holds. The walk reads no struct's fields (#5741: the stdlib's
+/// field walk isn't in Apple's SDK), so a container it should go into names its content here.
 protocol PlayerTypeWarmupContainer {
     static var warmupContent: [Any.Type] { get }
 }
@@ -94,9 +95,6 @@ extension ForEach: PlayerTypeWarmupContainer {
 extension ScrollViewReader: PlayerTypeWarmupContainer {
     static var warmupContent: [Any.Type] { [Content.self] }
 }
-
-// The containers below also keep their content in stored fields, which the walk reads when the framework's types carry
-// reflection metadata. Naming them as well keeps the walk going down the tree if they don't.
 
 extension ModifiedContent: PlayerTypeWarmupContainer {
     static var warmupContent: [Any.Type] { [Content.self, Modifier.self] }
@@ -124,4 +122,32 @@ extension Group: PlayerTypeWarmupContainer {
 
 extension ScrollView: PlayerTypeWarmupContainer {
     static var warmupContent: [Any.Type] { [Content.self] }
+}
+
+extension LazyVStack: PlayerTypeWarmupContainer {
+    static var warmupContent: [Any.Type] { [Content.self] }
+}
+
+extension LazyHStack: PlayerTypeWarmupContainer {
+    static var warmupContent: [Any.Type] { [Content.self] }
+}
+
+extension ViewThatFits: PlayerTypeWarmupContainer {
+    static var warmupContent: [Any.Type] { [Content.self] }
+}
+
+extension Button: PlayerTypeWarmupContainer {
+    static var warmupContent: [Any.Type] { [Label.self] }
+}
+
+extension Label: PlayerTypeWarmupContainer {
+    static var warmupContent: [Any.Type] { [Title.self, Icon.self] }
+}
+
+extension Menu: PlayerTypeWarmupContainer {
+    static var warmupContent: [Any.Type] { [Label.self, Content.self] }
+}
+
+extension Toggle: PlayerTypeWarmupContainer {
+    static var warmupContent: [Any.Type] { [Label.self] }
 }
