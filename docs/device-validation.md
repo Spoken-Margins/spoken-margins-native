@@ -11,7 +11,7 @@ Since 2026-12-12 the owner's iPhone gets its everyday builds from TestFlight (hi
 
 1. The fix merges into `main`.
 2. `main-t3` (every app test on a hosted Mac, about 55 minutes) and `release-launch` (a Release build opened on a simulator held to an iPhone's 1 MB main stack, about 90 to 105 minutes, #6028) pass on that exact commit. `main-t3` runs every 3 hours and after a push.
-3. `.github/workflows/testflight-owner.yml` runs at 10:00 and 22:00 UTC. It takes the newest `main` commit that passed both checks, skips it when no app code changed, archives and uploads it internal-only (about 30 minutes, then Apple's processing), and gives it to the group "Owner builds", which holds only him.
+3. `.github/workflows/testflight-owner.yml` runs at 10:00 and 22:00 UTC, started by the VPS dispatch backstop (`ops/dispatch-backstop/`; the workflow has no `schedule:` of its own). It takes the newest `main` commit that passed both checks, skips it when no app code changed, archives and uploads it internal-only (about 30 minutes, then Apple's processing), and gives it to the group "Owner builds", which holds only him.
 4. TestFlight offers the build on his phone.
 
 Today that is roughly 3 to 15 hours from merge to TestFlight (an estimate from the run times measured on 2026-12-11 and 12-12, not a measured end-to-end figure), most of it waiting for the gate and the next slot; #6176 cuts the gate time. When a fix can't wait for the slot, a session starts `testflight-owner` by hand (`workflow_dispatch`); it uploads only a commit that passed the gate, as the slot does. Moving from a Mac-built development build to TestFlight kept his whole Library (`02c2160` to 38.2, 2026-12-12). Deleting the app and reinstalling it still loses the Library.
@@ -24,6 +24,7 @@ For when something goes wrong with TestFlight, or a fix is needed on the phone b
 - **Install:** plug the iPhone in with a cable, unlock it, and double-click **Install Spoken Margins on iPhone** on the Desktop (a copy of `scripts/install-phone-build.command`), or run `xcrun devicectl device install app --device <phone> <app>`. It installs over the app, so the Library stays; it never uninstalls. It then opens that build's `test-plan.md`. The installer also installs the Watch app when the Watch is awake and near the phone (#3530).
 - **Where builds live:** `~/SpokenMargins-phone/`, one folder per build (`<date-time>-<sha7>`), a `latest` link, and `installed.txt` (the commit on the phone). The three newest builds are kept.
 - **Name the build in issues:** Settings > Version reads `0.1 (29) · 1a2b3c4`; the last part is the commit. Label phone-found issues `found-on-phone`.
+- **Knowing it worked:** a by-hand build still posts a Mac notification ("Spoken Margins: new phone build") and writes `test-plan.md`; a signing failure posts "phone build needs you". The daily phone plan (`scripts/daily-phone-plan`) reuses the newest build in `~/SpokenMargins-phone/latest`, which is now only a by-hand one.
 - **If signing fails:** the build prints what to click (keychain "Always Allow", Xcode > Settings > Accounts) and leaves `~/SpokenMargins-phone/last-failure.log`.
 - **After a side-load,** the next TestFlight build installs over it and keeps the Library, as on 2026-12-12.
 
