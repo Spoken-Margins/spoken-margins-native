@@ -226,6 +226,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                             node.identifier.map { Self.cardButtons.contains($0) } == true && card.intersects(node.frame)
                         }.map(\.frame.minY).min()
                         let detail = nodes.first(where: { $0.identifier == "marginCard.detail" })?.frame
+                        print("DIAG5707 \(place): card \(card) dock \(dock) detail \(String(describing: detail)) firstButton \(String(describing: firstButton)) scroll \(Self.hasScrollingWords(in: card, window: mounted.window)) ids \(nodes.filter { card.intersects($0.frame) }.map { "\($0.identifier ?? "-")@\($0.frame)" })")
                         if card.maxY > dock.minY + 0.5 {
                             problem = "the card ends at y \(card.maxY), under the dock's top at \(dock.minY): its buttons are covered"
                         } else if let detail, let firstButton, detail.maxY > firstButton + 0.5,
