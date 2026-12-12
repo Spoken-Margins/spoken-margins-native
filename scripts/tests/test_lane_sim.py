@@ -1,5 +1,6 @@
 import datetime
 import json
+import io
 import os
 from pathlib import Path
 import signal
@@ -421,6 +422,34 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual(released, ['T1', 'T2'])  # the stalled one deleted; the fresh one shut down and kept
         self.assertEqual(list(devices), ['T2'])
         self.assertIn('recovered', posted.call_args.args[2])
+
+    def test_a_refused_create_on_a_hosted_runner_restarts_coresimulator_once_and_retries(self):
+        """#5570: a hosted Mac listed iOS 26.5 as available, then `simctl create` said "Invalid runtime" (exit 145)."""
+        for hosted, booted in (('1', set()), ('', set()), ('1', {'OTHER'})):
+            with self.subTest(hosted=hosted, booted=booted):
+                calls = []
+
+                def command(args, **kw):
+                    calls.append(args[2:])
+                    if args[2] == 'create' and sum(c[0] == 'create' for c in calls) == 1:
+                        raise subprocess.CalledProcessError(145, args)
+                    return 'UDID' if args[2] == 'create' else ''
+
+                with mock.patch.dict(os.environ, {'SM_LANE_GITHUB_HOSTED': hosted}), \
+                        mock.patch.object(lane_sim, 'bounded_output', side_effect=command), \
+                        mock.patch.object(lane_sim, 'ensure_simctl_ready'), \
+                        mock.patch.object(lane_sim, 'booted_udids', return_value=booted), \
+                        mock.patch.object(lane_sim.subprocess, 'run') as ran:
+                    if hosted and not booted:
+                        self.assertEqual(lane_sim.create_device('T', 'phone', 'iOS-26-5', out=io.StringIO()), 'UDID')
+                        self.assertEqual(ran.call_args.args[0],
+                                         ['killall', '-9', 'com.apple.CoreSimulator.CoreSimulatorService'])
+                        self.assertEqual([c[0] for c in calls], ['create', 'list', 'create'])
+                    else:
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            lane_sim.create_device('T', 'phone', 'iOS-26-5', out=io.StringIO())
+                        ran.assert_not_called()  # a shared lane Mac, or a booted simulator, is never killed
+                        self.assertEqual([c[0] for c in calls], ['create'])
 
     def test_unsafe_missing_or_incompatible_templates_are_never_cloned(self):
         runtime = 'runtime'
