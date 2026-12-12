@@ -218,10 +218,34 @@ struct PlaybackScreen: View {
         model.isFirstMarginPromptShowing && selectedPane == .now
     }
 
-    /// The prompt sits under what is playing, before the tour coach (#5602), not at the top of the stack.
+    /// Where the prompt goes for this layout: in the page for audio, pinned above it for text (#5694).
+    private var firstMarginPromptPlacement: FirstMarginPromptPlacement {
+        FirstMarginPromptPlacement.choose(for: nowLayout)
+    }
+
+    /// For audio the prompt sits under what is playing, before the tour coach (#5602), not at the top of the stack.
     @ViewBuilder
     private var firstMarginPrompt: some View {
-        if model.isFirstMarginPromptShowing { FirstMarginPromptCard() }
+        if model.isFirstMarginPromptShowing, firstMarginPromptPlacement == .inPage { FirstMarginPromptCard() }
+    }
+
+    /// For text the prompt is pinned above the page, an inset of the scroll view as Back to playing's band is: reading
+    /// follow scrolls the page to the playing sentence, and a card inside the page was carried out of view within a
+    /// second of appearing (#5694). The same card, on the screen's own opaque colour so no text shows through behind it.
+    private var pinnedFirstMarginPrompt: some View {
+        VStack(spacing: 0) {
+            if model.isFirstMarginPromptShowing, firstMarginPromptPlacement == .pinnedAbovePage {
+                FirstMarginPromptCard()
+                    .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
+                    .padding(.top, 10)
+                    .padding(.bottom, 8)
+                    .frame(maxWidth: 620)
+                    .frame(maxWidth: .infinity)
+                    .background(AppColors.listeningBackground)
+                    .motionTransition(.opacity)
+            }
+        }
+        .motionAnimation(.smooth(duration: 0.2), value: model.isFirstMarginPromptShowing)
     }
 
     private var leadingControlPane: PlaybackLeadingControl.Pane {
@@ -248,6 +272,8 @@ struct PlaybackScreen: View {
         // view's frame. With the band standing under the scroll view instead, in a stack
         // or in a layout of our own, the app or its layout test hung while the scene's lazy list placed rows.
         nowScrollView(proxy: proxy)
+            // The first-Margin prompt in a text scene: above the page, where following the text can't move it (#5694).
+            .safeAreaInset(edge: .top, spacing: 0) { pinnedFirstMarginPrompt }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 // Only for this item's own scene: not for a podcast, nor while another item plays.
                 NowBackToPlayingBand(
@@ -290,7 +316,6 @@ struct PlaybackScreen: View {
                 case .noteWords:
                     if noteIsLoaded, case .partial = noteTranscript.availability { notePartialWordsLine }
                     recentMarginPreview
-                    firstMarginPrompt
                     guidedCoach
                     PlaybackLivePassageView(
                         scene: nowScene, proxy: proxy,
@@ -305,7 +330,6 @@ struct PlaybackScreen: View {
                 case .text:
                     // Below a long scene these would be out of reach, so they sit above the text (#4453).
                     recentMarginPreview
-                    firstMarginPrompt
                     guidedCoach
                     PlaybackLivePassageView(scene: nowScene, proxy: proxy) { offset in
                         sourceTextTarget = PlaybackTextReaderTarget.resolve(
