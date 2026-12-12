@@ -87,3 +87,50 @@ extension EnvironmentValues {
         set { self[FeedbackBannerHoldKey.self] = newValue }
     }
 }
+
+/// The controls a floating banner must not cover, such as a Paste (#6208). Each one reports its frame on screen here,
+/// and the banner moves down below any it would sit on (`FeedbackBannerSurroundings.downwardShift`). The root holds one
+/// for the app's screens and a sheet that mirrors the banner holds its own, so a control under a sheet can't move the
+/// sheet's banner.
+@MainActor
+@Observable
+final class FeedbackKeepClearRegistry {
+    private(set) var bands: [UUID: FeedbackBannerSurroundings.Band] = [:]
+
+    func set(_ id: UUID, frame: CGRect?) {
+        // Whole points, so a scroll that moves a row by a fraction doesn't redraw the banner.
+        let band = frame.flatMap { $0.isEmpty ? nil : FeedbackBannerSurroundings.Band(top: $0.minY.rounded(), bottom: $0.maxY.rounded()) }
+        if bands[id] != band { bands[id] = band }
+    }
+}
+
+private struct FeedbackKeepClearKey: EnvironmentKey {
+    static let defaultValue: FeedbackKeepClearRegistry? = nil
+}
+
+extension EnvironmentValues {
+    var feedbackKeepClear: FeedbackKeepClearRegistry? {
+        get { self[FeedbackKeepClearKey.self] }
+        set { self[FeedbackKeepClearKey.self] = newValue }
+    }
+}
+
+/// Marks a control the floating banner must keep clear of (#6208).
+private struct FeedbackBannerKeepClear: ViewModifier {
+    @Environment(\.feedbackKeepClear) private var registry
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                registry?.set(id, frame: frame)
+            }
+            .onDisappear { registry?.set(id, frame: nil) }
+    }
+}
+
+extension View {
+    /// A floating banner never covers this view: it moves down below it (#6208). For controls the listener must reach
+    /// while a banner may be up, such as a Paste.
+    func feedbackBannerKeepClear() -> some View { modifier(FeedbackBannerKeepClear()) }
+}

@@ -64,6 +64,28 @@ final class FeedbackBannerTests: XCTestCase {
         XCTAssertEqual(model.screen, .playback)
     }
 
+    /// #6208 (Cole's pasted podcast): once the added item is started another way, its Play now is done, so the root takes
+    /// the banner away; and an add reported while that item already plays shows no banner at all.
+    func testPlayNowIsDoneOnceTheAddedItemStartsAndIsNeverShownOverIt() throws {
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+        model.resetAndSeed()
+        model.declineCurrentTerms()
+        model.importTitle = "Pasted Episode"
+        model.importText = "An item the listener adds, then opens and starts from its row."
+        model.importTextItem(startListening: false)
+        XCTAssertEqual(model.feedbackEvent?.action?.title, "Play now")
+        XCTAssertFalse(model.feedbackActionIsDone)
+
+        let added = try XCTUnwrap(model.libraryItems.first { $0.title == "Pasted Episode" })
+        model.startItem(id: added.id)
+        XCTAssertEqual(model.snapshot.itemId, added.id)
+        XCTAssertTrue(model.feedbackActionIsDone, "Play now over its own playing item is redundant")
+
+        model.dismissFeedback()
+        model.reportAddedToLibrary(title: "Pasted Episode", itemId: added.id)
+        XCTAssertNil(model.feedbackEvent, "An add whose next step is already done shows nothing")
+    }
+
     /// #784, #5876: with something in Now Playing, the message offers Play next instead; and a stale
     /// Play now tapped after something else started does nothing.
     func testAnAddDuringPlaybackKeepsTodaysMessageAndAStalePlayNowDoesNothing() throws {

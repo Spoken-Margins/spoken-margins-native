@@ -25,6 +25,9 @@ struct UserFeedbackEvent: Identifiable, Equatable {
         let accessibilityLabel: String
         let identifier: String
         let perform: @MainActor () -> Void
+        /// Whether the button is already done or offered on screen (Play now once something plays, Follow once followed).
+        /// The banner leaves as soon as it is, and an event that is done when reported never shows (#6208).
+        var isDone: (@MainActor () -> Bool)? = nil
     }
 
     var action: Action? = nil
@@ -86,13 +89,25 @@ extension Gate1AppModel {
 /// The app's top banner. Confirmations and warnings dismiss themselves and let taps through. An error
 /// stays until the listener closes it or retries (#310), so it takes taps, as does a confirmation
 /// with an action (#784).
+///
+/// #6208 (Cole, 2026-12-12: "not possible to dismiss", "covering something like the paste option"): every banner that takes
+/// taps shows its × and closes on a swipe up; it moves down below a control marked `feedbackBannerKeepClear()` (a Paste);
+/// and an ordinary-size success or warning is two lines at most.
 struct UserFeedbackBanner: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.feedbackDeliveryEffects) private var effects
     @Environment(\.feedbackBannerHold) private var hold
+    @Environment(\.feedbackKeepClear) private var keepClear
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AccessibilityFocusState private var focusedPart: Part?
+    @State private var dragOffset: CGFloat = 0
+    /// Where the banner sits before any move, in screen points, measured before the keep-clear offset is applied.
+    @State private var restingBand: FeedbackBannerSurroundings.Band?
+    /// The bottom of the space the floating banner may use, in screen points.
+    @State private var spaceBottom: Double = .infinity
     let feedback: UserFeedbackEvent
+    /// False for the sticky error above the content, which pushes the content down and never moves (`StickyTopBanners`).
+    var floats = true
 
     private enum Part: Hashable { case message, action }
 
@@ -109,19 +124,65 @@ struct UserFeedbackBanner: View {
     /// At accessibility sizes the message gets the full width and the buttons move to their own row (#1935).
     private var largeText: Bool { dynamicTypeSize.isAccessibilitySize }
 
+    /// Whether the banner takes taps; one that does can always be closed (#6208).
+    private var takesTaps: Bool {
+        FeedbackBannerSurroundings.takesTaps(
+            kind: feedback.kind, offersAction: feedback.action != nil, staysUntilDismissed: staysUntilDismissed)
+    }
+
+    /// How far the banner moves down to keep clear of a Paste or other marked control (#6208).
+    private var keepClearShift: CGFloat {
+        guard floats, let restingBand, let keepClear, !keepClear.bands.isEmpty else { return 0 }
+        return CGFloat(FeedbackBannerSurroundings.downwardShift(
+            banner: restingBand, keepClear: Array(keepClear.bands.values), limit: spaceBottom))
+    }
+
     var body: some View {
+        if floats {
+            // The frame fills the overlay only to learn how far down the banner may move; empty space takes no taps.
+            card
+                .frame(maxHeight: .infinity, alignment: .top)
+                .onGeometryChange(for: Double.self) { Double($0.frame(in: .global).maxY.rounded()) } action: { bottom in
+                    if spaceBottom != bottom { spaceBottom = bottom }
+                }
+        } else {
+            card
+        }
+    }
+
+    private var card: some View {
         bannerLayout
-            .padding(12)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
             .foregroundStyle(AppColors.text)
             .background(.regularMaterial)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppColors.border))
             .padding(.top, 44)
-            .allowsHitTesting(feedback.kind == .error || feedback.action != nil || staysUntilDismissed)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                // The card itself is below the 44 pt top padding.
+                let band = FeedbackBannerSurroundings.Band(top: (frame.minY + 44).rounded(), bottom: frame.maxY.rounded())
+                if restingBand != band { restingBand = band }
+            }
+            .offset(y: keepClearShift + min(0, dragOffset))
+            .motionAnimation(.easeOut(duration: 0.2), value: keepClearShift)
+            .allowsHitTesting(takesTaps)
             .simultaneousGesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { _ in hold?.setTouched(true) }
                     .onEnded { _ in hold?.setTouched(false) }
+            )
+            // A swipe up closes it; the card follows the finger up, never down (#6208).
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 12)
+                    .onChanged { value in dragOffset = value.translation.height }
+                    .onEnded { value in
+                        if FeedbackBannerSurroundings.swipeCloses(
+                            translation: value.translation.height, predictedEnd: value.predictedEndTranslation.height) {
+                            model.dismissFeedback(id: feedback.id)
+                        }
+                        withMotion(.easeOut(duration: 0.2)) { dragOffset = 0 }
+                    }
             )
             .onChange(of: focusedPart) { _, part in hold?.setFocused(part != nil) }
             .onDisappear { hold?.reset() }
@@ -152,11 +213,13 @@ struct UserFeedbackBanner: View {
                 .modifier(DraftBannerIconRise(active: feedback.symbol == "doc.on.doc", id: feedback.id))
             Text(feedback.message)
                 .font(.subheadline.weight(.semibold))
-                .lineLimit(largeText ? nil : (feedback.kind == .error ? 6 : 3))
+                .lineLimit(FeedbackBannerSurroundings.messageLineLimit(kind: feedback.kind, accessibilitySize: largeText))
+                .truncationMode(.middle) // "Added Losing The Human… Arts to Library." keeps what happened at both ends
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
         }
         .accessibilityElement(children: .combine)
+        .accessibilityAction(.escape) { if takesTaps { model.dismissFeedback(id: feedback.id) } } // two-finger scrub (#6208)
         .accessibilityFocused($focusedPart, equals: .message)
         .accessibilityIdentifier("app.feedback.banner")
     }
@@ -185,7 +248,7 @@ struct UserFeedbackBanner: View {
             .frame(minHeight: largeText ? 44 : nil)
             .accessibilityIdentifier("app.feedback.retry")
         }
-        if feedback.kind == .error || staysUntilDismissed {
+        if takesTaps {
             Button {
                 model.dismissFeedback(id: feedback.id)
             } label: {
@@ -222,12 +285,15 @@ struct UserFeedbackBanner: View {
 /// change, so a sheet opened while an error was already up showed nothing, and the error never times out (#3858).
 struct SheetFeedbackPresentation: ViewModifier {
     @EnvironmentObject private var model: Gate1AppModel
+    /// The sheet's own keep-clear controls; the root's, under the sheet, can't move this copy (#6208).
+    @State private var keepClear = FeedbackKeepClearRegistry()
 
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .top) {
                 if let feedback = model.feedbackEvent { UserFeedbackBanner(feedback: feedback).padding(.horizontal, 16) }
             }
+            .environment(\.feedbackKeepClear, keepClear)
     }
 }
 

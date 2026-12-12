@@ -7,6 +7,7 @@ struct AppFeedbackPresentation: ViewModifier {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.feedbackDeliveryEffects) private var effects
     @State private var hold = FeedbackBannerHold()
+    @State private var keepClear = FeedbackKeepClearRegistry()
 
     func body(content: Content) -> some View {
         let event = model.recordingNavigationIsLocked ? nil : model.feedbackEvent
@@ -17,6 +18,12 @@ struct AppFeedbackPresentation: ViewModifier {
                 guard let event else { return }
                 await deliver(event)
             }
+            // The banner's button got done another way (the listener opened or started the item, or followed the show):
+            // the banner goes at once instead of offering a tap that does nothing (#6208).
+            .onChange(of: model.feedbackActionIsDone) { _, done in
+                if done, let id = model.feedbackEvent?.id { model.dismissFeedback(id: id) }
+            }
+            .environment(\.feedbackKeepClear, keepClear)
     }
 
     private func deliver(_ event: UserFeedbackEvent) async {
@@ -62,7 +69,7 @@ struct StickyTopBanners: View {
                     SourceOperationBanner(message: progressMessage)
                 }
                 if let feedback = errorFeedback {
-                    UserFeedbackBanner(feedback: feedback)
+                    UserFeedbackBanner(feedback: feedback, floats: false)
                 }
                 if let undo = model.trashUndo {
                     TrashUndoBanner(undo: undo)
