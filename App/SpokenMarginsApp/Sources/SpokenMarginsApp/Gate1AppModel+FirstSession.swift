@@ -9,7 +9,7 @@ extension Gate1AppModel {
 
     /// This install started on this build or later with an empty Library and no earlier run. Never under unit tests.
     var isFirstSessionEligible: Bool {
-        !Self.isRunningUnitTests && UserDefaults.standard.bool(forKey: FirstSession.eligibleKey)
+        !Self.isRunningUnitTests && DefaultsCache.standard(FirstSession.eligibleKey).bool
     }
 
     /// Expert tools wait while this is on: the Add sheet's extra ways in, Listening options' chatbot panel.
@@ -64,7 +64,7 @@ extension Gate1AppModel {
     // MARK: Getting started
 
     var gettingStartedOrder: [GettingStarted.Row] {
-        GettingStarted.rows(pickedTile: UserDefaults.standard.string(forKey: GettingStarted.pickedTileKey)
+        GettingStarted.rows(pickedTile: DefaultsCache.standard(GettingStarted.pickedTileKey).string
             .flatMap(FirstRunGuide.Tile.init(rawValue:)))
     }
 
@@ -81,11 +81,11 @@ extension Gate1AppModel {
     var gettingStartedOpenRows: [GettingStarted.Row] {
         GettingStarted.openRows(
             order: gettingStartedOrder, ticks: gettingStartedTicks,
-            shownTickedOnce: GettingStarted.rows(stored: UserDefaults.standard.stringArray(forKey: GettingStarted.shownTickedKey)))
+            shownTickedOnce: GettingStarted.rows(stored: DefaultsCache.standard(GettingStarted.shownTickedKey).stringArray))
     }
 
     var isGettingStartedDismissed: Bool {
-        UserDefaults.standard.bool(forKey: GettingStarted.dismissedKey)
+        DefaultsCache.standard(GettingStarted.dismissedKey).bool
     }
 
     /// The rows one Library appearance draws, and stores what it showed ticked so those are gone from the next. None,

@@ -95,6 +95,7 @@ struct SpokenMarginsApp: App {
             SpeechAskController.installGate()
         }
         let model = Gate1AppModel.makeApplicationModel()
+        DefaultsCache.primeModelPreferences() // read off the main thread before any screen draws (#5741)
         // Memory use and memory kills, in Diagnostics (#122). Unit tests keep nothing on disk.
         let pinnedDiagnostics = PinnedDiagnostics(diagnostics: model.runtimeDiagnostics)
         LaunchRecorder.shared?.attach { key, value in pinnedDiagnostics.set(key, value) }
