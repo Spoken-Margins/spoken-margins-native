@@ -3,9 +3,9 @@ import SessionKit
 
 /// "Mark complete" on the playback screen, once the listener is past the end of the body (#2393): the first
 /// reference list or back matter of a text or PDF, or three quarters of the way through anything without one.
-/// Before then it takes no room. Mark complete is the Library swipe's action, so it has the same undo. Share and
-/// Export are not here: they live in the row under play at every point in the item, so Share stays after Mark complete
-/// turns the row complete (owner, 2026-10-31) without a second Share on screen (#5601).
+/// Before then it takes no room. Mark complete is the Library swipe's action, so it has the same undo. On Now upright it
+/// leads the end line, with Export and Share beside it (#6166, `PlaybackScreen.nowEndLineView`); those two stay after
+/// Mark complete turns the row complete (owner, 2026-10-31) and once the item finishes.
 ///
 /// The playback screen computes `presence` on each playback tick (it follows the clock) and passes it in, so this
 /// view's body runs when the answer changes. A view that shows nothing does not get `onAppear`, `onChange` or a

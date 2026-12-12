@@ -38,7 +38,7 @@
             {
               "do": "tap",
               "label": "Library",
-              "marker": "\"playback.home.button",
+              "marker": "PlaybackLeadingControl.libraryExitIdentifier",
               "file": "PlaybackScreen.swift"
             },
             {
@@ -52,14 +52,20 @@
         {
           "route": "From the playing item, via Item options",
           "start": "Playback screen",
-          "budget": 4,
+          "budget": 5,
           "leavesScreen": true,
           "steps": [
             {
               "do": "tap",
-              "label": "More",
-              "marker": "\"playback.options.button",
-              "file": "PlaybackScreen.swift"
+              "label": "More (the ⋯ at the top right, #6166)",
+              "marker": "\"playback.paneMenu.button",
+              "file": "PlaybackPaneMenu.swift"
+            },
+            {
+              "do": "tap",
+              "label": "Listening options",
+              "marker": "\"playback.paneMenu.options",
+              "file": "PlaybackPaneMenu.swift"
             },
             {
               "do": "tap",

@@ -127,13 +127,14 @@ struct PlaybackScreen: View {
     /// looks first: the top-left corner on every tab (#5329).
     private func libraryExitButton() -> some View {
         Button(action: model.openLibrary) {
-            Image(systemName: "chevron.left").font(.body.weight(.semibold)).minimumTapTarget()
+            // The Library's own glyph, not a back chevron (#6166): this has always opened the Library (`openLibrary`),
+            // and the row under play that drew a second Library button is gone, so the owner asked for one, here.
+            Image(systemName: "books.vertical").font(.body.weight(.semibold)).minimumTapTarget()
         }
         // On the always-dark plate the default tint is too dark in light mode (#3733); the tint is set on the button, never a container.
         .tint(AppColors.listeningAccent)
-        // "Back to Library", not "Library": the bottom row's Library button is on screen too, and a swipe-through heard
-        // "Library" twice (#5036). The bottom button keeps its visible word as its name.
-        .accessibilityLabel("Back to Library")
+        // "Library" now that it is the only Library button on screen (#5036 named it "Back to Library" while there were two).
+        .accessibilityLabel("Library")
         .accessibilityHint("Leaves this screen. Playback keeps going.")
         .accessibilityIdentifier(PlaybackLeadingControl.libraryExitIdentifier)
     }
@@ -419,7 +420,7 @@ struct PlaybackScreen: View {
         .contentMargins(.bottom, pillFloatsOverPane ? CGFloat(NextMarginPillClearance.bottom(
             dockHidden: timelineDock.hidesDock, onNow: selectedPane == .now)) : 0, for: .scrollContent)
         .overlay(alignment: .bottomTrailing) {
-            if pillFloatsOverPane, !timelineDock.hidesDock, !(selectedPane == .now && nowBandShowsBackToPlaying) {
+            if pillDrawnOverPane {
                 NextMarginPill()
             }
         }
@@ -626,10 +627,13 @@ struct PlaybackScreen: View {
                         .accessibilityIdentifier("playback.findInText.button")
                     }
                 }
-                // Timeline and Margins draw the compact dock, so Share and the row's other controls are here (#5803).
-                // By pane, not by dock, so they stay while the Timeline editor hides the dock and the bar never shifts.
-                if selectedPane != .now, activeSplit == nil {
-                    ToolbarItemGroup(placement: .topBarTrailing) { paneTopRightButtons }
+                // Share and ⋯ at the top right of every pane (#5803; Now since #6166, the owner: "bring the share button
+                // and 3 dots to the Now tab"). By pane, not by dock, so they stay while the Timeline editor hides the dock
+                // and the bar never shifts.
+                if activeSplit == nil {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        if selectedPane == .now { nowTopRightButtons } else { paneTopRightButtons }
+                    }
                 }
             }
             .trackedSheet(isPresented: $isFindInTextPresented) {
@@ -753,6 +757,12 @@ struct PlaybackScreen: View {
     }
 
     private var pillFloatsOverPane: Bool { pillPlacement == .overPane }
+
+    /// Whether the floating pill is mounted over the pane: one value for the overlay and for the end line's Share
+    /// (#6166 audit on 4b667f7), so the end line never gives way to a pill that isn't drawn.
+    private var pillDrawnOverPane: Bool {
+        pillFloatsOverPane && !timelineDock.hidesDock && !(selectedPane == .now && nowBandShowsBackToPlaying)
+    }
 
     private var pillInColumnLane: Bool { pillPlacement == .columnLane && NextMarginPill.isShowing(model: model) }
 
@@ -964,15 +974,13 @@ struct PlaybackScreen: View {
                     .dockKeepsInView(activeSplit != nil)
             }
             // At large text in a short landscape window, the transport and every row under it stay in view (#5458).
+            // Upright, speed and Next in queue flank the transport and no row sits under it (#6166): Library is Back,
+            // Share and ⋯ are at the top right, and Export and Share come in with Mark complete under Add a Margin.
             // While a friend's Margin plays, the Margin row is the kept one instead (#6157, Test Desk on 6592e6e at AX5):
             // the dock gives way to her card (#5483) down to one row's height, and that row must be the way to answer
             // her. Her card's Skip this Margin stops her voice meanwhile; the transport is a scroll up.
-            playbackTransport(skim: activeSplit != nil).dockKeepsInView(activeSplit == nil && !keepsMarginRowInView)
-            if activeSplit == nil {
-                playbackDockBottomRow
-                    .foregroundStyle(.white)
-                    .buttonStyle(.plain)
-            } else if !nowRowFolded {
+            playbackTransport(skim: activeSplit != nil, flanks: activeSplit == nil).dockKeepsInView(activeSplit == nil && !keepsMarginRowInView)
+            if activeSplit != nil, !nowRowFolded {
                 splitNowRow
             }
             // On its side Mark complete is in Now's row, or in ⋯ once the row folds, never a row of its own (#5976).
@@ -1034,11 +1042,11 @@ struct PlaybackScreen: View {
         return PlaybackScrubberStatus(text: text, gaveUp: model.playbackStartGaveUp)
     }
 
-    /// Add a Margin with the pencil, and under it Mark complete on Now, or Return to Source while a friend's Margin plays.
-    /// The row stays while a friend's Margin plays, so the listener can answer it (#6157, the owner's 2026-10-25 call
-    /// that a Margin made then is a reply); only Skim, which refuses Margins, puts Return to Source in the row's place.
-    /// The compact dock draws the same rows without Mark complete, which is in its ⋯ (#5803); its diagnostics stay
-    /// mounted (#2968). `PlayerDockMarginRows` decides the rows.
+    /// Add a Margin with the pencil, and under it on Now the end line (Mark complete, Export, Share; #6166), or Return to
+    /// Source while a friend's Margin plays. The row stays while a friend's Margin plays, so the listener can answer it
+    /// (#6157, the owner's 2026-10-25 call that a Margin made then is a reply); only Skim, which refuses Margins, puts
+    /// Return to Source in the row's place. The compact dock draws the same rows without the end line, whose controls
+    /// are in its ⋯ (#5803); the diagnostics stay mounted (#2968). `PlayerDockMarginRows` decides the rows.
     @ViewBuilder
     private func dockMarginRows(compact: Bool) -> some View {
         let rows = PlayerDockMarginRows.rows(
@@ -1061,11 +1069,12 @@ struct PlaybackScreen: View {
                 // is always there, because a button that shows nothing gets no appear or change callbacks (#2968).
                 let completion = model.playbackCompletionPresence
                 marginRow.background { PlaybackMarkCompleteDiagnostics(presence: completion) }
-                if rows.contains(.markComplete) { PlaybackMarkCompleteButton(presence: completion) }
+                if rows.contains(.markComplete) { nowEndLineView(nowEndLine(completion: completion)) }
             } else {
                 // #142: once finished, the same spoken + written row as during playback, so the flow is finish, add a
-                // recap Margin, then Share, which is the row's Share directly above (#5601: no second Share here).
+                // recap Margin, then Export or Share on the end line under it (#6166).
                 marginRow
+                if model.snapshot.phase == .finished, !compact { nowEndLineView(nowEndLine(completion: .notYet)) }
             }
         }
         if rows.contains(.returnToSourceLine) {
@@ -1078,6 +1087,49 @@ struct PlaybackScreen: View {
             .buttonStyle(.plain)
             .accessibilityHint("Stops this Margin and plays on from where you were")
             .accessibilityIdentifier("importedCommentary.returnToSource")
+        }
+    }
+
+    /// What Now's end line draws (#6166, `PlayerNowControls.endLine`): nothing before Mark complete is offered, then Mark
+    /// complete, Export and Share together, Export and Share staying once it is tapped and once the item finishes. While
+    /// the floating pill is the end-of-item share callout (#6157), the line leaves its Share out: one share prompt.
+    private func nowEndLine(completion: PlaybackCompletionOffer.Presence) -> PlayerNowControls.EndLine {
+        PlayerNowControls.endLine(
+            completion: completion, finished: model.snapshot.phase == .finished, compact: activeSplit != nil,
+            friendMarginPlaying: model.playingImportedCommentary != nil,
+            skimPlaying: model.snapshot.skimBridgeState != nil, pillIsShareCallout: endSharePillShowing)
+    }
+
+    /// Whether the floating Margins pill is on screen as its end-of-item share callout (#6157): mounted over this pane
+    /// (`pillDrawnOverPane`, the overlay's own test) and in its `.share` shape, as `NextMarginPill` decides.
+    private var endSharePillShowing: Bool {
+        guard pillDrawnOverPane, !model.recordingNavigationIsLocked else { return false }
+        if case .share = MarginsTabSource(model: model).pillState(model: model) { return true }
+        return false
+    }
+
+    /// The end line under Add a Margin on Now (#6166): "Mark complete", then Export and Share, which the owner asked to
+    /// "come with it". Words at the standard sizes, where all three fit an iPhone SE; above them Export and Share are
+    /// 44 pt icons (VoiceOver still says "Export" and "Share Margins") and the line stops growing at accessibility3, the
+    /// cap the old row under play had (#5501). Fixed layouts, not ViewThatFits: the bounded dock measures its rows.
+    @ViewBuilder
+    private func nowEndLineView(_ line: PlayerNowControls.EndLine) -> some View {
+        if !line.isEmpty {
+            let words = dynamicTypeSize <= .large
+            HStack(spacing: words ? 20 : 14) {
+                if line.markComplete { PlaybackMarkCompleteButton(presence: .offered) }
+                if line.export { playbackExportButton(words: words) }
+                if line.share { playbackShareButton(words: words, onEndLine: true) }
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.white)
+            .buttonStyle(.plain)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .dynamicTypeSize(...PlaybackSecondaryControlsRow<EmptyView>.largestTypeSize)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("playback.endLine")
         }
     }
 
@@ -1095,123 +1147,6 @@ struct PlaybackScreen: View {
     private static let dockBottomPadding: CGFloat = 2
     /// How far the dock's background reaches below its rows, past any gap the bottom inset leaves under them.
     private static let dockBackgroundOverhang: CGFloat = 80
-
-    /// Library, speed, Export, Share and More under the transport, and Next while a queued item waits (#5357).
-    ///
-    /// This row is the player's only Share and its only Export, at every point in the item (#5601): the late Share
-    /// beside Mark complete and the finished-state Share under the Margin buttons are gone, and Export moved here out of
-    /// More. The owner asked three times for one Share on Now and an Export near the end of an item. A guard
-    /// (`scripts/tests/test_playback_one_share.py`) fails if a second Share or a second Export door comes back.
-    ///
-    /// The row takes words where they fit and icons where they don't. At accessibility1 to 3 Library, speed and More are
-    /// icons on the first line and Export and Share labelled on the second; at accessibility4 and 5 the five are icons on
-    /// one line. Next is a full-width line under them. These are plain buttons, which take taps only on what
-    /// they draw, and the speed and More frames sat outside their buttons: each was a target the size of its word (#430).
-    /// The 44 pt target is the label's.
-    @ViewBuilder
-    private var playbackDockBottomRow: some View {
-        let queueSkip = model.queueSkipControl
-        let queuedNext = queueSkip != .hidden ? model.chapterRowQueuedNextId : nil
-        let next = { (style: PlaybackQueueNextButton.Style) -> PlaybackQueueNextButton? in
-            guard let queuedNext else { return nil }
-            return PlaybackQueueNextButton(style: style, queuedTitle: model.queuedTitle(queuedNext),
-                                           isDisabled: queueSkip == .disabled) {
-                model.playNextQueuedItem(expectedId: queuedNext) // the id drawn, so a late tap starts nothing
-            }
-        }
-        if !dynamicTypeSize.isAccessibilitySize {
-            ViewThatFits(in: .horizontal) {
-                PlaybackSecondaryControlsRow {
-                    libraryButton(words: true)
-                    playbackRateButton
-                    playbackExportButton(words: true)
-                    playbackShareButton(words: true)
-                    listeningOptionsButton(words: true)
-                    next(.words)
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("playback.secondaryRow.words")
-                // Five 44 pt icons, the speed and Next fit an iPhone SE only with the tighter gap.
-                PlaybackSecondaryControlsRow(spacing: queuedNext == nil ? 20 : 14) {
-                    libraryButton(words: false)
-                    playbackRateButton
-                    playbackExportButton(words: false)
-                    playbackShareButton(words: false)
-                    listeningOptionsButton(words: false)
-                    next(.icon)
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("playback.secondaryRow.icons")
-                // Last: on a 375 pt phone above the default size, five icons, the speed and Next are too wide for one
-                // line, so Next takes a full-width line of its own under the five (with nothing queued the icons row
-                // above always fits first).
-                VStack(spacing: 8) {
-                    PlaybackSecondaryControlsRow(spacing: 20) {
-                        libraryButton(words: false)
-                        playbackRateButton
-                        playbackExportButton(words: false)
-                        playbackShareButton(words: false)
-                        listeningOptionsButton(words: false)
-                    }
-                    next(.line)
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("playback.secondaryRow.iconsAndNextLine")
-            }
-        } else {
-            // The Design's phone 7 up to accessibility3: Library, speed and More as icons, then Export and Share as
-            // labelled buttons on a line of their own, so a listener with large text reads the two words (#5601). Both
-            // lines stop growing at accessibility3 (#5501). Fixed layouts, not ViewThatFits: the bounded dock measures
-            // these rows to keep play/pause in view, and a ViewThatFits here measured taller than what it drew.
-            // At accessibility4 and 5 the rows above (play/pause, Add a Margin) keep growing and the dock has no room for
-            // a second line under its cap: the pane switch was pushed 58 pt out of its place on an SE at accessibility5
-            // (#5458, PlaybackPaneSwitchReachTests, Test Desk on 1a5b7fd1). There the five are 44 pt icons on one
-            // line, which fits an SE because the row is drawn at accessibility3; VoiceOver still says "Export" and
-            // "Share Margins". The words line is 44 pt, the tap minimum, rather than the Design's 52.
-            VStack(spacing: 8) {
-                if dynamicTypeSize >= .accessibility4 {
-                    PlaybackSecondaryControlsRow(spacing: 12) {
-                        libraryButton(words: false)
-                        playbackRateButton
-                        playbackExportButton(words: false)
-                        playbackShareButton(words: false)
-                        listeningOptionsButton(words: false, side: TapTarget.minimum)
-                    }
-                } else {
-                    PlaybackSecondaryControlsRow {
-                        libraryButton(words: false)
-                        playbackRateButton
-                        listeningOptionsButton(words: false)
-                    }
-                    HStack(spacing: 12) {
-                        playbackExportButton(words: true, labelled: true)
-                        playbackShareButton(words: true, labelled: true)
-                    }
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .dynamicTypeSize(...PlaybackSecondaryControlsRow<EmptyView>.largestTypeSize)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("playback.waysOut.line")
-                }
-                next(.line)
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("playback.secondaryRow.twoLines")
-        }
-    }
-
-    private func libraryButton(words: Bool) -> some View {
-        Button(action: model.openLibrary) {
-            if words {
-                Text("Library").minimumTapTarget()
-            } else {
-                Image(systemName: "books.vertical").minimumTapTarget()
-            }
-        }
-        .accessibilityLabel("Library")
-        .accessibilityIdentifier("playback.home.button")
-    }
 
     private var playbackRateButton: some View {
         Button(action: model.cyclePlaybackRate) {
@@ -1232,46 +1167,40 @@ struct PlaybackScreen: View {
     }
 
     /// Share without opening More (#1507): the Share Margins sheet opens on its review, so Share here and Share
-    /// there are two taps to the iOS share sheet. The player's only Share (#5601): the word at default size, the arrow
-    /// in the icons row.
-    private func playbackShareButton(words: Bool, labelled: Bool = false) -> some View {
+    /// there are two taps to the iOS share sheet. The arrow at the top right of every pane (#5803, Now since #6166), and
+    /// the one more Share the owner asked for at the end of an item, on Now's end line beside Mark complete (#6166).
+    /// `scripts/tests/test_playback_one_share.py` allows no other Share on the player.
+    private func playbackShareButton(words: Bool, onEndLine: Bool = false) -> some View {
         Button(action: model.openPlaybackShare) {
-            if labelled {
-                Label("Share", systemImage: "square.and.arrow.up")
-                    .frame(maxWidth: .infinity, minHeight: TapTarget.minimum)
-                    .contentShape(Rectangle())
-            } else if words {
-                Text("Share").minimumTapTarget()
+            if words {
+                Label("Share", systemImage: "square.and.arrow.up").minimumTapTarget()
             } else {
                 Image(systemName: "square.and.arrow.up")
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
         }
-        .fixedSize(horizontal: !labelled, vertical: false)
+        .fixedSize(horizontal: true, vertical: false)
         .accessibilityLabel("Share Margins")
         .accessibilityHint("Opens the review of the Margins here, with Share ready")
-        .accessibilityIdentifier("playback.shareMargins.button")
+        // Its own name on the end line, so a test or a script can tell the end's Share from the top right's.
+        .accessibilityIdentifier(onEndLine ? Self.endLineShareIdentifier : "playback.shareMargins.button")
     }
 
-    /// The player's only Export (#5601), moved here from More's Listening options so it is one tap away at every point
-    /// in the item, the end included. Opened here, Export's leading button reads Back and returns to this screen.
-    /// Dimmed, not hidden, with no active session, the rule More's Export had.
-    private func playbackExportButton(words: Bool, labelled: Bool = false) -> some View {
+    /// Export on Now's end line (#6166), from the point where Mark complete is offered to the end; before that Now's
+    /// Export is the ⋯'s item (`playbackExportMenuItem`), so each pane has one Export door at a time (#5601). Opened
+    /// here, Export's leading button reads Back and returns to this screen. Dimmed, not hidden, with no active session.
+    private func playbackExportButton(words: Bool) -> some View {
         Button { model.openExport(returningToPlayback: true) } label: {
-            if labelled {
-                Label("Export", systemImage: "doc.text")
-                    .frame(maxWidth: .infinity, minHeight: TapTarget.minimum)
-                    .contentShape(Rectangle())
-            } else if words {
-                Text("Export").minimumTapTarget()
+            if words {
+                Label("Export", systemImage: "doc.text").minimumTapTarget()
             } else {
                 Image(systemName: "doc.text")
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
         }
-        .fixedSize(horizontal: !labelled, vertical: false)
+        .fixedSize(horizontal: true, vertical: false)
         .disabled(!model.hasActiveSession)
         .accessibilityLabel("Export")
         .accessibilityHint("Opens Export, to save a Markdown or JSON file of this listen")
@@ -1314,21 +1243,24 @@ struct PlaybackScreen: View {
         .tint(AppColors.listeningAccent)
     }
 
-    private func listeningOptionsButton(words: Bool, side fixedSide: CGFloat? = nil) -> some View {
-        Button {
-            isPlaybackOptionsPresented = true
-        } label: {
-            if words {
-                // The word alone, so the row reads as five equal words (#5601).
-                Text("More").minimumTapTarget()
-            } else {
-                let side: CGFloat = fixedSide ?? (dynamicTypeSize.isAccessibilitySize ? 52 : 44)
-                Image(systemName: "ellipsis").frame(minWidth: side, minHeight: side).contentShape(Rectangle())
-            }
+    /// Share and ⋯ at the top right of Now, upright (#6166), drawn as Timeline and Margins draw theirs. Speed and Next in
+    /// queue flank the transport and Mark complete is in the dock, so the ⋯ holds Export (until the end line draws it)
+    /// and Listening options.
+    @ViewBuilder
+    private var nowTopRightButtons: some View {
+        playbackShareButton(words: false)
+            .tint(AppColors.listeningAccent)
+            .accessibilityShowsLargeContentViewer()
+        PlaybackPaneMenu(
+            queuedNext: nil, markCompleteOffered: false,
+            includesSpeed: false,
+            includesExport: PlayerNowControls.menuIncludesExport(endLine: nowEndLine(completion: model.playbackCompletionPresence)),
+            includesMarkComplete: false,
+            openListeningOptions: { isPlaybackOptionsPresented = true }
+        ) {
+            playbackExportMenuItem()
         }
-        .fixedSize(horizontal: true, vertical: false)
-        .accessibilityLabel("More listening options")
-        .accessibilityIdentifier("playback.options.button")
+        .tint(AppColors.listeningAccent)
     }
 
     @ViewBuilder
@@ -1967,11 +1899,17 @@ struct PlaybackScreen: View {
     ///
     /// With `skim` (Now on its side, #5623 Design) the chapter row's Skim arrows, or Next chapter and Next in queue in the
     /// forward slot, sit at the transport's ends, 10 pt from the skips, each in a slot that stays when it is hidden.
-    private func playbackTransport(spacing: CGFloat = 22, skim: Bool = false) -> some View {
+    ///
+    /// With `flanks` (Now upright, #6166) the speed sits at the left end and Next in queue at the right end, each in a
+    /// 44 pt slot that stays when it is empty, so play stays centred. The skips close up to 14 pt so the row is 328 pt,
+    /// inside an iPhone SE's 331 pt between the dock's margins. The circles have fixed sizes, so this holds at every text
+    /// size; the speed's words stop growing at xLarge and show full size in the Large Content Viewer.
+    private func playbackTransport(spacing: CGFloat = 22, skim: Bool = false, flanks: Bool = false) -> some View {
         let matchGroup = activeSplit == nil ? "playback.dock" : "playback.split"
-        return HStack(spacing: 10) {
+        return HStack(spacing: flanks ? Self.transportFlankGap : 10) {
             if skim { chapterControl(.backward) }
-            HStack(spacing: spacing) {
+            if flanks { transportSpeedSlot }
+            HStack(spacing: flanks ? Self.flankedSkipSpacing : spacing) {
                 Button {
                     if model.isMediaPlaybackSnapshot {
                         model.skipBackMedia()
@@ -2034,6 +1972,54 @@ struct PlaybackScreen: View {
             }
             .disabled(model.snapshot.isRecording)
             if skim { chapterControl(.forward) }
+            if flanks { transportQueueNextSlot }
+        }
+    }
+
+    static let endLineShareIdentifier = "playback.endShare.button"
+    private static let transportFlankGap: CGFloat = 6
+    private static let flankedSkipSpacing: CGFloat = 14
+
+    /// The speed at the transport's left end (#6166), the owner's "the speed could go on the left of the skip".
+    private var transportSpeedSlot: some View {
+        Button(action: model.cyclePlaybackRate) {
+            Text(model.compactPlaybackRateDescription)
+                .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                .foregroundStyle(.white)
+                .frame(width: TapTarget.minimum, height: TapTarget.minimum)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityShowsLargeContentViewer { Text(model.compactPlaybackRateDescription) }
+        .accessibilityLabel("Playback speed, \(model.compactPlaybackRateDescription)")
+        .accessibilityIdentifier("playback.rate.button")
+    }
+
+    /// Next in queue at the transport's right end (#6166, #5357), only when the chapter row above isn't already offering
+    /// it ("I don't think it needs to even be visible if there's already a version of it above"). The slot keeps its
+    /// width when empty.
+    @ViewBuilder
+    private var transportQueueNextSlot: some View {
+        let queueSkip = model.queueSkipControl
+        let queuedNext = queueSkip != .hidden ? model.chapterRowQueuedNextId : nil
+        if let queuedNext, PlayerNowControls.transportShowsQueueNext(
+            hasQueuedNext: true, chapterRowOffersNextInQueue: model.chapterRowForwardControl == .playNextItem) {
+            PlaybackQueueNextButton(queuedTitle: model.queuedTitle(queuedNext),
+                                    isDisabled: queueSkip == .disabled) {
+                model.playNextQueuedItem(expectedId: queuedNext) // the id drawn, so a late tap starts nothing
+            }
+            .foregroundStyle(.white)
+            .buttonStyle(.plain)
+            // The glyph stops growing at xLarge, so the slot stays 44 pt: at accessibility5 it grew to 67 pt and ran
+            // under skip forward (branch-t3 on db9800e). The Large Content Viewer shows it full size.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .accessibilityShowsLargeContentViewer()
+            .frame(width: TapTarget.minimum)
+        } else {
+            Color.clear.frame(width: TapTarget.minimum, height: TapTarget.minimum).accessibilityHidden(true)
         }
     }
 

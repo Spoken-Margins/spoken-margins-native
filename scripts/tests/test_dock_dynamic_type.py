@@ -162,8 +162,8 @@ class DockDynamicTypeTests(unittest.TestCase):
         # #5458 follow-up: in landscape at large text a fixed floor left play/pause above the scroll's visible top.
         playback = _strip((APP / "PlaybackScreen.swift").read_text())
         controls = playback[playback.index("private var playbackControls"):playback.index("private var marginRow")]
-        self.assertIn("playbackTransport(skim: activeSplit != nil).dockKeepsInView(activeSplit == nil && !keepsMarginRowInView)",
-                      controls)
+        self.assertIn("playbackTransport(skim: activeSplit != nil, flanks: activeSplit == nil)"
+                      ".dockKeepsInView(activeSplit == nil && !keepsMarginRowInView)", controls)
         # #6157 (Test Desk on 6592e6e, AX5 on Now): while a friend's Margin plays the dock gives way to her card down to
         # one row, and that row is Record and the pencil, so she can be answered; the transport keeps it otherwise.
         self.assertIn("private var keepsMarginRowInView: Bool { activeSplit == nil && model.playingImportedCommentary != nil }",
@@ -242,7 +242,7 @@ class DockDynamicTypeTests(unittest.TestCase):
         line = split[split.index("struct PlaybackScrubberStatusLine"):]
         self.assertIn(".fixedSize(horizontal: false, vertical: true)", line)
         self.assertNotIn("lineLimit", line[:line.index("\n}\n")])
-        self.assertIn("playbackTransport(skim: activeSplit != nil)", rows)
+        self.assertIn("playbackTransport(skim: activeSplit != nil, flanks: activeSplit == nil)", rows)
         row = playback[playback.index("PlaybackChapterRowView("):playback.index("playbackPosition", playback.index("PlaybackChapterRowView("))]
         self.assertIn("waitingText: model.playbackStartSlotText", row)
         transport = playback[playback.index("private func playbackTransport("):playback.index("private var playbackRateControl")]
