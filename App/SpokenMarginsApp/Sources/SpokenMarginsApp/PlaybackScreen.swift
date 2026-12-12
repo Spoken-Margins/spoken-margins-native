@@ -55,6 +55,8 @@ struct PlaybackScreen: View {
     @State private var pinnedTopHeight: CGFloat = 0
     /// The height the panes, the cards over them and the dock share under the navigation bar (#5483).
     @State private var paneAreaHeight: CGFloat = 0
+    /// The upright dock as drawn, the pane switch included: what it takes of `paneAreaHeight` (#5707).
+    @State private var dockHeight: CGFloat = 0
     /// The window around the screen, measured: whether the player splits on a phone held on its side (#5490).
     @State private var splitWindow = PlaybackSplitWindow.unknown
     /// The window the split is decided from: the host's, known in the first frame (#6098), else the measured one.
@@ -368,6 +370,22 @@ struct PlaybackScreen: View {
         }
     }
 
+    /// The tallest a friend's card's words and buttons may be, measured from the player as drawn; nil until it is.
+    /// - In the landscape split, 75% of the pane (#5490 Design): its height less the switch row's at its bottom and the
+    ///   gap level with Back at its top (#5803).
+    /// - Upright, the room above the dock (#5707). The card sits in the pane's top safe-area inset, which is offered the
+    ///   pane's whole height, the dock's part included; on an iPhone SE at xxxLarge the dock covered the run-up card's
+    ///   countdown and detail line. Capped here, the card's words scroll instead.
+    private var pinnedCardCap: CGFloat? {
+        guard paneAreaHeight > 0 else { return nil }
+        if activeSplit != nil {
+            return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(
+                paneContent: Double(paneAreaHeight - splitSwitchRowHeight) - PlayerSplitLayout.switchTop(barBottom: 0)))
+        }
+        let dock = timelineDock.hidesDock ? 0 : dockHeight
+        return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: Double(paneAreaHeight - dock)))
+    }
+
     /// The Now, Timeline or Margins pane, with Next Margin over it and the cards pinned above it: the same in the stacked
     /// layout and in the landscape split's right-hand pane (#5490).
     private func paneStack(proxy: ScrollViewProxy) -> some View {
@@ -460,17 +478,11 @@ struct PlaybackScreen: View {
                             // The pane's content fades as it scrolls under the switch row at the bottom of the split
                             // (#5490 Design, #5803). The stacked layout keeps the system's own choice.
                             .scrollEdgeEffectStyle(activeSplit == nil ? .automatic : .soft, for: .bottom)
-                            // A friend's card takes at most 75% of the split's pane (#5490 Design); nil elsewhere.
-                            // Measured from the pane as drawn: its height less the switch row's at its bottom and the
-                            // gap level with Back at its top (#5803).
                             // On its side the column names the item, so the Margins pane leaves its title out (#5623).
                             // Held per key from the first confirmed plan, so the pane's title line never comes back
                             // while the listener reads (#5623 Design, audit on 81b9ff5).
                             .environment(\.marginsPaneColumnNamesItem, marginsPaneTitleInColumn)
-                            .environment(\.pinnedCardSplitCap, activeSplit == nil || paneAreaHeight <= 0 ? nil
-                                : CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(
-                                    paneContent: Double(paneAreaHeight - splitSwitchRowHeight)
-                                        - PlayerSplitLayout.switchTop(barBottom: 0))))
+                            .environment(\.pinnedCardCap, pinnedCardCap)
                             // In the split the content starts level with Back, where the switch was before #5803.
                             .safeAreaInset(edge: .top, spacing: 0) {
                                 if activeSplit != nil {
@@ -482,6 +494,7 @@ struct PlaybackScreen: View {
                                     AnyView(splitSwitchRow(split))
                                 } else if !timelineDock.hidesDock {
                                     AnyView(playbackControls)
+                                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
                                 }
                             }
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paneAreaHeight = $0 }

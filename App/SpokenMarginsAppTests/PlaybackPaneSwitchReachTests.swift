@@ -178,11 +178,19 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
     /// #5483 (audit on cdc3dc4): a friend's card pinned over the panes keeps all of its height above the dock, so its
     /// Listen and Dismiss are never drawn under it, even where play/pause then needs a scroll.
+    ///
+    /// #5707: upright at xxxLarge, the largest size the dock isn't bounded at, a card with a Margin's longest words (240
+    /// characters) once drew past the dock's top: on an iPhone SE the dock covered the run-up's countdown and detail line
+    /// (Test Desk on 788e72c). The words now scroll inside the room above the dock.
     func testAFriendsCardStaysAboveTheDockAtEveryTextSize() async throws {
         for window in Self.windows {
-            for size in Self.sizes where size.isAccessibilitySize || window.size.height > window.size.width {
+            let upright = window.size.height > window.size.width
+            for size in Self.sizes + (upright ? [.xxxLarge] : []) where size.isAccessibilitySize || upright {
                 let place = "a friend's card, \(window.name), \(size)"
-                let mounted = try mount(makePodcastModelWithAFriendsCard(), size: window.size, textSize: size)
+                let model = size == .xxxLarge
+                    ? makePodcastModelWithAFriendsCard(saying: String(repeating: "A friend's long words about this part. ", count: 7))
+                    : makePodcastModelWithAFriendsCard()
+                let mounted = try mount(model, size: window.size, textSize: size)
                 defer { mounted.close() }
                 let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
                 _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
@@ -776,7 +784,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     }
 
     /// The podcast with a friend's Margin waiting for a tap, so its card (with Listen and Dismiss) is pinned on Now.
-    private func makePodcastModelWithAFriendsCard() -> Gate1AppModel {
+    private func makePodcastModelWithAFriendsCard(saying transcript: String = "A friend's words about this part") -> Gate1AppModel {
         let model = makePodcastModel()
         let itemID = model.selectedItem.id
         let layer = ImportedCommentaryLayer(id: "reach-received", itemId: itemID, packageDigest: "digest-\(UUID().uuidString)",
@@ -785,7 +793,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             isEnabled: true, isMuted: false, revealMode: .companion)
         let record = ImportedCommentaryInterjection(id: "reach-note", layerId: layer.id, packageScopedId: "reach-note",
             createdAt: Date(), anchorEvidence: PortableAnchorEvidence(anchorType: .media),
-            approvedTranscript: "A friend's words about this part", audioPath: nil, audioDurationMs: 2_000,
+            approvedTranscript: transcript, audioPath: nil, audioDurationMs: 2_000,
             resolution: ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: 1_300_000, confidence: 1))
         model.selectedItem.importedCommentaryLayers = [layer]
         model.selectedItem.importedCommentaryInterjections = [layer.id: [record]]
