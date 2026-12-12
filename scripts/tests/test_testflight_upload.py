@@ -387,6 +387,59 @@ class AppStoreConnect(unittest.TestCase):
                 tu.asc_session()
 
 
+class PickCommit(unittest.TestCase):
+    """2026-12-12: testers get the commit the owner tested, not whatever main is when he taps."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Repo(Path(self.tmp.name))
+        self.git = lambda *args: self.repo.run(*args)
+        self.repo.commit('start')
+        self.tested = self.repo.merge_pr(10, 'Tested change')
+        self.repo.run('tag', '-a', 'owner-testflight/0.1-build-38.1', '-m', 'old', self.repo.run('rev-parse', 'HEAD~1').strip())
+        self.repo.run('tag', '-a', 'owner-testflight/0.1-build-38.2', '-m', 'newest', self.tested)
+        self.repo.run('tag', '-a', 'owner-testflight/0.1-build-38.10', '-m', 'numeric order', self.tested)
+        self.head = self.repo.merge_pr(11, 'Later change that sneaks in an issue')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_by_default_it_is_the_commit_of_the_newest_owner_build_not_mains_head(self):
+        sha, why = tu.pick_commit('', self.head, self.git)
+        self.assertEqual(sha, self.tested)
+        self.assertNotEqual(sha, self.head)
+        self.assertIn('owner build, 0.1-build-38.10', why)
+        self.assertIn('commit(s) ahead of it', why)
+
+    def test_owner_builds_sort_by_number_not_by_text(self):
+        self.assertEqual(tu.newest_owner_build(self.git)[0], 'owner-testflight/0.1-build-38.10')
+
+    def test_main_means_the_head_and_a_hash_means_that_commit(self):
+        self.assertEqual(tu.pick_commit('main', self.head, self.git)[0], self.head)
+        self.assertEqual(tu.pick_commit(self.tested[:10], self.head, self.git)[0], self.tested)
+
+    def test_a_commit_outside_mains_history_is_refused(self):
+        self.repo.run('checkout', '-q', '-b', 'side', 'HEAD~2')
+        stray = self.repo.commit('not on main')
+        self.repo.run('checkout', '-q', 'main')
+        with self.assertRaisesRegex(tu.Failure, 'not in main'):
+            tu.pick_commit(stray, self.head, self.git)
+
+    def test_junk_input_is_refused_and_no_owner_build_means_a_clear_refusal(self):
+        for junk in ('--upload-pack=x', 'HEAD~1', 'main; rm -rf', 'refs/heads/side'):
+            with self.subTest(junk=junk), self.assertRaises(tu.Failure):
+                tu.pick_commit(junk, self.head, self.git)
+        for name in self.git('tag', '--list', 'owner-testflight/*').split():
+            self.git('tag', '-d', name)
+        with self.assertRaisesRegex(tu.Failure, 'no owner build'):
+            tu.pick_commit('', self.head, self.git)
+
+    def test_the_notice_says_which_commit_and_why(self):
+        body = tu.notice_body(39, '0.1', self.tested, 'on', None, ['#10 Tested change'], 1, 'https://run.example/1',
+                              'the commit of your newest owner build, 0.1-build-38.2; main is 1 commit(s) ahead of it')
+        self.assertIn(f'Commit: {self.tested[:9]}, the commit of your newest owner build', body)
+
+
 class Workflow(unittest.TestCase):
     """The signing key reaches only main, only after the owner's tap, and the upload stays a plain Release build."""
 
@@ -476,11 +529,26 @@ class Workflow(unittest.TestCase):
         self.assertIs(options['testFlightInternalTestingOnly'], False)
         self.assertIs(options['manageAppVersionAndBuildNumber'], False)
 
-    def test_the_share_link_input_defaults_off(self):
+    def test_the_share_link_input_defaults_on_as_in_builds_35_36_and_38(self):
         triggers = next(self.doc[key] for key in ('on', True, 'true') if key in self.doc)
         share = triggers['workflow_dispatch']['inputs']['share_link_creation']
-        self.assertEqual(share['default'], 'off')
+        self.assertEqual(share['default'], 'on')
         self.assertEqual(share['options'], ['off', 'on'])
+
+    def test_the_commit_is_picked_once_and_every_later_job_uses_that_one(self):
+        triggers = next(self.doc[key] for key in ('on', True, 'true') if key in self.doc)
+        self.assertEqual(triggers['workflow_dispatch']['inputs']['commit']['default'], '')
+        self.assertEqual(self.jobs['check']['outputs']['sha'], '${{ steps.pick.outputs.sha }}')
+        # main's own head appears only as the value `pick` checks the choice against.
+        self.assertEqual(self.text.count('github.sha'), 1)
+        self.assertNotIn('GITHUB_SHA', self.text)
+        checkout = next(s for s in self.jobs['upload']['steps'] if 'checkout' in s.get('uses', ''))
+        self.assertEqual(checkout['with']['ref'], '${{ needs.check.outputs.sha }}')
+        self.assertIn('PICKED_SHA', next(s for s in self.jobs['upload']['steps']
+                                         if s.get('id') == 'archive')['run'])
+        pick = next(s for s in self.jobs['check']['steps'] if s.get('id') == 'pick')
+        self.assertEqual(pick['env']['CHOICE'], '${{ inputs.commit }}')
+        self.assertNotIn('${{', pick['run'], 'the input reaches the shell only through env')
 
     def test_check_refuses_a_run_started_by_the_owners_login(self):
         plan = next(s for s in self.jobs['check']['steps'] if s.get('id') == 'plan')
