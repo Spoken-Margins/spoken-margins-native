@@ -154,4 +154,27 @@ final class LinkListShortcutActionTests: XCTestCase {
         var value: Data.WritingOptions? { lock.withLock { stored } }
         func set(_ options: Data.WritingOptions) { lock.withLock { stored = options } }
     }
+
+    // MARK: #6189 the Shortcut route keeps stops, by and followList
+
+    func testAStopsListFromAFileArrivesWithItsStopsAndFollowList() throws {
+        let json = LinkListHandoffFolderTests.stopsList
+        _ = try LinkListShortcutAction.run(file: Data(json.utf8), text: nil, folder: folder)
+        let entry = try XCTUnwrap(folder.pending().first)
+        guard case .linkList(let back) = folder.read(entry) else { return XCTFail("must read back") }
+        XCTAssertEqual(back.stopReply?.stopCount, 2)
+        XCTAssertEqual(back.stopReply?.by, "Claude")
+        XCTAssertEqual(back.followList, "Space shows")
+    }
+
+    func testAStopsListInsideAnAIReplyArrivesWithItsStops() throws {
+        let reply = "Here is your list:\n\n```json\n\(LinkListHandoffFolderTests.stopsList)\n```\nEnjoy."
+        _ = try LinkListShortcutAction.run(file: nil, text: reply, folder: folder)
+        let entry = try XCTUnwrap(folder.pending().first)
+        guard case .linkList(let back) = folder.read(entry) else { return XCTFail("must read back") }
+        XCTAssertEqual(back.stopReply?.stopCount, 2)
+        XCTAssertEqual(back.followList, "Space shows")
+        let saved = try String(contentsOf: entry.url, encoding: .utf8)
+        XCTAssertFalse(saved.contains("Here is your list"), "only the list's object is saved, not the reply around it")
+    }
 }
