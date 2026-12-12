@@ -125,4 +125,15 @@ public enum PlayerSplitLayout {
 
     /// The least height of the card's words and buttons: a headline line and a stacked pair of 44 pt buttons.
     public static let pinnedCardFloor: Double = 120
+
+    /// Upright, the tallest the card's words and buttons may be when `visiblePane` is the height between the top of the
+    /// panes and the top of the dock (#5707). The card is pinned in the pane's top safe-area inset, which SwiftUI offers
+    /// the pane's whole height, the dock's part included, so the card's own 380 pt cap was the only limit: on an iPhone SE
+    /// at xxxLarge the dock (not bounded below the accessibility sizes) left the pane about 300 pt, the run-up card's words
+    /// fit in the 380 pt it was offered, and the dock covered its countdown and its detail line (Test Desk on 788e72c).
+    /// Capped at the room above the dock, the words scroll inside the card once the buttons and the words don't both fit.
+    /// Never under the same floor as the split's cap.
+    public static func pinnedCardMaxContentHeight(visiblePane: Double) -> Double {
+        max(visiblePane - pinnedCardPadding, pinnedCardFloor)
+    }
 }

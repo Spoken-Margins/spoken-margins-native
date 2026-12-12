@@ -161,6 +161,16 @@ final class PlayerSplitLayoutTests: XCTestCase {
         XCTAssertEqual(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: 100), PlayerSplitLayout.pinnedCardFloor)
     }
 
+    /// #5707: upright, the card with its padding fits the room above the dock, so the dock never covers its words (an
+    /// iPhone SE at xxxLarge left the pane about 300 pt). A short room still keeps the floor's headline and buttons.
+    func testUprightAFriendsCardFitsAboveTheDock() {
+        for room in [300.0, 420.0, 600.0] {
+            let card = PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: room) + PlayerSplitLayout.pinnedCardPadding
+            XCTAssertEqual(card, room, accuracy: 0.001, "a \(room) pt room")
+        }
+        XCTAssertEqual(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: 100), PlayerSplitLayout.pinnedCardFloor)
+    }
+
     /// #5968: on an iPhone SE on its side at accessibility5, Mark complete (from 75%) made the column's rows taller, and
     /// they rested at the bottom while the rows from play/pause down still fit, so the bar and times sat above the
     /// scroll's top. The column now keeps the bar's row in view; a bar that is the column's first row (top 0) counts.

@@ -2,8 +2,8 @@ import Foundation
 
 /// What the pinned Margin card on the Now screen says and offers (#3220, #3597). One card serves a review of new
 /// Margins, "Play this moment" and a friend's Margin that plays by itself as the source reaches it, so the listener sees
-/// one playback experience. Every stage has the same three parts: a headline, one line of detail and one row of
-/// buttons. The headline, the detail and the button titles all come from this one value, built from the stage and the
+/// one playback experience. Every stage has the same three parts: a headline, a line of detail and its buttons,
+/// in the flattest rows that keep every title whole (#5707). The headline, the detail and the button titles all come from this one value, built from the stage and the
 /// press the Next Margin button would make, so the words and the buttons cannot disagree. The view only draws them.
 public struct PinnedMarginCard: Equatable, Sendable {
     /// Whose Margin the card is about.
@@ -235,7 +235,7 @@ public struct PinnedMarginCard: Equatable, Sendable {
 
     public static let keptInAppDetail = "Kept in your Margins tab."
 
-    /// The card's one-line headline: "Margin from Cole", "Margin from Cole in 0:08".
+    /// The card's headline (it wraps rather than being cut, #5707): "Margin from Cole", "Margin from Cole in 0:08".
     public var headline: String {
         let title = subject.title
         switch stage {
