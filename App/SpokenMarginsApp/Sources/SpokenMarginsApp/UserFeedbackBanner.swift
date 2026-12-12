@@ -91,23 +91,16 @@ extension Gate1AppModel {
 /// with an action (#784).
 ///
 /// #6208 (Cole, 2026-12-12: "not possible to dismiss", "covering something like the paste option"): every banner that takes
-/// taps shows its × and closes on a swipe up; it moves down below a control marked `feedbackBannerKeepClear()` (a Paste);
-/// and an ordinary-size success or warning is two lines at most.
+/// taps shows its × and closes on a swipe up; while a control marked `feedbackBannerKeepClear()` (a Paste) is on screen it
+/// pushes the screen down instead of covering it (`StickyTopBanners`); and an ordinary-size success or warning is two lines.
 struct UserFeedbackBanner: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.feedbackDeliveryEffects) private var effects
     @Environment(\.feedbackBannerHold) private var hold
-    @Environment(\.feedbackKeepClear) private var keepClear
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AccessibilityFocusState private var focusedPart: Part?
     @State private var dragOffset: CGFloat = 0
-    /// Where the banner sits before any move, in screen points, measured before the keep-clear offset is applied.
-    @State private var restingBand: FeedbackBannerSurroundings.Band?
-    /// The bottom of the space the floating banner may use, in screen points.
-    @State private var spaceBottom: Double = .infinity
     let feedback: UserFeedbackEvent
-    /// False for the sticky error above the content, which pushes the content down and never moves (`StickyTopBanners`).
-    var floats = true
 
     private enum Part: Hashable { case message, action }
 
@@ -130,27 +123,7 @@ struct UserFeedbackBanner: View {
             kind: feedback.kind, offersAction: feedback.action != nil, staysUntilDismissed: staysUntilDismissed)
     }
 
-    /// How far the banner moves down to keep clear of a Paste or other marked control (#6208).
-    private var keepClearShift: CGFloat {
-        guard floats, let restingBand, let keepClear, !keepClear.bands.isEmpty else { return 0 }
-        return CGFloat(FeedbackBannerSurroundings.downwardShift(
-            banner: restingBand, keepClear: Array(keepClear.bands.values), limit: spaceBottom))
-    }
-
     var body: some View {
-        if floats {
-            // The frame fills the overlay only to learn how far down the banner may move; empty space takes no taps.
-            card
-                .frame(maxHeight: .infinity, alignment: .top)
-                .onGeometryChange(for: Double.self) { Double($0.frame(in: .global).maxY.rounded()) } action: { bottom in
-                    if spaceBottom != bottom { spaceBottom = bottom }
-                }
-        } else {
-            card
-        }
-    }
-
-    private var card: some View {
         bannerLayout
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -159,12 +132,7 @@ struct UserFeedbackBanner: View {
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppColors.border))
             .padding(.top, 44)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                // The card itself is below the 44 pt top padding.
-                let band = FeedbackBannerSurroundings.Band(top: (frame.minY + 44).rounded(), bottom: frame.maxY.rounded())
-                if restingBand != band { restingBand = band }
-            }
-            .offset(y: keepClearShift + min(0, dragOffset))
+            .offset(y: min(0, dragOffset))
             .allowsHitTesting(takesTaps)
             .simultaneousGesture(
                 DragGesture(minimumDistance: 0)
@@ -285,13 +253,18 @@ struct UserFeedbackBanner: View {
 @MainActor
 struct SheetFeedbackPresentation: ViewModifier {
     @EnvironmentObject private var model: Gate1AppModel
-    /// The sheet's own keep-clear controls; the root's, under the sheet, can't move this copy (#6208).
+    /// The sheet's own keep-clear controls; the root's, under the sheet, can't change this copy (#6208).
     @State private var keepClear = FeedbackKeepClearRegistry()
 
     func body(content: Content) -> some View {
+        // While a Paste on the sheet is on screen the copy takes its own space at the top instead of covering it (#6208).
+        let pushes = !keepClear.isEmpty
         content
+            .safeAreaInset(edge: .top, spacing: 8) {
+                if pushes, let feedback = model.feedbackEvent { UserFeedbackBanner(feedback: feedback).padding(.horizontal, 16) }
+            }
             .overlay(alignment: .top) {
-                if let feedback = model.feedbackEvent { UserFeedbackBanner(feedback: feedback).padding(.horizontal, 16) }
+                if !pushes, let feedback = model.feedbackEvent { UserFeedbackBanner(feedback: feedback).padding(.horizontal, 16) }
             }
             .environment(\.feedbackKeepClear, keepClear)
     }

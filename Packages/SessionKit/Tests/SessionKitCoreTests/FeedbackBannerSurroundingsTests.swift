@@ -45,25 +45,13 @@ final class FeedbackBannerSurroundingsTests: XCTestCase {
     }
 
     // The Library's copied-link card sits where the banner floats; Cole couldn't reach its Paste.
-    func testBannerMovesBelowAPasteItCovers() {
-        let banner = S.Band(top: 100, bottom: 160)
-        XCTAssertEqual(S.downwardShift(banner: banner, keepClear: [S.Band(top: 140, bottom: 220)]), 128) // to 228
-        XCTAssertEqual(S.downwardShift(banner: banner, keepClear: [S.Band(top: 300, bottom: 360)]), 0)
-        XCTAssertEqual(S.downwardShift(banner: banner, keepClear: []), 0)
-        XCTAssertEqual(S.downwardShift(banner: banner, keepClear: [S.Band(top: 40, bottom: 100)]), 0) // touching, not covering
-    }
-
-    func testBannerClearsBandsItWouldLandOnAfterMoving() {
-        let banner = S.Band(top: 100, bottom: 160)
-        let bands = [S.Band(top: 250, bottom: 300), S.Band(top: 120, bottom: 200)] // unsorted on purpose
-        XCTAssertEqual(S.downwardShift(banner: banner, keepClear: bands), 208) // below 200 lands on 250: below 300 + 8
-    }
-
-    func testBannerStaysWhenThereIsNoRoomBelow() {
-        let banner = S.Band(top: 100, bottom: 160)
-        XCTAssertEqual(S.downwardShift(banner: banner, keepClear: [S.Band(top: 120, bottom: 700)], limit: 760), 0)
-        XCTAssertEqual(S.downwardShift(banner: banner, keepClear: [S.Band(top: 120, bottom: 600)], limit: 760), 508)
-        XCTAssertEqual(S.downwardShift(banner: banner, keepClear: [S.Band(top: 120, bottom: 120)]), 0) // empty band
+    func testABannerPushesTheScreenDownWhileAPasteIsOnScreen() {
+        XCTAssertEqual(S.placement(kind: .success, keepClearOnScreen: true), .pushesContentDown)
+        XCTAssertEqual(S.placement(kind: .warning, keepClearOnScreen: true), .pushesContentDown)
+        XCTAssertEqual(S.placement(kind: .success, keepClearOnScreen: false), .floatsOverContent)
+        XCTAssertEqual(S.placement(kind: .warning, keepClearOnScreen: false), .floatsOverContent)
+        XCTAssertEqual(S.placement(kind: .error, keepClearOnScreen: false), .pushesContentDown)
+        XCTAssertEqual(S.placement(kind: .error, keepClearOnScreen: true), .pushesContentDown)
     }
 
     func testSwipeUpClosesDownNever() {

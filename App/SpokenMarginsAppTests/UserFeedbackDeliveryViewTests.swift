@@ -209,12 +209,12 @@ final class UserFeedbackDeliveryViewTests: XCTestCase {
 
     /// #6208 (Test Desk T4 on 3feb639): an "Added … · Play now" banner was up, then the Library's copied-link card came in
     /// under it, and the banner never moved off the card's Paste. The Paste here arrives after the banner, in a List as on
-    /// the Library and in a plain stack, and the banner must end up below it.
-    func testAFloatingBannerMovesBelowAPasteThatArrivesUnderItInAList() async throws {
+    /// the Library and in a plain stack, and the banner must end up clear of it (it takes its own space at the top).
+    func testABannerNeverCoversAPasteThatArrivesUnderItInAList() async throws {
         try await assertBannerClearsLatePaste(inList: true)
     }
 
-    func testAFloatingBannerMovesBelowAPasteThatArrivesUnderItInAStack() async throws {
+    func testABannerNeverCoversAPasteThatArrivesUnderItInAStack() async throws {
         try await assertBannerClearsLatePaste(inList: false)
     }
 
@@ -237,17 +237,19 @@ final class UserFeedbackDeliveryViewTests: XCTestCase {
         _ = try await tree.waitForNode("the banner") { $0.identifier == "app.feedback.banner" }
 
         pane.alternate = true // the copied-link card arrives after the banner, as on return to the app
-        let paste = try await tree.waitForNode("the late Paste") { $0.identifier == "test.keepClear.paste" }
-        var bannerFrame = CGRect.null
+        _ = try await tree.waitForNode("the late Paste") { $0.identifier == "test.keepClear.paste" }
+        var frames = (banner: CGRect.null, paste: CGRect.null)
         let pollDeadline = ContinuousClock.now + .seconds(10)
         while ContinuousClock.now < pollDeadline {
-            if let banner = tree.nodes().first(where: { $0.identifier == "app.feedback.banner" }) {
-                bannerFrame = banner.frame
-                if banner.frame.minY >= paste.frame.maxY { return }
+            let nodes = tree.nodes()
+            if let banner = nodes.first(where: { $0.identifier == "app.feedback.banner" }),
+               let paste = nodes.first(where: { $0.identifier == "test.keepClear.paste" }) {
+                frames = (banner.frame, paste.frame)
+                if !banner.frame.intersects(paste.frame) { return }
             }
-            try await Task.sleep(for: .milliseconds(50))
+            try await Task.sleep(for: .milliseconds(100))
         }
-        XCTFail("inList \(inList): the banner at \(bannerFrame) still covers the Paste at \(paste.frame)", file: file, line: line)
+        XCTFail("inList \(inList): the banner at \(frames.banner) still covers the Paste at \(frames.paste)", file: file, line: line)
     }
 
     private func makeModel() throws -> Gate1AppModel {

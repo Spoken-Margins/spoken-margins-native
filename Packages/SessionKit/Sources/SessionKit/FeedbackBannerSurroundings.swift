@@ -4,8 +4,8 @@ import Foundation
 /// and redundant", stayed "even when they're covering something like the paste option", and should be "more aware of
 /// their surroundings so they don't cover up critical UI or stay present when they are no longer needed".
 ///
-/// Three rules live here so the host can test them: when a banner's one button is already done, how far a banner moves
-/// down to keep clear of a control that must stay reachable (a Paste), and when a swipe closes it.
+/// The rules live here so the host can test them: when a banner's one button is already done, where it goes when a control
+/// that must stay reachable (a Paste) is on screen, when a swipe closes it, and how many lines it shows.
 public enum FeedbackBannerSurroundings {
     /// What the listener has in front of them, for a banner's done test.
     public struct Context: Equatable, Sendable {
@@ -49,31 +49,21 @@ public enum FeedbackBannerSurroundings {
         }
     }
 
-    /// A vertical stretch of the screen, in points from the top.
-    public struct Band: Equatable, Sendable {
-        public var top: Double
-        public var bottom: Double
-
-        public init(top: Double, bottom: Double) {
-            self.top = top
-            self.bottom = bottom
-        }
-
-        func overlaps(_ other: Band) -> Bool { top < other.bottom && other.top < bottom }
+    /// Where a banner goes. An error always takes its own space at the top and pushes the screen down (#310, #1149). Any
+    /// other banner floats over the top of the screen, except while a control marked keep-clear (a Paste) is on screen:
+    /// then it too takes its own space, so the Paste moves down below it instead of being covered (#6208).
+    ///
+    /// Moving below the Paste by measuring frames was tried first (3feb639): the Test Desk saw the banner stay on the
+    /// Library's copied-link card when the card arrived after it, and the hosted view tests hung. Presence alone needs no
+    /// measuring. The cost is that the Paste moves down when a banner comes and back up when it goes (#1149's worry); the
+    /// banner is short, has a ×, and leaves when its button is done.
+    public enum Placement: Equatable, Sendable {
+        case floatsOverContent
+        case pushesContentDown
     }
 
-    /// How far down the banner moves so it covers no keep-clear band (a Paste control), with `gap` points between. Bands it
-    /// doesn't touch are left alone. When moving below them would push it past `limit` (the bottom of the space it may
-    /// use), it stays where it is and returns 0: covering is then unavoidable, and a band that low is rarely under it.
-    public static func downwardShift(banner: Band, keepClear: [Band], gap: Double = 8, limit: Double = .infinity) -> Double {
-        let height = banner.bottom - banner.top
-        var top = banner.top
-        // Bands sorted from the top: each one the moved banner still touches pushes it below that band.
-        for band in keepClear.filter({ $0.bottom > $0.top }).sorted(by: { $0.top < $1.top }) {
-            if Band(top: top, bottom: top + height).overlaps(band) { top = band.bottom + gap }
-        }
-        guard top + height <= limit else { return 0 }
-        return top - banner.top
+    public static func placement(kind: FeedbackBannerPolicy.Kind, keepClearOnScreen: Bool) -> Placement {
+        kind == .error || keepClearOnScreen ? .pushesContentDown : .floatsOverContent
     }
 
     /// Whether a drag on the banner closes it: an upward swipe of at least 24 pt, or a flick whose predicted end is
