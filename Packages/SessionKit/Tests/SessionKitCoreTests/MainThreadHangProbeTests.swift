@@ -299,6 +299,34 @@ final class MainThreadHangProbeTests: XCTestCase {
         }])
     }
 
+    /// Review of #5741: the phase stays set for most of a pass, so a tick after a label popped must not replace the
+    /// label the stall already found.
+    func testAPhaseSeenAfterACodeLabelInTheSameStallDoesNotReplaceIt() throws {
+        let jitter = startJitterSampling()
+        let hangs = Hangs()
+        let probe = makeProbe(into: hangs)
+        probe.start(intervalMs: 100)
+        defer { probe.stop() }
+        settle(100)
+        let done = expectation(description: "block over")
+        let labels = labels
+        watched.async {
+            labels.setPhase(MainRunLoopPhase.wake)
+            labels.scoped("playbackTick") { usleep(400_000) }
+            labels.setPhase(MainRunLoopPhase.commit)
+            usleep(300_000)
+            labels.setPhase(nil)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+        settle()
+        let seen = hangs.value
+        try conclude(jitter, [{
+            XCTAssertEqual(seen.map(\.operation), ["playbackTick"])
+            XCTAssertEqual(seen.first?.samples.map(\.label), ["playbackTick", "runloop.commit"])
+        }])
+    }
+
     func testACodeLabelWinsOverThePhaseAndThePhaseFillsInWhenNoLabelIsSet() {
         let stack = MainThreadOperationLabels()
         XCTAssertEqual(stack.currentOrPhase, "")
@@ -317,7 +345,6 @@ final class MainThreadHangProbeTests: XCTestCase {
         XCTAssertEqual(MainRunLoopPhase.beforeSources.phaseName, "runloop.events")
         XCTAssertEqual(MainRunLoopPhase.beforeWaitingFirst.phaseName, "runloop.commit")
         XCTAssertNil(MainRunLoopPhase.beforeWaitingLast.phaseName)
-        XCTAssertNil(MainRunLoopPhase.exit.phaseName)
         XCTAssertTrue(MainRunLoopPhase.isPhaseOnly("runloop.commit"))
         XCTAssertFalse(MainRunLoopPhase.isPhaseOnly("snapshotChanged"))
     }

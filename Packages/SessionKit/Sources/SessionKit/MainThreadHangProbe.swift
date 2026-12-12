@@ -79,28 +79,30 @@ public final class MainThreadOperationLabels: @unchecked Sendable {
 
 /// The parts of one pass of the main run loop that `MainThreadOperationLabels.setPhase` names (#5741). The app's
 /// observer reports each `CFRunLoopActivity` it hears; this says which phase name that starts. The run loop wakes
-/// (`afterWaiting`) and runs its timers and the main queue's blocks (Swift tasks on the main actor among them), handles
-/// its input sources (`beforeSources`: touches and other events), then, before it sleeps (`beforeWaiting`), runs the
+/// (`afterWaiting`) and runs what woke it (timers, the main queue's blocks, Swift tasks on the main actor), handles its
+/// input sources (`beforeSources`: touches and other events), then, before it sleeps (`beforeWaiting`), runs the
 /// observers that lay out, draw and commit the screens. The observer at the start of `beforeWaiting` is ordered first
 /// and the one at its end last, so everything the other observers do there reads `runloop.commit`.
+///
+/// The names are a guide, not a proof: a pass that finds a port message waiting skips the sleep, so its main-queue
+/// blocks and any layout in it read `runloop.events`. A hang's `stack` field says which code it was.
 public enum MainRunLoopPhase: Equatable, Sendable {
     case afterWaiting
     case beforeSources
     case beforeWaitingFirst
     case beforeWaitingLast
-    case exit
 
     public static let wake = "runloop.wake"
     public static let events = "runloop.events"
     public static let commit = "runloop.commit"
 
-    /// The phase name this activity starts; `nil` while the run loop sleeps or has left.
+    /// The phase name this activity starts; `nil` while the run loop sleeps.
     public var phaseName: String? {
         switch self {
         case .afterWaiting: return Self.wake
         case .beforeSources: return Self.events
         case .beforeWaitingFirst: return Self.commit
-        case .beforeWaitingLast, .exit: return nil
+        case .beforeWaitingLast: return nil
         }
     }
 
@@ -131,8 +133,9 @@ public final class MainThreadHangProbe: @unchecked Sendable {
         /// stall was all one label. `none` counts samples that found no label at all.
         public let samples: [Sample]
         /// The main thread's frames, innermost first, read once while the stall went on and no code label was set
-        /// (#5741), so a stall in SwiftUI's or UIKit's own work still names the code it ran in. Empty when a label named
-        /// it, or when the probe has no `stackSampler`.
+        /// (#5741), so a stall in SwiftUI's or UIKit's own work still names the code it ran in. Empty when a code label
+        /// was set at the tick the stall reached the threshold, when the stall ended before the read came back, or when
+        /// the probe has no `stackSampler`. A stall that is named later may carry both.
         public let stack: [String]
 
         public struct Sample: Sendable, Equatable {
@@ -185,6 +188,7 @@ public final class MainThreadHangProbe: @unchecked Sendable {
     // Above the work it watches for, so a busy phone does not hold the probe back with it.
     private let probeQueue = DispatchQueue(label: "spoken-margins.hang-probe", qos: .userInitiated)
     private let stuckQueue = DispatchQueue(label: "spoken-margins.hang-probe.stuck", qos: .userInitiated)
+    private let stackQueue = DispatchQueue(label: "spoken-margins.hang-probe.stack", qos: .userInitiated)
 
     private let lock = NSLock()
     private var timer: DispatchSourceTimer?
@@ -315,7 +319,11 @@ public final class MainThreadHangProbe: @unchecked Sendable {
             // Every tick while the block waits: a stall shorter than a few ticks must still be named. The newest
             // non-empty sample wins, so a long stall made of several operations names the one it ended in.
             let sample = labels.currentOrPhase
-            if !sample.isEmpty { stalledOperation = sample }
+            // A code label beats a run-loop phase: the phase only fills in until a label is seen (#5741 review).
+            if !sample.isEmpty, !MainRunLoopPhase.isPhaseOnly(sample) || stalledOperation.isEmpty
+                || MainRunLoopPhase.isPhaseOnly(stalledOperation) {
+                stalledOperation = sample
+            }
             stalledSamples.note(stack: sample)
             let waitedMs = Int(((now - sent) * 1000).rounded())
             var stuck: Stuck?
@@ -334,11 +342,16 @@ public final class MainThreadHangProbe: @unchecked Sendable {
             // gap, and a late tick would then drop the stall it is reporting (review on #5611).
             if let stuck, let onStuck { stuckQueue.async { onStuck(stuck) } }
             if takeStack, let stackSampler {
-                // Outside the lock: the watched thread may be in `answered`, which takes it.
-                let frames = stackSampler()
-                lock.lock()
-                if stallEpoch == epoch, pendingSince == sent { stalledStack = frames }
-                lock.unlock()
+                // On a queue of its own and outside the lock: naming the frames can outlast the frozen-process gap, which
+                // would drop this stall if the tick waited for it (as for `onStuck`, #5611), and the watched thread may be
+                // in `answered`, which takes the lock.
+                stackQueue.async { [weak self] in
+                    let frames = stackSampler()
+                    guard let self else { return }
+                    self.lock.lock()
+                    if stallEpoch == self.epoch, self.pendingSince == sent { self.stalledStack = frames }
+                    self.lock.unlock()
+                }
             }
             return
         }
