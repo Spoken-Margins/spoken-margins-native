@@ -264,6 +264,10 @@ struct PlaybackScreen: View {
     private func nowScrollView(proxy: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                // The week's Listen Back (#5630) draws its own Now: the Margin being heard, not the text and Nearby Margins.
+                if ListenBackItem.isListenBack(itemId: model.selectedItem.id) {
+                    ListenBackNowView()
+                } else {
                 if model.snapshot.phase == .finished {
                     Text("Finished").font(.headline).foregroundStyle(AppColors.listeningAccent)
                     ArrivalFollowCard()
@@ -315,6 +319,7 @@ struct PlaybackScreen: View {
                             fallbackChapterId: model.currentChapter?.id
                         )
                     }
+                }
                 }
             }
             .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)

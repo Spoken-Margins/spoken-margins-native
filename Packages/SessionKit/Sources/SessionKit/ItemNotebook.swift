@@ -227,3 +227,31 @@ extension ItemNotebook {
         return names
     }
 }
+
+/// The headings of an item that isn't the open one, read lightly from the store for its notebook opened from the Margins
+/// tab (#5630): its chapters, where each paragraph starts, and its end, so it reads under the item's own chapters wherever
+/// it opens. Until they arrive the notebook shows spans.
+public struct ItemNotebookHeadings: Equatable, Sendable {
+    public var unit: ItemNotebook.Unit
+    public var chapters: [ItemNotebook.Heading]
+    public var paragraphStarts: [Int]
+    public var end: Int?
+
+    public init(unit: ItemNotebook.Unit, chapters: [ItemNotebook.Heading] = [], paragraphStarts: [Int] = [], end: Int? = nil) {
+        self.unit = unit
+        self.chapters = chapters
+        self.paragraphStarts = paragraphStarts
+        self.end = end
+    }
+
+    /// From a stored item and its timeline's chapters. Media reads under the publisher's chapters; text under 10-paragraph
+    /// spans of its own paragraphs.
+    public static func of(_ item: Item, mediaChapters: [MediaTimelineChapter]) -> ItemNotebookHeadings {
+        let isMedia = item.media?.durationMs != nil || item.media?.sourceType == .nativeMediaFile || item.media?.sourceType == .remoteStream
+        if isMedia {
+            return ItemNotebookHeadings(unit: .media, chapters: mediaChapters.map(ItemNotebook.Heading.init), end: item.media?.durationMs)
+        }
+        let text = item.text ?? ""
+        return ItemNotebookHeadings(unit: .text, paragraphStarts: ItemNotebook.paragraphStarts(text), end: text.isEmpty ? nil : text.count)
+    }
+}

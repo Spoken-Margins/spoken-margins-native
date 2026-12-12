@@ -224,7 +224,7 @@ public final class SessionEngine {
         }
         // A spoken note is the listener's own audio, never text to read aloud: until its Play has made its audio ready (#3662)
         // there is nothing to start.
-        if SpokenNoteItem.isSpokenNote(mediaType: item.mediaType), item.media?.url == nil {
+        if ListenBackItem.isNativeGeneratedAudio(mediaType: item.mediaType), item.media?.url == nil {
             throw SessionKitError.invalidCommandForState("This note isn't ready to play yet. Open it and tap Play.")
         }
         currentItem = item
@@ -2118,6 +2118,12 @@ public final class SessionEngine {
         }
     }
 
+    /// Set while a generated episode plays whose Margins belong elsewhere: the week (#5630), where a thought is saved on
+    /// the source at the Margin being heard. Given a voice or written Margin as it would be saved on the playing item,
+    /// it returns the Margin to save instead (`ListenBackThought.make`), or nil to save it as it is. The redirected
+    /// Margin gets no podcast anchor evidence. Transcription runs on it as on any voice Margin.
+    public var marginRedirect: ((Interjection) -> Interjection?)?
+
     @discardableResult
     public func saveWrittenInterjection(captureId: String, text: String) throws -> SessionSnapshot {
         playbackRequestedAt = now(); defer { playbackRequestedAt = nil } // the resume's first audio counts from here (#357)
@@ -2154,7 +2160,7 @@ public final class SessionEngine {
             captureKind: .written,
             replyTo: capture.replyTo
         )
-        try repository.saveInterjection(interjection)
+        try repository.saveInterjection(marginRedirect?(interjection) ?? interjection)
         return closeWrittenCapture(capture, session: session)
     }
 
@@ -2606,10 +2612,12 @@ public final class SessionEngine {
         }
         let count = try repository.loadInterjections(sessionId: session.id).count + 1
         let item = try? repository.loadItem(id: session.itemId)
-        let shouldCapturePostResumePodcastEvidence = targetType == .item
+        let redirectable = marginRedirect != nil
+        // A thought saved while hearing the week goes to its source with no evidence of its own (#5630).
+        let shouldCapturePostResumePodcastEvidence = !redirectable && targetType == .item
             && anchor.mediaTimeMs != nil
             && item.map(Self.isNativeAudioSource) == true
-        let interjection = Interjection(
+        var interjection = Interjection(
             id: Interjection.makeId(number: count, targetType: targetType),
             itemId: session.itemId,
             sessionId: session.id,
@@ -2636,6 +2644,7 @@ public final class SessionEngine {
                 : nil,
             replyTo: recordingReplyTo
         )
+        if let redirected = marginRedirect?(interjection) { interjection = redirected }
         try MainThreadOperationLabels.shared.scoped("finish.store") { try repository.saveInterjection(interjection) }
         removeRecordingDraft()
         closedRecordingRef = nil // owned by a Margin now; a later failure must not store it again
@@ -6381,7 +6390,7 @@ public final class SessionEngine {
             targetId: session.currentTargetId,
             title: item.title,
             subtitle: subtitle.isEmpty ? nil : subtitle,
-            sourceURL: SpokenNoteItem.isSpokenNote(mediaType: item.mediaType) ? nil : item.media?.url ?? item.externalReference,
+            sourceURL: ListenBackItem.isNativeGeneratedAudio(mediaType: item.mediaType) ? nil : item.media?.url ?? item.externalReference,
             // Native media IDs name library assets; they need not be playable URLs.
             playbackURL: pinnedMediaTransport?.playbackURL,
             artworkURL: nil,

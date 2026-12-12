@@ -22,6 +22,7 @@ extension Gate1AppModel {
     func installEngine(_ engine: SessionEngine) {
         self.engine = engine
         engine.recordingDraftJournal = makeRecordingDraftJournal()
+        ListenBackWeek.shared.install(on: engine, model: self) // a Margin made while hearing the week goes to its source (#5630)
         // A saved podcast position that moves back by more than a minute, with the command that wrote it (#2186).
         engine.positionDiagnosticHandler = { [weak self] fields in
             Task { @MainActor [weak self] in self?.recordDeveloperDiagnostic("position.backward", fields) }

@@ -55,9 +55,10 @@ public enum LibraryRowBuilder {
     /// The opening buffer is two chunks.
     public static let startupAudioChunkCount = 2
 
-    /// One row per Library item that isn't in the trash, in storage order.
+    /// One row per Library item that isn't in the trash, in storage order. The week's Listen Back episode is the app's
+    /// own and never a row (#5630), so it stays out of search, Continue, the queue and collections too.
     public static func rows(from data: LibraryReadSnapshot, context: StartupAudioContext) -> [LibraryItemRow] {
-        let items = data.items.filter { $0.deletedAt == nil }
+        let items = data.items.filter { $0.deletedAt == nil && !ListenBackItem.isHiddenFromListener(mediaType: $0.mediaType) }
         let sessionsByItemId = Dictionary(grouping: data.sessions, by: \.itemId)
         let manifestsByItemId = Dictionary(grouping: data.manifests, by: \.itemId)
         let preparationJobsByManifestId = Dictionary(

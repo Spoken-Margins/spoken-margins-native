@@ -28,7 +28,8 @@ extension SQLiteSessionStore {
         let itemsById = Dictionary(try listItemSummaries().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let activeCounts = try activeInterjectionCountsBySession()
         return try loadSessions().compactMap { session in
-            guard let item = itemsById[session.itemId] else { return nil }
+            // The week's Listen Back episode is not a session of the listener's to export (#5630).
+            guard let item = itemsById[session.itemId], !ListenBackItem.isHiddenFromListener(mediaType: item.mediaType) else { return nil }
             return BatchSessionExportRow(session: session, itemTitle: item.title,
                                          interjectionCount: activeCounts[session.id] ?? 0,
                                          isSpokenNote: SpokenNoteItem.isSpokenNote(mediaType: item.mediaType))
