@@ -175,17 +175,43 @@ test('only a move to an earlier place is going back', () => {
   assert.equal(back.replays(friend), true);
 });
 
-test('landing exactly on a friend’s Margin (Reply on its row) does not sound it again', () => {
+test('a seek that lands exactly on a friend’s Margin goes back over it, a little short or not (#5714)', () => {
+  const friend = margin('f', 30);
+  // A timeline tick or a Margin tapped in the list moves to the Margin's own moment: the listener asked to hear it.
+  for (const landing of [30, 29.7, 29]) {
+    const back = new GoingBack();
+    back.wentBack(45, landing);
+    assert.equal(back.replays(friend), true, `landing at ${landing}`);
+  }
+  // Landing past it is not going back over it.
+  const back = new GoingBack();
+  back.wentBack(45, 30.2);
+  assert.equal(back.replays(friend), false);
+});
+
+test('Reply on a heard friend’s Margin at 0:00, then Play, does not sound it again (#5714)', () => {
+  // Reply pauses where the listener is and moves nowhere (#5802), so nothing was gone back over: Play gives a tone.
+  const atStart = margin('s', 0);
+  const back = new GoingBack();
+  back.wentBack(180, 0);
+  assert.equal(back.replays(atStart), true, 'a new listen from 0:00 replays it once');
+  back.played(atStart);
+  // Heard; the listener is at 0:06 when they tap Reply, answers, and plays on: no move, so no replay.
+  assert.equal(back.replays(atStart), false);
+  // Played on forward from where Reply paused: still not gone back over.
+  back.wentBack(6, 6.4);
+  assert.equal(back.replays(atStart), false);
+});
+
+test('a replayed friend’s Margin plays again only after a going back that covers it', () => {
   const friend = margin('f', 30);
   const back = new GoingBack();
-  back.wentBack(45, 30);
-  assert.equal(back.replays(friend), false);
-  // A browser may land a little short of the moment it was asked for.
-  back.wentBack(45, 29.7);
-  assert.equal(back.replays(friend), false);
-  // Further back than that is going back over it.
-  back.wentBack(45, 29);
-  assert.equal(back.replays(friend), true);
+  back.wentBack(52, 27);
+  back.played(friend);
+  back.wentBack(80, 40);
+  assert.equal(back.replays(friend), false, 'going back to after it leaves it heard');
+  back.wentBack(80, 30);
+  assert.equal(back.replays(friend), true, 'landing on it goes back over it');
 });
 
 test('a start from 0:00 counts a friend’s Margin at 0:00 too', () => {
