@@ -11,7 +11,9 @@ import Foundation
 /// waits for a session to exist (slice 1a: the hidden inbox goes).
 public actor LiveSessionFileWorker {
     /// The app's worker, rooted at Application Support (where `Gate1AppModel.liveSessionDirectory` points).
+    /// Its clock is the real one, except in a Debug build launched with a clock offset for the Test Desk (#5628).
     public static let shared = LiveSessionFileWorker(
+        clock: LiveSessionClockOverride.appClock(),
         root: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
     )
 

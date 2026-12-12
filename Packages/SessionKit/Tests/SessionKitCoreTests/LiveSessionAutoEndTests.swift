@@ -163,6 +163,23 @@ final class LiveSessionAutoEndTests: XCTestCase {
         XCTAssertNil(LiveSessionAutoEndWords.lastMargin(of: try XCTUnwrap(LiveSessionAutoEnd.apply(session(), now: t0.addingTimeInterval(9 * hour)))))
     }
 
+    func testTheDeskClockOffsetReadsOnlyASaneNumberOfHours() {
+        let key = LiveSessionClockOverride.environmentKey
+        XCTAssertNil(LiveSessionClockOverride.offset(environment: [:], arguments: []))
+        XCTAssertEqual(LiveSessionClockOverride.offset(environment: [key: "9"], arguments: []), 9 * hour)
+        XCTAssertEqual(LiveSessionClockOverride.offset(environment: [key: " 8.5 "], arguments: []), 8.5 * hour)
+        XCTAssertEqual(LiveSessionClockOverride.offset(environment: [key: "9"], arguments: ["--live-session-clock-offset-hours=10"]), 10 * hour,
+                       "the argument wins")
+        for bad in ["", "nine", "-9", "0", "nan", "inf", "100000"] {
+            XCTAssertNil(LiveSessionClockOverride.offset(environment: [key: bad], arguments: []), bad)
+        }
+        #if DEBUG
+        let moved = LiveSessionClockOverride.appClock(environment: [key: "9"], arguments: [])()
+        XCTAssertEqual(moved.timeIntervalSinceNow, 9 * hour, accuracy: 60)
+        #endif
+        XCTAssertEqual(LiveSessionClockOverride.appClock(environment: [:], arguments: [])().timeIntervalSinceNow, 0, accuracy: 60)
+    }
+
     // MARK: The worker
 
     func testEveryReadSeesTheSessionEndedAndTheFilesAgree() async throws {
