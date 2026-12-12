@@ -180,8 +180,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// Listen and Dismiss are never drawn under it, even where play/pause then needs a scroll.
     ///
     /// #5707: upright at xxxLarge, the largest size the dock isn't bounded at, a card with a Margin's longest words (240
-    /// characters) once drew past the dock's top: on an iPhone SE the dock covered the run-up's countdown and detail line
-    /// (Test Desk on 788e72c). The words now scroll inside the room above the dock.
+    /// characters) is measured against more height than the room above the dock: on an iPhone SE the card was squeezed
+    /// into that room, its buttons drew over the run-up's countdown and hid its detail line, and the words didn't scroll
+    /// (Test Desk on 788e72c). Words that reach under the card's first button must be in a scroll inside the card.
     func testAFriendsCardStaysAboveTheDockAtEveryTextSize() async throws {
         for window in Self.windows {
             let upright = window.size.height > window.size.width
@@ -221,8 +222,17 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     } else if let card = nodes.first(where: { $0.identifier == "marginCard" })?.frame,
                        let dock = nodes.first(where: { $0.identifier == "playback.controls" })?.frame,
                        let play = nodes.first(where: { $0.identifier == "playback.play.button" })?.frame {
+                        let firstButton = nodes.filter { node in
+                            node.identifier.map { Self.cardButtons.contains($0) } == true && card.intersects(node.frame)
+                        }.map(\.frame.minY).min()
+                        let detail = nodes.first(where: { $0.identifier == "marginCard.detail" })?.frame
                         if card.maxY > dock.minY + 0.5 {
                             problem = "the card ends at y \(card.maxY), under the dock's top at \(dock.minY): its buttons are covered"
+                        } else if let detail, let firstButton, detail.maxY > firstButton + 0.5,
+                                  !Self.hasScrollingWords(in: card, window: mounted.window) {
+                            // A covered line that can't be scrolled to is the #5707 failure.
+                            problem = "the detail line runs to y \(detail.maxY), under the first button at \(firstButton), "
+                                + "and no scroll in the card at \(card) holds the words"
                         } else if play.minY < dock.minY - 0.5 || play.maxY > window.size.height + 0.5 {
                             // Audit on 6656c1f: a card that took the dock's room left play/pause out of reach.
                             problem = "play/pause at \(play) is not whole inside the dock from y \(dock.minY) to the window's bottom"
@@ -784,6 +794,28 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     }
 
     /// The podcast with a friend's Margin waiting for a tap, so its card (with Listen and Dismiss) is pinned on Now.
+    /// The friend's card's buttons, by identifier (`PinnedMarginCardBody.identifier`).
+    private static let cardButtons: Set<String> = [
+        "importedCommentary.listen", "importedCommentary.dismiss", "importedCommentary.retry", "marginCard.next",
+        "marginMoment.skip", "marginMoment.playNow", "marginMoment.end", "marginCard.startEarlier",
+        "marginCard.silent.dismiss",
+    ]
+
+    /// Whether a scroll view inside the card's frame holds more than it shows: the card's words scroll (#5707).
+    private static func hasScrollingWords(in card: CGRect, window: UIWindow) -> Bool {
+        var stack: [UIView] = [window]
+        while let view = stack.popLast() {
+            if let scroll = view as? UIScrollView, !scroll.isHidden {
+                let frame = scroll.convert(scroll.bounds, to: window)
+                if card.insetBy(dx: -1, dy: -1).contains(frame), scroll.contentSize.height > scroll.bounds.height + 0.5 {
+                    return true
+                }
+            }
+            stack.append(contentsOf: view.subviews)
+        }
+        return false
+    }
+
     private func makePodcastModelWithAFriendsCard(saying transcript: String = "A friend's words about this part") -> Gate1AppModel {
         let model = makePodcastModel()
         let itemID = model.selectedItem.id
