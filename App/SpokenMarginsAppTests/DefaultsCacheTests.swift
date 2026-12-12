@@ -74,4 +74,9 @@ final class DefaultsCacheTests: XCTestCase {
         defaults.set(["entry": "source"], forKey: "followed")
         XCTAssertEqual(map.object as? [String: String], ["entry": "source"])
     }
+
+    /// Audit of 785f9b3: key-value observing reads a dot as a path, so a dotted key's writes never reach its cache.
+    @MainActor func testNoCachedModelPreferenceKeyHoldsADot() {
+        for key in DefaultsCache.modelPreferenceKeys { XCTAssertFalse(key.contains("."), key) }
+    }
 }

@@ -64,7 +64,7 @@ extension Gate1AppModel {
     // MARK: Getting started
 
     var gettingStartedOrder: [GettingStarted.Row] {
-        GettingStarted.rows(pickedTile: DefaultsCache.standard(GettingStarted.pickedTileKey).string
+        GettingStarted.rows(pickedTile: UserDefaults.standard.string(forKey: GettingStarted.pickedTileKey)
             .flatMap(FirstRunGuide.Tile.init(rawValue:)))
     }
 
@@ -81,11 +81,11 @@ extension Gate1AppModel {
     var gettingStartedOpenRows: [GettingStarted.Row] {
         GettingStarted.openRows(
             order: gettingStartedOrder, ticks: gettingStartedTicks,
-            shownTickedOnce: GettingStarted.rows(stored: DefaultsCache.standard(GettingStarted.shownTickedKey).stringArray))
+            shownTickedOnce: GettingStarted.rows(stored: UserDefaults.standard.stringArray(forKey: GettingStarted.shownTickedKey)))
     }
 
     var isGettingStartedDismissed: Bool {
-        DefaultsCache.standard(GettingStarted.dismissedKey).bool
+        UserDefaults.standard.bool(forKey: GettingStarted.dismissedKey)
     }
 
     /// The rows one Library appearance draws, and stores what it showed ticked so those are gone from the next. None,

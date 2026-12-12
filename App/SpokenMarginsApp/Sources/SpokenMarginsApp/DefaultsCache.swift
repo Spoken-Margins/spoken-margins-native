@@ -30,7 +30,10 @@ final class DefaultsCache: NSObject, @unchecked Sendable {
         return cache
     }
 
+    /// `key` holds no dot: key-value observing reads a dot as a path, so a dotted key's writes would never reach the
+    /// cache (audit of 785f9b3). Such a key is read from `UserDefaults` directly, and the getter scan lists it.
     init(key: String, defaults: UserDefaults = .standard) {
+        precondition(!key.contains("."), "DefaultsCache can't observe a dotted key: \(key)")
         self.key = key
         self.defaults = defaults
         super.init()
@@ -59,11 +62,14 @@ final class DefaultsCache: NSObject, @unchecked Sendable {
     /// The preferences the model's getters read (#5741), read off the main thread once the model exists. A key left out
     /// is still cached; its first read is then on whichever thread asks.
     @MainActor static func primeModelPreferences() {
-        for key in [
+        for key in modelPreferenceKeys { standard(key).prime() }
+    }
+
+    @MainActor static var modelPreferenceKeys: [String] {
+        [
             Gate1AppModel.marginsAutoplayIncludesHeardKey, Gate1AppModel.firstRunEntryKey, FirstSession.eligibleKey,
-            GettingStarted.pickedTileKey, GettingStarted.shownTickedKey, GettingStarted.dismissedKey, FootnoteMode.storageKey,
-            CatalogDrawerModel.followedSourcesKey,
-        ] { standard(key).prime() }
+            FootnoteMode.storageKey, CatalogDrawerModel.followedSourcesKey,
+        ]
     }
 
     /// Makes the first read off the main thread.
