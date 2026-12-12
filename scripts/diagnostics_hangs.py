@@ -347,12 +347,17 @@ def build_report(exports: list[Export], probe: dict[str, str]) -> dict:
     }
 
 
+def names_no_code(operation: str) -> bool:
+    """Whether a hang's `operation` names no code: `none`, or only the run-loop phase it ran in (#5741)."""
+    return operation == 'none' or operation.startswith('runloop.')
+
+
 def render_summary(report: dict) -> str:
     exports, hangs, kills, memory = report['exports'], report['hangs'], report['kills'], report['memory']
     probe = report['probe']
     out = ['## Field data: main-thread hangs from the owner\'s Diagnostics exports (#2259)', '']
     total = sum(r['durationMs'] for r in hangs)
-    unlabelled = [r for r in hangs if r['operation'] == 'none']
+    unlabelled = [r for r in hangs if names_no_code(r['operation'])]
     exit_totals = total_exits(report['events'])
     exits = sum(exit_totals.values())
     watchdog = sum(n for name, n in exit_totals.items() if name in ('fgWatchdog', 'bgWatchdog')) + sum(
@@ -377,7 +382,8 @@ def render_summary(report: dict) -> str:
         + (f' {unsure} hangs may have run on an earlier build than the one named (`build_sure=no`).' if unsure
            else ''),
         f'2. **{len(unlabelled)} of {len(hangs)} hangs** ({seconds(sum(r["durationMs"] for r in unlabelled))}) '
-        'have `operation: none`: the work had no label (#2255).',
+        'have `operation: none` or only a run-loop phase (`runloop.*`, #5741): no code label covered the work '
+        '(#2255). From #5741 on such a hang also carries a `stack` field of the frames it was in.',
         f'3. **{exits} exits** iOS reported (MetricKit, in {len(kills)} reports), **{watchdog} watchdog-shaped** '
         f'({", ".join(f"{k} {n}" for k, n in sorted(exit_totals.items())) or "none"}). '
         f'Plus {cpu_reports} CPU-exception reports, which need not have ended the app.',
@@ -419,7 +425,8 @@ def render_summary(report: dict) -> str:
         '### What this data can\'t show', '',
         f'1. Builds without the hang probe (#2099, #2111) record no `main.hang` at all: '
         f'{", ".join(f"`{s}`" for s in without) or "none of these"}. Their freezes are missing here, not absent.',
-        '2. `operation: none` names no code. Until the work is labelled (#2255), those hangs rank by screen only.',
+        '2. `operation: none` and `runloop.*` name no code. Until the work is labelled (#2255), those hangs rank by '
+        'screen only; read their `stack` field for the code.',
         '3. Each export keeps only its last 300 events, and the probe writes at most 20 hangs per 10 minutes '
         '(`skipped` counts the rest). Gaps between exports are lost.',
         '4. A hang that ends in a kill is never recorded: the probe writes after the main thread answers. '

@@ -117,6 +117,14 @@ class Report(unittest.TestCase):
         self.assertIn('1 CPU-exception reports', text)
         self.assertIn("What this data can't show", text)
 
+    def test_a_run_loop_phase_names_no_code(self):
+        # #5741: a hang no code label covered reads `runloop.commit` (or another phase), not `none`.
+        self.assertTrue(dh.names_no_code('none'))
+        self.assertTrue(dh.names_no_code('runloop.commit'))
+        self.assertTrue(dh.names_no_code('runloop.wake'))
+        self.assertFalse(dh.names_no_code('snapshotChanged'))
+        self.assertFalse(dh.names_no_code('run>refreshSelectedItem'))
+
     def test_exports_read_table_names_each_exports_budget_word(self):
         self.assertEqual([dh.budget_word(w) for w in (
             'hangs=0 skipped=0 budget=ok',

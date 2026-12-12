@@ -12,6 +12,7 @@ extension Gate1AppModel {
         hangTelemetry.hangObserver = { LaunchRecorder.shared?.noteHang($0) } // a launch's first minute (#3752)
         let stuckLog = Self.stuckMainThreadLog
         let mainThread = MainThreadHandle()
+        MainRunLoopPhaseObserver.install(labels: hangTelemetry.labels) // a hang no label covers names its phase (#5741)
         hangTelemetry.start(
             record: { [weak self] kind, fields in self?.recordDeveloperDiagnostic(kind, fields) },
             context: { [weak self] in
@@ -25,7 +26,9 @@ extension Gate1AppModel {
                 stuckLog.append(StuckMainThreadReport(
                     waitedMs: stuck.waitedMs, operation: stuck.operation, report: stuck.report,
                     frames: MainThreadStackSampler.sample(mainThread.thread, maxFrames: 64)))
-            }
+            },
+            // A hang no code label names carries the frames it was in, read once while it lasts (#5741).
+            stackSampler: { MainThreadStackSampler.sample(mainThread.thread, maxFrames: 64) }
         )
     }
 

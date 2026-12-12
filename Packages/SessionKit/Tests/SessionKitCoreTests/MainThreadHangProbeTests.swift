@@ -228,6 +228,100 @@ final class MainThreadHangProbeTests: XCTestCase {
         ])
     }
 
+    private final class Calls: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        func add() { lock.lock(); count += 1; lock.unlock() }
+        var value: Int { lock.lock(); defer { lock.unlock() }; return count }
+    }
+
+    /// #5741: the start-of-playback hangs on PR #5740's desk runs read `operation: none`, because the time went to
+    /// SwiftUI's and UIKit's own layout, which no code label covers. A stall with no label now names the run loop's
+    /// phase and carries the thread's frames, read once.
+    func testAStallWithNoLabelNamesItsRunLoopPhaseAndCarriesTheThreadsFramesOnce() throws {
+        let jitter = startJitterSampling()
+        let hangs = Hangs()
+        let calls = Calls()
+        let frames = ["#0 SwiftUI ViewGraph.updateOutputs + 40", "#1 SpokenMargins+0x1234"]
+        let probe = MainThreadHangProbe(watched: watched, labels: labels, stackSampler: {
+            calls.add()
+            return frames
+        }) { hangs.add($0) }
+        probe.start(intervalMs: 100)
+        defer { probe.stop() }
+        settle(100)
+        let done = expectation(description: "block over")
+        let labels = labels
+        watched.async {
+            labels.setPhase(MainRunLoopPhase.commit)
+            usleep(600_000)
+            labels.setPhase(nil)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+        settle()
+        let seen = hangs.value
+        let sampled = calls.value
+        try conclude(jitter, [{
+            XCTAssertEqual(seen.map(\.operation), ["runloop.commit"])
+            XCTAssertEqual(seen.first?.stack, frames)
+            XCTAssertEqual(sampled, 1, "one read per stall, however long it lasts")
+        }])
+    }
+
+    func testAStallACodeLabelNamesTakesNoStack() throws {
+        let jitter = startJitterSampling()
+        let hangs = Hangs()
+        let calls = Calls()
+        let probe = MainThreadHangProbe(watched: watched, labels: labels, stackSampler: {
+            calls.add()
+            return ["#0 frame"]
+        }) { hangs.add($0) }
+        probe.start(intervalMs: 100)
+        defer { probe.stop() }
+        settle(100)
+        let done = expectation(description: "block over")
+        let labels = labels
+        watched.async {
+            labels.setPhase(MainRunLoopPhase.wake)
+            labels.scoped("playbackTick") { usleep(400_000) }
+            labels.setPhase(nil)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+        settle()
+        let seen = hangs.value
+        let sampled = calls.value
+        try conclude(jitter, [{
+            XCTAssertEqual(seen.map(\.operation), ["playbackTick"], "a code label wins over the phase it ran in")
+            XCTAssertEqual(seen.first?.stack, [])
+            XCTAssertEqual(sampled, 0)
+        }])
+    }
+
+    func testACodeLabelWinsOverThePhaseAndThePhaseFillsInWhenNoLabelIsSet() {
+        let stack = MainThreadOperationLabels()
+        XCTAssertEqual(stack.currentOrPhase, "")
+        stack.setPhase(MainRunLoopPhase.events)
+        XCTAssertEqual(stack.currentOrPhase, "runloop.events")
+        XCTAssertEqual(stack.current, "", "the code stack itself is unchanged")
+        let token = stack.push("playPauseTapped")
+        XCTAssertEqual(stack.currentOrPhase, "playPauseTapped")
+        stack.pop(token)
+        stack.setPhase(nil)
+        XCTAssertEqual(stack.currentOrPhase, "")
+    }
+
+    func testEachRunLoopActivityStartsItsPhaseAndSleepClearsIt() {
+        XCTAssertEqual(MainRunLoopPhase.afterWaiting.phaseName, "runloop.wake")
+        XCTAssertEqual(MainRunLoopPhase.beforeSources.phaseName, "runloop.events")
+        XCTAssertEqual(MainRunLoopPhase.beforeWaitingFirst.phaseName, "runloop.commit")
+        XCTAssertNil(MainRunLoopPhase.beforeWaitingLast.phaseName)
+        XCTAssertNil(MainRunLoopPhase.exit.phaseName)
+        XCTAssertTrue(MainRunLoopPhase.isPhaseOnly("runloop.commit"))
+        XCTAssertFalse(MainRunLoopPhase.isPhaseOnly("snapshotChanged"))
+    }
+
     func testLabelStackIgnoresAnEntryAlreadyGoneAndKeepsTheOthers() {
         let stack = MainThreadOperationLabels()
         let outer = stack.push("run")
