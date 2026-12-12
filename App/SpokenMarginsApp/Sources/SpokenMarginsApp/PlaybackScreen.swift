@@ -382,8 +382,7 @@ struct PlaybackScreen: View {
             return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(
                 paneContent: Double(paneAreaHeight - splitSwitchRowHeight) - PlayerSplitLayout.switchTop(barBottom: 0)))
         }
-        let dock = timelineDock.hidesDock ? 0 : dockHeight
-        return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: Double(paneAreaHeight - dock)))
+        return nil // MUTATION: the upright cap removed (#5707), to show the test fails without it
     }
 
     /// The Now, Timeline or Margins pane, with Next Margin over it and the cards pinned above it: the same in the stacked
