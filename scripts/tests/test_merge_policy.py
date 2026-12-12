@@ -225,6 +225,54 @@ class BlockerTests(unittest.TestCase):
                 reasons, _ = self.check(files, FakeGitHub(body=body, issues=issues))
                 self.assertEqual(reasons, [])
 
+    def test_a_designed_screen_pr_waits_for_a_clean_audit_of_its_head(self):
+        # #5676 (#3658): a PR building a designed issue in app screens merged with no audit and a visible half missing.
+        design = {'body': '**Design**\n\nThe note plays whole.', 'author_association': 'OWNER', 'user': {'login': 'owner'}}
+        stranger = {'body': '**Design**\n\nMine.', 'author_association': 'NONE', 'user': {'login': 'mallory'}}
+
+        class Designed(FakeGitHub):
+            reads: list = []
+
+            def issue_comments(self, number):
+                self.reads.append(number)
+                return {3658: [design], 3659: [stranger]}.get(number, [])
+        issues = {n: {'labels': [{'name': 'area: answer it'}]} for n in (3658, 3659, 4000)}
+        screen = {'App/SpokenMarginsApp/Sources/SpokenMarginsApp/SpokenNoteView.swift': 'x\n'}
+        reasons, _ = self.check(screen, Designed(body='Part of #3658', issues=issues))
+        self.assertEqual(len(reasons), 1, reasons)
+        self.assertIn('app screens built to the Design of #3658', reasons[0])
+        self.assertTrue(policy.is_waiting(reasons[0]))  # a missing audit is a wait, as for rule 1
+        # The same head with a clean audit merges; one with blocking findings stays held as a failure.
+        repo = Repo(screen)
+        self.addCleanup(repo.close)
+        def judge(comments):
+            return policy.blockers(Designed(body='Part of #3658', issues=issues, comments=comments), repo.tree, 'main',
+                                   7, repo.head, classify=scope_of, inherited=lambda comments: [])
+        self.assertEqual(len(judge([])), 1)
+        self.assertEqual(judge([audit(repo.head)]), [])
+        held = judge([audit(repo.head, 'One blocking finding.')])
+        self.assertEqual(len(held), 1, held)
+        self.assertFalse(policy.is_waiting(held[0]))
+        # Not held: an undesigned issue, a stranger's "Design", a test-only app change, no named issue, a script change.
+        for files, body in ((screen, 'Part of #4000'), (screen, 'Part of #3659'), (screen, 'No issue'),
+                            (screen, 'Not this: `Part of #3658`'),
+                            ({'App/SpokenMarginsAppTests/SpokenNoteTests.swift': 'x\n'}, 'Part of #3658'),
+                            ({'scripts/tool.py': 'x\n'}, 'Part of #3658')):
+            with self.subTest(files=list(files), body=body):
+                Designed.reads = []
+                self.assertEqual(self.check(files, Designed(body=body, issues=issues))[0], [])
+                if not any(path.startswith('App/SpokenMarginsApp/') for path in files):
+                    self.assertEqual(Designed.reads, [])  # issue comments are read only for app code
+
+    def test_an_unreadable_issue_holds_a_screen_pr(self):
+        class Failing(FakeGitHub):
+            def issue_comments(self, number):
+                raise policy.ReadFailed('HTTP 502')
+        issues = {3658: {'labels': [{'name': 'area: answer it'}]}}
+        with self.assertRaises(policy.ReadFailed):
+            self.check({'App/SpokenMarginsApp/Sources/SpokenMarginsApp/V.swift': 'x\n'},
+                       Failing(body='Part of #3658', issues=issues))
+
     def test_its_own_issue_named_in_a_commit_message_counts(self):
         issues = {3216: {'labels': [{'name': 'tracker'}]}, 5658: {'labels': [{'name': 'area: groundwork'}]}}
         reasons, _ = self.check({'scripts/tool.py': 'x\n'}, FakeGitHub(body='Part of #3216', issues=issues),

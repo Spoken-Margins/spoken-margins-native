@@ -1138,6 +1138,10 @@ class FakePolicyGitHub:
         """The PR's reviews: the model taps with the `owner-tap` label only, so none (owner_review_tap.py)."""
         return []
 
+    def issue_comments(self, number):
+        """A named issue's comments (merge policy rule 8, #5676): the model's PRs build no designed issue, so none."""
+        return []
+
 
 def b_merge_policy(world, run, job, ctx, cause):
     """The tree's merge_policy.blockers(), with its git reads replaced by the world's paths (a member's PR, so the

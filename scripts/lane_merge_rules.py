@@ -164,10 +164,13 @@ def inherited_check(github, tree: Path, base: str, head: str, api=None):
     return lambda comments: policy.reasons(policy.unresolved(holds, comments, head), head)
 
 
-def merge_blockers(scope: dict, comments: list[dict], head: str, inherited=None) -> list[str]:
+def merge_blockers(scope: dict, comments: list[dict], head: str, inherited=None, designed=None) -> list[str]:
     """Why the runner won't merge this PR yet even on PASS: an audited kind of change without a clean Codex or Claude
     audit of its head. Lane changes are one of those kinds; they no longer wait for a person (owner rule
     2026-10-01). The audit script re-arms automerge after a clean audit, and that run merges.
+
+    designed (#5676) is the issues whose Design the PR builds in app code (design_queue.designed_screen_issues, which
+    the audit also asks): such a PR is audited against that Design, so it is held for the same clean audit.
 
     inherited (inherited_check's answer) adds a hold per blocking audit on another PR's commits this PR brings in
     (#712): a clean audit of this head doesn't clear it, a resolution of that finding plus a clean audit after does."""
@@ -183,6 +186,8 @@ def merge_blockers(scope: dict, comments: list[dict], head: str, inherited=None)
     risky = sorted(risky)
     if scope.get('lane_paths'):  # owner rule 2026-10-01: lane changes need the audit too (test-scope.py)
         risky.append('the lane')
+    if designed:  # #5676: a visible half of a designed issue must not merge unaudited (#3658)
+        risky.append('app screens built to the Design of ' + ', '.join(f'#{n}' for n in designed))
     audit = audit_blocker(comments, head) if risky else None
     if audit:
         reasons.append(f'it touches {" and ".join(risky)}, and {audit}' if audit.startswith('the ')
