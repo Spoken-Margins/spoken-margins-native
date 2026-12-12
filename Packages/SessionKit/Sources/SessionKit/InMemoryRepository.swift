@@ -219,6 +219,7 @@ public class InMemorySessionRepository: SessionRepository, @unchecked Sendable {
         // Once heard, a stale copy can't make it new again (#469).
         if interjection.firstHeardAt == nil { interjection.firstHeardAt = importedCommentaryInterjections[interjection.id]?.firstHeardAt }
         if interjection.listenerReadAloud == nil { interjection.listenerReadAloud = importedCommentaryInterjections[interjection.id]?.listenerReadAloud }
+        if interjection.localTranscript == nil { interjection.localTranscript = importedCommentaryInterjections[interjection.id]?.localTranscript } // #6155
         interjection.keepNewerSenderReadAloud(from: importedCommentaryInterjections[interjection.id])
         interjection.keepNewerSenderLeadIn(from: importedCommentaryInterjections[interjection.id])
         var aliases = importedCommentaryInterjections[interjection.id]?.alsoSharedAs ?? []

@@ -46,6 +46,8 @@ public enum MarginsControlCenter {
         }
         return nil
     }
+    /// The line under a friend's words that this phone wrote out from their voice (#6155).
+    public static let wordsWrittenHereLine = "Written out on this device"
     /// How much of the source text before a Margin the row quotes, in characters.
     public static let leadInExcerptCharacters = 110
 
@@ -80,6 +82,9 @@ public enum MarginsControlCenter {
         public let note: String?
         /// A stop from a stop set (#5475): the row shows ✦ before the name.
         public var isStop = false
+        /// The words are this phone's, written out from a friend's voice Margin that arrived without words (#6155):
+        /// the row says so under them.
+        public var wordsWrittenHere = false
 
         public var id: String {
             switch reference {
@@ -140,8 +145,9 @@ public enum MarginsControlCenter {
                 return Row(
                     reference: row.reference, depth: row.depth, senderLabel: row.senderLabel,
                     hearing: margin.isNewToListener ? .unheard : .heard,
-                    words: words(margin.approvedTranscript), leadIn: leadInExcerpt(margin.anchorEvidence.prefix),
-                    timeMs: row.timeMs, isStarred: false, note: row.note, isStop: stopLayerIds.contains(margin.layerId))
+                    words: words(margin.shownTranscript), leadIn: leadInExcerpt(margin.anchorEvidence.prefix),
+                    timeMs: row.timeMs, isStarred: false, note: row.note, isStop: stopLayerIds.contains(margin.layerId),
+                    wordsWrittenHere: margin.showsWordsWrittenHere)
             }
         }
     }

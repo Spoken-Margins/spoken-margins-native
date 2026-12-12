@@ -848,7 +848,7 @@ struct ExperienceMarginsScreen: View, Equatable {
                                 .font(.caption.italic())
                                 .foregroundStyle(AppColors.secondaryText)
                         }
-                        Text(row.interjection.approvedTranscript)
+                        Text(row.interjection.shownTranscript)
                             .font(.system(.body, design: .serif))
                             .foregroundStyle(AppColors.text)
                             .lineLimit(3)
@@ -1006,10 +1006,15 @@ struct SharedMarginDetailView: View {
                 Section {
                     Label("Shared · \(row.collectionLabel)", systemImage: row.layer.isStopLayer ? "sparkles" : "person.2")
                         .font(.subheadline)
-                    Text(row.interjection.approvedTranscript)
+                    Text(row.interjection.shownTranscript)
                         .font(.system(.title3, design: .serif))
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
+                    if row.interjection.showsWordsWrittenHere { // #6155
+                        Text(MarginsControlCenter.wordsWrittenHereLine)
+                            .font(.footnote)
+                            .foregroundStyle(AppColors.secondaryText)
+                    }
                 }
                 // A stop (#5475) stays silent: it has no read-aloud switch.
                 if current.interjection.isWritten, !current.layer.isStopLayer {
