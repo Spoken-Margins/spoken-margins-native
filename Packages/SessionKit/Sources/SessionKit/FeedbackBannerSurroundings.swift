@@ -51,19 +51,22 @@ public enum FeedbackBannerSurroundings {
 
     /// Where a banner goes. An error always takes its own space at the top and pushes the screen down (#310, #1149). Any
     /// other banner floats over the top of the screen, except while a control marked keep-clear (a Paste) is on screen:
-    /// then it too takes its own space, so the Paste moves down below it instead of being covered (#6208).
+    /// then it is drawn right above that control, inside the same screen, so the Paste moves down below it (#6208).
     ///
-    /// Moving below the Paste by measuring frames was tried first (3feb639): the Test Desk saw the banner stay on the
-    /// Library's copied-link card when the card arrived after it, and the hosted view tests hung. Presence alone needs no
-    /// measuring. The cost is that the Paste moves down when a banner comes and back up when it goes (#1149's worry); the
-    /// banner is short, has a ×, and leaves when its button is done.
+    /// Two earlier tries failed on the Test Desk, with the banner still on the Library's copied-link card: moving the
+    /// floating banner below the Paste by measuring frames (3feb639), and putting it in the root's top inset (0428472),
+    /// which the Library, inside the tab view, did not move for. Drawing it beside the Paste depends on neither.
+    /// The cost: the Paste moves down while the banner shows (#1149's worry for rows); the banner is short, has a ×, and
+    /// leaves when its button is done.
     public enum Placement: Equatable, Sendable {
         case floatsOverContent
+        case aboveKeepClearControl
         case pushesContentDown
     }
 
     public static func placement(kind: FeedbackBannerPolicy.Kind, keepClearOnScreen: Bool) -> Placement {
-        kind == .error || keepClearOnScreen ? .pushesContentDown : .floatsOverContent
+        if kind == .error { return .pushesContentDown }
+        return keepClearOnScreen ? .aboveKeepClearControl : .floatsOverContent
     }
 
     /// Whether a drag on the banner closes it: an upward swipe of at least 24 pt, or a flick whose predicted end is

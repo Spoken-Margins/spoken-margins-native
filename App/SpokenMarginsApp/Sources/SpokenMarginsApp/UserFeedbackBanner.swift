@@ -92,7 +92,7 @@ extension Gate1AppModel {
 ///
 /// #6208 (Cole, 2026-12-12: "not possible to dismiss", "covering something like the paste option"): every banner that takes
 /// taps shows its × and closes on a swipe up; while a control marked `feedbackBannerKeepClear()` (a Paste) is on screen it
-/// pushes the screen down instead of covering it (`StickyTopBanners`); and an ordinary-size success or warning is two lines.
+/// is drawn right above that control instead of over it; and an ordinary-size success or warning is two lines.
 struct UserFeedbackBanner: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.feedbackDeliveryEffects) private var effects
@@ -101,6 +101,8 @@ struct UserFeedbackBanner: View {
     @AccessibilityFocusState private var focusedPart: Part?
     @State private var dragOffset: CGFloat = 0
     let feedback: UserFeedbackEvent
+    /// Room above the card for the navigation bar: none when it is drawn above a Paste inside the screen (#6208).
+    var topInset: CGFloat = 44
 
     private enum Part: Hashable { case message, action }
 
@@ -131,7 +133,7 @@ struct UserFeedbackBanner: View {
             .background(.regularMaterial)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppColors.border))
-            .padding(.top, 44)
+            .padding(.top, topInset)
             .offset(y: min(0, dragOffset))
             .allowsHitTesting(takesTaps)
             .simultaneousGesture(
@@ -253,20 +255,11 @@ struct UserFeedbackBanner: View {
 @MainActor
 struct SheetFeedbackPresentation: ViewModifier {
     @EnvironmentObject private var model: Gate1AppModel
-    /// The sheet's own keep-clear controls; the root's, under the sheet, can't change this copy (#6208).
-    @State private var keepClear = FeedbackKeepClearRegistry()
-
     func body(content: Content) -> some View {
-        // While a Paste on the sheet is on screen the copy takes its own space at the top instead of covering it (#6208).
-        let pushes = !keepClear.isEmpty
         content
-            .safeAreaInset(edge: .top, spacing: 8) {
-                if pushes, let feedback = model.feedbackEvent { UserFeedbackBanner(feedback: feedback).padding(.horizontal, 16) }
-            }
             .overlay(alignment: .top) {
-                if !pushes, let feedback = model.feedbackEvent { UserFeedbackBanner(feedback: feedback).padding(.horizontal, 16) }
+                if let feedback = model.feedbackEvent { UserFeedbackBanner(feedback: feedback).padding(.horizontal, 16) }
             }
-            .environment(\.feedbackKeepClear, keepClear)
     }
 }
 

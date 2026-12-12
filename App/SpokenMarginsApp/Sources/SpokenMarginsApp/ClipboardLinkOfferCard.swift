@@ -160,7 +160,6 @@ struct ClipboardLinkOfferCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("library.clipboardLink.card")
-        .feedbackBannerKeepClear() // its Paste stays reachable under an "Added …" banner (#6208)
         .onCompatibleChange(of: clipboard.offer.changeCount) { _ in
             // A new copy replaces the last one's note, but never an import in progress.
             guard !clipboard.isAdding else { return }

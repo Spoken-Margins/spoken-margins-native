@@ -45,9 +45,9 @@ final class FeedbackBannerSurroundingsTests: XCTestCase {
     }
 
     // The Library's copied-link card sits where the banner floats; Cole couldn't reach its Paste.
-    func testABannerPushesTheScreenDownWhileAPasteIsOnScreen() {
-        XCTAssertEqual(S.placement(kind: .success, keepClearOnScreen: true), .pushesContentDown)
-        XCTAssertEqual(S.placement(kind: .warning, keepClearOnScreen: true), .pushesContentDown)
+    func testABannerSitsAboveAPasteWhileOneIsOnScreen() {
+        XCTAssertEqual(S.placement(kind: .success, keepClearOnScreen: true), .aboveKeepClearControl)
+        XCTAssertEqual(S.placement(kind: .warning, keepClearOnScreen: true), .aboveKeepClearControl)
         XCTAssertEqual(S.placement(kind: .success, keepClearOnScreen: false), .floatsOverContent)
         XCTAssertEqual(S.placement(kind: .warning, keepClearOnScreen: false), .floatsOverContent)
         XCTAssertEqual(S.placement(kind: .error, keepClearOnScreen: false), .pushesContentDown)

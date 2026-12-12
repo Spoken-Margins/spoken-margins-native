@@ -7,7 +7,6 @@ struct AppFeedbackPresentation: ViewModifier {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.feedbackDeliveryEffects) private var effects
     @State private var hold = FeedbackBannerHold()
-    @State private var keepClear = FeedbackKeepClearRegistry()
 
     func body(content: Content) -> some View {
         let event = model.recordingNavigationIsLocked ? nil : model.feedbackEvent
@@ -23,7 +22,6 @@ struct AppFeedbackPresentation: ViewModifier {
             .onChange(of: model.feedbackActionIsDone) { _, done in
                 if done, let id = model.feedbackEvent?.id { model.dismissFeedback(id: id) }
             }
-            .environment(\.feedbackKeepClear, keepClear)
     }
 
     private func deliver(_ event: UserFeedbackEvent) async {
@@ -53,16 +51,12 @@ struct AppFeedbackPresentation: ViewModifier {
 /// stays until they act on it (#310), an import in progress, and the Undo
 /// for a deleted item. A confirmation or warning dismisses itself, so it floats over the content
 /// instead. Rows under a thumb must not move when it appears, goes away or is undone (#1149).
-/// One exception (#6208): while a Paste is on screen a confirmation or warning comes here too, so it can't cover it.
+/// While a Paste is on screen, a confirmation or warning is drawn above that Paste instead (#6208).
 struct StickyTopBanners: View {
     @EnvironmentObject private var model: Gate1AppModel
-    @Environment(\.feedbackKeepClear) private var keepClear
 
-    /// An error, or any banner while a Paste is on screen (#6208): it takes its own space instead of covering the Paste.
     private var pushingFeedback: UserFeedbackEvent? {
-        guard let event = model.feedbackEvent, model.playbackFeedbackTag == nil,
-              FeedbackBannerSurroundings.placement(kind: event.kind, keepClearOnScreen: !(keepClear?.isEmpty ?? true))
-                == .pushesContentDown else { return nil }
+        guard let event = model.feedbackEvent, event.kind == .error, model.playbackFeedbackTag == nil else { return nil }
         return event
     }
 
@@ -90,12 +84,13 @@ struct StickyTopBanners: View {
 /// Neither banner shows an event that the playback screen draws as its one-line tag (#430).
 struct FloatingFeedbackBanner: View {
     @EnvironmentObject private var model: Gate1AppModel
-    @Environment(\.feedbackKeepClear) private var keepClear
+    private let keepClear = FeedbackKeepClearRegistry.shared
 
     var body: some View {
+        // While a Paste is on screen the Paste draws this banner above itself instead (#6208).
         if !model.recordingNavigationIsLocked,
            let feedback = model.feedbackEvent, model.playbackFeedbackTag == nil,
-           FeedbackBannerSurroundings.placement(kind: feedback.kind, keepClearOnScreen: !(keepClear?.isEmpty ?? true))
+           FeedbackBannerSurroundings.placement(kind: feedback.kind, keepClearOnScreen: !keepClear.isEmpty)
             == .floatsOverContent {
             UserFeedbackBanner(feedback: feedback)
                 .padding(.horizontal, 12)

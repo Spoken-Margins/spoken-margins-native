@@ -242,10 +242,12 @@ final class UserFeedbackDeliveryViewTests: XCTestCase {
         let pollDeadline = ContinuousClock.now + .seconds(10)
         while ContinuousClock.now < pollDeadline {
             let nodes = tree.nodes()
-            if let banner = nodes.first(where: { $0.identifier == "app.feedback.banner" }),
+            let banners = nodes.filter { $0.identifier == "app.feedback.banner" }
+            if banners.count == 1, let banner = banners.first,
                let paste = nodes.first(where: { $0.identifier == "test.keepClear.paste" }) {
                 frames = (banner.frame, paste.frame)
-                if !banner.frame.intersects(paste.frame) { return }
+                // One banner, wholly above the Paste.
+                if banner.frame.maxY <= paste.frame.minY { return }
             }
             try await Task.sleep(for: .milliseconds(100))
         }
@@ -346,10 +348,18 @@ private struct KeepClearTestContent: View {
 
     var body: some View {
         if inList {
-            List {
-                Color.clear.frame(height: 10)
-                if pane.alternate { paste }
-                ForEach(0..<8, id: \.self) { Text("Row \($0)") }
+            // The Library's own nesting: a tab view, a navigation stack and a list. The second try (0428472) passed a bare
+            // list here and still failed on the Test Desk's Library.
+            TabView {
+                NavigationStack {
+                    List {
+                        Color.clear.frame(height: 10)
+                        if pane.alternate { paste }
+                        ForEach(0..<8, id: \.self) { Text("Row \($0)") }
+                    }
+                    .navigationTitle("Library")
+                }
+                .tabItem { Label("Library", systemImage: "books.vertical") }
             }
         } else {
             VStack(spacing: 0) {
