@@ -87,6 +87,18 @@ class LaunchLibraryReadOffMainTests(unittest.TestCase):
         self.assertRegex(configure, r"afterLaunchLibraryRead \{ model in\s*model\.dispatchGate2CompactCommand\(")
         self.assertRegex(configure, r"afterLaunchLibraryRead \{ _ = \$0\.handleGate2CompactApplicationCommand\(")
 
+    def test_the_early_pill_reads_off_the_main_thread_and_acts_only_once_the_read_is_in(self):
+        """#6181: the pill shows before the Library from a small read, which must not move back to the main thread,
+        and a tap on it must wait for the Library rather than act on an empty model (the #3752 trap)."""
+        text = _code(APP / "Gate1AppModel+LaunchLibraryRead.swift")
+        launch = _body(text, r"func bootstrapLibraryAtLaunch\(")
+        self.assertRegex(launch, r"Task\.detached\(priority: \.userInitiated\) \{ try\? LaunchResumePreview\.read\(store: store\) \}")
+        self.assertLess(launch.index("LaunchResumePreview.read"), launch.index("LibraryReadSnapshot.read"))
+        settle = _body(text, r"private func actOnLaunchResumeTapWhenSettled\(\)")
+        self.assertRegex(settle, r"await self\?\.launchLibraryRead\.settled\(\)\s*self\?\.actOnLaunchResumeTap\(\)")
+        act = _body(text, r"private func actOnLaunchResumeTap\(\)")
+        self.assertIn("tapStillApplies(", act)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -43,6 +43,27 @@ final class LaunchLibraryRead {
 
     var isReading: Bool { pending != nil }
 
+    /// The early pill's item, read before the Library (#6181); shown only while the Library is loading.
+    private(set) var resumePreview: LaunchResumePreview?
+    /// What the listener tapped on the early pill, done once the Library is in.
+    private(set) var resumeTap = LaunchResumeTap()
+
+    /// The early pill while the Library loads; nil once it is in.
+    var shownResumePreview: LaunchResumePreview? { isLoadingLibrary ? resumePreview : nil }
+
+    fileprivate func showResumePreview(_ preview: LaunchResumePreview?, for id: UUID) {
+        guard pending?.id == id else { return } // the read is already in, or was taken over: the real pill is up
+        resumePreview = preview
+    }
+
+    func noteResumeTap(_ change: (inout LaunchResumeTap) -> Void) { change(&resumeTap) }
+
+    /// The tap to act on, once: later callers get an empty one.
+    func takeResumeTap() -> (preview: LaunchResumePreview?, tap: LaunchResumeTap) {
+        defer { resumeTap = LaunchResumeTap(); resumePreview = nil }
+        return (resumePreview, resumeTap)
+    }
+
     /// Whether the Library tab should say it is still loading: the read is running, or a caller took it over and is
     /// finishing it now. The model publishes a change on both edges, since this object is not observed.
     var isLoadingLibrary: Bool { pending != nil || afterTakeOver != nil }
@@ -75,6 +96,9 @@ final class LaunchLibraryRead {
         guard let current = pending else { return nil }
         pending = nil
         afterTakeOver = current.afterward
+        // A link, a Shortcut or an answer needed the Library now: what it opens wins over a tap on the early pill (#6181).
+        resumeTap = LaunchResumeTap()
+        resumePreview = nil
         return current.start
     }
 
@@ -106,6 +130,16 @@ extension Gate1AppModel {
         objectWillChange.send() // the Library tab shows its loading line, not the empty state, while the read runs (#3752)
         let store = start.store, hidden = hiddenSenders.current
         let task = Task { @MainActor [weak self] in
+            // The early pill's small read, first, so the pill can show before the Library (#6181).
+            let preview = await Task.detached(priority: .userInitiated) { try? LaunchResumePreview.read(store: store) }.value
+            if let self {
+                self.launchLibraryRead.showResumePreview(preview, for: id)
+                if preview != nil { self.objectWillChange.send() }
+            }
+            // Debug only: a Test Desk run holds the Library read so it can tap the early pill (#6181).
+            if let delay = UITestingHooks.launchLibraryReadDelaySeconds {
+                try? await Task.sleep(for: .seconds(delay))
+            }
             // Read again, once, when the Library rows were published while the read ran (a link handed off, a refresh):
             // the launch then shows what they showed, not an older read.
             var snapshot: Swift.Result<LibraryReadSnapshot, Error>
@@ -146,3 +180,57 @@ extension Gate1AppModel {
         return data.sessions.first { SessionContinuation.isResumableSession($0) && live.contains($0.itemId) }?.itemId
     }
 }
+
+/// What the listener tapped on the early pill (#6181).
+struct LaunchResumeTap: Equatable {
+    var play = false
+    var open = false
+    var isEmpty: Bool { !play && !open }
+}
+
+extension Gate1AppModel {
+    /// The early pill shown while the Library loads (#6181), when no session is up yet.
+    var launchResumePreview: LaunchResumePreview? {
+        hasActiveSession ? nil : launchLibraryRead.shownResumePreview
+    }
+
+    /// Play on the early pill: resume once the Library is in. A second tap takes it back.
+    func launchResumePlayTapped() {
+        guard launchResumePreview != nil else { return }
+        launchLibraryRead.noteResumeTap { $0.play.toggle() }
+        objectWillChange.send()
+        actOnLaunchResumeTapWhenSettled()
+    }
+
+    /// The early pill's title: Now Playing once the Library is in.
+    func launchResumeOpenTapped() {
+        guard launchResumePreview != nil else { return }
+        launchLibraryRead.noteResumeTap { $0.open = true }
+        objectWillChange.send()
+        actOnLaunchResumeTapWhenSettled()
+    }
+
+    private func actOnLaunchResumeTapWhenSettled() {
+        Task { @MainActor [weak self] in
+            await self?.launchLibraryRead.settled()
+            self?.actOnLaunchResumeTap()
+        }
+    }
+
+    /// Acts on the early pill's taps, only on the session it showed: if the launch restored another, or something else
+    /// started meanwhile, they are dropped rather than play what the listener didn't pick.
+    private func actOnLaunchResumeTap() {
+        let (preview, tap) = launchLibraryRead.takeResumeTap()
+        guard let preview, !tap.isEmpty else { return }
+        // Only on the session it showed, and only where the launch left the listener (the Library tabs).
+        guard screen == .home,
+              preview.tapStillApplies(restoredSessionId: snapshot.sessionId, restoredItemId: snapshot.itemId) else {
+            diagnostics["launchResumeTap"] = "dropped_other_session"
+            return
+        }
+        diagnostics["launchResumeTap"] = tap.play ? (tap.open ? "play_open" : "play") : "open"
+        if tap.play, !activePlaybackIsPlaying { playPauseTapped() }
+        if tap.open { openPlayback() }
+    }
+}
+
