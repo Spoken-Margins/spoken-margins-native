@@ -22,6 +22,7 @@ import XCTest
 /// - #3723: the share review's Cancel preparation button stacks under its progress line at accessibility sizes.
 /// - #3724: the Supertonic download notice keeps Open Voices and Not Now on screen at accessibility5.
 /// - #3726: the stop mark in a pending play button's spinner grows with the text size, to a limit.
+/// - #5754 (with #5876): the Add sheet's paste-or-type bar stays one row, and every tile scrolls clear of it on an SE.
 /// - #5695: the first-run pick screen hides the Library behind it from accessibility, and a root sheet stays readable.
 ///
 /// SwiftUI builds its accessibility tree only when an assistive client is running, and an app-hosted test has none:
@@ -153,6 +154,61 @@ final class AccessibilityFixProofTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(paste.frame.minX, field.frame.maxX - 1, "\(size): Paste is not beside the field")
             XCTAssertLessThan(paste.frame.minY, field.frame.maxY, "\(size): Paste sits under the field, not in its row")
             XCTAssertLessThan(paste.frame.height, 80, "\(size): Paste grew to \(paste.frame.height) pt; the cap is gone")
+        }
+    }
+
+    /// The whole Add sheet on an SE (#5754): at accessibility sizes the bar stays one row in the real sheet, the first tile
+    /// starts above it, and scrolled to the end the last tile, Spoken Note, stops above the field instead of under the bar.
+    /// 647 pt is an SE's 667 less the status bar, which the large sheet leaves.
+    func testTheAddSheetKeepsEveryTileClearOfTheBarOnAnSE() async throws {
+        for size in [DynamicTypeSize.accessibility3, .accessibility5] {
+            let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+            let mounted = try mount(
+                AnyView(ExperienceAddSourceFlow(initialRoute: .importFromFiles, onSearchPodcasts: {}).environmentObject(model)),
+                textSize: size, width: 375, height: 647)
+            defer { mounted.close() }
+            let first = try await mounted.waitForNode("the Find a Podcast tile") {
+                $0.identifier == "addSource.route.findPodcast" || $0.label?.hasPrefix("Find a Podcast,") == true
+            }
+            let field = try await mounted.waitForNode("the link field") {
+                $0.identifier == "sourceLink.url.field" || $0.label == "Link to add"
+            }
+            let paste = try await mounted.waitForNode("the Paste button") {
+                $0.identifier == "addSource.pasteAndGo.button" || $0.label == "Paste"
+            }
+            XCTAssertGreaterThanOrEqual(paste.frame.minX, field.frame.maxX - 1, "\(size): Paste is not beside the field")
+            XCTAssertLessThan(paste.frame.minY, field.frame.maxY, "\(size): Paste sits under the field, not in its row")
+            XCTAssertLessThan(paste.frame.height, 80, "\(size): Paste grew to \(paste.frame.height) pt; the cap is gone")
+            XCTAssertLessThanOrEqual(first.frame.maxY, field.frame.minY,
+                                     "\(size): the first tile, ending at \(first.frame.maxY), runs under the bar's field at \(field.frame.minY)")
+
+            // Scroll to the end the way a listener's drag does: to the end of the content as it is now, again until the
+            // content stops growing and the last tile holds still, so a list that grows as it lays out is followed.
+            let scroll = try XCTUnwrap(largestVerticalScrollView(in: mounted.window), "\(size): no scroll view in the sheet")
+            let isNote: (AccessibilityNode) -> Bool = {
+                $0.identifier == "addSource.route.spokenNote" || $0.label?.hasPrefix("Spoken Note,") == true
+            }
+            var note = try await mounted.waitForNode("the Spoken Note tile", isNote)
+            var steady = 0
+            let pollDeadline = ContinuousClock.now + .seconds(30)
+            while ContinuousClock.now < pollDeadline, steady < 3 {
+                let end = max(-scroll.adjustedContentInset.top,
+                              scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+                let moved = abs(scroll.contentOffset.y - end) > 0.5
+                if moved { scroll.contentOffset.y = end }
+                try await Task.sleep(for: .milliseconds(50))
+                let now = try XCTUnwrap(mounted.nodes().first(where: isNote), "\(size): Spoken Note left the tree")
+                steady = !moved && abs(now.frame.maxY - note.frame.maxY) < 0.5 ? steady + 1 : 0
+                note = now
+            }
+            XCTAssertEqual(steady, 3, "\(size): the sheet never came to rest at the end of its tiles")
+            let fieldAtEnd = try XCTUnwrap(mounted.nodes().first {
+                $0.identifier == "sourceLink.url.field" || $0.label == "Link to add"
+            }, "\(size): the link field left the tree at the end")
+            XCTAssertLessThanOrEqual(note.frame.maxY, fieldAtEnd.frame.minY - 8,
+                                     "\(size): scrolled to the end, Spoken Note ends at \(note.frame.maxY), under the bar's field "
+                                     + "at \(fieldAtEnd.frame.minY); content \(scroll.contentSize.height), "
+                                     + "bottom inset \(scroll.adjustedContentInset.bottom), offset \(scroll.contentOffset.y)")
         }
     }
 
@@ -464,6 +520,16 @@ final class AccessibilityFixProofTests: XCTestCase {
         window.rootViewController = host
         window.makeKeyAndVisible()
         return MountedTree(window: window, previousKeyWindow: previousKeyWindow)
+    }
+
+    private func largestVerticalScrollView(in view: UIView) -> UIScrollView? {
+        var found: [UIScrollView] = []
+        func walk(_ view: UIView) {
+            if let scroll = view as? UIScrollView, scroll.isScrollEnabled, scroll.bounds.height > 200 { found.append(scroll) }
+            view.subviews.forEach(walk)
+        }
+        walk(view)
+        return found.max { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
     }
 }
 

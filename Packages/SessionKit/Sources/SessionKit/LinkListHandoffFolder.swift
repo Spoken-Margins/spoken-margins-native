@@ -10,8 +10,11 @@ import Foundation
 /// `<UTC yyyyMMdd'T'HHmmss'Z'>-<uuid>.json`, which also sets the order (oldest first). The file holds the list's JSON
 /// object. At most `maxFiles` wait at once, each at most `maxFileBytes`.
 ///
-/// Entries the list had to skip (not https, no url) are not stored: the Shortcut's own dialog and the arrival's banner
-/// work from the links that remain. Follow flags are kept.
+/// The file is the list's own JSON, byte for byte (`LinkListFile.sourceJSON`, #6189), so its stops (#5475), `by`,
+/// `followList` (#5474) and any field a later version adds arrive the same as through Paste & go or the Quick Folder.
+/// Entries the list had to skip are skipped again when the app reads it. A list built in code, with no source, is
+/// written by `encode`, which keeps only the title and each entry's url, title and follow flag. Files written by older
+/// builds hold that same shape and still read.
 ///
 /// The Shortcuts action (`LinkListShortcutAction`) writes here; the app's `drainLinkListHandoffs()` reads and removes.
 public struct LinkListHandoffFolder: @unchecked Sendable {
@@ -78,7 +81,7 @@ public struct LinkListHandoffFolder: @unchecked Sendable {
     /// `maxFileBytes`, `.couldNotWrite` for any other failure; nothing is left behind on a failure.
     @discardableResult
     public func save(_ list: LinkListFile) throws -> Entry {
-        let data = try Self.encode(list)
+        let data = try Self.fileData(for: list)
         guard data.count <= Self.maxFileBytes else { throw SaveError.tooLarge }
         do {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -148,6 +151,17 @@ public struct LinkListHandoffFolder: @unchecked Sendable {
         // 8 digits, "T", 6 digits, "Z", "-", a 36-character uuid, ".json".
         let pattern = #"^\d{8}T\d{6}Z-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$"#
         return name.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    /// What the file holds: the list's own JSON when it still reads back as this same list, else `encode`'s shape. The
+    /// check keeps a list whose bytes were changed after reading (or a mismatched source) from arriving as a different
+    /// list than the Shortcut confirmed.
+    static func fileData(for list: LinkListFile) throws -> Data {
+        if let source = list.sourceJSON, source.count <= maxFileBytes,
+           case .linkList(let back) = LinkListFile.recognize(source), back == list {
+            return source
+        }
+        return try encode(list)
     }
 
     /// The list as the JSON object `LinkListFile.recognize` reads back: `schemaVersion`, `title` when there is one, and

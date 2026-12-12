@@ -91,6 +91,11 @@ public struct LinkListFile: Equatable, Sendable {
     /// The name of the Following collection the follow entries go in (#5474), cleaned; nil when the list names none or
     /// has no follow entries.
     public var followList: String?
+    /// The exact JSON object this list was read from, set by `recognize` (#6189). A route that saves the list to read it
+    /// again later (the Shortcuts handoff folder) writes these bytes, so the stops, `by`, `followList` and any field a
+    /// later version adds survive the trip. Nil for a list built in code. Not part of `==`: two lists that read the
+    /// same are the same list, whatever spacing or key order their files had.
+    public internal(set) var sourceJSON: Data?
 
     public init(
         title: String? = nil,
@@ -104,6 +109,11 @@ public struct LinkListFile: Equatable, Sendable {
         self.skipped = skipped
         self.stopReply = stopReply
         self.followList = followList
+    }
+
+    public static func == (lhs: LinkListFile, rhs: LinkListFile) -> Bool {
+        lhs.title == rhs.title && lhs.entries == rhs.entries && lhs.skipped == rhs.skipped
+            && lhs.stopReply == rhs.stopReply && lhs.followList == rhs.followList
     }
 
     public enum Recognition: Equatable, Sendable {
@@ -170,13 +180,15 @@ public struct LinkListFile: Equatable, Sendable {
         let followList = entries.contains(where: \.follow)
             ? (object["followList"] as? String).flatMap(FollowListName.importedName)
             : nil
-        return .linkList(LinkListFile(
+        var list = LinkListFile(
             title: cleanTitle(object["title"]),
             entries: entries,
             skipped: skipped,
             stopReply: stopReply,
             followList: followList
-        ))
+        )
+        list.sourceJSON = data
+        return .linkList(list)
     }
 
     /// Whether each raw entry said `"follow": true`, by position. Read with `JSONDecoder`, which tells the JSON

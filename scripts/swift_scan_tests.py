@@ -38,7 +38,7 @@ SCANS = (
     'test_book_session_sheets_a11y', 'test_camera_wording', 'test_collection_word', 'test_container_identifiers', 'test_dark_environment_sheets', 'test_dark_toolbar_background_visible', 'test_designated_agent_links',
     'test_dock_dynamic_type', 'test_dynamic_type_add_and_browse', 'test_dynamic_type_clock_and_titles', 'test_dynamic_type_following_rows',
     'test_dynamic_type_library_rows', 'test_dynamic_type_live_activity', 'test_dynamic_type_your_ai', 'test_filled_button_contrast', 'test_filled_button_labels', 'test_flow_map',
-    'test_following_row_more_menu', 'test_friend_help', 'test_friend_path_words', 'test_hosted_app_paths', 'test_import_navigation_gate',
+    'test_first_margin_prompt_pinned', 'test_following_row_more_menu', 'test_friend_help', 'test_friend_path_words', 'test_hosted_app_paths', 'test_import_navigation_gate',
     'test_increase_contrast_wiring', 'test_interjection_writes', 'test_item_screen_nested_lazy_stacks', 'test_listener_error_text_guard',
     'test_launch_library_read_off_main', 'test_list_row_presentations', 'test_listener_tap_opens_off_main', 'test_listener_words', 'test_live_activity_colors', 'test_live_activity_watch_family', 'test_main_thread_labels', 'test_no_automatic_mixing',
     'test_map_text_gate', 'test_microphone_wording', 'test_mini_player_keep_out', 'test_opml_import_done_closes_host',
@@ -62,8 +62,6 @@ PIPELINE = ('tests the lane, CI, release or repository tools; App/ and Packages/
 CONTRACTS = ('checks contracts, fixtures or catalog data, not a rule on the Swift code; the portable plan\'s contracts '
              'step validates the tree')
 NOT_SCANS = {
-    'test_phone_auto_install': ('tests the twice-daily phone install job in a scratch repository; its App/ and '
-                                '*.swift paths are made-up commits there, not reads of the real tree'),
     'test_main_t3': PIPELINE,
     'test_testflight_owner': ('tests the owner TestFlight upload (#6036); App/ and Packages/ appear in it and in '
                               'testflight_owner.py only as the paths that count as an app change'),
