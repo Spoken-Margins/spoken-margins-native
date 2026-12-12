@@ -5,18 +5,27 @@ For the Solid Ground evidence session after #1101 releases the phone, use the
 remaining issue to the required observations and separates owner-phone checks
 from controlled fault-injection tests.
 
-## The rolling phone build (#384)
+## How a fix reaches the owner's phone
 
-The newest `main` build waits on the Mac, ready for the owner's iPhone. No TestFlight, no Xcode window.
+Since 2026-12-12 the owner's iPhone gets its everyday builds from TestFlight (his call, #6203; the route is #6036). No job on the Mac builds or installs a phone build on its own any more.
 
-- **Install:** plug the iPhone in with a cable, unlock it, and double-click **Install Spoken Margins on iPhone** on the Desktop (a copy of `scripts/install-phone-build.command`). It installs over the app, so the Library stays, and it never uninstalls. Then it opens that build's `test-plan.md`: about ten minutes of checks for what changed since the last install. If the phone already has the newest build, it says so and changes nothing (type R to reinstall anyway), and says whether a newer build is being made. Before installing, it says how far behind `main` the build is and why (from `trunk.json`, which `scripts/phone-build` writes), and afterwards the commit the phone should now show. The Desktop copy runs `~/SpokenMargins-phone/install-phone-build.command`, which `scripts/phone-build` keeps equal to `main`'s, so an old Desktop copy can't hold the phone back (#2782).
-- **The Watch (#3530):** after the phone install, the installer also installs the Watch app inside the build on the paired Watch (it needs the Watch awake and the phone nearby), reads the Watch's build back and prints which build it runs. A Watch that is asleep, unpaired or missing gets one plain line and never fails the phone install; nothing is uninstalled.
-- **Knowing a build is ready:** each new build posts a Mac notification ("Spoken Margins: new phone build") with its commit and how many things to try. A signing failure posts "phone build needs you", and so does a hosted build that stops arriving (gh failing twice in a row, or no hosted build of a `main` tip for 36 hours), with the reason.
-- **Name the build in issues:** Settings > Version reads `0.1 (29) · 1a2b3c4`; the last part is the commit. Label phone-found issues `found-on-phone`.
+1. The fix merges into `main`.
+2. `main-t3` (every app test on a hosted Mac, about 55 minutes) and `release-launch` (a Release build opened on a simulator held to an iPhone's 1 MB main stack, about 90 to 105 minutes, #6028) pass on that exact commit. `main-t3` runs every 3 hours and after a push.
+3. `.github/workflows/testflight-owner.yml` runs at 10:00 and 22:00 UTC. It takes the newest `main` commit that passed both checks, skips it when no app code changed, archives and uploads it internal-only (about 30 minutes, then Apple's processing), and gives it to the group "Owner builds", which holds only him.
+4. TestFlight offers the build on his phone.
+
+Today that is roughly 3 to 15 hours from merge to TestFlight (an estimate from the run times measured on 2026-12-11 and 12-12, not a measured end-to-end figure), most of it waiting for the gate and the next slot; #6176 cuts the gate time. When a fix can't wait for the slot, a session starts `testflight-owner` by hand (`workflow_dispatch`); it uploads only a commit that passed the gate, as the slot does. Moving from a Mac-built development build to TestFlight kept his whole Library (`02c2160` to 38.2, 2026-12-12). Deleting the app and reinstalling it still loses the Library.
+
+## Side-loading by hand from the Mac (fallback)
+
+For when something goes wrong with TestFlight, or a fix is needed on the phone before the next upload. Nothing here runs on a timer; `ops/test_install_launchd.py` fails if a launchd job starts a phone build or an install.
+
+- **Build:** `scripts/phone-build --commit <sha>` (or the Desktop **Build Spoken Margins for iPhone** button, which runs `scripts/phone-build-now.command`) builds a signed Release app on the Mac. `--source hosted` takes the GitHub-hosted build of `main` (`.github/workflows/phone-build.yml`) instead of building. It refuses any commit that has not passed both `main-t3` and `release-launch`, and there is no switch to skip that (2026-12-08, #6028). A pull request's commits never have those results, so trying a PR on the phone this way is not possible yet.
+- **Install:** plug the iPhone in with a cable, unlock it, and double-click **Install Spoken Margins on iPhone** on the Desktop (a copy of `scripts/install-phone-build.command`), or run `xcrun devicectl device install app --device <phone> <app>`. It installs over the app, so the Library stays; it never uninstalls. It then opens that build's `test-plan.md`. The installer also installs the Watch app when the Watch is awake and near the phone (#3530).
 - **Where builds live:** `~/SpokenMargins-phone/`, one folder per build (`<date-time>-<sha7>`), a `latest` link, and `installed.txt` (the commit on the phone). The three newest builds are kept.
-- **Making builds:** `scripts/phone-build` builds `origin/main` (or `--commit <sha>`); `--if-changed` builds only when main moved. The trigger is `scripts/com.spokenmargins.phone-build.plist`, a LaunchAgent that runs it every 10 minutes. It skips while memory pressure isn't normal or free disk is under 10 GB plus 4 GB per running build, and it doesn't retry a commit that failed. A commit the lane runner didn't test itself gets host tests and a simulator build first.
-- **Built on GitHub instead (#2357):** `.github/workflows/phone-build.yml` builds and signs the same app on a GitHub-hosted Mac twice a day, before the 8:00 and 17:00 Central plans, from `main` only. With the word `hosted` in `~/SpokenMargins-phone/source` (or `--source hosted`), the same LaunchAgent downloads that build instead of building, checks it as it checks its own, and writes the same folder and test plan, so the installer is unchanged. Delete the file to build on the Mac again.
+- **Name the build in issues:** Settings > Version reads `0.1 (29) · 1a2b3c4`; the last part is the commit. Label phone-found issues `found-on-phone`.
 - **If signing fails:** the build prints what to click (keychain "Always Allow", Xcode > Settings > Accounts) and leaves `~/SpokenMargins-phone/last-failure.log`.
+- **After a side-load,** the next TestFlight build installs over it and keeps the Library, as on 2026-12-12.
 
 Use this when installing the iOS build on a real phone and testing against the local Gemma server on the laptop.
 

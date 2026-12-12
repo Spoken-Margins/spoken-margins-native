@@ -17,8 +17,8 @@ app still gets every check of the .app itself. build.json and the test plan say 
 build as tested.
 
 Where the build comes from (#2357): `--source mac` (the default) builds here, as below. `--source hosted`, or
-SM_PHONE_SOURCE=hosted, or the word `hosted` in ~/SpokenMargins-phone/source (so the launchd job switches
-without a reinstall), runs no xcodebuild: it takes the newest unexpired artifact of a successful
+SM_PHONE_SOURCE=hosted, or the word `hosted` in ~/SpokenMargins-phone/source (so a by-hand run switches
+without a flag), runs no xcodebuild: it takes the newest unexpired artifact of a successful
 .github/workflows/phone-build.yml run on the trunk (schedule or by hand), downloads it with `gh run download`,
 gives it the same checks (provisioning profile, codesign --verify, commit in Info.plist) and writes the same
 folder, build.json and test plan, so the Desktop installer is unchanged. Hosted builds come twice a day, before
@@ -1905,8 +1905,8 @@ def request_journeys(sha: str) -> None:
 def source() -> str:
     """Where the phone build comes from: `mac` (build here) or `hosted` (download .github/workflows/phone-build.yml's).
 
-    SM_PHONE_SOURCE wins, then the first word of ~/SpokenMargins-phone/source, then `mac`. The file lets the
-    launchd job switch without being reinstalled; deleting it goes back to building here."""
+    SM_PHONE_SOURCE wins, then the first word of ~/SpokenMargins-phone/source, then `mac`. The file lets a
+    by-hand run switch without a flag; deleting it goes back to building here."""
     chosen = os.environ.get('SM_PHONE_SOURCE', '').strip()
     if not chosen:
         try:
