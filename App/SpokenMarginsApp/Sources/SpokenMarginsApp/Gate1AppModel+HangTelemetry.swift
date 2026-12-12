@@ -27,8 +27,9 @@ extension Gate1AppModel {
                     waitedMs: stuck.waitedMs, operation: stuck.operation, report: stuck.report,
                     frames: MainThreadStackSampler.sample(mainThread.thread, maxFrames: 64)))
             },
-            // A hang no code label names carries the frames it was in, read once while it lasts (#5741).
-            stackSampler: { MainThreadStackSampler.sample(mainThread.thread, maxFrames: 64) }
+            // A hang no code label names carries the frames it was in, read once while it lasts (#5741). Deep: a start
+            // hang's stack runs 64 frames and more in SwiftUI and the Swift runtime before it reaches the app's own.
+            stackSampler: { MainThreadStackSampler.sample(mainThread.thread, maxFrames: 256) }
         )
     }
 

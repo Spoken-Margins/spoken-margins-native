@@ -92,8 +92,8 @@ public final class HangTelemetry {
         fields["operation"] = hang.operation.isEmpty ? "none" : hang.operation
         if !hang.samples.isEmpty { fields["operationSamples"] = hang.samplesField }
         if !hang.stack.isEmpty {
-            // Innermost first; a deep stack keeps both ends, like a `main.stuck` record's frames (#5741).
-            fields["stack"] = StuckMainThreadReport.framesField(hang.stack)
+            // Innermost first; a deep stack keeps both ends and every frame of the app's own between them (#5741).
+            fields["stack"] = HangStackField.field(hang.stack)
             fields["stackCount"] = String(hang.stack.count)
         }
         fields.merge(lastTapFields()) { current, _ in current }
