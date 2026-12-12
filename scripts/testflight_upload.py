@@ -182,6 +182,66 @@ def plan(args, run=git, root=ROOT):
     return 0
 
 
+# ---- Which commit ---------------------------------------------------------------------------------------------
+
+OWNER_TAG_RE = re.compile(r'^owner-testflight/\d+(?:\.\d+)*-build-(\d+)(?:\.(\d+))?$')
+
+
+def newest_owner_build(run=git):
+    """(tag, commit) of the owner's newest owner-testflight build, the one on his phone, or None."""
+    found = []
+    for name in run('tag', '--list', 'owner-testflight/*').split():
+        match = OWNER_TAG_RE.match(name)
+        if match:
+            found.append(((int(match.group(1)), int(match.group(2) or 0)), name))
+    if not found:
+        return None
+    name = max(found)[1]
+    return name, run('rev-parse', f'{name}^{{commit}}').strip()
+
+
+def pick_commit(choice, head, run=git):
+    """(sha, why): the commit this upload archives (2026-12-12, the owner: what goes to testers is what he tested and
+    approved, "unless I say otherwise, rather than just the latest main, which might sneak in issues").
+
+    An empty CHOICE is the commit of his newest owner build. `main` is main's head (HEAD, the dispatched commit). Any
+    other value is a commit hash that must be in main's history. Every path then checks that the commit is main's own."""
+    choice = (choice or '').strip()
+    if not choice:
+        found = newest_owner_build(run)
+        if not found:
+            raise Failure('There is no owner build to take the commit from. Start the run with the commit input set to '
+                          '`main` or to a commit hash on main.')
+        tag, sha = found
+        why = f'the commit of your newest owner build, {tag.split("/", 1)[1]}'
+    elif choice == 'main':
+        sha, why = head, 'the head of main, as you asked'
+    elif re.fullmatch(r'[0-9a-f]{7,40}', choice):
+        sha, why = run('rev-parse', '--verify', f'{choice}^{{commit}}').strip(), 'the commit you named'
+    else:
+        raise Failure(f'The commit input is {choice!r}: leave it empty, or use `main` or a commit hash.')
+    try:
+        run('merge-base', '--is-ancestor', sha, head)
+    except (Failure, subprocess.CalledProcessError) as error:
+        raise Failure(f'{sha[:9]} is not in main\'s history, so it is not uploaded.') from error
+    behind = run('rev-list', '--count', f'{sha}..{head}').strip()
+    return sha, f'{why}; main is {behind} commit(s) ahead of it' if behind != '0' else f'{why}; it is main\'s head'
+
+
+def pick(args, run=git):
+    sha, why = pick_commit(args.choice, args.head, run)
+    text = f'### Commit to upload\n\n{sha[:9]}: {why}.\n'
+    summary = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary:
+        with open(summary, 'a') as out:
+            out.write(text)
+    print(text, end='')
+    if os.environ.get('GITHUB_OUTPUT'):
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+            out.write(f'sha={sha}\nwhy={why}\n')
+    return 0
+
+
 # ---- App Store Connect (GET only) -------------------------------------------------------------------------------
 
 TOKEN_REFRESH_SECONDS = 480  # sm_live.asc_token's tokens expire 600 s after they are made
@@ -248,9 +308,11 @@ def asc_wait(args, get=None, sleep=time.sleep, clock=time.monotonic):
 
 # ---- Notice -----------------------------------------------------------------------------------------------------
 
-def notice_body(build, version, sha, share_links, tag, lines, total, run_url):
+def notice_body(build, version, sha, share_links, tag, lines, total, run_url, why=''):
     body = [f'@{deploy_check.OWNER_LOGIN} Build {build} is ready to upload to TestFlight, and it is waiting for your OK.',
             '', 'What would ship.'] + summary_lines(build, version, sha, share_links, tag, lines, total)[1:]
+    if why:
+        body += ['', f'Commit: {sha[:9]}, {why}.']
     body += ['', f'Share-link creation is {share_links} in this build. It goes to App Store Connect only; '
              'no tester group is changed by this run.',
              f'To upload it, open the run and tap "Review deployments", then Approve: {run_url}',
@@ -263,7 +325,7 @@ def notice(args, run=git, api=deploy_check.gh):
     lines, total = changes_since(tag, args.sha, run)
     if not tag:
         lines = [run('log', '-1', '--format=%h %s', args.sha).strip()]
-    body = notice_body(args.build, args.version, args.sha, args.share_links, tag, lines, total, args.run_url)
+    body = notice_body(args.build, args.version, args.sha, args.share_links, tag, lines, total, args.run_url, getattr(args, 'why', ''))
     if args.dry_run:
         print(body, end='')
         return 0
@@ -395,7 +457,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='Checks around a gated TestFlight upload.')
     sub = parser.add_subparsers(dest='command', required=True)
     parts = {name: sub.add_parser(name)
-             for name in ('plan', 'asc-check', 'notice', 'gate', 'archive', 'asc-wait', 'tag')}
+             for name in ('plan', 'asc-check', 'notice', 'gate', 'archive', 'asc-wait', 'tag', 'pick')}
     for name in ('plan', 'notice', 'archive', 'tag'):
         parts[name].add_argument('--sha', required=True)
     for name in ('plan', 'notice', 'archive'):
@@ -407,6 +469,9 @@ def main(argv=None):
     parts['plan'].add_argument('--started-by', required=True, help='github.triggering_actor')
     parts['notice'].add_argument('--last-tag', default='')
     parts['notice'].add_argument('--run-url', required=True)
+    parts['notice'].add_argument('--why', default='')
+    parts['pick'].add_argument('--choice', default='', help='the workflow\'s commit input')
+    parts['pick'].add_argument('--head', required=True, help='github.sha, main\'s head')
     parts['notice'].add_argument('--dry-run', action='store_true')
     parts['gate'].add_argument('--run-id', type=int, required=True)
     parts['archive'].add_argument('--archive', required=True)
@@ -415,7 +480,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if getattr(args, 'sha', None) is not None and not re.fullmatch(r'[0-9a-f]{40}', args.sha):
         parser.error('--sha must be a full commit hash')
-    commands = {'plan': plan, 'asc-check': asc_check, 'notice': notice, 'gate': gate, 'archive': archive,
+    if getattr(args, 'head', None) is not None and not re.fullmatch(r'[0-9a-f]{40}', args.head):
+        parser.error('--head must be a full commit hash')
+    commands = {'pick': pick, 'plan': plan, 'asc-check': asc_check, 'notice': notice, 'gate': gate, 'archive': archive,
                 'asc-wait': asc_wait, 'tag': tag}
     try:
         return commands[args.command](args)

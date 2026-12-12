@@ -12,8 +12,9 @@
 #
 # Trust: no checkout and no branch code. `issues` and `pull_request_target` both run main's copy of this file; it
 # only calls the GitHub API to start the main workflow on `main` and to take the label off again, so the next add
-# fires a new event. Share-link creation stays at the workflow's default (off); any other choice is made by starting
-# testflight-upload by hand as the App.
+# fires a new event. It passes no inputs, so the upload takes its defaults (2026-12-12): the commit of the owner's newest
+# owner build, not main's head, and share-link creation on. Any other choice (`commit` = main or a hash, share links off)
+# is made by starting testflight-upload by hand as the App.
 #
 # Cost and catch: a few seconds of free hosted Linux per label added by anyone (the job is skipped unless it is the
 # owner's `upload`), no tokens, one owner action. It catches the case the whole relay exists for: with the Mac gone,
@@ -57,5 +58,5 @@ jobs:
           gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels/upload" --silent || true
           runs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/testflight-upload.yml"
           gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --silent \
-            -f body="Started a TestFlight upload of main as the App: $runs. It checks the build number, then waits for your Approve. If the check refuses, nothing is uploaded and no approval is asked for."
+            -f body="Started a TestFlight upload as the App: $runs. By default it uploads the commit of your newest owner build (the one on your phone), not main's head; the notice names the commit. It checks the build number and the gate, then waits for your Approve. If a check refuses, nothing is uploaded and no approval is asked for."
           echo "Started testflight-upload on main for the owner's label on #$NUMBER." >> "$GITHUB_STEP_SUMMARY"

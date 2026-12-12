@@ -1,4 +1,11 @@
-# Upload main to TestFlight from a GitHub-hosted Mac, after the owner approves (#4915).
+# Upload a commit of main to TestFlight from a GitHub-hosted Mac, after the owner approves (#4915).
+#
+# Which commit (owner's call, 2026-12-12): what goes to testers is what he tested and approved, "unless I say otherwise,
+# rather than just the latest main, which might sneak in issues." By default the run archives the commit of his newest
+# owner build (owner-testflight/*, the build on his phone), not main's head. The `commit` input says otherwise: `main`
+# for main's head, or a commit hash. The commit must be in main's history and pass the same gate (#6028) as any other.
+# The workflow file and the first steps of `check` come from main's head; the jobs that plan, build and archive check
+# out the picked commit.
 #
 # Who starts it: the spoken-margins-agent App, never the owner's login (owner's call, 2026-11-23). The approval
 # environment prevents self-review, so GitHub refuses his approval on a run his login started, and cloud sessions act
@@ -56,12 +63,17 @@ name: testflight-upload
 on:
   workflow_dispatch:
     inputs:
+      commit:
+        description: 'Commit to upload: empty = the commit of your newest owner build; `main` = main''s head; or a commit hash on main'
+        required: false
+        type: string
+        default: ''
       share_link_creation:
-        description: 'Share-link creation in this build (Builds 35 and 36 had it on; external groups need the release gate)'
+        description: 'Share-link creation in this build (on by default, as in Builds 35, 36 and 38; external groups need the release gate)'
         required: true
         type: choice
         options: ['off', 'on']
-        default: 'off'
+        default: 'on'
 
 permissions:
   contents: read
@@ -84,6 +96,8 @@ jobs:
       contents: read
       statuses: read  # the release gate's commit statuses (#6028)
     outputs:
+      sha: ${{ steps.pick.outputs.sha }}
+      why: ${{ steps.pick.outputs.why }}
       build: ${{ steps.plan.outputs.build }}
       version: ${{ steps.plan.outputs.version }}
       last_tag: ${{ steps.plan.outputs.last_tag }}
@@ -95,10 +109,21 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
+      - name: Pick the commit to upload
+        id: pick
+        env:
+          CHOICE: ${{ inputs.commit }}
+          HEAD_SHA: ${{ github.sha }}
+        run: python3 scripts/testflight_upload.py pick --choice "$CHOICE" --head "$HEAD_SHA"
+      # From here on this job reads the picked commit's tree: its project.yml for the build number, its scripts.
+      - name: Switch to the picked commit
+        env:
+          SHA: ${{ steps.pick.outputs.sha }}
+        run: git checkout --detach "$SHA"
       - name: Build number and what would ship
         id: plan
         env:
-          SHA: ${{ github.sha }}
+          SHA: ${{ steps.pick.outputs.sha }}
           STARTED_BY: ${{ github.triggering_actor }}
         run: python3 scripts/testflight_upload.py plan --sha "$SHA" --share-links "$SHARE_LINKS" --started-by "$STARTED_BY"
       # #4575, #6028: no upload of a commit main's app tests (main-t3) and the Release launch check (release-launch: the
@@ -107,7 +132,7 @@ jobs:
       # result on a commit with none, `scripts/main_t3_gate.py request --sha <sha>` starts both checks.
       - name: Refuse a commit the app tests and the Release launch check have not passed
         env:
-          SHA: ${{ github.sha }}
+          SHA: ${{ steps.pick.outputs.sha }}
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/main_t3_gate.py check --sha "$SHA"
       - name: Refuse a build number App Store Connect already has
@@ -138,14 +163,15 @@ jobs:
       - name: Tell the owner what would ship and where to approve it
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
+          SHA: ${{ needs.check.outputs.sha }}
+          WHY: ${{ needs.check.outputs.why }}
           BUILD: ${{ needs.check.outputs.build }}
           VERSION: ${{ needs.check.outputs.version }}
           LAST_TAG: ${{ needs.check.outputs.last_tag }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: >-
           python3 scripts/testflight_upload.py notice --sha "$SHA" --build "$BUILD" --version "$VERSION"
-          --last-tag "$LAST_TAG" --share-links "$SHARE_LINKS" --run-url "$RUN_URL"
+          --last-tag "$LAST_TAG" --share-links "$SHARE_LINKS" --run-url "$RUN_URL" --why "$WHY"
 
   approve:
     needs: [check, notice]
@@ -169,9 +195,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.run_id }}
           BUILD: ${{ needs.check.outputs.build }}
+          SHA: ${{ needs.check.outputs.sha }}
         run: |
           python3 scripts/testflight_upload.py gate --run-id "$RUN_ID"
-          echo "The owner approved uploading Build $BUILD from ${GITHUB_SHA:0:9}." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "The owner approved uploading Build $BUILD from ${SHA:0:9}." | tee -a "$GITHUB_STEP_SUMMARY"
 
   upload:
     name: Archive, sign and upload
@@ -184,6 +211,7 @@ jobs:
       tag_message: ${{ steps.message.outputs.text }}
     env:
       BUILD: ${{ needs.check.outputs.build }}
+      PICKED_SHA: ${{ needs.check.outputs.sha }}
       DERIVED: ${{ github.workspace }}/.build/upload-dd
       SPM: ${{ github.workspace }}/.build/spm
       OUT: ${{ github.workspace }}/.build/upload-out
@@ -194,8 +222,10 @@ jobs:
           [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::main only"; exit 1; }
           echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
 
+      # The commit the owner approved, not main's head (which may have moved since).
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ needs.check.outputs.sha }}
           persist-credentials: false
 
       # Another approved run may have uploaded this number while this one waited.
@@ -251,7 +281,7 @@ jobs:
             -destination 'generic/platform=iOS' -derivedDataPath "$DERIVED" -clonedSourcePackagesDirPath "$SPM" \
             -archivePath "$OUT/SpokenMargins.xcarchive" \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER= \
-            "SM_BUILD_COMMIT=$GITHUB_SHA" "${extra[@]}" archive 2>&1 | tee "$OUT/archive.log" | grep -aE 'error:|ARCHIVE' || true
+            "SM_BUILD_COMMIT=$PICKED_SHA" "${extra[@]}" archive 2>&1 | tee "$OUT/archive.log" | grep -aE 'error:|ARCHIVE' || true
           if ! grep -q 'ARCHIVE SUCCEEDED' "$OUT/archive.log"; then
             echo "::group::Full error block from archive.log"
             grep -aE -B2 -A40 'error:' "$OUT/archive.log" | head -400 || true
@@ -263,7 +293,7 @@ jobs:
 
       - name: Check the archive
         env:
-          SHA: ${{ github.sha }}
+          SHA: ${{ needs.check.outputs.sha }}
         run: |
           python3 scripts/testflight_upload.py archive --archive "$OUT/SpokenMargins.xcarchive" --build "$BUILD" \
             --sha "$SHA" --share-links "$SHARE_LINKS"
@@ -370,7 +400,7 @@ jobs:
       - name: Tag the uploaded commit
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          SHA: ${{ github.sha }}
+          SHA: ${{ needs.check.outputs.sha }}
           BUILD: ${{ needs.check.outputs.build }}
           VERSION: ${{ needs.check.outputs.version }}
           MESSAGE: ${{ needs.upload.outputs.tag_message }}
