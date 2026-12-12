@@ -207,6 +207,53 @@ final class UserFeedbackDeliveryViewTests: XCTestCase {
         _ = try await mounted.waitForNode("Dismiss on the sheet") { $0.identifier == "app.feedback.dismiss" }
     }
 
+    /// #6208 (Test Desk T4 on 3feb639): an "Added … · Play now" banner was up, then the Library's copied-link card came in
+    /// under it, and the banner never moved off the card's Paste. The Paste here arrives after the banner, in a List as on
+    /// the Library and in a plain stack, and the banner must end up clear of it (it takes its own space at the top).
+    func testABannerNeverCoversAPasteThatArrivesUnderItInAList() async throws {
+        try await assertBannerClearsLatePaste(inList: true)
+    }
+
+    func testABannerNeverCoversAPasteThatArrivesUnderItInAStack() async throws {
+        try await assertBannerClearsLatePaste(inList: false)
+    }
+
+    private func assertBannerClearsLatePaste(inList: Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let model = try makeModel()
+        let automationWasEnabled = AccessibilityAutomation.enable()
+        defer { if let automationWasEnabled { AccessibilityAutomation.set(automationWasEnabled) } }
+        let probe = DeliveryProbe()
+        defer { probe.cancelAll() }
+        model.reportConfirmation("Added Losing The Human Touch in The Visual Arts to Library.", action: UserFeedbackEvent.Action(
+            title: "Play now", accessibilityLabel: "Play now", identifier: "app.feedback.playNow", perform: {}))
+        let pane = TestPane()
+        let root = KeepClearTestContent(pane: pane, inList: inList)
+            .modifier(AppFeedbackPresentation())
+            .environmentObject(model)
+            .environment(\.feedbackDeliveryEffects, probe.effects)
+        let mounted = try mountRoot(AnyView(root))
+        defer { mounted.close() }
+        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        _ = try await tree.waitForNode("the banner") { $0.identifier == "app.feedback.banner" }
+
+        pane.alternate = true // the copied-link card arrives after the banner, as on return to the app
+        _ = try await tree.waitForNode("the late Paste") { $0.identifier == "test.keepClear.paste" }
+        var frames = (banner: CGRect.null, paste: CGRect.null)
+        let pollDeadline = ContinuousClock.now + .seconds(10)
+        while ContinuousClock.now < pollDeadline {
+            let nodes = tree.nodes()
+            let banners = nodes.filter { $0.identifier == "app.feedback.banner" }
+            if banners.count == 1, let banner = banners.first,
+               let paste = nodes.first(where: { $0.identifier == "test.keepClear.paste" }) {
+                frames = (banner.frame, paste.frame)
+                // One banner, wholly above the Paste.
+                if banner.frame.maxY <= paste.frame.minY { return }
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("inList \(inList): the banner at \(frames.banner) still covers the Paste at \(frames.paste)", file: file, line: line)
+    }
+
     private func makeModel() throws -> Gate1AppModel {
         let preferences = VoicePreferencesSnapshot.capture()
         addTeardownBlock { @MainActor in preferences.restore() }
@@ -281,6 +328,45 @@ private struct FeedbackTestContent: View {
             }
             if duplicate, let feedback = model.feedbackEvent {
                 UserFeedbackBanner(feedback: feedback)
+            }
+        }
+    }
+}
+
+/// A Paste that arrives under the floating banner, as the Library's copied-link card does (#6208).
+@MainActor
+private struct KeepClearTestContent: View {
+    @ObservedObject var pane: TestPane
+    let inList: Bool
+
+    private var paste: some View {
+        Button("Paste") {}
+            .frame(maxWidth: .infinity, minHeight: 80)
+            .accessibilityIdentifier("test.keepClear.paste")
+            .feedbackBannerKeepClear()
+    }
+
+    var body: some View {
+        if inList {
+            // The Library's own nesting: a tab view, a navigation stack and a list. The second try (0428472) passed a bare
+            // list here and still failed on the Test Desk's Library.
+            TabView {
+                NavigationStack {
+                    List {
+                        Color.clear.frame(height: 10)
+                        if pane.alternate { paste }
+                        ForEach(0..<8, id: \.self) { Text("Row \($0)") }
+                    }
+                    .navigationTitle("Library")
+                }
+                .tabItem { Label("Library", systemImage: "books.vertical") }
+            }
+        } else {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 50)
+                if pane.alternate { paste }
+                ForEach(0..<8, id: \.self) { Text("Row \($0)") }
+                Spacer()
             }
         }
     }

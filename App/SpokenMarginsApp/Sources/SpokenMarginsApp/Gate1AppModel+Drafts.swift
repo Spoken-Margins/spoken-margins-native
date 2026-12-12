@@ -21,11 +21,19 @@ extension Gate1AppModel {
                 title: "Keep separate",
                 accessibilityLabel: "Keep separate, make \(title) its own document",
                 identifier: "app.feedback.keepSeparate",
-                perform: { [weak self] in self?.keepDraftSeparate(itemId: itemId) })
+                perform: { [weak self] in self?.keepDraftSeparate(itemId: itemId) },
+                isDone: { [weak self] in
+                    guard let self else { return true }
+                    return FeedbackBannerSurroundings.isDone(.keepSeparate, itemId: itemId, context: feedbackSurroundings)
+                })
         case .open:
             action = UserFeedbackEvent.Action(
                 title: "Open", accessibilityLabel: "Open \(title)", identifier: "app.feedback.openItem",
-                perform: { [weak self] in self?.openItem(id: itemId) })
+                perform: { [weak self] in self?.openItem(id: itemId) },
+                isDone: { [weak self] in
+                    guard let self else { return true }
+                    return FeedbackBannerSurroundings.isDone(.open, itemId: itemId, context: feedbackSurroundings)
+                })
         case nil:
             action = nil
         }

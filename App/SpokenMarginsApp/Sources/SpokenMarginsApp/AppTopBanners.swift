@@ -17,6 +17,11 @@ struct AppFeedbackPresentation: ViewModifier {
                 guard let event else { return }
                 await deliver(event)
             }
+            // The banner's button got done another way (the listener opened or started the item, or followed the show):
+            // the banner goes at once instead of offering a tap that does nothing (#6208).
+            .onChange(of: model.feedbackActionIsDone) { _, done in
+                if done, let id = model.feedbackEvent?.id { model.dismissFeedback(id: id) }
+            }
     }
 
     private func deliver(_ event: UserFeedbackEvent) async {
@@ -46,22 +51,23 @@ struct AppFeedbackPresentation: ViewModifier {
 /// stays until they act on it (#310), an import in progress, and the Undo
 /// for a deleted item. A confirmation or warning dismisses itself, so it floats over the content
 /// instead. Rows under a thumb must not move when it appears, goes away or is undone (#1149).
+/// While a Paste is on screen, a confirmation or warning is drawn above that Paste instead (#6208).
 struct StickyTopBanners: View {
     @EnvironmentObject private var model: Gate1AppModel
 
-    private var errorFeedback: UserFeedbackEvent? {
+    private var pushingFeedback: UserFeedbackEvent? {
         guard let event = model.feedbackEvent, event.kind == .error, model.playbackFeedbackTag == nil else { return nil }
         return event
     }
 
     var body: some View {
         if !model.recordingNavigationIsLocked,
-           errorFeedback != nil || model.trashUndo != nil || model.sourceImportProgressMessage != nil {
+           pushingFeedback != nil || model.trashUndo != nil || model.sourceImportProgressMessage != nil {
             VStack(spacing: 8) {
                 if let progressMessage = model.sourceImportProgressMessage {
                     SourceOperationBanner(message: progressMessage)
                 }
-                if let feedback = errorFeedback {
+                if let feedback = pushingFeedback {
                     UserFeedbackBanner(feedback: feedback)
                 }
                 if let undo = model.trashUndo {
@@ -78,10 +84,14 @@ struct StickyTopBanners: View {
 /// Neither banner shows an event that the playback screen draws as its one-line tag (#430).
 struct FloatingFeedbackBanner: View {
     @EnvironmentObject private var model: Gate1AppModel
+    private let keepClear = FeedbackKeepClearRegistry.shared
 
     var body: some View {
+        // While a Paste is on screen the Paste draws this banner above itself instead (#6208).
         if !model.recordingNavigationIsLocked,
-           let feedback = model.feedbackEvent, feedback.kind != .error, model.playbackFeedbackTag == nil {
+           let feedback = model.feedbackEvent, model.playbackFeedbackTag == nil,
+           FeedbackBannerSurroundings.placement(kind: feedback.kind, keepClearOnScreen: !keepClear.isEmpty)
+            == .floatsOverContent {
             UserFeedbackBanner(feedback: feedback)
                 .padding(.horizontal, 12)
                 .padding(.top, 4)
