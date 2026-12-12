@@ -29,9 +29,10 @@ from xml.sax.saxutils import escape
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = 'com.spokenmargins.'
 PLACEHOLDER = re.compile(r'@([A-Z][A-Z0-9_]*)@')
-# Live jobs whose plist stays under scripts/ because scripts/lane-runner.py and a test read that path; the file is
-# still a template (it holds @HOME@). Every other job is ops/**/<label>.plist.template.
-SCRIPTS_JOBS = ('scripts/com.spokenmargins.daily-phone-plan.plist', 'scripts/com.spokenmargins.phone-build.plist')
+# Live jobs whose plist stays under scripts/ because a test reads that path; the file is still a template (it holds
+# @HOME@). Every other job is ops/**/<label>.plist.template. The phone-build poll and the phone auto-install are gone
+# (owner, 2026-12-12, #6203): his phone gets builds from TestFlight, and a side-load is by hand only.
+SCRIPTS_JOBS = ('scripts/com.spokenmargins.daily-phone-plan.plist',)
 
 
 class TemplateError(Exception):

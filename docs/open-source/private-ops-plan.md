@@ -47,7 +47,7 @@ Buckets:
 | `bootstrap-python-tools.sh`, `setup-worktree.sh` | Dev setup | Example | `setup-worktree.sh` links the main checkout's `.venv`; a fresh clone needs a bootstrap path that doesn't assume one. |
 | `xcodebuild-lane`, `lane-sim-boot`, `host-test-lane`, `smoke-simulator.sh`, `host_audio.py` | Build slots and simulator guard | Example | Built for one shared Mac; useful to anyone running many agents, harmless for one person. |
 | `lane-runner.py`, `lane_*.py`, `integration-precheck.py`, `merge_audit.py`, `install-lane-guard.py` + `scripts/tests/test_lane_*` | The self-hosted test lane | Example until #1389, then decide | `lane.yml` runs this from the PR's merge commit, so it can't leave the public repo while the self-hosted lane is live. After hosted CI takes routine runs (#1389) it either retires or moves private. |
-| `phone-build`, `com.spokenmargins.phone-build.plist`, `install-phone-build.command` | Rolling phone build for the owner's phone | Private | Signs with the owner's identity, writes to his home folder. |
+| `phone-build`, `install-phone-build.command` | Rolling phone build for the owner's phone | Private | Signs with the owner's identity, writes to his home folder. |
 | `daily-phone-plan` + plist | Daily owner test plan | Private | Owner workflow; calls Claude on his account. |
 | `sm_status.py`, `sm_sweep.py`, `sm_project_sync.py`, `desk-batch.py` | Coordinator status, sweeps, board sync, Test Desk batching | Private | Owner coordination on his account and project board. |
 | `TestFlightUploadOptions.plist` | Upload export options with the team ID | Private | Upload is the owner's act; a public copy invites a fork to try it. The team ID itself is not secret (it is in every signed binary). |

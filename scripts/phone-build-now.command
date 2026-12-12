@@ -1,8 +1,8 @@
 #!/bin/zsh
 # Build Spoken Margins for iPhone now (owner's Desktop shortcut, 2026-11-25). Copy to the Desktop and double-click.
 #
-# It fetches the newest origin/main into the ops checkout (~/SpokenMarginsOps/repo, the one the scheduled phone-build
-# job runs from, never a development checkout), then runs `scripts/phone-build --no-tests` there: a signed Release
+# It fetches the newest origin/main into the ops checkout (~/SpokenMarginsOps/repo, the one the retired scheduled
+# phone-build job ran from, never a development checkout), then runs `scripts/phone-build --no-tests` there: a signed Release
 # build on this Mac with no host tests and no simulator build, of the newest commit that main-t3 and the Release launch
 # check (#6028: the Release app opened on a simulator held to an iPhone's 1 MB stack) both passed. The build lands
 # in ~/SpokenMargins-phone/latest like every phone build. When it succeeds it runs the usual installer with
