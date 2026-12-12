@@ -165,7 +165,6 @@ struct UserFeedbackBanner: View {
                 if restingBand != band { restingBand = band }
             }
             .offset(y: keepClearShift + min(0, dragOffset))
-            .motionAnimation(.easeOut(duration: 0.2), value: keepClearShift)
             .allowsHitTesting(takesTaps)
             .simultaneousGesture(
                 DragGesture(minimumDistance: 0)
@@ -283,6 +282,7 @@ struct UserFeedbackBanner: View {
 ///
 /// It reads the model's event as it is drawn, with no copy of its own. It once kept a copy that filled only on a later
 /// change, so a sheet opened while an error was already up showed nothing, and the error never times out (#3858).
+@MainActor
 struct SheetFeedbackPresentation: ViewModifier {
     @EnvironmentObject private var model: Gate1AppModel
     /// The sheet's own keep-clear controls; the root's, under the sheet, can't move this copy (#6208).
