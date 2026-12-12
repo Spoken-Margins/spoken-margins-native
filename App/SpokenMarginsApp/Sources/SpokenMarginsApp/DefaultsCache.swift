@@ -58,7 +58,7 @@ final class DefaultsCache: NSObject, @unchecked Sendable {
 
     /// The preferences the model's getters read (#5741), read off the main thread once the model exists. A key left out
     /// is still cached; its first read is then on whichever thread asks.
-    static func primeModelPreferences() {
+    @MainActor static func primeModelPreferences() {
         for key in [
             Gate1AppModel.marginsAutoplayIncludesHeardKey, Gate1AppModel.firstRunEntryKey, FirstSession.eligibleKey,
             GettingStarted.pickedTileKey, GettingStarted.shownTickedKey, GettingStarted.dismissedKey, FootnoteMode.storageKey,
