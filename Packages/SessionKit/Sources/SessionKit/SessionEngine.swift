@@ -96,6 +96,9 @@ public final class SessionEngine {
     private var storedMarginFinish: StoredMarginFinish?
     private struct StoredMarginFinish {
         var interjection: Interjection
+        /// The session the Margin was recorded in. Not `interjection.sessionId`: a thought redirected from the week
+        /// (#5630) is stored on its source's session, and the retry and Cancel guards ask about the recording one.
+        var capturingSessionId: String
         var capturesPostResumeEvidence: Bool
         var evidenceHandled = false
         var transcriptionScheduled = false
@@ -2585,7 +2588,7 @@ public final class SessionEngine {
               let targetId = recordingTargetId else {
             throw SessionKitError.invalidCommandForState("finishInterjection")
         }
-        if let pending = storedMarginFinish, pending.interjection.sessionId == session.id {
+        if let pending = storedMarginFinish, pending.capturingSessionId == session.id {
             // The Margin was stored by an earlier Save whose later steps failed (#1121).
             return try finishStoredMargin(session, anchor: anchor, targetType: targetType, resumesSource: resumesSource)
         }
@@ -2661,6 +2664,7 @@ public final class SessionEngine {
         lastMediaPercentageRepair = nil
         storedMarginFinish = StoredMarginFinish(
             interjection: interjection,
+            capturingSessionId: session.id,
             capturesPostResumeEvidence: shouldCapturePostResumePodcastEvidence
         )
         return try MainThreadOperationLabels.shared.scoped("finish.resume") {
@@ -2758,7 +2762,7 @@ public final class SessionEngine {
             throw SessionKitError.invalidCommandForState("cancelInterjection")
         }
         // The Margin is in the Library already (#1121). A Cancel now would tell the listener it was not saved.
-        if let pending = storedMarginFinish, pending.interjection.sessionId == session.id { throw SessionKitError.invalidCommandForState(Self.marginAlreadyStored) }
+        if let pending = storedMarginFinish, pending.capturingSessionId == session.id { throw SessionKitError.invalidCommandForState(Self.marginAlreadyStored) }
         captureResume.takeOverTapPause() // a Cancel that finds the tap's pause still pending resumes below like any other
         removeRecordingDraft() // first: a kill between the two leaves a file nobody recovers, so a Cancel stays cancelled
         try recorder.cancelRecording()
