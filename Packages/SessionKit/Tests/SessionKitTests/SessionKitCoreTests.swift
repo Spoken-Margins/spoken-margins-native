@@ -3320,6 +3320,16 @@ final class SessionKitCoreTests: XCTestCase {
     }
 
     func testPodcastInterjectionArmsBoundedPostResumeSampleBeforePlaybackRestarts() throws {
+        try assertPodcastInterjectionArmsPostResumeSample(withWeekRedirect: false)
+    }
+
+    /// #5630: the app installs the week's Margin redirect on every engine. It returns nil for any item but the week, so a
+    /// podcast Margin must still arm its post-resume sample with the redirect installed.
+    func testPodcastInterjectionArmsPostResumeSampleWithTheWeekRedirectInstalled() throws {
+        try assertPodcastInterjectionArmsPostResumeSample(withWeekRedirect: true)
+    }
+
+    private func assertPodcastInterjectionArmsPostResumeSample(withWeekRedirect: Bool) throws {
         let profile = RuntimeCapabilityProfile(
             id: "post-resume-anchor",
             displayName: "Post-resume podcast anchor",
@@ -3347,6 +3357,9 @@ final class SessionKitCoreTests: XCTestCase {
         audio.acceptsPostResumeSamples = true
         let repository = InMemorySessionRepository(items: [item.id: item])
         let engine = SessionEngine(profile: profile, repository: repository, audio: audio)
+        if withWeekRedirect {
+            engine.marginRedirect = { draft in ListenBackItem.isListenBack(itemId: draft.itemId) ? draft : nil }
+        }
 
         _ = try engine.startSession(itemId: item.id)
         audio.currentMediaTimeValue = 321_000

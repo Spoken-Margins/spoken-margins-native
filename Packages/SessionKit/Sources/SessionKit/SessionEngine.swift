@@ -2611,9 +2611,10 @@ public final class SessionEngine {
             return snapshot
         }
         let item = try? repository.loadItem(id: session.itemId)
-        let redirectable = marginRedirect != nil
-        // A thought saved while hearing the week goes to its source with no evidence of its own (#5630).
-        let shouldCapturePostResumePodcastEvidence = !redirectable && targetType == .item
+        // A thought saved while hearing the week goes to its source with no evidence of its own (#5630). The app installs
+        // the redirect on every engine, so it is the week item, not the redirect's presence, that turns evidence off.
+        let onTheWeek = ListenBackItem.isListenBack(itemId: session.itemId)
+        let shouldCapturePostResumePodcastEvidence = !onTheWeek && targetType == .item
             && anchor.mediaTimeMs != nil
             && item.map(Self.isNativeAudioSource) == true
         // The id is picked as the Margin is stored, past every id the session holds, live or set aside (#6182).
