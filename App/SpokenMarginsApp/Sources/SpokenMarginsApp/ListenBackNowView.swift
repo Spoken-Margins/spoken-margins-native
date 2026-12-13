@@ -83,7 +83,7 @@ struct ListenBackNowView: View {
                     Text(meta(row, episode: episode, number: number, at: at))
                 }
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(AppColors.ochre)
+                .foregroundStyle(AppColors.ochreText)
                 Text(words.isEmpty ? MarginsReadingView.wordsComing : words)
                     .font(.system(size: 18, design: .serif))
                     .foregroundStyle(AppColors.interjectText)
@@ -177,7 +177,7 @@ struct ListenBackNowView: View {
                     RoundedRectangle(cornerRadius: 2).fill(AppColors.ochre).frame(width: 4).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("\(row.itemTitle) · \(row.interjection.hasPlace ? row.placeDescription() : "") · today")
-                            .font(.footnote.weight(.semibold)).foregroundStyle(AppColors.ochre)
+                            .font(.footnote.weight(.semibold)).foregroundStyle(AppColors.ochreText)
                         Text(row.fullText.isEmpty ? MarginsReadingView.wordsComing : row.fullText)
                             .font(.system(.body, design: .serif)).foregroundStyle(AppColors.interjectText)
                             .fixedSize(horizontal: false, vertical: true)
