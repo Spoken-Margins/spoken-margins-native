@@ -2,6 +2,7 @@ import AVFoundation
 import SessionKit
 import SessionKitAudio
 import SessionKitPersistence
+import SessionKitSharing
 import SwiftUI
 
 /// The weekly Listen Back (#5630): a short episode of the listener's own standout Margins, made on the phone, heard in the
@@ -446,8 +447,10 @@ final class ListenBackWeek: ObservableObject {
                     // The leveled copy when it is ready; the week starts no leveling of its own.
                     result.ownVoices[id] = Gate1AppModel.leveledMargins.readyCopy(for: url) ?? url
                 }
-                // Measured off the main thread; the stored length stands in until then, for the card's first count.
-                voice = .recorded(durationMs: margin.audioDurationMs ?? 0, words: words.isEmpty ? nil : words)
+                // Measured off the main thread; until then its words' length stands in, for the card's first count
+                // (a Margin stores no length of its own).
+                let estimate = words.split(separator: " ").count * ListenBackPlanner.msPerWord
+                voice = .recorded(durationMs: estimate, words: words.isEmpty ? nil : words)
             }
             let leadIn: ListenBackCandidate.LeadIn
             if let parent = Self.parent(of: margin, in: shared) {
