@@ -50,6 +50,16 @@ class NoPhaseAnimatorTests(unittest.TestCase):
             self.assertIn(".phaseStep(", text, f"{name}: animate only what a step changes")
             self.assertRegex(text, r"if reduceMotion \{", f"{name}: draw the still picture under Reduce Motion")
 
+    def test_every_phase_step_caller_draws_a_still_picture_under_reduce_motion(self):
+        """test_reduce_motion skips LoopingPhases.swift, so a `.phaseStep(` elsewhere must branch on the setting."""
+        callers = [path for path in sorted(APP.rglob("*.swift"))
+                   if path.name != "LoopingPhases.swift" and ".phaseStep(" in code(path.read_text(encoding="utf-8"))]
+        self.assertTrue(callers)
+        for path in callers:
+            text = code(path.read_text(encoding="utf-8"))
+            self.assertIn("accessibilityReduceMotion", text, path.name)
+            self.assertRegex(text, r"if reduceMotion \{", f"{path.name}: draw the still picture under Reduce Motion")
+
     def test_looping_phases_changes_phase_without_an_animated_transaction(self):
         text = code((SOURCES / "LoopingPhases.swift").read_text(encoding="utf-8"))
         self.assertNotIn("withAnimation", text)
