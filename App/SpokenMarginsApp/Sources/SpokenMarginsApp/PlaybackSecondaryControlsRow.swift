@@ -28,7 +28,6 @@ struct PlaybackSecondaryControlsRow<Content: View>: View {
 /// The dock's Next control (#5357): starts the first queued item through the queue's own path, from any chapter of any
 /// item. It uses the chapter row's "Next in queue" symbol and spoken name; the word on screen is "Next", not "Play Next",
 /// which in item menus means "put first in the queue" (#3914).
-/// Its `.line` style, drawn at accessibility sizes, stops growing at accessibility3 like the row above it (#5753).
 struct PlaybackQueueNextButton: View {
     enum Style {
         /// Icon and "Next", in the row's words layout.
@@ -68,15 +67,6 @@ struct PlaybackQueueNextButton: View {
             .buttonStyle(.bordered)
             .tint(.white)
             .font(.subheadline.weight(.medium))
-            // The line stops growing at the row's cap, so "Next in queue" fits whole on a 375 pt phone at accessibility5
-            // instead of being cut to "Next in q…" (#5753). The scale floor is only for narrower windows and Bold Text,
-            // the same pair as the Export and Share line. A hold shows the words full size, as on the capped icon row.
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .dynamicTypeSize(...PlaybackSecondaryControlsRow<EmptyView>.largestTypeSize)
-            .accessibilityShowsLargeContentViewer {
-                Label("Next in queue", systemImage: PlaybackChapterRowView.nextInQueueSymbol)
-            }
         }
     }
 
