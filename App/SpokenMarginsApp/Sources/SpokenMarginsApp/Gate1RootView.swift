@@ -19,6 +19,11 @@ struct Gate1RootView: View {
             && model.shouldShowMiniPlayer && !keyboardIsPresented
     }
 
+    /// The tabs' pill: the session's, or while a cold launch reads the Library, the early one (#6181).
+    private var tabsShowMiniPlayer: Bool {
+        model.shouldShowMiniPlayer || model.launchResumePreview != nil
+    }
+
     var body: some View {
         MiniPlayerDock(showsMiniPlayer: showsRootMiniPlayer) {
             if model.writtenMarginDraft != nil {
@@ -28,7 +33,7 @@ struct Gate1RootView: View {
             } else {
                 switch model.screen {
                 case .home:
-                    ExperienceRootTabs(navigation: $navigation, supertonicNotice: supertonicNotice, showsMiniPlayer: !keyboardIsPresented && model.shouldShowMiniPlayer).announcesScreenChange()
+                    ExperienceRootTabs(navigation: $navigation, supertonicNotice: supertonicNotice, showsMiniPlayer: !keyboardIsPresented && tabsShowMiniPlayer).announcesScreenChange()
                 case .item:
                     ExperienceItemDetailScreen(backTitle: navigation.selectedRoot.itemBackTitle)
                 case .playback:
@@ -54,7 +59,7 @@ struct Gate1RootView: View {
         ) {
             // What openHome lands on, so the swipe reveals the tab it will arrive at.
             MiniPlayerDock(showsMiniPlayer: false) {
-                ExperienceRootTabs(navigation: .constant(navigation.edgeSwipePreview), supertonicNotice: supertonicNotice, showsMiniPlayer: !keyboardIsPresented && model.shouldShowMiniPlayer)
+                ExperienceRootTabs(navigation: .constant(navigation.edgeSwipePreview), supertonicNotice: supertonicNotice, showsMiniPlayer: !keyboardIsPresented && tabsShowMiniPlayer)
             }
         }
         .onAppear {
