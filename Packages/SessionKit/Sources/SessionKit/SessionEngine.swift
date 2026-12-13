@@ -2604,13 +2604,13 @@ public final class SessionEngine {
             publishPlaybackStart(for: session, phase: session.phase)
             return snapshot
         }
-        let count = try repository.loadInterjections(sessionId: session.id).count + 1
         let item = try? repository.loadItem(id: session.itemId)
         let shouldCapturePostResumePodcastEvidence = targetType == .item
             && anchor.mediaTimeMs != nil
             && item.map(Self.isNativeAudioSource) == true
-        let interjection = Interjection(
-            id: Interjection.makeId(number: count, targetType: targetType),
+        // The id is picked as the Margin is stored, past every id the session holds, live or set aside (#6182).
+        let unsaved = Interjection(
+            id: "",
             itemId: session.itemId,
             sessionId: session.id,
             targetType: targetType,
@@ -2636,7 +2636,9 @@ public final class SessionEngine {
                 : nil,
             replyTo: recordingReplyTo
         )
-        try MainThreadOperationLabels.shared.scoped("finish.store") { try repository.saveInterjection(interjection) }
+        let interjection = try MainThreadOperationLabels.shared.scoped("finish.store") {
+            try NewMarginId.store(unsaved, in: repository)
+        }
         removeRecordingDraft()
         closedRecordingRef = nil // owned by a Margin now; a later failure must not store it again
         lastMediaPercentageRepair = nil

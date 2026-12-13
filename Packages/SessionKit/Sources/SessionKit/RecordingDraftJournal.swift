@@ -220,9 +220,9 @@ public struct RecordingDraftReconciler {
             try journal.write(marked)
             return .unreadable(firstTime: true)
         }
-        let existing = try repository.loadInterjections(sessionId: draft.sessionId).count
-        let margin = Interjection(
-            id: Interjection.makeId(number: existing + 1, targetType: draft.targetType),
+        // Its id is picked as it is stored, past every id the session holds, live or set aside (#6182).
+        let unsaved = Interjection(
+            id: "",
             itemId: draft.itemId,
             sessionId: draft.sessionId,
             targetType: draft.targetType,
@@ -242,7 +242,7 @@ public struct RecordingDraftReconciler {
             anchorContextStatus: Interjection.contextStatus(for: draft.anchor),
             replyTo: draft.replyTo
         )
-        try repository.saveInterjection(OrphanedTranscription.settled(margin) ?? margin)
+        let margin = try NewMarginId.store(OrphanedTranscription.settled(unsaved) ?? unsaved, in: repository)
         onRecovered(margin.sessionId, margin.id)
         try journal.remove(id: draft.id)
         return .recovered(interjectionId: margin.id)
