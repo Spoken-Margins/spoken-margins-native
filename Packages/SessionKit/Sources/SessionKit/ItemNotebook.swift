@@ -227,3 +227,40 @@ extension ItemNotebook {
         return names
     }
 }
+
+/// The headings of an item that isn't the open one, read lightly from the store for its notebook opened from the Margins
+/// tab (#5630): its chapters and scenes, where each paragraph starts, and its end, so it reads under the item's own
+/// chapters or scenes wherever it opens, as its own notebook does when it is open. Until they arrive the notebook shows
+/// spans.
+public struct ItemNotebookHeadings: Equatable, Sendable {
+    public var unit: ItemNotebook.Unit
+    public var chapters: [ItemNotebook.Heading]
+    /// A podcast's listening-map scenes, used when it has no chapters (`ItemNotebook.build`).
+    public var scenes: [ItemNotebook.Heading]
+    public var paragraphStarts: [Int]
+    public var end: Int?
+
+    public init(
+        unit: ItemNotebook.Unit, chapters: [ItemNotebook.Heading] = [], scenes: [ItemNotebook.Heading] = [],
+        paragraphStarts: [Int] = [], end: Int? = nil
+    ) {
+        self.unit = unit
+        self.chapters = chapters
+        self.scenes = scenes
+        self.paragraphStarts = paragraphStarts
+        self.end = end
+    }
+
+    /// A media item's headings: the publisher's chapters, the listening map's scenes (used when there are no chapters),
+    /// and its length.
+    public static func media(chapters: [MediaTimelineChapter], scenes: [MediaTimelineChapter] = [], end: Int?) -> ItemNotebookHeadings {
+        ItemNotebookHeadings(unit: .media, chapters: chapters.map(ItemNotebook.Heading.init),
+                             scenes: scenes.map(ItemNotebook.Heading.init), end: end)
+    }
+
+    /// A text item's headings: its own chapters, else 10-paragraph spans of its paragraphs, and its length.
+    public static func text(_ text: String, chapters: [Chapter] = []) -> ItemNotebookHeadings {
+        ItemNotebookHeadings(unit: .text, chapters: chapters.map { ItemNotebook.Heading($0) },
+                             paragraphStarts: ItemNotebook.paragraphStarts(text), end: text.isEmpty ? nil : text.count)
+    }
+}

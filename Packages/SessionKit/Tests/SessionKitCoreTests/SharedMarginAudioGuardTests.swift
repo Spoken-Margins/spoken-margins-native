@@ -101,6 +101,12 @@ final class SharedMarginAudioGuardTests: XCTestCase {
                    reason: fromWatch + " on a run"),
             Excuse(file: app + "WatchMarginReceiver.swift", line: "if let audioPath = placement.audioPath {", reason: fromWatch),
             Excuse(file: app + "WatchMarginReceiver.swift", line: "guard let text = await transcribe(margin.audioPath) else { continue }", reason: fromWatch),
+            Excuse(file: app + "ListenBackWeek.swift", line: "audioPath: draft.audioPath, text: draft.displayText, now: Date())",
+                   reason: "a thought the listener records while hearing the week (#5630): their own recording, moved onto the source"),
+            Excuse(file: app + "ListenBackWeek.swift", line: "if margin.captureKind == .written || margin.audioPath == nil {",
+                   reason: "the week's own Margins come from `marginRows`, the listener's private rows (#5630); friends' replies go through `WrittenMarginReadings.audio`"),
+            Excuse(file: app + "ListenBackWeek.swift", line: "if let path = margin.audioPath, let url = model.resolvedInterjectionAudioURL(for: path) {",
+                   reason: "the listener's own recording joined into the week's episode (#5630); friends' replies go through `WrittenMarginReadings.audio`"),
         ]
     }()
 

@@ -292,6 +292,10 @@ struct PlaybackScreen: View {
     private func nowScrollView(proxy: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                // The week's Listen Back (#5630) draws its own Now: the Margin being heard, not the text and Nearby Margins.
+                if ListenBackItem.isListenBack(itemId: model.selectedItem.id) {
+                    ListenBackNowView()
+                } else {
                 if model.snapshot.phase == .finished {
                     Text("Finished").font(.headline).foregroundStyle(AppColors.listeningAccent)
                     ArrivalFollowCard()
@@ -341,6 +345,7 @@ struct PlaybackScreen: View {
                             fallbackChapterId: model.currentChapter?.id
                         )
                     }
+                }
                 }
             }
             .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
@@ -570,6 +575,10 @@ struct PlaybackScreen: View {
                     }
                 }
                 .onDisappear { model.playbackOpening.screenClosed() }
+                // The week's Share opened its source's sheet (#5630); once it closes, the player shows the week again.
+                .onChange(of: model.isSharingInterjectionsPresented) { _, shown in
+                    if !shown { ListenBackWeek.shared.shareSheetClosed(model: model) }
+                }
                 // "Go to this moment in the source" lands on Now for a written Margin too (#3961); a spoken one is also covered
                 // above, and both set the same pane. The first value is never acted on, so a later open never jumps panes.
                 .onChange(of: model.showNowRequests) { _, _ in
@@ -2414,7 +2423,9 @@ struct PlaybackScreen: View {
     /// building threads, since this redraws on every clock tick. The pane reads the loaded list once it is in, so the two
     /// can differ for a moment while one of them refreshes (a packet just landed); they settle on the same rows.
     private var friendMargins: FriendMargins {
-        MarginsTabList.friendMargins(item: model.selectedItem, hiddenSenders: model.hiddenSenders.current)
+        // The week's Listen Back (#5630): the Margins tab counts the source now playing, as it does on that source.
+        if let source = ListenBackWeek.shared.friendMargins(model: model) { return source }
+        return MarginsTabList.friendMargins(item: model.selectedItem, hiddenSenders: model.hiddenSenders.current)
     }
 
     private var activeImportedMargins: [ImportedCommentaryInterjection] {

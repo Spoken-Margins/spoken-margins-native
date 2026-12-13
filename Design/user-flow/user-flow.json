@@ -2645,7 +2645,59 @@
     "design_ref": "#5685 Design 2026-12-02"
    },
    "status": "merged-unproven",
-   "notes": "Built on SessionKit ItemNotebook (MarginsReadingView.swift:105-134); also from the item screen (ExperienceItemDetailScreen.swift:376). This is the only 'Notebook'; no weekly review or morning brief exists in this scope.",
+   "notes": "Built on SessionKit ItemNotebook (MarginsReadingView.swift:105-134); also from the item screen (ExperienceItemDetailScreen.swift:376). Opened from the Margins tab for another item it reads under that item's own chapters or paragraphs (#5630, ItemNotebookHeadings). The weekly review is listen-back-week.",
+   "role": "step"
+  },
+  {
+   "id": "listen-back-week",
+   "name": "Listen back · Your week (a short episode of the week's standout Margins)",
+   "job": "find and hear my margins again",
+   "distinct_because": "the only door that crosses items and picks; the others work inside one item",
+   "use_cases": [
+    "podcasts",
+    "articles",
+    "papers",
+    "pkm",
+    "friends"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "c.found_again",
+   "after": "c.found_again",
+   "entry": {
+    "screen": "ExperienceMarginsScreen",
+    "taps_from_launch": 2,
+    "cite": "ListenBackWeekCard.swift:14"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "a rendered episode of the week's own Margins with lead-ins, heard in Now Playing; thoughts added while hearing it are Margins on their sources",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "margins-reading-view",
+    "margin-detail"
+   ],
+   "fed_by": [
+    "margins-tab"
+   ],
+   "siblings": [
+    "margins-reading-view",
+    "skip-to-your-margins",
+    "next-margin-pill"
+   ],
+   "origin": {
+    "issue": "#5630",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5630 Design 2026-12-08"
+   },
+   "status": "merged-unproven",
+   "notes": "ListenBackPlanner picks (no AI), ListenBackRenderer renders, ListenBackWeek coordinates; the week item is kept out of every Library list. Card shows with 3+ own Margins on 2+ days in the last 7.",
    "role": "step"
   },
   {

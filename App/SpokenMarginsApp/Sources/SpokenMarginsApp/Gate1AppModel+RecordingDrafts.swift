@@ -31,7 +31,15 @@ extension Gate1AppModel {
                 repository: store,
                 applicationSupport: support,
                 isDecodable: RecordingDraftProbe.isDecodable,
-                onRecovered: { marks.set(.recovered, sessionId: $0, interjectionId: $1) }
+                onRecovered: { marks.set(.recovered, sessionId: $0, interjectionId: $1) },
+                // A Margin cut short on the week's Listen Back is kept as a thought on its source (#5630). Reconcile runs
+                // here on the main actor, synchronously.
+                redirect: { [weak self] draft in
+                    MainActor.assumeIsolated {
+                        guard let self else { return nil }
+                        return ListenBackWeek.shared.recoveredThought(for: draft, model: self)
+                    }
+                }
             ).reconcile(savedAudioPaths: { try store.allMarginAudioPaths() })
             var recovered = 0
             var unreadable = 0

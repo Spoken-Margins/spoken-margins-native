@@ -224,6 +224,46 @@ final class RecordingDraftTests: XCTestCase {
         XCTAssertEqual(recovered, ["\(session.id)::\(try XCTUnwrap(margins(session.id).first).id)"])
     }
 
+    /// The audit on 453135c (#5630): a Margin cut short on the week's Listen Back came back on the hidden week item,
+    /// where no screen shows it. Recovery asks the same redirect Save does and stores what it returns.
+    func testARecoveredMarginTheRedirectTakesIsStoredWhereTheRedirectSays() throws {
+        let (engine, _) = try recordingEngine()
+        let session = try XCTUnwrap(engine.currentSession)
+        _ = try engine.beginInterjection()
+        var asked: [String] = []
+        var recovered: [String] = []
+        let outcomes = try RecordingDraftReconciler(
+            journal: journal, repository: store, applicationSupport: directory, isDecodable: { _ in true },
+            onRecovered: { recovered.append("\($0)::\($1)") },
+            redirect: { draft in
+                asked.append(draft.sessionId)
+                var thought = draft
+                thought.id = "thought-on-source"
+                thought.sessionId = "session-of-the-source"
+                return thought
+            }
+        ).reconcile(savedAudioPaths: { try store.allMarginAudioPaths() }).map(\.outcome)
+
+        XCTAssertEqual(asked, [session.id])
+        XCTAssertEqual(outcomes, [.recovered(interjectionId: "thought-on-source")])
+        XCTAssertEqual(recovered, ["session-of-the-source::thought-on-source"])
+        XCTAssertTrue(try margins(session.id).isEmpty, "nothing is left on the item it was recorded on")
+        let thought = try XCTUnwrap(try margins("session-of-the-source").first)
+        XCTAssertEqual(thought.transcriptionStatus, "failed", "still retryable, as any recovered Margin")
+        XCTAssertTrue(try journal.load().drafts.isEmpty)
+    }
+
+    func testARecoveredMarginTheRedirectLeavesKeepsItsOwnItem() throws {
+        let (engine, _) = try recordingEngine()
+        let session = try XCTUnwrap(engine.currentSession)
+        _ = try engine.beginInterjection()
+        _ = try RecordingDraftReconciler(
+            journal: journal, repository: store, applicationSupport: directory, isDecodable: { _ in true },
+            redirect: { _ in nil }
+        ).reconcile(savedAudioPaths: { try store.allMarginAudioPaths() })
+        XCTAssertEqual(try margins(session.id).count, 1)
+    }
+
     /// The audit of #1570: a reply recovered after a kill came back as a plain Margin, unthreaded and exported
     /// without its link.
     func testKilledWhileRecordingAReplyRecoversTheMarginWithItsReplyLink() throws {

@@ -135,6 +135,8 @@ struct ExperienceMarginsScreen: View, Equatable {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     // A re-ask after Not now, when the listener typed in the search field below (#4715).
                     SpeechAskCardInList(surface: .margins)
+                    // The week's Listen Back (#5630). Searching hides it; it ignores scope and chips.
+                    if inputs.query.text.isEmpty { ListenBackWeekCard() }
                     AppSearchField("Search your notes or a title", text: model.screenBinding(\.marginCollectionQuery.text), identifier: "margins.search.field")
                         .padding(.bottom, 12)
                     scopeRow(inputs)

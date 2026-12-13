@@ -118,9 +118,12 @@ extension Gate1AppModel {
             return summary
         }
         // A file this app owns plays from that file: an imported audiobook, or a spoken note's joined audio (#3662).
-        if let item = summary, item.mediaType == "audiobook" || SpokenNoteItem.isSpokenNote(mediaType: item.mediaType) {
+        if let item = summary, item.mediaType == "audiobook" || ListenBackItem.isNativeGeneratedAudio(mediaType: item.mediaType) {
             let url: URL?
-            if item.mediaType == "audiobook" {
+            if ListenBackItem.isListenBack(mediaType: item.mediaType) {
+                // The week plays its own rendered file (#5630), never text read aloud.
+                url = (try? applicationSupportDirectory()).flatMap { ListenBackItem.playbackURL(for: item, applicationSupport: $0) }
+            } else if item.mediaType == "audiobook" {
                 guard let owned = resolvedOwnedAudiobookURL(for: item) else {
                     throw SessionKitError.invalidCommandForState("The imported audio file is unavailable. Restore the source audio to continue listening.")
                 }
