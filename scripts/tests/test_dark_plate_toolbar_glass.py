@@ -28,9 +28,9 @@ CONTENT_TYPES = {"PlaybackLeadingToolbar.swift"}
 # Dark bars not yet changed, with why. Remove a line when its screen is fixed.
 NOT_YET = {
     # A friend's arrival is a sharing screen: changing how it looks needs a simulator look first (AGENTS.md, 2026-11-23).
-    "MarginsArrivalPreviewView.swift": "#6022 follow-up (where:mac)",
+    "MarginsArrivalPreviewView.swift": "#6241 (where:mac)",
     # The picture viewer's Done is text in the default tint on black; it needs its own colour before the glass goes.
-    "TimelineClipPicture.swift": "#6022 follow-up",
+    "TimelineClipPicture.swift": "#6241",
 }
 
 
