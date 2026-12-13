@@ -852,6 +852,14 @@ struct ExperienceMarginsScreen: View, Equatable {
                             .font(.system(.body, design: .serif))
                             .foregroundStyle(AppColors.text)
                             .lineLimit(3)
+                        // Words this phone wrote out from a friend's voice (#6155), so they aren't taken for words the friend typed.
+                        if row.interjection.showsWordsWrittenHere {
+                            Text(MarginsControlCenter.wordsWrittenHereLine)
+                                .font(.footnote)
+                                .foregroundStyle(AppColors.secondaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("margins.shared.row.\(row.id).writtenHere")
+                        }
                         // The item is the group's heading, so the row says only where in it the Margin is.
                         Text(row.positionDescription)
                             .font(.caption)
