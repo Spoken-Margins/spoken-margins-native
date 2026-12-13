@@ -4,7 +4,8 @@
    for one extra Library visit: the shown-ticked set was stored only at the Library's `onAppear`, which a sheet's
    dismissal doesn't fire. The Library now works the appearance out again when the ticks change while it is on screen.
 2. "Guided start done" and the Speech Recognition ask came up together after hear it land. The ask's slot now counts the
-   done line as holding it (SessionKit `NowPinnedSlot.guideDoneLineShowing`, tested there).
+   guide's end, from the first Margin's save through the done line, as holding it (SessionKit
+   `NowPinnedSlot.guidedStartEnding`, tested there).
 
 SwiftUI's appearance callbacks can't run on the host, so this reads the source: take either wiring out and it fails.
 """
@@ -33,9 +34,9 @@ class GettingStartedTickWiringTests(unittest.TestCase):
 
     def test_speech_ask_slot_waits_for_the_guides_done_line(self):
         text = _code("SpeechAskCardView.swift")
-        self.assertIn("guideDoneLineShowing: guide.showsDoneLine", text,
-                      "the slot must observe the guide's done line")
-        self.assertRegex(text, r"NowPinnedSlot\([^)]*guideDoneLineShowing: guideDoneLineShowing", )
+        self.assertRegex(text, r"let ending = guide\.showsDoneLine\s*\|\|\s*\(guide\.guide\.showsOnNowPlaying",
+                         "the slot must wait from the first Margin's save through the guide's done line")
+        self.assertRegex(text, r"NowPinnedSlot\([^)]*guidedStartEnding: guidedStartEnding", )
 
 
 if __name__ == "__main__":

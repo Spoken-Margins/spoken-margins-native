@@ -6,22 +6,24 @@ import Foundation
 ///
 /// #5966: the guided start's "Guided start done" line has the screen to itself for its two seconds; the card comes up
 /// once it has gone, so the two are never on screen together (the order #5036's Design gives: done line, then the ask).
+/// `guidedStartEnding` covers the whole end: from the first Margin's save while the guide still runs (hear it land's end
+/// lets the card out a store read before the guide hears of it, which would flash the card) through the done line.
 public struct NowPinnedSlot: Equatable, Sendable {
     public var friendsMarginCardShowing: Bool
     public var footnoteCardShowing: Bool
     public var recordingIsLocked: Bool
-    public var guideDoneLineShowing: Bool
+    public var guidedStartEnding: Bool
 
     public init(friendsMarginCardShowing: Bool, footnoteCardShowing: Bool, recordingIsLocked: Bool,
-                guideDoneLineShowing: Bool = false) {
+                guidedStartEnding: Bool = false) {
         self.friendsMarginCardShowing = friendsMarginCardShowing
         self.footnoteCardShowing = footnoteCardShowing
         self.recordingIsLocked = recordingIsLocked
-        self.guideDoneLineShowing = guideDoneLineShowing
+        self.guidedStartEnding = guidedStartEnding
     }
 
     /// True when the Speech Recognition card may take the slot.
     public var isFreeForSpeechAsk: Bool {
-        !friendsMarginCardShowing && !footnoteCardShowing && !recordingIsLocked && !guideDoneLineShowing
+        !friendsMarginCardShowing && !footnoteCardShowing && !recordingIsLocked && !guidedStartEnding
     }
 }
