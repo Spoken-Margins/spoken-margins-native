@@ -193,6 +193,9 @@ final class Gate1FlowUITests: XCTestCase {
         app.buttons["playback.forward.button"].tap()
         app.buttons["playback.back.button"].tap()
 
+        // Paused first: the ⋯ drops Export once the end line shows it, so a short article that finishes while the
+        // menu is open would take Export out from under the tap (audit on cd55e5b, #5884).
+        pausePlaybackIfNeeded()
         openPlaybackExport()
         XCTAssertTrue(element("export.screen").waitForExistence(timeout: 4))
         XCTAssertTrue(element("export.preview").waitForExistence(timeout: 4))
