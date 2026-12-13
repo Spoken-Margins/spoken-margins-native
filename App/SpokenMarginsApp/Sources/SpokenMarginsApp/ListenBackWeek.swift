@@ -53,6 +53,13 @@ final class ListenBackWeek: ObservableObject {
     private var friendCountCache: (key: String, friends: FriendMargins)?
     /// Own Margins in the current episode, by id: a thought copies the place of one of them.
     private var planned: [String: Interjection] = [:]
+    /// The model the engine redirect was installed for: a resume caught in `observe` remakes the week through it.
+    private weak var model: Gate1AppModel?
+    /// Where a remade paused week picks up once its new session plays (Design: "remade from its next Margin on").
+    private var pendingSeekMs: Int?
+    /// The week was playing at the last snapshot, so a resume (from anywhere: the card, Now Playing, the mini-player,
+    /// the Lock Screen) is seen as it happens.
+    private var wasActive = false
 
     var episode: ListenBackHistory.Episode? { history.episode }
 
@@ -89,16 +96,21 @@ final class ListenBackWeek: ObservableObject {
                 updateCovers(episode, model: model)
                 card = state(for: episode, model: model)
                 return
-            case .newerWeek where episodeIsUnderWay(model), .remakeBeforePlaying where isLoadedInPlayer(model):
+            case .newerWeek where episodeIsUnderWay(model), .remakeBeforePlaying where isPlayingNow(model):
                 // A week under way is kept until it ends or turns 7 days old. A deleted or edited Margin, or a hidden
-                // sender, remakes it before it plays again (Design), but never while it is the item in the player:
-                // that would take the file from under it. Once another item is loaded, the remake runs; the week
-                // starts again from the top (builder default: remade whole, not from its next Margin on).
+                // sender, remakes it before it plays again (Design), but never while it plays: that would take the file
+                // from under the listener. A resume is caught in `observe`.
                 updateCovers(episode, model: model)
                 card = state(for: episode, model: model)
                 return
             case .newerWeek, .remakeBeforePlaying:
-                break
+                // Paused in the player and stale (audit on 453135c): the old file leaves the player first, so no play
+                // control can resume it, and the remake picks up at its next Margin.
+                if isLoadedInPlayer(model) {
+                    // A thought being recorded on it holds the week in the player; the next refresh remakes it.
+                    guard !model.recordingNavigationIsLocked else { return }
+                    model.dismissMiniPlayer()
+                }
             }
         }
         prepare(model: model, requested: false)
@@ -144,10 +156,11 @@ final class ListenBackWeek: ObservableObject {
             guard let episode else { return }
             // Re-check before resuming: a Margin deleted or edited, or a sender hidden, since the card was drawn makes
             // the paused week stale, and its file would still play what was taken out (Design; audit on 2e6bc4c).
-            if !isLoadedInPlayer(model), verdict(for: episode, model: model) != .fresh {
+            if !isPlayingNow(model), verdict(for: episode, model: model) != .fresh {
+                if isLoadedInPlayer(model) { model.dismissMiniPlayer() }
                 return prepare(model: model, requested: true)
             }
-            model.startItem(id: episode.itemId)
+            start(episode, model: model)
         case .heard:
             guard let episode else { return }
             model.startNewSession(id: episode.itemId) // Play again starts at the top
@@ -173,6 +186,19 @@ final class ListenBackWeek: ObservableObject {
         guard let episode, episode.heardAt == nil else { return false }
         let young = Date().timeIntervalSince(episode.madeAt) < ListenBackStaleness.maxAge
         return young && (episode.pausedAtMs ?? 0) > 0
+    }
+
+    /// The week plays now. Only then is a stale week kept as it is (audit on 453135c, finding 1).
+    private func isPlayingNow(_ model: Gate1AppModel) -> Bool {
+        isLoadedInPlayer(model) && model.snapshot.status.isPlaybackActive
+    }
+
+    /// Resumes the week where it was left. A remade week has no session yet, so it starts new and then moves to the
+    /// place its card names (`observe` does it once it plays).
+    private func start(_ episode: ListenBackHistory.Episode, model: Gate1AppModel) {
+        let at = episode.heardAt == nil ? (episode.pausedAtMs ?? 0) : 0
+        pendingSeekMs = nil
+        if case .startNew? = model.startItem(id: episode.itemId), at > 0 { pendingSeekMs = at }
     }
 
     /// The week is the item in the player, playing or paused there.
@@ -216,7 +242,33 @@ final class ListenBackWeek: ObservableObject {
     /// Called with every snapshot (`PlayerRunController`): keeps the paused place, marks the week heard at its end, and
     /// moves the card's line along.
     func observe(snapshot: SessionSnapshot) {
-        guard let episode, isWeek(itemId: snapshot.itemId) else { return }
+        guard let episode, isWeek(itemId: snapshot.itemId) else {
+            wasActive = false
+            return
+        }
+        let active = snapshot.status.isPlaybackActive
+        let resumed = active && !wasActive
+        wasActive = active
+        if let seek = pendingSeekMs {
+            // A remade paused week: its new session starts at the top; once it plays, it moves to the paused Margin. The
+            // place isn't kept before that, or the card would read Margin 1.
+            guard active else { return }
+            pendingSeekMs = nil
+            Task { @MainActor [weak model] in
+                guard let model else { return }
+                model.hangTelemetry.labels.scoped("listenBack.resumeAt") { _ = model.seekMedia(toMediaTimeMs: seek) }
+            }
+            return
+        }
+        if resumed, let model, prepareTask == nil, verdict(for: episode, model: model) == .remakeBeforePlaying {
+            // Resumed from a control that never reaches `play` (the mini-player, Now Playing, the Lock Screen) after a
+            // Margin was deleted or edited, or a sender hidden: the old file must not play on (audit on 453135c).
+            model.hangTelemetry.labels.scoped("listenBack.remakeOnResume") {
+                model.dismissMiniPlayer()
+                prepare(model: model, requested: true)
+            }
+            return
+        }
         var changed = episode
         if snapshot.phase == .finished {
             if episode.heardAt == nil {
@@ -339,13 +391,21 @@ final class ListenBackWeek: ObservableObject {
     /// model installs an engine.
     func install(on engine: SessionEngine, model: Gate1AppModel) {
         loadHistoryIfNeeded()
+        self.model = model
         engine.marginRedirect = { [weak self, weak model] draft in
             MainActor.assumeIsolated { self?.thought(for: draft, model: model) }
         }
     }
 
+    /// The thought to store for a Margin recovered at launch from a recording cut short on the week (an app kill while
+    /// recording): as Save would have stored it, on the source, never on the hidden week item. Nothing is shown as just
+    /// answered, since the listener isn't hearing the week now.
+    func recoveredThought(for draft: Interjection, model: Gate1AppModel) -> Interjection? {
+        thought(for: draft, model: model, showsAnswered: false)
+    }
+
     /// The thought to save for `draft`, a Margin as the engine would save it on the week; nil for any other item.
-    private func thought(for draft: Interjection, model: Gate1AppModel?) -> Interjection? {
+    private func thought(for draft: Interjection, model: Gate1AppModel?, showsAnswered: Bool = true) -> Interjection? {
         guard ListenBackItem.isListenBack(itemId: draft.itemId) else { return nil }
         if !historyLoaded, let folder = Self.folder() {
             // A Margin made on the week before the history was read (a relaunch straight into the week): read it now, a
@@ -360,7 +420,7 @@ final class ListenBackWeek: ObservableObject {
             answering: answered, captureId: UUID().uuidString.lowercased(), kind: draft.captureKind == .written ? .written : .audio,
             audioPath: draft.audioPath, text: draft.displayText, now: Date())
         history.episode?.thoughtIds.append(ListenBackItem.marginKey(thought))
-        thoughtAnswering = answeredId
+        if showsAnswered { thoughtAnswering = answeredId }
         saveHistory()
         model?.refreshMarginRowsInBackground(forItem: answered.itemId)
         return thought
@@ -546,6 +606,11 @@ final class ListenBackWeek: ObservableObject {
         let inputs = inputs(model: model)
         let heard = history.heardMarginIds
         let previous = history
+        // A paused week is remade from its next Margin on (Design).
+        let resuming = history.episode.flatMap { old -> [String]? in
+            guard old.heardAt == nil, let at = old.pausedAtMs, at > 0 else { return nil }
+            return old.remainingMarginIds(pausedAtMs: at)
+        }
         let ownMargins = Self.ownMargins(model)
         let folder = ListenBackItem.folder(applicationSupport: support)
         let now = Date()
@@ -558,8 +623,8 @@ final class ListenBackWeek: ObservableObject {
             card = ready
         }
         let work = Task.detached(priority: .utility) {
-            await Self.make(inputs: inputs, heard: heard, previous: previous, ownMargins: ownMargins, folder: folder,
-                            store: store, now: now)
+            await Self.make(inputs: inputs, heard: heard, previous: previous, resuming: resuming, ownMargins: ownMargins,
+                            folder: folder, store: store, now: now)
         }
         renderWork = work
         prepareTask = Task { [weak self, weak model] in
@@ -590,7 +655,7 @@ final class ListenBackWeek: ObservableObject {
                 self.card = history.episode.map { self.state(for: $0, model: model) } ?? .hidden
                 if self.playWhenReady, let episode = history.episode {
                     self.playWhenReady = false
-                    model.hangTelemetry.labels.scoped("listenBack.play") { model.startNewSession(id: episode.itemId) }
+                    model.hangTelemetry.labels.scoped("listenBack.play") { self.start(episode, model: model) }
                 }
             }
         }
@@ -618,8 +683,8 @@ final class ListenBackWeek: ObservableObject {
 
     /// Off the main thread: measures the recordings, plans, renders, saves the week's item and replaces the old one.
     private nonisolated static func make(
-        inputs: Inputs, heard: Set<String>, previous: ListenBackHistory, ownMargins: [Interjection], folder: URL,
-        store: SQLiteSessionStore, now: Date
+        inputs: Inputs, heard: Set<String>, previous: ListenBackHistory, resuming: [String]?, ownMargins: [Interjection],
+        folder: URL, store: SQLiteSessionStore, now: Date
     ) async -> Outcome {
         var candidates = inputs.candidates
         for index in candidates.indices {
@@ -676,6 +741,12 @@ final class ListenBackWeek: ObservableObject {
             sourceCount: plan.sourceCount, durationMs: rendered.durationMs,
             chapterStartsMs: plan.marginIds.map { starts[ListenBackItem.chapterId(marginId: $0)] ?? 0 },
             voiceStartsMs: plan.marginIds.map { rendered.marginStartsMs[$0] ?? starts[ListenBackItem.chapterId(marginId: $0)] ?? 0 })
+        // The same week, paused: it picks up at the first Margin that was still to hear, so the card reads
+        // "Paused · Margin k of n" and ▶ resumes there.
+        if let resuming, previous.episode?.weekStart == plan.weekStart, let start = history.episode?.resumeStartMs(remaining: resuming),
+           start > 0 {
+            history.episode?.pausedAtMs = start
+        }
         // Saved by `adopt` on the main actor's serial history queue, not here, so a later pause's write can't be overtaken.
         let byKey = Dictionary(ownMargins.map { (ListenBackItem.marginKey($0), $0) }, uniquingKeysWith: { first, _ in first })
         return .made(history, byKey.filter { plan.marginIds.contains($0.key) })

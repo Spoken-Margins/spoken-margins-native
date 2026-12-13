@@ -143,4 +143,28 @@ final class ListenBackStoreTests: XCTestCase {
         empty.marginIds = []
         XCTAssertNil(empty.actingMarginId(atMs: 0, ended: false))
     }
+
+    /// The audit on 453135c, finding 4: a stale paused week was remade from the top. It is remade from its next Margin on.
+    func testAPausedWeekIsRemadeFromItsNextMarginOn() {
+        let old = ListenBackHistory.Episode(
+            itemId: "listen-back-2026-12-02", weekStart: Date(), weekEnd: Date(), madeAt: Date(),
+            marginIds: ["s/a", "s/b", "t/c", "t/d"], fingerprints: [:], weekTotal: 4, sourceCount: 2, durationMs: 400_000,
+            chapterStartsMs: [5_000, 100_000, 200_000, 300_000], voiceStartsMs: [10_000, 110_000, 210_000, 310_000])
+        XCTAssertEqual(old.remainingMarginIds(pausedAtMs: 105_000), ["s/b", "t/c", "t/d"], "paused in b's lead-in: b is still to hear")
+        XCTAssertEqual(old.remainingMarginIds(pausedAtMs: 150_000), ["t/c", "t/d"], "b's own voice had started: on from c")
+        XCTAssertEqual(old.remainingMarginIds(pausedAtMs: 350_000), [])
+        var noVoices = old
+        noVoices.voiceStartsMs = []
+        XCTAssertEqual(noVoices.remainingMarginIds(pausedAtMs: 105_000), ["t/c", "t/d"])
+
+        // c was deleted: the remade week has a, b, d, and picks up at d's chapter.
+        let remade = ListenBackHistory.Episode(
+            itemId: "listen-back-2026-12-02", weekStart: Date(), weekEnd: Date(), madeAt: Date(),
+            marginIds: ["s/a", "s/b", "t/d"], fingerprints: [:], weekTotal: 3, sourceCount: 2, durationMs: 300_000,
+            chapterStartsMs: [5_000, 100_000, 200_000])
+        XCTAssertEqual(remade.resumeStartMs(remaining: ["t/c", "t/d"]), 200_000)
+        XCTAssertEqual(remade.marginNumber(atMs: 200_000), 3, "the card reads Paused · Margin 3 of 3")
+        XCTAssertNil(remade.resumeStartMs(remaining: ["t/c"]), "nothing left to hear: it starts as a new week")
+        XCTAssertNil(remade.resumeStartMs(remaining: []))
+    }
 }

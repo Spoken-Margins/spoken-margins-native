@@ -201,6 +201,25 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
             if ended || (durationMs > 0 && ms >= durationMs - 1_000) { return marginIds.last }
             return marginIds[min(max(marginNumber(atMs: ms), 1), marginIds.count) - 1]
         }
+
+        /// The Margins still to hear from a pause at `ms`, in order (#5630 Design: "A paused episode is remade from its
+        /// next Margin on"): the one paused in, unless its own voice had already started, then the ones after it. With no
+        /// voice starts known, the one paused in counts as heard once its chapter began.
+        public func remainingMarginIds(pausedAtMs ms: Int) -> [String] {
+            guard !marginIds.isEmpty else { return [] }
+            let index = min(max(marginNumber(atMs: ms), 1), marginIds.count) - 1
+            let voiceStart = index < voiceStartsMs.count ? voiceStartsMs[index] : nil
+            let pausedBeforeItsVoice = voiceStart.map { ms < $0 } ?? false
+            return Array(marginIds[(pausedBeforeItsVoice ? index : index + 1)...])
+        }
+
+        /// Where a remade episode picks up: the chapter of its first Margin that was still to hear in the old one. Nil
+        /// when none of them is left in it (each was deleted or hidden), so it starts as a new week would.
+        public func resumeStartMs(remaining: [String]) -> Int? {
+            let left = Set(remaining)
+            guard let index = marginIds.firstIndex(where: left.contains), index < chapterStartsMs.count else { return nil }
+            return chapterStartsMs[index]
+        }
     }
 
     /// The current episode, when one is made.
