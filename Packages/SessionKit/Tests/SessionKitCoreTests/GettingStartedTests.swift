@@ -51,22 +51,30 @@ final class GettingStartedTests: XCTestCase {
     }
 
     /// #5966: a follow made in the catalog drawer over the Library ticks its row while the Library is still on screen.
-    /// The Library works the appearance out again at the tick, so the row (drawn ticked from then) is stored as shown and
-    /// is gone from the very next appearance, not the one after.
+    /// The row is stored as shown at the tick, so it is gone from the very next appearance, not the one after. The
+    /// visit's rows don't change: a second tick in the same visit keeps the first ticked row drawn (audit on PR #6236,
+    /// where working the appearance out again dropped it).
     func testARowTickedDuringAnAppearanceIsGoneFromTheNextOne() {
         let order = GettingStarted.rows(pickedTile: nil)
         let opened = GettingStarted.appearance(eligible: true, dismissed: false, order: order, ticks: [], shownTickedOnce: [])
         XCTAssertEqual(opened.rows, [.margin, .follow, .safari])
         XCTAssertEqual(opened.shownTicked, [])
 
-        let atTheTick = GettingStarted.appearance(
-            eligible: true, dismissed: false, order: order, ticks: [.follow], shownTickedOnce: opened.shownTicked)
-        XCTAssertEqual(atTheTick.rows, [.margin, .follow, .safari], "the ticked row stays drawn, ticked, under the closing sheet")
-        XCTAssertEqual(atTheTick.shownTicked, [.follow])
+        let firstTick = GettingStarted.shownTickedDuringAppearance(drawnRows: opened.rows, previous: opened.shownTicked, ticks: [.follow])
+        XCTAssertEqual(firstTick, [.follow])
+        let secondTick = GettingStarted.shownTickedDuringAppearance(drawnRows: opened.rows, previous: firstTick, ticks: [.follow, .margin])
+        XCTAssertEqual(secondTick, [.follow, .margin])
 
         let nextVisit = GettingStarted.appearance(
-            eligible: true, dismissed: false, order: order, ticks: [.follow], shownTickedOnce: atTheTick.shownTicked)
-        XCTAssertEqual(nextVisit.rows, [.margin, .safari], "one visit with the row ticked, never two")
+            eligible: true, dismissed: false, order: order, ticks: [.follow, .margin], shownTickedOnce: secondTick)
+        XCTAssertEqual(nextVisit.rows, [.safari], "one visit with each row ticked, never two")
+    }
+
+    /// A row the visit doesn't draw (gone already, or never placed) isn't marked by a tick during the visit.
+    func testATickDuringAVisitMarksOnlyDrawnRows() {
+        XCTAssertEqual(GettingStarted.shownTickedDuringAppearance(drawnRows: [.follow, .safari], previous: [.margin], ticks: [.safari]),
+                       [.margin, .safari])
+        XCTAssertEqual(GettingStarted.shownTickedDuringAppearance(drawnRows: [.follow], previous: [], ticks: [.safari]), [])
     }
 
     func testIsVisible() {

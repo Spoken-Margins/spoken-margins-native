@@ -56,8 +56,9 @@ struct ExperienceLibraryScreen: View {
     /// A spoken note opened from its row, here or on a pushed collection's screen: it has its own screen, not the text
     /// item screen (#3108).
     @State private var openedNote: SpokenNoteOpening?
-    /// This appearance's Getting started rows (#5873): worked out as the Library appears, and again when a row ticks
-    /// while it is on screen, so a ticked row shows ticked through this appearance and is gone from the next (#5966).
+    /// This appearance's Getting started rows (#5873): worked out once as the Library appears and kept for the visit. A
+    /// row that ticks while the Library is on screen shows ticked and is stored as shown, so it is gone from the next
+    /// appearance (#5966).
     @State private var gettingStartedRows: [GettingStarted.Row] = []
     /// Between this screen's `onAppear` and `onDisappear`. A sheet over the Library (the catalog drawer) fires neither,
     /// so the Library still counts as on screen under it (#5966).
@@ -248,15 +249,20 @@ struct ExperienceLibraryScreen: View {
         .onDisappear { isLibraryAppeared = false }
         // #5966: a row that ticks during this appearance (a follow made in the catalog drawer over the Library, a count
         // read after the first draw) is drawn ticked now, so it is stored as shown now and is gone from the next
-        // appearance. Stored only at `onAppear`, it was shown ticked for one extra visit. A tick while another tab or a
-        // pushed screen is showing waits for the next `onAppear`, which draws it ticked first.
+        // appearance. Stored only at `onAppear`, it was shown ticked for one extra visit. This visit's rows stay as they
+        // are: working them out again read the saved set back and dropped a row ticked earlier in the visit (audit on
+        // #6236). A tick while another tab or a pushed screen is showing waits for the next `onAppear`, which draws it
+        // ticked first.
         .onChange(of: model.gettingStartedTicks) { _, _ in
             guard isLibraryAppeared else { return }
-            gettingStartedRows = model.gettingStartedRowsForAppearance(allowsAddingContent: screenState.allowsAddingContent)
+            model.recordGettingStartedTicksShown(drawnRows: gettingStartedRows)
         }
-        // A fresh install's launch can draw the Library before its first read marks it eligible.
+        // A fresh install's launch can draw the Library before its first read marks it eligible. Only while this visit
+        // has drawn no rows, so a visit's rows are never worked out twice.
         .onChange(of: model.isFirstSessionEligible && screenState.allowsAddingContent) { _, draws in
-            if draws { gettingStartedRows = model.gettingStartedRowsForAppearance(allowsAddingContent: true) }
+            if draws, gettingStartedRows.isEmpty {
+                gettingStartedRows = model.gettingStartedRowsForAppearance(allowsAddingContent: true)
+            }
         }
         .trackedFullScreenCover(item: $openedNote) { opening in
             SpokenNoteRecordingView(opening: opening).environmentObject(model)

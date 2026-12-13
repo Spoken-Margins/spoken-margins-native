@@ -2,7 +2,8 @@
 
 1. A Getting started row that ticked while a sheet covered the Library (a follow made in the catalog drawer) showed ticked
    for one extra Library visit: the shown-ticked set was stored only at the Library's `onAppear`, which a sheet's
-   dismissal doesn't fire. The Library now works the appearance out again when the ticks change while it is on screen.
+   dismissal doesn't fire. The Library now stores a tick made while it is on screen, and keeps the visit's rows as they
+   are (re-running the appearance dropped a row ticked earlier in the visit, audit on PR #6236).
 2. "Guided start done" and the Speech Recognition ask came up together after hear it land. The ask's slot now counts the
    guide's end, from the first Margin's save through the done line, as holding it (SessionKit
    `NowPinnedSlot.guidedStartEnding`, tested there).
@@ -28,7 +29,9 @@ class GettingStartedTickWiringTests(unittest.TestCase):
         self.assertIsNotNone(match, "the Library must work its Getting started rows out again when a row ticks")
         body = match.group("body")
         self.assertIn("isLibraryAppeared", body, "only while the Library is on screen (another tab waits for onAppear)")
-        self.assertIn("gettingStartedRowsForAppearance", body)
+        self.assertIn("recordGettingStartedTicksShown(drawnRows: gettingStartedRows)", body)
+        self.assertNotIn("gettingStartedRows =", body,
+                         "a tick must not work the visit's rows out again: that dropped a row ticked earlier (#6236 audit)")
         self.assertRegex(text, r"\.onDisappear\s*\{\s*isLibraryAppeared = false\s*\}")
         self.assertRegex(text, r"\.onAppear\s*\{\s*isLibraryAppeared = true")
 

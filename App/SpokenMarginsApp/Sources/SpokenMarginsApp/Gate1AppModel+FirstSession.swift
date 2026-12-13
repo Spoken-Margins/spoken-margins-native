@@ -102,6 +102,16 @@ extension Gate1AppModel {
         return appearance.rows
     }
 
+    /// A row ticked while the Library shows `drawnRows` (#5966): store it as shown, since it is drawn ticked now. The
+    /// rows the Library draws stay as they are until its next appearance.
+    func recordGettingStartedTicksShown(drawnRows: [GettingStarted.Row]) {
+        guard !drawnRows.isEmpty, !isGettingStartedDismissed else { return }
+        let defaults = UserDefaults.standard
+        let shown = GettingStarted.rows(stored: defaults.stringArray(forKey: GettingStarted.shownTickedKey))
+        let after = GettingStarted.shownTickedDuringAppearance(drawnRows: drawnRows, previous: shown, ticks: gettingStartedTicks)
+        if after != shown { defaults.set(after.map(\.rawValue).sorted(), forKey: GettingStarted.shownTickedKey) }
+    }
+
     func dismissGettingStarted() {
         objectWillChange.send()
         UserDefaults.standard.set(true, forKey: GettingStarted.dismissedKey)
