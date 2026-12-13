@@ -1170,12 +1170,22 @@ struct PlaybackScreen: View {
             // "Share Margins". The words line is 44 pt, the tap minimum, rather than the Design's 52.
             VStack(spacing: 8) {
                 if dynamicTypeSize >= .accessibility4 {
+                    // Icons alone, held at accessibility3: a touch and hold shows each one's name full size, as the
+                    // capped Next line under them does (#5753). Here only, not in the helpers, which also draw in the
+                    // landscape column and the default-size rows.
                     PlaybackSecondaryControlsRow(spacing: 12) {
                         libraryButton(words: false)
+                            .accessibilityShowsLargeContentViewer { Label("Library", systemImage: "books.vertical") }
                         playbackRateButton
+                            .accessibilityShowsLargeContentViewer { Text(model.compactPlaybackRateDescription) }
                         playbackExportButton(words: false)
+                            // Export and Share show their own label and symbol ("Export", "Share Margins"), as Share
+                            // does at Timeline's top right, so no second Export or Share Label joins the player (#5601).
+                            .accessibilityShowsLargeContentViewer()
                         playbackShareButton(words: false)
+                            .accessibilityShowsLargeContentViewer()
                         listeningOptionsButton(words: false, side: TapTarget.minimum)
+                            .accessibilityShowsLargeContentViewer { Label("More", systemImage: "ellipsis") }
                     }
                 } else {
                     PlaybackSecondaryControlsRow {

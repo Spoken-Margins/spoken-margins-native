@@ -156,7 +156,46 @@ final class PlaybackQueueNextTests: XCTestCase {
         }
     }
 
+    /// #5753: at accessibility5 on an iPhone SE the Next line was 331 pt wide and its words were cut to "Next in q…".
+    /// The accessibility label reads "Next in queue" even when the drawn text is cut, so only a width can see it: the
+    /// button's frame on the real screen must be at least the line's own ideal width at the same size. Fails without the
+    /// line's accessibility3 cap. Prints both widths for the PR.
+    func testTheNextLineIsWideEnoughForItsWordsAtLargeText() async throws {
+        for phone in Self.phones {
+            for size: DynamicTypeSize in [.accessibility3, .accessibility4, .accessibility5] {
+                let name = "\(phone.name) \(size)"
+                let mounted = try mount(makeArticleModel(queued: true), size: phone.size, typeSize: size)
+                defer { mounted.close() }
+                let next = try await mounted.waitForNode("Next in \(name)") { $0.identifier == PlaybackQueueNextButton.identifier }
+                let ideal = Self.hostedNextLine(size).sizeThatFits(in: CGSize(width: 2_000, height: 400)).width
+                print("PlaybackQueueNext #5753 \(name): frame \(next.frame.width) pt, words need \(ideal) pt")
+                XCTAssertGreaterThanOrEqual(next.frame.width + 0.5, ideal,
+                                            "\(name): the Next line is \(next.frame.width) pt, its words need \(ideal) pt, so they are cut")
+            }
+        }
+    }
+
+    /// #5753: the Next line stops growing at accessibility3, like the icon row above it.
+    func testTheNextLineStopsGrowingAtAccessibility3() {
+        func height(_ size: DynamicTypeSize) -> CGFloat {
+            Self.hostedNextLine(size, fixedWidth: false).sizeThatFits(in: CGSize(width: 331, height: 2_000)).height
+        }
+        let atThree = height(.accessibility3)
+        let atFive = height(.accessibility5)
+        print("PlaybackQueueNext #5753 line height: accessibility3 \(atThree) pt, accessibility5 \(atFive) pt")
+        XCTAssertEqual(atFive, atThree, accuracy: 0.5, "the Next line grew from accessibility3 to accessibility5")
+    }
+
     // MARK: - Helpers
+
+    /// The dock's Next line alone, hosted at `size`. With `fixedWidth` it reports the width its words need on one line.
+    private static func hostedNextLine(_ size: DynamicTypeSize, fixedWidth: Bool = true) -> UIHostingController<AnyView> {
+        let line = PlaybackQueueNextButton(style: .line, queuedTitle: "The queued one", isDisabled: false) {}
+            .environment(\.dynamicTypeSize, size)
+        return UIHostingController(rootView: fixedWidth
+            ? AnyView(line.fixedSize(horizontal: true, vertical: false))
+            : AnyView(line))
+    }
 
     private func assertInside(_ frame: CGRect, _ window: UIWindow, _ what: String,
                               file: StaticString = #filePath, line: UInt = #line) {
