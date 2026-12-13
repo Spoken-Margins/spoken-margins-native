@@ -848,10 +848,18 @@ struct ExperienceMarginsScreen: View, Equatable {
                                 .font(.caption.italic())
                                 .foregroundStyle(AppColors.secondaryText)
                         }
-                        Text(row.interjection.approvedTranscript)
+                        Text(row.interjection.shownTranscript)
                             .font(.system(.body, design: .serif))
                             .foregroundStyle(AppColors.text)
                             .lineLimit(3)
+                        // Words this phone wrote out from a friend's voice (#6155), so they aren't taken for words the friend typed.
+                        if row.interjection.showsWordsWrittenHere {
+                            Text(MarginsControlCenter.wordsWrittenHereLine)
+                                .font(.footnote)
+                                .foregroundStyle(AppColors.secondaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("margins.shared.row.\(row.id).writtenHere")
+                        }
                         // The item is the group's heading, so the row says only where in it the Margin is.
                         Text(row.positionDescription)
                             .font(.caption)
@@ -1006,10 +1014,15 @@ struct SharedMarginDetailView: View {
                 Section {
                     Label("Shared · \(row.collectionLabel)", systemImage: row.layer.isStopLayer ? "sparkles" : "person.2")
                         .font(.subheadline)
-                    Text(row.interjection.approvedTranscript)
+                    Text(row.interjection.shownTranscript)
                         .font(.system(.title3, design: .serif))
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
+                    if row.interjection.showsWordsWrittenHere { // #6155
+                        Text(MarginsControlCenter.wordsWrittenHereLine)
+                            .font(.footnote)
+                            .foregroundStyle(AppColors.secondaryText)
+                    }
                 }
                 // A stop (#5475) stays silent: it has no read-aloud switch.
                 if current.interjection.isWritten, !current.layer.isStopLayer {

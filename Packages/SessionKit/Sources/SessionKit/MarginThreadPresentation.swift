@@ -212,7 +212,7 @@ public enum MarginThreadPresentation {
             result[reference] = Node(
                 reference: reference,
                 senderLabel: MarginLayerSynthesis.label(layer.displayLabel),
-                text: margin.approvedTranscript,
+                text: margin.shownTranscript, // a friend's words, or this phone's when they sent none (#6155)
                 createdAt: margin.createdAt,
                 timeMs: playsAtMs(margin, in: layer),
                 place: importedPlace(of: margin)

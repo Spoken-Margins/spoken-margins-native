@@ -232,6 +232,7 @@ final class Gate1AppModel: ObservableObject {
             backgroundRefresh.selectionWasAssigned()
             skimBridge.itemDetailChanged(from: SkimResourceKey(oldValue), to: SkimResourceKey(selectedItem)); selectedItemStreamFlag.invalidate(); if selectedItem.id == skimSource?.itemId, selectedItem.skimStopInputsDiffer(from: oldValue) { updateSkimAvailability(refreshResources: false) } // Skim's stops are read from the playing item's detail, so only its changes count (#4447)
             prepareLeveledMargins(from: oldValue)
+            writeOutFriendMarginWords(in: selectedItem) // a friend's voice Margin with no words gets this phone's (#6155)
             if oldValue.id != selectedItem.id || oldValue.externalReference != selectedItem.externalReference {
                 storedSourceFollowSuggestionCandidates = []
                 sourceFollowSuggestionItemId = nil
@@ -545,6 +546,7 @@ final class Gate1AppModel: ObservableObject {
     let sourceWindowJobQueue = SourceWindowJobQueue()
     lazy var importedPodcastPlacement = makeImportedPodcastPlacementCoordinator() // placing shared podcast Margins and the transcript slot (#1015)
     var deferredPodcastPlacementURLs: [String: URL] = [:] // see Gate1AppModel+PodcastPlacementDeferral (#914)
+    lazy var friendMarginWords = FriendMarginWords() // friends' voice Margins written out on this phone (#6155)
     lazy var streamedPodcastLandmarks = makeStreamedPodcastLandmarks() // friends' Margins placed in a streamed copy (#6017)
     var importedPodcastRecipientLocalURLs: [String: URL] = [:]
     var pendingTermsVoiceSelection: AppTTSVoiceSelection?
@@ -1062,7 +1064,7 @@ final class Gate1AppModel: ObservableObject {
     var visibleSharedMarginRows: [SharedMarginRow] {
         guard marginCollectionQuery.filter == .shared else { return [] }
         return sharedMarginRows.filter {
-            marginCollectionQuery.includes(itemID: $0.layer.itemId) && marginCollectionQuery.matches([$0.interjection.approvedTranscript, $0.itemTitle, $0.collectionLabel])
+            marginCollectionQuery.includes(itemID: $0.layer.itemId) && marginCollectionQuery.matches([$0.interjection.shownTranscript, $0.itemTitle, $0.collectionLabel])
         }
     }
 
