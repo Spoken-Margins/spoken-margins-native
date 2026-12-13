@@ -156,7 +156,7 @@ final class ListenBackWeek: ObservableObject {
             guard let episode else { return }
             // Re-check before resuming: a Margin deleted or edited, or a sender hidden, since the card was drawn makes
             // the paused week stale, and its file would still play what was taken out (Design; audit on 2e6bc4c).
-            if !isPlayingNow(model), verdict(for: episode, model: model) != .fresh {
+            if !isPlayingNow(model), !model.recordingNavigationIsLocked, verdict(for: episode, model: model) != .fresh {
                 if isLoadedInPlayer(model) { model.dismissMiniPlayer() }
                 return prepare(model: model, requested: true)
             }
@@ -254,13 +254,16 @@ final class ListenBackWeek: ObservableObject {
             // place isn't kept before that, or the card would read Margin 1.
             guard active else { return }
             pendingSeekMs = nil
+            let weekId = episode.itemId
             Task { @MainActor [weak model] in
-                guard let model else { return }
+                // Only the week it was meant for: a quick switch to another item drops it.
+                guard let model, model.snapshot.itemId == weekId else { return }
                 model.hangTelemetry.labels.scoped("listenBack.resumeAt") { _ = model.seekMedia(toMediaTimeMs: seek) }
             }
             return
         }
-        if resumed, let model, prepareTask == nil, verdict(for: episode, model: model) == .remakeBeforePlaying {
+        if resumed, let model, prepareTask == nil, !model.recordingNavigationIsLocked,
+           verdict(for: episode, model: model) == .remakeBeforePlaying {
             // Resumed from a control that never reaches `play` (the mini-player, Now Playing, the Lock Screen) after a
             // Margin was deleted or edited, or a sender hidden: the old file must not play on (audit on 453135c).
             model.hangTelemetry.labels.scoped("listenBack.remakeOnResume") {
