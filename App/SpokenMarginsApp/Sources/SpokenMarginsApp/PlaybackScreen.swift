@@ -1178,12 +1178,11 @@ struct PlaybackScreen: View {
                             .accessibilityShowsLargeContentViewer { Label("Library", systemImage: "books.vertical") }
                         playbackRateButton
                             .accessibilityShowsLargeContentViewer { Text(model.compactPlaybackRateDescription) }
-                        playbackExportButton(words: false)
-                            // Export and Share show their own label and symbol ("Export", "Share Margins"), as Share
-                            // does at Timeline's top right, so no second Export or Share Label joins the player (#5601).
-                            .accessibilityShowsLargeContentViewer()
-                        playbackShareButton(words: false)
-                            .accessibilityShowsLargeContentViewer()
+                        // Export's and Share's viewers are built in their helpers, the player's one door each (#5601).
+                        // The bare `.accessibilityShowsLargeContentViewer()` showed their symbol with no name (Test Desk
+                        // on 12302d4).
+                        playbackExportButton(words: false, largeContent: true)
+                        playbackShareButton(words: false, largeContent: true)
                         listeningOptionsButton(words: false, side: TapTarget.minimum)
                             .accessibilityShowsLargeContentViewer { Label("More", systemImage: "ellipsis") }
                     }
@@ -1244,8 +1243,10 @@ struct PlaybackScreen: View {
     /// Share without opening More (#1507): the Share Margins sheet opens on its review, so Share here and Share
     /// there are two taps to the iOS share sheet. The player's only Share (#5601): the word at default size, the arrow
     /// in the icons row.
-    private func playbackShareButton(words: Bool, labelled: Bool = false) -> some View {
-        Button(action: model.openPlaybackShare) {
+    /// `largeContent` adds the touch-and-hold viewer with the name, for the capped icon row at accessibility4 and 5 (#5753).
+    @ViewBuilder
+    private func playbackShareButton(words: Bool, labelled: Bool = false, largeContent: Bool = false) -> some View {
+        let button = Button(action: model.openPlaybackShare) {
             if labelled {
                 Label("Share", systemImage: "square.and.arrow.up")
                     .frame(maxWidth: .infinity, minHeight: TapTarget.minimum)
@@ -1262,13 +1263,20 @@ struct PlaybackScreen: View {
         .accessibilityLabel("Share Margins")
         .accessibilityHint("Opens the review of the Margins here, with Share ready")
         .accessibilityIdentifier("playback.shareMargins.button")
+        if largeContent {
+            button.accessibilityShowsLargeContentViewer { Label("Share Margins", systemImage: "square.and.arrow.up") }
+        } else {
+            button
+        }
     }
 
     /// The player's only Export (#5601), moved here from More's Listening options so it is one tap away at every point
     /// in the item, the end included. Opened here, Export's leading button reads Back and returns to this screen.
     /// Dimmed, not hidden, with no active session, the rule More's Export had.
-    private func playbackExportButton(words: Bool, labelled: Bool = false) -> some View {
-        Button { model.openExport(returningToPlayback: true) } label: {
+    /// `largeContent` adds the touch-and-hold viewer with the name, for the capped icon row at accessibility4 and 5 (#5753).
+    @ViewBuilder
+    private func playbackExportButton(words: Bool, labelled: Bool = false, largeContent: Bool = false) -> some View {
+        let button = Button { model.openExport(returningToPlayback: true) } label: {
             if labelled {
                 Label("Export", systemImage: "doc.text")
                     .frame(maxWidth: .infinity, minHeight: TapTarget.minimum)
@@ -1286,6 +1294,11 @@ struct PlaybackScreen: View {
         .accessibilityLabel("Export")
         .accessibilityHint("Opens Export, to save a Markdown or JSON file of this listen")
         .accessibilityIdentifier("playback.export.button")
+        if largeContent {
+            button.accessibilityShowsLargeContentViewer { Label("Export", systemImage: "doc.text") }
+        } else {
+            button
+        }
     }
 
     /// The player's Export as an item of the ⋯ on Timeline and Margins (#5803): the same action and rule as the row's
@@ -1305,9 +1318,9 @@ struct PlaybackScreen: View {
     /// options; on Now on its side, while Now's own row draws speed, Export and Mark complete, it leaves those out.
     @ViewBuilder
     private var paneTopRightButtons: some View {
-        playbackShareButton(words: false)
+        // The viewer with its name: the bare `.accessibilityShowsLargeContentViewer()` showed the arrow alone (#5753).
+        playbackShareButton(words: false, largeContent: true)
             .tint(AppColors.listeningAccent)
-            .accessibilityShowsLargeContentViewer()
         let queueSkip = model.queueSkipControl
         let queuedId = queueSkip != .hidden ? model.chapterRowQueuedNextId : nil
         PlaybackPaneMenu(
