@@ -543,17 +543,32 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
     // MARK: - Assertion
 
-    private func assertSwitchReachable(kind: String, build: () -> Gate1AppModel) async throws {
-        for window in Self.windows {
+    /// #5753: with an item queued the dock draws a Next line under the icon row, which the cases above never had. On an
+    /// iPhone SE at accessibility5 the switch and play/pause must still be in view with it.
+    func testPaneSwitchIsOnScreenAndTappableWithAnItemQueuedOnAnIPhoneSEAtAccessibility5() async throws {
+        defer { PlayQueueController.update(makeModel()) { $0.clear() } }
+        try await assertSwitchReachable(kind: "article with an item queued", build: makeQueuedArticleModel,
+                                        windows: Array(Self.windows.prefix(1)), sizes: [.accessibility5],
+                                        mustShow: PlaybackQueueNextButton.identifier)
+    }
+
+    private func assertSwitchReachable(kind: String, build: () -> Gate1AppModel,
+                                       windows: [(name: String, size: CGSize)]? = nil,
+                                       sizes: [DynamicTypeSize]? = nil,
+                                       mustShow identifier: String? = nil) async throws {
+        for window in windows ?? Self.windows {
             // At standard sizes the dock is not bounded and was never the fault; a short landscape window at `.large`
             // is outside this issue, so it is left to the other sizes.
-            for size in Self.sizes where size.isAccessibilitySize || window.size.height > window.size.width {
+            for size in sizes ?? Self.sizes where size.isAccessibilitySize || window.size.height > window.size.width {
                 let place = "\(kind), \(window.name), \(size)"
                 let mounted = try mount(build(), size: window.size, textSize: size)
                 defer { mounted.close() }
                 let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
                 // The tree must be there first, so an empty tree fails for that reason and not as a missing switch.
                 _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
+                if let identifier {
+                    _ = try await tree.waitForNode("\(identifier) in \(place)") { $0.identifier == identifier }
+                }
 
                 // The dock settles over a few layout passes as it measures its rows; wait for that state, with a
                 // ceiling, then assert on what was last seen.
@@ -756,6 +771,21 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         snapshot.status = .paused
         snapshot.currentTextStart = text.count / 2
         model.snapshot = snapshot
+        return model
+    }
+
+    /// The long article with a second item queued, so the dock draws its Next line (#5753).
+    private func makeQueuedArticleModel() -> Gate1AppModel {
+        let model = makeArticleModel()
+        let queuedId = "reach-queued"
+        model.libraryItems = [
+            LibraryItemRow(id: model.selectedItem.id, title: model.selectedItem.title, status: "Ready", canDelete: true),
+            LibraryItemRow(id: queuedId, title: "The queued one", status: "Ready", canDelete: true),
+        ]
+        PlayQueueController.update(model) { queue in
+            queue.clear()
+            queue.append(queuedId)
+        }
         return model
     }
 
