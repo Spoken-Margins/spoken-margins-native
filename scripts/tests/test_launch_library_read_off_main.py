@@ -95,7 +95,7 @@ class LaunchLibraryReadOffMainTests(unittest.TestCase):
         self.assertRegex(launch, r"Task\.detached\(priority: \.userInitiated\) \{ try\? LaunchResumePreview\.read\(store: store\) \}")
         self.assertLess(launch.index("LaunchResumePreview.read"), launch.index("LibraryReadSnapshot.read"))
         settle = _body(text, r"private func actOnLaunchResumeTapWhenSettled\(\)")
-        self.assertRegex(settle, r"await self\?\.launchLibraryRead\.settled\(\)\s*self\?\.actOnLaunchResumeTap\(\)")
+        self.assertRegex(settle, r"await self\?\.launchLibraryRead\.settled\(\)[\s\S]*?actOnLaunchResumeTap\(\)")
         act = _body(text, r"private func actOnLaunchResumeTap\(\)")
         self.assertIn("tapStillApplies(", act)
 

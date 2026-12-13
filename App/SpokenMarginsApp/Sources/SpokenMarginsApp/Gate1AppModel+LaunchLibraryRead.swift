@@ -213,7 +213,9 @@ extension Gate1AppModel {
     private func actOnLaunchResumeTapWhenSettled() {
         Task { @MainActor [weak self] in
             await self?.launchLibraryRead.settled()
-            self?.actOnLaunchResumeTap()
+            guard let self else { return }
+            // Labelled so a hang here names the pill's tap rather than `operation: none` (#2255).
+            self.hangTelemetry.labels.scoped("launchResumeTap") { self.actOnLaunchResumeTap() }
         }
     }
 
