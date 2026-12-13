@@ -14,7 +14,7 @@
     },
     "mlx-swift": {
       "newer": {
-        "through": "0.33.0",
+        "through": "0.33.1",
         "why": "not pinned in project.yml; MisakiSwift 3a27756 pins it exactly, and kokoro-coreml e8bf3d4 brings MisakiSwift in, so it moves when the Kokoro pin moves (#4579, 2026-11-18; source corrected #5567, 2026-12-01)."
       }
     },
@@ -26,8 +26,8 @@
     },
     "xn-ptts": {
       "newer": {
-        "through": "v0.8.1",
-        "why": "project.yml pins it exactly (exactVersion 0.4.2), and the downloadable Phonon voice is the Core ML bundle exported for v0.4.2 (Contracts/voice-models/sources.json). A bump is its own change: re-export or re-check the bundle, update the signed catalog, and a by-ear check. Since v0.4.2 the Swift API only gains calls (more languages, temperature, seed) while the compiled core changes too; v0.8.0 fades in each chunk to remove a click; v0.8.1 removes no API and attaches the same Core ML zip as v0.8.0, its changes being the server, Japanese text and Android builds (#4579, 2026-11-18; #5567, 2026-12-01; #5947, 2026-12-07)."
+        "through": "v0.8.5",
+        "why": "project.yml pins it exactly (exactVersion 0.4.2), and the downloadable Phonon voice is the Core ML bundle exported for v0.4.2 (Contracts/voice-models/sources.json). A bump is its own change: re-export or re-check the bundle, update the signed catalog, and a by-ear check. Since v0.4.2 the Swift API only gains calls (more languages, temperature, seed) while the compiled core changes too; v0.8.0 fades in each chunk to remove a click; v0.8.1 removes no API and attaches the same Core ML zip as v0.8.0, its changes being the server, Japanese text and Android builds. v0.8.2 to v0.8.5 add visionOS, a C-only ptts_add_voice call and voice catalogs in more languages, fix text that ends in a bracket or semicolon (the model could keep talking past it), and rework the Core ML FlowLM and Mimi stages for speed, and v0.8.5's Core ML zip is not v0.8.1's (94,441,407 bytes against 94,440,629), so a bump re-checks it; the Swift API changes only by a visionOS guard (#4579, 2026-11-18; #5567, 2026-12-01; #5947, 2026-12-07; #5964, 2026-12-13)."
       }
     }
   }
