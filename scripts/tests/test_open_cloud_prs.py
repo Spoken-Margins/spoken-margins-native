@@ -28,7 +28,8 @@ def work(oid, message):
 def ref(name, when=FRESH, prs=0, tip=None):
     """A ref node. `prs` is a count (no PR list: unreadable unless 0) or a list of (state, head oid) pairs."""
     pulls = ({'totalCount': prs} if isinstance(prs, int)
-             else {'totalCount': len(prs), 'nodes': [{'state': st, 'headRefOid': head} for st, head in prs]})
+             else {'totalCount': len(prs),
+                   'nodes': [{'state': st, 'headRefOid': head, 'title': f'Earlier PR {head}'} for st, head in prs]})
     return {'name': name, 'associatedPullRequests': pulls, 'target': {'committedDate': when, 'oid': tip}}
 
 
@@ -160,6 +161,19 @@ class SelectionTests(unittest.TestCase):
         histories = {'claude/b': [work('new', 'Next change'), empty('h', REQUEST), work('h0', 'Fix')]}
         self.assertEqual(ocp.pick(refs, histories, NOW), [])
 
+    def test_a_rebased_or_amended_request_with_an_earlier_pr_title_never_counts(self):
+        # A rebase onto main after a squash merge rewrites the merged head (h -> h') and its request (r -> r'), so the
+        # head cut finds nothing; the earlier PR's title still marks r' as the request it already opened.
+        merged = ref('b', prs=[('MERGED', 'h')], tip="r'")
+        merged['associatedPullRequests']['nodes'][0]['title'] = 'Fix the stuck timeline'
+        rebased = {'claude/b': [empty("r'", REQUEST), work("w'", 'Fix')]}
+        self.assertEqual(ocp.pick([merged], rebased, NOW), [])
+        followed = {'claude/b': [empty('n', 'PR: Second part\n\nCloses #5'), work('w2', 'More'),
+                                 empty("r'", REQUEST), work("w'", 'Fix')]}
+        self.assertEqual(ocp.pick([merged], followed, NOW), ['claude/b'])
+        same_title = {'claude/b': [empty('n', REQUEST), work('w2', 'More'), empty("r'", REQUEST)]}
+        self.assertEqual(ocp.pick([merged], same_title, NOW), [])
+
     def test_newest_request_wins(self):
         oid, request = ocp.find_request([empty('n', 'PR: new\n\nbody'), empty('o', 'PR: old\n\nbody')])
         self.assertEqual((oid, request.title), ('n', 'new'))
@@ -287,7 +301,7 @@ class EndToEndTests(unittest.TestCase):
 
     def test_queries_ask_for_each_pr_state_and_head(self):
         for query in (ocp.REFS_QUERY, ocp.branches_query(['claude/x'])):
-            self.assertIn('nodes { state headRefOid }', query)
+            self.assertIn('nodes { state headRefOid title }', query)
             self.assertIn('oid committedDate', query)
 
     def test_open_creates_the_pr_with_body_footer_and_allowed_labels(self):

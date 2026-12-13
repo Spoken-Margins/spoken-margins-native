@@ -27,7 +27,9 @@ second PR of a two-PR split) comes on the same branch. Such a branch is picked a
 above the last earlier PR's head: in the branch's newest commits, the request comes before any earlier PR's head
 commit (`newer_than_earlier_prs`). A squash-merged PR's commits stay ahead of `main` on a branch that wasn't restarted,
 so its old request commit is below its head and never counts again. A branch restarted from `main` holds no earlier
-head, and anything ahead of `main` on it is new. A closed or merged PR is never reopened: a new PR is opened. Nothing from the branch is checked out or run: its commits
+head, and anything ahead of `main` on it is new. A rebase or an amend rewrites the old head and request commit, so a
+request whose title an earlier PR on the branch already has never counts either (`branch_request`): a follow-up needs
+a title of its own. A closed or merged PR is never reopened: a new PR is opened. Nothing from the branch is checked out or run: its commits
 are read as API data (GraphQL `compare` from `main`), and the title and body go to GitHub as JSON strings.
 
 Two modes, two tokens (see the workflow):
@@ -146,6 +148,12 @@ def recent_candidates(refs: list[dict], now: dt.datetime, max_age_days: int = MA
     return sorted(names)
 
 
+def earlier_titles(ref: dict) -> set[str]:
+    """Titles of the PRs that had this branch as their head, as `parse_request` would cut them."""
+    nodes = (ref.get('associatedPullRequests') or {}).get('nodes') or []
+    return {(node.get('title') or '')[:TITLE_MAX] for node in nodes if node and node.get('title')}
+
+
 def newer_than_earlier_prs(history: list[dict], heads: set[str]) -> list[dict]:
     """A branch's newest commits ahead of `main` (newest first), cut at the first earlier PR's head: only these can
     ask for a new PR. Everything from that head down was already in that PR."""
@@ -159,6 +167,15 @@ def is_empty(commit: dict) -> bool:
     """A request commit changes no file (`git commit --allow-empty`), so an ordinary commit that happens to start with
     `PR:` (say "PR: tidy review notes" plus a paragraph) never opens a PR nobody asked for. Missing counts as not empty."""
     return commit.get('additions') == 0 and commit.get('deletions') == 0 and not commit.get('changedFilesIfAvailable')
+
+
+def branch_request(ref: dict, history: list[dict]) -> tuple[str, Request] | None:
+    """(oid, request) a branch asks for now: its newest request commit above every earlier PR's head, unless an
+    earlier PR on the branch already has that title (the same request rewritten by a rebase or an amend)."""
+    found = find_request(newer_than_earlier_prs(history, earlier_heads(ref) or set()))
+    if found and found[1].title in earlier_titles(ref):
+        return None
+    return found
 
 
 def find_request(history: list[dict]) -> tuple[str, Request] | None:
@@ -175,9 +192,9 @@ def find_request(history: list[dict]) -> tuple[str, Request] | None:
 def pick(refs: list[dict], histories: dict[str, list[dict]], now: dt.datetime,
          max_age_days: int = MAX_AGE_DAYS) -> list[str]:
     """Branch names that should get a PR, from the ref list and each branch's newest commits ahead of `main`."""
-    heads = {PREFIX + (ref.get('name') or ''): earlier_heads(ref) or set() for ref in refs}
+    by_name = {PREFIX + (ref.get('name') or ''): ref for ref in refs}
     return [name for name in recent_candidates(refs, now, max_age_days)
-            if find_request(newer_than_earlier_prs(histories.get(name) or [], heads[name]))]
+            if branch_request(by_name[name], histories.get(name) or [])]
 
 
 def pr_body(request: Request, branch: str, oid: str) -> str:
@@ -188,10 +205,10 @@ def pr_body(request: Request, branch: str, oid: str) -> str:
 # ---------------------------------------------------------------------------------------------------- GitHub I/O
 
 # The PRs that had a branch as their head (`Ref.associatedPullRequests` lists head-ref PRs): their state and head
-# commit. A branch with more than PR_PAGE of them is never picked (earlier_heads).
+# commit and title. A branch with more than PR_PAGE of them is never picked (earlier_heads).
 PR_PAGE = 30
 PR_FIELDS = (f'associatedPullRequests(first: {PR_PAGE}, states: [OPEN, CLOSED, MERGED]) '
-             '{ totalCount nodes { state headRefOid } }')
+             '{ totalCount nodes { state headRefOid title } }')
 
 REFS_QUERY = '''query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
@@ -322,8 +339,9 @@ def open_prs(gh: GitHub, names: list[str], now: dt.datetime, log=print) -> tuple
     if not wanted:
         return opened, failures
     refs, ahead = gh.branches(wanted)
+    by_name = {PREFIX + (ref.get('name') or ''): ref for ref in refs}
     for name in pick(refs, ahead, now):
-        oid, request = find_request(ahead[name])
+        oid, request = branch_request(by_name[name], ahead[name])
         try:
             number = gh.open_pr(name, request, oid)
         except RuntimeError as err:
