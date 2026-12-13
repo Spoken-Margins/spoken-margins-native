@@ -101,13 +101,7 @@ struct SpokenMarginsApp: App {
         LaunchRecorder.shared?.attach { key, value in pinnedDiagnostics.set(key, value) }
         // The hang probe starts when the root view appears, not only when the app turns active, so a slow cold
         // launch's stall is reported (#3752). `startHangTelemetry` can run again at any time.
-        LaunchRecorder.shared?.onRootAppeared = { [weak model] in
-            guard let model else { return }
-            model.startHangTelemetry()
-            // The player's first draw finds the runtime's type lookups already made (#5741). After the root's first
-            // frame, so it never slows the launch.
-            PlayerTypeWarmup.start { [weak model] fields in model?.recordDeveloperDiagnostic("warmup.player", fields) }
-        }
+        LaunchRecorder.shared?.onRootAppeared = { [weak model] in model?.startHangTelemetry() }
         let memoryFootprint = MemoryFootprintRecorder(diagnostics: pinnedDiagnostics,
                                                       fileURL: runningTests ? nil : MemoryFootprintRecorder.defaultFileURL)
         memoryFootprint.start(observing: model)
