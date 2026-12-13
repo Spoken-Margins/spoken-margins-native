@@ -74,6 +74,12 @@ enum UITestingHooks {
         return ProcessInfo.processInfo.environment["SPOKEN_MARGINS_UI_TEST_MARGINS_TAB"] == "1"
     }
 
+    /// With the Margins tab fixture, also an article with three written Margins made one and two days ago
+    /// (`ListenBackUITestSeed`), so the "Your week" card shows with two sources (#5630).
+    static var seedsListenBackWeek: Bool {
+        seedsMarginsTab && ProcessInfo.processInfo.environment["SPOKEN_MARGINS_UI_TEST_LISTEN_BACK_WEEK"] == "1"
+    }
+
     /// The Margin that relaunch imports is the written one that is never read aloud (J9, #4934).
     static var importsSilentCoopMargin: Bool {
         UITestingLaunchSeed.importsSilentCoopMargin(arguments: CommandLine.arguments, environment: ProcessInfo.processInfo.environment)
@@ -215,6 +221,7 @@ enum UITestingHooks {
     static var usesStandInAudioServices: Bool { false }
     static var importsCoopLayer: Bool { false }
     static var seedsMarginsTab: Bool { false }
+    static var seedsListenBackWeek: Bool { false }
     static var importsSilentCoopMargin: Bool { false }
     static var seedsFollowedShow: Bool { false }
     static var podcastPlaceSeconds: Int? { nil }
