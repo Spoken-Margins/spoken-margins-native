@@ -176,7 +176,8 @@ struct ListenBackNowView: View {
                 HStack(alignment: .top, spacing: 12) {
                     RoundedRectangle(cornerRadius: 2).fill(AppColors.ochre).frame(width: 4).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("\(row.itemTitle) · \(row.interjection.hasPlace ? row.placeDescription() : "") · today")
+                        Text([row.itemTitle, row.interjection.hasPlace ? row.placeDescription() : "", "today"]
+                                .filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.footnote.weight(.semibold)).foregroundStyle(AppColors.ochreText)
                         Text(row.fullText.isEmpty ? MarginsReadingView.wordsComing : row.fullText)
                             .font(.system(.body, design: .serif)).foregroundStyle(AppColors.interjectText)

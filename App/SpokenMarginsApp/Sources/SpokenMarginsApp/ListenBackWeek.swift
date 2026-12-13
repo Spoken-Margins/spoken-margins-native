@@ -73,16 +73,16 @@ final class ListenBackWeek: ObservableObject {
         }
         if prepareTask != nil { return } // the card already says "Getting it ready…"
         if let episode {
-            let verdict = ListenBackStaleness.verdict(
-                episode: episode, ownMargins: own, visibleSharedIds: Set(model.sharedMarginRows.map(Self.friendKey)), now: Date())
-            switch verdict {
+            switch verdict(for: episode, model: model) {
             case .fresh:
                 updateCovers(episode, model: model)
                 card = state(for: episode, model: model)
                 return
-            case .newerWeek where episodeIsUnderWay(model), .remakeBeforePlaying where episodeIsUnderWay(model):
-                // A paused or playing week is kept until it ends: remaking it would take the file and place from under
-                // the player. A changed Margin is heard as it was made into the week.
+            case .newerWeek where episodeIsUnderWay(model), .remakeBeforePlaying where isLoadedInPlayer(model):
+                // A week under way is kept until it ends or turns 7 days old. A deleted or edited Margin, or a hidden
+                // sender, remakes it before it plays again (Design), but never while it is the item in the player:
+                // that would take the file from under it. Once another item is loaded, the remake runs; the week
+                // starts again from the top (builder default: remade whole, not from its next Margin on).
                 updateCovers(episode, model: model)
                 card = state(for: episode, model: model)
                 return
@@ -126,6 +126,11 @@ final class ListenBackWeek: ObservableObject {
             model.startNewSession(id: episode.itemId)
         case .paused, .playing:
             guard let episode else { return }
+            // Re-check before resuming: a Margin deleted or edited, or a sender hidden, since the card was drawn makes
+            // the paused week stale, and its file would still play what was taken out (Design; audit on 2e6bc4c).
+            if !isLoadedInPlayer(model), verdict(for: episode, model: model) != .fresh {
+                return prepare(model: model, requested: true)
+            }
             model.startItem(id: episode.itemId)
         case .heard:
             guard let episode else { return }
@@ -143,9 +148,26 @@ final class ListenBackWeek: ObservableObject {
         card = episode.map { state(for: $0, model: model) } ?? .hidden
     }
 
+    /// A week started and not finished. A paused week counts only until it turns 7 days old (Design: "kept until it
+    /// ends or turns 7 days old"); the week loaded in the player always counts, so nothing is purged from under it.
     private func episodeIsUnderWay(_ model: Gate1AppModel) -> Bool {
+        // First, so a heard week played again is never purged from under the player either.
+        if isLoadedInPlayer(model) { return true }
         guard let episode, episode.heardAt == nil else { return false }
-        return isWeek(itemId: model.snapshot.itemId) || (episode.pausedAtMs ?? 0) > 0
+        let young = Date().timeIntervalSince(episode.madeAt) < ListenBackStaleness.maxAge
+        return young && (episode.pausedAtMs ?? 0) > 0
+    }
+
+    /// The week is the item in the player, playing or paused there.
+    private func isLoadedInPlayer(_ model: Gate1AppModel) -> Bool {
+        guard let episode else { return false }
+        return model.snapshot.itemId == episode.itemId
+    }
+
+    private func verdict(for episode: ListenBackHistory.Episode, model: Gate1AppModel) -> ListenBackStaleness.Verdict {
+        ListenBackStaleness.verdict(
+            episode: episode, ownMargins: Self.ownMargins(model),
+            visibleSharedIds: Set(model.sharedMarginRows.map(Self.friendKey)), now: Date())
     }
 
     private func state(for episode: ListenBackHistory.Episode, model: Gate1AppModel) -> CardState {

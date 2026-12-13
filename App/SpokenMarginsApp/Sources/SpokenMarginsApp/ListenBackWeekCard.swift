@@ -26,6 +26,8 @@ struct ListenBackWeekCard: View {
         }
         .onAppear { week.refresh(model: model) }
         .onChange(of: model.marginRows.count) { _, _ in week.refresh(model: model) }
+        // Hiding a sender changes no own Margin, so the card watches friends' Margins too (audit on 2e6bc4c).
+        .onChange(of: model.sharedMarginRows.map(ListenBackWeek.friendKey)) { _, _ in week.refresh(model: model) }
     }
 
     private var card: some View {
