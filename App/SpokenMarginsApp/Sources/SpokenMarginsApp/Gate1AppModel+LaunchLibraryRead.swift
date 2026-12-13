@@ -224,6 +224,12 @@ extension Gate1AppModel {
     private func actOnLaunchResumeTap() {
         let (preview, tap) = launchLibraryRead.takeResumeTap()
         guard let preview, !tap.isEmpty else { return }
+        // A session killed mid-Margin comes back with its unfinished written Margin (or a recording) over the tabs while
+        // `screen` stays .home: playing or opening Now Playing underneath it would disturb the listener's Margin.
+        guard !recordingNavigationIsLocked else {
+            diagnostics["launchResumeTap"] = "dropped_margin_in_progress"
+            return
+        }
         // Only on the session it showed, and only where the launch left the listener (the Library tabs).
         guard screen == .home,
               preview.tapStillApplies(restoredSessionId: snapshot.sessionId, restoredItemId: snapshot.itemId) else {

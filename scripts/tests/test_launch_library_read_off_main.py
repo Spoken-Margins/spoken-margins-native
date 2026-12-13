@@ -98,6 +98,11 @@ class LaunchLibraryReadOffMainTests(unittest.TestCase):
         self.assertRegex(settle, r"await self\?\.launchLibraryRead\.settled\(\)[\s\S]*?actOnLaunchResumeTap\(\)")
         act = _body(text, r"private func actOnLaunchResumeTap\(\)")
         self.assertIn("tapStillApplies(", act)
+        # A restored unfinished written Margin (or a recording) sits over the tabs with screen still .home: the tap
+        # must be dropped before it can play or open Now Playing underneath it.
+        self.assertRegex(act, r"guard !recordingNavigationIsLocked else \{[^}]*return\s*\}")
+        self.assertLess(act.index("recordingNavigationIsLocked"), act.index("playPauseTapped()"))
+        self.assertLess(act.index("recordingNavigationIsLocked"), act.index("openPlayback()"))
 
 
 if __name__ == "__main__":
