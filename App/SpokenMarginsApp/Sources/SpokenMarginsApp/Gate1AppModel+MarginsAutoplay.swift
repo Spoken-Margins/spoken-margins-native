@@ -8,7 +8,8 @@ extension Gate1AppModel {
     /// UserDefaults key for "All Margins": heard Margins autoplay too. Off by default, so autoplay means unheard.
     static let marginsAutoplayIncludesHeardKey = "marginsAutoplayIncludesHeard"
 
-    var marginsAutoplayIncludesHeard: Bool { UserDefaults.standard.bool(forKey: Self.marginsAutoplayIncludesHeardKey) }
+    /// Kept in memory: `NextMarginPill.body` reads it on every draw, and a preferences read can wait on `cfprefsd` (#5741).
+    var marginsAutoplayIncludesHeard: Bool { DefaultsCache.standard(Self.marginsAutoplayIncludesHeardKey).bool }
 
     var marginsAutoplay: MarginsControlCenter.Autoplay {
         MarginsAutoplaySetting.current(autoPlayOn: importedCommentaryAutoPlayEnabled, includesHeard: marginsAutoplayIncludesHeard)

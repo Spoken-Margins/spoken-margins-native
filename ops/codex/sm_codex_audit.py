@@ -715,9 +715,64 @@ def verdict_first(section: str) -> str:
         lines.pop(0)
     text = "\n".join(lines).strip()
     bare = text.lstrip("*_#> \t")
-    if re.match(r"(?i)no (blocking )?findings\b", bare):
+    reworded = _reworded_clean_verdict(bare)
+    if reworded:
+        text = reworded
+    elif re.match(r"(?i)no (blocking )?findings\b", bare):
         text = bare
     return text
+
+
+# #5716: on #5703 a clean audit opened "I found no blocking findings." and `merge policy` read it as findings,
+# because the runner clears only a verdict line that opens "No blocking findings". A first sentence that says the
+# same thing in other words is rewritten to the exact phrase; the rest of the section stays as the model wrote it.
+_CLEAN_REWORDED_RE = re.compile(
+    r"(?i)^(?:"
+    r"(?:i|we)?\s*(?:found|find|see|saw|have|identified)\s+no\s+blocking\s+(?:findings|issues|problems)"
+    r"|there\s+(?:are|were)\s+no\s+blocking\s+(?:findings|issues|problems)"
+    r"|no\s+findings\s+(?:that|which)\s+block(?:s)?"
+    r"|no\s+blocking\s+(?:issues|problems)"
+    r")"
+    r"(?:\s+(?:found|were\s+found|identified|in\s+(?:this|the)\s+(?:pr|diff|change|head)|"
+    r"(?:the\s+)?(?:merge|merging|this\s+pr)))*"
+    r"\s*[*_]*\s*(?:[.!:]|$)")
+# A first line or section that might name a finding is never rewritten, so findings never read as clean: the
+# first sentence must be the whole first line, and the rest may hold only prose with no finding words, plus the
+# "Previously accepted" list the prompt asks for.
+_FINDING_WORDS_RE = re.compile(
+    r"(?i)\b(?:but|however|except|although|though|apart\s+from|aside\s+from|other\s+than|yet|unless)\b")
+_BODY_FINDING_RE = re.compile(r"(?i)block|finding|\bp[0-3]\b|\b(?:high|critical|severe)\b|^\s*(?:[-*+•]|\d+[.)])\s")
+_PREVIOUSLY_ACCEPTED_RE = re.compile(r"(?i)^[#*_\s]*previously accepted\b")
+_LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s")
+
+
+def _body_names_no_finding(rest: str) -> bool:
+    """Whether the lines after a clean first sentence are free of anything that could report a finding."""
+    accepted = False
+    for line in rest.splitlines():
+        if not line.strip():
+            continue
+        if _PREVIOUSLY_ACCEPTED_RE.match(line):
+            accepted = True
+            continue
+        if accepted and _LIST_ITEM_RE.match(line):
+            continue
+        accepted = False
+        if _BODY_FINDING_RE.search(line):
+            return False
+    return True
+
+
+def _reworded_clean_verdict(text: str) -> str | None:
+    """`text` with a reworded clean first line ("I found no blocking findings.") made "No blocking findings.",
+    or None when its first line doesn't say exactly and only that, or the rest might report a finding."""
+    first, newline, rest = text.partition("\n")
+    first = first.strip()
+    match = _CLEAN_REWORDED_RE.match(first)
+    if (not match or first[match.end():].strip(" *_") or _FINDING_WORDS_RE.search(first)
+            or not _body_names_no_finding(rest)):
+        return None
+    return ("No blocking findings." + newline + rest).strip()
 
 
 def split_sections(output: str, numbers: list[int]) -> dict[int, str]:

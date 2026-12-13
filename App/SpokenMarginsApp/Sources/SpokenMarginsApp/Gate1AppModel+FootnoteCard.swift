@@ -88,7 +88,7 @@ extension Gate1AppModel {
     }
 
     private var footnoteCardMode: FootnoteMode {
-        FootnoteMode(storedValue: UserDefaults.standard.string(forKey: FootnoteMode.storageKey))
+        FootnoteMode(storedValue: DefaultsCache.standard(FootnoteMode.storageKey).string)
     }
 }
 

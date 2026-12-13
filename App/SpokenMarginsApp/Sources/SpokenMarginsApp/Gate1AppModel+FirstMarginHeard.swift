@@ -39,7 +39,7 @@ extension Gate1AppModel {
 
     /// How this install's first run began, while it is still stored.
     var firstRunEntry: FirstRunEntry? {
-        UserDefaults.standard.string(forKey: Self.firstRunEntryKey).flatMap(FirstRunEntry.init(rawValue:))
+        DefaultsCache.standard(Self.firstRunEntryKey).string.flatMap(FirstRunEntry.init(rawValue:))
     }
 
     /// Reports a hearing to the rule and, the first time it fires, records the entry in Diagnostics.

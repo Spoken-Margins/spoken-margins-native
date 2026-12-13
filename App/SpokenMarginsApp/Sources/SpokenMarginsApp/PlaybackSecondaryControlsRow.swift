@@ -29,6 +29,7 @@ struct PlaybackSecondaryControlsRow<Content: View>: View {
 /// The dock's Next control (#5357): starts the first queued item through the queue's own path, from any chapter of any
 /// item. It uses the chapter row's "Next in queue" symbol and spoken name. Since #6166 it is an icon at the right end of
 /// Now's transport, shown only while the chapter row isn't offering Next in queue itself.
+/// A touch and hold shows its name full size (#5753).
 struct PlaybackQueueNextButton: View {
     static let identifier = "playback.queueNext.button"
 
@@ -42,6 +43,9 @@ struct PlaybackQueueNextButton: View {
             Image(systemName: PlaybackChapterRowView.nextInQueueSymbol)
                 .frame(minWidth: TapTarget.minimum, minHeight: TapTarget.minimum)
                 .contentShape(Rectangle())
+        }
+        .accessibilityShowsLargeContentViewer {
+            Label("Next in queue", systemImage: PlaybackChapterRowView.nextInQueueSymbol)
         }
         .fixedSize(horizontal: true, vertical: false)
     }

@@ -1185,6 +1185,8 @@ struct PlaybackScreen: View {
         .accessibilityHint("Opens the review of the Margins here, with Share ready")
         // Its own name on the end line, so a test or a script can tell the end's Share from the top right's.
         .accessibilityIdentifier(onEndLine ? Self.endLineShareIdentifier : "playback.shareMargins.button")
+        // A touch and hold at accessibility sizes shows the name, not the bare arrow (#5753).
+        .accessibilityShowsLargeContentViewer { Label("Share Margins", systemImage: "square.and.arrow.up") }
     }
 
     /// Export on Now's end line (#6166), from the point where Mark complete is offered to the end; before that Now's
@@ -1205,6 +1207,8 @@ struct PlaybackScreen: View {
         .accessibilityLabel("Export")
         .accessibilityHint("Opens Export, to save a Markdown or JSON file of this listen")
         .accessibilityIdentifier("playback.export.button")
+        // A touch and hold at accessibility sizes shows the name, not the bare symbol (#5753).
+        .accessibilityShowsLargeContentViewer { Label("Export", systemImage: "doc.text") }
     }
 
     /// The player's Export as an item of the ⋯ on Timeline and Margins (#5803): the same action and rule as the row's
@@ -1226,7 +1230,6 @@ struct PlaybackScreen: View {
     private var paneTopRightButtons: some View {
         playbackShareButton(words: false)
             .tint(AppColors.listeningAccent)
-            .accessibilityShowsLargeContentViewer()
         let queueSkip = model.queueSkipControl
         let queuedId = queueSkip != .hidden ? model.chapterRowQueuedNextId : nil
         PlaybackPaneMenu(
@@ -1250,7 +1253,6 @@ struct PlaybackScreen: View {
     private var nowTopRightButtons: some View {
         playbackShareButton(words: false)
             .tint(AppColors.listeningAccent)
-            .accessibilityShowsLargeContentViewer()
         PlaybackPaneMenu(
             queuedNext: nil, markCompleteOffered: false,
             includesSpeed: false,
@@ -2014,9 +2016,8 @@ struct PlaybackScreen: View {
             .foregroundStyle(.white)
             .buttonStyle(.plain)
             // The glyph stops growing at xLarge, so the slot stays 44 pt: at accessibility5 it grew to 67 pt and ran
-            // under skip forward (branch-t3 on db9800e). The Large Content Viewer shows it full size.
+            // under skip forward (branch-t3 on db9800e). Its Large Content Viewer shows it full size, with its name.
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
-            .accessibilityShowsLargeContentViewer()
             .frame(width: TapTarget.minimum)
         } else {
             Color.clear.frame(width: TapTarget.minimum, height: TapTarget.minimum).accessibilityHidden(true)

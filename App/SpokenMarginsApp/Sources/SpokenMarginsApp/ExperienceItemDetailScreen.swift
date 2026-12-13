@@ -405,6 +405,9 @@ struct ExperienceItemDetailScreen: View {
                 .frame(width: 44, height: 44)
         }
         .accessibilityLabel("\(model.selectedItem.sourceNoun.capitalized) options")
+        // One fixed id whatever the source is called, so tests and the Test Desk open the menu by id, not by its
+        // noun-dependent label (#5755).
+        .accessibilityIdentifier(ItemOptionsMenu.identifier)
     }
 
     /// The tasks and observers that follow the item shown.
@@ -1770,4 +1773,9 @@ private struct MarginsLinkStyleModifier: ViewModifier {
                 .tint(AppColors.evergreen)
         }
     }
+}
+
+/// The item screen's options menu (⋯) as tests and the Test Desk find it (#5755).
+enum ItemOptionsMenu {
+    static let identifier = "item.options.menu"
 }

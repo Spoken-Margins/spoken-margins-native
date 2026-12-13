@@ -850,6 +850,67 @@ class RepeatedHeading(unittest.TestCase):
                 self.assertIsNotNone(self.blocker(body))
                 self.assertIn("blocking findings", self.blocker(body))
 
+    # #5716: #5703's clean audit opened "I found no blocking findings." and merge policy held the PR.
+    REWORDED_CLEAN = (
+        ("I found no blocking findings.", "No blocking findings."),
+        ("I found no blocking findings", "No blocking findings."),
+        ("**I found no blocking findings.**\n\nThe change is narrow.", "No blocking findings.\n\nThe change is narrow."),
+        ("i found NO blocking findings.", "No blocking findings."),
+        ("I  found   no blocking findings.", "No blocking findings."),
+        ("There are no blocking findings.", "No blocking findings."),
+        ("There were no blocking findings in this PR.", "No blocking findings."),
+        ("No findings that block the merge.", "No blocking findings."),
+        ("No findings that block", "No blocking findings."),
+        ("No findings which block this PR.", "No blocking findings."),
+        ("We found no blocking issues.\n\nThe parser change is covered by its test.",
+         "No blocking findings.\n\nThe parser change is covered by its test."),
+        ("I see no blocking findings:\n\nPreviously accepted\n- a.swift: b; follow-up #842.",
+         "No blocking findings.\n\nPreviously accepted\n- a.swift: b; follow-up #842."),
+        ("No blocking issues found.", "No blocking findings."),
+    )
+    REWORDED_FINDINGS = (
+        "I found no blocking findings, but one blocking issue: the store drops a row",
+        "There are no blocking findings except that the packet won't import",
+        "I found no blocking findings in the parser; the store drops a row",
+        "I found no blocking findings.\n\n1. [P1] it loses data",
+        "I found no blocking findings.\n\n**Blocking:** packet won't import",
+        "I found one blocking finding.",
+        "I found no blocking findings, though the store drops a row",
+        "Nothing blocking, but the store drops a row",
+        "No findings that block, but the store drops a row",
+        # Fresh-context review of this change: anything after the first sentence that might report a finding.
+        "I found no blocking findings. 1 blocking finding remains.",
+        "I found no blocking findings. The store drops a row.",
+        "No blocking issues. One bug loses data.",
+        "I found no blocking findings.\n\n- a.swift:12 loses data",
+        "I found no blocking findings.\n\n1. packet breaks old builds",
+        "There are no blocking findings in this diff.\n\nBlocking finding: a.swift:3",
+        "We have no blocking issues.\n\nP1: data loss in a.swift:3",
+        "I found no blocking findings.\n\nFindings\n- a.swift:3 loses data",
+        "I found no blocking findings.\n\nOne finding blocks the merge.",
+        "I found no blocking findings.\n\nPreviously accepted\n- a.swift: b; follow-up #842.\n\nHigh: new data loss",
+    )
+
+    def test_a_clean_verdict_in_other_words_opens_with_the_exact_phrase(self):
+        for section, verdict in self.REWORDED_CLEAN:
+            with self.subTest(section=section):
+                self.assertEqual(A.verdict_first(section), verdict)
+                body = A.build_comment(366, HEAD, "**Claude audit on `68fc333`**\n\n" + section, [366])
+                self.assertIsNone(self.blocker(body), body)
+                self.assertEqual(A.split_sections("### PR #366\n" + section, [366])[366], verdict)
+
+    def test_a_reworded_verdict_that_names_a_finding_stays_as_written(self):
+        for section in self.REWORDED_FINDINGS:
+            with self.subTest(section=section):
+                self.assertEqual(A.verdict_first(section), section)
+                if not section.lower().startswith("no findings"):
+                    # A line opening "No findings" reads as clean to the runner whatever follows (CLEAN_AUDIT in
+                    # scripts/lane_merge_rules.py, the owner's merge tap); this change only leaves it as written.
+                    self.assertIsNotNone(self.blocker(A.build_comment(366, HEAD, section, [366])))
+
+    def test_the_prompt_still_asks_for_the_exact_phrase(self):
+        self.assertIn('"No blocking findings."', A.INSTRUCTION)
+
     def test_split_sections_uses_the_same_rule(self):
         out = "### PR #366\n**Claude audit on `68fc333`**\n\n**No blocking findings.**\n\nNotes."
         self.assertEqual(A.split_sections(out, [366])[366], "No blocking findings.**\n\nNotes.")
