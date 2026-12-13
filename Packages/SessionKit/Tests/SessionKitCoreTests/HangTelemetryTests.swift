@@ -62,6 +62,19 @@ final class HangTelemetryTests: XCTestCase {
         XCTAssertEqual(written.first?.fields["operationSamples"], "a=3;b=1")
     }
 
+    /// #5741: a hang no label names carries the main thread's frames, innermost first.
+    @MainActor func testAHangsFramesAreWrittenAndAHangWithoutThemHasNoStackField() async {
+        report(MainThreadHangProbe.Hang(
+            durationMs: 700, operation: "runloop.commit",
+            stack: ["#0 SwiftUI ViewGraph.updateOutputs + 40", "#1 SpokenMargins+0x1234"]
+        ))
+        report(hang())
+        XCTAssertEqual(written.first?.fields["operation"], "runloop.commit")
+        XCTAssertEqual(written.first?.fields["stack"], "#0 SwiftUI ViewGraph.updateOutputs + 40 | #1 SpokenMargins+0x1234")
+        XCTAssertEqual(written.first?.fields["stackCount"], "2")
+        XCTAssertNil(written.last?.fields["stack"])
+    }
+
     @MainActor func testTheLastTapRidesAlongWithTheHang() async {
         telemetry.noteTap(command: "togglePlayPause", status: "paused")
         clock.now += 2.5

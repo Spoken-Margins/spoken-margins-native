@@ -441,6 +441,7 @@ struct FirstRunArticleSheet: View {
                 .tint(AppColors.evergreen)
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("firstRun.article.paste")
+                .feedbackBannerKeepClear() // a banner never sits on Paste (#6208)
             }
             // The grey line became a button to the coach (#5837); once a share from Safari has arrived it is not needed.
             if !model.isOnboardingStepComplete(.savedFromShareSheet) {

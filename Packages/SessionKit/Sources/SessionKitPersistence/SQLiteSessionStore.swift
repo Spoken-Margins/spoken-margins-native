@@ -2764,6 +2764,65 @@ extension SQLiteSessionStore: InterjectionByIdReading {
     }
 }
 
+/// A new Margin's id is picked and its row inserted in one transaction (#6182). The ids it counts are read from the id
+/// column, live and in quarantine, so a row that no longer decodes still holds its id and no payload is decoded.
+extension SQLiteSessionStore: NewMarginStoring {
+    public func saveNewInterjection(_ margin: Interjection) throws -> Interjection {
+        try withTransaction {
+            var stored = margin
+            stored.id = NewMarginId.pick(
+                targetType: margin.targetType,
+                liveIds: try marginIds(table: "records", sessionId: margin.sessionId),
+                setAsideIds: try marginIds(table: "quarantined_records", sessionId: margin.sessionId))
+            try insertNewInterjection(stored)
+            return stored
+        }
+    }
+
+    /// The Margin ids a session's rows hold in `table`, the Margin's and its moved origin's alike. A row is filed under
+    /// "<session>::<id>" (`storageID`); quarantine has no session column, so it is found by that prefix, or, for a row
+    /// an older build stored under its bare id, by the session its payload names.
+    private func marginIds(table: String, sessionId: String) throws -> [String] {
+        let scope = "\(sessionId)::"
+        let sessionTest = table == "records"
+            ? "session_id = ?"
+            : "(substr(id, 1, length(?)) = ? OR CASE WHEN json_valid(payload) THEN json_extract(payload, '$.sessionId') = ? ELSE 0 END)"
+        let values = table == "records" ? [sessionId] : [scope, scope, sessionId]
+        var ids = Set<String>()
+        try readTexts(
+            "SELECT id FROM \(table) WHERE kind IN (?, ?) AND \(sessionTest);",
+            ["interjection", MovedMarginOrigin.recordKind] + values, name: "new_margin_ids_\(table)"
+        ) { ids.insert($0.hasPrefix(scope) ? String($0.dropFirst(scope.count)) : $0) }
+        return ids.sorted()
+    }
+
+    /// A plain INSERT: a row already under this id fails the save rather than being replaced.
+    private func insertNewInterjection(_ margin: Interjection) throws {
+        let data = try encoder.encode(margin)
+        guard let payload = String(data: data, encoding: .utf8) else {
+            throw SessionKitError.persistenceFailed("json_encoding")
+        }
+        var statement: OpaquePointer?
+        let sql = "INSERT INTO records(kind, id, session_id, item_id, payload) VALUES(?, ?, ?, ?, ?);"
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
+            throw SessionKitError.persistenceFailed("prepare_insert_new_margin")
+        }
+        defer { sqlite3_finalize(statement) }
+        bind(statement, index: 1, value: "interjection")
+        bind(statement, index: 2, value: storageID(kind: "interjection", id: margin.id, sessionId: margin.sessionId))
+        bind(statement, index: 3, value: margin.sessionId)
+        bind(statement, index: 4, value: margin.itemId)
+        bind(statement, index: 5, value: payload)
+        guard sqlite3_step(statement) == SQLITE_DONE else {
+            throw SessionKitError.persistenceFailed("step_insert_new_margin:\(sqlite3_extended_errcode(db))")
+        }
+        // A new Margin saved as pending is this run's own work, as `saveInterjection` notes it (#3200).
+        if margin.transcriptionStatus == "pending" {
+            pendingSavedLock.withLock { _ = pendingSavedThisRun.insert(Self.pendingKey(sessionId: margin.sessionId, id: margin.id)) }
+        }
+    }
+}
+
 /// The origin records of Margins moved from a live session onto an item (#4233), in the existing records table as kind
 /// "moved_margin_origin", one row per moved Margin, filed under the Margin's session and item like the Margin. No table or
 /// column changes and schema_version stays 5: a build that predates the kind selects records by kind and never reads it,

@@ -93,18 +93,18 @@ export class CrossingClock {
  * had disappeared. Going back is the listener asking to hear that stretch again, Margins included. Off still plays only
  * tones, the listener's own Margins still wait for a tap, and each Margin plays once per going back.
  */
-/** How far before a Margin a seek may land and still be a seek to that Margin (as START_LANDING_SLACK_SECONDS). */
-export const LANDING_SLACK_SECONDS = 0.5;
-
 /**
- * Whether a Margin at `at` is not gone back over by a move that landed at `landing`: it sits before the landing, or the
- * landing was a seek to the Margin itself. "Reply" on a friend's row moves to that Margin's own moment to answer it, and
- * playing on after the reply must not sound the Margin just answered; a browser may land a little short of it. A start
- * from 0:00 (Play after the end, a finished episode opened again) counts every Margin, one at 0:00 included.
+ * Whether a Margin at `at` sits inside a going back that landed at `landing`: at or after where it landed. A move that
+ * lands exactly on a friend's Margin (a timeline tick, a Margin tapped in the list) is the listener asking to hear it, so
+ * it counts, a Margin at 0:00 included.
+ *
+ * Reply once moved to the answered Margin's own moment, and a guess here (a landing up to half a second short of a
+ * Margin was taken for Reply) kept that Margin quiet, but not at 0:00, where it can't be told from a start again
+ * (#5714). Since #5802 Reply pauses where the listener is and never moves, so it goes back over nothing and needs no
+ * guess here; a tick or a list tap that lands on a Margin now plays it.
  */
-function landedOn(at: number, landing: number): boolean {
-  if (at < landing) return true;
-  return landing > 0 && at - landing <= LANDING_SLACK_SECONDS;
+function wentOver(at: number, landing: number): boolean {
+  return at >= landing;
 }
 
 export class GoingBack {
@@ -122,13 +122,13 @@ export class GoingBack {
     if (from === undefined || !Number.isFinite(from) || !Number.isFinite(to) || to >= from) return;
     this.windows.push({ from: to, to: from });
     // A Margin replayed after an earlier going back may play again after this one.
-    for (const [id, at] of this.replayed) if (at <= from && !landedOn(at, to)) this.replayed.delete(id);
+    for (const [id, at] of this.replayed) if (at <= from && wentOver(at, to)) this.replayed.delete(id);
   }
 
   /** Whether a friend's Margin whose moment playback just crossed plays again because the listener went back over it. */
   replays(margin: Margin): boolean {
     if (!firesByItself(margin) || this.replayed.has(margin.id)) return false;
-    return this.windows.some((w) => margin.atSeconds <= w.to && !landedOn(margin.atSeconds, w.from));
+    return this.windows.some((w) => margin.atSeconds <= w.to && wentOver(margin.atSeconds, w.from));
   }
 
   /** The Margin played again: it waits for the next going back before it may replay. */

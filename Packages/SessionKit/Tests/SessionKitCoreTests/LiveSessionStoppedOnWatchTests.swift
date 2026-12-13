@@ -79,7 +79,7 @@ final class LiveSessionStoppedOnWatchTests: XCTestCase {
     // MARK: On the phone
 
     func testThePhoneEndsAtTheStoppedTimeKeepsTheTapAndNotesLateMargins() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         _ = await worker.applyWatch(envelope(.sessionStart(info()), sentAt: 0), now: at(0))
         let stored = await worker.session(id: "live-w")
         var session = try XCTUnwrap(stored)
@@ -111,7 +111,7 @@ final class LiveSessionStoppedOnWatchTests: XCTestCase {
     }
 
     func testAMessageWithNoStoppedTimeEndsAtOnceAsBefore() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         _ = await worker.applyWatch(envelope(.sessionStart(info()), sentAt: 0), now: at(0))
         _ = await worker.applyWatch(envelope(.sessionEnd(id: "live-w", endedAt: at(60)), sentAt: 60), now: at(60))
         let stored = await worker.session(id: "live-w")

@@ -185,7 +185,7 @@ public enum LiveSessionMarkdown {
         if record.session.bookItemId != nil || record.laterSessions != nil { return renderBook(record, timeZone: timeZone) }
         let session = record.session
         let title = session.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        var lines: [String] = ["# " + (title.isEmpty ? "\(session.kind.label) session" : title), ""]
+        var lines: [String] = ["# " + (title.isEmpty ? session.kind.sessionTitle : title), ""]
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = timeZone
@@ -199,6 +199,7 @@ public enum LiveSessionMarkdown {
             if let tapped = session.endTappedAt { when += ", told us at \(formatter.string(from: tapped))" }
         }
         lines.append(when)
+        if LiveSessionAutoEnd.endedAutomatically(session) { lines.append("- Ended: automatically") }
         if let start = session.startPositionMs { lines.append("- Source clock at start: \(LiveSessionPositionMap.clock(start))") }
         if let end = session.endPositionMs { lines.append("- Ended at: \(LiveSessionPositionMap.clock(end))") }
         if let bracket = session.bracket { lines.append("- Where: \(bracket)") }
@@ -262,7 +263,7 @@ public enum LiveSessionMarkdown {
         let parts = OutsideBookAppend.parts(of: record)
         let first = record.session
         let title = first.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        var lines: [String] = ["# " + (title.isEmpty ? first.kind.label : title), ""]
+        var lines: [String] = ["# " + (title.isEmpty ? first.kind.sessionTitle : title), ""]
         lines.append("- Kind: \(first.kind.label)")
         lines.append("- Sessions: \(parts.count)")
         lines.append("- Margins: \(parts.reduce(0) { $0 + $1.session.margins.count })")

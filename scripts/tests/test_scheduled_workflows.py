@@ -142,7 +142,9 @@ class ScheduleGuardTests(unittest.TestCase):
                 if rest == ['*', '*', '*'] and minute.isdigit() and hour.isdigit():
                     daily.add(f'{int(hour):02d}:{int(minute):02d}')
             with self.subTest(name):
-                self.assertEqual(set(slots), daily)
+                # A server-only workflow's one clock is the VPS (#6036); a cron beside it would start it twice.
+                self.assertEqual(daily, set() if name in backstop.SERVER_ONLY else set(slots))
+        self.assertLessEqual(backstop.SERVER_ONLY, set(backstop.SLOTS))
 
 
 if __name__ == '__main__':

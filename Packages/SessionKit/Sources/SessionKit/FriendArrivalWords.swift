@@ -53,6 +53,14 @@ public enum FriendArrivalWords {
     public static let hideMarginMessage =
         "This Margin will disappear from every list and from playback on this phone. Nothing is deleted, and you can show it again in Settings."
 
+    /// The same confirm on a card's last Margin from a named sender (#5818): hiding it takes the card away, and the card
+    /// is that sender's only "Hide this sender", so the dialog offers it beside "Hide this Margin" and says what it does.
+    public static func hideLastMarginMessage(senderLabel: String?) -> String {
+        let whose = SharedPacketArrival.name(senderLabel).map { "\($0)'s" } ?? "this friend's"
+        return "This is \(whose) last Margin here. \u{201C}Hide this sender\u{201D} also hides any they send later. "
+            + "Nothing is deleted, and you can show them again in Settings."
+    }
+
     /// The Settings row for a Margin hidden on its own: its first words, or that it had none to show.
     public static func hiddenMarginName(_ margin: HiddenSenders.HiddenMargin) -> String {
         margin.snippet.isEmpty ? "A Margin with no words" : "\u{201C}\(margin.snippet)\u{201D}"

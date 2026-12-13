@@ -13,17 +13,20 @@ struct LiveSessionStartScreen: View {
 
     private struct Tile: Identifiable {
         let kind: ElsewhereKind
-        let systemImage: String
-        let detail: String
+        var systemImage: String { kind.systemImage }
+        var detail: String {
+            switch kind {
+            case .audiobook: "Playing in another app"
+            case .paper: "On your shelf"
+            case .meeting: "A call, or in person"
+            case .other: "A class, a talk, a show"
+            }
+        }
         var id: String { kind.rawValue }
     }
 
-    private let tiles: [Tile] = [
-        Tile(kind: .audiobook, systemImage: "headphones", detail: "Playing in another app"),
-        Tile(kind: .paper, systemImage: "book", detail: "On your shelf"),
-        Tile(kind: .meeting, systemImage: "person.2", detail: "A call, or in person"),
-        Tile(kind: .other, systemImage: "sparkles", detail: "A lecture, a talk, a film"),
-    ]
+    /// The kinds in the order every device offers them (#5628).
+    private let tiles: [Tile] = ElsewhereKind.shownOrder.map(Tile.init(kind:))
 
     var body: some View {
         ScrollView {
@@ -43,11 +46,19 @@ struct LiveSessionStartScreen: View {
                     .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 groupLabel(pickUp.isEmpty ? "What's it on?" : "Something new")
-                LazyVGrid(
-                    columns: dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible()), GridItem(.flexible())],
-                    spacing: 12
-                ) {
-                    ForEach(tiles) { tile in tileButton(tile) }
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(spacing: 12) {
+                        ForEach(tiles) { tile in tileButton(tile) }
+                    }
+                } else {
+                    // Two rows of two, so tiles in a row share a height whichever name wraps (#5628 Design, screen 5).
+                    Grid(horizontalSpacing: 12, verticalSpacing: 12) {
+                        ForEach(Array(stride(from: 0, to: tiles.count, by: 2)), id: \.self) { start in
+                            GridRow {
+                                ForEach(tiles[start ..< min(start + 2, tiles.count)]) { tile in tileButton(tile) }
+                            }
+                        }
+                    }
                 }
             }
             .padding(20)
@@ -100,7 +111,7 @@ struct LiveSessionStartScreen: View {
                 Text(tile.detail).font(.footnote).foregroundStyle(AppColors.secondaryText).multilineTextAlignment(.leading)
             }
             .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 124, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 124, maxHeight: .infinity, alignment: .topLeading)
             .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 18).stroke(AppColors.border) }
         }

@@ -55,6 +55,8 @@ struct PlaybackScreen: View {
     @State private var pinnedTopHeight: CGFloat = 0
     /// The height the panes, the cards over them and the dock share under the navigation bar (#5483).
     @State private var paneAreaHeight: CGFloat = 0
+    /// The upright dock as drawn, the pane switch included: what it takes of `paneAreaHeight` (#5707).
+    @State private var dockHeight: CGFloat = 0
     /// The window around the screen, measured: whether the player splits on a phone held on its side (#5490).
     @State private var splitWindow = PlaybackSplitWindow.unknown
     /// The window the split is decided from: the host's, known in the first frame (#6098), else the measured one.
@@ -218,10 +220,34 @@ struct PlaybackScreen: View {
         model.isFirstMarginPromptShowing && selectedPane == .now
     }
 
-    /// The prompt sits under what is playing, before the tour coach (#5602), not at the top of the stack.
+    /// Where the prompt goes for this layout: in the page for audio, pinned above it for text (#5694).
+    private var firstMarginPromptPlacement: FirstMarginPromptPlacement {
+        FirstMarginPromptPlacement.choose(for: nowLayout)
+    }
+
+    /// For audio the prompt sits under what is playing, before the tour coach (#5602), not at the top of the stack.
     @ViewBuilder
     private var firstMarginPrompt: some View {
-        if model.isFirstMarginPromptShowing { FirstMarginPromptCard() }
+        if model.isFirstMarginPromptShowing, firstMarginPromptPlacement == .inPage { FirstMarginPromptCard() }
+    }
+
+    /// For text the prompt is pinned above the page, an inset of the scroll view as Back to playing's band is: reading
+    /// follow scrolls the page to the playing sentence, and a card inside the page was carried out of view within a
+    /// second of appearing (#5694). The same card, on the screen's own opaque colour so no text shows through behind it.
+    private var pinnedFirstMarginPrompt: some View {
+        VStack(spacing: 0) {
+            if model.isFirstMarginPromptShowing, firstMarginPromptPlacement == .pinnedAbovePage {
+                FirstMarginPromptCard()
+                    .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
+                    .padding(.top, 10)
+                    .padding(.bottom, 8)
+                    .frame(maxWidth: 620)
+                    .frame(maxWidth: .infinity)
+                    .background(AppColors.listeningBackground)
+                    .motionTransition(.opacity)
+            }
+        }
+        .motionAnimation(.smooth(duration: 0.2), value: model.isFirstMarginPromptShowing)
     }
 
     private var leadingControlPane: PlaybackLeadingControl.Pane {
@@ -248,6 +274,8 @@ struct PlaybackScreen: View {
         // view's frame. With the band standing under the scroll view instead, in a stack
         // or in a layout of our own, the app or its layout test hung while the scene's lazy list placed rows.
         nowScrollView(proxy: proxy)
+            // The first-Margin prompt in a text scene: above the page, where following the text can't move it (#5694).
+            .safeAreaInset(edge: .top, spacing: 0) { pinnedFirstMarginPrompt }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 // Only for this item's own scene: not for a podcast, nor while another item plays.
                 NowBackToPlayingBand(
@@ -294,7 +322,6 @@ struct PlaybackScreen: View {
                 case .noteWords:
                     if noteIsLoaded, case .partial = noteTranscript.availability { notePartialWordsLine }
                     recentMarginPreview
-                    firstMarginPrompt
                     guidedCoach
                     PlaybackLivePassageView(
                         scene: nowScene, proxy: proxy,
@@ -309,7 +336,6 @@ struct PlaybackScreen: View {
                 case .text:
                     // Below a long scene these would be out of reach, so they sit above the text (#4453).
                     recentMarginPreview
-                    firstMarginPrompt
                     guidedCoach
                     PlaybackLivePassageView(scene: nowScene, proxy: proxy) { offset in
                         sourceTextTarget = PlaybackTextReaderTarget.resolve(
@@ -371,6 +397,22 @@ struct PlaybackScreen: View {
             // counts: scrolling to the bottom of Now must not change the tab (#4816).
             if timelinePull.tracker.overscrollChanged(distance) { openTimeline() }
         }
+    }
+
+    /// The tallest a friend's card's words and buttons may be, measured from the player as drawn; nil until it is.
+    /// - In the landscape split, 75% of the pane (#5490 Design): its height less the switch row's at its bottom and the
+    ///   gap level with Back at its top (#5803).
+    /// - Upright, the room above the dock (#5707). The card sits in the pane's top safe-area inset, which is offered the
+    ///   pane's whole height, the dock's part included; on an iPhone SE at xxxLarge the dock covered the run-up card's
+    ///   countdown and detail line. Capped here, the card's words scroll instead.
+    private var pinnedCardCap: CGFloat? {
+        guard paneAreaHeight > 0 else { return nil }
+        if activeSplit != nil {
+            return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(
+                paneContent: Double(paneAreaHeight - splitSwitchRowHeight) - PlayerSplitLayout.switchTop(barBottom: 0)))
+        }
+        let dock = timelineDock.hidesDock ? 0 : dockHeight
+        return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: Double(paneAreaHeight - dock)))
     }
 
     /// The Now, Timeline or Margins pane, with Next Margin over it and the cards pinned above it: the same in the stacked
@@ -465,17 +507,11 @@ struct PlaybackScreen: View {
                             // The pane's content fades as it scrolls under the switch row at the bottom of the split
                             // (#5490 Design, #5803). The stacked layout keeps the system's own choice.
                             .scrollEdgeEffectStyle(activeSplit == nil ? .automatic : .soft, for: .bottom)
-                            // A friend's card takes at most 75% of the split's pane (#5490 Design); nil elsewhere.
-                            // Measured from the pane as drawn: its height less the switch row's at its bottom and the
-                            // gap level with Back at its top (#5803).
                             // On its side the column names the item, so the Margins pane leaves its title out (#5623).
                             // Held per key from the first confirmed plan, so the pane's title line never comes back
                             // while the listener reads (#5623 Design, audit on 81b9ff5).
                             .environment(\.marginsPaneColumnNamesItem, marginsPaneTitleInColumn)
-                            .environment(\.pinnedCardSplitCap, activeSplit == nil || paneAreaHeight <= 0 ? nil
-                                : CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(
-                                    paneContent: Double(paneAreaHeight - splitSwitchRowHeight)
-                                        - PlayerSplitLayout.switchTop(barBottom: 0))))
+                            .environment(\.pinnedCardCap, pinnedCardCap)
                             // In the split the content starts level with Back, where the switch was before #5803.
                             .safeAreaInset(edge: .top, spacing: 0) {
                                 if activeSplit != nil {
@@ -487,6 +523,7 @@ struct PlaybackScreen: View {
                                     AnyView(splitSwitchRow(split))
                                 } else if !timelineDock.hidesDock {
                                     AnyView(playbackControls)
+                                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
                                 }
                             }
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paneAreaHeight = $0 }
@@ -1151,12 +1188,21 @@ struct PlaybackScreen: View {
             // "Share Margins". The words line is 44 pt, the tap minimum, rather than the Design's 52.
             VStack(spacing: 8) {
                 if dynamicTypeSize >= .accessibility4 {
+                    // Icons alone, held at accessibility3: a touch and hold shows each one's name full size, as the
+                    // capped Next line under them does (#5753). Here only, not in the helpers, which also draw in the
+                    // landscape column and the default-size rows.
                     PlaybackSecondaryControlsRow(spacing: 12) {
                         libraryButton(words: false)
+                            .accessibilityShowsLargeContentViewer { Label("Library", systemImage: "books.vertical") }
                         playbackRateButton
-                        playbackExportButton(words: false)
-                        playbackShareButton(words: false)
+                            .accessibilityShowsLargeContentViewer { Text(model.compactPlaybackRateDescription) }
+                        // Export's and Share's viewers are built in their helpers, the player's one door each (#5601).
+                        // The bare `.accessibilityShowsLargeContentViewer()` showed their symbol with no name (Test Desk
+                        // on 12302d4).
+                        playbackExportButton(words: false, largeContent: true)
+                        playbackShareButton(words: false, largeContent: true)
                         listeningOptionsButton(words: false, side: TapTarget.minimum)
+                            .accessibilityShowsLargeContentViewer { Label("More", systemImage: "ellipsis") }
                     }
                 } else {
                     PlaybackSecondaryControlsRow {
@@ -1215,8 +1261,10 @@ struct PlaybackScreen: View {
     /// Share without opening More (#1507): the Share Margins sheet opens on its review, so Share here and Share
     /// there are two taps to the iOS share sheet. The player's only Share (#5601): the word at default size, the arrow
     /// in the icons row.
-    private func playbackShareButton(words: Bool, labelled: Bool = false) -> some View {
-        Button(action: model.openPlaybackShare) {
+    /// `largeContent` adds the touch-and-hold viewer with the name, for the capped icon row at accessibility4 and 5 (#5753).
+    @ViewBuilder
+    private func playbackShareButton(words: Bool, labelled: Bool = false, largeContent: Bool = false) -> some View {
+        let button = Button(action: model.openPlaybackShare) {
             if labelled {
                 Label("Share", systemImage: "square.and.arrow.up")
                     .frame(maxWidth: .infinity, minHeight: TapTarget.minimum)
@@ -1233,13 +1281,20 @@ struct PlaybackScreen: View {
         .accessibilityLabel("Share Margins")
         .accessibilityHint("Opens the review of the Margins here, with Share ready")
         .accessibilityIdentifier("playback.shareMargins.button")
+        if largeContent {
+            button.accessibilityShowsLargeContentViewer { Label("Share Margins", systemImage: "square.and.arrow.up") }
+        } else {
+            button
+        }
     }
 
     /// The player's only Export (#5601), moved here from More's Listening options so it is one tap away at every point
     /// in the item, the end included. Opened here, Export's leading button reads Back and returns to this screen.
     /// Dimmed, not hidden, with no active session, the rule More's Export had.
-    private func playbackExportButton(words: Bool, labelled: Bool = false) -> some View {
-        Button { model.openExport(returningToPlayback: true) } label: {
+    /// `largeContent` adds the touch-and-hold viewer with the name, for the capped icon row at accessibility4 and 5 (#5753).
+    @ViewBuilder
+    private func playbackExportButton(words: Bool, labelled: Bool = false, largeContent: Bool = false) -> some View {
+        let button = Button { model.openExport(returningToPlayback: true) } label: {
             if labelled {
                 Label("Export", systemImage: "doc.text")
                     .frame(maxWidth: .infinity, minHeight: TapTarget.minimum)
@@ -1257,6 +1312,11 @@ struct PlaybackScreen: View {
         .accessibilityLabel("Export")
         .accessibilityHint("Opens Export, to save a Markdown or JSON file of this listen")
         .accessibilityIdentifier("playback.export.button")
+        if largeContent {
+            button.accessibilityShowsLargeContentViewer { Label("Export", systemImage: "doc.text") }
+        } else {
+            button
+        }
     }
 
     /// The player's Export as an item of the ⋯ on Timeline and Margins (#5803): the same action and rule as the row's
@@ -1276,9 +1336,9 @@ struct PlaybackScreen: View {
     /// options; on Now on its side, while Now's own row draws speed, Export and Mark complete, it leaves those out.
     @ViewBuilder
     private var paneTopRightButtons: some View {
-        playbackShareButton(words: false)
+        // The viewer with its name: the bare `.accessibilityShowsLargeContentViewer()` showed the arrow alone (#5753).
+        playbackShareButton(words: false, largeContent: true)
             .tint(AppColors.listeningAccent)
-            .accessibilityShowsLargeContentViewer()
         let queueSkip = model.queueSkipControl
         let queuedId = queueSkip != .hidden ? model.chapterRowQueuedNextId : nil
         PlaybackPaneMenu(

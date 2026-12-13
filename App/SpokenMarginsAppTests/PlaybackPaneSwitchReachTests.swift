@@ -178,11 +178,20 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
     /// #5483 (audit on cdc3dc4): a friend's card pinned over the panes keeps all of its height above the dock, so its
     /// Listen and Dismiss are never drawn under it, even where play/pause then needs a scroll.
+    ///
+    /// #5707: upright at xxxLarge, the largest size the dock isn't bounded at, a card with a Margin's longest words (240
+    /// characters) is measured against more height than the room above the dock: on an iPhone SE the card was squeezed
+    /// into that room, its buttons drew over the run-up's countdown and hid its detail line, and the words didn't scroll
+    /// (Test Desk on 788e72c). Words that reach under the card's first button must be in a scroll inside the card.
     func testAFriendsCardStaysAboveTheDockAtEveryTextSize() async throws {
         for window in Self.windows {
-            for size in Self.sizes where size.isAccessibilitySize || window.size.height > window.size.width {
+            let upright = window.size.height > window.size.width
+            for size in Self.sizes + (upright ? [.xxxLarge] : []) where size.isAccessibilitySize || upright {
                 let place = "a friend's card, \(window.name), \(size)"
-                let mounted = try mount(makePodcastModelWithAFriendsCard(), size: window.size, textSize: size)
+                let model = size == .xxxLarge
+                    ? makePodcastModelWithAFriendsCard(saying: String(repeating: "A friend's long words about this part. ", count: 7))
+                    : makePodcastModelWithAFriendsCard()
+                let mounted = try mount(model, size: window.size, textSize: size)
                 defer { mounted.close() }
                 let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
                 _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
@@ -213,8 +222,17 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     } else if let card = nodes.first(where: { $0.identifier == "marginCard" })?.frame,
                        let dock = nodes.first(where: { $0.identifier == "playback.controls" })?.frame,
                        let play = nodes.first(where: { $0.identifier == "playback.play.button" })?.frame {
+                        let firstButton = nodes.filter { node in
+                            node.identifier.map { Self.cardButtons.contains($0) } == true && card.intersects(node.frame)
+                        }.map(\.frame.minY).min()
+                        let detail = nodes.first(where: { $0.identifier == "marginCard.detail" })?.frame
                         if card.maxY > dock.minY + 0.5 {
                             problem = "the card ends at y \(card.maxY), under the dock's top at \(dock.minY): its buttons are covered"
+                        } else if let detail, let firstButton, detail.maxY > firstButton + 0.5,
+                                  !Self.hasScrollingWords(in: card, window: mounted.window) {
+                            // A covered line that can't be scrolled to is the #5707 failure.
+                            problem = "the detail line runs to y \(detail.maxY), under the first button at \(firstButton), "
+                                + "and no scroll in the card at \(card) holds the words"
                         } else if play.minY < dock.minY - 0.5 || play.maxY > window.size.height + 0.5 {
                             // Audit on 6656c1f: a card that took the dock's room left play/pause out of reach.
                             problem = "play/pause at \(play) is not whole inside the dock from y \(dock.minY) to the window's bottom"
@@ -543,17 +561,32 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
     // MARK: - Assertion
 
-    private func assertSwitchReachable(kind: String, build: () -> Gate1AppModel) async throws {
-        for window in Self.windows {
+    /// #5753: with an item queued the dock draws a Next line under the icon row, which the cases above never had. On an
+    /// iPhone SE at accessibility5 the switch and play/pause must still be in view with it.
+    func testPaneSwitchIsOnScreenAndTappableWithAnItemQueuedOnAnIPhoneSEAtAccessibility5() async throws {
+        defer { PlayQueueController.update(makeModel()) { $0.clear() } }
+        try await assertSwitchReachable(kind: "article with an item queued", build: makeQueuedArticleModel,
+                                        windows: Array(Self.windows.prefix(1)), sizes: [.accessibility5],
+                                        mustShow: PlaybackQueueNextButton.identifier)
+    }
+
+    private func assertSwitchReachable(kind: String, build: () -> Gate1AppModel,
+                                       windows: [(name: String, size: CGSize)]? = nil,
+                                       sizes: [DynamicTypeSize]? = nil,
+                                       mustShow identifier: String? = nil) async throws {
+        for window in windows ?? Self.windows {
             // At standard sizes the dock is not bounded and was never the fault; a short landscape window at `.large`
             // is outside this issue, so it is left to the other sizes.
-            for size in Self.sizes where size.isAccessibilitySize || window.size.height > window.size.width {
+            for size in sizes ?? Self.sizes where size.isAccessibilitySize || window.size.height > window.size.width {
                 let place = "\(kind), \(window.name), \(size)"
                 let mounted = try mount(build(), size: window.size, textSize: size)
                 defer { mounted.close() }
                 let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
                 // The tree must be there first, so an empty tree fails for that reason and not as a missing switch.
                 _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
+                if let identifier {
+                    _ = try await tree.waitForNode("\(identifier) in \(place)") { $0.identifier == identifier }
+                }
 
                 // The dock settles over a few layout passes as it measures its rows; wait for that state, with a
                 // ceiling, then assert on what was last seen.
@@ -759,6 +792,21 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         return model
     }
 
+    /// The long article with a second item queued, so the dock draws its Next line (#5753).
+    private func makeQueuedArticleModel() -> Gate1AppModel {
+        let model = makeArticleModel()
+        let queuedId = "reach-queued"
+        model.libraryItems = [
+            LibraryItemRow(id: model.selectedItem.id, title: model.selectedItem.title, status: "Ready", canDelete: true),
+            LibraryItemRow(id: queuedId, title: "The queued one", status: "Ready", canDelete: true),
+        ]
+        PlayQueueController.update(model) { queue in
+            queue.clear()
+            queue.append(queuedId)
+        }
+        return model
+    }
+
     private func makePodcastModel() -> Gate1AppModel {
         let model = makeModel()
         var item = ItemDetailState(id: "reach-podcast", title: "An episode", text: "")
@@ -776,7 +824,29 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     }
 
     /// The podcast with a friend's Margin waiting for a tap, so its card (with Listen and Dismiss) is pinned on Now.
-    private func makePodcastModelWithAFriendsCard() -> Gate1AppModel {
+    /// The friend's card's buttons, by identifier (`PinnedMarginCardBody.identifier`).
+    private static let cardButtons: Set<String> = [
+        "importedCommentary.listen", "importedCommentary.dismiss", "importedCommentary.retry", "marginCard.next",
+        "marginMoment.skip", "marginMoment.playNow", "marginMoment.end", "marginCard.startEarlier",
+        "marginCard.silent.dismiss",
+    ]
+
+    /// Whether a scroll view inside the card's frame holds more than it shows: the card's words scroll (#5707).
+    private static func hasScrollingWords(in card: CGRect, window: UIWindow) -> Bool {
+        var stack: [UIView] = [window]
+        while let view = stack.popLast() {
+            if let scroll = view as? UIScrollView, !scroll.isHidden {
+                let frame = scroll.convert(scroll.bounds, to: window)
+                if card.insetBy(dx: -1, dy: -1).contains(frame), scroll.contentSize.height > scroll.bounds.height + 0.5 {
+                    return true
+                }
+            }
+            stack.append(contentsOf: view.subviews)
+        }
+        return false
+    }
+
+    private func makePodcastModelWithAFriendsCard(saying transcript: String = "A friend's words about this part") -> Gate1AppModel {
         let model = makePodcastModel()
         let itemID = model.selectedItem.id
         let layer = ImportedCommentaryLayer(id: "reach-received", itemId: itemID, packageDigest: "digest-\(UUID().uuidString)",
@@ -785,7 +855,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             isEnabled: true, isMuted: false, revealMode: .companion)
         let record = ImportedCommentaryInterjection(id: "reach-note", layerId: layer.id, packageScopedId: "reach-note",
             createdAt: Date(), anchorEvidence: PortableAnchorEvidence(anchorType: .media),
-            approvedTranscript: "A friend's words about this part", audioPath: nil, audioDurationMs: 2_000,
+            approvedTranscript: transcript, audioPath: nil, audioDurationMs: 2_000,
             resolution: ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: 1_300_000, confidence: 1))
         model.selectedItem.importedCommentaryLayers = [layer]
         model.selectedItem.importedCommentaryInterjections = [layer.id: [record]]

@@ -68,8 +68,15 @@ public enum LiveSessionFiling {
         public var isQuick: Bool
         public var isSaved: Bool
         public var marginIds: Set<String>
+        /// For a session that ended itself (#5628): the end of its 8 hours. A Margin taken before it belongs to the
+        /// session, even when it arrives after the end (a late Watch delivery), and moves the end to it.
+        public var autoEndDeadline: Date?
 
-        public init(id: String, startedAt: Date, endedAt: Date?, isQuick: Bool = false, isSaved: Bool = false, marginIds: Set<String> = []) {
+        public init(
+            id: String, startedAt: Date, endedAt: Date?, isQuick: Bool = false, isSaved: Bool = false, marginIds: Set<String> = [],
+            autoEndDeadline: Date? = nil
+        ) {
+            self.autoEndDeadline = autoEndDeadline
             self.id = id
             self.startedAt = startedAt
             self.endedAt = endedAt
@@ -82,12 +89,13 @@ public enum LiveSessionFiling {
             self.init(
                 id: session.id, startedAt: session.startedAt, endedAt: session.endedAt,
                 isQuick: session.isQuick == true, isSaved: session.savedItemId != nil,
-                marginIds: Set(session.margins.map(\.id))
+                marginIds: Set(session.margins.map(\.id)),
+                autoEndDeadline: LiveSessionAutoEnd.endedAutomatically(session) ? LiveSessionAutoEnd.deadline(for: session) : nil
             )
         }
 
         func holds(_ time: Date, now: Date) -> Bool {
-            startedAt <= time && time <= (endedAt ?? max(now, time))
+            startedAt <= time && time <= (autoEndDeadline ?? endedAt ?? max(now, time))
         }
     }
 
@@ -279,7 +287,9 @@ public enum LiveSessionFiling {
             if let session = sessions.first(where: { $0.id == named }) {
                 if !session.isSaved {
                     if session.isQuick { return .joinQuick(id: session.id) }
-                    guard let end = session.endedAt else { return .session(id: session.id, placement: .withinSpan) }
+                    guard let ended = session.endedAt else { return .session(id: session.id, placement: .withinSpan) }
+                    // A session that ended itself counts its 30 minutes from the end of its 8 hours (#5628).
+                    let end = session.autoEndDeadline ?? ended
                     let after = time.timeIntervalSince(end)
                     if after > 0, after <= afterEndWindow { return .session(id: session.id, placement: .afterEnd) }
                 }

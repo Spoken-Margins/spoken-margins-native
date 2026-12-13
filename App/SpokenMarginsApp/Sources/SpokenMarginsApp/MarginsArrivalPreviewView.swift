@@ -36,7 +36,7 @@ struct MarginsArrivalPreviewView: View {
                     if dynamicTypeSize.isAccessibilitySize {
                         // At accessibility sizes three pinned starts filled the screen and left a strip for the Margins
                         // (Test Desk, #5717): there they sit here, above the list, and scroll with it.
-                        startButtons(source).buttonStyle(.plain).padding(.bottom, 10)
+                        startButtons(source).padding(.bottom, 10)
                     }
                     MarginsFilterControls(filter: $filter, showsAutoplay: source.rows.contains { !$0.isYours })
                     if threads.isEmpty {
@@ -76,7 +76,6 @@ struct MarginsArrivalPreviewView: View {
     /// The three start choices, pinned under the list.
     private func startBar(_ source: MarginsTabSource) -> some View {
         startButtons(source)
-        .buttonStyle(.plain)
         .padding(.horizontal, 22)
         .padding(.top, 10)
         .padding(.bottom, 6)
@@ -105,11 +104,9 @@ struct MarginsArrivalPreviewView: View {
                 dismiss()
             } label: {
                 Label(MarginsControlCenter.startWithUnheardLabel, systemImage: "play.fill")
-                    .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 44)
-                    .foregroundStyle(AppColors.interjectText)
-                    .background(AppColors.listeningAccent, in: RoundedRectangle(cornerRadius: 12))
             }
+            .buttonStyle(ListeningPrimaryButtonStyle())
             .disabled(firstUnheard == nil)
             .accessibilityIdentifier("arrival.startUnheard")
             Button {
@@ -118,12 +115,9 @@ struct MarginsArrivalPreviewView: View {
                 dismiss()
             } label: {
                 Text(MarginsControlCenter.startFromBeginningLabel)
-                    .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 44)
-                    .foregroundStyle(.white)
-                    .background(AppColors.watchControl, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(AppColors.watchSecondary.opacity(0.24)))
             }
+            .buttonStyle(ListeningSecondaryButtonStyle())
             .accessibilityIdentifier("arrival.startBeginning")
             quietStartButton(source)
         }
@@ -148,13 +142,10 @@ struct MarginsArrivalPreviewView: View {
                 Text(MarginsArrivalPreview.quietStartLabel(noun: noun))
                     .multilineTextAlignment(.center)
             }
-            .font(.body.weight(.semibold))
             .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 6 : 0)
-            .foregroundStyle(.white)
-            .background(AppColors.watchControl, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(AppColors.watchSecondary.opacity(0.24)))
         }
+        .buttonStyle(ListeningSecondaryButtonStyle())
         .accessibilityLabel(MarginsArrivalPreview.quietStartAccessibilityLabel(noun: noun, rows: source.countedRows))
         .accessibilityIdentifier("arrival.startQuiet")
     }

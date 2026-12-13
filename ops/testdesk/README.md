@@ -53,7 +53,7 @@ The diagnosis reads a long-lived token from the login Keychain (service `claude-
 
 ## Install (owner's call)
 
-The job runs from the `~/SpokenMarginsOps/repo` checkout, which the phone-build job keeps on `main`. After this merges and that checkout has the folder:
+The job runs from the `~/SpokenMarginsOps/repo` checkout, which the daily-phone-plan job keeps on `main` (the phone-build job that also did was retired on 2026-12-12, #6203). After this merges and that checkout has the folder:
 
 ```zsh
 mkdir -p ~/SpokenMarginsOps/integration-run

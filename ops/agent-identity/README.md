@@ -15,7 +15,7 @@ The installed copies are `~/.claude/bin/sm-agent-env` and `~/.claude/bin/sm-app-
 
 ## Launchd jobs
 
-The claude-worker, integration-run, phone-build and daily-phone-plan templates start through `@HOME@/.claude/bin/sm-agent-env` with `SM_AGENT_AS_APP=1`. Install with `ops/install-launchd.py --install <job>`. To roll one job back, delete its `SM_AGENT_AS_APP` entry and reinstall it.
+The claude-worker, integration-run and daily-phone-plan templates start through `@HOME@/.claude/bin/sm-agent-env` with `SM_AGENT_AS_APP=1`. Install with `ops/install-launchd.py --install <job>`. To roll one job back, delete its `SM_AGENT_AS_APP` entry and reinstall it.
 
 ## Limits
 

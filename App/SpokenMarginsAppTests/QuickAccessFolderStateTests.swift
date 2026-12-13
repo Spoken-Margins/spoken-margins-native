@@ -532,7 +532,9 @@ final class QuickAccessFolderStateTests: XCTestCase {
     /// The cache is cleared by five inputs: the Library, followed entries, subscriptions (all on the model)
     /// and this state's own Following pool (#4274) and dismissed keys. A cache that misses any one shows a stale list here.
     func testQuickAddCandidatesFollowEveryInput() {
+        QuickFolderStandardDefaults.startEmpty(in: self)
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+        QuickFolderStandardDefaults.endScans(of: model, in: self)
         let file = Self.file("notes.md")
         let entry = FeedEntry(id: "episode", subscriptionId: "show", canonicalURL: "https://example.com/e/1", title: "Episode", publishedAt: Date(timeIntervalSince1970: 50))
         let subscription = FeedSubscription(
@@ -588,7 +590,9 @@ final class QuickAccessFolderStateTests: XCTestCase {
     }
 
     func testTheModelForwardsAndRecordsDiagnosticsWithoutNotifying() {
+        QuickFolderStandardDefaults.startEmpty(in: self)
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+        QuickFolderStandardDefaults.endScans(of: model, in: self)
         var notifications = 0
         let observer = model.objectWillChange.sink { notifications += 1 }
 
@@ -606,7 +610,9 @@ final class QuickAccessFolderStateTests: XCTestCase {
     }
 
     func testAHostedViewRendersTheNewNameAndFilesAfterTheStateChanges() async throws {
+        QuickFolderStandardDefaults.startEmpty(in: self)
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+        QuickFolderStandardDefaults.endScans(of: model, in: self)
         let log = RenderLog()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
@@ -625,6 +631,7 @@ final class QuickAccessFolderStateTests: XCTestCase {
         model.quickAccess.folderName = "Vault"
         model.quickAccess.recentFiles = [Self.file("Notes")]
         try await waitFor("the view re-reads the new state") { log.lines.last == "Vault|Notes" }
+        XCTAssertEqual(log.lines.last, "Vault|Notes", "the last render; on #6175 a launch scan of another test's folder replaced the files")
     }
 
     // MARK: More than one folder (#3770 Design PR 4 and 5)

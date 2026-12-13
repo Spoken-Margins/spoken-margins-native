@@ -21,6 +21,11 @@ have dispatched it at 13:00. `main-t3` dispatches when either its 3-hour interva
 skip a commit they already handled (`main-t3` by its commit status, `phone-build` by an unexpired build), so a dispatch that
 finds nothing new costs one short Linux job.
 
+**This timer as the only clock (#6036).** `testflight-owner` (10:00 and 22:00 UTC) has no `schedule:` in its workflow file.
+GitHub dropped its first slot on 2026-12-11, and one clock is simpler than two, so it is listed in `SERVER_ONLY`: the first
+tick at or after the slot starts it (at about :07 past), with no hour's wait. A server that was down catches up on its next
+tick. If this timer stops, no owner build starts; the sweep (rule 15) reports the missed slot two hours later.
+
 Each tick logs one line per workflow (`journalctl -u sm-dispatch-backstop`):
 
 ```

@@ -33,7 +33,7 @@ final class LiveMarginMoveLiveSideTests: XCTestCase {
     private func stored(_ sessions: [LiveSession]) async throws -> LiveSessionFileWorker {
         let collection = LiveSessionCollection(root: root)
         for session in sessions { try collection.save(session) }
-        return LiveSessionFileWorker(root: root)
+        return LiveSessionFileWorker(clock: { .distantPast }, root: root)
     }
 
     // MARK: Removal
@@ -156,7 +156,7 @@ final class LiveMarginMoveLiveSideTests: XCTestCase {
         let before = quick([spoken("a", at: 10), spoken("b", at: 20), spoken("c", at: 30)])
         _ = try await stored([before])
         // The item side was written for a and b, then the app died. A new worker over the same folder:
-        let relaunched = LiveSessionFileWorker(root: root)
+        let relaunched = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let touched = await relaunched.reconcileMovedMargins(liveMarginIds: ["a", "b", "not-here"])
         XCTAssertEqual(touched, ["quick-1"])
         let session = await relaunched.session(id: "quick-1")

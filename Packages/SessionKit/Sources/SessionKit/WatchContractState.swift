@@ -419,7 +419,7 @@ public struct WatchSessionModel: Codable, Equatable, Sendable {
     /// Start session, then a kind: running at once (WATCH.md 2.4). The later start ends any earlier one.
     public mutating func start(kind: WatchSessionKind, id: String, now: Date) -> WatchSessionInfo {
         if let (previous, _) = running(now: now) { endedHere[previous.id] = now }
-        let info = WatchSessionInfo(id: id, kind: kind, title: kind.label, owner: .watch, startedAt: now)
+        let info = WatchSessionInfo(id: id, kind: kind, title: kind.sessionTitle, owner: .watch, startedAt: now)
         local = info
         endNote = nil
         lastEnded = nil

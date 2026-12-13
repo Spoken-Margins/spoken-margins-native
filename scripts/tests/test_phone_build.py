@@ -263,12 +263,12 @@ class InstallerTests(unittest.TestCase):
         self.assertNotIn("main's newest commit", done.stdout)
         self.assertNotIn('no record of main', done.stdout)
 
-    def test_a_phone_build_job_that_stopped_looking_at_main_is_named(self):
+    def test_a_build_that_last_looked_at_main_long_ago_says_builds_are_by_hand(self):
         self.make_build()
         self.write_trunk(self.sha, '2026-09-30T11:00:00', '2026-09-30T12:30:00')
         done, _ = self.run_installer([iphone('PHONE-1')], SM_PHONE_NOW='2026-10-02T09:00:00')
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertIn('The phone-build job last looked at main Sep 30 at 12:30, so it may have stopped.', done.stdout)
+        self.assertIn('scripts/phone-build last looked at main Sep 30 at 12:30. Phone builds are by hand', done.stdout)
 
     def test_done_names_the_commit_the_phone_should_now_show(self):
         self.make_build()

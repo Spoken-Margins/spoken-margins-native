@@ -17,7 +17,7 @@ final class LiveSessionRecordingScreenAppTests: XCTestCase {
     func testStartingStateIsSetOnStartAndClearedOnStop() async throws {
         let root = makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
-        let capture = LiveSessionSpokenCapture(files: LiveSessionFileWorker(root: root))
+        let capture = LiveSessionSpokenCapture(files: LiveSessionFileWorker(clock: { .distantPast }, root: root))
         XCTAssertNil(capture.recordingStartedAt)
         XCTAssertFalse(capture.isStarting)
 
@@ -39,7 +39,7 @@ final class LiveSessionRecordingScreenAppTests: XCTestCase {
     /// stand-in recorder needs no microphone, so the recording starts at once and Finish files it (#4311).
     @MainActor
     private func recording(in root: URL) async throws -> (LiveSessionSpokenCapture, LiveSessionFileWorker, StandInMarginRecorder) {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let saved = try await files.save(LiveSession(id: "s", title: "Budget meeting", startedAt: Date().addingTimeInterval(-60)), generation: 1)
         XCTAssertTrue(saved)
         let recorder = StandInMarginRecorder()
@@ -138,7 +138,7 @@ final class LiveSessionRecordingScreenAppTests: XCTestCase {
     func testWriteInsteadHandsOverWhenTheRecordingBeganNotWhenTheListenerChangedTheirMind() async throws {
         let root = makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
-        let capture = LiveSessionSpokenCapture(files: LiveSessionFileWorker(root: root))
+        let capture = LiveSessionSpokenCapture(files: LiveSessionFileWorker(clock: { .distantPast }, root: root))
         capture.start(sessionId: "s")
         let began = try XCTUnwrap(capture.recordingStartedAt)
         var handedOver: Date??
@@ -155,7 +155,7 @@ final class LiveSessionRecordingScreenAppTests: XCTestCase {
     /// A capture recording for the quick destination, with nothing saved: the Margin has no session to go to until it stops.
     @MainActor
     private func quickRecording(in root: URL) -> (LiveSessionSpokenCapture, LiveSessionFileWorker, StandInMarginRecorder) {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let recorder = StandInMarginRecorder()
         let capture = LiveSessionSpokenCapture(files: files, recorder: recorder, transcribe: { _ in nil })
         capture.start(sessionId: LiveSessionSpokenCapture.quickDestination)
@@ -232,7 +232,7 @@ final class LiveSessionRecordingScreenAppTests: XCTestCase {
     func testAQuickRecordingTakesItsTranscriptIntoTheQuickSession() async throws {
         let root = makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let capture = LiveSessionSpokenCapture(files: files, recorder: StandInMarginRecorder(), transcribe: { _ in "a thought while driving" })
         capture.start(sessionId: LiveSessionSpokenCapture.quickDestination)
         quickView(capture).actions.finish()
@@ -277,7 +277,7 @@ final class LiveSessionRecordingScreenAppTests: XCTestCase {
     @MainActor
     func testALinkNeverReplacesAQuickRecordingsScreen() {
         let router = LiveSessionLinkRouter()
-        router.openQuickRecording(capture: LiveSessionSpokenCapture(files: LiveSessionFileWorker(root: makeRoot())))
+        router.openQuickRecording(capture: LiveSessionSpokenCapture(files: LiveSessionFileWorker(clock: { .distantPast }, root: makeRoot())))
         let shown = router.cover
         router.open(.speak)
         XCTAssertEqual(router.cover, shown)

@@ -59,14 +59,23 @@ public enum WatchSessionKind: String, Codable, CaseIterable, Sendable {
     case paper
     case other
 
-    /// The name a session started on the Watch gets, and the kind button's label.
+    /// The kind button's label, and the kind's name in a title the listener didn't type.
     public var label: String {
         switch self {
         case .meeting: "Meeting"
         case .audiobook: "Audiobook"
         case .paper: "Paper book"
-        case .other: "Other"
+        case .other: "Lecture, video or something else"
         }
+    }
+
+    /// The order the Watch lists the kinds in: the phone's start screen's (`ElsewhereKind.shownOrder`, #5628).
+    public static let shownOrder: [WatchSessionKind] = [.audiobook, .paper, .meeting, .other]
+
+    /// The name a session started on the Watch gets: the kind's name, and "Live session" for the fourth kind, whose full
+    /// name is too long for a title (#5628 Design, Default 8).
+    public var sessionTitle: String {
+        self == .other ? "Live session" : label
     }
 
     /// The placing hint shown while recording (DESIGN section 2 point 9, Watch short forms).
@@ -151,7 +160,7 @@ public struct WatchSessionInfo: Codable, Equatable, Sendable {
     /// "Budget meeting", or the kind's name when it has no title.
     public var displayTitle: String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? kind.label : trimmed
+        return trimmed.isEmpty ? kind.sessionTitle : trimmed
     }
 }
 

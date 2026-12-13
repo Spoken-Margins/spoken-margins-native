@@ -137,7 +137,7 @@ final class SpeechHoldReachesTheAskTests: XCTestCase {
     func testAHeldLiveSessionMarginIsOwedAndTranscribedAfterAllow() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "held-live-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let filed = await worker.fileSpokenMarginAsQuick(
             marginId: "phone-1", audioPath: "interjections/phone-1.m4a", markedAt: Date(timeIntervalSince1970: 1_000),
             durationMs: 2_000, spokenOn: "phone")

@@ -157,15 +157,13 @@ struct ExperienceAddSourceFlow: View {
             }
             if FirstSession.shows(.spokenNote, isOn: firstSession, ownMarginCount: 0) {
                 // Spoken Note sits in a slim row of its own under the grid, so the tiles above keep their rows and
-                // every way in still fits on screen (#3217, #3108).
+                // every way in still fits on screen (#3217, #3108). At accessibility sizes the list is one column, so it
+                // takes the tiles' shape, icon above its words, and the column has one shape (#5754).
+                let stacked = dynamicTypeSize.isAccessibilitySize
+                let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
                 Button { choose(.spokenNote) } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: AddSourceTile.spokenNote.systemImage)
-                            .font(.title3)
-                            .foregroundStyle(AppColors.evergreen)
-                            .frame(width: 40, height: 40)
-                            .background(AppColors.softGreen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .accessibilityHidden(true)
+                    layout {
+                        AddSourceTileIcon(systemImage: AddSourceTile.spokenNote.systemImage)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(AddSourceTile.spokenNote.title)
                                 .font(.headline)
@@ -175,9 +173,9 @@ struct ExperienceAddSourceFlow: View {
                                 .foregroundStyle(AppColors.secondaryText)
                         }
                         .multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
+                        if !stacked { Spacer(minLength: 0) }
                     }
-                    .padding(12)
+                    .padding(stacked ? 14 : 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay { RoundedRectangle(cornerRadius: 18).stroke(AppColors.border) }
@@ -195,12 +193,7 @@ struct ExperienceAddSourceFlow: View {
     private func routeTile(_ tile: AddSourceTile, firstSession: Bool) -> some View {
         Button { choose(tile) } label: {
             VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: tile.systemImage)
-                    .font(.title3)
-                    .foregroundStyle(AppColors.evergreen)
-                    .frame(width: 40, height: 40)
-                    .background(AppColors.softGreen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .accessibilityHidden(true)
+                AddSourceTileIcon(systemImage: tile.systemImage)
                 Text(tile.title)
                     .font(.headline)
                     .foregroundStyle(AppColors.text)
@@ -520,6 +513,25 @@ struct ExperienceAddSourceFlow: View {
         case .failure(let error):
             model.reportImportFailure(error)
         }
+    }
+}
+
+/// A tile's icon in its green square. At accessibility sizes the square grows to 56 pt and the glyph stops at
+/// accessibility1 (about 31 pt), so the glyph keeps its share of the square instead of outgrowing it; below
+/// accessibility1 it is the 40 pt square it always was (#5754). Not `@ScaledMetric`, which would also grow it at xLarge.
+private struct AddSourceTileIcon: View {
+    let systemImage: String
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let side: CGFloat = dynamicTypeSize.isAccessibilitySize ? 56 : 40
+        Image(systemName: systemImage)
+            .font(.title3)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .foregroundStyle(AppColors.evergreen)
+            .frame(width: side, height: side)
+            .background(AppColors.softGreen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .accessibilityHidden(true)
     }
 }
 

@@ -12,8 +12,27 @@ public enum ElsewhereKind: String, Codable, CaseIterable, Sendable {
         case .meeting: "Meeting"
         case .audiobook: "Audiobook"
         case .paper: "Paper book"
-        case .other: "Something else"
+        case .other: "Lecture, video or something else"
         }
+    }
+
+    /// The order the kinds are offered in, on the start screen, the Kind menu and the Watch (#5628 Design, Default 9).
+    public static let shownOrder: [ElsewhereKind] = [.audiobook, .paper, .meeting, .other]
+
+    /// The kind's picture on the start tiles and in the Kind menu.
+    public var systemImage: String {
+        switch self {
+        case .meeting: "person.2"
+        case .audiobook: "headphones"
+        case .paper: "book"
+        case .other: "sparkles"
+        }
+    }
+
+    /// A session's title when the listener gave none (#5628 Design, Default 8): "Meeting session", and "Live session" for
+    /// the fourth kind, whose full name is too long to repeat in a title.
+    public var sessionTitle: String {
+        self == .other ? "Live session" : "\(label) session"
     }
 }
 

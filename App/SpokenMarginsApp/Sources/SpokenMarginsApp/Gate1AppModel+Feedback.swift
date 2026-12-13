@@ -62,7 +62,10 @@ extension Gate1AppModel {
         // A collection import's files report to it, and it shows one line when it is done (#3769).
         if libraryCollections.importCapture?.holds(event) == true { return }
         let replaced = feedbackEvent != nil
-        let accepted = feedbackEvent?.mayBeReplaced(by: event) ?? true
+        // A banner whose one button is already done says nothing the screen doesn't (#6208): Cole's pasted podcast showed
+        // "Added … Play now" over its own playing episode.
+        let alreadyDone = event.action?.isDone?() == true
+        let accepted = !alreadyDone && (feedbackEvent?.mayBeReplaced(by: event) ?? true)
         recordDeveloperDiagnostic(
             FeedbackShownEvent.kind(suppressed: !accepted),
             FeedbackShownEvent.fields(
@@ -73,6 +76,17 @@ extension Gate1AppModel {
         guard accepted else { return }
         feedbackEvent = event
     }
+
+    /// What the listener has in front of them, for a banner's done test (#6208).
+    var feedbackSurroundings: FeedbackBannerSurroundings.Context {
+        FeedbackBannerSurroundings.Context(
+            nowPlayingIsEmpty: nowPlayingIsEmpty,
+            playingItemId: snapshot.itemId,
+            openItemId: screen == .item ? selectedItem.id : screen == .playback ? snapshot.itemId : nil)
+    }
+
+    /// Whether the banner on screen has a button that is now done. The root watches it and dismisses that banner (#6208).
+    var feedbackActionIsDone: Bool { feedbackEvent?.action?.isDone?() == true }
 
     /// Drops the current event when it is about this item's own listen (a summary or a Margin transcription),
     /// so its Retry can't outlive the item when it moves to Recently Deleted or is deleted for good (#430).

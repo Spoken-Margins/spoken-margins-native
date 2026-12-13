@@ -200,7 +200,7 @@
     "design_ref": "#5876 Design 2026-12-10"
    },
    "status": "shipped",
-   "notes": "#5876: the bar at the bottom of the Add sheet ('Paste text or a link', with Paste inside it) replaces Paste & go's row. It calls the same decision table as the Library card (ClipboardLinkOffer.pasteResult), so a copied link, a typed link and copied text all add, and one banner offers the next step. It absorbs two features removed in the same PR: add-source-link (the Link or Podcast tile and form, whose Paste button only filled the field; the bar's field takes typed links, and a failed link can still hand off to Safari, PasteAndGoBar.swift:297) and add-paste-text (the Paste Text tile and form; the bar's Paste adds copied text). First-session Add sheet tiles become Find a Podcast plus Import from Files, with the bar (#5873 starts from that set). Opening the Add sheet 'settles' the Library card (ExperienceLibraryScreen.swift:282-286), except while the card is busy.",
+   "notes": "#5876: the bar at the bottom of the Add sheet ('Paste text or a link', with Paste inside it) replaces Paste & go's row. It calls the same decision table as the Library card (ClipboardLinkOffer.pasteResult), so a copied link, a typed link and copied text all add, and one banner offers the next step. It absorbs two features removed in the same PR: add-source-link (the Link or Podcast tile and form, whose Paste button only filled the field; the bar's field takes typed links, and a failed link can still hand off to Safari, PasteAndGoBar.swift:297) and add-paste-text (the Paste Text tile and form; the bar's Paste adds copied text). First-session Add sheet tiles become Find a Podcast plus Import from Files, with the bar (#5873 starts from that set). Opening the Add sheet 'settles' the Library card (ExperienceLibraryScreen.swift:282-286), except while the card is busy. #5754: at accessibility sizes the bar stays one row (capped at accessibility2) and every tile scrolls clear of it, the last tile stopping above the field; AccessibilityFixProofTests.testTheAddSheetKeepsEveryTileClearOfTheBarOnAnSE checks it at accessibility3 and accessibility5 on an SE. There the tile icons sit in 56 pt squares and Spoken Note takes the tile shape.",
    "role": "step"
   },
   {
@@ -1238,7 +1238,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Link or file opens the item with no Import step (ruling r01; #3291); Play on a fresh item with unheard friend Margins opens the arrival preview cover (flow-map e190, asked through arrivalPreviewDue). ▶ on a row of a friend's unstarted item opens it and asks the page's own condition; the preview shows when due (#5704, flow-map e193). 'From Cole' intro is FriendMarginsIntroViews.swift:5 (#3219). On a first launch it comes before the pick screen (FirstRunPickScreen.swift:7).",
+   "notes": "Link or file opens the item with no Import step (ruling r01; #3291); Play on a fresh item with unheard friend Margins opens the arrival preview cover (flow-map e190, asked through arrivalPreviewDue). ▶ on a row of a friend's unstarted item opens it and asks the page's own condition; the preview shows when due (#5704, flow-map e193). 'From Cole' intro is FriendMarginsIntroViews.swift:5 (#3219). On a first launch it comes before the pick screen (FirstRunPickScreen.swift:7). A friend's card shows only while it holds a Margin, a Listening Map or stops the listener can use (#5818). The Now card's buttons are never cut: first arrangement that fits (PinnedMarginCard.buttonArrangements, #5707).",
    "role": "step"
   },
   {
@@ -1636,7 +1636,7 @@
   {
    "id": "hidden-senders",
    "name": "Hidden senders and Margins (Show again)",
-   "job": "control what friends see about me",
+   "job": "control which friends' margins i hear",
    "use_cases": [
     "friends"
    ],
@@ -1670,7 +1670,7 @@
     "design_ref": null
    },
    "status": "merged-unproven",
-   "notes": "Appears only once something is hidden (HiddenSendersSettingsSection.swift:4-6), so it follows the flow. Hide itself is on the friend's Margin; #2846 open.",
+   "notes": "Appears only once something is hidden (HiddenSendersSettingsSection.swift:4-6), so it follows the flow. Hide itself is on the friend's Margin; #2846 open. A friend's card shows only while it holds a Margin, a Listening Map or stops the listener can use (#5818).",
    "role": "control"
   },
   {
@@ -2230,7 +2230,7 @@
     "design_ref": null
    },
    "status": "merged-unproven",
-   "notes": "Lock Screen card exists only while a live session runs (LiveSessionActivities.swift:62). #2481 open, ready, no Design comment.",
+   "notes": "Lock Screen card exists only while a live session runs (LiveSessionActivities.swift:62). #2481 open, ready, no Design comment. The running card goes stale at the session's 8-hour mark and reads \"Ended automatically\" (#5628).",
    "role": "step",
    "distinct_because": "works from the Lock Screen"
   },
@@ -2275,7 +2275,7 @@
     "design_ref": "#1989 Design 2026-12-03"
    },
    "status": "merged-unproven",
-   "notes": "A tile in the Add sheet on a fresh install ('Margins on a meeting or book', ExperiencePresentation.swift:128). Also offered by the destination sheet's More to try 'meetings' row (MarginDestinationMoreToTry.swift:25). Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift).",
+   "notes": "A tile in the Add sheet on a fresh install ('Margins on a meeting or book', ExperiencePresentation.swift:128). Also offered by the destination sheet's More to try 'meetings' row (MarginDestinationMoreToTry.swift:25). Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift). A session nobody ended ends itself 8 hours after its start, at its last Margin, and says \"Ended automatically\" (#5628, LiveSessionAutoEnd.swift); no Resume after it. The fourth kind is \"Lecture, video or something else\" (stored value `other`), titled \"Live session\".",
    "role": "step",
    "distinct_because": "captures while the meeting happens; the others import afterward"
   },

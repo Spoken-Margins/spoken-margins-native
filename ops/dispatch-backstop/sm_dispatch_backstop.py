@@ -57,15 +57,23 @@ WORKFLOWS = {
 
 # workflow file -> its fixed daily slots (UTC "HH:MM"), for jobs that must run near a time of day, not merely every so
 # often. Keep in step with the `schedule:` crons in each file (scripts/tests/test_scheduled_workflows.py holds them to
-# it). main-t3's every-3-hours ticks are the interval above; only its two fixed ticks before the phone builds are here.
+# it; a SERVER_ONLY workflow has none). main-t3's every-3-hours ticks are the interval above; only its two fixed ticks before the phone builds are here.
 SLOTS = {
     'phone-build.yml': ('12:00', '21:30'),
     'main-t3.yml': ('13:30', '22:30'),
+    'testflight-owner.yml': ('10:00', '22:00'),
 }
 # A slot is overdue this long after its time with no run since (#5154: "more than an hour overdue"). A run created up
 # to SLOT_EARLY before the slot covers it: a hand-started or interval run just before the slot built the same commit.
 SLOT_GRACE = dt.timedelta(minutes=60)
 SLOT_EARLY = dt.timedelta(minutes=30)
+# Workflows with no `schedule:` at all: this timer is their only clock, so a slot is due at its time with no grace
+# (owner, 2026-12-11, on #6036: "server only"). GitHub dropped testflight-owner's first slot that morning.
+SERVER_ONLY = {'testflight-owner.yml'}
+
+
+def slot_grace(workflow: str) -> dt.timedelta:
+    return dt.timedelta(0) if workflow in SERVER_ONLY else SLOT_GRACE
 
 
 def watched() -> list[str]:
@@ -182,22 +190,24 @@ def missed_slot(now: dt.datetime, slots, run: dict | None, grace: dt.timedelta =
     return slot
 
 
-def decide_slots(now: dt.datetime, slots, run: dict | None) -> tuple[bool, str]:
+def decide_slots(now: dt.datetime, slots, run: dict | None, grace: dt.timedelta = SLOT_GRACE) -> tuple[bool, str]:
     """(dispatch?, why) for a fixed-slot workflow. A run still queued or running is never dispatched over."""
     if run is not None and run.get('status') in UNFINISHED:
         return False, f"last run ({run.get('event')}) is still {run['status']}"
-    slot = missed_slot(now, slots, run)
+    slot = missed_slot(now, slots, run, grace)
     last = 'no worked run yet' if run is None else f"last run {run['created_at']} ({run.get('event')})"
     if slot is None:
-        return False, f'{last} covers the {due_slot(now, slots):%H:%M} slot'
+        return False, f'{last} covers the {due_slot(now, slots, grace):%H:%M} slot'
     late = int((now - slot).total_seconds() // 60)
     return True, f'{last}; the {slot:%H:%M} slot is {late}m past with no run'
 
 
-def decide_both(now: dt.datetime, interval: int | None, slots, run: dict | None) -> tuple[bool, str]:
+def decide_both(now: dt.datetime, interval: int | None, slots, run: dict | None,
+                grace: dt.timedelta = SLOT_GRACE) -> tuple[bool, str]:
     """An interval workflow, a slot workflow, or both (main-t3): dispatch when either says so, once."""
     reasons = []
-    for go, why in ([decide(now, interval, run)] if interval else []) + ([decide_slots(now, slots, run)] if slots else []):
+    for go, why in (([decide(now, interval, run)] if interval else [])
+                    + ([decide_slots(now, slots, run, grace)] if slots else [])):
         if go:
             return True, why
         reasons.append(why)
@@ -214,7 +224,8 @@ def tick(token, now: dt.datetime, out=sys.stdout, dry_run: bool = False, get=gh,
     workflows, slots = workflows or {}, slots or {}
     for workflow in dict.fromkeys([*workflows, *slots]):
         try:
-            go, why = decide_both(now, workflows.get(workflow), slots.get(workflow), newest_run(workflow, token, get))
+            go, why = decide_both(now, workflows.get(workflow), slots.get(workflow), newest_run(workflow, token, get),
+                                  slot_grace(workflow))
             if not go:
                 print(f'{stamp} {workflow} skipped: {why}', file=out)
             elif dry_run:

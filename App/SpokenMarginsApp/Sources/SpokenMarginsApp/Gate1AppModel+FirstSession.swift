@@ -9,7 +9,7 @@ extension Gate1AppModel {
 
     /// This install started on this build or later with an empty Library and no earlier run. Never under unit tests.
     var isFirstSessionEligible: Bool {
-        !Self.isRunningUnitTests && UserDefaults.standard.bool(forKey: FirstSession.eligibleKey)
+        !Self.isRunningUnitTests && DefaultsCache.standard(FirstSession.eligibleKey).bool
     }
 
     /// Expert tools wait while this is on: the Add sheet's extra ways in, Listening options' chatbot panel.

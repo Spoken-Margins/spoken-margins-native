@@ -234,6 +234,15 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
                           itemId: "item-shared", receivedAt: Date(timeIntervalSince1970: 1_777_000_000))])
         try store.saveClub(club)
         await model.clubs.reloadRecords()
+        // A second Margin in the post: the report hides them one at a time, each with its own reload (#5818, burst).
+        let second = "margin-club-post-second"
+        try store.saveImportedCommentaryInterjection(ImportedCommentaryInterjection(
+            id: second, layerId: Self.layerId, packageScopedId: "margin-002", createdAt: Date(timeIntervalSince1970: 1_777_000_001),
+            anchorEvidence: PortableAnchorEvidence(anchorType: .text, exactText: "quiet mornings"), approvedTranscript: "And more"))
+        model.showMargin(second) // the hide store lives in Application Support: start clear, and leave it as found
+        defer { model.showMargin(second) }
+        let coordinator = try openTheItemWithAnasCard(model, store: store)
+        XCTAssertEqual(coordinator.importedLayers.first { $0.id == Self.layerId }?.margins.count, 2)
         let layer = try XCTUnwrap(try store.loadImportedCommentaryLayer(id: Self.layerId))
 
         await model.clubs.finishMarginReport(
@@ -241,8 +250,93 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(model.clubs.record(club.clubId)?.reportedPostNumbers, [1], "skipped on the club screen")
         XCTAssertTrue(model.hiddenSenders.isMarginHidden(Self.marginId), "hidden in the book and on every screen")
+        XCTAssertTrue(model.hiddenSenders.isMarginHidden(second), "every Margin of the reported post")
+        // #5818: the Test Desk saw Ana's card stay on the item screen with "No Margins here" after this report.
+        try await assertAnasCardGoes(model, coordinator: coordinator)
         await model.clubs.leave(club.clubId)
         XCTAssertNil(model.clubs.record(club.clubId), "Leave deleted the record")
         XCTAssertTrue(model.hiddenSenders.isMarginHidden(Self.marginId), "still hidden once Leave deleted the club's record")
+    }
+
+    /// #5818: "Hide this Margin" on a card's only Margin takes the card away; Show again brings it back.
+    func testHidingACardsLastMarginTakesTheCardAndShowAgainBringsItBack() async throws {
+        let (model, store, _) = try makeModel(routes: Routes())
+        let coordinator = try openTheItemWithAnasCard(model, store: store)
+        try await pollUntil { !model.replyBoxes.records.isEmpty } // the cards are worked out with the box records read
+
+        coordinator.send(.hideMargin(layerID: Self.layerId, marginID: Self.marginId))
+
+        try await assertAnasCardGoes(model, coordinator: coordinator)
+        model.showMargin(Self.marginId)
+        try await pollUntil { coordinator.importedLayers.contains { $0.id == Self.layerId } }
+        XCTAssertEqual(coordinator.importedLayers.first { $0.id == Self.layerId }?.margins.map(\.id), [Self.marginId])
+    }
+
+    /// The audits of #6138 on 59125c7 and #6140 on fb64991: an answer through a reply box is its own layer, and its card's
+    /// About holds "Report this answer" and "Stop answers through this link". The card goes with its last visible Margin,
+    /// as the #5818 Design says, and the item's ⋯ menu keeps offering both controls (`replyAnswerEntries`); once answers
+    /// are stopped it still offers the report.
+    func testAReplyBoxsAnswerLosesItsCardButTheMenuKeepsStopAndReport() async throws {
+        let routes = Routes()
+        routes.answer("close", 204)
+        let (model, store, record) = try makeModel(routes: routes)
+        let coordinator = try openTheItemWithAnasCard(model, store: store)
+        try await pollUntil { !model.replyBoxes.records.isEmpty }
+        try await pollUntil { !coordinator.replyAnswerEntries.isEmpty }
+        XCTAssertEqual(coordinator.replyAnswerEntries.map(\.id), [Self.layerId], "offered while the card shows too")
+
+        coordinator.send(.hideMargin(layerID: Self.layerId, marginID: Self.marginId))
+
+        try await assertAnasCardGoes(model, coordinator: coordinator)
+        let entry = try XCTUnwrap(coordinator.replyAnswerEntries.first { $0.id == Self.layerId }, "the menu keeps the answer")
+        XCTAssertEqual(entry.boxId, record.boxId)
+        XCTAssertTrue(entry.canStop, "Stop answers through this link is offered while the box is open")
+
+        await model.replyBoxes.stopAnswers(boxId: record.boxId)
+
+        XCTAssertEqual(try store.loadReplyBox(id: record.boxId)?.closed, true)
+        try await pollUntil { coordinator.replyAnswerEntries.first { $0.id == Self.layerId }?.canStop == false }
+        XCTAssertFalse(coordinator.importedLayers.contains { $0.id == Self.layerId }, "still no empty card")
+    }
+
+    /// #5818: the last Margin's confirm carries "Hide this sender", since the card that held the sender's own button goes.
+    func testHideThisSenderFromTheLastMarginsConfirmTakesTheCard() async throws {
+        let (model, store, _) = try makeModel(routes: Routes())
+        let ana = "0123456789abcdef0123456789abcdef"
+        model.showSender(ana) // the hide store lives in Application Support: start clear, and leave it as found
+        defer { model.showSender(ana) }
+        let coordinator = try openTheItemWithAnasCard(model, store: store, senderId: ana)
+        XCTAssertEqual(coordinator.importedLayers.first { $0.id == Self.layerId }?.senderId, ana, "the confirm offers it")
+
+        coordinator.send(.hideSender(layerID: Self.layerId))
+
+        try await assertAnasCardGoes(model, coordinator: coordinator)
+        XCTAssertTrue(model.hiddenSenders.isHidden(ana))
+    }
+
+    /// Saves the item Ana's answer is on, opens it, and returns its sharing coordinator showing Ana's card with the Margin.
+    private func openTheItemWithAnasCard(
+        _ model: Gate1AppModel, store: SQLiteSessionStore, senderId: String? = nil
+    ) throws -> Build23SharingCoordinator {
+        try store.saveItem(Item(id: "item-shared", title: "Essay", mediaType: "text", text: "Quiet mornings are best.",
+            externalReference: nil, status: "ready"))
+        var layer = try XCTUnwrap(try store.loadImportedCommentaryLayer(id: Self.layerId))
+        layer.itemId = "item-shared"
+        layer.senderId = senderId
+        try store.saveImportedCommentaryLayer(layer)
+        model.openItem(id: "item-shared")
+        XCTAssertEqual(model.activeItemId, "item-shared")
+        let coordinator = Build23SharingCoordinator(model: model)
+        // `contains`, not `first`: the club-report test adds a second Margin, and the card orders them by place.
+        let margins = coordinator.importedLayers.first { $0.id == Self.layerId }?.margins.map(\.id) ?? []
+        XCTAssertTrue(margins.contains(Self.marginId), "Ana's card shows her Margin before the hide")
+        return coordinator
+    }
+
+    /// The item reloads in the background after a hide: wait for Ana's Margin to leave it, then her card must be gone too.
+    private func assertAnasCardGoes(_ model: Gate1AppModel, coordinator: Build23SharingCoordinator) async throws {
+        try await pollUntil { model.selectedItem.importedCommentaryInterjections[Self.layerId, default: []].isEmpty }
+        await model.settleItemReload()
+        XCTAssertFalse(coordinator.importedLayers.contains { $0.id == Self.layerId }, "no card from Ana, not an empty one")
     }
 }

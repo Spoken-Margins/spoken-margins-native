@@ -3,7 +3,7 @@
 
 The launchd jobs `phone-build` and `daily-phone-plan` used to run from the owner's development checkout. On
 2026-10-21 a session left it on `ws/810-clipped-page-voiceover`: the phone-build job ran code from before #2361 and
-the `phone-plan` binary was missing there. The two jobs now run from the ops checkout (`~/SpokenMarginsOps/repo`,
+the `phone-plan` binary was missing there. (The phone-build job was retired on 2026-12-12, #6203; phone builds are by hand.) The jobs now run from the ops checkout (`~/SpokenMarginsOps/repo`,
 the one `codex-audit` and `integration-run` already use), and this module keeps that checkout on `origin/main`:
 
     pin(repo)                    fetch `main`, then move the checkout to it, detached, whatever it was on

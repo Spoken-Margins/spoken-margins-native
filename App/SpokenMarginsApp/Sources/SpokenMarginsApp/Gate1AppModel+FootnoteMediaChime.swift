@@ -36,7 +36,7 @@ final class FootnoteMediaChimeController {
 
 extension Gate1AppModel {
     private var footnoteModeSetting: FootnoteMode {
-        FootnoteMode(storedValue: UserDefaults.standard.string(forKey: FootnoteMode.storageKey))
+        FootnoteMode(storedValue: DefaultsCache.standard(FootnoteMode.storageKey).string)
     }
 
     /// The item and file of a prepared article playing as media, or nil for anything else. The file's identity is the

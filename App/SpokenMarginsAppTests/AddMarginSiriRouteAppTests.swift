@@ -25,7 +25,7 @@ final class AddMarginSiriRouteAppTests: XCTestCase {
     }
 
     private func runningWorker(kind: ElsewhereKind = .audiobook, title: String = "") async throws -> LiveSessionFileWorker {
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await files.save(LiveSession(id: "live", kind: kind, title: title, startedAt: t0), generation: 1)
         return files
     }
@@ -79,7 +79,7 @@ final class AddMarginSiriRouteAppTests: XCTestCase {
     func testWithNoLiveSessionThePlayerStillTakesIt() async throws {
         let model = makeModel()
         model.startItem(id: "item-pill")
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let name = try await AddMarginShortcutAction.perform(text: "on the item", toItemId: nil, in: model, files: files)
         XCTAssertFalse(name.isEmpty)
         XCTAssertNotEqual(name, "your audiobook session")
@@ -90,7 +90,7 @@ final class AddMarginSiriRouteAppTests: XCTestCase {
     func testNothingRunningKeepsTheMarginInAQuickSession() async throws {
         let model = makeModel()
         XCTAssertFalse(model.hasActiveSession)
-        let files = LiveSessionFileWorker(root: root)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let name = try await AddMarginShortcutAction.perform(text: "while another app plays", toItemId: nil, in: model, files: files, now: t0)
         XCTAssertEqual(name, "a quick session in your Library")
         XCTAssertEqual(SiriMarginRoute.confirmation(named: name), "Margin added to a quick session in your Library.")

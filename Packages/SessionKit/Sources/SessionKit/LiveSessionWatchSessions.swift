@@ -21,6 +21,8 @@ public enum LiveSessionWatchSessions {
         case replaced
         /// Made from a Watch Margin that named a session the phone hadn't heard of; its start is still to come.
         case placeholder
+        /// Nobody ended it: it ran 8 hours past its start and ended itself at its last Margin (#5628, `LiveSessionAutoEnd`).
+        case auto
     }
 
     /// End notes go to the Watch for this long.
@@ -123,7 +125,10 @@ public enum LiveSessionWatchSessions {
     /// The phone's Live Activity, the Live row and the session screen offer Resume exactly while this is in the future.
     public static func resumableUntil(id: String, sessions: [String: LiveSession]) -> Date? {
         guard let session = sessions[id], session.savedItemId == nil || session.isAppendedToBook, session.isQuick != true,
-              let end = session.endedAt, session.endReason != EndReason.placeholder.rawValue else { return nil }
+              let end = session.endedAt, session.endReason != EndReason.placeholder.rawValue,
+              // An automatic end offers no Resume (#5628 Design, Default 2): the 8 hours run from the start, so a resumed
+              // session would end again at once.
+              session.endReason != EndReason.auto.rawValue else { return nil }
         // Another named session started since it ended: that one is what the listener is doing.
         // A later session already appended to a book counts too (#1989): only a book's last block can be taken back off,
         // so Resume of an earlier one would append it a second time.
@@ -164,7 +169,7 @@ public enum LiveSessionWatchSessions {
             recentlyEnded = sessions
                 .filter { session in
                     guard session.isQuick != true, session.savedItemId == nil || session.isAppendedToBook, let end = session.endHeardAt,
-                          session.endReason != EndReason.placeholder.rawValue else { return false }
+                          session.endReason != EndReason.placeholder.rawValue, session.endReason != EndReason.auto.rawValue else { return false }
                     let since = now.timeIntervalSince(end)
                     return since >= 0 && since <= WatchContract.resumeWindow
                 }
@@ -197,7 +202,7 @@ public enum LiveSessionWatchSessions {
 
     private static func name(_ session: LiveSession) -> String {
         let title = session.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return title.isEmpty ? session.kind.label : title
+        return title.isEmpty ? session.kind.sessionTitle : title
     }
 
     private static func endWords(_ ended: LiveSession, by later: LiveSession) -> String {

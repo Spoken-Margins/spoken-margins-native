@@ -84,7 +84,7 @@ extension Gate1AppModel {
     /// The catalog entries the drawer followed, by entry id → source id. Read for the hide reconcile and for the entry
     /// id a hide records.
     private var drawerRecordedSourceIds: [String: String] {
-        UserDefaults.standard.dictionary(forKey: CatalogDrawerModel.followedSourcesKey) as? [String: String] ?? [:]
+        DefaultsCache.standard(CatalogDrawerModel.followedSourcesKey).object as? [String: String] ?? [:]
     }
 
     /// A followed source is never hidden: each time the subscriptions are published, any hide that matches one goes.

@@ -219,6 +219,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const lastSave = useRef(0);
   const lastMirror = useRef(0);
   const pendingSeek = useRef<number | undefined>(undefined);
+  // The seek that puts a loaded source at `pendingSeek` is the page's own, not the listener's: a new copy of the same
+  // episode (#6017) landing a little short of where it was is not going back over a friend's Margin there (#5714).
+  const restoringSeek = useRef(false);
   // Margins waiting for the loaded audio's length, to be placed on it (OpenOptions.placeMargins).
   const placement = useRef<{ id: string; episode: Episode; place: NonNullable<OpenOptions['placeMargins']> } | undefined>(undefined);
   const [arrived, setArrived] = useState<Arrived>();
@@ -1220,6 +1223,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           keepFirstLength(audio.duration);
           placeWhenLengthKnown(audio);
           if (pendingSeek.current !== undefined) {
+            restoringSeek.current = true;
             audio.currentTime = Math.min(pendingSeek.current, Number.isFinite(audio.duration) ? audio.duration : pendingSeek.current);
             pendingSeek.current = undefined;
           }
@@ -1236,7 +1240,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           stopReading();
           const asked = pendingStartRef.current;
           if (asked && !startSurvivesSeek(asked.seekTo, event.currentTarget.currentTime)) pendingStartRef.current = undefined;
-          goingBack.current.wentBack(crossing.current.position, event.currentTarget.currentTime);
+          // Opening an episode says itself what it went back over (open, above); a source swap goes back over nothing.
+          if (restoringSeek.current) restoringSeek.current = false;
+          else goingBack.current.wentBack(crossing.current.position, event.currentTarget.currentTime);
           crossing.current.seeking(event.currentTarget.currentTime);
           comeUp.current.clear();
         }}

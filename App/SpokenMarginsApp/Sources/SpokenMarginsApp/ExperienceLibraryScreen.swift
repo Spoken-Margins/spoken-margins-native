@@ -134,6 +134,7 @@ struct ExperienceLibraryScreen: View {
             List {
                 if clipboardLink.showsCard {
                     ClipboardLinkOfferCard(clipboard: clipboardLink)
+                        .feedbackBannerKeepClear() // an "Added …" banner sits above the card, never on its Paste (#6208)
                         .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
                 }
 

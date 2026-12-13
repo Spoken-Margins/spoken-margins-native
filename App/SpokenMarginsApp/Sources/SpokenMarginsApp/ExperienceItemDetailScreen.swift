@@ -61,6 +61,8 @@ struct ExperienceItemDetailScreen: View {
     @State private var makesDraftOf = false
     /// The friend help, from a friend's episode whose download failed (#5268).
     @State private var helpTopic: FriendHelpTopic?
+    /// "Report this answer" or "Stop answers through this link" picked in the ⋯ menu (#5818).
+    @State private var replyAnswerAction: ReplyAnswerMenuAction?
     /// Whether the open item is a PDF, so the menu offers "Export PDF with Margins" (#4338). Looked up off the main thread
     /// when the item opens, with the kept copy of its file when this iPhone holds one (`keptPDFOriginal`). With no copy
     /// the sheet asks the listener to choose the file (PR 6).
@@ -388,6 +390,9 @@ struct ExperienceItemDetailScreen: View {
                 .accessibilityHint("Opens the share page in your browser, where you can report this link.")
                 .accessibilityIdentifier("item.reportLink.\(entry.id)")
             }
+            // An answer through one of this phone's reply boxes: its card's report and stop controls, here as well, since
+            // the card goes with the answer's last visible Margin (#5818).
+            ReplyAnswerMenuSections(entries: sharingCoordinator.replyAnswerEntries, action: $replyAnswerAction)
             if !model.selectedItem.id.isEmpty {
                 Button("Move to Recently Deleted", systemImage: "trash", role: .destructive) {
                     confirmsTrash = true
@@ -400,6 +405,9 @@ struct ExperienceItemDetailScreen: View {
                 .frame(width: 44, height: 44)
         }
         .accessibilityLabel("\(model.selectedItem.sourceNoun.capitalized) options")
+        // One fixed id whatever the source is called, so tests and the Test Desk open the menu by id, not by its
+        // noun-dependent label (#5755).
+        .accessibilityIdentifier(ItemOptionsMenu.identifier)
     }
 
     /// The tasks and observers that follow the item shown.
@@ -470,6 +478,7 @@ struct ExperienceItemDetailScreen: View {
                 MakeDraftOfSheet(itemId: model.selectedItem.id).environmentObject(model)
             }
             .trackedSheet(item: $helpTopic) { FriendHelpScreen(focus: $0) }
+            .replyAnswerMenuPresentations($replyAnswerAction, replyBoxes: sharingCoordinator.replyBoxes)
         )
             .alert("Which episode is this?", isPresented: $asksForEpisodeLink) {
                 TextField("Episode link", text: $episodeLinkText)
@@ -1373,7 +1382,9 @@ struct ExperienceItemDetailScreen: View {
 
     private var downloadFailedUnderFriendsMargins: Bool {
         switch model.selectedPodcastDownloadState {
-        case .failed, .evicted: return !sharingCoordinator.importedLayers.isEmpty
+        // Follows visible friend Margins (#5818 Design, Default 7): a card kept for its About alone (a Listening Map, an
+        // open reply box) has nothing to hear, so the plain download-failed row shows.
+        case .failed, .evicted: return sharingCoordinator.importedLayers.contains { !$0.margins.isEmpty }
         default: return false
         }
     }
@@ -1762,4 +1773,9 @@ private struct MarginsLinkStyleModifier: ViewModifier {
                 .tint(AppColors.evergreen)
         }
     }
+}
+
+/// The item screen's options menu (⋯) as tests and the Test Desk find it (#5755).
+enum ItemOptionsMenu {
+    static let identifier = "item.options.menu"
 }

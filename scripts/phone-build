@@ -4,10 +4,10 @@
 Usage:
   scripts/phone-build                 build the trunk's tip now (origin/main)
   scripts/phone-build --commit <sha>  build that commit instead
-  scripts/phone-build --if-changed    coalesce changed tips to hourly (or sooner after integration PASS)
+  scripts/phone-build --if-changed    coalesce changed tips to hourly (was the launchd poll's flag; that job was retired 2026-12-12, #6203)
   scripts/phone-build --plan-only     rewrite latest's test-plan.md against the build installed now
   scripts/phone-build --source hosted take the GitHub-hosted build instead of building here (#2357)
-  scripts/phone-build --no-tests      build origin/main's tip here now, running no tests and skipping the main-t3 gate
+  scripts/phone-build --no-tests      build here now, running no tests; still only a commit main-t3 and release-launch passed
 
 --no-tests is the owner's "just build it" button (scripts/phone-build-now.command, his Desktop shortcut, 2026-11-25).
 It always builds on this Mac and runs no host tests, simulator build or slow tier. Since #6028 it still builds only a
@@ -17,8 +17,8 @@ app still gets every check of the .app itself. build.json and the test plan say 
 build as tested.
 
 Where the build comes from (#2357): `--source mac` (the default) builds here, as below. `--source hosted`, or
-SM_PHONE_SOURCE=hosted, or the word `hosted` in ~/SpokenMargins-phone/source (so the launchd job switches
-without a reinstall), runs no xcodebuild: it takes the newest unexpired artifact of a successful
+SM_PHONE_SOURCE=hosted, or the word `hosted` in ~/SpokenMargins-phone/source (so a by-hand run switches
+without a flag), runs no xcodebuild: it takes the newest unexpired artifact of a successful
 .github/workflows/phone-build.yml run on the trunk (schedule or by hand), downloads it with `gh run download`,
 gives it the same checks (provisioning profile, codesign --verify, commit in Info.plist) and writes the same
 folder, build.json and test plan, so the Desktop installer is unchanged. Hosted builds come twice a day, before
@@ -1905,8 +1905,8 @@ def request_journeys(sha: str) -> None:
 def source() -> str:
     """Where the phone build comes from: `mac` (build here) or `hosted` (download .github/workflows/phone-build.yml's).
 
-    SM_PHONE_SOURCE wins, then the first word of ~/SpokenMargins-phone/source, then `mac`. The file lets the
-    launchd job switch without being reinstalled; deleting it goes back to building here."""
+    SM_PHONE_SOURCE wins, then the first word of ~/SpokenMargins-phone/source, then `mac`. The file lets a
+    by-hand run switch without a flag; deleting it goes back to building here."""
     chosen = os.environ.get('SM_PHONE_SOURCE', '').strip()
     if not chosen:
         try:
@@ -2344,7 +2344,7 @@ def main(argv) -> int:
     parser.add_argument('--commit', help='build this commit instead of the trunk\'s tip')
     parser.add_argument('--if-changed', action='store_true', help='coalesce changed tips to hourly, or after integration PASS')
     parser.add_argument('--no-tests', action='store_true',
-                        help='build here now with no tests and no main-t3 gate (the owner\'s Desktop shortcut)')
+                        help='build here now with no tests; still gated on main-t3 and release-launch (the owner\'s Desktop shortcut)')
     parser.add_argument('--plan-only', action='store_true', help="rewrite latest's test-plan.md and stop")
     parser.add_argument('--source', choices=SOURCES,
                         help='mac builds here; hosted downloads the GitHub-hosted build (default: SM_PHONE_SOURCE, '

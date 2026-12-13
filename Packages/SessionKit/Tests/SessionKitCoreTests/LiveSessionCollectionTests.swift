@@ -37,7 +37,7 @@ final class LiveSessionCollectionTests: XCTestCase {
     func testTodaysCurrentFileIsTakenInWithoutLoss() async throws {
         try writeTodaysCurrent()
         let legacy = try XCTUnwrap(LiveSessionStore.load(from: root))
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
 
         let running = await worker.runningSession()
         XCTAssertEqual(running, legacy)
@@ -68,7 +68,7 @@ final class LiveSessionCollectionTests: XCTestCase {
 
     func testTheBuildBeforeThisOneStillReadsCurrentJSONAfterThisBuildWritesIt() async throws {
         try writeTodaysCurrent()
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let loaded = await worker.runningSession()
         var session = try XCTUnwrap(loaded)
         var watch = session.margin(id: "watch-w2", text: "", markedAt: t0.addingTimeInterval(400))
@@ -105,13 +105,13 @@ final class LiveSessionCollectionTests: XCTestCase {
 
     func testADeletedSessionInCurrentJSONStaysDeleted() async throws {
         try writeTodaysCurrent()
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         _ = await worker.runningSession()
         await worker.discard(sessionId: "live-7c1f", generation: 1)
         XCTAssertNil(LiveSessionStore.load(from: root), "the earlier build no longer sees it either")
 
         try writeTodaysCurrent() // a stale copy comes back
-        let again = LiveSessionFileWorker(root: root)
+        let again = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let running = await again.runningSession()
         XCTAssertNil(running)
         let deletions = await again.currentDeletions()
@@ -119,7 +119,7 @@ final class LiveSessionCollectionTests: XCTestCase {
     }
 
     func testCurrentJSONHoldsTheRunningNamedSessionNeverAQuickOne() async throws {
-        let worker = LiveSessionFileWorker(root: root, makeId: { "q" })
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root, makeId: { "q" })
         _ = await worker.fileMarks([t0], now: t0)
         XCTAssertNil(LiveSessionStore.load(from: root))
 
@@ -158,7 +158,7 @@ final class LiveSessionCollectionTests: XCTestCase {
         try collection.save(LiveSession(id: "left-ended", startedAt: t0.addingTimeInterval(60)))
         try collection.writeLegacyMirror(collection.loadAll())
         XCTAssertTrue(FileManager.default.fileExists(atPath: currentURL.path), "the setup wrote current.json")
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let inbox = try XCTUnwrap(worker.inboxDirectory)
         try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
         try Data("waiting".utf8).write(to: inbox.appending(path: "m1.json"))
@@ -172,7 +172,7 @@ final class LiveSessionCollectionTests: XCTestCase {
         XCTAssertEqual(collection.loadAll(), [])
         XCTAssertFalse(FileManager.default.fileExists(atPath: currentURL.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: inbox.appending(path: "m1.json").path))
-        let freshWorker = LiveSessionFileWorker(root: root)
+        let freshWorker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let summaries = await freshWorker.summaries()
         XCTAssertEqual(summaries, [], "the Library's Live row has nothing to show")
         XCTAssertTrue(FileManager.default.fileExists(atPath: neighbour.appending(path: "ui-test-episode.caf").path))

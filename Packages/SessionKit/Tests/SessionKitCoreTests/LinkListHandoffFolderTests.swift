@@ -218,4 +218,61 @@ final class LinkListHandoffFolderTests: XCTestCase {
         XCTAssertEqual(drained.title, "Morning brief, November 23")
         XCTAssertEqual(drained.entries.map(\.follow), [false, true])
     }
+
+    // MARK: #6189 the whole list survives the folder
+
+    /// A list with stops (#5475), `by`, a `followList` (#5474), a brought-in item's stops with no url, and a field no
+    /// build knows yet. The Shortcut route used to re-encode it and drop all but urls, titles and follow flags.
+    static let stopsList = """
+    {"schemaVersion":"spoken-margins.link-list.v1","title":"Space news","by":"Claude","followList":"Space shows",
+     "laterField":{"kept":true},
+     "entries":[
+      {"url":"https://example.org/a","title":"A","stops":[{"quote":"The case for a fast takeoff rests almost entirely on one assumption","note":"Why"}]},
+      {"title":"My own PDF","stops":[{"quote":"Every orbit we have measured since then has bent the same way","note":"The turn"}]},
+      {"url":"https://feeds.example.org/space.xml","follow":true}]}
+    """
+
+    func testAListReadFromJSONKeepsItsStopsByAndFollowListThroughTheFolder() throws {
+        guard case .linkList(let list) = LinkListFile.recognize(Data(Self.stopsList.utf8)) else { return XCTFail("fixture must read") }
+        XCTAssertEqual(list.stopReply?.stopCount, 2)
+        XCTAssertEqual(list.followList, "Space shows")
+
+        let folder = LinkListHandoffFolder(baseDirectory: base)
+        let saved = try folder.save(list)
+        guard case .linkList(let back) = folder.read(saved) else { return XCTFail("the saved file must read back as a list") }
+        XCTAssertEqual(back.stopReply?.stopCount, 2, "the stops arrive")
+        XCTAssertEqual(back.stopReply?.by, "Claude", "the list's by arrives")
+        XCTAssertEqual(back.followList, "Space shows", "the Following collection name arrives")
+        XCTAssertEqual(back, list, "the app reads the same list the Shortcut read")
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: saved.url)) as? [String: Any])
+        XCTAssertNotNil(object["laterField"], "a field a later version adds is kept")
+    }
+
+    func testAListBuiltInCodeIsStillWrittenInTheOldShape() throws {
+        let folder = LinkListHandoffFolder(baseDirectory: base)
+        let saved = try folder.save(list())
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: saved.url)) as? [String: Any])
+        XCTAssertEqual(Set(object.keys), ["schemaVersion", "title", "entries"])
+    }
+
+    func testASourceThatNoLongerMatchesTheListIsNotWritten() throws {
+        guard case .linkList(var list) = LinkListFile.recognize(Data(Self.stopsList.utf8)) else { return XCTFail("fixture must read") }
+        list.entries.removeFirst()
+        let folder = LinkListHandoffFolder(baseDirectory: base)
+        let saved = try folder.save(list)
+        guard case .linkList(let back) = folder.read(saved) else { return XCTFail("the saved file must read back as a list") }
+        XCTAssertEqual(back.entries, list.entries, "the list as changed is saved, not its stale source")
+    }
+
+    func testAFileAnOlderBuildWroteStillReads() throws {
+        let folder = LinkListHandoffFolder(baseDirectory: base)
+        let directory = base.appendingPathComponent(LinkListHandoffFolder.directoryName, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let name = "20261210T060000Z-0b6f0c7e-1f7a-4d0e-9a51-3c1e2f4a5b6c.json"
+        let old = #"{"entries":[{"title":"A","url":"https://example.com/a"},{"follow":true,"url":"https://example.com/feed"}],"schemaVersion":"spoken-margins.link-list.v1","title":"Morning brief"}"#
+        try Data(old.utf8).write(to: directory.appendingPathComponent(name))
+        let entry = try XCTUnwrap(folder.pending().first)
+        guard case .linkList(let back) = folder.read(entry) else { return XCTFail("an older build's file must still read") }
+        XCTAssertEqual(back, list())
+    }
 }

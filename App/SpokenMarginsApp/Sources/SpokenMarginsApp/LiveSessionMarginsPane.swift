@@ -19,7 +19,7 @@ struct LiveSessionMarginsPane: View {
         let rows = LiveSessionMarginsList.rows(for: session)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 8) {
-                Text(session.title.isEmpty ? "\(session.kind.label) session" : session.title)
+                Text(session.title.isEmpty ? session.kind.sessionTitle : session.title)
                     .font(.subheadline)
                     .foregroundStyle(AppColors.watchSecondary)
                     .lineLimit(1)

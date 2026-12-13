@@ -2610,15 +2610,15 @@ public final class SessionEngine {
             publishPlaybackStart(for: session, phase: session.phase)
             return snapshot
         }
-        let count = try repository.loadInterjections(sessionId: session.id).count + 1
         let item = try? repository.loadItem(id: session.itemId)
         let redirectable = marginRedirect != nil
         // A thought saved while hearing the week goes to its source with no evidence of its own (#5630).
         let shouldCapturePostResumePodcastEvidence = !redirectable && targetType == .item
             && anchor.mediaTimeMs != nil
             && item.map(Self.isNativeAudioSource) == true
-        var interjection = Interjection(
-            id: Interjection.makeId(number: count, targetType: targetType),
+        // The id is picked as the Margin is stored, past every id the session holds, live or set aside (#6182).
+        let unsaved = Interjection(
+            id: "",
             itemId: session.itemId,
             sessionId: session.id,
             targetType: targetType,
@@ -2644,8 +2644,17 @@ public final class SessionEngine {
                 : nil,
             replyTo: recordingReplyTo
         )
-        if let redirected = marginRedirect?(interjection) { interjection = redirected }
-        try MainThreadOperationLabels.shared.scoped("finish.store") { try repository.saveInterjection(interjection) }
+        // A thought redirected to the week's source (#5630) carries its own unique id; a Margin kept here gets its id as
+        // it is stored, past every id the session holds, live or set aside (#6182).
+        let interjection: Interjection
+        if let redirected = marginRedirect?(unsaved) {
+            try MainThreadOperationLabels.shared.scoped("finish.store") { try repository.saveInterjection(redirected) }
+            interjection = redirected
+        } else {
+            interjection = try MainThreadOperationLabels.shared.scoped("finish.store") {
+                try NewMarginId.store(unsaved, in: repository)
+            }
+        }
         removeRecordingDraft()
         closedRecordingRef = nil // owned by a Margin now; a later failure must not store it again
         lastMediaPercentageRepair = nil

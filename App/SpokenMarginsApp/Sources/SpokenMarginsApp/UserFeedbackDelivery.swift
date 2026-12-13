@@ -87,3 +87,54 @@ extension EnvironmentValues {
         set { self[FeedbackBannerHoldKey.self] = newValue }
     }
 }
+
+/// The controls a floating banner must not cover, such as a Paste (#6208). Each says here that it is on screen; while any
+/// is, the root's floating banner steps aside and the first of them draws the banner right above itself
+/// (`FeedbackBannerSurroundings.placement`). One shared list, not an environment value: the Library sits in the tab view,
+/// and the second try (0428472) never moved there.
+@MainActor
+@Observable
+final class FeedbackKeepClearRegistry {
+    static let shared = FeedbackKeepClearRegistry()
+
+    /// In the order they came on screen; the first draws the banner.
+    private(set) var onScreen: [UUID] = []
+
+    var isEmpty: Bool { onScreen.isEmpty }
+
+    func set(_ id: UUID, onScreen shown: Bool) {
+        if shown { if !onScreen.contains(id) { onScreen.append(id) } } else { onScreen.removeAll { $0 == id } }
+    }
+}
+
+/// Marks a control the floating banner must keep clear of, and draws the banner above it while it is on screen (#6208).
+@MainActor
+private struct FeedbackBannerKeepClear: ViewModifier {
+    @EnvironmentObject private var model: Gate1AppModel
+    @State private var id = UUID()
+    private let registry = FeedbackKeepClearRegistry.shared
+
+    /// The banner this control draws: only the first control on screen draws it, and only what would otherwise float.
+    private var banner: UserFeedbackEvent? {
+        guard registry.onScreen.first == id, !model.recordingNavigationIsLocked, model.playbackFeedbackTag == nil,
+              let event = model.feedbackEvent,
+              FeedbackBannerSurroundings.placement(kind: event.kind, keepClearOnScreen: true) == .aboveKeepClearControl
+        else { return nil }
+        return event
+    }
+
+    func body(content: Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let banner { UserFeedbackBanner(feedback: banner, topInset: 0) }
+            content
+        }
+        .onAppear { registry.set(id, onScreen: true) }
+        .onDisappear { registry.set(id, onScreen: false) }
+    }
+}
+
+extension View {
+    /// While this view is on screen a banner never covers it: the banner is drawn right above it instead (#6208). For
+    /// controls the listener must reach while a banner may be up, such as a Paste.
+    func feedbackBannerKeepClear() -> some View { modifier(FeedbackBannerKeepClear()) }
+}

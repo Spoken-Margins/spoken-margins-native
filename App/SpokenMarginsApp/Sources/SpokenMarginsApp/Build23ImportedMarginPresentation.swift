@@ -106,20 +106,22 @@ private struct Build23ImportedLayerList: View, Equatable {
                     .foregroundStyle(AppColors.text)
             }
 
-            if layers.isEmpty {
-                emptyState
-            } else {
-                // A plain stack: nothing on the item screen is lazy; a lazy stack there froze the screen on scroll (#3781).
-                VStack(alignment: .leading, spacing: 16) {
-                    ForEach(layers) { layer in
+            // A plain stack: nothing on the item screen is lazy; a lazy stack there froze the screen on scroll (#3781). Both
+            // callers draw this only with a layer to show. A card whose last Margin is hidden fades and the next moves up
+            // (#5818); the page's own stack is never animated, so the last card simply goes.
+            VStack(alignment: .leading, spacing: 16) {
+                ForEach(layers) { layer in
+                    Group {
                         if let title = layer.stopSetTitle {
                             stopSetCard(layer, title: title)
                         } else {
                             layerCard(layer)
                         }
                     }
+                    .motionTransition(.opacity)
                 }
             }
+            .motionAnimation(.easeOut(duration: 0.3), value: layers.map(\.id))
         }
         .frame(maxWidth: 760, alignment: .leading)
         .padding(.vertical, 12)
@@ -325,27 +327,30 @@ private struct Build23ImportedLayerList: View, Equatable {
         }
     }
 
+    /// A card with no Margin left has none to place: a Listening Map card shows its title and About (#5818).
     @ViewBuilder
     private func marginRail(_ layer: Build23ImportedLayerSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Where they play")
-                .font(.headline)
-                .foregroundStyle(AppColors.text)
+        if !layer.margins.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Where they play")
+                    .font(.headline)
+                    .foregroundStyle(AppColors.text)
 
-            if layer.margins.isEmpty {
-                Text("No Margins here")
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.secondaryText)
-            } else {
                 ForEach(layer.margins) { margin in
-                    marginCard(margin, layerID: layer.id)
+                    marginCard(margin, in: layer)
+                        .motionTransition(.opacity)
                 }
             }
+            .motionAnimation(.easeOut(duration: 0.3), value: layer.margins.map(\.id))
         }
     }
 
-    private func marginCard(_ margin: Build23ImportedMarginSnapshot, layerID: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func marginCard(_ margin: Build23ImportedMarginSnapshot, in layer: Build23ImportedLayerSnapshot) -> some View {
+        let layerID = layer.id
+        // Hiding a card's last Margin usually takes the card, and with it the sender's "Hide this sender", so the confirm
+        // carries it (#5818 Design 4a: the card's only Margin and a named sender, whether or not something keeps the card).
+        let offersHideSender = layer.margins.count == 1 && layer.senderId != nil
+        return VStack(alignment: .leading, spacing: 8) {
             Text(margin.reviewedText)
                 .font(.body)
                 .foregroundStyle(AppColors.text)
@@ -392,9 +397,18 @@ private struct Build23ImportedLayerList: View, Equatable {
                 Button("Hide this Margin", role: .destructive) {
                     coordinator.send(.hideMargin(layerID: layerID, marginID: margin.id))
                 }
+                if offersHideSender {
+                    // This dialog is the confirm; no second one follows.
+                    Button("Hide this sender", role: .destructive) {
+                        coordinator.send(.hideSender(layerID: layerID))
+                    }
+                    .accessibilityIdentifier("build23.imported.margin.\(margin.id).hide-sender")
+                }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(FriendArrivalWords.hideMarginMessage)
+                Text(offersHideSender
+                     ? FriendArrivalWords.hideLastMarginMessage(senderLabel: layer.senderLabel)
+                     : FriendArrivalWords.hideMarginMessage)
             }
         }
         .padding(14)
@@ -431,18 +445,5 @@ private struct Build23ImportedLayerList: View, Equatable {
             return "1 Listening Map suggestion"
         }
         return "\(count) Listening Map suggestions"
-    }
-
-    private var emptyState: some View {
-        ExperienceSurface {
-            VStack(alignment: .leading, spacing: 8) {
-                Label("No Margins from friends yet", systemImage: "square.3.layers.3d")
-                    .font(.headline)
-                    .foregroundStyle(AppColors.text)
-                Text("Margins from friends will appear here.")
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.secondaryText)
-            }
-        }
     }
 }

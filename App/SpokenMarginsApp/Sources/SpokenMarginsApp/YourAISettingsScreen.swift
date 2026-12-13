@@ -307,6 +307,7 @@ struct YourAISettingsScreen: View {
             .accessibilityLabel(paste == .reading ? YourAIWords.readingListSpoken : YourAIWords.pasteReply)
             .accessibilityValue(paste == .reading ? "" : (lastDetail ?? ""))
             .accessibilityIdentifier("yourAI.pasteReply")
+            .feedbackBannerKeepClear() // a banner never sits on Paste (#6208)
             switch paste {
             case .added:
                 Label(LinkListArrivalRecord.resultLine(lastRecord) ?? "Added.", systemImage: "checkmark")

@@ -45,7 +45,7 @@ final class LiveSessionPhotoFilingTests: XCTestCase {
     // MARK: Filing
 
     func testTheFileIsInPlaceBeforeTheMarginThatNamesItIsSaved() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await startSession(worker)
         let staged = try stage()
 
@@ -65,7 +65,7 @@ final class LiveSessionPhotoFilingTests: XCTestCase {
     }
 
     func testAFailedMoveSavesTheMarginWithoutAPhotoAndSaysSo() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await startSession(worker)
         let staged = try stage()
         try FileManager.default.removeItem(at: staged.url) // the system cleared the temporary folder
@@ -81,7 +81,7 @@ final class LiveSessionPhotoFilingTests: XCTestCase {
     }
 
     func testAMarginThatCannotBeSavedLeavesNoPhotoBehind() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await startSession(worker)
         await worker.discard(sessionId: "live", generation: 5) // the session was discarded while the listener recorded
         let staged = try stage()
@@ -98,7 +98,7 @@ final class LiveSessionPhotoFilingTests: XCTestCase {
     }
 
     func testAMarginAlreadyFiledUnderThatIdKeepsItsOwnPhoto() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await startSession(worker)
         let first = await worker.attachSpokenMargin(
             sessionId: "live", marginId: "phone-1", audioPath: "a.m4a", markedAt: start.addingTimeInterval(10),
@@ -119,7 +119,7 @@ final class LiveSessionPhotoFilingTests: XCTestCase {
     // MARK: Written Margins and deleting
 
     func testCommitPhotoGivesTheReferenceAWrittenMarginKeeps() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let photo = await worker.commitPhoto(try stage(), sessionId: "live", marginId: "m1")
         let kept = try XCTUnwrap(photo)
         XCTAssertEqual(kept.path, LiveSessionPhotoStore.relativePath(sessionId: "live", marginId: "m1"))
@@ -127,7 +127,7 @@ final class LiveSessionPhotoFilingTests: XCTestCase {
     }
 
     func testCommitPhotoForAClearedFileGivesNilAndLeavesNothing() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         let staged = try stage()
         try FileManager.default.removeItem(at: staged.url)
         let photo = await worker.commitPhoto(staged, sessionId: "live", marginId: "m1")
@@ -135,7 +135,7 @@ final class LiveSessionPhotoFilingTests: XCTestCase {
     }
 
     func testDeletingAMarginRemovesItsPhotoAndDiscardingTheSessionRemovesTheFolder() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         try await startSession(worker)
         let one = try await commit(worker, margin: "m1")
         let two = try await commit(worker, margin: "m2")
@@ -152,7 +152,7 @@ final class LiveSessionPhotoFilingTests: XCTestCase {
     // MARK: The launch sweep through the worker
 
     func testTheLaunchSweepRemovesOnlyAPhotoNoMarginNames() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         var session = LiveSession(id: "live", kind: .paper, title: "Book", startedAt: start)
         let named = try await commit(worker, margin: "named")
         var margin = session.margin(id: "named", text: "words", markedAt: start.addingTimeInterval(5))
@@ -174,7 +174,7 @@ final class LiveSessionPhotoFilingTests: XCTestCase {
     /// session stays in the session store and the sweep reads every session. A characterization test: it passes on
     /// `main` as it stands, and fails if saved sessions are filtered out of the sweep's `readable` list.
     func testTheLaunchSweepKeepsTheFilesOfASavedSession() async throws {
-        let worker = LiveSessionFileWorker(root: root)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         var session = LiveSession(id: "live", kind: .paper, title: "Book", startedAt: start)
         let kept = try await commit(worker, margin: "m1")
         var margin = session.margin(id: "m1", text: "words", markedAt: start.addingTimeInterval(5))
@@ -193,7 +193,7 @@ final class LiveSessionPhotoFilingTests: XCTestCase {
     }
 
     func testAWorkerWithNoRootHasNothingToSweepOrKeep() async throws {
-        let worker = LiveSessionFileWorker(root: nil)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: nil)
         let sweep = await worker.sweepPhotos()
         let kept = await worker.commitPhoto(try stage(), sessionId: "live", marginId: "m1")
         XCTAssertNil(sweep)

@@ -545,6 +545,44 @@ final class ItemDetailLoaderTests: XCTestCase {
         }
     }
 
+    /// #5818: with every Margin of a link friend's layer hidden, the layer stays in the detail but gets no card, the item's
+    /// ⋯ still offers "Report this link", the hide holds over a relaunch, and Show again brings the card back.
+    func testALayerWithEveryMarginHiddenHasNoCardButKeepsItsReportLinkAndComesBack() throws {
+        try withFixture { _, store, _ in
+            try store.saveItem(item("A"))
+            let linkId = String(repeating: "c", count: 32)
+            try store.saveImportedCommentaryLayer(ImportedCommentaryLayer(
+                id: "layer", itemId: "A", packageDigest: "d", packageId: "p",
+                itemIdentity: SharedItemIdentity(itemType: .podcast, title: "Episode"),
+                displayLabel: "Ana", importedAt: Date(timeIntervalSince1970: 10), isEnabled: true, shareLinkId: linkId))
+            try store.saveImportedCommentaryInterjection(ImportedCommentaryInterjection(
+                id: "only-margin", layerId: "layer", packageScopedId: "only-margin", createdAt: Date(timeIntervalSince1970: 11),
+                anchorEvidence: PortableAnchorEvidence(anchorType: .media, mediaTimeMs: 1_000), approvedTranscript: "Words",
+                resolution: ImportedAnchorResolution(evidenceClass: .exactEdition, localMediaTimeMs: 9_000)))
+            func detail(_ hidden: HiddenSenders) throws -> ItemDetailState {
+                try ItemDetailLoader.load(id: "A", store: store, snapshotItemId: nil, snapshotSessionId: nil,
+                    placementPasses: SharedMarginPlacementPasses(), hiddenSenders: hidden)
+            }
+            func cards(_ detail: ItemDetailState) -> [String] {
+                FriendLayerCards.shown(detail.importedCommentaryLayers, records: detail.importedCommentaryInterjections).map(\.id)
+            }
+            XCTAssertEqual(cards(try detail(HiddenSenders())), ["layer"])
+
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("hidden-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: directory) }
+            var keeper = HiddenSendersKeeper(directory: directory)
+            XCTAssertTrue(keeper.hideMargin("only-margin", senderLabel: "Ana", text: "Words"))
+            let hidden = try detail(HiddenSendersKeeper(directory: directory).current) // a relaunch reads the file again
+            XCTAssertEqual(hidden.importedCommentaryLayers.map(\.id), ["layer"], "the layer stays in the item's data")
+            XCTAssertEqual(cards(hidden), [], "but has no card")
+            XCTAssertEqual(ShareLinkReport.entries(for: hidden.importedCommentaryLayers).map(\.id), [linkId],
+                           "the item's ⋯ still offers Report this link")
+
+            keeper.unhideMargin("only-margin")
+            XCTAssertEqual(cards(try detail(HiddenSendersKeeper(directory: directory).current)), ["layer"], "Show again")
+        }
+    }
+
     // MARK: #4186 PR 1: the length the item screen and the Library row both read
 
     func testDetailLengthIsTheMediaLengthNotTheTimelinesAndMatchesTheLibraryRow() throws {

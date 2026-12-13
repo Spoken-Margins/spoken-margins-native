@@ -440,7 +440,7 @@ struct WatchStartSessionView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        List(WatchSessionKind.allCases, id: \.self) { kind in
+        List(WatchSessionKind.shownOrder, id: \.self) { kind in
             Button(kind.label) {
                 link.startSession(kind: kind)
                 dismiss()

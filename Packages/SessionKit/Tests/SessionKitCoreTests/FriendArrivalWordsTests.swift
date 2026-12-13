@@ -18,6 +18,19 @@ final class FriendArrivalWordsTests: XCTestCase {
         XCTAssertEqual(FriendArrivalWords.hiddenSenderName("   "), "A sender who gave no name")
     }
 
+    /// #5818: the last Margin's confirm names the friend, or says "this friend" when the file named nobody.
+    func testTheLastMarginConfirmNamesTheSenderOrThisFriend() {
+        XCTAssertEqual(
+            FriendArrivalWords.hideLastMarginMessage(senderLabel: " Ana "),
+            "This is Ana's last Margin here. \u{201C}Hide this sender\u{201D} also hides any they send later. "
+                + "Nothing is deleted, and you can show them again in Settings.")
+        for unnamed in [nil, "", "   ", SharedPacketArrival.snapshotSenderLabel(nil)] {
+            XCTAssertTrue(
+                FriendArrivalWords.hideLastMarginMessage(senderLabel: unnamed).hasPrefix("This is this friend's last Margin here. "),
+                "\(String(describing: unnamed))")
+        }
+    }
+
     func testOneTitleForOneOrManySenders() {
         XCTAssertEqual(FriendArrivalWords.sectionTitle(senderLabels: ["Cole"]), "From Cole")
         XCTAssertEqual(FriendArrivalWords.sectionTitle(senderLabels: ["Cole", "Cole"]), "From Cole")

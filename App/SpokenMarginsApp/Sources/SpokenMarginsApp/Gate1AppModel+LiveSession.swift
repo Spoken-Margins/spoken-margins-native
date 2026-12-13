@@ -31,7 +31,7 @@ extension Gate1AppModel {
     ) async throws -> SavedLiveSession {
         let store = try requireStore()
         let title = session.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? transcript?.title ?? "\(session.kind.label) session"
+            ? transcript?.title ?? session.kind.sessionTitle
             : session.title
         let itemId: String
         let finalPlaced: [LiveSessionAlignment.Placed]
