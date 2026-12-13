@@ -192,6 +192,15 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
             guard !chapterStartsMs.isEmpty else { return 1 }
             return (chapterStartsMs.lastIndex { $0 <= ms } ?? 0) + 1
         }
+
+        /// The Margin the player's Margins pane, Export and Share act on while the week is open (#5630 Design, Default
+        /// taken 14): the one being heard, or the last one once the week has ended (within its last second, as the Now
+        /// pane draws the end).
+        public func actingMarginId(atMs ms: Int, ended: Bool) -> String? {
+            guard !marginIds.isEmpty else { return nil }
+            if ended || (durationMs > 0 && ms >= durationMs - 1_000) { return marginIds.last }
+            return marginIds[min(max(marginNumber(atMs: ms), 1), marginIds.count) - 1]
+        }
     }
 
     /// The current episode, when one is made.

@@ -13,7 +13,11 @@ struct PlaybackMarginsView: View {
 
     var body: some View {
         let _ = playbackTick
-        let source = MarginsTabSource(model: model)
+        // The week's Listen Back (#5630): the Margins list of the source now playing, as on that source. Its rows start
+        // that source at a Margin (as on arrival), since the week's own clock means nothing to them.
+        let weekRow = ListenBackWeek.shared.actingRow(model: model)
+        let paneTitle = weekRow?.itemTitle ?? model.selectedItem.title
+        let source = weekRow.map { MarginsTabSource(model: model, itemId: $0.interjection.itemId) } ?? MarginsTabSource(model: model)
         let threads = MarginsTabList.threads(source.rows)
         let shown = MarginsTabList.filter(threads, filter)
         let header = MarginsPaneHeader.decide(
@@ -27,7 +31,7 @@ struct PlaybackMarginsView: View {
                 // Not at accessibility sizes, where it took three lines and pushed the first Margin off the screen, and
                 // not on its side, where the controls column already names the item (#5803, #5775, #5623).
                 if header.showsTitle {
-                    Text(model.selectedItem.title)
+                    Text(paneTitle)
                         .font(.subheadline)
                         .foregroundStyle(AppColors.watchSecondary)
                         .lineLimit(1)
@@ -41,8 +45,8 @@ struct PlaybackMarginsView: View {
                 }
                 if header.showsEmptyOutline { MarginsEmptyOutline() }
                 MarginsThreadListView(
-                    source: source, threads: shown, mode: .playback,
-                    playheadMs: model.snapshot.currentMediaTimeMs ?? 0)
+                    source: source, threads: shown, mode: weekRow == nil ? .playback : .arrival,
+                    playheadMs: weekRow.map { $0.interjection.anchor.mediaTimeMs ?? 0 } ?? model.snapshot.currentMediaTimeMs ?? 0)
                 // At accessibility sizes Autoplay under the count pushed the first Margin out of a landscape pane and an
                 // iPhone SE's list, so it comes after the rows.
                 MarginsCountLine(count: nil, showsAutoplay: header.autoplay == .listEnd)

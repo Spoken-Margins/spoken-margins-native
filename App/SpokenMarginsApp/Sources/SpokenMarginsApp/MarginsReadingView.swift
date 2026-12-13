@@ -93,7 +93,10 @@ struct MarginsReadingView: View {
         .task(id: "headings-\(itemId)") {
             guard itemId != model.selectedItem.id, let store = model.store else { return }
             let itemId = itemId
-            headings = try? await StoreReader(store).read(priority: .userInitiated) { try $0.notebookHeadings(itemId: itemId) }
+            let hidden = model.hiddenSenders.current // a hidden sender's shared map isn't the one on screen
+            headings = try? await StoreReader(store).read(priority: .userInitiated) {
+                try $0.notebookHeadings(itemId: itemId, hiddenSenders: hidden)
+            }
         }
         .task(id: "book-\(itemId)") {
             guard OutsideBookShelf.shared.index?.entry(itemId: itemId) != nil,
@@ -135,7 +138,7 @@ struct MarginsReadingView: View {
         // Headings in another unit than the rows' would place Margins by the wrong measure: spans instead.
         let heads = headings?.unit == unit ? headings : nil
         let notebook = ItemNotebook.build(
-            unit: unit, chapters: heads?.chapters ?? [], paragraphStarts: heads?.paragraphStarts ?? [], end: heads?.end,
+            unit: unit, chapters: heads?.chapters ?? [], scenes: heads?.scenes ?? [], paragraphStarts: heads?.paragraphStarts ?? [], end: heads?.end,
             ownMargins: ownMargins, sharedMargins: shared.map(\.interjection),
             senderNames: ItemNotebook.senderNames(from: layers))
         return MarginsReadingSections.build(

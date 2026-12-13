@@ -95,4 +95,52 @@ final class ListenBackStoreTests: XCTestCase {
         XCTAssertEqual(text.paragraphStarts.count, 3)
         XCTAssertNil(try store.notebookHeadings(itemId: "gone"))
     }
+
+    /// A text item reads under its own chapters (its stored map's), not 10-paragraph spans (audit on 2e6bc4c, finding 6).
+    func testNotebookHeadingsReadATextItemsChapters() throws {
+        let store = try SQLiteSessionStore(path: path)
+        let text = "Intro.\nOne.\nTwo.\nThree."
+        try store.saveItem(Item(id: "art", title: "An article", mediaType: "text", text: text, externalReference: nil, status: "ready"))
+        try store.saveListeningMap(ListeningMap(id: "map-art", itemId: "art", overview: "", chapters: [
+            Chapter(id: "c1", title: "Opening", startChar: 0, endChar: 7, percent: 0),
+            Chapter(id: "c2", title: "The middle", startChar: 7, endChar: text.count, percent: 30),
+        ]))
+        let headings = try XCTUnwrap(try store.notebookHeadings(itemId: "art"))
+        XCTAssertEqual(headings.unit, .text)
+        XCTAssertEqual(headings.chapters.map(\.title), ["Opening", "The middle"])
+        XCTAssertEqual(headings.chapters.map(\.start), [0, 7])
+        XCTAssertEqual(headings.paragraphStarts.count, 4)
+    }
+
+    /// A podcast with no chapters reads under its listening map's scenes, the same scenes its own notebook reads when it
+    /// is open (`ItemDetailLoader`), not 10-minute spans (audit on 2e6bc4c, finding 6).
+    func testNotebookHeadingsReadAPodcastsStoredScenesAsTheItemScreenDoes() throws {
+        let fixture = try LibraryFixture.build(.small)
+        defer { fixture.remove() }
+        let store = try fixture.openStore()
+        let id = LibraryFixture.mappedItemId
+        let headings = try XCTUnwrap(try store.notebookHeadings(itemId: id))
+        let detail = try ItemDetailLoader.load(
+            id: id, store: store, snapshotItemId: nil, snapshotSessionId: nil, placementPasses: SharedMarginPlacementPasses())
+        XCTAssertEqual(headings.unit, .media)
+        XCTAssertFalse(detail.listeningMapScenes.isEmpty, "the fixture's mapped podcast has scenes")
+        XCTAssertEqual(headings.scenes, detail.listeningMapScenes.map(ItemNotebook.Heading.init))
+        XCTAssertEqual(headings.chapters, detail.mediaChapters.map(ItemNotebook.Heading.init))
+    }
+
+    /// The Margin the player's Margins, Export and Share act on while the week is open (#5630 Design): the one being
+    /// heard, the first during the opening, and the last at the end (audit on 2e6bc4c, finding 4).
+    func testTheWeeksActingMarginFollowsThePlayheadAndIsTheLastAtTheEnd() {
+        let episode = ListenBackHistory.Episode(
+            itemId: "listen-back-2026-12-02", weekStart: Date(), weekEnd: Date(), madeAt: Date(), marginIds: ["s/a", "s/b", "t/c"],
+            fingerprints: [:], weekTotal: 3, sourceCount: 2, durationMs: 300_000, chapterStartsMs: [5_000, 100_000, 200_000])
+        XCTAssertEqual(episode.actingMarginId(atMs: 0, ended: false), "s/a", "the opening line acts on the first Margin")
+        XCTAssertEqual(episode.actingMarginId(atMs: 120_000, ended: false), "s/b")
+        XCTAssertEqual(episode.actingMarginId(atMs: 250_000, ended: false), "t/c")
+        XCTAssertEqual(episode.actingMarginId(atMs: 299_500, ended: false), "t/c")
+        XCTAssertEqual(episode.actingMarginId(atMs: 120_000, ended: true), "t/c", "at the end: the last Margin's source")
+        var empty = episode
+        empty.marginIds = []
+        XCTAssertNil(empty.actingMarginId(atMs: 0, ended: false))
+    }
 }

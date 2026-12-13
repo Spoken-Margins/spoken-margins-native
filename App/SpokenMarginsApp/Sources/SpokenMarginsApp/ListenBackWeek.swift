@@ -19,8 +19,9 @@ final class ListenBackWeek: ObservableObject {
         /// Under 3 Margins, or all on one day: no card.
         case hidden
         case ready(chosen: Int, total: Int, sources: Int, minutes: Int)
-        /// Making the episode. `requested`: the listener tapped ▶ and it plays once ready.
-        case preparing(requested: Bool)
+        /// "Getting it ready…" with Stop: the listener tapped ▶ before the episode was ready, and it plays once it is.
+        /// An episode made in the background, unasked, shows as Ready (Design's card states; audit on 2e6bc4c, finding 5).
+        case preparing
         case playing(number: Int, count: Int, minutesLeft: Int)
         case paused(number: Int, count: Int)
         case heard(weekday: String, count: Int)
@@ -40,6 +41,15 @@ final class ListenBackWeek: ObservableObject {
     private var renderWork: Task<Outcome, Never>?
     private var savedPausedAtMs: Int?
     private var playWhenReady = false
+    /// The Ready card for the episode being made in the background, counted before it is rendered, so the card reads
+    /// Ready with the new counts while it is made (Design: "the card shows Ready with new counts, and a new episode is
+    /// prepared").
+    private var readyWhileMaking: CardState?
+    /// Which `prepare` is the newest: a run another `prepare` replaced never adopts its week over the newer one's.
+    private var prepareGeneration = 0
+    /// The player's Margins tab count for the week's source, kept while its inputs are unchanged: the player reads it on
+    /// every clock tick.
+    private var friendCountCache: (key: String, friends: FriendMargins)?
     /// Own Margins in the current episode, by id: a thought copies the place of one of them.
     private var planned: [String: Interjection] = [:]
 
@@ -71,7 +81,7 @@ final class ListenBackWeek: ObservableObject {
             if prepareTask == nil { card = .hidden }
             return
         }
-        if prepareTask != nil { return } // the card already says "Getting it ready…"
+        if prepareTask != nil { return } // being made: Ready, or "Getting it ready…" after a tap
         if let episode {
             switch verdict(for: episode, model: model) {
             case .fresh:
@@ -118,11 +128,16 @@ final class ListenBackWeek: ObservableObject {
             return
         case .preparing:
             playWhenReady = true
-            card = .preparing(requested: true)
         case .failed:
             prepare(model: model, requested: true)
         case .ready:
-            guard let episode else { return prepare(model: model, requested: true) }
+            if prepareTask != nil {
+                // Ready on the card while it is made in the background: now it was asked for.
+                playWhenReady = true
+                card = .preparing
+                return
+            }
+            guard let episode, verdict(for: episode, model: model) == .fresh else { return prepare(model: model, requested: true) }
             model.startNewSession(id: episode.itemId)
         case .paused, .playing:
             guard let episode else { return }
@@ -145,7 +160,8 @@ final class ListenBackWeek: ObservableObject {
         prepareTask = nil
         renderWork = nil
         playWhenReady = false
-        card = episode.map { state(for: $0, model: model) } ?? .hidden
+        // Back to Ready: a ▶ then makes it again (`play` remakes a stale week rather than playing the old file).
+        card = readyWhileMaking ?? episode.map { state(for: $0, model: model) } ?? .hidden
     }
 
     /// A week started and not finished. A paused week counts only until it turns 7 days old (Design: "kept until it
@@ -189,6 +205,11 @@ final class ListenBackWeek: ObservableObject {
                       minutes: max(1, Int((Double(episode.durationMs) / 60_000).rounded(.up))))
     }
 
+    private static func readyCard(_ plan: ListenBackPlan) -> CardState {
+        .ready(chosen: plan.stops.count, total: plan.weekTotal, sources: plan.sourceCount,
+               minutes: max(1, Int((Double(plan.estimatedMs) / 60_000).rounded(.up))))
+    }
+
     // MARK: Following the player
 
     /// Called with every snapshot (`PlayerRunController`): keeps the paused place, marks the week heard at its end, and
@@ -230,6 +251,86 @@ final class ListenBackWeek: ObservableObject {
             card = .paused(number: changed.marginNumber(atMs: at), count: count)
         }
     }
+
+    // MARK: The source now playing
+
+    /// While the week is the open item: your own Margin being heard, or the last one once the week has ended. The
+    /// player's Margins pane, Export and Share act on its source (Design: "Margins: the Margins list of the source now
+    /// playing"; Default taken 14, so no sharing control is hidden). Nil for any other item, or a Margin since deleted.
+    func actingRow(model: Gate1AppModel) -> MarginRow? {
+        guard let episode, isWeek(itemId: model.selectedItem.id) else { return nil }
+        let inPlayer = isWeek(itemId: model.snapshot.itemId)
+        let at = inPlayer ? (model.snapshot.currentMediaTimeMs ?? 0) : (episode.pausedAtMs ?? 0)
+        let ended = inPlayer ? model.snapshot.phase == .finished : (episode.heardAt != nil && (episode.pausedAtMs ?? 0) == 0)
+        return episode.actingMarginId(atMs: at, ended: ended).flatMap { Self.row($0, in: model) }
+    }
+
+    /// Share on the player while the week is open: the Share Margins sheet of the source now playing, on its review with
+    /// only the Margin being heard picked, so it goes to a friend in one tap. False when the week isn't the open item, so
+    /// the player's own Share runs.
+    func openShare(model: Gate1AppModel) -> Bool {
+        guard isWeek(itemId: model.selectedItem.id) else { return false }
+        guard let row = actingRow(model: model) else {
+            model.reportFailure("This Margin is no longer in your Library.")
+            return true
+        }
+        let margin = row.interjection
+        model.openMarginItemExport(itemID: margin.itemId, entry: .reviewDefaults)
+        guard model.isSharingInterjectionsPresented else {
+            // Refused (nothing on the source can be sent) after the source was loaded: the player shows the week again.
+            shareSheetClosed(model: model)
+            return true
+        }
+        // Only the Margin being heard, when the sheet lists it; otherwise the source's usual picks stand.
+        if model.sharingState.drafts.contains(where: { Self.same($0.interjection, margin) }) {
+            for index in model.sharingState.drafts.indices {
+                model.sharingState.drafts[index].isIncluded = Self.same(model.sharingState.drafts[index].interjection, margin)
+            }
+            model.sharingState.draftFilter = .all // a starred-only list could hide it
+        }
+        return true
+    }
+
+    /// Export on the player while the week is open: the source's Export screen on the listen that holds the Margin being
+    /// heard. Back returns to the week. False when the week isn't the open item.
+    func openExport(model: Gate1AppModel) -> Bool {
+        guard isWeek(itemId: model.selectedItem.id) else { return false }
+        guard let row = actingRow(model: model), let store = model.store else {
+            model.reportFailure("This Margin is no longer in your Library.")
+            return true
+        }
+        guard !model.rejectNavigationOrSessionMutationWhileRecording("open_export") else { return true }
+        do {
+            model.selectedItem = try model.loadItemDetail(id: row.interjection.itemId, store: store)
+        } catch {
+            model.reportFailure(error, context: "Open export failed")
+            return true
+        }
+        model.openExport(sessionId: row.interjection.sessionId)
+        if model.screen == .export { model.exportReturnsToPlayback = true }
+        return true
+    }
+
+    /// The Share sheet opened on a source has closed over the week's player: the player shows the week again
+    /// (`openPlayback` puts the playing item back). Export's Back does the same through `returnFromExportToPlayback`.
+    func shareSheetClosed(model: Gate1AppModel) {
+        guard model.screen == .playback, isWeek(itemId: model.snapshot.itemId), !isWeek(itemId: model.selectedItem.id) else { return }
+        model.openPlayback()
+    }
+
+    /// The Margins tab's count while the week is open: the friends' Margins on the source now playing, as that source
+    /// counts them. Nil for any other item.
+    func friendMargins(model: Gate1AppModel) -> FriendMargins? {
+        guard let source = actingRow(model: model)?.interjection.itemId else { return nil }
+        // Hiding a sender or deleting a packet takes its rows out of the published list, so the counts key it.
+        let key = "\(source)|\(model.marginRows.count)|\(model.sharedMarginRows.count)"
+        if let cached = friendCountCache, cached.key == key { return cached.friends }
+        let friends = MarginsTabList.friendMargins(MarginsTabSource(model: model, itemId: source).rows)
+        friendCountCache = (key, friends)
+        return friends
+    }
+
+    private static func same(_ a: Interjection, _ b: Interjection) -> Bool { a.sessionId == b.sessionId && a.id == b.id }
 
     // MARK: Thoughts
 
@@ -345,7 +446,8 @@ final class ListenBackWeek: ObservableObject {
                     // The leveled copy when it is ready; the week starts no leveling of its own.
                     result.ownVoices[id] = Gate1AppModel.leveledMargins.readyCopy(for: url) ?? url
                 }
-                voice = .recorded(durationMs: 0, words: words.isEmpty ? nil : words) // measured off the main thread
+                // Measured off the main thread; the stored length stands in until then, for the card's first count.
+                voice = .recorded(durationMs: margin.audioDurationMs ?? 0, words: words.isEmpty ? nil : words)
             }
             let leadIn: ListenBackCandidate.LeadIn
             if let parent = Self.parent(of: margin, in: shared) {
@@ -435,6 +537,8 @@ final class ListenBackWeek: ObservableObject {
         }
         prepareTask?.cancel()
         renderWork?.cancel()
+        prepareGeneration += 1
+        let generation = prepareGeneration
         playWhenReady = requested
         let inputs = inputs(model: model)
         let heard = history.heardMarginIds
@@ -442,8 +546,14 @@ final class ListenBackWeek: ObservableObject {
         let ownMargins = Self.ownMargins(model)
         let folder = ListenBackItem.folder(applicationSupport: support)
         let now = Date()
-        // "Getting it ready…": with Stop after a tap, and with ▶ (play once ready) when it was started by the tab.
-        card = .preparing(requested: requested)
+        // After a tap, "Getting it ready…" with Stop. Started by the tab, Ready with the counts it will have: they are
+        // planned now from what the Margins say, and the card's minutes settle once the recordings are measured.
+        readyWhileMaking = ListenBackPlanner.plan(candidates: inputs.candidates, now: now, heardMarginIds: heard).map(Self.readyCard)
+        if requested {
+            card = .preparing
+        } else if let ready = readyWhileMaking {
+            card = ready
+        }
         let work = Task.detached(priority: .utility) {
             await Self.make(inputs: inputs, heard: heard, previous: previous, ownMargins: ownMargins, folder: folder,
                             store: store, now: now)
@@ -451,22 +561,28 @@ final class ListenBackWeek: ObservableObject {
         renderWork = work
         prepareTask = Task { [weak self, weak model] in
             let outcome = await work.value
-            guard let self, !Task.isCancelled, !work.isCancelled else { return }
+            guard let self else { return }
+            // A Stop that came after the week was saved can't undo it: the store holds the new week and the old one is
+            // gone, so the history follows it whatever happened, and only the play waits for an unstopped run.
+            let stopped = Task.isCancelled || work.isCancelled
+            if case .made(let history, let planned) = outcome, generation == self.prepareGeneration {
+                self.adopt(history, planned: planned)
+                // Stopped late: the card shows the week that was saved, once no newer run is making one.
+                if stopped, self.prepareTask == nil, let model {
+                    self.readyWhileMaking = nil
+                    self.card = history.episode.map { self.state(for: $0, model: model) } ?? .hidden
+                }
+            }
+            guard !stopped else { return }
             self.prepareTask = nil
             self.renderWork = nil
+            self.readyWhileMaking = nil
             switch outcome {
             case .notEligible, .cancelled:
                 self.card = .hidden
             case .failed(let reason):
                 self.card = .failed(reason: reason)
-            case .made(let history, let planned):
-                self.history = history
-                self.planned = planned
-                var covers: [String] = []
-                for id in history.episode?.marginIds ?? [] {
-                    if let item = planned[id]?.itemId, !covers.contains(item) { covers.append(item) }
-                }
-                self.coverItemIds = Array(covers.prefix(3))
+            case .made(let history, _):
                 guard let model else { return }
                 self.card = history.episode.map { self.state(for: $0, model: model) } ?? .hidden
                 if self.playWhenReady, let episode = history.episode {
@@ -475,6 +591,19 @@ final class ListenBackWeek: ObservableObject {
                 }
             }
         }
+    }
+
+    /// A newly made week: the history (saved on the serial queue, so no older write lands after it), the Margins it
+    /// plays, and its covers.
+    private func adopt(_ history: ListenBackHistory, planned: [String: Interjection]) {
+        self.history = history
+        self.planned = planned
+        saveHistory()
+        var covers: [String] = []
+        for id in history.episode?.marginIds ?? [] {
+            if let item = planned[id]?.itemId, !covers.contains(item) { covers.append(item) }
+        }
+        coverItemIds = Array(covers.prefix(3))
     }
 
     private enum Outcome: Sendable {
@@ -544,7 +673,7 @@ final class ListenBackWeek: ObservableObject {
             sourceCount: plan.sourceCount, durationMs: rendered.durationMs,
             chapterStartsMs: plan.marginIds.map { starts[ListenBackItem.chapterId(marginId: $0)] ?? 0 },
             voiceStartsMs: plan.marginIds.map { rendered.marginStartsMs[$0] ?? starts[ListenBackItem.chapterId(marginId: $0)] ?? 0 })
-        try? history.save(to: folder)
+        // Saved by `adopt` on the main actor's serial history queue, not here, so a later pause's write can't be overtaken.
         let byKey = Dictionary(ownMargins.map { (ListenBackItem.marginKey($0), $0) }, uniquingKeysWith: { first, _ in first })
         return .made(history, byKey.filter { plan.marginIds.contains($0.key) })
     }

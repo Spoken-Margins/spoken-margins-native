@@ -7,6 +7,7 @@ import SwiftUI
 struct ListenBackWeekCard: View {
     @EnvironmentObject private var model: Gate1AppModel
     @ObservedObject private var week = ListenBackWeek.shared
+    @ObservedObject private var itemArtwork = ItemArtworkModel.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var risen = false
@@ -25,6 +26,7 @@ struct ListenBackWeekCard: View {
             }
         }
         .onAppear { week.refresh(model: model) }
+        .task { await itemArtwork.loadIfNeeded() } // the covers' pictures, when the Library hasn't read them yet
         .onChange(of: model.marginRows.count) { _, _ in week.refresh(model: model) }
         // Hiding a sender changes no own Margin, so the card watches friends' Margins too (audit on 2e6bc4c).
         .onChange(of: model.sharedMarginRows.map(ListenBackWeek.friendKey)) { _, _ in week.refresh(model: model) }
@@ -55,23 +57,35 @@ struct ListenBackWeekCard: View {
         .accessibilityIdentifier("margins.listenBack.card")
     }
 
-    /// The week's first three sources, stacked: each one's kind, on the Library's soft-green tile.
+    /// The week's first three sources, stacked: each one's artwork, as its Library row draws it, or the Library's
+    /// soft-green kind tile where it has none (Design; audit on 2e6bc4c, finding 7).
     private var covers: some View {
-        let kinds = week.coverItemIds.map { id in model.libraryItems.first { $0.id == id }?.mediaType ?? "text" }
+        let ids = week.coverItemIds
         return ZStack(alignment: .leading) {
-            ForEach(Array(kinds.enumerated()), id: \.offset) { index, kind in
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(AppColors.softGreen)
-                    .overlay(Image(systemName: Self.symbol(forMediaType: kind)).font(.body).foregroundStyle(AppColors.evergreen))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(AppColors.panel, lineWidth: 1.5))
+            ForEach(Array(ids.enumerated()), id: \.offset) { index, id in
+                cover(itemId: id)
                     .frame(width: 40, height: 40)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(AppColors.panel, lineWidth: 1.5))
                     .offset(x: CGFloat(index) * 11)
                     .zIndex(Double(-index))
             }
         }
-        .frame(width: 40 + CGFloat(max(0, kinds.count - 1)) * 11, height: 40, alignment: .leading)
+        .frame(width: 40 + CGFloat(max(0, ids.count - 1)) * 11, height: 40, alignment: .leading)
         .opacity(isFailed ? 0.5 : 1)
         .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func cover(itemId: String) -> some View {
+        let kind = model.libraryItems.first { $0.id == itemId }?.mediaType ?? "text"
+        let tile = RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(AppColors.softGreen)
+            .overlay(Image(systemName: Self.symbol(forMediaType: kind)).font(.body).foregroundStyle(AppColors.evergreen))
+        if let url = itemArtwork.url(forItem: itemId, includingSiteIcon: true) {
+            ArtworkThumbnail(url: url, fallback: AnyView(tile))
+        } else {
+            tile
+        }
     }
 
     private var words: some View {
@@ -123,22 +137,19 @@ struct ListenBackWeekCard: View {
         switch week.card {
         case .ready(_, _, _, let minutes):
             capsule(fullWidth ? "▶ Play · \(minutes) min" : "▶ \(minutes) min", fullWidth: fullWidth) { week.play(model: model) }
-        case .preparing(let requested):
-            if requested {
-                Button { week.stopPreparing(model: model) } label: {
-                    Text("Stop")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppColors.evergreen)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
-                        .background(AppColors.softGreen, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("margins.listenBack.stop")
-            } else {
-                capsule(fullWidth ? "▶ Play" : "▶", fullWidth: fullWidth) { week.play(model: model) }
+        case .preparing:
+            // Only after ▶ was tapped before the episode was ready (Design's card states).
+            Button { week.stopPreparing(model: model) } label: {
+                Text("Stop")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppColors.evergreen)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .background(AppColors.softGreen, in: Capsule())
+                    .contentShape(Capsule())
             }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("margins.listenBack.stop")
         case .playing:
             EmptyView() // the mini-player has pause
         case .paused:
@@ -189,9 +200,9 @@ struct ListenBackWeekCard: View {
         switch week.card {
         case .playing, .paused:
             if week.isWeek(itemId: model.snapshot.itemId) { model.screen = .playback } else { week.play(model: model) }
-        case .ready, .heard, .failed, .preparing(requested: false):
+        case .ready, .heard, .failed:
             week.play(model: model)
-        case .preparing(requested: true), .hidden:
+        case .preparing, .hidden:
             break
         }
     }
