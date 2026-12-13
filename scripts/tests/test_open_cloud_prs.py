@@ -25,8 +25,11 @@ def work(oid, message):
     return {'oid': oid, 'message': message, 'additions': 5, 'deletions': 1, 'changedFilesIfAvailable': 1}
 
 
-def ref(name, when=FRESH, prs=0):
-    return {'name': name, 'associatedPullRequests': {'totalCount': prs}, 'target': {'committedDate': when}}
+def ref(name, when=FRESH, prs=0, tip=None):
+    """A ref node. `prs` is a count (no PR list: unreadable unless 0) or a list of (state, head oid) pairs."""
+    pulls = ({'totalCount': prs} if isinstance(prs, int)
+             else {'totalCount': len(prs), 'nodes': [{'state': st, 'headRefOid': head} for st, head in prs]})
+    return {'name': name, 'associatedPullRequests': pulls, 'target': {'committedDate': when, 'oid': tip}}
 
 
 class ParseRequestTests(unittest.TestCase):
@@ -95,16 +98,16 @@ class ParseRequestTests(unittest.TestCase):
 
 
 class SelectionTests(unittest.TestCase):
-    def test_recent_branches_with_no_pr_ever(self):
+    def test_recent_branches_with_no_readable_open_pr(self):
         refs = [ref('fresh'), ref('old', when=STALE), ref('merged', prs=1), ref('closed-or-open', prs=2),
                 ref('bad name;rm'), {'name': 'no-commit', 'associatedPullRequests': {'totalCount': 0}, 'target': {}},
                 {'name': 'missing-count', 'target': {'committedDate': FRESH}}]
-        self.assertEqual(ocp.recent_without_pr(refs, NOW), ['claude/fresh'])
+        self.assertEqual(ocp.recent_candidates(refs, NOW), ['claude/fresh'])
 
     def test_age_limit_is_inclusive_of_the_edge(self):
         edge = (NOW - dt.timedelta(days=ocp.MAX_AGE_DAYS)).strftime('%Y-%m-%dT%H:%M:%SZ')
         just_over = (NOW - dt.timedelta(days=ocp.MAX_AGE_DAYS, seconds=1)).strftime('%Y-%m-%dT%H:%M:%SZ')
-        self.assertEqual(ocp.recent_without_pr([ref('edge', when=edge), ref('over', when=just_over)], NOW),
+        self.assertEqual(ocp.recent_candidates([ref('edge', when=edge), ref('over', when=just_over)], NOW),
                          ['claude/edge'])
 
     def test_only_branches_with_a_request_commit_are_picked(self):
@@ -116,6 +119,46 @@ class SelectionTests(unittest.TestCase):
             'claude/has-pr': [empty('d1', REQUEST)],
         }
         self.assertEqual(ocp.pick(refs, histories, NOW), ['claude/asks', 'claude/asks-older'])
+
+    def test_branches_whose_earlier_prs_are_merged_or_closed(self):
+        # #5745: a cloud session may push only its own branch, so a follow-up after a merge comes on the same branch.
+        refs = [ref('merged-nothing-new', prs=[('MERGED', 'm1')], tip='m1'),
+                ref('merged-new-request', prs=[('MERGED', 'n1')], tip='n3'),
+                ref('merged-new-work-only', prs=[('MERGED', 'w1')], tip='w2'),
+                ref('open', prs=[('OPEN', 'o1')], tip='o2'),
+                ref('merged-then-open', prs=[('MERGED', 'p1'), ('OPEN', 'p2')], tip='p3'),
+                ref('closed-new-request', prs=[('CLOSED', 'c1')], tip='c2'),
+                ref('two-merged-new-request', prs=[('MERGED', 't1'), ('MERGED', 't3')], tip='t4'),
+                ref('restarted-from-main', prs=[('MERGED', 'gone')], tip='r2'),
+                ref('page-short', prs=[('MERGED', 'x1')], tip='x2')]
+        refs[-1]['associatedPullRequests']['totalCount'] = 2  # more PRs than the page shows
+        histories = {
+            'claude/merged-nothing-new': [empty('m1', REQUEST), work('m0', 'Fix')],
+            'claude/merged-new-request': [empty('n3', 'PR: Follow-up\n\nCloses #7'), work('n2', 'More'),
+                                          empty('n1', REQUEST), work('n0', 'Fix')],
+            'claude/merged-new-work-only': [work('w2', 'More'), empty('w1', REQUEST), work('w0', 'Fix')],
+            'claude/open': [empty('o2', REQUEST), empty('o1', REQUEST)],
+            'claude/merged-then-open': [empty('p3', REQUEST), empty('p2', REQUEST), empty('p1', REQUEST)],
+            'claude/closed-new-request': [empty('c2', REQUEST), empty('c1', REQUEST)],
+            'claude/two-merged-new-request': [empty('t4', REQUEST), empty('t3', REQUEST), work('t2', 'x'),
+                                              empty('t1', REQUEST)],
+            'claude/restarted-from-main': [empty('r2', REQUEST), work('r1', 'New start')],
+            'claude/page-short': [empty('x2', REQUEST), empty('x1', REQUEST)],
+        }
+        self.assertEqual(ocp.recent_candidates(refs, NOW),
+                         ['claude/closed-new-request', 'claude/merged-new-request', 'claude/merged-new-work-only',
+                          'claude/restarted-from-main', 'claude/two-merged-new-request'])
+        self.assertEqual(ocp.pick(refs, histories, NOW),
+                         ['claude/closed-new-request', 'claude/merged-new-request', 'claude/restarted-from-main',
+                          'claude/two-merged-new-request'])
+        oid, request = ocp.find_request(ocp.newer_than_earlier_prs(histories['claude/merged-new-request'], {'n1'}))
+        self.assertEqual((oid, request.title), ('n3', 'Follow-up'))
+
+    def test_an_old_request_below_a_merged_head_never_counts_again(self):
+        # Squash merges leave the branch's own commits ahead of main; the merged PR's request must not reopen it.
+        refs = [ref('b', prs=[('MERGED', 'h')], tip='new')]
+        histories = {'claude/b': [work('new', 'Next change'), empty('h', REQUEST), work('h0', 'Fix')]}
+        self.assertEqual(ocp.pick(refs, histories, NOW), [])
 
     def test_newest_request_wins(self):
         oid, request = ocp.find_request([empty('n', 'PR: new\n\nbody'), empty('o', 'PR: old\n\nbody')])
@@ -225,6 +268,27 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(ocp.open_prs(gh, ['claude/b'], NOW, log=lambda _: None), ([('claude/b', 900)], 0))
         post = [p for a, p in calls if a[0].endswith('/pulls')][0]
         self.assertEqual(post['title'], 'Fix the stuck timeline')
+
+    def test_a_follow_up_after_a_merge_opens_a_new_pr_end_to_end(self):
+        branches = {
+            'claude/follow': (ref('follow', prs=[('MERGED', 'h1')], tip='h2'),
+                              [empty('h2', 'PR: Second part\n\nCloses #5\n\nPR-Labels: automerge'),
+                               work('w', 'Feature'), empty('h1', REQUEST), work('w0', 'Schema')]),
+            'claude/done': (ref('done', prs=[('MERGED', 'd1')], tip='d1'), [empty('d1', REQUEST)]),
+            'claude/busy': (ref('busy', prs=[('OPEN', 'b1')], tip='b2'), [empty('b2', REQUEST), empty('b1', REQUEST)]),
+        }
+        gh, calls = fake_github(branches)
+        self.assertEqual(ocp.find(gh, NOW), ['claude/follow'])
+        opened = ocp.open_prs(gh, ['claude/follow', 'claude/done', 'claude/busy'], NOW, log=lambda _: None)
+        self.assertEqual(opened, ([('claude/follow', 900)], 0))
+        post = [p for a, p in calls if a[0].endswith('/pulls')]
+        self.assertEqual([p['title'] for p in post], ['Second part'])
+        self.assertIn('from request commit h2 ', post[0]['body'])
+
+    def test_queries_ask_for_each_pr_state_and_head(self):
+        for query in (ocp.REFS_QUERY, ocp.branches_query(['claude/x'])):
+            self.assertIn('nodes { state headRefOid }', query)
+            self.assertIn('oid committedDate', query)
 
     def test_open_creates_the_pr_with_body_footer_and_allowed_labels(self):
         gh, calls = fake_github(self.BRANCHES)
