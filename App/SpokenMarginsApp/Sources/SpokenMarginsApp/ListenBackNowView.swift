@@ -23,7 +23,7 @@ struct ListenBackNowView: View {
             } else {
                 Text(model.selectedItem.title)
                     .font(.system(.largeTitle, design: .serif).weight(.bold))
-                    .foregroundStyle(AppColors.text)
+                    .foregroundStyle(.white)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -44,14 +44,14 @@ struct ListenBackNowView: View {
         eyebrow("LISTEN BACK · \(number) OF \(episode.marginIds.count)")
         Text(row?.itemTitle ?? model.selectedItem.title)
             .font(.system(.largeTitle, design: .serif).weight(.bold))
-            .foregroundStyle(AppColors.text)
+            .foregroundStyle(.white)
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
         if let row {
             Text(placeLine(row))
                 .font(.subheadline)
-                .foregroundStyle(AppColors.secondaryText)
+                .foregroundStyle(AppColors.watchSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             marginCard(row, episode: episode, number: number, at: at)
             ForEach(ListenBackWeek.replies(to: row.interjection, in: model.sharedMarginRows), id: \.id) { reply in
@@ -166,14 +166,14 @@ struct ListenBackNowView: View {
         eyebrow("LISTEN BACK · \(ListenBackItem.dateRange(weekStart: episode.weekStart, weekEnd: episode.weekEnd).uppercased())")
         Text("That's your week")
             .font(.system(.largeTitle, design: .serif).weight(.bold))
-            .foregroundStyle(AppColors.text)
+            .foregroundStyle(.white)
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .accessibilityAddTraits(.isHeader)
         Text(thoughts.isEmpty
              ? "\(episode.marginIds.count) Margins heard"
              : "\(episode.marginIds.count) Margins heard · \(thoughts.count) \(thoughts.count == 1 ? "thought" : "thoughts") added")
             .font(.subheadline)
-            .foregroundStyle(AppColors.secondaryText)
+            .foregroundStyle(AppColors.watchSecondary)
         ForEach(thoughts) { row in
             Button { notebook = MarginsReadingTarget(itemId: row.interjection.itemId, itemTitle: row.itemTitle) } label: {
                 HStack(alignment: .top, spacing: 12) {
