@@ -237,8 +237,8 @@ final class J12SharingLoopJourneyUITests: XCTestCase {
         }
 
         XCTContext.runActivity(named: "J12 item, step 4: The menu lists Share Margins above Export; Export opens the Export screen") { _ in
-            // The menu has no identifier, and its label follows the item's noun ("Episode options", "PDF options").
-            let options = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", " options")).firstMatch
+            // By its fixed id: its label follows the item's noun ("Episode options", "PDF options") (#5755).
+            let options = app.buttons["item.options.menu"].firstMatch
             XCTAssertTrue(options.waitForExistence(timeout: 5), "The item screen's options menu is missing")
             options.tap()
             let menuShare = element("item.menu.share.button")
