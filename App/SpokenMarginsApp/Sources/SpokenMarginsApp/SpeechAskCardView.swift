@@ -4,7 +4,31 @@ import SessionKit
 /// #4715 / #5016: the one line the app says before iOS asks about Speech Recognition. It sits in the Now pane's pinned
 /// slot and shows only while `SpeechAskController` says the card is due and nothing else holds the slot (a friend's Margin
 /// card or a footnote card keeps the slot first). The decisions are `SpeechRecognitionAsk`; this only draws them.
+///
+/// #5966: while the guided start's "Guided start done" line shows, the card waits, so the two never share the screen.
+/// The guide is observed here because Now Playing's tests host this slot without one.
 struct SpeechAskCardSlot: View {
+    @Environment(\.firstRunGuide) private var firstRunGuide
+
+    var body: some View {
+        if let firstRunGuide {
+            GuidedSpeechAskCardSlot(guide: firstRunGuide)
+        } else {
+            SpeechAskCardSlotContent(guideDoneLineShowing: false)
+        }
+    }
+}
+
+private struct GuidedSpeechAskCardSlot: View {
+    @ObservedObject var guide: FirstRunGuideModel
+
+    var body: some View {
+        SpeechAskCardSlotContent(guideDoneLineShowing: guide.showsDoneLine)
+    }
+}
+
+private struct SpeechAskCardSlotContent: View {
+    let guideDoneLineShowing: Bool
     @EnvironmentObject private var model: Gate1AppModel
     @ObservedObject private var controller = SpeechAskController.shared
     @State private var playbackTick = 0 // bumped by each progress tick: `slotIsFree` reads the pinned card, which follows the playhead (#2074)
@@ -25,12 +49,13 @@ struct SpeechAskCardSlot: View {
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
     }
 
-    /// One slot rule: a friend's Margin card, a footnote card and a locked recording all keep the slot.
+    /// One slot rule: a friend's Margin card, a footnote card, a locked recording and the guide's done line all keep the slot.
     private var slotIsFree: Bool {
         NowPinnedSlot(
             friendsMarginCardShowing: model.pinnedMarginCard != nil,
             footnoteCardShowing: model.footnoteCard != nil,
-            recordingIsLocked: model.recordingNavigationIsLocked
+            recordingIsLocked: model.recordingNavigationIsLocked,
+            guideDoneLineShowing: guideDoneLineShowing
         ).isFreeForSpeechAsk
     }
 }
