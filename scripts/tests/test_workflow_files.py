@@ -181,6 +181,27 @@ class OwnerReviewRunsTheMergePolicy(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(evaluate_if(condition, context), runs)
 
+    def test_an_edited_body_or_base_runs_it_and_a_title_only_edit_does_not(self):
+        # #5699: a PR whose body was fixed to name its own issue stayed red until a push or a label change re-ran it.
+        on = next(self.workflow[key] for key in ('on', True, 'true') if key in self.workflow)
+        self.assertIn('edited', on['pull_request']['types'])
+        condition = self.job['if']
+
+        def edited(changes, repo='o/r'):
+            context = self.event('pull_request', reviewer=None, repo=repo)
+            context['event']['action'] = 'edited'
+            context['event']['changes'] = changes
+            return context
+        cases = [
+            ('the body changed', edited({'body': {'from': 'old'}}), True),
+            ('the base changed', edited({'base': {'ref': {'from': 'next'}}}), True),
+            ('only the title changed', edited({'title': {'from': 'old'}}), False),
+            ('a fork PR body changed', edited({'body': {'from': 'old'}}, repo='eve/r'), False),
+        ]
+        for name, context, runs in cases:
+            with self.subTest(name):
+                self.assertEqual(evaluate_if(condition, context), runs)
+
     def test_a_review_run_reports_on_the_pr_head_with_the_same_token(self):
         step = next(s for s in self.job['steps'] if s.get('name') == 'Check the merge rules')
         # The review event carries the same pull_request object, so these read the PR and its head unchanged.
