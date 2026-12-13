@@ -239,6 +239,8 @@ to the requested names before uploading.
   own processes, `--done` it once and take another pool device; don't retry on the hung one.
 - 2026-12-11, #5628: the 8-hour live-session end can't be reached without moving timestamps in the app's
   container, which the desk doesn't do; the issue's Owner check asks for it, so ask the coordinator first.
+- 2026-12-13, #5755: open the item screen's options menu (⋯) by `item.options.menu`, not by its label: the label
+  follows the source's noun ("Text options", "Episode options", "PDF options").
 
 ## Queue state
 
