@@ -2182,7 +2182,7 @@ public final class SessionEngine {
               !audioRef.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw SessionKitError.invalidCommandForState("saveSpokenInterjection")
         }
-        let interjection = Interjection(
+        let made = Interjection(
             id: "ij-voice-\(capture.id)",
             itemId: capture.itemId,
             sessionId: capture.sessionId,
@@ -2201,6 +2201,9 @@ public final class SessionEngine {
             anchorContextStatus: Interjection.contextStatus(for: capture.anchor),
             replyTo: capture.replyTo
         )
+        // A voice made on the week's Listen Back (the Add Voice Margin Shortcut) is a thought on its source (#5630), as
+        // a written or recorded Margin's Save stores it.
+        let interjection = marginRedirect?(made) ?? made
         try repository.saveInterjection(interjection)
         lastSavedSpokenInterjection = interjection
         // Scheduling words is a request, not part of the save: the Margin is already durable, so a failure here must

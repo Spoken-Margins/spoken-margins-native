@@ -68,6 +68,13 @@ enum PlayerRunController {
     /// Writes a placement onto its item. True when it is there; false leaves nothing written.
     static func fileOntoPlayerItem(_ placement: LiveSessionFileWorker.PlayerPlacement) -> Bool {
         guard let model, let store = model.store else { return false }
+        // Taken while the week's Listen Back played: a thought on the source of the Margin being heard (#5630).
+        let redirect: (Interjection) -> Interjection? = { [weak model] draft in
+            MainActor.assumeIsolated {
+                guard let model else { return nil }
+                return ListenBackWeek.shared.placedThought(for: draft, model: model)
+            }
+        }
         let saved: Interjection
         do {
             if let audioPath = placement.audioPath {
@@ -75,14 +82,16 @@ enum PlayerRunController {
                     audioPath: audioPath, atMediaTimeMs: placement.positionMs, markedAt: placement.markedAt,
                     itemId: placement.itemId, repository: store, readAloudPlace: readAloudPlace(for: placement),
                     playedOnMediaURL: placement.playingThen?.playingMediaURL, // the file it was taken on (#4779)
-                    playedFromRun: placement.playingThen?.source == .playerRun
+                    playedFromRun: placement.playingThen?.source == .playerRun,
+                    redirect: redirect
                 )
             } else {
                 // A Lock Screen Mark: a written Margin with words that say what it is (#3203).
                 saved = try PlayerItemMargin.placeMark(
                     atMediaTimeMs: placement.positionMs, markedAt: placement.markedAt, itemId: placement.itemId, repository: store,
                     playedOnMediaURL: placement.playingThen?.playingMediaURL,
-                    playedFromRun: placement.playingThen?.source == .playerRun
+                    playedFromRun: placement.playingThen?.source == .playerRun,
+                    redirect: redirect
                 )
             }
         } catch {

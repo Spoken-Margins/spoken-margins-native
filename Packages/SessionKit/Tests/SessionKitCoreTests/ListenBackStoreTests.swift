@@ -167,4 +167,26 @@ final class ListenBackStoreTests: XCTestCase {
         XCTAssertNil(remade.resumeStartMs(remaining: ["t/c"]), "nothing left to hear: it starts as a new week")
         XCTAssertNil(remade.resumeStartMs(remaining: []))
     }
+
+    /// The audit on bf1e0e2: the Now pane named a lead-in for a Margin that has none. The week keeps which Margins
+    /// play bare, and a history saved before it did still reads.
+    func testTheWeekKeepsWhichMarginsHaveNoLeadInAndAnOlderHistoryStillReads() throws {
+        var episode = ListenBackHistory.Episode(
+            itemId: "listen-back-2026-12-02", weekStart: Date(timeIntervalSince1970: 0), weekEnd: Date(timeIntervalSince1970: 0),
+            madeAt: Date(timeIntervalSince1970: 0), marginIds: ["s/a", "s/b"], fingerprints: [:], weekTotal: 2, sourceCount: 1,
+            durationMs: 60_000, noLeadInMarginIds: ["s/b"])
+        XCTAssertFalse(episode.hasNoLeadIn("s/a"))
+        XCTAssertTrue(episode.hasNoLeadIn("s/b"))
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        episode.noLeadInMarginIds = nil
+        try ListenBackHistory(episode: episode).save(to: folder)
+        let file = folder.appendingPathComponent(ListenBackHistory.fileName)
+        let text = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertFalse(text.contains("noLeadInMarginIds"), "an older history has no such key")
+        let read = ListenBackHistory.load(from: folder).episode
+        XCTAssertEqual(read?.marginIds, ["s/a", "s/b"], "it still reads")
+        XCTAssertEqual(read?.hasNoLeadIn("s/b"), false)
+    }
 }

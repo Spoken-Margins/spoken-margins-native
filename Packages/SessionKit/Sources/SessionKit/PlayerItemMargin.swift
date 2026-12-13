@@ -52,7 +52,8 @@ public enum PlayerItemMargin {
         repository: SessionRepository & StructuredDocumentRepository,
         readAloudPlace: ReadAloudPlace? = nil,
         playedOnMediaURL: String? = nil,
-        playedFromRun: Bool = false
+        playedFromRun: Bool = false,
+        redirect: ((Interjection) -> Interjection?)? = nil
     ) throws -> Interjection {
         guard let audioPath, !audioPath.isEmpty else { throw Failure.noRecording }
         let target = try Target(
@@ -73,7 +74,8 @@ public enum PlayerItemMargin {
             recorder: recorder,
             now: { markedAt }
         )
-        return try write(on: target, repository: repository, matching: { $0.audioPath == audioPath }) {
+        let redirected = Redirected(redirect, on: engine)
+        return try write(on: target, repository: repository, redirected: redirected, matching: { $0.audioPath == audioPath }) {
             try engine.inspectSession(sessionId: target.original.id)
             _ = try engine.beginInterjection()
             _ = try engine.finishInterjection(audioRef: audioPath, resumesSource: false)
@@ -94,7 +96,8 @@ public enum PlayerItemMargin {
         repository: SessionRepository & StructuredDocumentRepository,
         timeZone: TimeZone = .current,
         playedOnMediaURL: String? = nil,
-        playedFromRun: Bool = false
+        playedFromRun: Bool = false,
+        redirect: ((Interjection) -> Interjection?)? = nil
     ) throws -> Interjection {
         let target = try Target(
             itemId: itemId, mediaTimeMs: mediaTimeMs, repository: repository, playedOnMediaURL: playedOnMediaURL, playedFromRun: playedFromRun)
@@ -117,7 +120,8 @@ public enum PlayerItemMargin {
             repository: repository,
             now: { markedAt }
         )
-        return try write(on: target, repository: repository, matching: isThisMark) {
+        let redirected = Redirected(redirect, on: engine)
+        return try write(on: target, repository: repository, redirected: redirected, matching: isThisMark) {
             try engine.inspectSession(sessionId: target.original.id)
             let capture = try engine.beginWrittenInterjection()
             do {
@@ -283,9 +287,24 @@ public enum PlayerItemMargin {
     /// Moves the session to the Margin's place, runs `body` (which loads it into an engine and takes the engine's own
     /// Margin path), and puts the session back
     /// whatever happened: the resume point, the percent, the phase and `updatedAt`. Returns the new Margin.
+    /// The engine's `marginRedirect` for a placed Margin (#5630): one made on the week's Listen Back is stored as a
+    /// thought on its source. Keeps what the redirect returned, since that Margin is not on the item's session.
+    private final class Redirected {
+        var thought: Interjection?
+        init(_ redirect: ((Interjection) -> Interjection?)?, on engine: SessionEngine) {
+            guard let redirect else { return }
+            engine.marginRedirect = { [unowned self] draft in
+                let thought = redirect(draft)
+                self.thought = thought
+                return thought
+            }
+        }
+    }
+
     private static func write(
         on target: Target,
         repository: SessionRepository & StructuredDocumentRepository,
+        redirected: Redirected? = nil,
         matching isTheMargin: (Interjection) -> Bool,
         _ body: () throws -> Void
     ) throws -> Interjection {
@@ -302,6 +321,10 @@ public enum PlayerItemMargin {
             failure = error
         }
         try? repository.saveSession(target.original)
+        if let thought = redirected?.thought,
+           (try? repository.loadInterjections(sessionId: thought.sessionId))?.contains(where: { $0.id == thought.id }) == true {
+            return thought
+        }
         // The engine stores the Margin before its last steps, so a throw after that still left it written. Report what
         // is in the store, so the caller never files a second copy of a Margin that is already on the item.
         if let saved = written() { return saved }

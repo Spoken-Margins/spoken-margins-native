@@ -163,7 +163,13 @@ final class ListenBackWeek: ObservableObject {
             start(episode, model: model)
         case .heard:
             guard let episode else { return }
-            model.startNewSession(id: episode.itemId) // Play again starts at the top
+            // Play again starts at the top, and is a listen like the first: paused, the card reads "Paused · Margin k" and
+            // resumes there (audit on bf1e0e2). Its Margins stay in the heard set.
+            history.episode?.heardAt = nil
+            history.episode?.pausedAtMs = nil
+            savedPausedAtMs = nil
+            saveHistory()
+            model.startNewSession(id: episode.itemId)
         }
     }
 
@@ -407,6 +413,12 @@ final class ListenBackWeek: ObservableObject {
         thought(for: draft, model: model, showsAnswered: false)
     }
 
+    /// The thought to store for a Margin taken on the Watch, or a Lock Screen Mark, while the week played: on the source
+    /// at the Margin being heard, as Save would have stored it (audit on bf1e0e2).
+    func placedThought(for draft: Interjection, model: Gate1AppModel) -> Interjection? {
+        thought(for: draft, model: model)
+    }
+
     /// The thought to save for `draft`, a Margin as the engine would save it on the week; nil for any other item.
     private func thought(for draft: Interjection, model: Gate1AppModel?, showsAnswered: Bool = true) -> Interjection? {
         guard ListenBackItem.isListenBack(itemId: draft.itemId) else { return nil }
@@ -565,6 +577,11 @@ final class ListenBackWeek: ObservableObject {
                 cannotKeepListening: !inLibrary || outsideBook || margin.targetType != .item))
         }
         return result
+    }
+
+    /// The friend an own Margin answers, by the name the week reads ("Your reply to Sam"); nil when it answers no one here.
+    static func replyName(to margin: Interjection, model: Gate1AppModel) -> String? {
+        parent(of: margin, in: model.sharedMarginRows).map { $0.layer.displayLabel ?? "A friend" }
     }
 
     /// The friend's Margin an own Margin answers, when it is in this Library.
@@ -743,7 +760,11 @@ final class ListenBackWeek: ObservableObject {
             fingerprints: ListenBackStaleness.fingerprints(plan: plan, ownMargins: ownMargins), weekTotal: plan.weekTotal,
             sourceCount: plan.sourceCount, durationMs: rendered.durationMs,
             chapterStartsMs: plan.marginIds.map { starts[ListenBackItem.chapterId(marginId: $0)] ?? 0 },
-            voiceStartsMs: plan.marginIds.map { rendered.marginStartsMs[$0] ?? starts[ListenBackItem.chapterId(marginId: $0)] ?? 0 })
+            voiceStartsMs: plan.marginIds.map { rendered.marginStartsMs[$0] ?? starts[ListenBackItem.chapterId(marginId: $0)] ?? 0 },
+            noLeadInMarginIds: plan.stops.compactMap { stop -> String? in
+                if case .none = stop.candidate.leadIn { return stop.candidate.marginId }
+                return nil
+            })
         // The same week, paused: it picks up at the first Margin that was still to hear, so the card reads
         // "Paused · Margin k of n" and ▶ resumes there.
         if let resuming, previous.episode?.weekStart == plan.weekStart, let start = history.episode?.resumeStartMs(remaining: resuming),

@@ -121,7 +121,8 @@ struct ListenBackNowView: View {
     /// "The episode, then your Margin in 0:06" during the lead-in; then "Your Margin · 0:24", or "You wrote".
     private func meta(_ row: MarginRow, episode: ListenBackHistory.Episode, number: Int, at: Int) -> String {
         let voiceStart = episode.voiceStartsMs.indices.contains(number - 1) ? episode.voiceStartsMs[number - 1] : nil
-        if let voiceStart, at < voiceStart {
+        // With no lead-in it opens on the second form (Design): the source's name and chapter are read, not a lead-in.
+        if let voiceStart, at < voiceStart, !episode.hasNoLeadIn(ListenBackItem.marginKey(row.interjection)) {
             return "\(leadInNoun(row)), then your Margin in \(Self.clock(voiceStart - at))"
         }
         if row.isWritten { return "You wrote" }
@@ -142,7 +143,9 @@ struct ListenBackNowView: View {
         let weekday = DateFormatter()
         weekday.setLocalizedDateFormatFromTemplate("EEEE")
         let source = model.libraryItems.first { $0.id == row.interjection.itemId }?.sourceTitle
-        let place = row.interjection.hasPlace ? row.placeDescription() : nil
+        // An own reply reads "Your reply to Sam" there (Design), as the week's chapter does.
+        let place = ListenBackWeek.replyName(to: row.interjection, model: model).map { "Your reply to \($0)" }
+            ?? (row.interjection.hasPlace ? row.placeDescription() : nil)
         return [source, place, weekday.string(from: row.interjection.createdAt)]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: " · ")
     }

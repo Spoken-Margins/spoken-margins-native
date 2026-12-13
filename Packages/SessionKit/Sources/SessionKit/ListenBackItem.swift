@@ -158,11 +158,14 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
         public var pausedAtMs: Int?
         /// Where each Margin's own part starts (after its lead-in), in `marginIds` order; empty when not known.
         public var voiceStartsMs: [Int]
+        /// Margins played with no lead-in: the Now pane opens on "Your Margin" for them (Design). Nil in a week made
+        /// before it was kept.
+        public var noLeadInMarginIds: [String]?
 
         public init(
             itemId: String, weekStart: Date, weekEnd: Date, madeAt: Date, marginIds: [String], fingerprints: [String: String],
             weekTotal: Int, sourceCount: Int, durationMs: Int, heardAt: Date? = nil, thoughtIds: [String] = [],
-            chapterStartsMs: [Int] = [], pausedAtMs: Int? = nil, voiceStartsMs: [Int] = []
+            chapterStartsMs: [Int] = [], pausedAtMs: Int? = nil, voiceStartsMs: [Int] = [], noLeadInMarginIds: [String]? = nil
         ) {
             self.itemId = itemId
             self.weekStart = weekStart
@@ -178,7 +181,11 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
             self.chapterStartsMs = chapterStartsMs
             self.pausedAtMs = pausedAtMs
             self.voiceStartsMs = voiceStartsMs
+            self.noLeadInMarginIds = noLeadInMarginIds
         }
+
+        /// Whether `marginId` was played with no lead-in.
+        public func hasNoLeadIn(_ marginId: String) -> Bool { noLeadInMarginIds?.contains(marginId) ?? false }
 
         /// The chapters a thought is placed by (`ListenBackThought.answeredMarginId`).
         public var chapters: [MediaTimelineChapter] {
