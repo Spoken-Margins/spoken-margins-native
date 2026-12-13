@@ -101,9 +101,11 @@ class ReduceMotionTests(unittest.TestCase):
         Three files animate on purpose and choose the branch themselves from the Reduce Motion setting:
         the edge-swipe-back screen (fades instead of sliding), the batch export jump (no animation), and the Google Doc
         copy steps (#2998), which the share extension compiles too, where `ReduceMotion.swift` isn't. The Watch app has its
-        own copy of the helper, `WatchReduceMotion.swift` (#5621), since it doesn't compile the app's.
+        own copy of the helper, `WatchReduceMotion.swift` (#5621), since it doesn't compile the app's. `LoopingPhases.swift`
+        holds `phaseStep`, the scoped animation of a picture that steps on its own (#5991); its callers draw the still
+        picture under Reduce Motion, which `test_no_phase_animator` checks.
         """
-        allowed = {"ReduceMotion.swift", "WatchReduceMotion.swift", "EdgeSwipeBackTransition.swift", "BatchExportScreen.swift", "GoogleDocCopyStepsView.swift"}
+        allowed = {"ReduceMotion.swift", "WatchReduceMotion.swift", "EdgeSwipeBackTransition.swift", "BatchExportScreen.swift", "GoogleDocCopyStepsView.swift", "LoopingPhases.swift"}
         offenders = []
         for path in sorted((ROOT / "App").rglob("*.swift")):
             if path.name in allowed or "Tests" in path.parts[-3:-1] or path.parent.name.endswith("Tests"):
